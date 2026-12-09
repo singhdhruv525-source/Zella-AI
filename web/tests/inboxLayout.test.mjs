@@ -19,11 +19,11 @@ function foreignWords(slug) {
   return [...others].map((w) => w.toLowerCase()).filter((w) => !own.some((o) => o.includes(w)));
 }
 
-// Owner, 9 Dec 2026 (D-274): calls have their own page, so the Inbox is texts and email only. The server's filters that
-// hold only conversations are Unread, Texts and Email; its All and Needs a person also hold calls, so they are not used
-// until the server can filter conversations alone (reported to the owner: a small function change).
+// Owner, 9 Dec 2026 (D-274): calls have their own page, so the Inbox is texts and email only. All and Needs a person
+// use the server's conversation-only filters (messages, messages_human; sql/zella_inbox_messages_filters.sql, owner:
+// "Yes, add both"); Unread, Texts and Email held no calls already. The server's calls, missed, all and human are not used.
 test("texts and email only: the server's filters that hold no calls", () => {
-  assert.deepEqual([...INBOX_FILTER_KEYS].sort(), ["email", "sms", "unread"]);
+  assert.deepEqual([...INBOX_FILTER_KEYS].sort(), ["email", "messages", "messages_human", "sms", "unread"]);
 });
 
 for (const ind of INDUSTRIES) {
@@ -32,7 +32,10 @@ for (const ind of INDUSTRIES) {
       const l = layoutFor(ind.slug, role, 3);
       const keys = l.filters.map(([k]) => k);
       assert.deepEqual([...keys].sort(), [...INBOX_FILTER_KEYS].sort(), `${ind.slug} ${role} filters`);
-      assert.equal(keys[0], "unread", "Unread comes first");
+      assert.equal(keys[0], "messages", "All (messages) comes first and is where the Inbox opens");
+      assert.equal(l.initial, "messages");
+      assert.deepEqual(l.filters.find(([k]) => k === "messages")[1], "All");
+      assert.deepEqual(l.filters.find(([k]) => k === "messages_human")[1], "Needs a person");
       for (const k of ["all", "calls", "missed", "human"]) assert.ok(!keys.includes(k), `${ind.slug} ${role} still has ${k}`);
       assert.equal(l.counts.unread, 3);
       // other filters have no count from the server: never a made up one
@@ -57,27 +60,28 @@ test("a message bubble names the sender in the industry's word (Patient, Guest, 
   for (const ind of INDUSTRIES) assert.equal(layoutFor(ind.slug).sender, WORDS[ind.slug].customer, ind.slug);
 });
 
-test("field service and health: texts before email", () => {
+test("field service and health: Needs a person early, texts before email", () => {
   const l = layoutFor("hvac");
   assert.equal(l.family, "field");
-  assert.deepEqual(l.filters.map(([k]) => k), ["unread", "sms", "email"]);
+  assert.deepEqual(l.filters.map(([k]) => k), ["messages", "unread", "messages_human", "sms", "email"]);
   assert.equal(l.unknown, "Unknown customer");
   const d = layoutFor("dental");
-  assert.deepEqual(d.filters.map(([k]) => k), ["unread", "sms", "email"]);
+  // health: a patient waiting for the front desk comes right after All
+  assert.deepEqual(d.filters.map(([k]) => k), ["messages", "messages_human", "unread", "sms", "email"]);
   assert.equal(d.unknown, "Unknown patient");
   assert.match(d.empty.all.body, /patients/);
   assert.doesNotMatch(d.empty.all.body, /call/i);
 });
 
 test("restaurant and salon: texts first", () => {
-  assert.deepEqual(layoutFor("restaurant").filters.map(([k]) => k), ["unread", "sms", "email"]);
-  assert.deepEqual(layoutFor("beauty-salon").filters.map(([k]) => k), ["unread", "sms", "email"]);
+  assert.deepEqual(layoutFor("restaurant").filters.map(([k]) => k), ["messages", "unread", "sms", "email", "messages_human"]);
+  assert.deepEqual(layoutFor("beauty-salon").filters.map(([k]) => k), ["messages", "unread", "sms", "email", "messages_human"]);
   assert.equal(layoutFor("restaurant").unknown, "Unknown guest");
 });
 
 test("advisory and ecommerce: email first", () => {
-  assert.deepEqual(layoutFor("legal").filters.map(([k]) => k), ["unread", "email", "sms"]);
-  assert.deepEqual(layoutFor("ecommerce").filters.map(([k]) => k), ["unread", "email", "sms"]);
+  assert.deepEqual(layoutFor("legal").filters.map(([k]) => k), ["messages", "unread", "email", "sms", "messages_human"]);
+  assert.deepEqual(layoutFor("ecommerce").filters.map(([k]) => k), ["messages", "unread", "email", "sms", "messages_human"]);
 });
 
 test("the band's one action is New callback; the other inbox pages are links in the toolbar", () => {

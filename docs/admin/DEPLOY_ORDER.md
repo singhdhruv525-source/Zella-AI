@@ -1953,3 +1953,22 @@ Each step needs the owner's approval on its own, with a backup before and proof 
 
 Tests: `tests/dispatch_destination/run.sh`, `tests/tenant_isolation/suite/dispatch_destination_test.sql`
 (`tests/tenant_isolation/suite.sh`), `tests/security/dispatch_destination_test.sql` (in `tests/security/run.sh`).
+
+## Inbox texts and email (owner, 9 Dec 2026, D-274; CRM redesign batch 1)
+
+Built, not applied. Calls have their own page again, so the redesigned Inbox lists written conversations only. It
+needs two filters the server doesn't have yet. Applying this needs the owner's approval on its own, with a backup
+before and proof after (`NN-4`).
+
+1. Apply `sql/zella_inbox_messages_filters.sql`. It replaces `zella_inbox_page(uuid, text, integer, jsonb)`, production's
+   version md5 `bdbd7f014990698f05da3c8d159812c5` (from `sql/zella_batch3_pagination.sql`), with the same body plus two
+   filter values: `messages` (every conversation, no calls) and `messages_human` (open conversations handed to a
+   person, no calls). Every existing filter returns exactly what it did. It refuses (`VERSION_MISMATCH`, nothing
+   changes) another version, another owner or other grants; it waits at most 5 s for a lock. Verify: md5
+   `72b6a96f6b82a90f1b6ab93759f9576b`, owner postgres, EXECUTE for postgres, authenticated and service_role.
+2. Deploy the web app with the redesigned Inbox (batch 1). Until step 1 is applied, its All and Needs a person tabs say
+   the Inbox couldn't load (the server refuses the new filters with `BAD_FILTER`); Unread, Texts and Email work.
+3. Rollback if needed: roll the web app back first, then `sql/rollback/zella_inbox_messages_filters_rollback.sql`
+   (puts production's version back byte for byte; refuses a function changed since).
+
+Tests: `tests/inbox_messages_filters/run.sh` (isolated test database only).

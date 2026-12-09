@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { PickerChip } from "./ui/PickerChip";
+import { choiceOptions } from "./ui/pickerLogic";
 import { DATA_RIGHTS_ROLES, PersonDataRights } from "./BusinessDataRights";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
@@ -47,7 +49,8 @@ const ESCALATION_REASONS = [
 ];
 
 // Flag a call for a human, or mark a hand-off as dealt with.
-export function EscalationControls({ call, onChanged, onNotice, compact }) {
+// chips: the redesign shows the reason as a picker chip (owner, 9 Dec 2026), not a plain select
+export function EscalationControls({ call, onChanged, onNotice, compact, chips = false }) {
   const [reason, setReason] = useState(ESCALATION_REASONS[0]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -79,9 +82,10 @@ export function EscalationControls({ call, onChanged, onNotice, compact }) {
         <span className="ba-muted">Handled {timeAgo(call.escalation_resolved_at)}</span>
       ) : (
         <>
-          <select value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason for handoff" disabled={busy}>
-            {ESCALATION_REASONS.map((r) => <option key={r}>{r}</option>)}
-          </select>
+          {chips ? <PickerChip label="Reason" kind="dot" options={choiceOptions(ESCALATION_REASONS)} value={reason} disabled={busy} onChange={setReason} />
+            : <select value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason for handoff" disabled={busy}>
+              {ESCALATION_REASONS.map((r) => <option key={r}>{r}</option>)}
+            </select>}
           <button type="button" className="ba-btn sm danger-outline" disabled={busy} onClick={flag}>
             <Icon name="support_agent" size="sm" />Needs a person
           </button>

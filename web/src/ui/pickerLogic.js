@@ -57,3 +57,14 @@ export function assigneeOptions(roster, me) {
 
 // Who may change the conversation's fields (the server checks again): everyone but viewers.
 export const inboxCanEdit = (role) => Boolean(role) && role !== "viewer";
+
+// Choices from stored values and their words: an object ({ key: word }) with tones from the badge table, or a plain list
+// of words (each word is its own value). empty: the "none chosen" word, first and muted (a call's outcome: Not set).
+export function choiceOptions(words, tones = {}, empty = null) {
+  const pairs = Array.isArray(words) ? words.map((w) => [w, w]) : Object.entries(words ?? {});
+  const tone = (k) => (["success", "info", "warning", "danger"].includes(tones[k]) ? tones[k] : "neutral");
+  return [
+    empty && { value: "", label: empty, tone: "neutral", muted: true },
+    ...pairs.map(([value, label]) => ({ value, label, tone: tone(value) })),
+  ].filter(Boolean);
+}

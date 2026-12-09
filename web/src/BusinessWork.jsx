@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PickerChip } from "./ui/PickerChip";
+import { priorityOptions } from "./ui/pickerLogic";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
@@ -136,7 +138,10 @@ export function NewCallbackModal({ workspace, onClose, onSaved, popup = false })
         <PersonPicker businessId={workspace.id} label="Who" value={person} onChange={setPerson} hint="Optional. Or type a number below." />
         <div className="ba-form-grid">
           {!person && <Field label="Phone" bare><PhoneField value={form.phone} onChange={(phone) => setForm((f) => ({ ...f, phone }))} required showErrors={showErrors} label="Phone" /></Field>}
-          <Field label="Priority"><select value={form.priority} onChange={set("priority")}><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></Field>
+          {popup ? (
+            // the page system's dialog (redesign): priority as a picker chip, not a plain select
+            <div className="ba-field"><span>Priority</span><PickerChip label="Priority" kind="dot" options={priorityOptions()} value={form.priority} onChange={(v) => setForm((f) => ({ ...f, priority: v }))} /></div>
+          ) : <Field label="Priority"><select value={form.priority} onChange={set("priority")}><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></Field>}
           <Field label="Best day" hint="Optional."><input type="date" min={todayInput(tz)} value={form.date} onChange={set("date")} /></Field>
           <Field label="Best time"><input type="time" value={form.time} onChange={set("time")} /></Field>
           <Field label="What is it about?" full><textarea rows={3} value={form.note} onChange={set("note")} /></Field>

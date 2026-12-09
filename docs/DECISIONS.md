@@ -1329,8 +1329,9 @@ in the Inbox group (Inbox, Calls, Callbacks), behind the calls module as before,
 in the call's drawer, and the server's filters (All, Missed, Needs a person, AI answered, Answered, Recordings); field
 service opens on Missed. The Inbox keeps texts and email only. Today's Missed calls figure opens Calls on Missed. This
 changes the approved redesign's "Calls merged into the Inbox" (`2026-12-09-crm-redesign-design.md`, "Where every
-current page goes"). Until the server can list conversations without calls (a small `zella_inbox_page` change, its own
-request), the Inbox shows Unread, Texts and Email. _(9 Dec 2026; Decided, owner: "Separate Calls page"; CRM redesign
+current page goes"). For the Inbox's All and Needs a person, the owner approved the server change the same day ("Yes,
+add both"): `sql/zella_inbox_messages_filters.sql` (built, not applied; applying it is a separate approval) adds the
+`messages` and `messages_human` filters to `zella_inbox_page`; until it is applied those two tabs can't load. _(9 Dec 2026; Decided, owner: "Separate Calls page"; CRM redesign
 batch 1, `docs/superpowers/specs/2026-12-09-crm-batch1-design.md`.)_
 
 ## Needs a number or conflicts

@@ -289,7 +289,7 @@ function InboxPhoneList({ list, items, filter, peopleMap, people, previews, onOp
   return (
     <section className="crm-panel" aria-label="Conversations">
       {list.loading && !list.data ? <p className="ba-muted ba-pad">Loading…</p> : list.status === "failed" ? <p className="ba-muted ba-pad">The inbox couldn't be loaded.</p> : !items.length ? (
-        <div className="ba-pad">{words ? <Empty title={words.empty[filter === "all" ? "all" : "filtered"].title}>{words.empty[filter === "all" ? "all" : "filtered"].body}</Empty>
+        <div className="ba-pad">{words ? <Empty title={words.empty[filter === "messages" ? "all" : "filtered"].title}>{words.empty[filter === "messages" ? "all" : "filtered"].body}</Empty>
           : <Empty title="Nothing here">{filter === "all" ? "Calls and messages appear as soon as your phone line and messaging are live." : "No conversations match this filter."}</Empty>}</div>
       ) : (
         <ul className="crm-list">
@@ -322,8 +322,8 @@ function InboxPhoneList({ list, items, filter, peopleMap, people, previews, onOp
  */
 export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson, redesign = false, industry, onGo, onNewCallback, userId, canGo }) {
   const tz = workspace.timezone;
-  // the redesign's Inbox is texts and email only (D-274): it opens on Unread, which holds no calls
-  const [filter, setFilter] = useState(redesign ? "unread" : "all");
+  // the redesign's Inbox is texts and email only (D-274): it opens on All, the server's messages filter (no calls)
+  const [filter, setFilter] = useState(redesign ? "messages" : "all");
   const [selected, setSelected] = useState(null);   // the open item; kept when the list moves to another page
   useEffect(() => { setSelected(null); }, [workspace.id]);
   const roster = useRoster(workspace);
@@ -432,7 +432,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson, redes
       {!(phone && !current) && <div className={`ba-inbox ${current ? "has-open" : ""}`}>
         <aside className="ba-inbox-list" aria-label="Conversations">
           {list.loading && !list.data ? <p className="ba-muted ba-pad">Loading…</p> : list.status === "failed" ? <p className="ba-muted ba-pad">The inbox couldn't be loaded.</p> : !items.length ? (
-            <div className="ba-pad">{layout ? <Empty title={layout.empty[filter === "all" ? "all" : "filtered"].title}>{layout.empty[filter === "all" ? "all" : "filtered"].body}</Empty>
+            <div className="ba-pad">{layout ? <Empty title={layout.empty[filter === "messages" ? "all" : "filtered"].title}>{layout.empty[filter === "messages" ? "all" : "filtered"].body}</Empty>
               : <Empty title="Nothing here">{filter === "all" ? "Calls and messages appear as soon as your phone line and messaging are live." : "No conversations match this filter."}</Empty>}</div>
           ) : items.map((i) => {
             const p = peopleMap[i.customer_id];

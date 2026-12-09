@@ -16,6 +16,8 @@ import { PhoneHead, PhoneRow, PhoneState } from "./crm/PhonePage";
 import { callsLayout } from "./crm/callsLayout";
 import { countTabs } from "./crm/pageSystem";
 import { makeTerm } from "./businessWorkspace";
+import { PickerChip } from "./ui/PickerChip";
+import { assigneeOptions, choiceOptions, inboxCanEdit } from "./ui/pickerLogic";
 
 /* Every call, what came of it, and who is looking after it. */
 
@@ -60,7 +62,8 @@ function EmergencyEmail({ call, tz }) {
   );
 }
 
-function CallDetail({ call, person, followUps, roster, workspace, onClose, onChanged, onNotice, onOpenPerson, drawer = false }) {
+function CallDetail({ call, person, followUps, roster, workspace, onClose, onChanged, onNotice, onOpenPerson, drawer = false, chips = false, userId }) {
+  const canEdit = inboxCanEdit(workspace.role);
   const tz = workspace.timezone;
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -149,18 +152,29 @@ function CallDetail({ call, person, followUps, roster, workspace, onClose, onCha
 
         <h3 className="ba-sub">Outcome and owner</h3>
         <form className="ba-form-grid" onSubmit={saveOutcome}>
-          <Field label="What happened?">
-            <select value={outcome} onChange={(e) => setOutcome(e.target.value)}>
-              <option value="">Not set</option>
-              {Object.entries(OUTCOMES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          </Field>
-          <Field label="Assigned to">
-            <select value={call.assigned_to ?? ""} disabled={Boolean(busy)} onChange={(e) => assign(e.target.value)}>
-              <option value="">Unassigned</option>
-              {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-            </select>
-          </Field>
+          {chips ? (
+            // the redesign (owner, 9 Dec 2026): picker chips, not plain selects; the outcome is still saved with Save
+            // outcome, the owner at once, as before
+            <div className="full zpk-row" role="group" aria-label="Outcome and owner">
+              <PickerChip label="What happened?" kind="badge" options={choiceOptions(OUTCOMES, OUTCOME_TONE, "Not set")} value={outcome}
+                readOnly={!canEdit} disabled={Boolean(busy)} onChange={setOutcome} />
+              <PickerChip label="Assigned to" kind="person" options={assigneeOptions(roster.list, userId)} value={call.assigned_to ?? ""}
+                readOnly={!canEdit} disabled={Boolean(busy)} onChange={assign} />
+            </div>
+          ) : <>
+            <Field label="What happened?">
+              <select value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+                <option value="">Not set</option>
+                {Object.entries(OUTCOMES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </Field>
+            <Field label="Assigned to">
+              <select value={call.assigned_to ?? ""} disabled={Boolean(busy)} onChange={(e) => assign(e.target.value)}>
+                <option value="">Unassigned</option>
+                {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
+              </select>
+            </Field>
+          </>}
           <Field label="Note" full><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" /></Field>
           <div className="full ba-form-actions"><button type="submit" className="ba-btn primary sm" disabled={Boolean(busy)}>Save outcome</button></div>
         </form>
@@ -186,7 +200,7 @@ function CallDetail({ call, person, followUps, roster, workspace, onClose, onCha
         )}
         {call.recording_url && !recordingAllowed(call) && <p className="ba-muted">A recording exists but is hidden because the caller didn't agree to be recorded.</p>}
         <section><h3 className="ba-sub">Transcript</h3><Transcript transcript={call.transcript} role={workspace.role} /></section>
-        <section><h3 className="ba-sub">Handed to a person</h3><EscalationControls call={call} onChanged={onChanged} onNotice={onNotice} /></section>
+        <section><h3 className="ba-sub">Handed to a person</h3><EscalationControls call={call} onChanged={onChanged} onNotice={onNotice} chips={chips} /></section>
       </div>
     </Modal>
   );
@@ -248,7 +262,7 @@ const FILTERS = [["all", "All"], ["answered", "Answered"], ["missed", "Missed"],
  * transcriptsOnly includes calls with a transcript or an allowed recording.
  * List, contact-name, and detail failures are displayed with separate retry actions.
  */
-export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, transcriptsOnly, redesign = false, industry, focus, onGo, canGo, onNewCallback }) {
+export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, transcriptsOnly, redesign = false, industry, focus, onGo, canGo, onNewCallback, userId }) {
   const tz = workspace.timezone;
   // the redesign (owner, 9 Dec 2026, D-274: Calls is its own page): the family's filter order and words
   // (crm/callsLayout.js); it opens on the family's first tab, or on the one Today asked for (Missed)
@@ -425,7 +439,7 @@ export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, trans
       {open && (
         <CallDetail
           key={open.id} call={open} person={data.people[open.customer_id]} followUps={openFollowUps} roster={roster} workspace={workspace}
-          onClose={() => setOpenId(null)} onChanged={reload} onNotice={onNotice} drawer={desk}
+          onClose={() => setOpenId(null)} onChanged={reload} onNotice={onNotice} drawer={desk} chips={Boolean(layout)} userId={userId}
           onOpenPerson={(id) => { setOpenId(null); onOpenPerson(id); }}
         />
       )}

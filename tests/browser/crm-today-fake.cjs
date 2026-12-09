@@ -145,7 +145,8 @@ function answer(industry, url, method, body) {
     if (fn === "zella_inbox_page") {
       const f = (body && JSON.parse(body).p_filter) || "all";
       const unread = (c) => Boolean(c.last_inbound_at) && (!c.last_read_at || new Date(c.last_inbound_at) > new Date(c.last_read_at));
-      const keepConvo = { all: () => true, unread, sms: (c) => c.channel === "sms", email: (c) => c.channel === "email", human: (c) => !c.ai_handled && c.handover_at }[f] ?? (() => false);
+      const handed = (c) => !c.ai_handled && Boolean(c.handover_at) && c.status !== "closed";
+      const keepConvo = { all: () => true, messages: () => true, unread, sms: (c) => c.channel === "sms", email: (c) => c.channel === "email", human: handed, messages_human: handed }[f] ?? (() => false);
       const keepCall = { all: true, calls: true, missed: true, human: true }[f] ?? false;
       const rows = [
         ...convos().filter(keepConvo).map((c) => ({ kind: "convo", id: c.id, at: c.last_message_at, row: c })),

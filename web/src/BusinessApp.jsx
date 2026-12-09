@@ -380,7 +380,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "customers" && <CustomersPage workspace={workspace} query={search} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "calendar" && <CalendarPage workspace={workspace} industry={nav.data?.industry?.slug} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "calls" && <CallsPage key={callsFocus ?? "calls"} workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
-        redesign={redesign} industry={nav.data?.industry?.slug} focus={callsFocus} onGo={setPage} canGo={canGo} onNewCallback={() => setModal("callback")} />}
+        redesign={redesign} industry={nav.data?.industry?.slug} focus={callsFocus} onGo={setPage} canGo={canGo} onNewCallback={() => setModal("callback")} userId={userId} />}
       {key === "transcripts" && <CallsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} transcriptsOnly />}
       {key === "messages" && <MessagesPage workspace={workspace} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "receptionist" && <ReceptionistPage workspace={workspace} onNotice={setNotice} onReload={onReload} />}

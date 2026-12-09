@@ -27,8 +27,11 @@ async function open(browser, industry, width) {
   return { ctx, page, errors };
 }
 
-// texts and email only (owner, 9 Dec 2026, D-274): Unread, then the family's first written channel
-const FIRST = { hvac: "Texts", dental: "Texts", restaurant: "Texts", legal: "Email" };
+// texts and email only (owner, 9 Dec 2026, D-274): All (the server's messages filter), then the family's order
+const ORDER = {
+  hvac: ["All", "Unread", "Needs a person", "Texts", "Email"], dental: ["All", "Needs a person", "Unread", "Texts", "Email"],
+  restaurant: ["All", "Unread", "Texts", "Email", "Needs a person"], legal: ["All", "Unread", "Email", "Texts", "Needs a person"],
+};
 
 (async () => {
   const browser = await chromium.launch();
@@ -40,8 +43,9 @@ const FIRST = { hvac: "Texts", dental: "Texts", restaurant: "Texts", legal: "Ema
       const list = page.locator('[role="tablist"][aria-label="Inbox filter"]');
       check(`${name}: the filters are a tab list`, (await list.count()) === 1);
       const labels = await list.locator('[role="tab"] .zt-pill').evaluateAll((els) => els.map((e) => e.childNodes[0]?.textContent?.trim()));
-      check(`${name}: Unread, then the family's first written channel`, labels[0] === "Unread" && labels[1] === FIRST[industry], labels.join(", "));
-      check(`${name}: no call filters in the Inbox`, !labels.some((l) => /call|All|Needs a person/i.test(l)), labels.join(", "));
+      check(`${name}: All, then the family's order`, labels.join(",") === ORDER[industry].join(","), labels.join(", "));
+      check(`${name}: no call filters in the Inbox`, !labels.some((l) => /call/i.test(l)), labels.join(", "));
+      check(`${name}: opens on All`, (await list.locator('[role="tab"][aria-selected="true"] .zt-pill').evaluate((e) => e.childNodes[0]?.textContent?.trim())) === "All");
       check(`${name}: only Unread carries a count`, (await list.locator(".zt-badge").count()) <= 1);
       const tabs = list.locator('[role="tab"]');
       await tabs.first().focus();

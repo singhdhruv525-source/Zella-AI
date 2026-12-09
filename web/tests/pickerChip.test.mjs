@@ -3,7 +3,7 @@
 // may change it, and the Inbox's three option lists built from the values the server already stores.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assigneeOptions, chipView, pickerKey, priorityOptions, statusOptions, inboxCanEdit } from "../src/ui/pickerLogic.js";
+import { assigneeOptions, choiceOptions, chipView, pickerKey, priorityOptions, statusOptions, inboxCanEdit } from "../src/ui/pickerLogic.js";
 
 test("the menu's keyboard: arrows move and wrap, Home and End jump, Enter and Space choose, Escape closes, Tab leaves", () => {
   assert.deepEqual(pickerKey("ArrowDown", 0, 3), { move: 1 });
@@ -63,4 +63,20 @@ test("the chip shows the chosen option; an unknown value says so plainly; the ch
 test("viewers see the three fields as read only text; everyone else can change them", () => {
   assert.equal(inboxCanEdit("viewer"), false);
   for (const r of ["owner", "admin", "manager", "staff"]) assert.equal(inboxCanEdit(r), true, r);
+});
+
+test("a call's outcome: Not set first (muted), then the stored outcomes in their badge tones", () => {
+  const OUT = { resolved: "Resolved", booked: "Booked", callback_needed: "Callback needed", spam: "Spam" };
+  const TONE = { resolved: "success", booked: "success", callback_needed: "warning", spam: "" };
+  const opts = choiceOptions(OUT, TONE, "Not set");
+  assert.deepEqual(opts.map((o) => [o.value, o.label, o.tone]), [["", "Not set", "neutral"], ["resolved", "Resolved", "success"],
+    ["booked", "Booked", "success"], ["callback_needed", "Callback needed", "warning"], ["spam", "Spam", "neutral"]]);
+  assert.equal(opts[0].muted, true);
+  assert.equal(chipView(opts, "callback_needed").tone, "warning");
+  assert.equal(chipView(opts, "").label, "Not set");
+});
+
+test("a plain list of words (the hand over reasons) becomes choices whose value is the word", () => {
+  const opts = choiceOptions(["Caller asked for a person", "Emergency"]);
+  assert.deepEqual(opts.map((o) => [o.value, o.label, o.tone]), [["Caller asked for a person", "Caller asked for a person", "neutral"], ["Emergency", "Emergency", "neutral"]]);
 });

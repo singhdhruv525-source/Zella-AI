@@ -46,6 +46,18 @@ const selectedTab = (page) => page.locator('[role="tablist"][aria-label="Call fi
       const dialog = page.locator('[role="dialog"][aria-modal="true"]').filter({ hasText: "Transcript" });
       check(`${name}: a call opens with its transcript`, (await dialog.count()) === 1);
       if (width > 768) check(`${name}: on desktop it is the right-side drawer`, (await page.locator(".zp.zp-side.crm-drawer").count()) === 1);
+      // the owner, 9 Dec 2026: no plain selects; the outcome and the owner are picker chips (menu buttons)
+      check(`${name}: no plain selects in the call`, (await dialog.locator("select").count()) === 0, String(await dialog.locator("select").count()));
+      check(`${name}: What happened? and Assigned to are picker chips`, (await dialog.locator('button[aria-haspopup="menu"][aria-label^="What happened?"]').count()) === 1
+        && (await dialog.locator('button[aria-haspopup="menu"][aria-label^="Assigned to"]').count()) === 1);
+      if (width < 768) {
+        // on a phone the chip's choices open in a sheet above the call's own sheet, on top
+        await dialog.locator('button[aria-haspopup="menu"][aria-label^="What happened?"]').click(); await page.waitForTimeout(500);
+        const onTop = await page.evaluate(() => { const m = document.querySelector('.zpk-sheet [role="menuitemradio"]'); if (!m) return false;
+          const r = m.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(hit && m.contains(hit)); });
+        check(`${name}: the outcome choices open on top of the call`, onTop);
+        await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+      }
       await page.keyboard.press("Escape"); await page.waitForTimeout(500);
       check(`${name}: Escape closes it`, (await dialog.count()) === 0);
       check(`${name}: focus goes back to the row`, await opener.evaluate((el) => el === document.activeElement));

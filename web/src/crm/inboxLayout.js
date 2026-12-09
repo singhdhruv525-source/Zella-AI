@@ -6,14 +6,21 @@
 import { termSentence } from "../businessWorkspace.js";
 import { todayFamily } from "./todayLayout.js";
 
-// Owner, 9 Dec 2026 (D-274): calls have their own page, so the Inbox is texts and email (written channels) only. Of the
-// server's filters, Unread, Texts and Email hold only conversations; its All and Needs a person also hold calls, so they
-// are left out until the server can filter conversations alone (a small function change, reported to the owner).
-export const INBOX_FILTER_KEYS = ["unread", "sms", "email"];
-const LABEL = { unread: "Unread", sms: "Texts", email: "Email" };
+// Owner, 9 Dec 2026 (D-274): calls have their own page, so the Inbox is texts and email (written channels) only. All and
+// Needs a person are the server's conversation-only filters messages and messages_human (sql/zella_inbox_messages_filters.sql,
+// owner: "Yes, add both"; built, not applied: until it is, those two tabs say the Inbox couldn't load). Unread, Texts and
+// Email held only conversations already. The server's all, calls, missed and human (which hold calls) are not used.
+export const INBOX_FILTER_KEYS = ["messages", "unread", "messages_human", "sms", "email"];
+const LABEL = { messages: "All", unread: "Unread", messages_human: "Needs a person", sms: "Texts", email: "Email" };
 
-// After Unread, the channel each family hears from first.
-const WRITES_FIRST = new Set(["advisory", "commerce"]);   // clients and shoppers write: documents, orders and returns by email
+// After All, each family's order.
+const ORDER = {
+  field: ["unread", "messages_human", "sms", "email"],
+  health: ["messages_human", "unread", "sms", "email"],   // a patient waiting for the front desk comes first
+  advisory: ["unread", "email", "sms", "messages_human"],  // clients write: documents and questions by email
+  commerce: ["unread", "email", "sms", "messages_human"],  // order and return questions by email
+};
+const DEFAULT_ORDER = ["unread", "sms", "email", "messages_human"];   // customers text to confirm, move and ask
 
 const LEAD_ROLES = ["owner", "admin", "manager"];
 const WORK_ROLES = ["owner", "admin", "manager", "staff"];
@@ -22,12 +29,13 @@ export function inboxLayout({ industry, role, term, unread = 0 }) {
   const family = todayFamily(industry);
   const s = termSentence(term);
   const n = Number(unread) || 0;
-  const keys = ["unread", ...(WRITES_FIRST.has(family) ? ["email", "sms"] : ["sms", "email"])];
+  const keys = ["messages", ...(ORDER[family] ?? DEFAULT_ORDER)];
   return {
     family,
     title: "Inbox",
     line: n ? `${n} ${n === 1 ? "conversation" : "conversations"} unread` : `Every text and email from your ${s("customers")}`,
     filters: keys.map((k) => [k, LABEL[k]]),
+    initial: "messages",
     // only Unread has a count from the server; the others show none rather than a made up one
     counts: Object.fromEntries(keys.map((k) => [k, k === "unread" ? n : null])),
     unknown: `Unknown ${s("customer")}`,
