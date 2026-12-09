@@ -295,6 +295,15 @@ D1F() { q "select coalesce(data ->> '$2', 'absent') from public.billing_email_in
 evt evt_a3 invoice.payment_action_required "$(inv in_A3 open subscription_cycle 109900 0 A)" > /dev/null
 N=$(q "select title || ' ' || body from public.staff_notifications where business_id = '$BA' and kind = 'payment_failed' and title like '%confirm%' limit 1")
 [[ "$N" != *"stays on"* && "$N" == *"stopped"* ]] && ok "a bank check: never says service stays on" || bad "action: $N"
+# CodeAnt thread on #699 (sql/zella_billing_stop_words.sql:185): the stop belongs to the subscription, so an invoice
+# that isn't its current or next period's bill (an extra line's proration here) never says paying it turns service back
+# on, or that service is stopped until it is paid; its D1 carries stopped false
+q "delete from public.staff_notifications where business_id = '$BA'" > /dev/null
+evt evt_a4 invoice.payment_failed "$(inv in_A4 open subscription_update 5000 0 A insufficient_funds $NEXT)" > /dev/null
+N=$(note "$BA" payment_failed)
+[[ "$N" != *"Paying turns everything back on"* && "$N" != *"until the bill is paid"* && "$N" != none && "$(D1F "$BA" stopped in_A4)" != true ]] \
+  && ok "another invoice of a stopped business (an extra line's proration) never promises that paying it turns service back on" \
+  || bad "other invoice: $N / D1 stopped $(D1F "$BA" stopped in_A4)"
 q "drop function public.zella_payment_stop(uuid)" > /dev/null
 q "$GATE_DEF" > /dev/null || bad "gate put back"
 reset

@@ -29,6 +29,9 @@
 --      one check reports an actual stop (stopped) that is enforced (enforced), never the switch alone; D2 says it too.
 --      When the gate forwards, D1 and D2 also get fallbackPhone: the number the gate forwards to, so the email can say
 --      where calls go (CodeAnt on #699).
+--      The stop words (and stopped: true in D1 and D2) come only with the subscription's own plan bill for its current or
+--      next period: paying another invoice (an extra line's proration, an older period's) doesn't end the stop, so it
+--      never says it does (CodeAnt thread on #699).
 -- The notice for automatic payment off at the renewal date (renewal_unpaid, D-137) is the payment stop notice of #691
 -- (one notice per stop); no D1 is added for it.
 -- Who can do what after it: unchanged; server only (create or replace keeps the grants).
@@ -71,7 +74,7 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
     "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
-    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "ba858e5f622b2324e4c69eb7eac84fd1"],
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "ed60db8b41acccbc93bc7f29e5590b89"],
     "public.zella_admin_platform_email_release(uuid,text)": ["c0fe74e7fde7d1f56e97991dc7022b74", "14adb301abe8139b655aecccd26ef63f"]
   }';
 begin
@@ -119,7 +122,7 @@ end $$;
 
 create or replace function public.zella_stripe_payment_problem(e public.billing_events, o jsonb, p_kind text) returns text
 language plpgsql security definer set search_path = public as $$
-declare b jsonb := public.zella_stripe_bind_invoice(o, false); v_on boolean; v_stopped boolean := false; v_fwd boolean := false; v_gate jsonb; v_stop jsonb; v_num text; v_biz uuid := (b ->> 'business_id')::uuid; inv public.billing_invoices; s public.subscriptions;
+declare b jsonb := public.zella_stripe_bind_invoice(o, false); v_on boolean; v_stopped boolean := false; v_own boolean := false; v_fwd boolean := false; v_gate jsonb; v_stop jsonb; v_num text; v_biz uuid := (b ->> 'business_id')::uuid; inv public.billing_invoices; s public.subscriptions;
   v_line_start timestamptz := (select max(to_timestamp((x #>> '{period,start}')::double precision)) from jsonb_array_elements(coalesce(o #> '{lines,data}', '[]'::jsonb)) x);
 begin
   perform set_config('zella.invoice_problem', jsonb_build_object('invoice', o ->> 'id', 'kind', p_kind, 'retry', o ->> 'next_payment_attempt',
@@ -148,7 +151,14 @@ begin
                when s.id is not null and s.provider = 'stripe' and coalesce(b ->> 'subscription', '') <> ''
                     and s.external_subscription_id is not distinct from b ->> 'subscription'
                then coalesce(s.metadata ->> 'collection_method', 'charge_automatically') <> 'send_invoice' end;
-  if to_regprocedure('public.zella_payment_stop(uuid)') is not null then
+  -- the stop is the subscription's (zella_payment_stop), and paying ends it only when this invoice is the plan bill of
+  -- the subscription's current or next period, the same test as the past_due step above without its status (CodeAnt
+  -- thread on #699): another invoice (an extra line's proration, an older period's bill, another subscription's) says
+  -- nothing about the stop, so it never promises that paying it turns service back on, and its D1/D2 carry stopped false
+  v_own := coalesce(b ->> 'link_kind' = 'subscription' and s.id is not null and o ->> 'billing_reason' in ('subscription_cycle', 'subscription_create')
+     and s.external_subscription_id is not distinct from b ->> 'subscription'
+     and (s.current_period_start is null or v_line_start is null or v_line_start > s.current_period_start), false);
+  if v_own and to_regprocedure('public.zella_payment_stop(uuid)') is not null then
     -- an actual stop that is enforced: both facts of the one check, never the switch alone (CodeAnt on #699), from one
     -- answer read once, so two reads can never combine into a stop no single answer reported (CodeAnt round 11)
     execute 'select public.zella_payment_stop($1)' into v_stop using v_biz;
