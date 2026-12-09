@@ -2098,8 +2098,11 @@ turned on only by the owner, one business first. Each step needs the owner's app
    must be off). Also confirm read only that the ten functions the file changes have the md5s in its header.
 2. Apply `sql/zella_google_profile_sign_in.sql` in its place in `docs/admin/deploy-order.txt`: only after
    `sql/zella_business_email_mailbox.sql`, `sql/zella_business_clock.sql` and #682's `sql/zella_payment_stop_sends.sql`
-   are applied (steps 4 and 5 say why; their version guards accept only the versions from before this file). Read
-   committed; it takes the schema change lock. Verify:
+   are applied (steps 4 and 5 say why; their version guards accept only the versions from before this file). #682 is
+   not merged yet (9 Dec 2026): its file and its line in `docs/admin/deploy-order.txt` arrive with it, so #682 merges
+   before this pull request, and this step can't be approved or rehearsed until both are on main (CodeAnt on #268;
+   `tests/google_profile/run.sh` makes #682's change itself meanwhile). Read committed; it takes the schema change
+   lock. Verify:
    `select count(*) from public.zella_function_archive where migration = 'zella_google_profile_sign_in';` is 10, and
    `select count(*) from public.review_sources where verification = 'google_sign_in';` is 0.
    Until the Reviews page update ships, the old "enter the two numbers" form answers with an error and saves nothing.
