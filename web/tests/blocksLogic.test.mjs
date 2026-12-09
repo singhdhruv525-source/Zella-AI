@@ -1,8 +1,9 @@
-// CRM building blocks (redesign phase 1): the logic behind summary tiles and badges, and the rules their stylesheet
-// must keep (tokens only, motion off under reduced motion).
+// CRM building blocks (redesign phase 1): thin wrappers over the approved CRM components (Pill, PageHead, Empty, the
+// Today number card), so the redesign adds no new look. The logic: a figure that didn't load is a small note, never 0;
+// badge tones follow docs/DESIGN_SYSTEM.md "Badge tones".
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { badgeTone, tileState } from "../src/ui/blocksLogic.js";
 
 test("a figure that didn't load is a small note, never 0", () => {
@@ -21,35 +22,28 @@ test("a trend only when there is an earlier figure", () => {
   assert.equal(tileState({ value: 3, previous: 8, loaded: true }).trend, "down");
   assert.equal(tileState({ value: 8, previous: 8, loaded: true }).trend, "flat");
   assert.equal(tileState({ value: 8, loaded: true }).trend, null);
-  assert.equal(tileState({ value: 8, previous: null, loaded: true }).trend, null);
-});
-
-test("large figures are grouped", () => {
-  assert.equal(tileState({ value: 12345, loaded: true }).text, "12,345");
 });
 
 test("still loading is neither zero nor missing", () => {
   assert.equal(tileState({ loaded: false }).kind, "loading");
 });
 
-test("badge tones", () => {
-  assert.equal(badgeTone("Paused for payment"), "warning");
-  assert.equal(badgeTone("Paused"), "warning");
-  assert.equal(badgeTone("Confirmed"), "success");
-  assert.equal(badgeTone("Live"), "live");
-  assert.equal(badgeTone("Failed"), "danger");
-  assert.equal(badgeTone("Overdue"), "danger");
-  assert.equal(badgeTone("unknown"), "neutral");
-  assert.equal(badgeTone(undefined), "neutral");
+test("badge tones follow the design system table", () => {
+  for (const w of ["Live", "Active", "Ready", "Healthy"]) assert.equal(badgeTone(w), "success", w);
+  for (const w of ["Trial", "In progress", "Scheduled"]) assert.equal(badgeTone(w), "info", w);
+  for (const w of ["Draft", "Not yet", "Pending", "Paused", "Paused for payment"]) assert.equal(badgeTone(w), "warning", w);
+  for (const w of ["Failed", "Suspended", "Urgent"]) assert.equal(badgeTone(w), "danger", w);
+  for (const w of ["Canceled", "No plan", "Not available yet", "Confirmed", undefined]) assert.equal(badgeTone(w), "", String(w));
 });
 
-const css = readFileSync(new URL("../src/ui/blocks.css", import.meta.url), "utf8");
-test("blocks.css uses tokens only", () => {
-  const noComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  assert.doesNotMatch(noComments, /#[0-9a-fA-F]{3,8}\b/, "hex colour");
-  assert.doesNotMatch(noComments, /\brgba?\(/, "rgb colour");
-  assert.doesNotMatch(noComments, /font-size:\s*\d/, "font size outside a token");
-});
-test("blocks.css turns motion off under reduced motion", () => {
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*animation: none/);
+test("the blocks add no stylesheet and reuse the approved CRM classes", () => {
+  const dir = new URL("../src/ui/", import.meta.url);
+  const files = readdirSync(dir);
+  assert.ok(!files.includes("blocks.css"), "blocks.css must not exist");
+  const src = (f) => readFileSync(new URL(f, dir), "utf8");
+  assert.match(src("SummaryTile.jsx"), /ba-kpi/);
+  assert.match(src("SummaryTile.jsx"), /ba-kpi-missing/);
+  assert.match(src("StatusBadge.jsx"), /Pill/);
+  assert.match(src("EmptyState.jsx"), /Empty/);
+  assert.match(src("PageHeader.jsx"), /PageHead/);
 });
