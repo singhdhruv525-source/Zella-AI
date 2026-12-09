@@ -78,7 +78,7 @@ q "update public.industries set identity = public.zella_industry_identity_seed(s
 # fed through a fifo) and stays open until told to commit; pg_stat_activity shows when it holds its row, pg_locks (after
 # pg_stat_clear_snapshot()) when the rollback waits for it. Only then does the save commit.
 # an interrupted run still removes the fifo's folder and ends both sessions (CodeAnt nitpick on #750): the claim library
-# owns the EXIT trap and runs zclaim_on_exit before its drops
+# owns the EXIT trap and runs zclaim_on_exit after it drops the run's databases (their drops end these sessions first)
 HOLDP=""; RBP=""; HDIR=""
 zclaim_on_exit() { local p; for p in $HOLDP $RBP; do kill "$p" 2> /dev/null; wait "$p" 2> /dev/null; done; [ -z "$HDIR" ] || rm -rf "$HDIR"; }
 HAPP="zii_save_$$_$RANDOM"; RAPP="zii_rb_$$_$RANDOM"; HDIR=$(mktemp -d); mkfifo "$HDIR/in"; ROUT="$HDIR/rb.out"
@@ -86,11 +86,12 @@ PGAPPNAME=$HAPP "${P[@]}" < "$HDIR/in" > /dev/null 2>&1 & HOLDP=$!
 exec {HIN}> "$HDIR/in"
 ( printf "begin; update public.industries set identity = '%s'::jsonb where id = '%s';\n" "$GOOD" "$DENT" >&"$HIN" ) 2> /dev/null
 seen() { q "select pg_stat_clear_snapshot(); $1" | tail -1; }
-for i in $(seq 1 3000); do [ "$(seen "select count(*) from pg_stat_activity where application_name = '$HAPP' and state = 'idle in transaction'")" = 1 ] && break; done
+# polls are paced (CodeAnt nitpick on #750): at most 600 checks 0.1 s apart (60 s), never a tight loop of psql starts
+for i in $(seq 1 600); do [ "$(seen "select count(*) from pg_stat_activity where application_name = '$HAPP' and state = 'idle in transaction'")" = 1 ] && break; sleep 0.1; done
 ( PGAPPNAME=$RAPP "${P[@]}" -f "$RB" > "$ROUT" 2>&1 ) & RBP=$!
-waited=0; for i in $(seq 1 3000); do
+waited=0; for i in $(seq 1 600); do
   [ "$(seen "select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$RAPP' and not l.granted")" -ge 1 ] && { waited=1; break; }
-  kill -0 $RBP 2> /dev/null || break
+  kill -0 $RBP 2> /dev/null || break; sleep 0.1
 done
 ( printf 'commit;\n\\q\n' >&"$HIN" ) 2> /dev/null; exec {HIN}>&-
 wait $HOLDP; wait $RBP; RACE=$(cat "$ROUT"); rm -rf "$HDIR"; HOLDP=""; RBP=""; HDIR=""   # their own jobs only: a bare wait would also wait for the claim session
