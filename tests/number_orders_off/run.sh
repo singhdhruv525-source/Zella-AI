@@ -139,6 +139,14 @@ q "delete from $ARC; insert into public.zella_function_archive select * from pub
 q "insert into public.zella_function_archive select * from public.zt_arc" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(md "$REQ")$(md "$CLM")" = "$R0$C0" ] \
   && ok "an archive row left with the earlier version in place is refused, never overwritten" || bad "stale archive row"
+# CodeAnt nitpick on #401 (rollback:27-30): with both functions already the earlier versions, a leftover archive row is
+# removed only when it is exactly the paired original; a changed one stops the rollback (ROLLBACK_DRIFT), kept as it is
+q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_number_order_requests_off' and signature = 'public.$CLM'" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(q "select count(*) from $ARC")" = 1 ] && [ "$(md "$REQ")$(md "$CLM")" = "$R0$C0" ] \
+  && ok "with the earlier versions in place, a changed leftover archive row stops the rollback (kept, nothing changed)" || bad "leftover archive row drift: $(q "select count(*) from $ARC")"
+q "delete from $ARC; insert into public.zella_function_archive select * from public.zt_arc" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(q "select count(*) from $ARC")" = 0 ] && ok "an exact leftover archive row is removed" || bad "leftover exact row"
+q "insert into public.zella_function_archive select * from public.zt_arc" > /dev/null
 q "delete from $ARC; drop table public.zt_arc" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md "$REQ")$(md "$CLM")" = "$R1$C1" ] && ok "applies once the stale row is gone" || bad "re-apply after stale row"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.$CLM'::regprocedure), 'declare o', 'declare  o'); end \$\$" > /dev/null

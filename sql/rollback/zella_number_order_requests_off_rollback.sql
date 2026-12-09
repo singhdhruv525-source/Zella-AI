@@ -25,6 +25,11 @@ begin
     select definition, definition_md5 into a from public.zella_function_archive
      where migration = 'zella_number_order_requests_off' and signature = f.sig;
     if h = f.old_md5 then
+      -- already the earlier version: a leftover archive row goes only when it is exactly the paired original
+      -- (CodeAnt nitpick on #401); anything else is drift, never silently discarded
+      if found and (a.definition_md5 is distinct from f.old_md5 or md5(a.definition) is distinct from f.old_md5) then
+        raise exception 'ROLLBACK_DRIFT: the leftover archived version of % is not % (stored %, text %)', f.sig, f.old_md5, a.definition_md5, md5(a.definition);
+      end if;
       delete from public.zella_function_archive where migration = 'zella_number_order_requests_off' and signature = f.sig;
       continue;
     end if;

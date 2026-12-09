@@ -199,3 +199,12 @@ test("the Orders and moves buttons are 44 px targets on a phone (UX-19)", () => 
   const css = readFileSync(new URL("../src/OwnerPages.css", import.meta.url), "utf8");
   assert.match(css, /@media \(max-width: 760px\) \{ \.po-actions > button \{[^}]*min-height: var\(--zella-tap-min\);/);
 });
+
+// CodeAnt design nitpick on #401 (ProviderOrders.jsx:45): the Switches link inside "Number ordering is off" is reached
+// on phones too, so it keeps its inline look but is at least the tap size (--zella-tap-min, 44px), not .ap-link's 32px
+test("the Switches link in the ordering-off note is tap sized", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /className="ap-link ap-link--tap" onClick=\{\(\) => navigate\("\/ai-phone\/switches"\)\}/);
+  const css = readFileSync(new URL("../src/admin/aiphone/aiPhone.css", import.meta.url), "utf8");
+  assert.match(css, /\.ap-link--tap \{ min-height: var\(--zella-tap-min\); \}/);
+});
