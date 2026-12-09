@@ -12,6 +12,10 @@
 // Echo hash (§3.7): Vapi's answer projected onto exactly the key paths that were sent, canonicalised (keys sorted),
 // SHA-256 hex. Defaults Vapi fills in are not drift; a hand edit of anything sent is. It is only compared with hashes
 // this worker made.
+// Woken by events (sql/zella_assistant_sync_wake.sql): marking a business wanted or dirty makes the database call this
+// function once per debounced moment with { task: 'sync', not_before } and X-Zella-Secret (kept in Vault, checked by
+// zella_assistant_sync_check). It answers 202 at once and runs the queue at not_before in the background
+// (EdgeRuntime.waitUntil); a timer every 15 minutes is only the safety net, and calls nothing when nothing is due.
 // Orphan sweep ({"task":"orphans"}, daily, §3.6): lists every assistant (paged) and hands those with Zella Voice metadata
 // to zella_assistant_queue_orphans, which decides; anything else is only counted.
 // No retries here and nothing written but through those functions. A database that can't be asked at dispatch sends
@@ -22,7 +26,10 @@ import { readJsonLimited } from "../_shared/body.ts";
 export type Deps = {
   rpc: (fn: string, args: Record<string, unknown>) => Promise<{ ok: boolean; data: unknown }>;
   vapi: VapiApi;
+  sleep?: (ms: number) => Promise<void>;   // waits until a wake's not_before (tests pass their own)
 };
+// the database's wake asks for a run at most this far ahead (its debounce is 60 s)
+const MAX_WAIT_MS = 70_000;
 type Json = Record<string, unknown>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const obj = (v: unknown): v is Json => !!v && typeof v === "object" && !Array.isArray(v);
@@ -205,12 +212,6 @@ export async function handle(req: Request, deps?: Deps): Promise<Response> {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const base = Deno.env.get("SUPABASE_URL") ?? "", server = Deno.env.get("ZELLA_SERVER_SECRET_KEY") ?? "", vapiKey = Deno.env.get("VAPI_API_KEY") ?? "";
   if (!base || server.length < 20) return json({ error: "not_configured" }, 503);
-  if (!same(req.headers.get("authorization") ?? "", `Bearer ${server}`)) return json({ error: "server_only" }, 401);
-  const body = await readJsonLimited(req, 1024);
-  if (!body.ok) return json({ error: body.error }, body.error === "too_large" ? 413 : 400);
-  const task = obj(body.value) ? body.value.task ?? "sync" : null;
-  if (task !== "sync" && task !== "orphans") return json({ error: "bad_task" }, 400);
-  if (!vapiKey) return json({ error: "not_configured" }, 503);
   const d: Deps = deps ?? {
     rpc: async (fn, args) => {
       const r = await fetch(`${base}/rest/v1/rpc/${fn}`, { method: "POST", headers: { "Content-Type": "application/json", apikey: server, Authorization: `Bearer ${server}` },
@@ -219,10 +220,35 @@ export async function handle(req: Request, deps?: Deps): Promise<Response> {
     },
     vapi: vapiApi(providerBase(Deno.env.get("VAPI_API_BASE")), vapiKey),
   };
-  const started = Date.now();
-  const out = task === "orphans" ? await runOrphans(d, true) : await runOnce(d, true);
-  // outcome and timing only (BE-7, PRV-7): never an id, a payload or a provider body
-  console.log(JSON.stringify({ fn: "assistant-sync", task, ms: Date.now() - started, ...out }));
+  // the server key, or the database's wake secret (Vault), checked by the database; nothing is asked without a header
+  if (!same(req.headers.get("authorization") ?? "", `Bearer ${server}`)) {
+    const secret = (req.headers.get("x-zella-secret") ?? "").slice(0, 200);
+    const ok = secret.length >= 32 ? await d.rpc("zella_assistant_sync_check", { p_secret: secret }) : null;
+    if (!ok?.ok || ok.data !== true) return json({ error: "server_only" }, 401);
+  }
+  const body = await readJsonLimited(req, 1024);
+  if (!body.ok) return json({ error: body.error }, body.error === "too_large" ? 413 : 400);
+  const task = obj(body.value) ? body.value.task ?? "sync" : null;
+  if (task !== "sync" && task !== "orphans") return json({ error: "bad_task" }, 400);
+  const nb = obj(body.value) ? body.value.not_before : undefined;
+  if (nb !== undefined && (typeof nb !== "string" || !Number.isFinite(Date.parse(nb)))) return json({ error: "bad_not_before" }, 400);
+  if (!vapiKey) return json({ error: "not_configured" }, 503);
+  const wait = typeof nb === "string" ? Math.min(Math.max(Date.parse(nb) - Date.now(), 0), MAX_WAIT_MS) : 0;
+  const run = async () => {
+    if (wait > 0) await (d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(wait);
+    const started = Date.now();
+    const out = task === "orphans" ? await runOrphans(d, true) : await runOnce(d, true);
+    // outcome and timing only (BE-7, PRV-7): never an id, a payload or a provider body
+    console.log(JSON.stringify({ fn: "assistant-sync", task, waited_ms: wait, ms: Date.now() - started, ...out }));
+    return out;
+  };
+  // a wake: answer at once (pg_net never waits) and run at not_before in the background, where the runtime allows it
+  const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  if (nb !== undefined && typeof rt?.waitUntil === "function") {
+    rt.waitUntil(run().catch(() => undefined));
+    return json({ accepted: true, waited_ms: wait }, 202);
+  }
+  const out = await run();
   if ("dispatch_failed" in out && out.dispatch_failed > 0) return json({ ...out, error: "dispatch_failed" }, 502);
   if ("error" in out) return json(out, out.error === "not_configured" ? 503 : 502);
   return json(out);
