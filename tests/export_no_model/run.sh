@@ -167,8 +167,15 @@ echo "do \$w\$ declare t timestamptz := clock_timestamp() + interval '30 seconds
                              where a.datname = current_database() and a.application_name = '$XAPP' and l.locktype = 'advisory' and not l.granted);
           if clock_timestamp() > t then raise exception 'RACE_TIMEOUT: the file never waited for the schema change lock'; end if;
         end loop;
+        -- fails fast, never waits forever holding the lock (CodeAnt on #283): no ready export (the fixture is missing)
+        -- fails at once; the expiry it waits past is 2 seconds away, so 30 seconds is the bound
         select max(expires_at) into e from public.business_export_jobs where status = 'ready';
-        loop exit when clock_timestamp() > e + interval '10 minutes'; end loop;
+        if e is null then raise exception 'RACE_FIXTURE: no ready export to wait past (the ready-export fixture is missing)'; end if;
+        t := clock_timestamp() + interval '30 seconds';
+        loop
+          exit when clock_timestamp() > e + interval '10 minutes';
+          if clock_timestamp() > t then raise exception 'RACE_TIMEOUT: the ready export did not expire within 30 seconds'; end if;
+        end loop;
       end \$w\$; select 'released';" >&"$XH_IN"
 got=""; read -r -t 60 got <&"$XH_OUT" || true
 [ -z "$got" ] && { read -r -t 60 got <&"$XH_OUT" || true; }
