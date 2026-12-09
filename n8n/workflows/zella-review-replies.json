@@ -33,7 +33,7 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ p_limit: 10 }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_limit: 2 }) }}",
         "options": {
           "timeout": 30000
         }
@@ -56,7 +56,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Review Replies: the Google Business Profile address for one connected location. Only numeric ids chosen by\n// the business's owner ever reach the URL. Reviews are read newest-first, 50 at a time (every 6 hours).\nconst s = $json || {};\nconst ok = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);\nif (!ok(s.account_id) || !ok(s.location_id) || typeof s.business_id !== 'string') return { json: { skip: true } };\nreturn { json: { skip: false, business_id: s.business_id,\n  url: 'https://mybusiness.googleapis.com/v4/accounts/' + s.account_id + '/locations/' + s.location_id + '/reviews?pageSize=50&orderBy=updateTime%20desc' } };\n"
+        "jsCode": "// Zella Voice - Review Replies: the Google Business Profile address for one connected location. Only numeric ids chosen by\n// the business's owner ever reach the URL. Every fetch starts from the newest reviews (50 a page, updated first) and\n// pages back only until it meets reviews already read: the claim's seen_until, the newest update time the database has\n// read for this link (backend review of #270). A regular fetch that filled its 4 pages before it met them carries on from\n// where it stopped: the claim's resume_token, Google's own nextPageToken, sent encoded (owner P3 on #270); it counts as\n// seen in this fetch, so Google naming it again ends the fetch.\nconst s = $json || {};\nconst ok = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);\nif (!ok(s.account_id) || !ok(s.location_id) || typeof s.business_id !== 'string') return { json: { skip: true } };\n// the claim the database gave for this fetch: the key request names it, and the database hands the token only for it\nconst claim = typeof s.claim === 'string' && s.claim ? s.claim : null;\nconst seen_until = typeof s.seen_until === 'string' && /^\\d{4}-\\d{2}-\\d{2}T/.test(s.seen_until) && Number.isFinite(Date.parse(s.seen_until)) ? s.seen_until : null;\nconst base_url = 'https://mybusiness.googleapis.com/v4/accounts/' + s.account_id + '/locations/' + s.location_id + '/reviews?pageSize=50&orderBy=updateTime%20desc';\nconst t = s.resume_token;\nconst start_token = typeof t === 'string' && t.length >= 1 && t.length <= 2048 && !/[\\u0000-\\u001f\\u007f]/.test(t) ? t : null;\nreturn { json: { skip: false, business_id: s.business_id, claim, account_id: s.account_id, location_id: s.location_id, seen_until, base_url, start_token,\n  url: start_token ? base_url + '&pageToken=' + encodeURIComponent(start_token) : base_url } };\n"
       },
       "id": "ba562446-3e20-451f-8791-3aa3a19d6da5",
       "name": "Plan fetch",
@@ -102,9 +102,232 @@
     },
     {
       "parameters": {
-        "method": "GET",
-        "url": "={{ $json.url }}",
-        "authentication": "none",
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_google_profile_credentials",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_business_id: $json.business_id, p_claim: $json.claim }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "177a439b-9ac7-4bf3-8d8b-a3bc3b023a4f",
+      "name": "Get fetch key",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        -100
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Review Replies: after the database handed out this business's Google sign-in for the fetch or post the\n// worker holds right now (zella_google_profile_credentials; D-87), get ready to ask Google for a short-lived access\n// token. Anything else (no claim, not connected, reviews_live off) stops here and is reported as a failed attempt.\n// The key comes with the sign-in it is from (sign_in); a refusal names it, so a late refusal for an earlier sign-in's\n// token changes nothing once the owner connected again (zella_google_profile_refused).\n// The refresh token passes through this run only; this workflow keeps no execution data.\nconst plan = $('Plan fetch').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : {};\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nif (!(status >= 200 && status < 300) || typeof b.refresh_token !== 'string' || !b.refresh_token || typeof b.sign_in !== 'string' || !UUID.test(b.sign_in)) {\n  return { json: { key_fail: 'no_key', business_id: plan.business_id, token_form: null, sign_in: null } };\n}\nreturn { json: { key_fail: null, business_id: plan.business_id, token_form: { refresh_token: b.refresh_token }, sign_in: b.sign_in } };\n"
+      },
+      "id": "6e1f0c00-3221-44c6-8b89-0cc48e08fc66",
+      "name": "Plan fetch token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "d60944a3-b698-48e7-8aa6-2ae1383185fc",
+              "leftValue": "={{ !$json.key_fail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "05736d87-ce5d-423b-8b62-97453b12576c",
+      "name": "Fetch key ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://oauth2.googleapis.com/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "refresh_token"
+            },
+            {
+              "name": "refresh_token",
+              "value": "={{ $('Plan fetch token').item.json.token_form.refresh_token }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "9926a5ea-8fd8-4289-8f0b-63ed86840f5d",
+      "name": "Get fetch token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        -100
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Voice Google profile client"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Review Replies: Google's answer to the token exchange. An access token goes on to the one Google call;\n// a refused sign-in (invalid_grant: the owner removed access or the token expired) is reported to the database,\n// which asks the owner to connect Google again; anything else, a 401 included (Zella Voice's own client credentials,\n// invalid_client, never the owner's sign-in), counts as a failed attempt and is retried later. A 401 from the Business\n// Profile API itself, with the owner's fresh access token, is the owner's refusal and is reported by the workflow.\n// Only a short name is kept, never Google's text.\nconst plan = $('Plan fetch').item.json;\nconst status = Number($json.statusCode);\nconst t = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : {};\nif (status >= 200 && status < 300 && typeof t.access_token === 'string' && t.access_token) {\n  return { json: { token_fail: null, business_id: plan.business_id, access_token: t.access_token } };\n}\nreturn { json: { token_fail: t.error === 'invalid_grant' ? 'sign_in' : 'token_failed', business_id: plan.business_id, access_token: null } };\n"
+      },
+      "id": "f556b277-87b5-43b4-8de2-38e5491262e1",
+      "name": "Read fetch token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "dea81bd3-e5dd-46e2-8efd-6b755fb5c8b9",
+              "leftValue": "={{ !$json.token_fail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "921e7726-f92c-4ea1-8d64-e18e92ac3e3f",
+      "name": "Fetch token ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "68fd19b2-a95b-4538-825c-2928571b7e88",
+              "leftValue": "={{ $json.token_fail === 'sign_in' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0251ca5d-2965-421f-8548-dc04d0d9a2b0",
+      "name": "Fetch sign-in refused",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_google_profile_refused",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_business_id: $json.business_id, p_reason: 'invalid_grant', p_sign_in: $('Plan fetch token').item.json.sign_in }) }}",
         "options": {
           "response": {
             "response": {
@@ -116,33 +339,189 @@
           "timeout": 30000
         }
       },
+      "id": "9db3f576-aaf9-4992-8ae1-e486cfc4af99",
+      "name": "Report fetch refused",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        20
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "if ($json.next_url) return { json: { ...$json, url: $json.next_url } };\nreturn { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').item.json.url, access_token: $json.access_token, pages: 0, items: [],\n  seen: $('Plan fetch').item.json.start_token ? [$('Plan fetch').item.json.start_token] : [] } };"
+      },
+      "id": "64f8d40c-60b0-49fb-84f9-9eac1d3f44c1",
+      "name": "Reviews page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.access_token }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 15000
+        }
+      },
       "id": "23fb279b-b627-4562-8c90-b6d2d14d8c24",
       "name": "Get Google reviews",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        960,
+        1680,
         -100
-      ]
+      ],
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Review Replies: keep only what the database stores from Google's answer (who, stars, text, when, any reply\n// already there). Anything unexpected is dropped; a failed request is reported as a failure.\nconst plan = $('Plan fetch').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : {};\nconst STARS = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };\nconst str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);\nconst items = (Array.isArray(b.reviews) ? b.reviews : []).slice(0, 200).map((r) => {\n  const o = r && typeof r === 'object' ? r : {};\n  return {\n    external_id: str(o.reviewId, 300),\n    author_name: str(o.reviewer && o.reviewer.displayName, 120),\n    rating: STARS[o.starRating] || null,\n    body: str(o.comment, 5000),\n    reviewed_at: str(o.createTime, 40),\n    existing_reply: str(o.reviewReply && o.reviewReply.comment, 4096),\n  };\n}).filter((x) => x.external_id && /^[A-Za-z0-9_-]+$/.test(x.external_id) && x.rating);\nreturn { json: { record: { p_business_id: plan.business_id, p_status_code: Number.isFinite(status) ? status : null, p_items: status >= 200 && status < 300 ? items : null } } };\n"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "bafeaec3-a06b-43dc-89e7-f35edc2eaf4d",
+              "leftValue": "={{ $json.statusCode === 401 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
-      "id": "3b28a7f7-126c-422e-8281-3457a8ef88a4",
-      "name": "Read reviews",
-      "type": "n8n-nodes-base.code",
+      "id": "c766b9ea-cfaa-45ab-8394-76a245da9fa3",
+      "name": "Reviews unauthorized",
+      "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        1200,
+        1800,
         -100
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_ingest",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_google_profile_refused",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_business_id: $('Plan fetch').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan fetch token').item.json.sign_in }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "e809a84f-4652-49bf-8b44-42bcf4568b35",
+      "name": "Report fetch unauthorized",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        20
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Review Replies: keep only what the database stores from Google's answer (who, stars, text, when, any reply\n// already there). Anything unexpected is dropped; a failed request is reported as a failure.\n// Only for this fetch's own claim (tenant review of #270): the page state paired with this item must be this claim's.\n// If it isn't (item pairing gone wrong with several businesses in one run), or there is none for a page Google answered,\n// the page may be another business's: nothing from it is kept, and a failed fetch is reported for this claim. Only\n// reviews that name this location (\"accounts/<account>/locations/<location>/reviews/<id>\") are kept; the database\n// checks the same (zella_review_ingest_for).\n// Paging (CodeAnt and backend review of #270): newest first, at most 4 pages of 50. The fetch ends at the last page, at a\n// page that reaches reviews already read (updated at or before the plan's seen_until), at a token seen before in this\n// fetch or one that can't be used, or at the fourth page. Stopped at the fourth page with more left, it hands where it\n// stopped (p_next_page) to the database, which on a regular fetch carries on from there at once, so nothing is skipped\n// (owner P3 on #270). A call that failed or timed out (the node goes on with the error) is a failed fetch.\nconst plan = $('Plan fetch').item.json;\nconst MAX_PAGES = 4;\nlet state = null;\ntry { state = $('Reviews page').item.json; } catch (e) { state = null; }\nconst status = Number($json.statusCode);\nconst record = (fields) => ({ json: { record: { p_business_id: plan.business_id, p_claim: plan.claim, ...fields } } });\nconst failed = (code) => record({ p_status_code: code, p_items: null, p_next_page: null });\nif (!(status >= 200 && status < 300)) return failed(Number.isFinite(status) ? status : null);\nif (!state || !plan.claim || state.claim !== plan.claim || !Array.isArray(state.items)) return failed(null);\nconst b = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : {};\nconst STARS = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };\nconst str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);\nconst where = 'accounts/' + plan.account_id + '/locations/' + plan.location_id + '/reviews/';\nconst list = (Array.isArray(b.reviews) ? b.reviews : []).slice(0, 50).map((r) => (r && typeof r === 'object' ? r : {}));\nconst items = state.items.concat(list.map((o) => ({\n  external_id: str(o.reviewId, 300),\n  name: str(o.name, 400),\n  author_name: str(o.reviewer && o.reviewer.displayName, 120),\n  rating: STARS[o.starRating] || null,\n  body: str(o.comment, 5000),\n  reviewed_at: str(o.createTime, 40),\n  update_time: str(o.updateTime, 40),\n  existing_reply: str(o.reviewReply && o.reviewReply.comment, 4096),\n})).filter((x) => x.external_id && /^[A-Za-z0-9_-]+$/.test(x.external_id) && x.rating && x.name === where + x.external_id)).slice(0, 200);\nconst pages = (Number(state.pages) || 0) + 1;\nconst seen = Array.isArray(state.seen) ? state.seen : [];\nconst known = plan.seen_until ? Date.parse(plan.seen_until) : NaN;\nconst reachedKnown = Number.isFinite(known) && list.some((o) => typeof o.updateTime === 'string' && Date.parse(o.updateTime) <= known);\nconst t = b.nextPageToken;\nconst next = typeof t === 'string' && t.length >= 1 && t.length <= 2048 && !/[\\u0000-\\u001f\\u007f]/.test(t) && !seen.includes(t) ? t : null;\nif (next && !reachedKnown && pages < MAX_PAGES) {\n  return { json: { record: null, claim: plan.claim, next_url: plan.base_url + '&pageToken=' + encodeURIComponent(next), access_token: state.access_token,\n    pages, items, seen: seen.concat([next]) } };\n}\nreturn record({ p_status_code: status, p_items: items, p_next_page: next && !reachedKnown ? next : null });\n"
+      },
+      "id": "3b28a7f7-126c-422e-8281-3457a8ef88a4",
+      "name": "Read reviews",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "fd8b2c2b-69b3-46db-8aec-90ad6ba4a304",
+              "leftValue": "={{ !!$json.next_url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5aef53b7-0616-419f-8ca6-6dda5c98a591",
+      "name": "More reviews",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_ingest_for",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
@@ -156,7 +535,7 @@
               "responseFormat": "json"
             }
           },
-          "timeout": 30000
+          "timeout": 10000
         }
       },
       "id": "6b64f2b7-f373-40d7-8c63-8ac25d1dab33",
@@ -164,7 +543,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1440,
+        2160,
         -100
       ],
       "credentials": {
@@ -366,7 +745,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Review Replies: post exactly the reply the owner approved, on exactly that Google review.\nconst r = $json || {};\nconst num = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);\nif (!r.review_id || !num(r.account_id) || !num(r.location_id) || typeof r.external_id !== 'string' || !/^[A-Za-z0-9_-]{1,300}$/.test(r.external_id)\n    || typeof r.reply !== 'string' || r.reply.length < 2 || r.reply.length > 4000) return { json: { skip: true, review_id: r.review_id || null } };\nreturn { json: { skip: false, review_id: r.review_id, body: { comment: r.reply },\n  url: 'https://mybusiness.googleapis.com/v4/accounts/' + r.account_id + '/locations/' + r.location_id + '/reviews/' + r.external_id + '/reply' } };\n"
+        "jsCode": "// Zella Voice - Review Replies: post exactly the reply the owner approved, on exactly that Google review, for the business\n// whose own Google sign-in will be used (D-87: its token is asked for by business_id, never a shared login). The claim\n// the database gave goes to its final check, so a worker whose claim timed out and was taken again never posts.\nconst r = $json || {};\nconst num = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);\nif (!r.review_id || typeof r.business_id !== 'string' || !r.business_id || !num(r.account_id) || !num(r.location_id) || typeof r.external_id !== 'string' || !/^[A-Za-z0-9_-]{1,300}$/.test(r.external_id)\n    || typeof r.reply !== 'string' || r.reply.length < 2 || r.reply.length > 4000 || typeof r.claim !== 'string' || !r.claim) return { json: { skip: true, review_id: r.review_id || null } };\n// review_url: the review itself, read again just before posting, so a review that already has a reply is not posted\n// review_name: Google's name of that review, which its answer must carry (tenant review of #270)\nconst review_name = 'accounts/' + r.account_id + '/locations/' + r.location_id + '/reviews/' + r.external_id;\nconst review_url = 'https://mybusiness.googleapis.com/v4/' + review_name;\nreturn { json: { skip: false, review_id: r.review_id, business_id: r.business_id, claim: r.claim, body: { comment: r.reply },\n  review_name, review_url, url: review_url + '/reply' } };\n"
       },
       "id": "048aef0d-36e9-4d3c-8744-c15366946c03",
       "name": "Plan post",
@@ -412,12 +791,701 @@
     },
     {
       "parameters": {
-        "method": "PUT",
-        "url": "={{ $json.url }}",
-        "authentication": "none",
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_google_profile_credentials",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "jsonBody": "={{ JSON.stringify({ p_business_id: $json.business_id, p_claim: $json.claim }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "89ce4af1-2f04-48a6-837a-14c450731f17",
+      "name": "Get post key",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        600
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Review Replies: after the database handed out this business's Google sign-in for the fetch or post the\n// worker holds right now (zella_google_profile_credentials; D-87), get ready to ask Google for a short-lived access\n// token. Anything else (no claim, not connected, reviews_live off) stops here and is reported as a failed attempt.\n// The key comes with the sign-in it is from (sign_in); a refusal names it, so a late refusal for an earlier sign-in's\n// token changes nothing once the owner connected again (zella_google_profile_refused).\n// The refresh token passes through this run only; this workflow keeps no execution data.\nconst plan = $('Plan post').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : {};\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nif (!(status >= 200 && status < 300) || typeof b.refresh_token !== 'string' || !b.refresh_token || typeof b.sign_in !== 'string' || !UUID.test(b.sign_in)) {\n  return { json: { key_fail: 'no_key', business_id: plan.business_id, token_form: null, sign_in: null } };\n}\nreturn { json: { key_fail: null, business_id: plan.business_id, token_form: { refresh_token: b.refresh_token }, sign_in: b.sign_in } };\n"
+      },
+      "id": "9acd072d-f479-416b-80f2-e9b397e8dfb6",
+      "name": "Plan post token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "ba8870da-ff43-4958-88d8-e8e76da0278f",
+              "leftValue": "={{ !$json.key_fail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "19bbe540-8392-4360-84a2-e9ebb1c2a87c",
+      "name": "Post key ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://oauth2.googleapis.com/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "refresh_token"
+            },
+            {
+              "name": "refresh_token",
+              "value": "={{ $('Plan post token').item.json.token_form.refresh_token }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "c87e9b7b-6c6b-4264-813b-a86b85d69c9e",
+      "name": "Get post token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        600
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Voice Google profile client"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Review Replies: Google's answer to the token exchange. An access token goes on to the one Google call;\n// a refused sign-in (invalid_grant: the owner removed access or the token expired) is reported to the database,\n// which asks the owner to connect Google again; anything else, a 401 included (Zella Voice's own client credentials,\n// invalid_client, never the owner's sign-in), counts as a failed attempt and is retried later. A 401 from the Business\n// Profile API itself, with the owner's fresh access token, is the owner's refusal and is reported by the workflow.\n// Only a short name is kept, never Google's text.\nconst plan = $('Plan post').item.json;\nconst status = Number($json.statusCode);\nconst t = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : {};\nif (status >= 200 && status < 300 && typeof t.access_token === 'string' && t.access_token) {\n  return { json: { token_fail: null, business_id: plan.business_id, access_token: t.access_token } };\n}\nreturn { json: { token_fail: t.error === 'invalid_grant' ? 'sign_in' : 'token_failed', business_id: plan.business_id, access_token: null } };\n"
+      },
+      "id": "026aece8-d728-49cc-8df8-731f6cf3255b",
+      "name": "Read post token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "e8555891-17c0-471c-8cf1-d728937ee17a",
+              "leftValue": "={{ !$json.token_fail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0ba3281c-6eef-42a4-8b43-46be2ce73dec",
+      "name": "Post token ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "f1209fba-e1ad-49c3-86b8-3f7b6a8d9bf3",
+              "leftValue": "={{ $json.token_fail === 'sign_in' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4ead009f-5309-4d05-8fd8-76106c634ec4",
+      "name": "Post sign-in refused",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_google_profile_refused",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_business_id: $json.business_id, p_reason: 'invalid_grant', p_sign_in: $('Plan post token').item.json.sign_in }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "2250ba80-499b-4fe0-844f-8daac0b57d14",
+      "name": "Report post refused",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        720
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_release",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "d6ead20b-adbc-4a36-8a52-015652bf7f0e",
+      "name": "Release reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        720
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_not_sent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'token', p_status_code: Number.isInteger($('Get post token').item.json.statusCode) ? $('Get post token').item.json.statusCode : null }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "b376b4ed-9b2e-4c35-8d34-4f98beedc531",
+      "name": "Record not sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        840
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_not_sent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'key', p_status_code: Number.isInteger($('Get post key').item.json.statusCode) ? $('Get post key').item.json.statusCode : null }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "3cfae1e2-7446-462d-8c06-ebd2fb534e30",
+      "name": "Record no key",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        840
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Plan post').item.json.review_url }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Read post token').item.json.access_token }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "c2350c74-5434-47f4-8da0-1b6afd7c3cb4",
+      "name": "Get review on Google",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        420
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Review Replies: the review as Google shows it now, read again just before the final check (owner P3 on\n// #270). Google may not change a review's update time when the owner replies on Google, so the fetch can't be trusted to\n// have seen it. clear: no reply yet, the worker goes on to the final check. replied: a reply is already there (ours from\n// an earlier try whose answer was lost, or the owner's own); not posted, the database records which\n// (zella_review_post_found_reply). failed: the review couldn't be read (an error, a timeout, an unexpected answer); not\n// posted this time, a failed attempt (zella_review_post_not_sent 'review'). Only the reply's words are kept.\n// The answer must name the planned review of the planned location (\"accounts/<a>/locations/<l>/reviews/<id>\"): one that\n// doesn't may be another review's (item pairing gone wrong), so nothing is taken from it and it counts as failed\n// (tenant review of #270); the database checks the same name before it records a reply found.\nlet want = null;\ntry { want = $('Plan post').item.json.review_name; } catch (e) { want = null; }\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : null;\nconst failed = { json: { state: 'failed', existing_reply: null, status: Number.isFinite(status) ? status : null, name: null } };\nif (!(status === 200) || !b || typeof want !== 'string' || !want || b.name !== want) return failed;\nconst said = b.reviewReply && typeof b.reviewReply === 'object' && typeof b.reviewReply.comment === 'string' ? b.reviewReply.comment.trim() : '';\nif (said) return { json: { state: 'replied', existing_reply: said.slice(0, 4096), status, name: want } };\nreturn { json: { state: 'clear', existing_reply: null, status, name: want } };\n"
+      },
+      "id": "0ef20466-79c3-45c1-8961-192e04407d1c",
+      "name": "Check review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "75d9ac81-9546-4a68-8b15-eeb1a0f7c2af",
+              "leftValue": "={{ $json.state === 'clear' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "89380f88-3edc-42fb-82cb-9fd1e017208c",
+      "name": "Review clear",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "00d83658-2108-428d-8fe1-cea31a9790b2",
+              "leftValue": "={{ $json.state === 'replied' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "004f3bc9-b2c2-45b0-8118-d767a223fba2",
+      "name": "Review replied",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_found_reply",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_name: $json.name, p_existing_reply: $json.existing_reply }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "4900ed09-e29c-490f-8678-dc8ff22c92bf",
+      "name": "Record found reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        760
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "e60182d8-ede5-4096-8f04-9d925496295a",
+              "leftValue": "={{ $json.status === 401 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "65a9a94e-a64b-4189-8a4d-24c94ef66428",
+      "name": "Review unauthorized",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_google_profile_refused",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_business_id: $('Plan post').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan post token').item.json.sign_in }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "3fdb431f-468b-4578-81a3-3d3687e2a43c",
+      "name": "Report review unauthorized",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        960
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_not_sent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'review', p_status_code: $json.status }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "d1685bc1-2536-4079-8e5d-caefe66d985b",
+      "name": "Record review not read",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        880
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_sign_in: $('Plan post token').item.json.sign_in }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "a5ac6ab5-e16e-450f-8f17-9899a0c565b4",
+      "name": "Final check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        480
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "5bcb8ff2-af82-4fcb-8fee-7173385ea547",
+              "leftValue": "={{ $json.statusCode === 200 && $json.body?.go === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "323f6e03-474a-4d9e-8930-8d2e29bb0f12",
+      "name": "Final check ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1620,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('Plan post').item.json.url }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Read post token').item.json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Plan post').item.json.body) }}",
         "options": {
           "response": {
             "response": {
@@ -434,28 +1502,96 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        960,
-        500
+        1680,
+        600
       ]
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "e1aea941-860c-4ec0-81b4-c2164934745a",
+              "leftValue": "={{ $json.statusCode === 401 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a6b508d1-0fc2-4ae0-8f15-6489565243e1",
+      "name": "Reply unauthorized",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_google_profile_refused",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_business_id: $('Plan post').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan post token').item.json.sign_in }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "083a8133-3555-4a57-86b7-4388100f98a3",
+      "name": "Report post unauthorized",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        720
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Review Replies: tell the database whether Google accepted the reply (it retries up to 5 times).\nconst plan = $('Plan post').item.json;\nconst status = Number($json.statusCode);\nreturn { json: { record: { p_review_id: plan.review_id, p_status_code: Number.isFinite(status) ? status : null } } };\n"
+        "jsCode": "// Zella Voice - Review Replies: tell the database whether Google accepted the reply (it retries up to 5 times), for the\n// claim that passed the final check only (zella_review_post_result_for; CodeAnt P2 on #267). A plan with no claim sends\n// none, and the database call then fails closed (it needs the claim).\nconst plan = $('Plan post').item.json;\nconst status = Number($json.statusCode);\nreturn { json: { record: { p_review_id: plan.review_id, ...(plan.claim ? { p_claim: plan.claim } : {}), p_status_code: Number.isFinite(status) ? status : null } } };\n"
       },
       "id": "4c6d268d-614a-4f2c-88a7-3ba8dafbadc2",
       "name": "Read result",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1200,
-        500
+        1920,
+        600
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_result",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_result_for",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
@@ -477,8 +1613,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1440,
-        500
+        2160,
+        600
       ],
       "credentials": {
         "httpCustomAuth": {
@@ -536,7 +1672,7 @@
       "main": [
         [
           {
-            "node": "Get Google reviews",
+            "node": "Get fetch key",
             "type": "main",
             "index": 0
           }
@@ -544,8 +1680,135 @@
         []
       ]
     },
+    "Get fetch key": {
+      "main": [
+        [
+          {
+            "node": "Plan fetch token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan fetch token": {
+      "main": [
+        [
+          {
+            "node": "Fetch key ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch key ok": {
+      "main": [
+        [
+          {
+            "node": "Get fetch token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get fetch token": {
+      "main": [
+        [
+          {
+            "node": "Read fetch token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read fetch token": {
+      "main": [
+        [
+          {
+            "node": "Fetch token ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch token ok": {
+      "main": [
+        [
+          {
+            "node": "Reviews page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch sign-in refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reviews page": {
+      "main": [
+        [
+          {
+            "node": "Get Google reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch sign-in refused": {
+      "main": [
+        [
+          {
+            "node": "Report fetch refused",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Get Google reviews": {
       "main": [
+        [
+          {
+            "node": "Reviews unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reviews unauthorized": {
+      "main": [
+        [
+          {
+            "node": "Report fetch unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Read reviews",
@@ -557,6 +1820,24 @@
     },
     "Read reviews": {
       "main": [
+        [
+          {
+            "node": "More reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "More reviews": {
+      "main": [
+        [
+          {
+            "node": "Reviews page",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Save reviews",
@@ -648,6 +1929,196 @@
       "main": [
         [
           {
+            "node": "Get post key",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Get post key": {
+      "main": [
+        [
+          {
+            "node": "Plan post token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan post token": {
+      "main": [
+        [
+          {
+            "node": "Post key ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post key ok": {
+      "main": [
+        [
+          {
+            "node": "Get post token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record no key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get post token": {
+      "main": [
+        [
+          {
+            "node": "Read post token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read post token": {
+      "main": [
+        [
+          {
+            "node": "Post token ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post token ok": {
+      "main": [
+        [
+          {
+            "node": "Get review on Google",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post sign-in refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get review on Google": {
+      "main": [
+        [
+          {
+            "node": "Check review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check review": {
+      "main": [
+        [
+          {
+            "node": "Review clear",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review clear": {
+      "main": [
+        [
+          {
+            "node": "Final check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review replied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review replied": {
+      "main": [
+        [
+          {
+            "node": "Record found reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review unauthorized": {
+      "main": [
+        [
+          {
+            "node": "Report review unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record review not read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report review unauthorized": {
+      "main": [
+        [
+          {
+            "node": "Release reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final check": {
+      "main": [
+        [
+          {
+            "node": "Final check ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final check ok": {
+      "main": [
+        [
+          {
             "node": "Post reply on Google",
             "type": "main",
             "index": 0
@@ -656,8 +2127,60 @@
         []
       ]
     },
+    "Post sign-in refused": {
+      "main": [
+        [
+          {
+            "node": "Report post refused",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record not sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report post refused": {
+      "main": [
+        [
+          {
+            "node": "Release reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Post reply on Google": {
       "main": [
+        [
+          {
+            "node": "Reply unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply unauthorized": {
+      "main": [
+        [
+          {
+            "node": "Report post unauthorized",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read result",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Read result",
@@ -684,7 +2207,10 @@
     "executionOrder": "v1",
     "executionTimeout": 300,
     "errorWorkflow": "4faaad69-b218-457c-86b2-974fd4ad915f",
-    "saveDataSuccessExecution": "none"
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
   },
   "pinData": {},
   "meta": {

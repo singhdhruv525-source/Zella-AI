@@ -221,3 +221,4 @@ zella_service_role_default_grants   # 8 Dec 2026 deploy follow-up: after zella_d
 # on audit_logs); no pending file replaces that function or changes audit_logs' policies
 zella_plan_audit_member_reads
 zella_google_profile_sign_in   # D-87, D-90 (#267): after zella_business_email_mailbox, zella_business_clock and #682's zella_payment_stop_sends (each one's version of the sign-in state issue, the schedule group and the review post claim accepted; theirs accept only production's)
+zella_review_post_result_brand   # BRD-1 (#270): needs only production's zella_review_post_result (no pending file replaces it; zella_review_post_result_for calls it)

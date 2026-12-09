@@ -887,7 +887,10 @@ most often needed:
   Google Cloud set up and is its own build, not #270. Until then, and as the safety net afterwards, the hourly poll
   (`zella_review_ingest_for` sets the next fetch an hour on; built on open PRs #267 and #270, off) picks them up;
   `zella_review_fetch_now` (server only) is ready for the push handler, which must find the business from the verified
-  link's unique `(provider, location_id)`, never from anything in the notification's payload (tenant review of #270). A regular fetch that fills its 4 pages before it
+  link's unique `(provider, location_id)`, never from anything in the notification's payload (tenant review of #270). The
+  owner's D-268 (event-based pickup through Pub/Sub) is that decision: decided, not built in #270; the hourly poll stays.
+  **D-267 (owner, 8 Dec 2026): the first import takes the newest 200 reviews (the 200 most recently updated)** and
+  stops there (4 pages of 50, no carry-on while nothing was read before; built and tested in #267 and #270). A regular fetch that fills its 4 pages before it
   meets what was read carries on at once from where it stopped; a review Google lists late with an older update time can
   still be missed (accepted), and with Google's offset-style page tokens a review deleted in the part already read during
   a sweep can shift one unread review past the token (read when next updated). A page token Google refuses twice before a

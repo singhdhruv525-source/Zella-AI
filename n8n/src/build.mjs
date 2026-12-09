@@ -1129,23 +1129,81 @@ const spamResponse = wf('Zella Voice - Spam Response', [
 });
 writeFileSync(join(out, 'zella-spam-response.json'), JSON.stringify(spamResponse, null, 2) + '\n');
 
-// Review replies: (1) read each connected Google Business Profile location's reviews every 6 hours, (2) AI rewrites of
+// Review replies: (1) read each connected Google Business Profile location's reviews every hour, the safety net (the owner
+// decided new reviews are picked up when they arrive, through Google's review notifications: decided, not built), from
+// the newest back only until reviews already read, at most 4 pages of 50 a fetch (a regular fetch that stops early
+// carries on at once), (2) AI rewrites of
 // the standard reply draft (only when review_ai_live is on), (3) post the replies an owner approved. Started by the
 // dispatcher only when something is waiting (nothing is claimed until reviews_live / review_ai_live are on).
-// The two Google boxes ship with NO credential: add the Google OAuth2 credential (scope business.manage) of the Google
-// account that manages the businesses' profiles by hand. The AI box ships with no credential either (Anthropic key).
-const googleBox = (name, pos, method, extra = {}) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
-  method, url: '={{ $json.url }}', authentication: 'none', ...extra,
+// Google (D-87, D-90; sql/zella_google_profile_sign_in.sql): each business's OWN Google sign-in, never a shared Zella
+// Voice login. For the one fetch or post it holds, the worker asks the database for that business's refresh token
+// (zella_google_profile_credentials), exchanges it for an access token with Zella Voice's own Google client (Custom Auth
+// credential "Zella Voice Google profile client": client_id and client_secret in the body), and sends that token in the
+// Google box's header; the Google boxes ship with NO credential. A refused sign-in (invalid_grant at the token
+// exchange, or a 401 from the Business Profile API with that fresh token, including the review read again just before posting) is reported
+// (zella_google_profile_refused, with the sign-in the token is from), which stops further claims and asks the owner to reconnect; a claimed reply is
+// given back with its attempt returned (zella_review_post_release), and a reply Google answered with a 401 is recorded as the attempt it was. Because a token passes through these runs, the workflow keeps no execution data.
+// The AI box ships with no credential either (Anthropic key).
+const googleBox = (name, pos, method, urlExpr, extra = {}) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
+  method, url: urlExpr, authentication: 'none',
+  sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $json.access_token }}' }] }, ...extra,
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
 });
+const profileToken = (name, pos, planToken) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
+  method: 'POST', url: 'https://oauth2.googleapis.com/token', authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
+  sendHeaders: true, headerParameters: { parameters: [{ name: 'Content-Type', value: 'application/x-www-form-urlencoded' }] },
+  sendBody: true, contentType: 'form-urlencoded',
+  bodyParameters: { parameters: [
+    { name: 'grant_type', value: 'refresh_token' },
+    { name: 'refresh_token', value: `={{ $('${planToken}').item.json.token_form.refresh_token }}` },
+  ] },
+  options: { timeout: 15000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Voice Google profile client' } }, onError: 'continueRegularOutput' });
+// the key, the token and the checks between them, for one branch (fetch or post)
+const profileSignIn = (label, plan, y) => [
+  { ...rpcNode(`Get ${label} key`, [840, y], 'zella_google_profile_credentials', '={{ JSON.stringify({ p_business_id: $json.business_id, p_claim: $json.claim }) }}', { full: true }),
+    onError: 'continueRegularOutput' },
+  code(`Plan ${label} token`, [960, y], 'review-token-plan.js', { PLAN: plan }),
+  ifBool(`${label[0].toUpperCase() + label.slice(1)} key ok`, [1080, y], '={{ !$json.key_fail }}'),
+  profileToken(`Get ${label} token`, [1200, y], `Plan ${label} token`),
+  code(`Read ${label} token`, [1320, y], 'review-token-read.js', { PLAN: plan }),
+  ifBool(`${label[0].toUpperCase() + label.slice(1)} token ok`, [1440, y], '={{ !$json.token_fail }}'),
+  ifBool(`${label[0].toUpperCase() + label.slice(1)} sign-in refused`, [1560, y + 120], "={{ $json.token_fail === 'sign_in' }}"),
+  rpcNode(`Report ${label} refused`, [1680, y + 120], 'zella_google_profile_refused', `={{ JSON.stringify({ p_business_id: $json.business_id, p_reason: 'invalid_grant', p_sign_in: $('Plan ${label} token').item.json.sign_in }) }}`, { full: true }),
+];
+// a 401 from the Business Profile API: the owner's access was withdrawn after the token was minted (CodeAnt on #270)
+const profileUnauthorized = (label, ifName, y) => [
+  ifBool(ifName, [1800, y], '={{ $json.statusCode === 401 }}'),
+  rpcNode(`Report ${label} unauthorized`, [1920, y + 120], 'zella_google_profile_refused',
+    `={{ JSON.stringify({ p_business_id: $('Plan ${label}').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan ${label} token').item.json.sign_in }) }}`, { full: true }),
+];
+// the fetch branch's calls, each with its own limit (seconds), and the locations a claim takes: the worst FETCH BRANCH
+// (every call at its limit, 4 pages each) is FETCH_LIMIT * (key + token + 4 * page + save) = 2 * (10 + 15 + 60 + 10) =
+// 190 s of the run's 300 s, and it runs first, so what it read is saved (backend review of #270). This covers the fetch
+// branch only. The draft and post branches run after it and can meet the 300 s cap; the post path is safe there: a reply
+// cut off before the final check is an unsent claim, claimed again after 15 minutes; one past the final check is never
+// claimed again and is failed after 15 minutes for the owner to check on Google, so no reply is ever posted twice (ARC-4)
+const FETCH_LIMIT = 2;
+const withLimit = (n, ms) => ({ ...n, parameters: { ...n.parameters, options: { ...n.parameters.options, timeout: ms } } });
 const reviewReplies = wf('Zella Voice - Review Replies', [
   runTrigger('review-replies'),
-  rpcNode('Claim locations', [240, 0], 'zella_review_claim_fetch', '={{ JSON.stringify({ p_limit: 10 }) }}'),
+  rpcNode('Claim locations', [240, 0], 'zella_review_claim_fetch', `={{ JSON.stringify({ p_limit: ${FETCH_LIMIT} }) }}`),
   code('Plan fetch', [480, 0], 'review-fetch-plan.js'),
   ifBool('Can fetch', [720, 0], '={{ !$json.skip }}'),
-  googleBox('Get Google reviews', [960, -100], 'GET'),
-  code('Read reviews', [1200, -100], 'review-fetch-read.js'),
-  rpcNode('Save reviews', [1440, -100], 'zella_review_ingest', '={{ JSON.stringify($json.record) }}', { full: true }),
+  ...profileSignIn('fetch', 'Plan fetch', -100).map((n) => (n.name === 'Get fetch key' ? withLimit(n, 10000) : n)),
+  // page by page (CodeAnt on #270): the first page from the plan, with the access token just read; each next one from
+  // "Read reviews", up to 4 a fetch (review-fetch-read.js), as Calendar Sync's "Pull page" does
+  node('Reviews page', 'n8n-nodes-base.code', 2, [1560, -160], { mode: 'runOnceForEachItem', jsCode: `if ($json.next_url) return { json: { ...$json, url: $json.next_url } };
+return { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').item.json.url, access_token: $json.access_token, pages: 0, items: [],
+  seen: $('Plan fetch').item.json.start_token ? [$('Plan fetch').item.json.start_token] : [] } };` }),
+  // a page that times out or fails goes on as a failed fetch (review-fetch-read.js), never a run cut short with nothing saved
+  { ...withLimit(googleBox('Get Google reviews', [1680, -100], 'GET', '={{ $json.url }}'), 15000), onError: 'continueRegularOutput' },
+  ...profileUnauthorized('fetch', 'Reviews unauthorized', -100),
+  code('Read reviews', [1920, -100], 'review-fetch-read.js'),
+  ifBool('More reviews', [2040, -160], '={{ !!$json.next_url }}'),
+  // only for the claim this fetch was made under, for the location it was made for (CodeAnt nitpick on #267); only reviews
+  // that name that location (tenant review of #270)
+  withLimit(rpcNode('Save reviews', [2160, -100], 'zella_review_ingest_for', '={{ JSON.stringify($json.record) }}', { full: true }), 10000),
   rpcNode('Claim drafts', [240, 300], 'zella_review_claim_ai', '={{ JSON.stringify({ p_limit: 5 }) }}'),
   code('Draft plan', [480, 300], 'review-draft-plan.js'),
   ifBool('Has request', [720, 300], '={{ !!$json.request }}'),
@@ -1160,16 +1218,61 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   rpcNode('Claim replies', [240, 600], 'zella_review_claim_posts', '={{ JSON.stringify({ p_limit: 10 }) }}'),
   code('Plan post', [480, 600], 'review-post-plan.js'),
   ifBool('Can post', [720, 600], '={{ !$json.skip }}'),
-  googleBox('Post reply on Google', [960, 500], 'PUT', { sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.body) }}' }),
-  code('Read result', [1200, 500], 'review-post-read.js'),
-  rpcNode('Save result', [1440, 500], 'zella_review_post_result', '={{ JSON.stringify($json.record) }}', { full: true }),
+  ...profileSignIn('post', 'Plan post', 600),
+  // the claim goes back with its attempt returned: nothing was sent to Google (also when the refusal was stale)
+  rpcNode('Release reply', [1920, 720], 'zella_review_post_release', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}", { full: true }),
+  // Google's token endpoint would not give an access token (not a refused sign-in): nothing was sent, so the attempt is
+  // recorded as failed for this claim (retried, failed after 5 with the owners told), never left in "posting" to be
+  // claimed again every 15 minutes; the result call needs the final check and would refuse it (CodeAnt on #270)
+  rpcNode('Record not sent', [1800, 840], 'zella_review_post_not_sent', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'token', p_status_code: Number.isInteger($('Get post token').item.json.statusCode) ? $('Get post token').item.json.statusCode : null }) }}", { full: true }),
+  // the database would not give the key (a missing Vault secret, an error each time): the attempt counts too, so a key
+  // that never comes ends after 5 with the owners told, never given back to be claimed again every minute (backend
+  // review of #270)
+  rpcNode('Record no key', [1200, 840], 'zella_review_post_not_sent', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'key', p_status_code: Number.isInteger($('Get post key').item.json.statusCode) ? $('Get post key').item.json.statusCode : null }) }}", { full: true }),
+  // the dispatch boundary (ARC-4, D-90): the database's last word just before Google, for this claim and the sign-in the
+  // access token is from (a token minted before a reconnect and relink never posts). Only its go posts; a refused check
+  // has already put the reply back to approved, and a failed one leaves an unsent claim that times out
+  // the review read again just before the final check, with the same token (owner P3 on #270): one that already has a
+  // reply is not posted; one that can't be read is not posted this time (a reply made in the seconds before our post
+  // can still be posted over: Google has no conditional post)
+  { ...withLimit(googleBox('Get review on Google', [1500, 420], 'GET', "={{ $('Plan post').item.json.review_url }}",
+      { headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Read post token').item.json.access_token }}" }] } }), 15000),
+    onError: 'continueRegularOutput' },
+  code('Check review', [1520, 440], 'review-check-read.js'),
+  ifBool('Review clear', [1540, 460], "={{ $json.state === 'clear' }}"),
+  ifBool('Review replied', [1560, 800], "={{ $json.state === 'replied' }}"),
+  rpcNode('Record found reply', [1680, 760], 'zella_review_post_found_reply', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_name: $json.name, p_existing_reply: $json.existing_reply }) }}", { full: true }),
+  // a 401 when the review is read again, with the access token just minted: a refused sign-in, as for every other
+  // Business Profile 401 (reported "unauthorized", the owner asked to connect again), and the claim given back with its
+  // attempt returned: nothing was sent (CodeAnt on #270)
+  ifBool('Review unauthorized', [1600, 900], '={{ $json.status === 401 }}'),
+  rpcNode('Report review unauthorized', [1680, 960], 'zella_google_profile_refused', "={{ JSON.stringify({ p_business_id: $('Plan post').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan post token').item.json.sign_in }) }}", { full: true }),
+  rpcNode('Record review not read', [1680, 880], 'zella_review_post_not_sent', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'review', p_status_code: $json.status }) }}", { full: true }),
+  rpcNode('Final check', [1560, 480], 'zella_review_post_begin', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_sign_in: $('Plan post token').item.json.sign_in }) }}", { full: true }),
+  ifBool('Final check ok', [1620, 540], '={{ $json.statusCode === 200 && $json.body?.go === true }}'),
+  googleBox('Post reply on Google', [1680, 600], 'PUT', "={{ $('Plan post').item.json.url }}",
+    { sendBody: true, specifyBody: 'json', jsonBody: "={{ JSON.stringify($('Plan post').item.json.body) }}",
+      headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Read post token').item.json.access_token }}" }] } }),
+  ...profileUnauthorized('post', 'Reply unauthorized', 600),
+  code('Read result', [1920, 600], 'review-post-read.js'),
+  rpcNode('Save result', [2160, 600], 'zella_review_post_result_for', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim locations'), link('Claim drafts'), link('Claim replies')]] },
   'Claim locations': { main: [[link('Plan fetch')]] },
   'Plan fetch': { main: [[link('Can fetch')]] },
-  'Can fetch': { main: [[link('Get Google reviews')], []] },
-  'Get Google reviews': { main: [[link('Read reviews')]] },
-  'Read reviews': { main: [[link('Save reviews')]] },
+  'Can fetch': { main: [[link('Get fetch key')], []] },
+  'Get fetch key': { main: [[link('Plan fetch token')]] },
+  'Plan fetch token': { main: [[link('Fetch key ok')]] },
+  'Fetch key ok': { main: [[link('Get fetch token')], [link('Read reviews')]] },
+  'Get fetch token': { main: [[link('Read fetch token')]] },
+  'Read fetch token': { main: [[link('Fetch token ok')]] },
+  'Fetch token ok': { main: [[link('Reviews page')], [link('Fetch sign-in refused')]] },
+  'Reviews page': { main: [[link('Get Google reviews')]] },
+  'Fetch sign-in refused': { main: [[link('Report fetch refused')], [link('Read reviews')]] },
+  'Get Google reviews': { main: [[link('Reviews unauthorized')]] },
+  'Reviews unauthorized': { main: [[link('Report fetch unauthorized')], [link('Read reviews')]] },
+  'Read reviews': { main: [[link('More reviews')]] },
+  'More reviews': { main: [[link('Reviews page')], [link('Save reviews')]] },
   'Claim drafts': { main: [[link('Draft plan')]] },
   'Draft plan': { main: [[link('Has request')]] },
   'Has request': { main: [[link('Ask AI')], []] },
@@ -1177,10 +1280,27 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   'Read draft': { main: [[link('Save draft')]] },
   'Claim replies': { main: [[link('Plan post')]] },
   'Plan post': { main: [[link('Can post')]] },
-  'Can post': { main: [[link('Post reply on Google')], []] },
-  'Post reply on Google': { main: [[link('Read result')]] },
+  'Can post': { main: [[link('Get post key')], []] },
+  'Get post key': { main: [[link('Plan post token')]] },
+  'Plan post token': { main: [[link('Post key ok')]] },
+  'Post key ok': { main: [[link('Get post token')], [link('Record no key')]] },
+  'Get post token': { main: [[link('Read post token')]] },
+  'Read post token': { main: [[link('Post token ok')]] },
+  'Post token ok': { main: [[link('Get review on Google')], [link('Post sign-in refused')]] },
+  'Get review on Google': { main: [[link('Check review')]] },
+  'Check review': { main: [[link('Review clear')]] },
+  'Review clear': { main: [[link('Final check')], [link('Review replied')]] },
+  'Review replied': { main: [[link('Record found reply')], [link('Review unauthorized')]] },
+  'Review unauthorized': { main: [[link('Report review unauthorized')], [link('Record review not read')]] },
+  'Report review unauthorized': { main: [[link('Release reply')]] },
+  'Final check': { main: [[link('Final check ok')]] },
+  'Final check ok': { main: [[link('Post reply on Google')], []] },
+  'Post sign-in refused': { main: [[link('Report post refused')], [link('Record not sent')]] },
+  'Report post refused': { main: [[link('Release reply')]] },
+  'Post reply on Google': { main: [[link('Reply unauthorized')]] },
+  'Reply unauthorized': { main: [[link('Report post unauthorized'), link('Read result')], [link('Read result')]] },
   'Read result': { main: [[link('Save result')]] },
-});
+}, NO_SAVED_RUNS);
 writeFileSync(join(out, 'zella-review-replies.json'), JSON.stringify(reviewReplies, null, 2) + '\n');
 
 writeFileSync(join(out, 'zella-sms-sender.json'), JSON.stringify(smsSender, null, 2) + '\n');

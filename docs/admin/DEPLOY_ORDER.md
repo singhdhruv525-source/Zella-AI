@@ -2168,3 +2168,33 @@ turned on only by the owner, one business first. Each step needs the owner's app
    this file accepts its version (`cf902679…`, which becomes `5e45ee97…`, keeping #682's payment stop and this file's
    claim token and verified link), and the rollback restores it exactly. Tested by `tests/google_profile/run.sh`, which
    makes #682's change on its copy first (`tests/google_profile/sends_682_claim_posts.sql`).
+7. n8n Review Replies (PR 3), after steps 2 and 4: regenerate from source (`node n8n/src/build.mjs`), then the owner
+   updates the live workflow with only these changes (`AUT-7`), selects the Custom Auth credential "Zella Voice Google
+   profile client" (the same Google Cloud client as `google-profile`) on "Get fetch token" and "Get post token", and removes the
+   old shared Google OAuth2 credential. It keeps no execution data (a token passes through). It stays unpublished while
+   `reviews_live` is off, and turning `reviews_live` on does not publish it: the dispatcher reaches it only through its
+   "Run now" webhook, which answers only while the workflow is published, so with it unpublished approved replies stay
+   queued and nothing is fetched (CodeAnt on #270). Going live is two owner steps, in this order: publish the workflow in
+   n8n, then turn on `reviews_live`; switching off is the reverse. Each reply passes the database's final check ("Final check",
+   `zella_review_post_begin`, ARC-4) just before "Post reply on Google", naming its own claim token and the sign-in its
+   access token is from; only its go posts. The key is asked for with the item's own claim token, and the result is saved
+   only for that claim (`zella_review_post_result_for`). Before the final check nothing reaches the result call: a key
+   the database would not give ("Record no key") or a token Google's endpoint would not give ("Record not sent") is
+   recorded as a failed attempt (`zella_review_post_not_sent`, failed after 5 with the owners told). A 401 when the
+   review is read again just before the final check is a refused sign-in, as every other Business Profile 401: reported
+   ("Report review unauthorized") and the claim given back ("Release reply"), never a failed read (CodeAnt on #270). Each fetch starts
+   from the newest reviews and pages back only until it meets reviews already read, at most 4 pages of 50 (also the
+   backfill when a profile is first linked, which takes the 200 most recently updated reviews and stops there, D-267; a regular fetch that stops early carries on at once, so nothing is skipped),
+   2 locations a run so the worst fetch branch (190 s) fits the 300 s run; that covers the fetch branch only, and the post
+   path is safe at the cap (a reply past the final check is failed after 15 minutes, never posted twice). Just before
+   the final check the review is read again on Google, and one that already has a reply is not posted (a reply made in
+   the few seconds before our post can still be posted over: Google has no conditional post). Reviews
+   are checked every hour, the safety net: picking them up when they arrive (Google's review notifications, owner
+   decision) is decided, not built; its handler must find the business from the verified link's unique `(provider,
+   location_id)`, never from the payload. A reply found on Google is recorded only when Google's answer names that review. A page is kept only
+   for the fetch's own claim, and only reviews that name its location (`zella_review_ingest_for`) (CodeAnt, tenant and
+   backend review of #270). It needs step 2's file, so
+   this workflow never goes live before that file is applied.
+8. `sql/zella_review_post_result_brand.sql` (any time; independent of the steps above): the alert after 5 failed reply
+   posts says "Zella Voice" in full. Guarded on production's `zella_review_post_result` (`1d925f2b…`); rollback
+   `sql/rollback/zella_review_post_result_brand_rollback.sql`; tests `tests/review_post_result_brand/run.sh`.

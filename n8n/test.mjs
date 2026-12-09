@@ -2182,6 +2182,17 @@ test('brain tools: the shared tool list is exactly the database tool list', () =
 });
 
 // ---------------- review replies
+// the database hands the token only for the claim named (zella_google_profile_credentials refuses a missing one), so the
+// plan only carries it
+test('reviews: the fetch plan carries its claim to the key request (CodeAnt P2 on #267)', () => {
+  const C = '5b6a7c8d-1e2f-4a3b-8c9d-0e1f2a3b4c5d';
+  assert.equal(runCode('review-fetch-plan.js', { json: { business_id: 'b1', account_id: '123', location_id: '456', claim: C } }).json.claim, C);
+  assert.equal(runCode('review-fetch-plan.js', { json: { business_id: 'b1', account_id: '123', location_id: '456' } }).json.claim, null);
+});
+test('reviews: the post result names the claim it is for (CodeAnt P2 on #267)', () => {
+  const r = runCode('review-post-read.js', { json: { statusCode: 200 }, nodes: { 'Plan post': { review_id: 'r1', claim: 'c1' } } }).json.record;
+  assert.deepEqual(r, { p_review_id: 'r1', p_claim: 'c1', p_status_code: 200 });
+});
 test('reviews: only numeric Google ids reach the URL', () => {
   const ok = runCode('review-fetch-plan.js', { json: { business_id: 'b1', account_id: '123', location_id: '456' } }).json;
   assert.equal(ok.skip, false);
@@ -2189,17 +2200,89 @@ test('reviews: only numeric Google ids reach the URL', () => {
   for (const bad of [{ account_id: '1/../2', location_id: '4' }, { account_id: '1', location_id: '4?x=1' }, { account_id: 1, location_id: '4' }])
     assert.equal(runCode('review-fetch-plan.js', { json: { business_id: 'b1', ...bad } }).json.skip, true, JSON.stringify(bad));
 });
+// paging (CodeAnt on #270): up to 4 pages of 50 per fetch; where it stopped goes to the database, and the next fetch
+// (the claim's page_token) carries on from there
+// paging (CodeAnt on #270; backend and tenant review): each fetch starts from the newest reviews and pages back only
+// until it meets reviews already read (the claim's seen_until), at most 4 pages; a page is used only for its own claim
+// and only reviews that name the planned location are kept
+const FURL = 'https://mybusiness.googleapis.com/v4/accounts/123/locations/456/reviews?pageSize=50&orderBy=updateTime%20desc';
+const FPLAN = { business_id: 'b1', claim: 'c1', account_id: '123', location_id: '456', base_url: FURL, url: FURL, seen_until: null };
+const START = { claim: 'c1', url: FURL, access_token: 'test-access', pages: 0, items: [], seen: [] };   // "Reviews page"'s first state
+const rv = (id, t, loc = '456') => ({ reviewId: id, name: `accounts/123/locations/${loc}/reviews/${id}`, starRating: 'FOUR', updateTime: t });
+const page = (n, next, t = '2026-12-01T10:00:00Z') => ({ reviews: Array.from({ length: n }, (_, i) => rv('r' + i + (next || 'last').replace(/[^A-Za-z0-9]/g, ''), t)), ...(next ? { nextPageToken: next } : {}) });
+const fread = (json, state = START, plan = FPLAN) => runCode('review-fetch-read.js', { json, nodes: { 'Plan fetch': plan, ...(state ? { 'Reviews page': state } : {}) } }).json;
+test('reviews: every fetch starts from the newest reviews, with what is already known', () => {
+  const plan = (x) => runCode('review-fetch-plan.js', { json: { business_id: 'b1', account_id: '123', location_id: '456', claim: 'c1', ...x } }).json;
+  assert.equal(plan({ page_token: 'tok' }).url, FURL, 'never the old page token');
+  // a regular fetch that stopped at its 4 pages carries on from where it stopped (the claim's resume_token; owner P3 on #270)
+  assert.equal(plan({ resume_token: 'tok/1+2=' }).url, FURL + '&pageToken=tok%2F1%2B2%3D');
+  assert.equal(plan({ resume_token: 'tok/1+2=' }).start_token, 'tok/1+2=');
+  for (const bad of ['', 'a\nb', 'x'.repeat(2049), 12]) {
+    assert.equal(plan({ resume_token: bad }).url, FURL, JSON.stringify(bad)); assert.equal(plan({ resume_token: bad }).start_token, null);
+  }
+  assert.equal(plan({}).base_url, FURL);
+  assert.deepEqual([plan({}).account_id, plan({}).location_id], ['123', '456']);
+  assert.equal(plan({ seen_until: '2026-11-03T10:00:00.5+00:00' }).seen_until, '2026-11-03T10:00:00.5+00:00');
+  for (const bad of [undefined, null, '', 'soon', 12]) assert.equal(plan({ seen_until: bad }).seen_until, null, JSON.stringify(bad));
+});
+test('reviews: a page is used only under its own claim; anything else is a failed fetch, never another business\'s reviews', () => {
+  const failed = { p_business_id: 'b1', p_claim: 'c1', p_status_code: null, p_items: null, p_next_page: null };
+  // the paired page state of another claim (item pairing gone wrong with several businesses in one run): fail closed
+  assert.deepEqual(fread({ statusCode: 200, body: page(3) }, { ...START, claim: 'other' }).record, failed);
+  // no page state at all for a page Google answered: fail closed too
+  assert.deepEqual(fread({ statusCode: 200, body: page(3) }, null).record, failed);
+  // a timeout or other error of the Google call (the node goes on with the error): a failed fetch, counted
+  assert.deepEqual(fread({ error: { message: 'timeout of 15000ms exceeded' } }).record, failed);
+  assert.deepEqual(fread({ statusCode: 500, body: {} }).record, { ...failed, p_status_code: 500 });
+});
+test('reviews: only reviews that name the planned location are kept', () => {
+  const body = { reviews: [rv('k1', '2026-12-01T10:00:00Z'), rv('k2', '2026-12-01T10:00:00Z', '999'),
+    { ...rv('k3', '2026-12-01T10:00:00Z'), name: 'accounts/123/locations/456/reviews/other' }, { ...rv('k4', '2026-12-01T10:00:00Z'), name: undefined },
+    { ...rv('k5', '2026-12-01T10:00:00Z'), name: 'accounts/777/locations/456/reviews/k5' }] };
+  const r = fread({ statusCode: 200, body }).record;
+  assert.deepEqual(r.p_items.map((x) => x.external_id), ['k1']);
+  assert.equal(r.p_items[0].name, 'accounts/123/locations/456/reviews/k1'); assert.equal(r.p_items[0].update_time, '2026-12-01T10:00:00Z');
+});
+test('reviews: a fetch pages back only until it meets reviews already read, at most 4 pages', () => {
+  const p1 = fread({ statusCode: 200, body: page(50, 'p2') });
+  assert.equal(p1.record, null); assert.equal(p1.next_url, FURL + '&pageToken=p2'); assert.equal(p1.pages, 1); assert.equal(p1.items.length, 50);
+  assert.equal(p1.claim, 'c1'); assert.equal(p1.access_token, 'test-access');
+  // the fourth page is the last of this run (a first link's backfill is these 4 pages)
+  const p4 = fread({ statusCode: 200, body: page(50, 'p5') }, { ...p1, pages: 3, items: p1.items.concat(p1.items, p1.items), seen: ['p2', 'p3', 'p4'] });
+  assert.equal(p4.next_url, undefined);
+  assert.deepEqual(Object.keys(p4.record).sort(), ['p_business_id', 'p_claim', 'p_items', 'p_next_page', 'p_status_code']);
+  assert.equal(p4.record.p_items.length, 200); assert.equal(p4.record.p_claim, 'c1'); assert.equal(p4.record.p_status_code, 200);
+  // it stopped with more left: where it stopped goes to the database, which carries on from there on a regular fetch
+  assert.equal(p4.record.p_next_page, 'p5');
+  // a page that reaches reviews already read ends the fetch, though Google names a next page
+  const known = { ...FPLAN, seen_until: '2026-11-03T10:00:00Z' };
+  const mixed = { reviews: [rv('n1', '2026-12-01T10:00:00Z'), rv('o1', '2026-11-03T10:00:00Z')], nextPageToken: 'p2' };
+  const m = fread({ statusCode: 200, body: mixed }, START, known);
+  assert.equal(m.next_url, undefined); assert.deepEqual(m.record.p_items.map((x) => x.external_id), ['n1', 'o1']); assert.equal(m.record.p_next_page, null);
+  // newer than what was read: go on
+  assert.equal(fread({ statusCode: 200, body: page(2, 'p2', '2026-12-02T10:00:00Z') }, START, known).next_url, FURL + '&pageToken=p2');
+  // the last page: nothing left
+  assert.equal(fread({ statusCode: 200, body: page(3) }, { ...p1, url: p1.next_url }).record.p_items.length, 53);
+  assert.equal(fread({ statusCode: 200, body: page(3) }, { ...p1, url: p1.next_url }).record.p_next_page, null);
+  // a token seen before in this fetch (Google answering the same page again), or one that cannot be used, ends it
+  assert.equal(fread({ statusCode: 200, body: page(1, 'p2') }, { ...p1, url: p1.next_url }).next_url, undefined);
+  assert.equal(fread({ statusCode: 200, body: page(1, 'p2') }, { ...p1, url: p1.next_url }).record.p_next_page, null);
+  // the token it carried on from counts as seen: Google naming it again ends the fetch
+  assert.equal(fread({ statusCode: 200, body: page(1, 'tokR') }, { ...START, seen: ['tokR'] }).record.p_next_page, null);
+  assert.equal(fread({ statusCode: 200, body: page(1, 'a\u0000b') }, { ...p1, url: p1.next_url }).next_url, undefined);
+});
 test('reviews: Google reviews are reduced to the stored fields; bad ids and missing stars dropped; failures reported', () => {
   const body = { reviews: [
-    { reviewId: 'AbC_1-x', reviewer: { displayName: 'Ana Lopez', profilePhotoUrl: 'x' }, starRating: 'FIVE', comment: 'Great', createTime: '2026-10-01T10:00:00Z', reviewReply: { comment: 'Thanks!' } },
+    { reviewId: 'AbC_1-x', name: 'accounts/123/locations/456/reviews/AbC_1-x', reviewer: { displayName: 'Ana Lopez', profilePhotoUrl: 'x' }, starRating: 'FIVE', comment: 'Great', createTime: '2026-10-01T10:00:00Z', updateTime: '2026-10-02T10:00:00Z', reviewReply: { comment: 'Thanks!' } },
     { reviewId: 'bad id!', starRating: 'ONE' },
     { reviewId: 'n0stars', starRating: 'STAR_RATING_UNSPECIFIED' },
-    { reviewId: 'Z2', starRating: 'TWO' }] };
-  const r = runCode('review-fetch-read.js', { json: { statusCode: 200, body }, nodes: { 'Plan fetch': { business_id: 'b1' } } }).json.record;
+    { reviewId: 'Z2', name: 'accounts/123/locations/456/reviews/Z2', starRating: 'TWO' }] };
+  const r = fread({ statusCode: 200, body }).record;
   assert.equal(r.p_business_id, 'b1'); assert.equal(r.p_status_code, 200); assert.equal(r.p_items.length, 2);
-  assert.deepEqual(r.p_items[0], { external_id: 'AbC_1-x', author_name: 'Ana Lopez', rating: 5, body: 'Great', reviewed_at: '2026-10-01T10:00:00Z', existing_reply: 'Thanks!' });
+  assert.deepEqual(r.p_items[0], { external_id: 'AbC_1-x', name: 'accounts/123/locations/456/reviews/AbC_1-x', author_name: 'Ana Lopez', rating: 5, body: 'Great',
+    reviewed_at: '2026-10-01T10:00:00Z', update_time: '2026-10-02T10:00:00Z', existing_reply: 'Thanks!' });
   assert.equal(r.p_items[1].rating, 2); assert.equal(r.p_items[1].body, null);
-  const f = runCode('review-fetch-read.js', { json: { statusCode: 403, body: { error: {} } }, nodes: { 'Plan fetch': { business_id: 'b1' } } }).json.record;
+  const f = fread({ statusCode: 403, body: { error: {} } }).record;
   assert.equal(f.p_status_code, 403); assert.equal(f.p_items, null);
 });
 test('reviews: the AI gets the review as data, with the privacy rules, and its reply is read safely', () => {
@@ -2218,8 +2301,20 @@ test('reviews: the AI gets the review as data, with the privacy rules, and its r
   assert.equal(read('{"reply":"x"}', 500).p_draft, '');
 });
 test('reviews: only the approved reply is posted, on that exact review', () => {
-  const ok = runCode('review-post-plan.js', { json: { review_id: 'r1', account_id: '1', location_id: '2', external_id: 'AbC_1-x', reply: 'Thank you!' } }).json;
+  const CLAIM = '7d0c1b52-3e4f-4a6b-9c8d-0e1f2a3b4c5d';   // each claim is its own token (tenant review of #267)
+  const ok = runCode('review-post-plan.js', { json: { review_id: 'r1', business_id: 'b1', account_id: '1', location_id: '2', external_id: 'AbC_1-x', reply: 'Thank you!', claim: CLAIM } }).json;
+  // the claim this worker holds goes to the final check, so a worker whose claim was taken again never posts (CodeAnt on #267)
+  assert.equal(ok.claim, CLAIM);
+  // each fixture is complete except the one field its guard checks, so each fails if that guard is removed (CodeAnt nitpick on #270)
+  const full = { review_id: 'r1', business_id: 'b1', account_id: '1', location_id: '2', external_id: 'a', reply: 'Hi', claim: CLAIM };
+  assert.equal(runCode('review-post-plan.js', { json: full }).json.skip, false, 'the complete fixture posts');
+  assert.equal(runCode('review-post-plan.js', { json: { ...full, claim: undefined } }).json.skip, true, 'no claim, no post');
   assert.equal(ok.url, 'https://mybusiness.googleapis.com/v4/accounts/1/locations/2/reviews/AbC_1-x/reply'); assert.deepEqual(ok.body, { comment: 'Thank you!' });
+  assert.equal(ok.business_id, 'b1', 'the business, for its own Google token (TEN-13)');
+  // the review itself, read again just before posting (owner P3 on #270)
+  assert.equal(ok.review_url, 'https://mybusiness.googleapis.com/v4/accounts/1/locations/2/reviews/AbC_1-x');
+  assert.equal(ok.review_name, 'accounts/1/locations/2/reviews/AbC_1-x');
+  assert.equal(runCode('review-post-plan.js', { json: { ...full, business_id: undefined } }).json.skip, true, 'no business, no post');
   assert.equal(runCode('review-post-plan.js', { json: { review_id: 'r1', account_id: '1', location_id: '2', external_id: '../x', reply: 'Hi' } }).json.skip, true);
   assert.equal(runCode('review-post-plan.js', { json: { review_id: 'r1', account_id: '1', location_id: '2', external_id: 'a', reply: 'x'.repeat(4001) } }).json.skip, true);
   assert.deepEqual(runCode('review-post-read.js', { json: { statusCode: 200 }, nodes: { 'Plan post': { review_id: 'r1' } } }).json.record, { p_review_id: 'r1', p_status_code: 200 });
@@ -2227,9 +2322,129 @@ test('reviews: only the approved reply is posted, on that exact review', () => {
 test('reviews: the workflow posts nothing without an approved claim and ships without Google or AI credentials', () => {
   const w = JSON.parse(readFileSync(new URL('./workflows/zella-review-replies.json', import.meta.url), 'utf8'));
   for (const name of ['Get Google reviews', 'Post reply on Google', 'Ask AI']) assert.equal(w.nodes.find((n) => n.name === name).credentials, undefined, name);
-  assert.deepEqual(w.connections['Can post'].main[0], [{ node: 'Post reply on Google', type: 'main', index: 0 }]);
   assert.equal(w.connections['Claim replies'].main[0][0].node, 'Plan post');
   assert.equal(w.active, false);
+});
+// D-87, D-90: each business's own Google sign-in, never one shared Zella Voice Google login
+test('reviews: the database hands out a business\'s Google token only for its claim; anything else stops', () => {
+  const plan = (json, PLAN) => runCode('review-token-plan.js', { json, nodes: { [PLAN]: { business_id: 'b1' } }, vars: { PLAN } }).json;
+  // with the sign-in the token is from, which a refusal names, so a late refusal for an earlier sign-in changes nothing (CodeAnt on #267)
+  const SI = 'e0000000-0000-4000-8000-000000000001';
+  assert.deepEqual(plan({ statusCode: 200, body: { refresh_token: 'test-refresh', sign_in: SI } }, 'Plan fetch'), { key_fail: null, business_id: 'b1', token_form: { refresh_token: 'test-refresh' }, sign_in: SI });
+  for (const bad of [{ statusCode: 400, body: { message: 'NOT_ALLOWED' } }, { statusCode: 200, body: {} }, { statusCode: 200, body: { refresh_token: '' } }, {},
+    { statusCode: 200, body: { refresh_token: 'test-refresh' } }, { statusCode: 200, body: { refresh_token: 'test-refresh', sign_in: 'not-a-uuid' } }]) {
+    assert.deepEqual(plan(bad, 'Plan post'), { key_fail: 'no_key', business_id: 'b1', token_form: null, sign_in: null }, JSON.stringify(bad));
+  }
+});
+test('reviews: the token box answer: an access token, a refused sign-in, or a failure to retry', () => {
+  const read = (json) => runCode('review-token-read.js', { json, nodes: { 'Plan fetch': { business_id: 'b1' } }, vars: { PLAN: 'Plan fetch' } }).json;
+  assert.deepEqual(read({ statusCode: 200, body: { access_token: 'test-access' } }), { token_fail: null, business_id: 'b1', access_token: 'test-access' });
+  assert.deepEqual(read({ statusCode: 400, body: { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' } }), { token_fail: 'sign_in', business_id: 'b1', access_token: null });
+  // a 401 from the token endpoint is Zella Voice's own client credentials (invalid_client), never the owner's sign-in:
+  // it must not ask businesses to reconnect (CodeAnt, PR #270); only invalid_grant is the owner's refusal
+  assert.deepEqual(read({ statusCode: 401, body: {} }), { token_fail: 'token_failed', business_id: 'b1', access_token: null });
+  assert.deepEqual(read({ statusCode: 401, body: { error: 'invalid_client' } }), { token_fail: 'token_failed', business_id: 'b1', access_token: null });
+  assert.deepEqual(read({ statusCode: 503, body: {} }), { token_fail: 'token_failed', business_id: 'b1', access_token: null });
+  assert.deepEqual(read({}), { token_fail: 'token_failed', business_id: 'b1', access_token: null });
+});
+test('reviews: every Google call uses the business\'s own token; no shared Google login; runs never saved', () => {
+  const w = JSON.parse(readFileSync(new URL('./workflows/zella-review-replies.json', import.meta.url), 'utf8'));
+  const n = (name) => w.nodes.find((x) => x.name === name);
+  const next = (name, i = 0) => (w.connections[name].main[i] || []).map((c) => c.node);
+  // the key comes from the database for the claimed business only, then Zella Voice's own client exchanges it
+  for (const [p, key, tok] of [['fetch', 'Get fetch key', 'Get fetch token'], ['post', 'Get post key', 'Get post token']]) {
+    assert.ok(n(key).parameters.url.endsWith('/rpc/zella_google_profile_credentials'), key);
+    // the token only for the claim this run holds (CodeAnt P2 on #267): the plan carries the claim the database gave
+    assert.equal(n(key).parameters.jsonBody, '={{ JSON.stringify({ p_business_id: $json.business_id, p_claim: $json.claim }) }}', key);
+    assert.equal(n(tok).parameters.url, 'https://oauth2.googleapis.com/token', tok);
+    assert.deepEqual(n(tok).credentials, { httpCustomAuth: { id: '', name: 'Zella Voice Google profile client' } }, tok);   // the brand in full (NN-12)
+    // exactly the refresh grant, with the refresh token of this branch's own plan (CodeAnt nitpick on #270)
+    assert.deepEqual(n(tok).parameters.bodyParameters.parameters, [
+      { name: 'grant_type', value: 'refresh_token' },
+      { name: 'refresh_token', value: `={{ $('Plan ${p} token').item.json.token_form.refresh_token }}` },
+    ], tok);
+  }
+  assert.deepEqual(n('Get Google reviews').parameters.headerParameters.parameters, [{ name: 'Authorization', value: '=Bearer {{ $json.access_token }}' }]);
+  // the post runs after the final check, so it reads the token from the node that read it (the check's answer has none)
+  assert.deepEqual(n('Post reply on Google').parameters.headerParameters.parameters, [{ name: 'Authorization', value: "=Bearer {{ $('Read post token').item.json.access_token }}" }]);
+  for (const name of ['Get Google reviews', 'Post reply on Google']) {
+    assert.equal(n(name).parameters.authentication, 'none', name);
+    assert.equal(n(name).parameters.sendHeaders, true, name);   // the header above is really sent
+  }
+  assert.ok(!JSON.stringify(w).includes('googleOAuth2Api'), 'no shared Google OAuth2 credential anywhere');
+  // the order: claim -> plan -> key -> token -> Google; failures go to the database, a refused sign-in is reported
+  assert.deepEqual(next('Can fetch'), ['Get fetch key']); assert.deepEqual(next('Fetch key ok'), ['Get fetch token']); assert.deepEqual(next('Fetch key ok', 1), ['Read reviews']);
+  assert.deepEqual(next('Fetch token ok'), ['Reviews page']); assert.deepEqual(next('Fetch token ok', 1), ['Fetch sign-in refused']);
+  // page by page (CodeAnt on #270), each with the business's own token, then the claim-bound save (CodeAnt nitpick on #267)
+  assert.deepEqual(next('Reviews page'), ['Get Google reviews']); assert.equal(n('Get Google reviews').parameters.url, '={{ $json.url }}');
+  assert.deepEqual(next('Read reviews'), ['More reviews']);
+  assert.equal(n('More reviews').parameters.conditions.conditions[0].leftValue, '={{ !!$json.next_url }}');
+  assert.deepEqual(next('More reviews'), ['Reviews page']); assert.deepEqual(next('More reviews', 1), ['Save reviews']);
+  assert.ok(n('Save reviews').parameters.url.endsWith('/rpc/zella_review_ingest_for'));
+  assert.ok(!JSON.stringify(w).includes('/rpc/zella_review_ingest"'), 'never the save that names no claim');
+  assert.deepEqual(next('Fetch sign-in refused'), ['Report fetch refused']); assert.deepEqual(next('Fetch sign-in refused', 1), ['Read reviews']);
+  assert.deepEqual(next('Can post'), ['Get post key']); assert.deepEqual(next('Post key ok'), ['Get post token']); assert.deepEqual(next('Post key ok', 1), ['Record no key']);
+  assert.deepEqual(next('Post token ok'), ['Get review on Google']); assert.deepEqual(next('Post token ok', 1), ['Post sign-in refused']);
+  // the dispatch boundary (ARC-4, D-90): the database's last word just before Google; only its go posts, anything else
+  // stops (a refused check has already put the reply back to approved; a failed one times out as an unsent claim)
+  assert.ok(n('Final check').parameters.url.endsWith('/rpc/zella_review_post_begin'));
+  // with the sign-in the access token is from, so a token minted before a reconnect and relink never posts (CodeAnt P2 on #270)
+  assert.equal(n('Final check').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_sign_in: $('Plan post token').item.json.sign_in }) }}");
+  // the result is recorded only for the claim that passed the final check (CodeAnt P2 on #267)
+  assert.ok(n('Save result').parameters.url.endsWith('/rpc/zella_review_post_result_for'));
+  assert.ok(!JSON.stringify(w).includes('/rpc/zella_review_post_result"'), 'never the result call that names no claim');
+  assert.equal(n('Final check').parameters.options.response.response.neverError, true);
+  assert.equal(n('Final check ok').parameters.conditions.conditions[0].leftValue, '={{ $json.statusCode === 200 && $json.body?.go === true }}');
+  assert.deepEqual(next('Final check'), ['Final check ok']);
+  assert.deepEqual(next('Final check ok'), ['Post reply on Google']); assert.deepEqual(next('Final check ok', 1), []);
+  assert.equal(w.nodes.filter((x) => String(x.parameters.url).endsWith('/rpc/zella_review_post_begin')).length, 1);
+  assert.deepEqual(next('Post sign-in refused'), ['Report post refused']); assert.deepEqual(next('Report post refused'), ['Release reply']);
+  // before the final check nothing was sent, so the result call (which needs that check) is never used there (CodeAnt
+  // on #270): a key the database would not give goes back (released: the claim was lost, the link changed or
+  // reviews_live is off, so it is not claimed again), and a token Google's endpoint would not give is recorded as a
+  // failed attempt for its own claim (retried, failed after 5), never left in "posting"
+  assert.deepEqual(next('Post sign-in refused', 1), ['Record not sent']);
+  assert.ok(n('Record not sent').parameters.url.endsWith('/rpc/zella_review_post_not_sent'));
+  assert.equal(n('Record not sent').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'token', p_status_code: Number.isInteger($('Get post token').item.json.statusCode) ? $('Get post token').item.json.statusCode : null }) }}");
+  // a key the database would not give (a missing Vault secret, an error each time) counts the attempt too: never given
+  // back to be claimed again every minute; it ends after 5 with the owners told (backend review of #270)
+  assert.ok(n('Record no key').parameters.url.endsWith('/rpc/zella_review_post_not_sent'));
+  assert.equal(n('Record no key').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'key', p_status_code: Number.isInteger($('Get post key').item.json.statusCode) ? $('Get post key').item.json.statusCode : null }) }}");
+  // only a refused sign-in gives a claim back: at the token exchange, or a 401 when the review is read again before the
+  // final check (CodeAnt on #270)
+  assert.deepEqual(Object.entries(w.connections).filter(([, v]) => v.main.some((b) => (b || []).some((c) => c.node === 'Release reply'))).map(([k]) => k).sort(),
+    ['Report post refused', 'Report review unauthorized'], 'only a refused sign-in gives a claim back');
+  for (const from of ['Post key ok', 'Post sign-in refused', 'Final check ok', 'Report post refused']) {
+    for (const branch of w.connections[from].main) assert.ok(!(branch || []).some((c) => c.node === 'Read result'), from + ' never records a result before the final check');
+  }
+  assert.deepEqual(Object.entries(w.connections).filter(([, v]) => v.main.some((b) => (b || []).some((c) => c.node === 'Read result'))).map(([k]) => k), ['Reply unauthorized']);
+  for (const [r, p] of [['Report fetch refused', 'fetch'], ['Report post refused', 'post']]) {
+    assert.ok(n(r).parameters.url.endsWith('/rpc/zella_google_profile_refused'), r);
+    assert.ok(n(r).parameters.jsonBody.includes("p_reason: 'invalid_grant'"), r);
+    assert.ok(n(r).parameters.jsonBody.includes(`p_sign_in: $('Plan ${p} token').item.json.sign_in`), r);
+  }
+  // CodeAnt P2 on #270: a 401 from the Business Profile API itself (the owner's access withdrawn after the token was
+  // minted) is reported as a refused sign-in ("unauthorized"), so the owner is asked to connect again; any other answer
+  // goes to the database as before. A post that got a 401 is also recorded as the attempt it was (nothing was posted)
+  assert.deepEqual(next('Get Google reviews'), ['Reviews unauthorized']);
+  assert.equal(n('Reviews unauthorized').parameters.conditions.conditions[0].leftValue, '={{ $json.statusCode === 401 }}');
+  assert.deepEqual(next('Reviews unauthorized'), ['Report fetch unauthorized']); assert.deepEqual(next('Reviews unauthorized', 1), ['Read reviews']);
+  assert.deepEqual(next('Post reply on Google'), ['Reply unauthorized']);
+  assert.equal(n('Reply unauthorized').parameters.conditions.conditions[0].leftValue, '={{ $json.statusCode === 401 }}');
+  assert.deepEqual(next('Reply unauthorized'), ['Report post unauthorized', 'Read result']); assert.deepEqual(next('Reply unauthorized', 1), ['Read result']);
+  for (const [r, p] of [['Report fetch unauthorized', 'fetch'], ['Report post unauthorized', 'post']]) {
+    assert.ok(n(r).parameters.url.endsWith('/rpc/zella_google_profile_refused'), r);
+    assert.equal(n(r).parameters.jsonBody, `={{ JSON.stringify({ p_business_id: $('Plan ${p}').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan ${p} token').item.json.sign_in }) }}`, r);
+  }
+  // a refused sign-in before the final check gives the claim back with its attempt returned, never a failed post, also
+  // when the database found the refusal stale and changed nothing (CodeAnt on #270)
+  assert.ok(n('Release reply').parameters.url.endsWith('/rpc/zella_review_post_release'));
+  assert.equal(n('Release reply').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}");
+  assert.equal(w.nodes.filter((x) => String(x.parameters.jsonBody ?? '').includes('p_status_code: null')).length, 0);
+  // only Google's token endpoint and the Business Profile reviews API
+  const google = w.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest' && !String(x.parameters.url).includes('/rest/v1/rpc/') && x.name !== 'Ask AI');
+  for (const x of google) assert.ok(['https://oauth2.googleapis.com/token', '={{ $json.url }}', "={{ $('Plan fetch').item.json.url }}", "={{ $('Plan post').item.json.url }}", "={{ $('Plan post').item.json.review_url }}"].includes(x.parameters.url), x.name);
+  assert.deepEqual([w.settings.saveDataSuccessExecution, w.settings.saveDataErrorExecution, w.settings.saveManualExecutions, w.settings.saveExecutionProgress], ['none', 'none', false, false]);
 });
 
 test('a booking start without its offset gets a retry instruction it can follow', () => {
@@ -2927,6 +3142,71 @@ test('SMS Sender: a Telnyx request that fails (timeout) reaches After send, and 
   const fu = fuFile.nodes.find((x) => x.name === 'Send via Telnyx');
   assert.equal(fu.onError, undefined, 'follow-up texts are unchanged here');
   assert.ok(!fuFile.nodes.some((x) => x.name === 'Provider answered'));
+});
+// run allowance (backend review of #270): the run stops at 300 s, and the fetch branch runs first. Its calls have their
+// own limits and a claim takes so few locations that the worst case (every call taking its full limit, 4 pages each)
+// ends well inside it; a call that times out goes on as a failed fetch (or a reply not sent), never a run cut short
+// with nothing saved. The post to Google itself never goes on after an error: it may have reached Google (ARC-4)
+test('reviews: the worst fetch fits the run with room to spare; a timeout is a failed fetch', () => {
+  const w = JSON.parse(readFileSync(new URL('./workflows/zella-review-replies.json', import.meta.url), 'utf8'));
+  const n = (name) => w.nodes.find((x) => x.name === name);
+  const t = (name) => n(name).parameters.options.timeout / 1000;
+  const limit = JSON.parse(n('Claim locations').parameters.jsonBody.replace(/^=\{\{ JSON\.stringify\((.*)\) \}\}$/, '$1').replace(/(\w+):/g, '"$1":')).p_limit;
+  const MAX_PAGES = Number(/const MAX_PAGES = (\d+);/.exec(readFileSync(new URL('./src/review-fetch-read.js', import.meta.url), 'utf8'))[1]);
+  const worst = limit * (t('Get fetch key') + t('Get fetch token') + MAX_PAGES * t('Get Google reviews') + t('Save reviews'));
+  assert.ok(worst <= 0.7 * w.settings.executionTimeout, `worst fetch ${worst} s of ${w.settings.executionTimeout} s`);
+  for (const name of ['Get fetch key', 'Get fetch token', 'Get Google reviews', 'Get post key', 'Get post token']) assert.equal(n(name).onError, 'continueRegularOutput', name);
+  for (const name of ['Post reply on Google', 'Final check']) assert.equal(n(name).onError, undefined, name);
+});
+// owner P3 on #270: Google may not change a review's update time when the owner replies there, so the fetch can't be
+// trusted to know. Just before the final check the worker reads that one review again with the same token: one that
+// already has a reply is not posted (ours: recorded as posted; anyone else's: replied elsewhere, with their words);
+// a review that can't be read is not posted this time (a failed attempt). Only a review with no reply goes on
+test('reviews: the review is read again just before posting; one that already has a reply is not posted', () => {
+  // Google's answer must name the planned review of the planned location (tenant review of #270): otherwise it may be
+  // another review's (item pairing gone wrong), so nothing is taken from it and it is not posted this time
+  const RN = 'accounts/1/locations/2/reviews/AbC_1-x';
+  const chk = (json) => runCode('review-check-read.js', { json, nodes: { 'Plan post': { review_name: RN } } }).json;
+  assert.deepEqual(chk({ statusCode: 200, body: { name: RN, reviewId: 'AbC_1-x', starRating: 'FIVE' } }), { state: 'clear', existing_reply: null, status: 200, name: RN });
+  assert.deepEqual(chk({ statusCode: 200, body: { name: RN, reviewReply: { comment: '  ' } } }), { state: 'clear', existing_reply: null, status: 200, name: RN });
+  assert.deepEqual(chk({ statusCode: 200, body: { name: RN, reviewReply: { comment: 'Thanks, Ana! (the owner)' } } }), { state: 'replied', existing_reply: 'Thanks, Ana! (the owner)', status: 200, name: RN });
+  for (const other of ['accounts/1/locations/2/reviews/other', 'accounts/1/locations/9/reviews/AbC_1-x', 'accounts/9/locations/2/reviews/AbC_1-x', undefined]) {
+    assert.deepEqual(chk({ statusCode: 200, body: { name: other, reviewReply: { comment: 'Someone else' } } }), { state: 'failed', existing_reply: null, status: 200, name: null }, String(other));
+  }
+  assert.equal(runCode('review-check-read.js', { json: { statusCode: 200, body: { name: RN } }, nodes: { 'Plan post': {} } }).json.state, 'failed', 'no planned name: never clear');
+  for (const bad of [{ statusCode: 404, body: {} }, { statusCode: 500, body: {} }, { error: { message: 'timeout of 15000ms exceeded' } }, {}, { statusCode: 200, body: [] }])
+    assert.equal(chk(bad).state, 'failed', JSON.stringify(bad));
+  assert.equal(chk({ statusCode: 404, body: {} }).status, 404); assert.equal(chk({ error: {} }).status, null);
+  const w = JSON.parse(readFileSync(new URL('./workflows/zella-review-replies.json', import.meta.url), 'utf8'));
+  const n = (name) => w.nodes.find((x) => x.name === name);
+  const next = (name, i = 0) => (w.connections[name].main[i] || []).map((c) => c.node);
+  const g = n('Get review on Google');
+  assert.equal(g.parameters.method, 'GET'); assert.equal(g.parameters.url, "={{ $('Plan post').item.json.review_url }}");
+  assert.deepEqual(g.parameters.headerParameters.parameters, [{ name: 'Authorization', value: "=Bearer {{ $('Read post token').item.json.access_token }}" }]);
+  assert.equal(g.parameters.options.timeout, 15000); assert.equal(g.onError, 'continueRegularOutput'); assert.equal(g.credentials, undefined);
+  assert.deepEqual(next('Post token ok'), ['Get review on Google']); assert.deepEqual(next('Get review on Google'), ['Check review']);
+  assert.deepEqual(next('Check review'), ['Review clear']);
+  assert.equal(n('Review clear').parameters.conditions.conditions[0].leftValue, "={{ $json.state === 'clear' }}");
+  assert.deepEqual(next('Review clear'), ['Final check']); assert.deepEqual(next('Review clear', 1), ['Review replied']);
+  assert.equal(n('Review replied').parameters.conditions.conditions[0].leftValue, "={{ $json.state === 'replied' }}");
+  assert.deepEqual(next('Review replied'), ['Record found reply']); assert.deepEqual(next('Review replied', 1), ['Review unauthorized']);
+  // a 401 when the review is read again (CodeAnt on #270): like every other Business Profile 401 with a fresh token, a
+  // refused sign-in. It is reported ("unauthorized", the owner asked to connect again) and the claim given back with its
+  // attempt returned (nothing was sent); never counted as a failed read. Any other failed read is recorded as before
+  assert.equal(n('Review unauthorized').parameters.conditions.conditions[0].leftValue, '={{ $json.status === 401 }}');
+  assert.deepEqual(next('Review unauthorized'), ['Report review unauthorized']); assert.deepEqual(next('Review unauthorized', 1), ['Record review not read']);
+  assert.ok(n('Report review unauthorized').parameters.url.endsWith('/rpc/zella_google_profile_refused'));
+  assert.equal(n('Report review unauthorized').parameters.jsonBody, "={{ JSON.stringify({ p_business_id: $('Plan post').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan post token').item.json.sign_in }) }}");
+  assert.deepEqual(next('Report review unauthorized'), ['Release reply']);
+  assert.equal(chk({ statusCode: 401, body: { error: { status: 'UNAUTHENTICATED' } } }).status, 401);
+  assert.ok(n('Record found reply').parameters.url.endsWith('/rpc/zella_review_post_found_reply'));
+  assert.equal(n('Record found reply').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_name: $json.name, p_existing_reply: $json.existing_reply }) }}");
+  assert.ok(n('Record review not read').parameters.url.endsWith('/rpc/zella_review_post_not_sent'));
+  assert.equal(n('Record review not read').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'review', p_status_code: $json.status }) }}");
+  // the only way to the final check, and so to Google, is a review read again with no reply
+  assert.deepEqual(Object.entries(w.connections).filter(([, v]) => v.main.some((b) => (b || []).some((c) => c.node === 'Final check'))).map(([k]) => k), ['Review clear']);
+  // the run's fetch branch starts the fetch with the token it carries on from counted as seen
+  assert.match(n('Reviews page').parameters.jsCode, /start_token/);
 });
 
 console.log(`${passed} passed, ${failures.length} failed`);
