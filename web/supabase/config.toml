@@ -495,6 +495,13 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/provider-deletions/deno.json"
 entrypoint = "./functions/provider-deletions/index.ts"
+# Keeps each business's saved Vapi assistant in step (D-276; sql/zella_assistant_sync_queue.sql): accepts only the
+# server key, which is not a JWT. Sends nothing while dedicated_receptionist_live is off.
+[functions.assistant-sync]
+enabled = true
+verify_jwt = false
+import_map = "./functions/assistant-sync/deno.json"
+entrypoint = "./functions/assistant-sync/index.ts"
 [functions.record-files]
 enabled = true
 verify_jwt = false

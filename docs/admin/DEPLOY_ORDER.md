@@ -2343,3 +2343,17 @@ after (`NN-4`).
    deploy, `REL-7`) any time after step 6; with `dedicated_receptionist_live` off nothing changes (the database gives
    no saved answer). Verify: the deployed version equals the reviewed source, and a test call's log line reads
    `assistant` (built) as before. Tests: `web/supabase/functions/voice-rules/logic_test.ts`.
+8. **What the workers need from the database** (spec §3.5 to §3.7). Apply `sql/zella_assistant_sync_worker.sql` after
+   step 5 (read committed; 3 second lock wait). It changes `zella_assistant_sync_claim` by one exact text replacement
+   (part 2's `8fe09ee4` -> `064078dbbd8b2d8b1c3c1cfce5e414c2`, archived) and adds `zella_assistant_queue_orphans` and
+   `zella_provider_deletion_assistant_check` (server only). Verify:
+   `select md5(pg_get_functiondef('public.zella_assistant_sync_claim(integer)'::regprocedure));` returns
+   `064078dbbd8b2d8b1c3c1cfce5e414c2`. Rollback: `sql/rollback/zella_assistant_sync_worker_rollback.sql` (exact; keeps
+   every queued row). Tests: `tests/assistant_sync_worker/run.sh` (44 checks),
+   `tests/tenant_isolation/suite/assistant_sync_worker_test.sql`.
+9. **Deploy `assistant-sync`** (owner's approval, one deploy, `REL-7`; `verify_jwt` off, the server key is compared in
+   the function; secrets `VAPI_API_KEY` and `ZELLA_SERVER_SECRET_KEY` already exist for `provider-deletions`). Nothing
+   is sent while `dedicated_receptionist_live` is off (the database answers `dry_run`). A harmless check (`REL-9`): a
+   `GET` answers 405. The schedule (every minute `POST {}`, daily `POST {"task":"orphans"}`) is a separate approval;
+   none is created by the files. Tests: `web/supabase/functions/assistant-sync/*_test.ts` (16) and the end-to-end cases
+   in `tests/assistant_sync_worker/run.sh`.
