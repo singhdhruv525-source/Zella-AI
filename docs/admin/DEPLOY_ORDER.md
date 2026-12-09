@@ -2120,26 +2120,27 @@ exact; CodeAnt on #729).
    them; nothing is rewritten): `select purpose, count(*) from public.message_templates where channel = 'sms' and status
    = 'active' and not public.zella_sms_has_stop_line(body, locale) group by purpose;`.
    Cost (CST-1, BIL-9): the line adds 23 characters (29 in Spanish), which can push a text from one segment to two.
-   Count those, read only (one segment: GSM-7 text up to 160 units, its extension characters `^{}\[~]|€` counting
-   two; any other text up to 70 UTF-16 units, an emoji or another character outside the Basic Multilingual Plane
+   Count those, read only (one segment: GSM-7 text up to 160 units, its extension characters `^{}\[~]|€` and the form feed
+   counting two, as `zella_sms_parts` counts them; any other text up to 70 UTF-16 units, an emoji or another character outside the Basic Multilingual Plane
    counting two, as the carrier and billing count it: CodeAnt on #729). The text with the line is `zella_sms_add_stop_line(body, locale)`, the same call
    the send makes, so the body's trailing spaces and line ends are trimmed as they are when sent (CodeAnt on #729).
    Checked on the isolated server against a stand-in table: it counts a 145-character template with `é` that the old
    query missed, and not a 136-character template followed by three spaces and two line ends, which plain
    concatenation counted (2 before, 1 now). Checked again (8 Dec 2026) with emoji: a template of 30 emoji (60 units,
    one segment) that the line pushes to two is counted, which counting characters missed (0 before, 1 now), and one of
-   36 emoji (72 units, already two segments) is not:
+   36 emoji (72 units, already two segments) is not. Checked again (9 Dec 2026): a text with a form feed (an extension
+   character) is GSM-7 counting it two, which the query before missed (it read it as UCS-2):
 
    ```sql
    with t as (
      select m.body b, public.zella_sms_add_stop_line(m.body, m.locale) w from public.message_templates m
      where m.channel = 'sms' and m.status = 'active' and not public.zella_sms_has_stop_line(m.body, m.locale))
    select count(*) from t,
-     lateral (select x ~ ('^[@£$¥èéùìòÇ' || chr(10) || 'Øø' || chr(13) || 'ÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&''()*+,./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\\[~\]|€-]*$') g,
-       length(x) + length(regexp_replace(x, '[^\^{}\\\[~\]|€]', '', 'g')) u,
+     lateral (select x ~ ('^[@£$¥èéùìòÇ' || chr(10) || 'Øø' || chr(13) || 'ÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&''()*+,./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\\[~\]|€' || chr(12) || '-]*$') g,
+       length(x) + length(regexp_replace(x, '[^\^{}\\\[~\]|€' || chr(12) || ']', '', 'g')) u,
        length(x) + length(regexp_replace(x, '[^\U00010000-\U0010FFFF]', '', 'g')) n from (values (t.b)) v(x)) s1,
-     lateral (select x ~ ('^[@£$¥èéùìòÇ' || chr(10) || 'Øø' || chr(13) || 'ÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&''()*+,./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\\[~\]|€-]*$') g,
-       length(x) + length(regexp_replace(x, '[^\^{}\\\[~\]|€]', '', 'g')) u,
+     lateral (select x ~ ('^[@£$¥èéùìòÇ' || chr(10) || 'Øø' || chr(13) || 'ÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&''()*+,./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\\[~\]|€' || chr(12) || '-]*$') g,
+       length(x) + length(regexp_replace(x, '[^\^{}\\\[~\]|€' || chr(12) || ']', '', 'g')) u,
        length(x) + length(regexp_replace(x, '[^\U00010000-\U0010FFFF]', '', 'g')) n from (values (t.w)) v(x)) s2
    where ((s1.g and s1.u <= 160) or (not s1.g and s1.n <= 70)) and not ((s2.g and s2.u <= 160) or (not s2.g and s2.n <= 70));
    ```
