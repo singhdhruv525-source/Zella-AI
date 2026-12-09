@@ -152,7 +152,7 @@ const CODES = {
   NOT_SIGNED_IN: "Your session has ended. Please sign in again.",
   REASON_REQUIRED: "Pick a reason first.",
   BAD_INPUT: "Something in the form isn't valid. Check it and try again.",
-  CAP_ABOVE_PLAN: "That's above your highest monthly limit. Nothing changed.",
+  CAP_ABOVE_PLAN: "That's above your monthly spend cap. Raise your spend cap in Billing and subscription first. Nothing changed.",
   APPROVAL_REQUIRED: "A second owner or admin must approve this first. A request has been sent to them.",
   NOT_CHANGED: "Nothing was changed. Your role may not allow this, or it was removed meanwhile.",
   // the failed payment stop (sql/zella_payment_stop_writes.sql, D-124)

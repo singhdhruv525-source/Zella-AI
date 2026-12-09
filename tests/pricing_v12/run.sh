@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# sql/zella_pricing_v12.sql (owner decision D-277, 9 Dec 2026): the price list v12 is v11 with no monthly limit on pack
+# minutes for Nova and Apex. On ISOLATED copies of production's structure (tests/lib/build_live.sh), never production.
+# Checks:
+#   - before the migration the behavior checks fail (Nova and Apex are capped at 1,500 and 3,000 pack minutes);
+#   - the migration refuses any isolation level but read committed, applies, and applies again with no change;
+#   - v12 is current and published, based on v11, which is superseded; every v12 row is v11's except the two limits;
+#   - the add-on rules (zella_addons_check, sql/zella_business_addons.sql) let Nova and Apex add any number of minute
+#     packs, while Core keeps 2 packs a month and 500 pack minutes (PACK_LIMIT);
+#   - one audit row (pricing.catalog_published) names both changes;
+#   - the rollback, run twice through sql/rollback/run.sh, restores the catalog, the version rows, the triggers and the
+#     structure exactly; it refuses (ROLLBACK_BLOCKED) while a later version points at v12; the file applies again;
+#   - the migration refuses while a draft exists or when the current version isn't v11 (VERSION_MISMATCH);
+#   - on a database with v11 only (no sql/zella_pricing_versions.sql), it applies and rolls back exactly too.
+# BASE=<database> (optional) copies an existing database (for example one built to production's 9 Dec 2026 state)
+# instead of building one; the copy is this run's own and is dropped at the end.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+ZSFX="$$_$RANDOM"; DB=${DB:-zv12p_$ZSFX}; DB2=${DB}_v11only
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zv12p_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+zclaim_on_exit() { "${P[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null 2>&1; [ -z "${BASE:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; }
+F="$REPO/sql/zella_pricing_v12.sql"; RB="$REPO/sql/rollback/zella_pricing_v12_rollback.sql"
+PRE=(zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_offer_payment_confirm zella_plan_discount_rule
+     zella_plan_catalog_lock zella_plans_offers_reads zella_discount_controls zella_pricing_versions zella_plan_limits_closed zella_business_addons)
+if [ -n "${BASE:-}" ]; then
+  "${P[@]}" -d postgres -c "create database $DB template $BASE" > /dev/null || { echo "FAIL copy $BASE"; exit 1; }
+else
+  zclaim_build || { echo "FAIL build"; exit 1; }
+  for f in "${PRE[@]}"; do "${P[@]}" -d "$DB" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }; done
+fi
+# the v11-only copy comes from the template build_live keeps (with BASE, pass an existing one in ZPG_TEMPLATE)
+"${P[@]}" -d postgres -c "create database $DB2 template $ZPG_TEMPLATE" > /dev/null || { echo "FAIL copy $ZPG_TEMPLATE to $DB2"; exit 1; }
+for f in zella_admin_plans_page zella_pricing_v11; do "${P[@]}" -d "$DB2" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql on $DB2"; exit 1; }; done
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+q() { "${P[@]}" -d "${QDB:-$DB}" -c "$1"; }
+apply() { "${P[@]}" -d "${QDB:-$DB}" -f "$F" 2>&1; }
+rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "${QDB:-$DB}" -q 2>&1; }
+FP=$(grep -v '^--' "$REPO/sql/live/fingerprint.sql" | tr -d ';')
+# the structure, every catalog row with its version, the version rows (lifecycle columns; of the times, only whether
+# superseded_at is set),
+# the catalog triggers' enabled state, function bodies and grants
+snap() { local o; o=$(q "select md5(string_agg(x, '|' order by x)) from (
+    select grp || hash || items as x from ($FP) f
+    union all select 'v:' || (to_jsonb(v) - 'published_at' - 'created_at' - 'superseded_at')::text || (to_jsonb(v) ->> 'superseded_at' is null)::text from public.pricing_catalog_versions v
+    union all select 'l:' || to_jsonb(l)::text from public.pricing_plan_limits l
+    union all select 'p:' || to_jsonb(x)::text from public.pricing_plans x
+    union all select 'a:' || to_jsonb(x)::text from public.pricing_addons x
+    union all select 'ap:' || to_jsonb(x)::text from public.pricing_addon_plans x
+    union all select 'o:' || to_jsonb(x)::text from public.pricing_overage x
+    union all select 'k:' || to_jsonb(x)::text from public.pricing_automation_packs x
+    union all select 'kp:' || to_jsonb(x)::text from public.pricing_automation_pack_plans x
+    union all select 'au:' || to_jsonb(x)::text from public.pricing_automations x
+    union all select 't:' || tgname || tgrelid::regclass::text || tgenabled::text from pg_trigger where not tgisinternal
+    union all select md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public') s") \
+    && [[ $o =~ ^[0-9a-f]{32}$ ]] || { zclaim_fail "the snapshot could not be read"; o="unreadable_$RANDOM$RANDOM"; }; echo "$o"; }
+lim() { q "select l.plan_code || '=' || coalesce(l.value::text, 'unlimited') from public.pricing_plan_limits l join public.pricing_catalog_versions v on v.version = l.catalog_version and v.is_current
+            where l.limit_key = '$1' order by 1" | paste -sd,; }
+# the add-on rules as the server runs them, on the current price list: ok, or the refusal and its detail
+check() { q "do \$\$ declare v text; m text; d text; begin select version into v from public.pricing_catalog_versions where is_current;
+    perform public.zella_addons_check(v, '$1', '$2'::jsonb, array(select jsonb_object_keys('$2'::jsonb)), true);
+    raise notice 'ok';
+    exception when others then get stacked diagnostics m = message_text, d = pg_exception_detail; raise notice '%:%', m, d; end \$\$" 2>&1 | sed -n 's/.*NOTICE:  //p' | head -1; }
+behavior() {
+  [ "$(lim pack_minutes_per_month_max)" = "plan_apex=unlimited,plan_core=500,plan_nova=unlimited" ] || return 1
+  [ "$(lim minute_packs_per_month_max)" = "plan_apex=unlimited,plan_core=2,plan_nova=unlimited" ] || return 1
+  [ "$(check plan_nova '{"minutes_1000": 5}')" = ok ] && [ "$(check plan_apex '{"minutes_1000": 10, "minutes_500": 3}')" = ok ]
+}
+
+# ---- red first: before the migration
+behavior && bad "the behavior checks passed without the migration" || ok "before: Nova and Apex are capped ($(lim pack_minutes_per_month_max))"
+[ "$(check plan_nova '{"minutes_1000": 2}')" = "PACK_LIMIT:pack_minutes_per_month_max" ] && ok "before: Nova adding 2,000 pack minutes is refused (PACK_LIMIT)" || bad "before nova: $(check plan_nova '{"minutes_1000": 2}')"
+before=$(snap)
+out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' apply); [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(snap)" = "$before" ] && ok "refuses outside read committed, nothing changed" || bad "isolation: $out"
+# a draft the owner is working on: refused, nothing changed
+q "insert into public.pricing_catalog_versions (version, currency, is_current, status, based_on) values ('v12', 'USD', false, 'draft', 'v11')" > /dev/null
+d1=$(snap); out=$(apply); [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(snap)" = "$d1" ] && ok "refuses while a draft exists (VERSION_MISMATCH)" || bad "draft: $out"
+q "begin; select set_config('zella.pricing_lifecycle', 'on', true); delete from public.pricing_catalog_versions where version = 'v12'; commit;" > /dev/null
+[ "$(snap)" = "$before" ] || bad "the test draft was not removed"
+
+# ---- apply
+out=$(apply) && after=$(snap) && [ "$after" != "$before" ] && ok "applies" || bad "apply: $out"
+apply > /dev/null && [ "$(snap)" = "$after" ] && ok "applies again with no change (DB-2)" || bad "second apply changed something"
+behavior && ok "Nova and Apex: no limit on pack minutes; Core keeps 500 pack minutes and 2 packs" || bad "behavior: $(lim pack_minutes_per_month_max) / $(lim minute_packs_per_month_max)"
+[ "$(check plan_nova '{"minutes_1000": 5}')" = ok ] && [ "$(check plan_apex '{"minutes_1000": 10, "minutes_500": 3}')" = ok ] \
+  && ok "the add-on rules let Nova add 5,000 and Apex 11,500 pack minutes in a month" || bad "nova/apex check: $(check plan_nova '{"minutes_1000": 5}') $(check plan_apex '{"minutes_1000": 10, "minutes_500": 3}')"
+[ "$(check plan_core '{"minutes_100": 3}')" = "PACK_LIMIT:minute_packs_per_month_max" ] && ok "Core: a third minute pack is refused (PACK_LIMIT)" || bad "core 3 packs: $(check plan_core '{"minutes_100": 3}')"
+[ "$(check plan_core '{"minutes_1000": 1}')" = "PACK_LIMIT:pack_minutes_per_month_max" ] && ok "Core: 1,000 pack minutes is refused above 500 (PACK_LIMIT)" || bad "core 1000: $(check plan_core '{"minutes_1000": 1}')"
+[ "$(check plan_core '{"minutes_250": 2}')" = ok ] && ok "Core: 2 packs of 250 minutes are allowed" || bad "core 2x250: $(check plan_core '{"minutes_250": 2}')"
+[ "$(q "select string_agg(version || ':' || status || ':' || is_current || ':' || coalesce(based_on, '-') || ':' || coalesce(publish_scope, '-') || ':' || (superseded_at is not null), ',' order by version) from public.pricing_catalog_versions")" \
+  = "v11:superseded:false:-:-:true,v12:published:true:v11:new_only:false" ] && ok "v12 is published and current, based on v11; v11 is superseded" || bad "versions: $(q "select string_agg(version || ':' || status || ':' || is_current, ',') from public.pricing_catalog_versions")"
+# every v12 row is v11's, except the two limits
+diffs=""
+for t in pricing_plans pricing_plan_limits pricing_addons pricing_addon_plans pricing_overage pricing_automation_packs pricing_automation_pack_plans pricing_automations; do
+  n=$(q "select count(*) from ((select to_jsonb(x) - 'catalog_version' from public.$t x where catalog_version = 'v11' except all select to_jsonb(x) - 'catalog_version' from public.$t x where catalog_version = 'v12')
+                               union all (select to_jsonb(x) - 'catalog_version' from public.$t x where catalog_version = 'v12' except all select to_jsonb(x) - 'catalog_version' from public.$t x where catalog_version = 'v11')) d")
+  [ "$n" = 0 ] || diffs="$diffs $t:$n"
+done
+[ "$diffs" = " pricing_plan_limits:4" ] && ok "every v12 row is v11's except Nova's and Apex's pack minutes (Apex \$1,099, 1,750 minutes, rollover 40/120/350, Custom threshold unchanged)" || bad "differences:$diffs"
+[ "$(q "select string_agg(plan_code || ':' || limit_key || ':' || coalesce(value::text, 'null') || ':' || unlimited, ',' order by plan_code) from public.pricing_plan_limits where catalog_version = 'v12' and limit_key = 'pack_minutes_per_month_max'")" \
+  = "plan_apex:pack_minutes_per_month_max:null:true,plan_core:pack_minutes_per_month_max:500:false,plan_nova:pack_minutes_per_month_max:null:true" ] && ok "the two limits are written as unlimited (value null)" || bad "limit rows"
+[ "$(q "select count(*) || ':' || (new_data -> 'changes')::text from public.audit_logs where action = 'pricing.catalog_published' and new_data ->> 'version' = 'v12' group by new_data")" \
+  = '1:[{"new": "unlimited", "old": 1500, "plan": "plan_nova", "limit": "pack_minutes_per_month_max"}, {"new": "unlimited", "old": 3000, "plan": "plan_apex", "limit": "pack_minutes_per_month_max"}]' ] \
+  && ok "one audit row (pricing.catalog_published) names both changes" || bad "audit row: $(q "select new_data from public.audit_logs where action = 'pricing.catalog_published' and new_data ->> 'version' = 'v12'")"
+# the catalog is still frozen after the publish
+out=$(q "update public.pricing_plan_limits set value = 1 where catalog_version = 'v12' and plan_code = 'plan_core' and limit_key = 'pack_minutes_per_month_max'" 2>&1); [[ "$out" == *IMMUTABLE* ]] && ok "v12's rows are frozen like every published version (IMMUTABLE)" || bad "immutable: $out"
+
+# ---- rollback
+q "insert into public.pricing_catalog_versions (version, currency, is_current, status, based_on) values ('v13', 'USD', false, 'draft', 'v12')" > /dev/null
+d2=$(snap); out=$(rollback); [[ "$out" == *ROLLBACK_BLOCKED* ]] && [ "$(snap)" = "$d2" ] && ok "the rollback refuses while a later version is based on v12 (ROLLBACK_BLOCKED), nothing changed" || bad "blocked: $out"
+q "begin; select set_config('zella.pricing_lifecycle', 'on', true); delete from public.pricing_catalog_versions where version = 'v13'; commit;" > /dev/null
+out=$(PGOPTIONS='-c default_transaction_isolation=serializable' rollback); [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(snap)" = "$after" ] && ok "the rollback refuses outside read committed" || bad "rollback isolation: $out"
+rollback > /dev/null && rollback > /dev/null && ok "the rollback runs twice" || bad "rollback: $(rollback)"
+[ "$(snap)" = "$before" ] && ok "the rollback restores the catalog, the version rows, the triggers and the structure exactly" || bad "not exact after the rollback"
+behavior && bad "the behavior checks still pass after the rollback" || ok "after the rollback Nova and Apex are capped again"
+[ "$(q "select count(*) from public.audit_logs where action = 'pricing.catalog_withdrawn' and new_data ->> 'version' = 'v12'")" = 1 ] && ok "the rollback adds one pricing.catalog_withdrawn audit row and keeps the publish row" || bad "rollback audit"
+apply > /dev/null && [ "$(snap)" = "$after" ] && ok "applies again after the rollback, to the same state" || bad "reapply after rollback"
+
+# ---- v11 only (sql/zella_pricing_versions.sql not applied): only is_current moves
+QDB=$DB2
+b2=$(snap); behavior && bad "v11 only: the behavior checks passed without the migration" || ok "v11 only: capped before"
+out=$(apply) && [ "$(lim pack_minutes_per_month_max)" = "plan_apex=unlimited,plan_core=500,plan_nova=unlimited" ] \
+  && [ "$(q "select string_agg(version || ':' || is_current, ',' order by version) from public.pricing_catalog_versions")" = "v11:false,v12:true" ] && ok "v11 only: applies, v12 current" || bad "v11 only apply: $out"
+a2=$(snap); apply > /dev/null && [ "$(snap)" = "$a2" ] && ok "v11 only: applies again with no change" || bad "v11 only second apply"
+rollback > /dev/null && rollback > /dev/null && [ "$(snap)" = "$b2" ] && ok "v11 only: the rollback (twice) is exact" || bad "v11 only rollback: $(rollback)"
+QDB=$DB
+for f in "$F" "$RB"; do
+  grep -qF "select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));" "$f" && grep -qF "select pg_advisory_xact_lock(hashtextextended('zella_pricing_versions', 0));" "$f" \
+    || bad "$(basename "$f") does not take the schema change and price list versions locks"
+done
+python3 "$REPO/sql/rollback/validate.py" --lock "$F" && python3 "$REPO/sql/rollback/validate.py" --lock "$RB" && ok "both files take the read committed check and the locks first" || bad "lock shape"
+echo; [ $fails = 0 ] && { ZCLAIM_STATUS=0; echo "ALL PASSED"; } || { echo "$fails FAILED"; exit 1; }

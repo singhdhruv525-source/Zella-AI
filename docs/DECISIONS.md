@@ -124,7 +124,7 @@ Not found (no record anywhere).
 | [D-103](#d-103) | 5 Dec 2026 | Decided | At most 2 call attempts per sequence (PL2) | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged) |
 | [D-104](#d-104) | 5 Dec 2026 | Decided | At most 1 check-in per visit (PL7) | [#285](https://github.com/singhdhruv525-source/Zella-AI/pull/285) (open) |
 | [D-105](#d-105) | 5 Dec 2026 | Decided | Calls at the same time come from the plan (PL3) | [#287](https://github.com/singhdhruv525-source/Zella-AI/pull/287) (open) |
-| [D-106](#d-106) | 5 Dec 2026 | Decided | Auto-reload cap comes from the plan (PL4) | [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open) |
+| [D-106](#d-106) | 5 Dec 2026 | Superseded (by D-277 for the spend cap, 9 Dec 2026) | Auto-reload cap comes from the plan (PL4) | [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open) |
 | [D-107](#d-107) | 5 Dec 2026 | Decided | Plain apology when the receptionist can't be synced | [#291](https://github.com/singhdhruv525-source/Zella-AI/pull/291) (open) |
 | [D-108](#d-108) | 5 Dec 2026 | Decided | The one callback when an emergency transfer fails late | [#292](https://github.com/singhdhruv525-source/Zella-AI/pull/292) (open) |
 | [D-109](#d-109) | 5 Dec 2026 | Decided | Background work verifies the business from the stored record | [#290](https://github.com/singhdhruv525-source/Zella-AI/pull/290) (open) |
@@ -283,6 +283,7 @@ Not found (no record anywhere).
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
+| [D-277](#d-277) | 9 Dec 2026 | Decided | Plan limits v1 against price list v11: keep v11, except no limit on minute packs on Nova and Apex, and the business owner raises their own spend cap with no maximum (supersedes D-106 for the spend cap) | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql`, `sql/zella_spend_cap_owner.sql` (built, not applied) |
 
 ## Each decision
 
@@ -708,7 +709,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-106
 
-**Auto-reload cap comes from the plan (PL4).** $100 Core, $300 Nova, $600 Apex; only a Zella Voice owner raises it for one business, audited. Saved higher limits are not rewritten. _(5 Dec 2026; Decided; rules: BIL-5, BIL-8; [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open))_
+**Auto-reload cap comes from the plan (PL4).** $100 Core, $300 Nova, $600 Apex; only a Zella Voice owner raises it for one business, audited. Saved higher limits are not rewritten. _(5 Dec 2026; Decided; rules: BIL-5, BIL-8; [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (merged; applied 8 Dec 2026))_ **Superseded by [D-277](#d-277) for the spend cap (9 Dec 2026):** the plan's amount is now only where the cap starts; the business owner raises it, with no maximum, and a Zella Voice owner keeps the ability to set it.
 
 ### D-107
 
@@ -1363,6 +1364,26 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 ### D-272
 
 **Cancel move, alert admin.** When a number move is completed and the business getting the number was canceled or paused (suspended) after the move was approved, the move is canceled instead and the number stays with the business it belongs to, unchanged. Both businesses get an audit row (`telephony.number_move_cancelled`; the losing business's row never says why, `TEN-8`), and an admin gets a platform alert (`number_move_destination_closed`) asking them to check with both businesses before preparing a new move. The admin page says "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is." (toast wording A, chosen by the coordinator on 9 Dec 2026 from approved phrases; admin only). The owner's words: "Cancel move, alert admin". Raised by a CodeAnt nitpick on #607 (the move guard accepted such a destination). _(9 Dec 2026; Decided; rules: TEN-5, TEN-8, TEN-11, NN-6, DB-3; [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql`)_
+
+### D-277
+
+**Plan limits v1 against price list v11 (owner, 9 Dec 2026).** Comparing the owner's "Plan limits v1, 6 Dec 2026" with
+the live price list v11 (`sql/zella_pricing_v11.sql`, applied 9 Dec 2026), the owner **keeps v11** for the Apex price
+and minutes ($1,099 a month, $10,990 a year, 1,750 minutes), rollover (minutes only, every plan, at most 40 / 120 / 350),
+Nova's single automations (D-69) and the Custom threshold (10 users and 4 locations or 3,000 minutes), and **changes
+two things**. Owner's words: "3,6 update it no limit".
+(3) **Minute packs on Nova and Apex: no limit** on the minutes added from packs each month (v11 capped them at 1,500 and
+3,000, L3); Core keeps 2 packs and 500 pack minutes a month. Built as the price list v12, v11 with only this change
+(`sql/zella_pricing_v12.sql`).
+(6) **Spend cap: the business owner raises their own monthly spend cap in the dashboard, with no maximum.** The owner
+confirmed "Owner raises, no maximum". The plan defaults stay $100 / $300 / $600 as the starting value; only the active
+business owner (not admin, manager, staff or viewer) changes it, to any amount from $0, with the warning "Charges above
+your plan are billed up to this amount each month.", audited with who, the old and the new value; a Zella Voice owner
+keeps the ability to set it; the $100,000 platform maximum (and the $1,000,000 one on the pay as you go limit) is
+removed. The owner confirmed the pay as you go limit too: "Both no maximum" (9 Dec 2026), knowing that pay as you go
+is a separate limit, so charges above the plan can exceed the spend cap through it. Built in `sql/zella_spend_cap_owner.sql` and Settings, Billing and subscription, Spend cap.
+Supersedes [D-106](#d-106) for the spend cap, and v11's pack minute caps (L3, "Pricing (2 Dec 2026)") for Nova and Apex.
+_(9 Dec 2026; Decided; rules: BIL-1, BIL-5, BIL-8, TEN-9, DB-13; [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open))_
 
 ## Needs a number or conflicts
 

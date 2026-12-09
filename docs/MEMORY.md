@@ -887,6 +887,21 @@ most often needed:
   Custom, base, pro and no plan keep today's $100,000 until an owner sets one. Saved limits above the maximum are not
   rewritten (`DB-5`); the screen asks for a lower one; the proposal for them is in `docs/admin/DEPLOY_ORDER.md`. Built
   in `sql/zella_auto_reload_cap_max.sql` (branch `claude/auto-reload-cap-from-plan`), not applied.
+  **Superseded for the cap by D-277 (9 Dec 2026), below.**
+- **Plan limits v1 against price list v11 (owner, 9 Dec 2026, D-277):** the owner keeps v11 for Apex ($1,099, $10,990,
+  1,750 minutes), rollover (minutes only, every plan, 40 / 120 / 350), Nova's single automations (D-69) and the Custom
+  threshold, and changes two things, "3,6 update it no limit": (3) no limit on minute packs or pack minutes on Nova and
+  Apex (Core keeps 2 packs, 500 minutes), built as the price list v12 (`sql/zella_pricing_v12.sql`, v11 with only that
+  change, published as current); (6) the business owner raises their own monthly spend cap with no maximum ("Owner
+  raises, no maximum"), starting at the plan's default ($100 / $300 / $600), with the warning "Charges above your plan
+  are billed up to this amount each month.", audited with who, old and new; a Zella Voice owner keeps the ability; the
+  $100,000 and $1,000,000 platform maximums are gone (`sql/zella_spend_cap_owner.sql`; Settings, Billing and
+  subscription, Spend cap). Both built, not applied; each needs its own approval (`docs/admin/DEPLOY_ORDER.md`, "Plan
+  limits v12 and the owner's spend cap"). The auto reload cap maximum is the spend cap D-106 made, not a separate
+  concept, so it is what changed. Not done: the pay as you go limit (REQ-BIL-32) still isn't checked against the cap,
+  and the owner's pack purchase and the admin grant still have no monthly pack limit (only the setup add-on check does).
+  Lesson: a test copy of production after a large deploy is built fastest as main's manifest plus the deploy's own file
+  list in order (`BASE=` in the two new suites).
 - **Round 6 (owner, 4 Dec 2026):** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after
   30 days' notice at any time, no hold (D-47; replaces round 4's "no hold" for plans). Costs and profit, everywhere,
   only for the two Zella Voice owners, never delegated approvers (closes D-72); implemented on
