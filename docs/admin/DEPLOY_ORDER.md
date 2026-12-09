@@ -825,7 +825,26 @@ customer erasure, and every erasure request, fails with a not-null violation and
    may be unavailable from the day it is applied (step 5's read-only count tells). Every writer this step fences takes
    the customer before any row of theirs (checked on the third review), so none deadlocks with an erasure.
 
-Not erased by steps 5 to 9 (follow-ups for the owner):
+10. `sql/zella_export_file_purge.sql`, after step 9, then the `business-export` edge function (it now also runs
+    `purge.ts`). Deletes the stored files of expired, failed and erased business exports, which nothing deleted
+    before (PRV-4): a database queue (`export_file_purges`) with a batch limit, legal holds skipped, retries with a
+    growing delay, an alert after 10 failures (abandoned claims count) and an audit record per export. The worker
+    deletes only the paths the database hands it, and only after the dispatch step (under the legal hold lock) says
+    `go`; a hold placed after that raises an urgent alert. A deleted business's exports are purged too. The switch `export_file_purge_live` is added off; the owner turns it on, one step at a time
+    (NN-3). Until then the worker only reads how many exports are due. Rollback: refused while the switch is on (`ROLLBACK_BLOCKED`).
+    Owner decision D-264 (8 Dec 2026): an export that includes an erased customer has its files deleted first, on the export file purge worker's next timed run, first in its batch (nothing in the repository sets how often that job runs; every 5 minutes is recommended).
+    Also an export already expired by time or failed that held the customer, and a failed item waiting for its retry is
+    moved to the front. Rollback: refused (`ROLLBACK_BLOCKED`) while the switch is on, and while an erased customer's
+    export still has files to delete. This
+    file also changes `zella_erase_customer_records` (guard `73fe69ef` -> `55977553`, so it goes right after step 9):
+    while the switch is on, the erasure puts the exports it ends at the front of the queue, and the claim hands them out
+    first, on the worker's next run. **Turning `export_file_purge_live` on needs the owner's approval card** (NN-3,
+    ARC-8), like every live switch; it also starts the routine deletion of every expired and failed export's files.
+    How soon: the purge runs on each run of the `business-export` worker's timed call, which the owner creates (off
+    until then; nothing in this repository sets its interval). Set it to every 5 minutes: then an erased customer's
+    export files are deleted within one interval (at most about 5 minutes) of the erasure, first in that run's batch.
+
+Not erased by steps 5 to 10 (follow-ups for the owner):
 
 - Stored files: the customer's record files are marked removed, and the existing clean up (`zella_record_file_cleanup`, the record-files bucket) deletes the objects when it runs. Business exports: handled by step 7; the files in the `business-exports` bucket are deleted by `sql/zella_export_file_purge.sql` (PR #700) once its switch is on.
 - Provider copies: Vapi call recordings and transcripts are queued in `provider_deletions` (sent only while `vapi_deletion_live` is on). Not covered: Telnyx (text messages, call records), the email provider (sent emails and their events), Meta (Messenger, Instagram and WhatsApp threads), Google and Microsoft calendar events (the title change is queued for calendar sync; nothing else there is cleared), n8n run data, and database backups (they expire on rotation, PRV-5).
@@ -859,7 +878,8 @@ business first. What each provider allows must be confirmed against its current 
 Question for counsel (also above): whether a law needs the requester's name and contact kept on
 `data_rights_requests`. D-139 clears them.
 
-Rollback: first put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
+Rollback: turn `export_file_purge_live` off and run `sql/rollback/zella_export_file_purge_rollback.sql` first (redeploy
+the edge function without `purge.ts` before or with it), then put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
 `sql/rollback/zella_erase_customer_other_refs_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while any erased customer
 exists), then
 `sql/rollback/zella_erase_customer_unkeyed_copies_rollback.sql`, then
