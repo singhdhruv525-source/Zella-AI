@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, REQUEST_WORD, canCancelApproved, cancelReasonProblem, cancelledOrder, orderActions, ordersBlocked, requestOutcome, typedNumber } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
@@ -137,6 +137,7 @@ export function OrderDialog({ dialog, onClose, onDone }) {
   const [f, setF] = useState({ e164: "", businessId: "", areaCode: "", vapiPhoneNumberId: "" });
   const [found, setFound] = useState(null);
   const [searching, setSearching] = useState("");
+  const areaId = useId();
   const buy = dialog.kind === "purchase";
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   async function search() {
@@ -155,9 +156,9 @@ export function OrderDialog({ dialog, onClose, onDone }) {
       <div className="ao-form">
         {buy ? (
           <>
-            <label className="owner-field"><span>Area code</span>
-              <span className="ao-actions po-actions"><input value={f.areaCode} onChange={set("areaCode")} inputMode="numeric" maxLength={3} placeholder="415" />
-                <button type="button" className="owner-secondary-button" onClick={search}>Search</button></span></label>
+            <div className="owner-field"><label htmlFor={areaId}>Area code</label>
+              <span className="ao-actions po-actions"><input id={areaId} value={f.areaCode} onChange={set("areaCode")} inputMode="numeric" maxLength={3} placeholder="415" />
+                <button type="button" className="owner-secondary-button" onClick={search}>Search</button></span></div>
             {searching && <p className="op-muted" role="status">{searching}</p>}
             {found?.length > 0 && <label className="owner-field"><span>Number from the search</span>
               <select value={found.some((n) => n.e164 === f.e164) ? f.e164 : ""} onChange={set("e164")}><option value="">Choose…</option>
