@@ -346,6 +346,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "today" && (
         <BusinessToday
           refresh={`${refreshKey}:${todayBump}`}
+          redesign={build === buildGroupedNavigation}
           onTaskDone={signals.refresh}
           workspace={workspace}
           userId={userId}
@@ -912,7 +913,7 @@ function forgetLinkBusiness() {
 }
 
 // Development preview only (never in a production build): /app/preview?industry=<slug> shows a sample workspace for
-// dental (the default), hvac, restaurant or beauty-salon (web/src/preview/previewIndustries.js). The menu comes from
+// dental (the default), hvac, restaurant, beauty-salon or legal (web/src/preview/previewIndustries.js). The menu comes from
 // the sample instead of the database.
 function Preview() {
   const { workspace, nav } = previewFor(new URLSearchParams(window.location.search).get("industry"));

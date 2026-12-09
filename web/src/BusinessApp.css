@@ -1649,6 +1649,11 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .td-date:focus-within { border-color: var(--ba-primary); box-shadow: 0 0 0 3px var(--ba-primary-ring); }
 
 .td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 16px; margin-bottom: 16px; }
+/* CRM redesign batch 1: the redesigned Today's figures fill whole rows (six as two rows of three, four in one row) */
+@media (min-width: 761px) {
+  .td-kpis[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .td-kpis[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .td-kpi { display: flex; align-items: center; gap: 12px; padding: 16px 20px; }
 /* a small icon in the muted text colour, no coloured tile */
 .td-kpi-icon { width: 24px; height: 24px; display: grid; place-items: center; flex-shrink: 0; color: var(--zella-text-faint); }

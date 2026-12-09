@@ -75,6 +75,13 @@ export const PREVIEW_INDUSTRIES = {
       jobs: "Services", staff: "Stylist", staffPlural: "Stylists", service: "Beauty service", services: "Beauty services",
       lead: "Lead", leads: "Leads" },
   }),
+  legal: /* @__PURE__ */ sample({
+    slug: "legal", identity: { tint: "#EDE3F7", deep: "#AD8BD0", ink: "#3D1F5C", art: "legal" }, name: "Calder and Finch Law", industryName: "Legal", operationsLabel: "Practice operations",
+    location: "Chicago, US", on: ["scheduling", "money"],
+    w: { customer: "Client", customers: "Clients", booking: "Consultation", bookings: "Consultations", job: "Matter",
+      jobs: "Matters", staff: "Attorney", staffPlural: "Attorneys", service: "Legal service", services: "Legal services",
+      lead: "Lead", leads: "Leads" },
+  }),
 };
 
 export function previewFor(slug) {
