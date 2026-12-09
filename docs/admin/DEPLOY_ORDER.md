@@ -446,7 +446,9 @@ takes it too (`tests/onboarding_pack_90_days/run.sh`).
   also waits on its own prerequisites: `zella_contact_window.sql` (needed through `zella_business_clock.sql` and
   `zella_ai_dates.sql`) and `zella_live_switches.sql` (step 0) both replace `zella_prepare_sms` and
   `zella_claim_callbacks`; that order is decided and built in pull request #237 (live switches first, contact window on
-  top). money_dates itself is left for later.
+  top). money_dates itself is left for later. It is also applied after `sql/zella_payment_stop_calls.sql` (R12c,
+  engineering order of 5 Dec 2026): when it is rebuilt, its `zella_call_gate` guard must accept R12c's version
+  (`91549aa5a536820f8bc3cd4e1090551a`) and its new gate must keep the payment stop.
 
 Rollback, newest first: `sql/rollback/zella_billing_email_autopay_rollback.sql` (if step 7 was applied), `sql/rollback/zella_onboarding_pack_90_days_rollback.sql` (if step 6 was applied),
 `zella_pack_90_days_rollback.sql`, `zella_rollover_minutes_cap_rollback.sql`, `zella_extra_line_money_rules_rollback.sql`
@@ -1083,8 +1085,39 @@ turns the stop on.
    'zella_payment_stop_guard';` gives 89. It also changes `zella_invite_email_gate` (`7bb7a7f7…` to `c39bee09…`,
    archived first), so no invitation email goes out while the business is stopped: **apply
    `sql/zella_invite_email_gate.sql` first** (otherwise `VERSION_MISMATCH`, nothing changes).
-3. The later parts (R12c to R12e) come after step 2, each with its own approval.
-4. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
+3. `sql/zella_payment_stop_calls.sql` (R12c), after step 1 (in `docs/admin/deploy-order.txt` right after
+   `zella_calls_at_same_time`, applied to production on 8 Dec 2026, card 10). Its change of the outcome check on `assistant_deliveries` (written on every call) waits
+   2 seconds at most for that table (`lock_timeout`, `AI-12`): when calls are busy it stops with "lock timeout" and
+   changes nothing, so run it again when calls are quiet; the rollback does the same. It replaces `zella_call_gate` and `zella_assistant_for_call`
+   from production's versions only (`VERSION_MISMATCH` otherwise): `sql/zella_call_limits.sql`'s, and for
+   `zella_assistant_for_call` also card 10's `c53f11fc` (`sql/zella_calls_at_same_time.sql`), on which it makes card
+   10's exact change in its own version (`86d2f66d`), so the plan-based limit on calls at the same time is kept; the
+   rollback gives back the version it replaced. Verify after the apply: `select md5(pg_get_functiondef(
+   'public.zella_assistant_for_call(text,text,text)'::regprocedure));` gives `86d2f66d46f0626718765e594c87ff5c` on
+   today's production and comes before
+   `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
+   dials `forward_number` and plays the closed message. Forwarding and closing happen only while `payment_stop_live` is
+   on; with it off (as applied), calls carry on unchanged and are only counted as a dry run. Verify: `select
+   public.zella_call_gate(<business>) ->> 'payment_stopped';` answers. The file adds the outcome check NOT VALID and
+   never scans it (each file is one transaction, `QA-5`; the reviewer's P1 on #679).
+   Right after it, `sql/zella_payment_stop_calls_validate.sql` (same approval): the scan of that check, in a
+   transaction of its own (VALIDATE takes SHARE UPDATE EXCLUSIVE, so calls go on writing `assistant_deliveries` while
+   it runs); `VERSION_MISMATCH` unless the check is exactly step 3's; it waits 2 seconds at most (`lock_timeout`), and
+   if it stops, run it again (until then new rows are checked all the same). Verify: `select convalidated from
+   pg_constraint where conname = 'assistant_deliveries_outcome_check';` gives `t`. Rollback:
+   `sql/rollback/zella_payment_stop_calls_validate_rollback.sql` (the check back NOT VALID, same definition), before
+   step 3's rollback.
+   Then `sql/zella_delivery_summary_outcomes.sql` (CodeAnt round 3 on #679; its own approval): the AI agents page's
+   7 day summary (`zella_admin_agent_deliveries_summary`) also counts closed_usage, over_call_limit, forwarded_payment
+   and closed_payment calls (four new columns at the end). It only counts, so it needs nothing of step 3, but it is
+   listed after it. A new column changes the result type, so the function is dropped and made again in one
+   transaction with its grants put back exactly (read before, checked after); `VERSION_MISMATCH` unless the function is
+   the applied file's `39670a0a` or this file's `ad61819d`. Deploy the edge (`owner-provision-business`) and the web
+   build after it; both work without it (the extra counts are left out). Rollback:
+   `sql/rollback/zella_delivery_summary_outcomes_rollback.sql` (the archived definition and grants, exactly), before
+   step 3's rollback.
+4. The later parts (R12d, R12e) come after step 3, each with its own approval.
+5. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
 Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a

@@ -585,6 +585,7 @@
     "payment_overdue": "Payment overdue",
     "payment_partial_refund": "Partial refund",
     "payment_reversed": "Payment reversed",
+    "payment_stop_no_number": "Calls ended: paused for payment, no number to forward to",
     "permission_gap": "Permission gap",
     "platform_admin_change": "Platform admin change",
     "platform_email_held": "Platform email held",
