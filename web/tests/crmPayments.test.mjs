@@ -319,7 +319,8 @@ test("the Payments panel reads the server's stop and shows one alert: paused, or
   const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
   const wiring = readFileSync(new URL("../src/settings/BillingPanels.jsx", import.meta.url), "utf8");
   assert.match(wiring, /loadStop=\{\(\) => loadPaymentStop\(supabase, w\.id\)\}/, "zella_payment_stop_state, the one stop answer (#683)");
-  assert.match(src, /loadStop \? loadStop\(\)\.catch\(\(\) => null\) : null/, "a failed read is 'not known', never 'not paused'");
+  // read after the payments, through the queued reader, where a throw is a failed read: 'not known', never 'not paused'
+  assert.match(src, /readStop\(loadStop, showStop\)/, "a failed read is 'not known', never 'not paused'");
   assert.doesNotMatch(src, /autopayOffLead|now: Date\.now\(\) \}\)\.stopped/);
   assert.match(src, /className="zpay-alert is-danger" role="status"/, "paused: the alert pattern, danger tone");
   assert.match(src, /Your card payment didn't go through\. Pay the bill below, or update your card\./);
@@ -448,13 +449,15 @@ test("payment stop refresh: a new answer replaces the old; a failed read keeps t
   assert.deepEqual(refreshedStop(clear, paused), { stop: paused, stale: false }, "the renewal passed unpaid while the panel was open");
   assert.deepEqual(refreshedStop(paused, clear), { stop: clear, stale: false }, "paid in another tab");
   assert.deepEqual(refreshedStop(paused, null), { stop: paused, stale: true }, "a failed read keeps paused");
-  assert.deepEqual(refreshedStop(null, null), { stop: null, stale: false }, "never known stays not known, nothing claimed");
+  // a failed first read is said, with Try again, never swallowed (Impeccable Design Review on #702, PaymentsPanel.jsx:40):
+  // nothing is claimed (stop stays null), but the panel says it couldn't check
+  assert.deepEqual(refreshedStop(null, null), { stop: null, stale: true }, "never known stays not known, and the failed check is said");
   // #682's loadPaymentStop answers a failed read with { unknown: true } (reviewer, 9 Dec 2026): the same as a failed read
   // here, so the last answer is kept and marked stale (the panel's "may be out of date" line and Try again), never "not
   // paused"; never known stays not known, and the alert claims nothing from it
   assert.deepEqual(refreshedStop(paused, { unknown: true }), { stop: paused, stale: true }, "an unknown read keeps paused, stale");
   assert.deepEqual(refreshedStop(clear, { unknown: true }), { stop: clear, stale: true }, "an unknown read keeps not paused, stale");
-  assert.deepEqual(refreshedStop(null, { unknown: true }), { stop: null, stale: false }, "never known stays not known");
+  assert.deepEqual(refreshedStop(null, { unknown: true }), { stop: null, stale: true }, "never known stays not known, the failed check said");
   const { stopAlert } = await import("../src/billing/payState.js");
   assert.equal(stopAlert({ unknown: true }, { hasOpenBill: true }), null, "an unknown answer claims no pause");
   assert.match(src0(), /const staleLine = stopStale \? /, "the stale line (may be out of date, Try again) follows stale");
@@ -466,7 +469,7 @@ test("payment stop refresh: a new answer replaces the old; a failed read keeps t
   assert.match(src, /const STOP_REFRESH_MS = 60_000;/);
   assert.match(src, /finally \{ setApBusy\(false\); refreshStop\(\); \}/, "after an Auto pay change, the stop is read again");
   // the UX writer's words (5 Dec 2026, item 13): stale data carries a warning (UX-1)
-  assert.ok(src.includes("We couldn't check just now whether your AI receptionist and automations are paused, so this may be out of date."));
+  assert.ok(src.includes("We couldn't check just now whether your AI receptionist and automations are paused{stop ? \", so this may be out of date.\" : \".\"}"));
   // DESIGN_SYSTEM.md (writing, Buttons): one name per action, "Try again" for a failed load or step, "Trying again…" while it
   // works (writing, Buttons and working states); designer's recheck of #702
   assert.match(src, /\{stopBusy \? "Trying again…" : "Try again"\}/);
@@ -498,4 +501,16 @@ test("an uncollectible bill with an amount due is listed, never 'will appear'", 
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
   assert.match(src, /billListed: bill === "listed" \|\| bill === "uncollectible"/);
+});
+
+// CodeAnt on #702 (PaymentsPanel.jsx:40): the stop is optional status, so a slow or hanging read of it never holds the
+// panel on Loading: invoices and Pay now load on their own, and the stop is read after, through the queued reader. A
+// failed first read says the check failed (with Try again) without "may be out of date", as nothing was shown yet
+test("payment stop: never awaited with the payments, read after them; a failed first read is said", () => {
+  const p = src0();
+  const all = p.slice(p.indexOf("const fetchAll"), p.indexOf(".then(([", p.indexOf("const fetchAll")));
+  assert.doesNotMatch(all, /loadStop/, "the stop isn't in the payments' Promise.all");
+  assert.match(p, /fetchAll\(\)\.then\(\(d\) => \{ if \(alive\) \{ setData\(d\); refreshStop\(\); \} \}\)/, "read once the payments are shown");
+  assert.match(p, /function load\(\) \{ setStopStale\(false\); setData\(\{ status: "loading" \}\); fetchAll\(\)\.then\(\(d\) => \{ setData\(d\); refreshStop\(\); \}\); \}/);
+  assert.match(p, /are paused\{stop \? ", so this may be out of date\." : "\."\}/, "with no answer yet it doesn't say out of date");
 });

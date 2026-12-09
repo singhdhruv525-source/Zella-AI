@@ -101,11 +101,12 @@ export function pastDueLead({ periodEnd, now }) {
 
 // One more read of the server's payment stop while the panel is open (CodeAnt round 5 on #702): an answer replaces the
 // last one; a failed read (null, or { unknown: true }) keeps the last answer and marks it stale, never "not paused" (UX-1, NN-6). Never known
-// stays not known.
+// stays not known (null), but a failed read is always said (stale), so the panel offers Try again.
 // #682's loadPaymentStop answers a failed read with { unknown: true }: a failed read here too (reviewer, 9 Dec 2026).
 export function refreshedStop(prev, next) {
   if (next && typeof next === "object" && !next.unknown) return { stop: next, stale: false };
-  return { stop: prev ?? null, stale: Boolean(prev) };
+  // a failed first read: still nothing claimed, but the panel says it couldn't check (Impeccable Design Review on #702)
+  return { stop: prev ?? null, stale: true };
 }
 
 // One read of the server's stop at a time, never a request dropped (CodeAnt on #702, 6 Dec): a read asked for while one

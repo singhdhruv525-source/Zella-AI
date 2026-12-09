@@ -37,8 +37,10 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
     window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
   }, [cardReturned]);
   const fetchAll = () => Promise.all([api.overview(businessId), api.invoices(businessId), api.cardSummary(businessId).catch(() => null),
-    api.autopayStatus ? api.autopayStatus(businessId).catch(() => null) : null, loadStop ? loadStop().catch(() => null) : null])
-    .then(([overview, invoices, card, autopay, stop]) => ({ status: "ok", overview, invoices: Array.isArray(invoices) ? invoices : [], card, autopay, stop }), (error) => ({ status: "error", error }));
+    api.autopayStatus ? api.autopayStatus(businessId).catch(() => null) : null])
+    // the stop is optional status: never awaited here, so a slow read can't hold the panel on Loading; it is read once
+    // the payments show (refreshStop), through the queued reader (CodeAnt on #702)
+    .then(([overview, invoices, card, autopay]) => ({ status: "ok", overview, invoices: Array.isArray(invoices) ? invoices : [], card, autopay, stop: null }), (error) => ({ status: "error", error }));
   // Auto pay (owner, 27 Nov 2026): a switch, confirmed in a short dialog both ways; Stripe's event changes it, so the
   // page looks again until the change is through
   const [ask, setAsk] = useState(null);   // { on } while the dialog is open
@@ -100,10 +102,10 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
     const timer = setInterval(() => { if (document.visibilityState === "visible") refreshStop(); }, STOP_REFRESH_MS);
     return () => { window.removeEventListener("focus", onVisible); document.removeEventListener("visibilitychange", onVisible); clearInterval(timer); };
   }, [businessId, Boolean(loadStop)]); // eslint-disable-line react-hooks/exhaustive-deps
-  function load() { setStopStale(false); setData({ status: "loading" }); fetchAll().then(setData); }
+  function load() { setStopStale(false); setData({ status: "loading" }); fetchAll().then((d) => { setData(d); refreshStop(); }); }
   useEffect(() => {
     let alive = true;
-    fetchAll().then((d) => { if (alive) setData(d); });
+    fetchAll().then((d) => { if (alive) { setData(d); refreshStop(); } });
     return () => { alive = false; };
   }, [businessId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -147,7 +149,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
     ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn, pastDue: sub?.status === "past_due" })
     : null;
   // the stop may be out of date: right under the paused alert it qualifies, else under the lead (designer's recheck)
-  const staleLine = stopStale ? <p className="zpay-alert zpay-stale" role="status"><Icon name="history" size="sm" /> We couldn't check just now whether your AI receptionist and automations are paused, so this may be out of date.
+  const staleLine = stopStale ? <p className="zpay-alert zpay-stale" role="status"><Icon name="history" size="sm" /> We couldn't check just now whether your AI receptionist and automations are paused{stop ? ", so this may be out of date." : "."}
     {" "}<button type="button" className="ba-link" disabled={stopBusy} onClick={refreshStop}>{stopBusy ? "Trying again…" : "Try again"}</button></p> : null;
   return (
     <div className="zpay">
