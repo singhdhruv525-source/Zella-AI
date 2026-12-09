@@ -192,6 +192,8 @@ create table if not exists public.google_profile_connections (
   last_disconnected_at timestamptz,
   -- a new value for every sign-in: the worker names it when Google refuses that sign-in's token (CodeAnt on #267)
   sign_in_id uuid not null default gen_random_uuid(),
+  -- when the saved sign-in's state was issued: an older sign-in finishing later never replaces it (CodeAnt on #268)
+  sign_in_started_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint google_profile_connections_one_per_business unique (business_id),
@@ -199,7 +201,8 @@ create table if not exists public.google_profile_connections (
 );
 comment on table public.google_profile_connections is 'Zella Voice: Google profile sign-in v1 (sql/zella_google_profile_sign_in.sql)';
 alter table public.google_profile_connections add column if not exists last_disconnected_at timestamptz,
-  add column if not exists sign_in_id uuid not null default gen_random_uuid();
+  add column if not exists sign_in_id uuid not null default gen_random_uuid(),
+  add column if not exists sign_in_started_at timestamptz;
 alter table public.google_profile_connections enable row level security;
 revoke all on public.google_profile_connections from public, anon, authenticated;
 grant all on public.google_profile_connections to service_role;
@@ -377,7 +380,9 @@ begin
   select s.created_at into v_started from public.oauth_states s
    where s.nonce_hash = p_nonce_hash and s.user_id = p_user_id and s.business_id = p_business_id and s.provider = 'google_profile'
      and s.used_at is not null;
-  if v_started is null or v_started <= coalesce((select c.last_disconnected_at from public.google_profile_connections c
+  -- nor one started before the sign-in saved now: an earlier sign-in whose token exchange finishes after a newer one
+  -- saved never replaces it, and a sign-in saves once (CodeAnt on #268); under the business's row lock above
+  if v_started is null or v_started <= coalesce((select greatest(c.last_disconnected_at, c.sign_in_started_at) from public.google_profile_connections c
                                                   where c.business_id = p_business_id), '-infinity'::timestamptz) then
     raise exception 'STALE_SIGN_IN';
   end if;
@@ -386,11 +391,12 @@ begin
   if v_secret is null then perform vault.create_secret(p_refresh_token, v_name, 'Google Business Profile refresh token');
   else perform vault.update_secret(v_secret, p_refresh_token); end if;
   v_had := exists (select 1 from public.google_profile_connections where business_id = p_business_id);
-  insert into public.google_profile_connections (business_id, google_subject_hash, google_email, vault_secret_name, scopes, status, connected_by)
-  values (p_business_id, encode(sha256(convert_to(p_google_subject, 'UTF8')), 'hex'), p_google_email, v_name, left(p_scopes, 1000), 'connected', p_user_id)
+  insert into public.google_profile_connections (business_id, google_subject_hash, google_email, vault_secret_name, scopes, status, connected_by, sign_in_started_at)
+  values (p_business_id, encode(sha256(convert_to(p_google_subject, 'UTF8')), 'hex'), p_google_email, v_name, left(p_scopes, 1000), 'connected', p_user_id, v_started)
   on conflict (business_id) do update set google_subject_hash = excluded.google_subject_hash, google_email = excluded.google_email,
     vault_secret_name = excluded.vault_secret_name, scopes = excluded.scopes, status = 'connected', last_error = null,
-    connected_by = excluded.connected_by, connected_at = now(), disconnected_at = null, sign_in_id = gen_random_uuid(), updated_at = now()
+    connected_by = excluded.connected_by, connected_at = now(), disconnected_at = null, sign_in_id = gen_random_uuid(),
+    sign_in_started_at = excluded.sign_in_started_at, updated_at = now()
   returning id into v_id;
   -- every sign-in picks the profile again; until then approved replies wait (D-90.3)
   update public.review_sources set verification = 'unverified', connection_id = null, verified_at = null, claimed_at = null,

@@ -217,6 +217,32 @@ Deno.test("finish: Google unreachable at the token step", mock(
     const r = await post({ action: "finish", code: "CODE", state: await state() });
     assertEquals([r.status, (await r.json()).error], [502, "provider_unavailable"]);
   }));
+// CodeAnt on #268 (1d98728a): the state is used up before the token exchange, so Google's own outage (a 5xx) is not a
+// bad request: 502, provider_unavailable, and the page is told to start the sign-in again (this link can't be retried)
+for (const status of [500, 502, 503]) {
+  Deno.test(`finish: Google's token step answering ${status} is an outage (502), never a bad request, and says start again`, mock(
+    (c) => c.url === "https://oauth2.googleapis.com/token" ? j({ error: "backend_error" }, status) : null, async (calls) => {
+      const r = await post({ action: "finish", code: "CODE", state: await state() });
+      const body = await r.json();
+      assertEquals([r.status, body.ok, body.error, body.start_again], [502, false, "provider_unavailable", true]);
+      assert(!calls.some((c) => c.url.endsWith("connection_save")));
+    }));
+}
+Deno.test("finish: Google unreachable at the token step also says start again (the link is used up)", mock(
+  (c) => { if (c.url === "https://oauth2.googleapis.com/token") throw new TypeError("network"); return null; }, async () => {
+    const r = await post({ action: "finish", code: "CODE", state: await state() });
+    assertEquals((await r.json()).start_again, true);
+  }));
+// CodeAnt nitpick on #268 (1d98728a): without the Google client set up, the state is never used up, so the owner's
+// link still works once it is set up
+Deno.test("finish: without the Google client set up, the state is not used up", mock(() => null, async (calls) => {
+  Deno.env.delete("GOOGLE_PROFILE_CLIENT_SECRET");
+  try {
+    const r = await post({ action: "finish", code: "CODE", state: await state() });
+    assertEquals([r.status, (await r.json()).error], [503, "provider_not_configured"]);
+    assert(!calls.some((c) => c.url.endsWith("state_consume")));
+  } finally { Deno.env.set("GOOGLE_PROFILE_CLIENT_SECRET", "gp-secret"); }
+}));
 Deno.test("finish: signed in but Google's list failed: says the sign-in was saved and the list was not", mock(
   (c) => c.url.includes("mybusinessaccountmanagement") ? j({}, 503) : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });

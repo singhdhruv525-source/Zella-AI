@@ -294,6 +294,16 @@ check "no audit row holds a token or the full email" \
   "$(q "select count(*) from public.audit_logs where (coalesce(new_data::text, '') || coalesce(old_data::text, '')) ~ '(test-refresh-token|owner\.a@)'")" "0"
 check "the connection is audited with a masked email" \
   "$(q "select new_data ->> 'google_email' from public.audit_logs where action = 'google_profile.connected' and business_id = '$A'")" "o***@example.com"
+# CodeAnt on #268 (index.ts:228): an earlier sign-in whose token exchange finishes after a newer sign-in saved never
+# replaces it. Sign-in 1 is started and used up first, sign-in 2 after it; 2 saves, then 1's late save is refused
+# STALE_SIGN_IN, and the connection, its token and its Google account stay sign-in 2's
+H1=$(signin $OA $A); H2=$(signin $OA $A)
+has "the newer sign-in saves" "$(save $OA $A sub-a2 owner.a@example.com "$SCOPE" test-refresh-token-a2 $H2)" "connection_id"
+has "an older sign-in finishing after it is refused" "$(save $OA $A sub-a1 owner.a@example.com "$SCOPE" test-refresh-token-a1-late $H1)" "STALE_SIGN_IN"
+check "the newer sign-in's connection and token stay" \
+  "$(q "select (google_subject_hash = encode(sha256(convert_to('sub-a2', 'UTF8')), 'hex')) || '|' || (select count(*) from vault.secrets where name = 'google_profile_$A' and secret = 'test-refresh-token-a2') from public.google_profile_connections where business_id = '$A'")" "true|1"
+has "the same sign-in saving again is refused too (one save per sign-in)" "$(save $OA $A sub-a2 owner.a@example.com "$SCOPE" test-refresh-token-a2 $H2)" "STALE_SIGN_IN"
+has "a sign-in started after it connects" "$(save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-a1)" "connection_id"
 has "signed-in people can't read the connections table" "$(as $OA "select count(*)::text from public.google_profile_connections")" "permission denied"
 
 # ------------------------------------------------------------------ the location list (from Google, never typed)
