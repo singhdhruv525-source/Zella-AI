@@ -20,7 +20,8 @@ zclaim_init "$DB" "$ZPG_TEMPLATE"
 zclaim_build > /dev/null || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 # a template this run made but couldn't record would be left behind by a passing run (#740)
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+# a build --until an applied file makes no template, so there is none to record
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || [ -z "$(zclaim_oid "$ZPG_TEMPLATE")" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off)
 MIG="$REPO/sql/zella_plan_audit_member_reads.sql"
 RB="$REPO/sql/rollback/zella_plan_audit_member_reads_rollback.sql"

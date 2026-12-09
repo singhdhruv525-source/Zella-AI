@@ -29,7 +29,8 @@ zclaim_check
 zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds it; its OIDs are recorded at once
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
+# a build --until an applied file makes no template, so there is none to record
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || [ -z "$(zclaim_oid "$ZPG_TEMPLATE")" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_calls.sql"; RB="$REPO/sql/rollback/zella_payment_stop_calls_rollback.sql"
 # Lock proofs (AI-12; CodeAnt on #679): a session with a run-unique application name holds its locks in an open
 # transaction, fed through a FIFO so it stays open without any sleep; every wait reads pg_locks after

@@ -6,6 +6,8 @@
 # 24 hours; audited with the number masked; the list read; no direct writes; nothing is sent anywhere; grants; the
 # rollback refuses while the switch is on, then keeps every row.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_testcalls}
+# zella_setup_test_calls is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_setup_test_calls}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_setup_test_calls.sql"; RB="$REPO/sql/rollback/zella_setup_test_calls_rollback.sql"
 state() { q "select (select count(*) from pg_proc where proname in ('zella_setup_test_call_request','zella_setup_test_calls')) || '/' ||
