@@ -1,9 +1,10 @@
 # Admin redesign: deploy order
 
 The order in which the admin redesign (pull requests #163 to #166) reaches production. Each step needs the owner's
-approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`). In this first part (#163 to #166) only
-step 1 (`sql/zella_industry_identity.sql`) has been applied, on 9 Dec 2026; later sections say when theirs were
-("Applied on 8 Dec 2026" below). Owner decision E10, 1 Dec 2026.
+approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`). In this first part (#163 to #166),
+step 1 (`sql/zella_industry_identity.sql`) was applied on 9 Dec 2026 in the morning, and the later steps' SQL files that were in the
+maximum safe deploy set (`zella_admin_industry_reads` among them) that afternoon ("Applied on 9 Dec 2026 pm, later" below; `sql/MANIFEST` is the record of what is applied). Later
+sections say when theirs were ("Applied on 8 Dec 2026" below). Owner decision E10, 1 Dec 2026.
 
 ## Applied on 8 Dec 2026
 

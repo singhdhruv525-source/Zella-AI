@@ -5,6 +5,9 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zpr_legal_hold_del_$$
+# a run-unique template name: build_live.sh checks the template name even with --until (which builds none), so the
+# shared default zlive, claimed by another run, would refuse this one (CodeAnt on #769)
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-${DB}_tpl}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 # on any exit: drop this run's own database, also while a session of a failed race is still connected (WITH (FORCE)

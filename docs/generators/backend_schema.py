@@ -10,6 +10,7 @@ Table purposes and groups are kept by hand below: a new table without an entry i
 so the gap is visible. Keep this file and the generated document in the same pull request.
 """
 import argparse
+import re
 import json
 import subprocess
 import sys
@@ -486,7 +487,8 @@ def main():
         w(f"| `{j[0]}` | {j[1]} | {j[2]} |\n")
     w("\n## Contents\n\n")
     for title, g in GROUPS:
-        anchor = title.lower().replace(",", "").replace(" ", "-")
+        # GitHub's heading id: lower case, punctuation other than "-" and "_" dropped, spaces to "-" (CodeAnt on #769)
+        anchor = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
         w(f"- [{title}](#{anchor}): {', '.join(f'`{n}`' for n in g if n in tables)}\n")
     if missing:
         w(f"- [Not yet described](#not-yet-described): {', '.join(f'`{n}`' for n in missing)}\n")

@@ -224,8 +224,16 @@ C4=$(cid "$A" '+15554440001'); C3=$(cid "$A" '+15553330001')
 # one statement string is one transaction, so now() is the same for the old bucket and the dispatch
 r=$(q "insert into public.sms_range_counters (range_prefix, bucket, texts) values ('+1555444', date_trunc('minute', now() - interval '10 minutes'), 20); select public.zella_log_outbound_sms('$A', '$C4', '+15554440001', '+15555550101', 'Hi', 'window:test-1', 'queued', '{}'::jsonb)" | tail -1); [ "$(j "->> 'status'")" = held ] && ok "the oldest minute of the window counts in full" || bad "window floor: $r"
 # the same new text from two workers at once is counted once, never a hold for a text that was not new
-"${P[@]}" -c "begin; select public.zella_log_outbound_sms('$A', '$C3', '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
-r=$(q "select pg_sleep(0.5); select public.zella_log_outbound_sms('$A', '$C3', '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb)" | tail -1); wait
+# the first worker logs the text and then sleeps in its open transaction; the second starts only once that sleep is
+# seen (pg_stat_activity, by a run-unique application_name), so the first row is surely in (CodeAnt on #769: a fixed
+# pg_sleep(0.5) did not prove it)
+RACE_APP="zts_race_$$_$RANDOM"
+PGAPPNAME=$RACE_APP "${P[@]}" -c "begin; select public.zella_log_outbound_sms('$A', '$C3', '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb); select pg_sleep(3); commit;" > /dev/null 2>&1 & RACE_PID=$!
+for _ in $(seq 1 200); do
+  [ "$(q "select count(*) from pg_stat_activity where application_name = '$RACE_APP' and wait_event = 'PgSleep'")" = 1 ] && break
+  kill -0 "$RACE_PID" 2> /dev/null || break; sleep 0.05
+done
+r=$(q "select public.zella_log_outbound_sms('$A', '$C3', '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb)" | tail -1); wait "$RACE_PID"
 [ "$(j "->> 'duplicate'")" = true ] && [ "$(q "select coalesce(sum(texts), 0) from public.sms_range_counters where range_prefix = '+1555333'")" = 1 ] \
   && ok "two workers with the same new text: the second waits, is a duplicate and is not counted" || bad "dedupe race: $r $(q "select sum(texts) from public.sms_range_counters where range_prefix = '+1555333'")"
 

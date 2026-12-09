@@ -7,8 +7,12 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZTEST_DB:-zella_usage_month}   # a name of its own per run, so parallel runs never share one
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+DB=${ZTEST_DB:-zum_$$_$RANDOM}   # a name of its own per run, so parallel runs never share one
+# the file is applied to production since 9 Dec 2026 (sql/MANIFEST, the max deploy set), so the copy is built as just
+# before it (--until; no template is built, but the name is checked, so a run-unique one)
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-${DB}_tpl}
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" $DB --until zella_usage_month || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\)' | head -1; }
 fails=0; passes=0
@@ -30,7 +34,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   run "$RB" && [ "$(q "$FNS")" = "$before" ] && ok "rollback runs twice" || bad "second rollback"
   "${P[@]}" -c "create or replace function public.zella_entitlement_allows(p_business_id uuid, p_key text, p_add numeric default 1) returns boolean language sql as 'select true'" > /dev/null
   ! run "$M" && [ "$(q "$NEW")" = 0 ] && ok "a drifted function stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused"
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  "$REPO/tests/lib/build_live.sh" $DB --until zella_usage_month || exit 1
   run "$M" && [ "$(q "$FNS")" = "$after" ] && ok "applies again after the rollback" || bad "re-apply"
 fi
 
@@ -55,6 +59,9 @@ month() { q "select to_char(month_start at time zone 'UTC', 'YYYY-MM-DD HH24:MI'
 [ "$(month 1 '2027-11-15 12:00Z')" = "2027-11-01 04:00|2027-12-01 05:00" ] && ok "New York, an ordinary midnight: unchanged" || bad "NY Nov: $(month 1 '2027-11-15 12:00Z')"
 
 # the entitlements of a business without a subscription count its own month (now)
+# a run that starts within 5 minutes of a business's month end waits for the new month first, so the rows below and the
+# entitlements read land in the same month (CodeAnt on #769)
+while [ "$(q "select bool_or(date_trunc('month', (now() + interval '5 minutes') at time zone b.timezone) <> date_trunc('month', now() at time zone b.timezone)) from public.businesses b where b.id in ('${B}1', '${B}2')")" = t ]; do sleep 10; done
 for n in 1 2; do
   S=$(q "select date_trunc('month', now() at time zone b.timezone) at time zone b.timezone from public.businesses b where b.id = '${B}$n'")
   # to the business's own customer (the dispatch destination rule, applied 8 Dec 2026)
