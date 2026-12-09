@@ -8,7 +8,8 @@
 -- found by review): an export being made when a customer was erased is marked (audit export.erasure_pending) and only
 -- this file's trigger, zella_export_erasure_end, ends it when it finishes. Dropping the trigger would let it finish
 -- 'ready' for 7 days, still holding the customer as they were before the erasure. Wait for those exports to finish (the
--- trigger ends them) and run it again. The jobs table is locked in exclusive mode first, for the short transaction
+-- trigger ends them) and run it again. The customers table, then the jobs table are locked in exclusive mode first
+-- (an erasure under way finishes first, one that starts later runs the restored erasure; CodeAnt on #692), for the short transaction
 -- (plain reads go on; every lock waits at most 2 seconds, AI-12): an erasure locks the business's live exports before it
 -- marks one, so one under way finishes first and its mark is counted, and one that starts later waits for the rollback.
 -- Rules: DB-4, NN-10, AI-12, D-139.
@@ -20,6 +21,14 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '2s';
+-- customers first (CodeAnt Major on #692): zella_erase_customer locks the customer's row (FOR UPDATE, a ROW SHARE lock
+-- on customers) before it calls zella_erase_customer_records, and EXCLUSIVE conflicts with it. So an erasure already
+-- under way finishes first (its mark is then counted below), and one that starts later waits here and then calls the
+-- function as this rollback put it back. Without this, an erasure could wait on the jobs lock inside this file's body,
+-- go on once the rollback committed, and mark an export that no trigger would end. Reads go on; writes to customers
+-- wait for this short transaction (the lock itself waits at most 2 seconds, AI-12). Same order as the erasure:
+-- customers, then the export jobs.
+lock table public.customers in exclusive mode;
 lock table public.business_export_jobs in exclusive mode;
 do $$
 declare n bigint;
