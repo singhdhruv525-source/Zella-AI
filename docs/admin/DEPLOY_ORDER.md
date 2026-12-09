@@ -2127,7 +2127,7 @@ turned on only by the owner, one business first. Each step needs the owner's app
    must be off). Also confirm read only that the ten functions the file changes have the md5s in its header.
 2. Apply `sql/zella_google_profile_sign_in.sql` in its place in `docs/admin/deploy-order.txt`: only after
    `sql/zella_business_email_mailbox.sql`, `sql/zella_business_clock.sql` and #682's `sql/zella_payment_stop_sends.sql`
-   are applied (steps 4 and 5 say why; their version guards accept only the versions from before this file). #682 is
+   are applied (steps 5 and 6 say why; their version guards accept only the versions from before this file). #682 is
    not merged yet (9 Dec 2026): its file and its line in `docs/admin/deploy-order.txt` arrive with it, so #682 merges
    before this pull request, and this step can't be approved or rehearsed until both are on main (CodeAnt on #268;
    `tests/google_profile/run.sh` makes #682's change itself meanwhile). Read committed; it takes the schema change
@@ -2147,11 +2147,19 @@ turned on only by the owner, one business first. Each step needs the owner's app
    The file and its rollback wait at most 2 seconds for each lock they need (`lock_timeout`, after the schema change
    lock): a lock held elsewhere stops them with nothing changed; run them again once it is gone. An owner alert for an old link that failed at the apply is sent again by
    a re-run of the file (its audit row says `owner_told`).
-4. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. Its version guard
+4. Edge function `google-profile` (PR 2), after step 2. Owner-only live steps first, never done by an agent (`NN-3`):
+   the Google Cloud OAuth client for this feature (its own client), with the exact redirect URI
+   `<project>/functions/v1/google-profile` for each environment; the Business Profile APIs enabled and Google's API
+   access approved; Google's OAuth verification for the Business Profile permission. Then the owner enters the edge
+   function secrets `GOOGLE_PROFILE_CLIENT_ID` and `GOOGLE_PROFILE_CLIENT_SECRET` (optional `GOOGLE_PROFILE_REDIRECT_URL`;
+   it also uses the existing `ZELLA_LINK_SECRET` and `ZELLA_APP_URL`). Deploy only `google-profile`. Without the client
+   it answers `provider_not_configured` and starts nothing. It only signs in and lists the owner's own profiles; it
+   never reads reviews or posts replies.
+5. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. Its version guard
    accepts only production's version (`26d8f971…`), so it is applied before this file: applied after, it would stop
    with `VERSION_MISMATCH` on this file's version (`7e97f7aa…`). This file accepts both production's version and the
    mailbox file's (`3c293bb1…`, which becomes `9383a831…`).
-5. In `docs/admin/deploy-order.txt` this file comes after `sql/zella_business_email_mailbox.sql` and
+6. In `docs/admin/deploy-order.txt` this file comes after `sql/zella_business_email_mailbox.sql` and
    `sql/zella_business_clock.sql`, for the same reason. The business clock replaces `zella_run_schedule_group`, and its
    guard accepts only production's version (`da0cd704…`) or its own (`d8d204d6…`), never this file's (`76930df8…`).
    This file accepts both production's version and the clock's (`d8d204d6…`, which becomes `4e1f925f…`), and the
