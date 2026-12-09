@@ -14,7 +14,7 @@ test("a figure that didn't load is a small note, never 0", () => {
 });
 
 test("a true zero reads 0", () => {
-  assert.deepEqual(tileState({ value: 0, loaded: true }), { kind: "zero", text: "0", trend: null });
+  assert.deepEqual(tileState({ value: 0, loaded: true }), { kind: "zero", value: 0, text: "0", trend: null });
 });
 
 test("a trend only when there is an earlier figure", () => {
@@ -56,4 +56,15 @@ test("the blocks add no stylesheet and reuse the approved CRM classes", () => {
   assert.match(src("StatusBadge.jsx"), /Pill/);
   assert.match(src("EmptyState.jsx"), /Empty/);
   assert.match(src("PageHeader.jsx"), /PageHead/);
+});
+
+// CodeAnt on #747 (SummaryTile.jsx:10): the plan's contract is SummaryTile({ label, state, onRetry, icon }), state being
+// tileState's answer. A caller passing state gets its figure drawn, never the loading ellipsis; the raw props still work.
+test("SummaryTile takes the documented state, and tileState carries the figure", () => {
+  assert.equal(tileState({ value: 7, previous: 5, loaded: true }).value, 7);
+  assert.equal(tileState({ value: 0, loaded: true }).value, 0);
+  const tile = readFileSync(new URL("../src/ui/SummaryTile.jsx", import.meta.url), "utf8");
+  assert.match(tile, /export function SummaryTile\(\{[^}]*\bstate\b/);
+  assert.match(tile, /const s = state \?\? tileState\(/);
+  assert.match(tile, /<CountUp value=\{Number\(s\.value\)\} \/>/);
 });

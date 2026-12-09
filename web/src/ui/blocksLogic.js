@@ -7,7 +7,7 @@ export function tileState({ value, previous, loaded, error, upIsGood = true } = 
   if (value === null || value === undefined) return { kind: "missing", text: "Didn't load", trend: null };
   const n = Number(value);
   const text = new Intl.NumberFormat("en-US").format(n);
-  const base = { kind: n === 0 ? "zero" : "value", text, trend: null };
+  const base = { kind: n === 0 ? "zero" : "value", value: n, text, trend: null };
   if (previous === null || previous === undefined) return base;
   const trend = n > previous ? "up" : n < previous ? "down" : "flat";
   // Today's words (BusinessToday.jsx): "Up 12% vs last week"; colour by what is good for this figure (CRM polish)

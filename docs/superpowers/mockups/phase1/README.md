@@ -1,7 +1,7 @@
 # Phase 1 mock-ups (CRM redesign)
 
 The new menu and the Today page for a dental clinic, an HVAC company, a restaurant and a beauty salon, at desktop
-(1280) and phone (390) widths, in the Zella Voice look. Owner approval is needed before the live menu changes (D-227).
+(1280) and phone (360, `UX-21`) widths, in the Zella Voice look. Owner approval is needed before the live menu changes (D-227).
 
 Revised 9 Dec 2026 after the owner's review ("these mockups don't follow the existing design rule"): the first set drew
 its own sidebar, top bar and Today page with new styles. They are replaced by the real CRM shell and the approved Today
