@@ -1,5 +1,6 @@
 import { assistantReply, authHeaders, CANT_TAKE, CLOSED_MESSAGE, FORWARD_MESSAGE, brainInvalidReply, brainToolReply, FAILED, plan, toolResult, transferReply, UNSUPPORTED, unsupported } from "./logic.ts";
 import { eventTime, planCallEvent } from "../_shared/vapi-call-events.js";
+import type { Vapi } from "npm:@vapi-ai/server-sdk@3.0.0";
 
 function eq(a: unknown, b: unknown, m: string) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(m + ": " + JSON.stringify(a) + " !== " + JSON.stringify(b)); }
 const BIZ = "3f1c2b4e-5a6d-4e7f-8a9b-0c1d2e3f4a5b";
@@ -161,6 +162,38 @@ Deno.test("assistant-request answers: current settings, standby assistant, or a 
   eq(assistantReply(false, { ok: false, outcome: "forward", forward_number: "+15550102040" }), { error: CANT_TAKE }, "assistant");
   eq(assistantReply(false, null), { error: CANT_TAKE }, "assistant");   // database down or too slow
   eq(assistantReply(true, { ok: true, assistant: [] }), { error: CANT_TAKE }, "assistant");
+});
+
+// The business's own saved assistant (D-276, spec §5.1): zella_assistant_for_call answers { ok, outcome 'served',
+// assistant_id, variables } only while the saved copy holds exactly the current settings. Vapi gets the id and that call's
+// variables; never the standby assistant, never a body.
+Deno.test("assistant-request: the saved assistant answers with its id and that call's variables", () => {
+  const ID = "5b0c7f9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f";
+  const vars = { zella_closures: "\nUpcoming closures: Staff training (2026-12-09 to 2026-12-09)\n", zella_notices: "" };
+  const saved = { ok: true, outcome: "served", version_id: "v1", config_hash: "h", assistant_id: ID, variables: vars };
+  const reply = assistantReply(true, saved);
+  eq(reply, { assistantId: ID, assistantOverrides: { variableValues: vars } }, "saved");
+  // the answer is exactly Vapi's assistant-request response type (@vapi-ai/server-sdk 3.0.0)
+  // (a literal of that type, so deno check fails if the SDK's shape differs; then the reply must equal it exactly)
+  const typed: Vapi.ServerMessageResponseAssistantRequest = { assistantId: ID, assistantOverrides: { variableValues: vars } };
+  eq(reply, typed, "the SDK's shape");
+  eq(Object.keys(reply).sort(), ["assistantId", "assistantOverrides"], "only the id and the overrides");
+  eq("assistant" in reply || "destination" in reply || "error" in reply, false, "no body, no transfer, no refusal");
+  // a body and an id together: the id never wins over a built assistant (the database sends one or the other)
+  eq(assistantReply(true, { ...saved, assistant: { name: "x" } }), { assistant: { name: "x" } }, "built wins");
+  // anything malformed falls back to the safe answer, never to another assistant
+  for (const bad of [
+    { ...saved, assistant_id: "not-a-uuid" }, { ...saved, assistant_id: 5 }, { ...saved, assistant_id: ID.toUpperCase() + "x" },
+    { ...saved, variables: { zella_notices: 5 } }, { ...saved, variables: ["x"] }, { ...saved, variables: null }, { ...saved, variables: "x" },
+    { ...saved, variables: { "bad key": "x" } }, { ...saved, ok: false }, { ...saved, outcome: "not_ready" },
+    { ...saved, variables: { zella_notices: "x".repeat(20001) } },
+  ]) eq(assistantReply(true, bad), { error: CANT_TAKE }, "malformed: " + JSON.stringify(bad).slice(0, 80));
+  eq(assistantReply(false, saved), { error: CANT_TAKE }, "the database call failed");
+  // the standby branch stays apart: ok false with fallback_assistant_id; a saved id is never taken for the standby
+  eq(assistantReply(true, { ok: false, outcome: "not_ready", fallback_assistant_id: ID }), { assistantId: ID }, "standby unchanged");
+  eq(assistantReply(true, { ok: false, outcome: "not_ready", assistant_id: ID, variables: vars }), { error: CANT_TAKE }, "ok false never uses assistant_id");
+  // no variables at all is still a valid saved answer (nothing per call today)
+  eq(assistantReply(true, { ...saved, variables: {} }), { assistantId: ID, assistantOverrides: { variableValues: {} } }, "empty variables");
 });
 
 Deno.test("party size and seating reach the booking tools; bad values are refused before the database", () => {

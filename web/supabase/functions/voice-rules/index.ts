@@ -1,8 +1,10 @@
 // Zella Voice: the Vapi server endpoint (assistant server URL and every tool's server URL). Answers, without n8n:
 //   tool-calls                         every tool call in the request, each under its own toolCallId:
 //                                        call_rules -> zella_ai_voice; the 14 Receptionist Brain tools -> zella_ai_tool
-//   assistant-request                  the assistant for this call, built from the business's current settings
-//                                        (zella_assistant_for_call), so CRM changes reach the next call with no sync
+//   assistant-request                  the assistant for this call (zella_assistant_for_call): the business's own saved
+//                                        assistant by id, with this call's variables, while it holds exactly the current
+//                                        settings (D-276, switch dedicated_receptionist_live); else built from the
+//                                        business's current settings, so CRM changes reach the next call with no sync
 //   transfer-destination-request       the number this call's own business authorised, or a refusal (zella_transfer_destination)
 //   status-update                      the call's status, once and in order (zella_record_call_status)
 //   end-of-call-report                 the call's record (zella_record_inbound_call / zella_record_call_result)
@@ -101,7 +103,7 @@ Deno.serve(async (req: Request) => {
       p_called_number: p.calledNumber, p_vapi_phone_number_id: p.vapiNumberId, p_provider_call_id: p.providerCallId,
     }, left()));
     const reply = assistantReply(!r.error, r.data);
-    return respond(reply, 200, t, started, "assistant" in reply ? "assistant" : "assistantId" in reply ? "assistant_fallback" : "destination" in reply ? "assistant_forwarded" : "assistant_refused");
+    return respond(reply, 200, t, started, "assistant" in reply ? "assistant" : "assistantOverrides" in reply ? "assistant_saved" : "assistantId" in reply ? "assistant_fallback" : "destination" in reply ? "assistant_forwarded" : "assistant_refused");
   }
 
   if (p.kind === "transfer") {
