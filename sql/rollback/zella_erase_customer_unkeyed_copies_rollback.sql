@@ -1,0 +1,254 @@
+-- Zella Voice: undoes sql/zella_erase_customer_unkeyed_copies.sql exactly: zella_erase_customer_records goes back to
+-- follow up 2's version, with its owner and grants, and zella_erase_redact_json is dropped. No row changes. Refuses
+-- (ROLLBACK_DRIFT) if either changed since; safe to run twice. Run it before
+-- sql/rollback/zella_erase_customer_export_copies_rollback.sql, with the owner's approval. Rules: DB-4, NN-10.
+begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+do $zdo$ begin
+  if to_regprocedure('public.zella_erase_redact_json(jsonb)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '5bf727ffb572621d3dcbab4b80dea26f' then
+    raise exception 'ROLLBACK_DRIFT: public.zella_erase_redact_json(jsonb) changed';
+  end if;
+end $zdo$;
+do $zdo$
+declare d text; v text;
+begin
+  -- check public.zella_erase_customer_records(uuid,uuid)
+  if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
+  v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
+  if not (jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', 'a212e45aabb4b3e7b50ed4c1dae9a4f1')) k where k.value = v)) then
+    raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
+  end if;
+  -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
+  d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
+  if jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ? v then
+    if (length(d) - length(replace(d, $o$  -- copies in tables with no customer key (D-139 follow up 3), done first, while the customer's Meta ids still exist:
+  -- only rows that carry one of the customer's ids are touched; a row with no such id is never guessed at
+  declare
+    v_all text[]; v_ids uuid[]; v_psids text[]; v_events uuid[];
+  begin
+    v_all := array[p_customer_id::text] || v_calls::text[] || v_convs::text[] || v_appts::text[] || v_records::text[]
+      || v_callbacks::text[] || v_charges::text[] || v_spam::text[] || v_emails::text[] || v_plans::text[]
+      || array(select id::text from public.sms_messages where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.call_messages where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.customer_requests where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.crm_tasks where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.followup_tasks where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.waitlist_entries where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.quotes where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.message_drafts where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.data_rights_requests where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.lead_submissions where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.knowledge_gaps where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.automation_runs where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.customer_consents where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.customer_relationships where customer_id = p_customer_id and business_id = p_business_id);
+    -- the same ids typed, for the uuid columns (staff_notifications.entity_id, audit_logs.entity_id): a typed comparison
+    v_ids := v_all::uuid[];
+    select coalesce(array_agg(external_id), '{}') into v_psids from public.meta_contacts where customer_id = p_customer_id and business_id = p_business_id;
+    -- staff alerts and the older notifications: words removed; an alert not yet sent is skipped
+    -- and the staff texts zella_claim_staff_sms copied from them (sms_messages with no customer id, tied by their
+    -- dedupe key 'staffsms:<alert id>:<member>'): words removed, a text still queued is blocked
+    with alerts as (
+      update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
+             delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
+             sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
+       where business_id = p_business_id and entity_id = any (v_ids)
+      returning id)
+    update public.sms_messages s set message_body = '[removed]', status = case when s.status = 'queued' then 'blocked' else s.status end
+      from alerts
+     where s.business_id = p_business_id and s.customer_id is null and s.metadata ->> 'staff_alert' = 'true'
+       and s.metadata ->> 'dedupe_key' like 'staffsms:' || alerts.id::text || ':%';
+    update public.notifications n set title = '[removed]', message = null, metadata = public.zella_erase_redact_json(n.metadata)
+     where n.business_id = p_business_id
+       -- an id at any depth; metadata that is not an object (a list, a plain value) is read without error
+       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
+                     where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
+            or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
+    -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
+    select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
+     where e.business_id = p_business_id
+       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
+                    where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
+    update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
+           status = case when status in ('received', 'processing') then 'rejected' else status end
+     where id = any (v_events) and business_id = p_business_id;
+    -- a run still going is ended here, under this row lock (D-232): zella_finish_execution acts only on a running run,
+    -- so a late finish waits for the erasure, is then ignored (false) and writes nothing back; a cancelled run is never retried
+    update public.workflow_executions set steps = public.zella_erase_redact_json(steps), error_message = null,
+           status = case when status = 'running' then 'cancelled' else status end,
+           error_category = case when status = 'running' then 'customer_erased' else error_category end,
+           finished_at = case when status = 'running' then now() else finished_at end
+     where event_id = any (v_events) and business_id = p_business_id;
+    update public.meta_events m set payload = public.zella_erase_redact_json(m.payload), last_error = null,
+           status = case when m.status = 'pending' then 'ignored' else m.status end
+     where m.business_id = p_business_id and (m.payload ->> 'sender_id' = any (v_psids) or m.payload ->> 'from_id' = any (v_psids));
+    update public.usage_processing_issues set detail = public.zella_erase_redact_json(detail), last_error = null
+     where call_id = any (v_calls) and business_id = p_business_id;
+    -- audit records about the customer's rows: who did what and when stay; each value becomes '[removed]' (DB-13)
+    -- (the address and browser go too: on a customer link action they are the customer's own)
+    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data),
+           ip_address = null, user_agent = null
+     where business_id = p_business_id and entity_id = any (v_ids);
+  end;
+
+  -- the customer's own rows
+$o$, ''))) / length($o$  -- copies in tables with no customer key (D-139 follow up 3), done first, while the customer's Meta ids still exist:
+  -- only rows that carry one of the customer's ids are touched; a row with no such id is never guessed at
+  declare
+    v_all text[]; v_ids uuid[]; v_psids text[]; v_events uuid[];
+  begin
+    v_all := array[p_customer_id::text] || v_calls::text[] || v_convs::text[] || v_appts::text[] || v_records::text[]
+      || v_callbacks::text[] || v_charges::text[] || v_spam::text[] || v_emails::text[] || v_plans::text[]
+      || array(select id::text from public.sms_messages where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.call_messages where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.customer_requests where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.crm_tasks where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.followup_tasks where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.waitlist_entries where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.quotes where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.message_drafts where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.data_rights_requests where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.lead_submissions where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.knowledge_gaps where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.automation_runs where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.customer_consents where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.customer_relationships where customer_id = p_customer_id and business_id = p_business_id);
+    -- the same ids typed, for the uuid columns (staff_notifications.entity_id, audit_logs.entity_id): a typed comparison
+    v_ids := v_all::uuid[];
+    select coalesce(array_agg(external_id), '{}') into v_psids from public.meta_contacts where customer_id = p_customer_id and business_id = p_business_id;
+    -- staff alerts and the older notifications: words removed; an alert not yet sent is skipped
+    -- and the staff texts zella_claim_staff_sms copied from them (sms_messages with no customer id, tied by their
+    -- dedupe key 'staffsms:<alert id>:<member>'): words removed, a text still queued is blocked
+    with alerts as (
+      update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
+             delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
+             sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
+       where business_id = p_business_id and entity_id = any (v_ids)
+      returning id)
+    update public.sms_messages s set message_body = '[removed]', status = case when s.status = 'queued' then 'blocked' else s.status end
+      from alerts
+     where s.business_id = p_business_id and s.customer_id is null and s.metadata ->> 'staff_alert' = 'true'
+       and s.metadata ->> 'dedupe_key' like 'staffsms:' || alerts.id::text || ':%';
+    update public.notifications n set title = '[removed]', message = null, metadata = public.zella_erase_redact_json(n.metadata)
+     where n.business_id = p_business_id
+       -- an id at any depth; metadata that is not an object (a list, a plain value) is read without error
+       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
+                     where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
+            or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
+    -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
+    select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
+     where e.business_id = p_business_id
+       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
+                    where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
+    update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
+           status = case when status in ('received', 'processing') then 'rejected' else status end
+     where id = any (v_events) and business_id = p_business_id;
+    -- a run still going is ended here, under this row lock (D-232): zella_finish_execution acts only on a running run,
+    -- so a late finish waits for the erasure, is then ignored (false) and writes nothing back; a cancelled run is never retried
+    update public.workflow_executions set steps = public.zella_erase_redact_json(steps), error_message = null,
+           status = case when status = 'running' then 'cancelled' else status end,
+           error_category = case when status = 'running' then 'customer_erased' else error_category end,
+           finished_at = case when status = 'running' then now() else finished_at end
+     where event_id = any (v_events) and business_id = p_business_id;
+    update public.meta_events m set payload = public.zella_erase_redact_json(m.payload), last_error = null,
+           status = case when m.status = 'pending' then 'ignored' else m.status end
+     where m.business_id = p_business_id and (m.payload ->> 'sender_id' = any (v_psids) or m.payload ->> 'from_id' = any (v_psids));
+    update public.usage_processing_issues set detail = public.zella_erase_redact_json(detail), last_error = null
+     where call_id = any (v_calls) and business_id = p_business_id;
+    -- audit records about the customer's rows: who did what and when stay; each value becomes '[removed]' (DB-13)
+    -- (the address and browser go too: on a customer link action they are the customer's own)
+    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data),
+           ip_address = null, user_agent = null
+     where business_id = p_business_id and entity_id = any (v_ids);
+  end;
+
+  -- the customer's own rows
+$o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) block not found once'; end if;
+    d := replace(d, $o$  -- copies in tables with no customer key (D-139 follow up 3), done first, while the customer's Meta ids still exist:
+  -- only rows that carry one of the customer's ids are touched; a row with no such id is never guessed at
+  declare
+    v_all text[]; v_ids uuid[]; v_psids text[]; v_events uuid[];
+  begin
+    v_all := array[p_customer_id::text] || v_calls::text[] || v_convs::text[] || v_appts::text[] || v_records::text[]
+      || v_callbacks::text[] || v_charges::text[] || v_spam::text[] || v_emails::text[] || v_plans::text[]
+      || array(select id::text from public.sms_messages where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.call_messages where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.customer_requests where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.crm_tasks where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.followup_tasks where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.waitlist_entries where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.quotes where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.message_drafts where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.data_rights_requests where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.lead_submissions where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.knowledge_gaps where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.automation_runs where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.customer_consents where customer_id = p_customer_id and business_id = p_business_id)
+      || array(select id::text from public.customer_relationships where customer_id = p_customer_id and business_id = p_business_id);
+    -- the same ids typed, for the uuid columns (staff_notifications.entity_id, audit_logs.entity_id): a typed comparison
+    v_ids := v_all::uuid[];
+    select coalesce(array_agg(external_id), '{}') into v_psids from public.meta_contacts where customer_id = p_customer_id and business_id = p_business_id;
+    -- staff alerts and the older notifications: words removed; an alert not yet sent is skipped
+    -- and the staff texts zella_claim_staff_sms copied from them (sms_messages with no customer id, tied by their
+    -- dedupe key 'staffsms:<alert id>:<member>'): words removed, a text still queued is blocked
+    with alerts as (
+      update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
+             delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
+             sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
+       where business_id = p_business_id and entity_id = any (v_ids)
+      returning id)
+    update public.sms_messages s set message_body = '[removed]', status = case when s.status = 'queued' then 'blocked' else s.status end
+      from alerts
+     where s.business_id = p_business_id and s.customer_id is null and s.metadata ->> 'staff_alert' = 'true'
+       and s.metadata ->> 'dedupe_key' like 'staffsms:' || alerts.id::text || ':%';
+    update public.notifications n set title = '[removed]', message = null, metadata = public.zella_erase_redact_json(n.metadata)
+     where n.business_id = p_business_id
+       -- an id at any depth; metadata that is not an object (a list, a plain value) is read without error
+       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
+                     where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
+            or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
+    -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
+    select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
+     where e.business_id = p_business_id
+       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
+                    where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
+    update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
+           status = case when status in ('received', 'processing') then 'rejected' else status end
+     where id = any (v_events) and business_id = p_business_id;
+    -- a run still going is ended here, under this row lock (D-232): zella_finish_execution acts only on a running run,
+    -- so a late finish waits for the erasure, is then ignored (false) and writes nothing back; a cancelled run is never retried
+    update public.workflow_executions set steps = public.zella_erase_redact_json(steps), error_message = null,
+           status = case when status = 'running' then 'cancelled' else status end,
+           error_category = case when status = 'running' then 'customer_erased' else error_category end,
+           finished_at = case when status = 'running' then now() else finished_at end
+     where event_id = any (v_events) and business_id = p_business_id;
+    update public.meta_events m set payload = public.zella_erase_redact_json(m.payload), last_error = null,
+           status = case when m.status = 'pending' then 'ignored' else m.status end
+     where m.business_id = p_business_id and (m.payload ->> 'sender_id' = any (v_psids) or m.payload ->> 'from_id' = any (v_psids));
+    update public.usage_processing_issues set detail = public.zella_erase_redact_json(detail), last_error = null
+     where call_id = any (v_calls) and business_id = p_business_id;
+    -- audit records about the customer's rows: who did what and when stay; each value becomes '[removed]' (DB-13)
+    -- (the address and browser go too: on a customer link action they are the customer's own)
+    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data),
+           ip_address = null, user_agent = null
+     where business_id = p_business_id and entity_id = any (v_ids);
+  end;
+
+  -- the customer's own rows
+$o$, $n$  -- the customer's own rows
+$n$);
+    if md5(d) <> jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    execute d;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+  end if;
+end $zdo$;
+set local client_min_messages = warning;
+drop function if exists public.zella_erase_redact_json(jsonb);
+commit;

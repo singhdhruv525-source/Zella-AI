@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Zella Voice: a workflow run that finishes late never writes an erased customer's details back (D-232, D-139 follow-up
+# 3, PRV-5). Usage: race.sh <db>, on a database built with the erasure files applied (isolated test server only, QA-1;
+# called by run.sh after its guard).
+#   erasure first: session A erases and holds its transaction open; session B (the workflow) finishes the run with
+#            steps that carry the customer's words. B waits for the erasure's lock on the run; the erasure has ended
+#            the run (cancelled, customer_erased), so B's finish is ignored (false) and nothing is written back.
+#   finish first: session A finishes the run and holds its transaction open; session B erases. B waits for A, then
+#            redacts the steps A wrote.
+#   after:   a finish that arrives after the erasure committed is ignored too.
+# Synchronized on the locks themselves, never on timing: A holds its transaction open until B is seen waiting on a lock
+# in pg_locks (the activity snapshot cleared before every look). A also holds a run-unique advisory lock that B takes
+# last, so B is always seen waiting: on the race itself, or, when it did not wait for A at all, on that last lock (then
+# the checks below fail). Each look is limited to this run's database and run-unique application names; if neither
+# happens within 10 seconds, A stops with RACE_TIMEOUT and the test fails. Prints "RACE_OK" or "RACE_FAIL <detail>".
+# Fake values (SEC-4).
+set -uo pipefail
+DB=$1
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
+RUN="$$_$RANDOM"; AAPP="zr_uk_race_a_$RUN"; BAPP="zr_uk_race_b_$RUN"
+DONE_KEY="hashtextextended('zr_uk_race_done_$RUN', 0)"
+ALOG=$(mktemp); BLOG=$(mktemp); trap 'rm -f "$ALOG" "$BLOG"' EXIT
+setup() {   # a business, its owner, a customer, an event being processed and its running workflow: "biz cust owner run"
+  "${P[@]}" <<SQL
+with i as (select id from public.industries limit 1),
+     b as (insert into public.businesses (name, industry_id, is_active) select 'Workflow race test', id, true from i returning id),
+     u as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'race-owner-' || gen_random_uuid() || '@example.com', now()) returning id),
+     m as (insert into public.business_members (business_id, user_id, role, status) select b.id, u.id, 'owner', 'active' from b, u returning business_id),
+     c as (insert into public.customers (business_id, first_name, phone, created_at) select id, 'Race', '+15555550151', now() - interval '1 day' from b returning id, business_id),
+     e as (insert into public.automation_events (business_id, event_type, source, idempotency_key, payload, status, claimed_at)
+           select c.business_id, 'sms.received', 'telnyx', 'race-evt-' || gen_random_uuid(), jsonb_build_object('customer_id', c.id, 'text', 'hello'), 'processing', now() from c
+           returning id, business_id),
+     w as (insert into public.workflow_executions (business_id, workflow_key, event_id, status) select e.business_id, 'sms_reply', e.id, 'running' from e returning id)
+select c.business_id || ' ' || c.id || ' ' || u.id || ' ' || w.id from c cross join u cross join m cross join w;
+SQL
+}
+erase_sql() { echo "select set_config('request.jwt.claims', json_build_object('sub', '$3', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated; select public.zella_erase_customer('$1', '$2'); reset role;"; }
+finish_sql() { echo "select 'finish=' || public.zella_finish_execution('$1', true, 'reply', '[{\"step\": \"reply\", \"text\": \"RACESECRET reply\"}]'::jsonb, '{\"sms\": \"RACESECRET-ref\"}'::jsonb);"; }
+race() {   # <A's statements, in one open transaction> <B's statements>; B's output goes to $BLOG
+  : > "$ALOG"; : > "$BLOG"
+  ( PGAPPNAME=$AAPP "${P[@]}" -c "begin" -c "select pg_advisory_xact_lock($DONE_KEY)" -c "$1" \
+    -c "do \$\$ declare n integer := 0; begin
+          loop
+            perform pg_stat_clear_snapshot();   -- else this transaction keeps its first view of pg_locks and pg_stat_activity
+            exit when exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+                               where a.datname = current_database() and a.application_name = '$BAPP' and not l.granted);
+            n := n + 1; if n > 200 then raise exception 'RACE_TIMEOUT: session B never waited on a lock'; end if;
+            perform pg_sleep(0.05); end loop; end \$\$" -c "commit" > "$ALOG" 2>&1; echo "a $?" >> "$ALOG" ) &
+  local apid=$! n=0
+  until [ "$("${P[@]}" -c "select count(*) from pg_stat_activity where datname = current_database() and application_name = '$AAPP' and wait_event = 'PgSleep'")" = 1 ]; do
+    n=$((n + 1)); [ $n -gt 200 ] && { wait "$apid"; echo "A never held: $(cat "$ALOG")"; return 1; }
+    kill -0 "$apid" 2> /dev/null || { wait "$apid"; echo "A ended early: $(cat "$ALOG")"; return 1; }
+    "${P[@]}" -c "select pg_sleep(0.05)" > /dev/null; done
+  PGAPPNAME=$BAPP "${P[@]}" -c "$2" -c "select pg_advisory_lock($DONE_KEY)" -c "select pg_advisory_unlock($DONE_KEY)" > "$BLOG" 2>&1 &
+  local bpid=$!
+  wait "$apid"; wait "$bpid" || { echo "B failed: $(cat "$BLOG")"; return 1; }
+  grep -qx 'a 0' "$ALOG" || { echo "A failed: $(cat "$ALOG")"; return 1; }
+}
+# the steps hold the customer's words (the erasure redacts them); provider references are ids the erasure keeps, so a
+# late finish is checked for both, a finish before the erasure for its steps only
+leaked() { "${P[@]}" -c "select count(*) from public.workflow_executions where id = '$1' and (steps::text like '%RACESECRET%' or ('$2' = 'all' and provider_refs::text like '%RACESECRET%'))"; }
+out=""
+# erasure first: the late finish waits for the erasure, then is ignored; nothing is written back
+read -r biz cust owner run <<< "$(setup)"
+r=$(race "$(erase_sql "$biz" "$cust" "$owner")" "$(finish_sql "$run")") || out="$out erasure first: $r;"
+grep -qx 'finish=false' "$BLOG" || out="$out erasure first: the late finish was not ignored ($(grep finish= "$BLOG"));"
+[ "$(leaked "$run" all)" = 0 ] || out="$out erasure first: the late finish wrote the erased customer's details back;"
+[ "$("${P[@]}" -c "select status || ' ' || coalesce(error_category, '') from public.workflow_executions where id = '$run'")" = "cancelled customer_erased" ] \
+  || out="$out erasure first: the run was not ended as cancelled for the erasure;"
+# finish first: the erasure waits for the finish, then redacts what it wrote
+read -r biz cust owner run <<< "$(setup)"
+r=$(race "$(finish_sql "$run")" "begin; $(erase_sql "$biz" "$cust" "$owner") commit;") || out="$out finish first: $r;"
+[ "$(leaked "$run" steps)" = 0 ] || out="$out finish first: the erasure left the details a finish wrote just before it;"
+# after: a finish arriving once the erasure committed is ignored
+read -r biz cust owner run <<< "$(setup)"
+"${P[@]}" -c "begin" -c "$(erase_sql "$biz" "$cust" "$owner")" -c "commit" > /dev/null || out="$out after: the erasure failed;"
+[ "$("${P[@]}" -c "$(finish_sql "$run")")" = 'finish=false' ] && [ "$(leaked "$run" all)" = 0 ] || out="$out after: a finish after the erasure wrote details back;"
+[ -z "$out" ] && echo RACE_OK || echo "RACE_FAIL$out"
