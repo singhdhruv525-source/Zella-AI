@@ -13,7 +13,7 @@ import { humanize } from "./copy/labels";
 import { PeopleAndConsent } from "./BusinessPeople";
 import { formatPhone } from "./lib/format";
 import { loadPaymentStop } from "./paymentStop";
-import { callbackLine, followAt, followLabel, followStatus } from "./followUps";
+import { callbackAt, callbackLine, followAt, followLabel, followStatus } from "./followUps";
 import { escalationWords } from "./callCard.js";
 
 // How someone was added, read as the end of "Guest added yesterday ...": " by phone", " from the website".
@@ -149,13 +149,13 @@ export function CallCard({ call, tz, role, defaultOpen, onChanged, onNotice }) {
   );
 }
 
-function buildTimeline(person, calls, appts, convos, follows = [], cbs = [], tasks = []) {
+function buildTimeline(person, calls, appts, convos, follows = [], cbs = [], tasks = [], stop = null) {
   const events = [
     ...calls.map((c) => ({ key: `c${c.id}`, at: c.created_at, kind: "call", call: c })),
     ...appts.map((a) => ({ key: `a${a.id}`, at: a.start_time, kind: "appt", appt: a })),
     ...follows.map((f) => ({ key: `f${f.id}`, at: followAt(f), kind: "follow", follow: f })),
     ...convos.map((c) => ({ key: `v${c.id}`, at: c.last_message_at ?? c.created_at, kind: "convo", convo: c })),
-    ...cbs.map((c) => ({ key: `b${c.id}`, at: c.completed_at ?? c.due_at ?? c.created_at, kind: "cb", cb: c })),
+    ...cbs.map((c) => ({ key: `b${c.id}`, at: callbackAt(c, stop, c.completed_at ?? c.due_at ?? c.created_at), kind: "cb", cb: c })),
     ...tasks.map((k) => ({ key: `k${k.id}`, at: k.completed_at ?? k.due_at ?? k.created_at, kind: "task", task: k })),
     { key: "added", at: person.created_at, kind: "added" },
   ].filter((e) => e.at);
@@ -275,7 +275,7 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
   const [showErrors, setShowErrors] = useState(false);
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const timeline = person
-    ? [...buildTimeline(person, data.calls, data.appts, data.convos, data.follows, data.cbs, data.tasks),
+    ? [...buildTimeline(person, data.calls, data.appts, data.convos, data.follows, data.cbs, data.tasks, data.stop),
       ...data.server.map((e) => ({ key: `s-${e.type}-${e.id}`, kind: `srv-${e.type}`, at: e.at, srv: e }))]
       .sort((a, b) => new Date(b.at) - new Date(a.at))
     : [];
@@ -484,7 +484,7 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
 
             {tab === "followups" && (() => {
               const items = [
-                ...data.cbs.map((c) => ({ key: `cb${c.id}`, at: c.due_at ?? c.created_at, title: CB_REASON[c.reason] ?? "Callback", icon: "phone_callback", done: CB_CLOSED.includes(c.status), detail: `${c.attempts} of ${c.max_attempts} tries${c.summary ? `, ${c.summary}` : ""}`, status: c.status, row: c })),
+                ...data.cbs.map((c) => ({ key: `cb${c.id}`, at: callbackAt(c, data.stop, c.due_at ?? c.created_at), title: CB_REASON[c.reason] ?? "Callback", icon: "phone_callback", done: CB_CLOSED.includes(c.status), detail: `${c.attempts} of ${c.max_attempts} tries${c.summary ? `, ${c.summary}` : ""}`, status: c.status, row: c })),
                 ...data.tasks.map((k) => ({ key: `t${k.id}`, at: k.due_at ?? k.created_at, title: k.title, icon: "task_alt", done: k.status !== "open", detail: k.body ?? "", status: k.status, row: null })),
                 ...data.follows.map((f) => ({ key: `f${f.id}`, at: followAt(f), title: followLabel(f, data.stop), icon: "forward_to_inbox", done: !["pending", "in_progress"].includes(f.status), detail: "", status: f.status, row: f })),
               ].sort((a, b) => new Date(b.at) - new Date(a.at));

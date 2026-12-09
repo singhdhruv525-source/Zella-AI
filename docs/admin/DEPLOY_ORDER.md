@@ -1059,7 +1059,10 @@ turns the stop on.
    in `payment_stop_events`, so their dry run shows in the callback and follow-up task counts only.
    **Required follow-up:** once the chains that replace `zella_prepare_sms`, `zella_prepare_email`,
    `zella_claim_callbacks`, `zella_claim_followup_calls` and `zella_setup_disabled_tools` are applied, a later file
-   changes them to record the reason `payment_stopped` instead of `message_only` (option C, 5 Dec 2026).
+   changes them to record the reason `payment_stopped` instead of `message_only` (option C, 5 Dec 2026), and makes the
+   log step (`zella_log_outbound_sms`, `zella_log_outbound_email`) check the stop again. Until then a text or email
+   already prepared when the stop starts may still go out, within seconds: the n8n senders prepare, log and send in one
+   run (CodeAnt on #682, option A, 9 Dec 2026).
 4a. `sql/zella_payment_stop_sends.sql` (owner decision D-209 (d)), after step 4. It changes, by one exact text each
    (archived first, `VERSION_MISMATCH` otherwise), production's `zella_meta_claim_outbox` (`bcf30b46…` to `fdacfd89…`),
    `zella_review_claim_posts` (`80818e86…` to `cf902679…`) and `zella_retry_failed` (`40a628f3…` to `c561eae9…`), so a
