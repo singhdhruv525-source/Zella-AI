@@ -622,7 +622,8 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
   while the switch is off) and result (the §3.6 table, reconcile, drift, back-off, dead letter), plus close, freeze and
   purge handling through `provider_deletions`. Triggers rather than replaced functions, so the rollback is a drop. Known
   until part 3: the desired hash is md5 of the whole assistant, which holds today's date, so with the switch on every
-  saved assistant would update once a day; part 3 moves the per-call parts into variables. Lesson: a test of the queue
+  saved assistant would update once a day; part 3 moves the per-call parts into variables. **Do not turn the switch on
+  until part 3 is applied** (coordinator, 9 Dec 2026). Lesson: a test of the queue
   must release every envelope it doesn't use, or the claim check (`business_assistants_claim_check`) blocks later
   updates.
 

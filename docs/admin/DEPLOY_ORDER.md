@@ -2310,7 +2310,9 @@ after (`NN-4`).
    switch on and setting the scope are separate owner steps (spec §7.3 steps 5 and 9). Rollback:
    `sql/rollback/zella_dedicated_receptionist_rollback.sql` (refuses while a row or event exists, or the switch is on).
    Tests: `tests/dedicated_receptionist/run.sh` (59 checks), `tests/tenant_isolation/suite/dedicated_receptionist_test.sql`.
-5. **The sync queue** (spec §3, §4.4). Apply `sql/zella_assistant_sync_queue.sql` after step 4 and after
+5. **The sync queue** (spec §3, §4.4). **Do not turn `dedicated_receptionist_live` on with this file alone:** its desired
+   hash includes today's date, so every saved assistant would update daily. Part 3
+   (`sql/zella_dedicated_receptionist_calls.sql`) removes that; the switch waits for it. Apply `sql/zella_assistant_sync_queue.sql` after step 4 and after
    `sql/zella_provider_deletions_assistant.sql` (step 2; read committed; 3 second lock wait). It adds the server-only
    queue functions and six triggers (on `agent_config_versions`, `knowledge_items`, `businesses` (2),
    `business_deletion_requests` and `provider_deletions`); nothing existing is replaced. The triggers only write
