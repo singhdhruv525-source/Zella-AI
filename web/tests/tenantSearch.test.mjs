@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 const source = readFileSync(new URL("../supabase/functions/owner-provision-business/settings.ts", import.meta.url), "utf8");
-const { settingsHandlers } = await import("data:text/javascript;base64," + Buffer.from(stripTypeScriptTypes(source)).toString("base64"));
+const toUrl = (src) => "data:text/javascript;base64," + Buffer.from(src).toString("base64");
+// settings.ts imports reason_chars.ts (#602): a data: module can't resolve a relative import, so it is inlined the same way
+const reasonUrl = toUrl(stripTypeScriptTypes(readFileSync(new URL("../supabase/functions/owner-provision-business/reason_chars.ts", import.meta.url), "utf8")));
+const { settingsHandlers } = await import(toUrl(stripTypeScriptTypes(source).replace('"./reason_chars.ts"', JSON.stringify(reasonUrl))));
 for (const [label, subscriptions, failed] of [
   ["subscription", { data: [{ business_id: "fake-business", status: "active", plan_id: "fake-plan" }] }, false],
   ["none", { data: [] }, false],
