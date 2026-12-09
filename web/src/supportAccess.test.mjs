@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canEndSupportAccess, endedMessage, loadProblem, nextCheckIn, sortGrants, stateLabel, supportAccessError } from "./supportAccess.js";
+import { canEndSupportAccess, endedMessage, loadProblem, nextCheckIn, sortGrants, stateLabel, supportAccessError, openShown, endLabel } from "./supportAccess.js";
 
 // M14 "End it now" (D-93): owners and admins end Zella Voice support access. The words must never say it ended unless
 // the server said it changed, and a failed load must never read as "no access".
@@ -123,4 +123,21 @@ test("a failed refresh keeps the last rows, marked as possibly out of date; the 
   assert.match(src, /From now on, Zella Voice support can no longer use this access for ticket \{ending\.ticket\}\. A page they were already loading may still finish\. Your ticket stays open\. If support needs access again, it will show here and the owners will get an email\./);
   assert.doesNotMatch(src, /can't open anything in your account/);
   assert.match(src, /endedMessage\(data, ending\.ticket\)/);
+});
+
+// CodeAnt nitpicks on #274: the server sends at most 51 open grants; the page shows 50 and says there are more, and each
+// End it now button is named for its ticket, so a screen reader tells them apart
+test("the page shows the first 50 open grants and says when there are more", () => {
+  const open = Array.from({ length: 51 }, (_, i) => ({ id: String(i), state: "open" }));
+  const r = openShown(open);
+  assert.equal(r.shown.length, 50); assert.equal(r.more, true);
+  assert.match(r.note, /^Showing the 50 newest open accesses\. End one to see the next\.$/);
+  const few = openShown(open.slice(0, 3));
+  assert.equal(few.shown.length, 3); assert.equal(few.more, false); assert.equal(few.note, "");
+});
+test("each End it now button is named for its ticket, starting with its visible words", () => {
+  assert.equal(endLabel("ZV 1A2B3C4D"), "End it now for ticket ZV 1A2B3C4D");
+  const panel = readFileSync(new URL("./settings/SupportAccessPanel.jsx", import.meta.url), "utf8");
+  assert.match(panel, /aria-label=\{endLabel\(g\.ticket\)\}/);
+  assert.match(panel, /openShown\(open\)/);
 });

@@ -1404,7 +1404,7 @@ owner (M14 "End it now"). Each step needs the owner's approval (`NN-4`):
 2. Apply `sql/zella_support_access_admin_end.sql` (read committed; it takes the schema change lock). Verify:
    `select md5(pg_get_functiondef('public.zella_support_access_close(uuid,text)'::regprocedure));` is
    `ed4631f412fdd4d27f59a1334757fa34`, and `select md5(pg_get_functiondef('public.zella_support_access_list(uuid)'::regprocedure));`
-   is `39d5b5cbd9b61e1c8105d7dd30468da6` (every open grant is listed, open first, then the 50 newest).
+   is `01c23ad6a731d8c30ace7c6def8d4502` (up to 51 open grants, open first, then the 50 newest).
 3. Deploy the web app (the Support access card on Audit history).
 4. Rollback if needed: the web app first, then `sql/rollback/zella_support_access_admin_end_rollback.sql` (exact; grants
    and audit rows are kept). Roll this file back before `sql/zella_support_access.sql`.

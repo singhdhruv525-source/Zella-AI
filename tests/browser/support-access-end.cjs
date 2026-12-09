@@ -46,7 +46,7 @@ async function context(browser, width) {
     k.check(`${width}: the confirm says what ending it does`, await p.isVisible("text=can't open anything in your account")
       && await p.isVisible("text=A page they were already loading may still finish"));
     await p.locator("[role=dialog] button:has-text('End it now')").click();
-    await p.waitForSelector("text=Support access ended.");
+    await p.waitForSelector("text=/Support access for ticket ZV [0-9A-F]{8} ended\\./");   // endedMessage names the ticket (CodeAnt on #274)
     await p.screenshot({ path: path.join(SHOTS, `${width}-3-ended.png`), fullPage: true });
     k.check(`${width}: the server ended exactly one grant, recorded as the admin`, openCount() === before - 1
       && k.sql(`select new_data ->> 'by' from public.audit_logs where action = 'support.access_closed' and business_id = '${BIZ}' order by created_at desc limit 1`) === "admin");

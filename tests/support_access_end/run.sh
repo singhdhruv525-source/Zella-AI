@@ -91,6 +91,15 @@ L=$(as "${U}02" "select (select count(*) from jsonb_array_elements(public.zella_
   && [ "$(as "${U}03" "select count(*) from jsonb_array_elements(public.zella_support_access_list('$BA'))" aal1)" = NOT_ALLOWED ] \
   && ok "another business's owner and a manager still can't list them (TEN-3)" || bad "list refusals"
 
+# ---- the list is capped (CodeAnt nitpick on #274): at most 51 open grants (the page shows 50 and says there are more;
+# each one ended brings the next in) and the 50 newest, so many openings never make one huge answer
+q "insert into public.support_access_grants (business_id, ticket_id, areas, reason, opened_by, opened_at, expires_at)
+   select '$BA', '$TA', array['transcripts'], 'Open test grant number ' || i, '${U}08', now() - interval '20 minutes' + i * interval '1 second',
+          now() - interval '20 minutes' + i * interval '1 second' + interval '2 hours' from generate_series(1, 70) i" > /dev/null
+L=$(as "${U}02" "select count(*) filter (where e ->> 'state' = 'open') || '/' || count(*) from jsonb_array_elements(public.zella_support_access_list('$BA')) e" aal2)
+[ "${L%/*}" = 51 ] && [ "${L#*/}" -le 101 ] && ok "with 72 open grants the list has 51 open ones and at most 101 rows (capped)" || bad "list cap: $L"
+q "delete from public.support_access_grants where business_id = '$BA' and reason like 'Open test grant number %'" > /dev/null
+
 # ---- a different close function stops the file and changes nothing (DB-3)
 rollback $M
 q "create or replace function public.zella_support_access_close(p_grant uuid, p_reason text default null) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null

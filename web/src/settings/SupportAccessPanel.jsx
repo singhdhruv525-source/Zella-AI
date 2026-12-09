@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Confirm, Empty, Loading, Pill, useAsync, when } from "./SettingsKit";
-import { canEndSupportAccess, endedMessage, loadProblem, nextCheckIn, refetchOnReturn, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
+import { canEndSupportAccess, endLabel, endedMessage, loadProblem, nextCheckIn, openShown, refetchOnReturn, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
 
 // Settings > Security and privacy > Audit history: Zella Voice support access to this account (AA32), with "End it now"
 // for owners and admins (M14, owner decision D-93). The database decides who may end it and records who did
@@ -52,6 +52,7 @@ export default function SupportAccessPanel({ w }) {
   const grants = sortGrants(state.data ?? []);
   const open = grants.filter((g) => g.state === "open");
   const ended = grants.filter((g) => g.state !== "open");
+  const page = openShown(open);
   return (
     <Card title="Support access" sub="When you ask Zella Voice support for help, they may open parts of your account for 2 hours. Everything they open is recorded.">
       {done && <Banner tone="success">{done}</Banner>}
@@ -65,10 +66,10 @@ export default function SupportAccessPanel({ w }) {
         <Empty title="Zella Voice support has no access to your account.">If support opens part of your account for a ticket, it shows here and the owners get an email.</Empty>
       ) : (
         <>
-          {open.length > 0 && <Banner tone="warn">{open.length === 1 ? "Zella Voice support can see part of your account right now." : `Zella Voice support can see parts of your account right now, through ${open.length} open accesses.`}</Banner>}
+          {open.length > 0 && <Banner tone="warn">{open.length === 1 ? "Zella Voice support can see part of your account right now." : `Zella Voice support can see parts of your account right now, through ${page.more ? `more than ${page.shown.length}` : open.length} open accesses.`}</Banner>}
           {open.length > 0 && (
             <ul className="zs-access-list">
-              {open.map((g) => (
+              {page.shown.map((g) => (
                 <li key={g.id} className="zs-access is-open">
                   <div className="zs-access-head">
                     <strong>Ticket {g.ticket}</strong>
@@ -82,12 +83,13 @@ export default function SupportAccessPanel({ w }) {
                     <div><dt>Pages viewed</dt><dd>{Number(g.views ?? 0)}</dd></div>
                   </dl>
                   {may
-                    ? <button type="button" className="zs-btn danger zs-access-action" onClick={() => { setDone(""); setEnding(g); }}>End it now</button>
+                    ? <button type="button" className="zs-btn danger zs-access-action" aria-label={endLabel(g.ticket)} onClick={() => { setDone(""); setEnding(g); }}>End it now</button>
                     : <p className="zs-muted">Only an owner or admin can end support access.</p>}
                 </li>
               ))}
             </ul>
           )}
+          {page.more && <p className="zs-muted">{page.note}</p>}
           {open.length === 0 && <p className="zs-muted">Zella Voice support has no open access to your account now.</p>}
           {ended.length > 0 && (
             <details className="zs-access-earlier">

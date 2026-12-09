@@ -62,3 +62,14 @@ export function loadProblem(error) {
   if (/NOT_ALLOWED/.test(raw)) return { kind: "not_allowed", text: "Only owners and admins can see support access." };
   return { kind: "error", text: "Support access couldn't be loaded, so we can't say whether support has access right now." };
 }
+
+// The server sends at most 51 open grants (sql/zella_support_access_admin_end.sql): the page shows the 50 newest and,
+// when there are more, says so; ending one brings the next in (CodeAnt nitpick on #274)
+export const OPEN_SHOWN = 50;
+export function openShown(open) {
+  const list = Array.isArray(open) ? open : [];
+  const more = list.length > OPEN_SHOWN;
+  return { shown: list.slice(0, OPEN_SHOWN), more, note: more ? `Showing the ${OPEN_SHOWN} newest open accesses. End one to see the next.` : "" };
+}
+// each End it now button is named for its ticket, starting with its visible words (WCAG 2.5.3)
+export const endLabel = (ticket) => `End it now for ticket ${ticket}`;

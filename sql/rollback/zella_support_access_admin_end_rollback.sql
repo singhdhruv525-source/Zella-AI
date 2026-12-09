@@ -23,7 +23,7 @@ begin
     raise exception 'ROLLBACK_DRIFT: public.zella_support_access_close(uuid,text) is not a version this rollback knows (%)', v;
   end if;
   v := md5(pg_get_functiondef(to_regprocedure('public.zella_support_access_list(uuid)')));
-  if v is null or v not in ('0197b510efe95e4da168773ecc62603c', '39d5b5cbd9b61e1c8105d7dd30468da6') then
+  if v is null or v not in ('0197b510efe95e4da168773ecc62603c', '01c23ad6a731d8c30ace7c6def8d4502') then
     raise exception 'ROLLBACK_DRIFT: public.zella_support_access_list(uuid) is missing or not a version this rollback knows (%)', v;
   end if;
 end $$;
