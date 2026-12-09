@@ -19,13 +19,22 @@ test("the shell hands the stop to Calendar and Tables", () => {
 test("Calendar: every write control is gated while stopped", () => {
   const cal = between(src("BusinessPages.jsx"), "export function CalendarPage", "/* Calls ");
   assert.match(cal, /export function CalendarPage\(\{[^}]*stopped = false/);
-  assert.match(cal, /const canEdit = !stopped;/);
+  assert.match(cal, /const canEdit = !stopped && WRITE_ROLES\.includes\(workspace\.role\);/);
   assert.match(cal, /\{canEdit && <button[^\n]*setBlocking\(true\)/, "Block time");
   assert.match(cal, /\{canEdit && <button[^\n]*setBooking\(\{ date: a\.dateStr/, "New appointment");
   assert.match(cal, /onBook=\{canEdit \? bookAt : undefined\} onMove=\{canEdit \? dropAppt : undefined\}/, "empty time and drag");
   assert.match(cal, /<BookingPanel[\s\S]*?stopped=\{stopped\}/);
   assert.match(cal, /<BlockDetail[^\n]*canEdit=\{canEdit\}/);
-  assert.match(cal, /canEdit \? "Click an empty time to book one, or let your AI receptionist fill the calendar\." : PAYMENT_STOP_READ_ONLY/);
+  assert.match(cal, /canEdit \? "Click an empty time to book one, or let your AI receptionist fill the calendar\." : stopped \? PAYMENT_STOP_READ_ONLY : `Your role can view \$\{term\("appointments"\)\.toLowerCase\(\)\} but not change them\.`/);
+});
+
+// CodeAnt nitpick on #683 (BusinessPages.jsx:357): viewers never write (TEN-9), so the calendar's write controls follow
+// the same roles as the booking panel's, from one list, whether or not the payment stop is on
+test("Calendar: a viewer gets no booking, blocking or moving, with or without the stop", async () => {
+  const pages = src("BusinessPages.jsx");
+  assert.match(pages, /import \{ BookingPanel, WRITE_ROLES \} from "\.\/BookingPanel";/);
+  assert.match(src("BookingPanel.jsx"), /export const WRITE_ROLES = \["owner", "admin", "manager", "staff"\];/);
+  assert.match(src("BookingPanel.jsx"), /const canWrite = WRITE_ROLES\.includes\(workspace\.role\) && !stopped;/);
 });
 
 test("the booking panel and a block offer no changes while stopped, and the panel says why", () => {
