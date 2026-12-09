@@ -30,10 +30,10 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||4897a9642fe7f31498602ce9081ae84f 20a118e65431ef3fc750ccf5ffe7052f a5719eed95a0b256cdf3422fa991af93"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|68d8430c5ae02ca854091747063ee719 20a118e65431ef3fc750ccf5ffe7052f a5719eed95a0b256cdf3422fa991af93"
-  "with #223|sql/zella_customer_erasure_hold.sql|7a979a8562de6629cb51330a63f7e58a 20a118e65431ef3fc750ccf5ffe7052f a5719eed95a0b256cdf3422fa991af93"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|0bb61f0be7e5e1dd13023d36e9647336 20a118e65431ef3fc750ccf5ffe7052f a5719eed95a0b256cdf3422fa991af93"
+  "production||4897a9642fe7f31498602ce9081ae84f 20a118e65431ef3fc750ccf5ffe7052f 6b62a434c28867e891ddb198de0d5151"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|68d8430c5ae02ca854091747063ee719 20a118e65431ef3fc750ccf5ffe7052f 6b62a434c28867e891ddb198de0d5151"
+  "with #223|sql/zella_customer_erasure_hold.sql|7a979a8562de6629cb51330a63f7e58a 20a118e65431ef3fc750ccf5ffe7052f 6b62a434c28867e891ddb198de0d5151"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|0bb61f0be7e5e1dd13023d36e9647336 20a118e65431ef3fc750ccf5ffe7052f 6b62a434c28867e891ddb198de0d5151"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -66,6 +66,14 @@ got=$(q -c "select public.zella_erase_redact_json(jsonb_build_object('sender_cus
               'account_id', '$U1', 'id', '$U1', 'birth_at', '2000-01-01', 'created_at', '2026-12-01T10:00:00Z', 'seen_at', '2026-12-01 10:00:00+00'))")
 want="{\"id\": \"$U1\", \"seen_at\": \"2026-12-01 10:00:00+00\", \"birth_at\": \"[removed]\", \"account_id\": \"$U1\", \"created_at\": \"2026-12-01T10:00:00Z\", \"from_contact_id\": \"[removed]\", \"sender_customer_id\": \"[removed]\", \"recipient_person_id\": \"[removed]\"}"
 [ "$got" = "$want" ] && ok "a sender's, recipient's or contact's id under a longer key, and a date alone under a *_at key, are removed; ids and full times kept" || bad "redact keys: $got"
+
+# reviewer P3s on #696 (9 Dec): the plural and related words too (senders, recipients, contacts, caller(s),
+# participant(s), author(s)), whole words only; and a *_at key naming a birth (birth, dob) is removed whatever its time
+got=$(q -c "select public.zella_erase_redact_json(jsonb_build_object('senders_id', '$U1', 'recipients_id', '$U1', 'contacts_id', '$U1', 'caller_id', '$U1',
+              'callers_id', '$U1', 'participant_id', '$U1', 'participants_id', '$U1', 'author_id', '$U1', 'authors_id', '$U1', 'recaller_id', '$U1',
+              'birth_at', '2000-01-01T00:00:00Z', 'dob_at', '2000-01-01 08:00:00+00', 'date_of_birth_at', '2000-01-01T00:00:00Z', 'rebirth_at', '2026-12-01T10:00:00Z'))")
+want="{\"dob_at\": \"[removed]\", \"birth_at\": \"[removed]\", \"caller_id\": \"[removed]\", \"author_id\": \"[removed]\", \"authors_id\": \"[removed]\", \"callers_id\": \"[removed]\", \"rebirth_at\": \"2026-12-01T10:00:00Z\", \"senders_id\": \"[removed]\", \"contacts_id\": \"[removed]\", \"recaller_id\": \"$U1\", \"recipients_id\": \"[removed]\", \"participant_id\": \"[removed]\", \"participants_id\": \"[removed]\", \"date_of_birth_at\": \"[removed]\"}"
+[ "$(q -c "select '$got'::jsonb = '$want'::jsonb")" = t ] && ok "ids under plural and related person words (callers, participants, authors) and times under a birth or dob key are removed; whole words only" || bad "redact P3s: $got"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 zclaim_build > /dev/null || bad "build for the order check"
