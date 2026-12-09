@@ -13,8 +13,8 @@ scan (none of these files has a `\u` escape; the 7 Dec lesson). Rollback = the e
 
 ## Before any production change
 
-- **P17**: Postgres 17 check on an isolated copy (not run here: no 17 binary in this session; needs the coordinator's OK
-  to download it, as on 7 Dec). HANDOFF lists it as a deploy blocker for every pending file.
+- **P17**: done on 8 Dec 2026, before card 01, on isolated clusters only: Postgres 17 gave the same results as 16 for
+  every card (`P17-postgres17.md`; evidence `../evidence/P17-summary.txt`).
 - **0**: read-only production preflight. The first card the owner approves: fingerprint, migration log, every function
   md5 the cards depend on, absent objects, switch states (read), sizing counts, edge function and n8n versions.
 
@@ -54,7 +54,8 @@ applied".
 
 ## BLOCKED (132 files): no card yet
 
-See `../inventory.md` for each file's reasons. In short:
+Each file's place and status are in [`docs/admin/deploy-order.txt`](../../../deploy-order.txt) and
+[`docs/SCHEMA_STATUS.md`](../../../../SCHEMA_STATUS.md). In short:
 - **The lock sweep** (HANDOFF build list 1): 112 files lack the `zella_schema_change` lock in their apply or rollback; the
   release rehearsal fails them. For 37 of them it is the only blocker found.
 - **Open PRs**: #288 changes 10 pending files (business email send, closures local day, email action buttons, email
