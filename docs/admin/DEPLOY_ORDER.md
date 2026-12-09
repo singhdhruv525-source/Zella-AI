@@ -279,7 +279,7 @@ select b.id, b.name from public.businesses b
    `select md5(pg_get_functiondef('<function>'::regprocedure));` gives, for each of the three functions:
    <!-- fallback-md5-start -->
    - `public.zella_fallback_number(uuid,text)`: `f83ffe2c7e5cba586e15d5a4a50ee22f`
-   - `public.zella_fallback_number_guard()`: `7a5ec0aa887cc9c3c2a2a2a791b0bb83`
+   - `public.zella_fallback_number_guard()`: `69dd74748c2f0f9ce38e4355992faa41`
    - `public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)`: `5ef531c015fbe104674062ed1e430f1d`
    <!-- fallback-md5-end -->
    The file and its rollback refuse (`VERSION_MISMATCH`, `ROLLBACK_DRIFT`) a `zella_fallback_number_guard` trigger that

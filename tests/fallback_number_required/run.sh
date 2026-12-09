@@ -222,6 +222,21 @@ RC=$(q "update public.businesses set cancelled_at = null where id = '$B'" 2>&1 |
   && ok "nor is lifting a cancellation over it (nothing changed)" || bad "lift cancellation over a fallback: [$RC]"
 q "update public.businesses set suspended_at = now(), cancelled_at = null where id = '$B'" > /dev/null
 setfb "$GA" "\"$FB0\"" > /dev/null
+# CodeAnt Majors on #681 (9 Dec): restoring a live business is going live again, so it needs a valid fallback number
+# too: B is live with no fallback (a legacy business); lifting its suspension is refused, changing nothing, and goes
+# through once it has one
+# (a legacy business: its fallback cleared as before this file, the triggers out of the way for this one write only)
+q "set session_replication_role = replica; update public.ai_agent_configs set escalation_rules = escalation_rules - 'fallback_number' where agent_id = '$GB'" > /dev/null
+[ "$(q "select coalesce(public.zella_fallback_number('$B'), 'none')")" = none ] || bad "(set up) B has no fallback: $(fb "$GB")"
+RL=$(q "update public.businesses set suspended_at = null where id = '$B'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1)
+[ "$RL" = FALLBACK_NUMBER_REQUIRED ] && [ -n "$(q "select suspended_at from public.businesses where id = '$B'")" ] \
+  && ok "restoring a live business with no valid fallback number is refused, nothing changed" || bad "restore without a fallback: [$RL]"
+q "update public.businesses set cancelled_at = now(), suspended_at = null where id = '$B'" > /dev/null
+RL=$(q "update public.businesses set cancelled_at = null where id = '$B'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1)
+[ "$RL" = FALLBACK_NUMBER_REQUIRED ] && [ -n "$(q "select cancelled_at from public.businesses where id = '$B'")" ] \
+  && ok "nor is lifting its cancellation (nothing changed)" || bad "lift cancellation without a fallback: [$RL]"
+q "update public.businesses set suspended_at = now(), cancelled_at = null where id = '$B'" > /dev/null
+[ "$(setfb "$GB" '"+15125550777"')" = "" ] || bad "(set up) B's fallback: $(fb "$GB")"
 [ "$(q "update public.businesses set suspended_at = null where id = '$B'" 2>&1 | grep -c ERROR)" = 0 ] && [ -z "$(q "select suspended_at from public.businesses where id = '$B'")" ] \
   && ok "once that fallback is changed, the business is restored" || bad "restore after the fallback changed"
 

@@ -9,7 +9,8 @@
 --      from sent for a resend (a send lease, before the email), or written or reactivated on a live business. The
 --      wizard's draft (the Owner step saves it pending before Phone & integrations) is allowed during setup. Creation
 --      can't finish without one;
---   2. a business can't become live (onboarding_status 'active', inserted or changed to it) without one;
+--   2. a business can't become live (onboarding_status 'active', inserted or changed to it) without one, nor a live
+--      business be restored (its suspension or cancellation lifted) without one (CodeAnt Majors on #681);
 --   3. on a live business, the default receptionist's fallback number can be replaced by another valid number but never
 --      cleared or made invalid, that receptionist's settings can't be deleted while it holds the number, and a first
 --      settings row can't bring an invalid one;
@@ -54,7 +55,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "7a5ec0aa887cc9c3c2a2a2a791b0bb83",
+    "public.zella_fallback_number_guard()": "69dd74748c2f0f9ce38e4355992faa41",
     "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "5ef531c015fbe104674062ed1e430f1d"
   }';
 begin
@@ -179,7 +180,11 @@ begin
     -- Going live also holds that number's lock and reads it again, so a Zella Voice number being registered with the same
     -- number meanwhile is waited for and seen (CodeAnt on #681)
     v_number := case when tg_op = 'UPDATE' then public.zella_fallback_number(new.id) end;
-    if v_number is not null and new.onboarding_status = 'active' and old.onboarding_status is distinct from 'active' then
+    -- a live business restored (no longer suspended or cancelled) goes live again, so it needs a valid fallback number
+    -- as going live does (CodeAnt Majors on #681): a legacy one without one is refused, never resumed unforwardable
+    if v_number is not null and new.onboarding_status = 'active'
+       and (old.onboarding_status is distinct from 'active'
+            or ((old.suspended_at is not null or old.cancelled_at is not null) and new.suspended_at is null and new.cancelled_at is null)) then
       perform pg_advisory_xact_lock(hashtextextended('zella_fallback_number:' || v_number, 0));
       v_number := public.zella_fallback_number(new.id);
     end if;
@@ -189,6 +194,11 @@ begin
     if new.onboarding_status = 'active' and (tg_op = 'INSERT' or old.onboarding_status is distinct from 'active')
        and v_number is null then
       raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A business goes live only with a valid fallback number.';
+    end if;
+    if tg_op = 'UPDATE' and new.onboarding_status = 'active' and old.onboarding_status = 'active'
+       and (old.suspended_at is not null or old.cancelled_at is not null) and new.suspended_at is null and new.cancelled_at is null
+       and v_number is null then
+      raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business is restored only with a valid fallback number.';
     end if;
     -- a live business's forwarding line can't become its fallback number (only a change that breaks a valid number)
     if tg_op = 'UPDATE' and new.onboarding_status = 'active' and old.onboarding_status = 'active' and v_number is null
