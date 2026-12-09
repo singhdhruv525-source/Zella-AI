@@ -21,7 +21,10 @@ export type PurgeResult = { status: "off" | "ok" | "try_again"; due?: number; do
 type Item = { job: string; token: string; paths: string[] };
 
 export async function runPurge(d: PurgeDeps, limit = 10): Promise<PurgeResult> {
-  const claimed = await d.rpc("zella_export_files_purge_claim", { p_limit: limit });
+  // a call that throws (a fetch rejected) is an answer that never came: counted, never allowed to end the batch, so the
+  // items still claimed are not left 'sending' until the 10 minute timeout (CodeAnt on #700)
+  const call = async (fn: string, args: Json) => { try { return await d.rpc(fn, args); } catch (e) { return { data: null, error: { message: e instanceof Error ? e.message : String(e) } }; } };
+  const claimed = await call("zella_export_files_purge_claim", { p_limit: limit });
   if (claimed.error) return { status: "try_again", done: 0, failed: 0, error: claimed.error.message };
   const c = (claimed.data ?? {}) as { live?: boolean; due?: number; items?: Item[] };
   if (!c.live) return { status: "off", due: c.due ?? 0, done: 0, failed: 0 };
@@ -33,7 +36,7 @@ export async function runPurge(d: PurgeDeps, limit = 10): Promise<PurgeResult> {
     else {
       // only on 'go'; otherwise nothing is deleted or reported (the database put a held item back; a claim left
       // unanswered counts as a failure when it times out)
-      const go = await d.rpc("zella_export_files_purge_dispatch", { p_job: job, p_token: item.token });
+      const go = await call("zella_export_files_purge_dispatch", { p_job: job, p_token: item.token });
       if (go.error) { dispatchFailed++; continue; }
       if (go.data !== "go") { held++; continue; }
     }
@@ -41,7 +44,7 @@ export async function runPurge(d: PurgeDeps, limit = 10): Promise<PurgeResult> {
       try { ok = await d.remove(paths); } catch { ok = false; }
       if (!ok) error = "storage delete failed";
     }
-    const r = await d.rpc("zella_export_files_purge_result", { p_job: job, p_token: item.token, p_ok: ok, p_error: error });
+    const r = await call("zella_export_files_purge_result", { p_job: job, p_token: item.token, p_ok: ok, p_error: error });
     if (r.error || (r.data !== "done" && r.data !== "more" && r.data !== "failed")) unrecorded++;
     else if (r.data === "done") done++;
     else if (r.data === "more") more++;

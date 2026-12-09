@@ -80,6 +80,23 @@ Deno.test("the dispatch step failing deletes nothing and reports nothing", async
   assertEquals(w.removed, []); assertEquals(w.results, []);
 });
 
+// CodeAnt Major (#700, 9 Dec): a dispatch or result call that throws (a fetch rejected) never abandons the rest of
+// the batch: that item counts as dispatch_failed or unrecorded, the next one goes on, and the run is try_again
+Deno.test("a dispatch or report call that throws is counted, and the rest of the batch goes on", async () => {
+  const w = world({ live: true, items: [
+    { job: "job-a", token: "t1", paths: ["job-a/manifest.json"] },
+    { job: "job-b", token: "t2", paths: ["job-b/manifest.json"] },
+    { job: "job-c", token: "t3", paths: ["job-c/manifest.json"] }] });
+  const rpc = w.d.rpc;
+  w.d.rpc = async (fn, args) => {
+    if (fn === "zella_export_files_purge_dispatch" && args.p_job === "job-a") throw new TypeError("connection reset");
+    if (fn === "zella_export_files_purge_result" && args.p_job === "job-b") throw new TypeError("connection reset");
+    return rpc(fn, args);
+  };
+  assertEquals(await runPurge(w.d), { status: "try_again", done: 1, more: 0, failed: 0, held: 0, unrecorded: 1, dispatch_failed: 1 });
+  assertEquals(w.removed, [["job-b/manifest.json"], ["job-c/manifest.json"]]);
+});
+
 // CodeAnt P2 (#700): only the database's "done" counts as done; "more" (files left), a stale claim or a report that
 // didn't arrive are not success
 Deno.test("an export counts as done only when the database answers done", async () => {
