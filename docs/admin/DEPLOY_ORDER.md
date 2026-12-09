@@ -2357,3 +2357,8 @@ after (`NN-4`).
    `GET` answers 405. The schedule (every minute `POST {}`, daily `POST {"task":"orphans"}`) is a separate approval;
    none is created by the files. Tests: `web/supabase/functions/assistant-sync/*_test.ts` (16) and the end-to-end cases
    in `tests/assistant_sync_worker/run.sh`.
+10. **`provider-deletions` learns assistants** (spec §3.5). Deploy `provider-deletions` (owner's approval, one deploy,
+   `REL-7`) after step 8: it calls `zella_provider_deletion_assistant_check`, and without step 8 that check can't be
+   asked, so no assistant is deleted and the run answers 502 (`dispatch_failed`). Nothing is sent while `vapi_deletion_live` is off. Calls are
+   unchanged. Tests: `web/supabase/functions/provider-deletions/handle_test.ts` (16) and
+   `tests/provider_deletions_assistant_worker/run.sh`.

@@ -1,5 +1,10 @@
 // Zella Voice - provider-deletions: deletes calls at Vapi (recording, transcript and the call) that the database queued
-// (sql/zella_privacy_retention.sql: retention after 90 days, a customer's erasure, an account deletion).
+// (sql/zella_privacy_retention.sql: retention after 90 days, a customer's erasure, an account deletion), and each
+// business's saved assistant when the business closes or the orphan sweep finds one no business uses (D-276 spec §3.5:
+// object_kind 'assistant'). An assistant is read first (GET /assistant/<id>) and deleted only when
+// zella_provider_deletion_assistant_check (sql/zella_assistant_sync_worker.sql) confirms its own metadata names that
+// row's business; otherwise it is recorded as failed "not_ours" (an urgent alert) and nothing is deleted. A 404 on the
+// read is not_found. A check that can't be asked counts as dispatch_failed (502), like the dispatch step.
 //   POST {}   the server key only. Claims due rows (zella_provider_deletions_claim, which hands out nothing while the
 //             platform setting vapi_deletion_live is off). Right before each request it asks zella_provider_deletion_dispatch
 //             (sql/zella_legal_hold_deletions.sql) and sends only on "go": a legal hold placed before that answer wins,
@@ -17,9 +22,12 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 type Row = { id: string; provider: string; kind: string; external_id: string; claim?: number };   // claim: this claim's own number
+type Kind = "call" | "assistant";
 export type Deps = {
   rpc: (fn: string, args: Record<string, unknown>) => Promise<{ ok: boolean; data: unknown }>;
-  vapiDelete: (callId: string) => Promise<number>;   // HTTP status
+  vapiDelete: (id: string, kind: Kind) => Promise<number>;   // HTTP status
+  // the assistant as Vapi holds it: the HTTP status and its metadata.zella_business_id (null when it has none)
+  vapiAssistant?: (id: string) => Promise<{ status: number; businessId: string | null }>;
 };
 function same(a: string, b: string) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
@@ -34,7 +42,8 @@ export async function runOnce(deps: Deps, hasKey: boolean) {
   const out = { done: 0, not_found: 0, failed: 0, unrecorded: 0, held: 0, dispatch_failed: 0 };
   for (const r of claimed.data as Row[]) {
     let outcome: "done" | "not_found" | "failed" = "failed", error: string | null = null;
-    if (r.provider !== "vapi" || r.kind !== "call" || !/^[A-Za-z0-9_-]{1,200}$/.test(r.external_id)) error = "unsupported";
+    if (r.provider !== "vapi" || (r.kind !== "call" && r.kind !== "assistant") || !/^[A-Za-z0-9_-]{1,200}$/.test(r.external_id)
+        || (r.kind === "assistant" && !deps.vapiAssistant)) error = "unsupported";
     else {
       // the database lets each request go, under the legal hold lock, and only for this claim's number; anything but
       // "go" (a hold, a cancelled row, a claim taken over meanwhile, no answer) sends nothing and records nothing: an
@@ -48,10 +57,25 @@ export async function runOnce(deps: Deps, hasKey: boolean) {
         continue;
       }
       try {
-        const status = await deps.vapiDelete(r.external_id);
-        if (status >= 200 && status < 300) outcome = "done";
-        else if (status === 404) outcome = "not_found";
-        else error = `vapi ${status}`;
+        let send = true;
+        if (r.kind === "assistant") {
+          // read it first: only an assistant whose own record names this row's business is deleted (§3.5)
+          const a = await deps.vapiAssistant!(r.external_id);
+          if (a.status === 404) { outcome = "not_found"; send = false; }
+          else if (a.status < 200 || a.status >= 300) { error = `vapi ${a.status}`; send = false; }
+          else {
+            const ck = await deps.rpc("zella_provider_deletion_assistant_check", { p_id: r.id, p_claim: r.claim ?? null, p_meta_business: a.businessId });
+            if (ck.ok && ck.data === "not_ours") { error = "not_ours"; send = false; }
+            else if (ck.ok && ck.data === "not_sending") { out.held++; continue; }   // the claim moved on: nothing sent or recorded
+            else if (!ck.ok || ck.data !== "ok") { out.dispatch_failed++; continue; }   // no answer is a failure, never a pass
+          }
+        }
+        if (send) {
+          const status = await deps.vapiDelete(r.external_id, r.kind as Kind);
+          if (status >= 200 && status < 300) outcome = "done";
+          else if (status === 404) outcome = "not_found";
+          else error = `vapi ${status}`;
+        }
       } catch (e) { error = e instanceof Error ? e.name : "network"; }
     }
     // the result counts only once the database accepted it (otherwise the row is picked up again after 10 minutes)
@@ -73,7 +97,13 @@ export async function handle(req: Request, deps?: Deps): Promise<Response> {
         body: JSON.stringify(args), signal: AbortSignal.timeout(10_000) }).catch(() => null);
       return { ok: !!r?.ok, data: r?.ok ? await r.json().catch(() => null) : null };
     },
-    vapiDelete: async (id) => (await fetch(`https://api.vapi.ai/call/${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${vapiKey}` }, signal: AbortSignal.timeout(10_000) })).status,
+    vapiDelete: async (id, kind) => (await fetch(`https://api.vapi.ai/${kind}/${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${vapiKey}` }, signal: AbortSignal.timeout(10_000) })).status,
+    vapiAssistant: async (id) => {
+      const r = await fetch(`https://api.vapi.ai/assistant/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${vapiKey}` }, signal: AbortSignal.timeout(10_000) });
+      const body = r.ok ? await r.json().catch(() => null) : (await r.body?.cancel(), null);
+      const m = body && typeof body === "object" ? (body as { metadata?: { zella_business_id?: unknown } }).metadata : null;
+      return { status: r.status, businessId: m && typeof m.zella_business_id === "string" ? m.zella_business_id : null };
+    },
   };
   const out = await runOnce(d, vapiKey.length > 0);
   // the dispatch step could not be asked: the run failed (nothing was sent for those rows), so it answers 502
