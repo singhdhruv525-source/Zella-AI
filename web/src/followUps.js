@@ -1,0 +1,43 @@
+// The profile's follow up words (BusinessProfile.jsx's timeline and Follow ups list). A follow up says how it goes out:
+// followup_tasks.channel is call (the default), sms or email (CodeAnt on #682). One skipped during a payment pause
+// reads "Paused: plan payment needed", with the status "Paused", never "Done" (R12d, paymentStop.js).
+import { PAYMENT_PAUSED, pausedForPayment } from "./paymentStop.js";
+
+export const PAUSED_STATUS = "Paused";
+
+// [will, is doing, noun] per channel
+const CHANNEL = {
+  call: ["call", "calling", "call"],
+  sms: ["text", "texting", "text"],
+  email: ["email", "emailing", "email"],
+};
+
+export function followLabel(f, stop) {
+  if (pausedForPayment(f, stop)) return PAYMENT_PAUSED;
+  const [will, doing, noun] = CHANNEL[f.channel] ?? CHANNEL.call;
+  const tries = `${f.attempts ?? 0} of ${f.max_attempts ?? 2} tries`;
+  if (f.status === "pending") return `Zella Voice will ${will} to offer a new time`;
+  if (f.status === "in_progress") return `Zella Voice is ${doing} to offer a new time`;
+  if (f.status === "cancelled") return `Follow up ${noun} canceled`;
+  const o = { rescheduled: "Rebooked after the follow up call", wants_callback: "Asked for a call from the team", declined: "Declined a new time", no_answer: `No answer after ${tries}`, voicemail: `Voicemail after ${tries}`, failed: `Call failed after ${tries}`, sms_sent: "Text sent offering a new time" };
+  return o[f.outcome] ?? "Follow up finished";
+}
+
+// when a follow up sits in the timeline and the list: its due time while pending, else when it ended or last changed
+// (a canceled one may have no completed_at), its due time only when neither is known
+export function followAt(f) {
+  return f.status === "pending" ? f.due_at : (f.completed_at ?? f.updated_at ?? f.due_at);
+}
+
+// the Follow ups list's status pill, [words, tone]: a callback or follow up skipped during the pause is "Paused"
+export function followStatus(item, stop, done) {
+  if (pausedForPayment(item, stop)) return [PAUSED_STATUS, "warning"];
+  return done ? ["Done", "success"] : ["Open", "warning"];
+}
+
+// a callback's timeline line: its reason, then "paused: plan payment needed" when skipped during the pause, else the
+// rest given (", done" or ", due <day>")
+export function callbackLine(reason, cb, stop, rest) {
+  if (pausedForPayment(cb, stop)) return `${reason}, ${PAYMENT_PAUSED.charAt(0).toLowerCase()}${PAYMENT_PAUSED.slice(1)}`;
+  return `${reason}${rest}`;
+}
