@@ -43,7 +43,7 @@ async function context(browser, width) {
     await p.waitForSelector("[role=dialog]");
     await p.waitForTimeout(600);   // the dialog has finished opening (reduced motion off)
     await p.screenshot({ path: path.join(SHOTS, `${width}-2-confirm.png`) });
-    k.check(`${width}: the confirm says what ending it does`, await p.isVisible("text=can't open anything in your account")
+    k.check(`${width}: the confirm says what ending it does`, await p.isVisible("text=can no longer use this access for ticket")
       && await p.isVisible("text=A page they were already loading may still finish"));
     await p.locator("[role=dialog] button:has-text('End it now')").click();
     await p.waitForSelector("text=/Support access for ticket ZV [0-9A-F]{8} ended\\./");   // endedMessage names the ticket (CodeAnt on #274)
