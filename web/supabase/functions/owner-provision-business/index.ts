@@ -341,7 +341,7 @@ async function findReceptionist(admin: SupabaseClient, businessId: string) {
 }
 
 // D-228: the fallback number calls are routed to, or null: missing, not E.164, the business line that forwards to
-// Zella Voice, or an active Zella Voice number. The database's own rule (zella_fallback_number) decides; only before
+// Zella Voice, or a Zella Voice number of any business (D-273). The database's own rule (zella_fallback_number) decides; only before
 // sql/zella_fallback_number_required.sql is applied are the receptionist's saved rules checked here alone.
 export const FALLBACK_REQUIRED = "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed. Nothing was saved.";
 export const FALLBACK_AT_SEND_RESEND = "The fallback number stopped being valid while the invitation was being sent (for example it is now a Zella Voice number), so nothing was emailed. Save a valid fallback number, then send it again.";
@@ -726,6 +726,18 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, save: Save)
   return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
+// D-273 (owner, 9 Dec 2026, "Same number cant use"): a fallback number is never a Zella Voice number of any business,
+// whatever that business's state (suspended or frozen for deletion too) or the number's (paused too). The database
+// refuses it on the receptionist (FALLBACK_LOOPS, sql/zella_fallback_number_required.sql); the Phone step saves the
+// number to the setup first and reaches the receptionist only after, so it asks the numbers table here and says why.
+export const FALLBACK_IS_ZELLA_VOICE = "That number is a Zella Voice number, so it can't be the fallback number: calls sent there would come straight back. Use a phone a person answers, like the owner's mobile or the front desk. Nothing was saved.";
+export async function refuseZellaVoiceFallback(admin: SupabaseClient, e164: string) {
+  if (!e164) return;
+  const { data, error } = await admin.from("business_phone_numbers").select("id").eq("e164", e164).limit(1);
+  if (error) throw error;
+  if (data?.length) throw new InputError(FALLBACK_IS_ZELLA_VOICE, 409);
+}
+
 async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save) {
   const businessId = requireId(fields.businessId);
   const input = obj(fields.integrations);
@@ -776,6 +788,7 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
     },
   };
 
+  await refuseZellaVoiceFallback(admin, choices.fallback_number);
   const result = await save("setup_save_integrations", { p_business_id: businessId, p_input: {
     choices,
     // its spam settings in the same transaction: the Phone step is marked saved only with them (owner decision, 4 Dec 2026)

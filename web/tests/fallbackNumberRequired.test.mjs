@@ -117,3 +117,20 @@ test("a refusal with a known code never gets the generic couldn't confirm note, 
   assert.match(context.guardErrorText(context.rpcError({ message: "something broke" }, 500), failureNote), /couldn't confirm whether it was saved/);
   assert.match(context.guardErrorText(new Error("Failed to fetch"), failureNote), /couldn't confirm whether it was saved/);
 });
+
+// D-273 (owner, 9 Dec 2026, "Same number cant use"): a Zella Voice number of any business (suspended, frozen for
+// deletion or paused too) is never saved as a fallback number; the database refuses FALLBACK_LOOPS. The admin's call
+// routing and the owner's screens say why and what to use instead, never the code
+const ownerSource = readFileSync(new URL("../src/BusinessShared.jsx", import.meta.url), "utf8");
+const ownerStart = ownerSource.indexOf("const NEEDS_UPDATE");
+const ownerEnd = ownerSource.indexOf("return message;\n};", ownerStart) + "return message;\n};".length;
+const owner = vm.createContext({});
+vm.runInContext(`${ownerSource.slice(ownerStart, ownerEnd).replaceAll("export ", "")}; this.friendly = friendly;`, owner);
+test("D-273: FALLBACK_LOOPS reads as words for the admin and for the owner", () => {
+  const admin = context.friendlyError({ message: "FALLBACK_LOOPS" });
+  assert.equal(admin, "That number is a Zella Voice number (this business's or another's, even one that is paused or belongs to a suspended business), so it can't be a fallback number: calls sent there would come straight back. Use a phone a person answers.");
+  const words = owner.friendly({ message: "FALLBACK_LOOPS" });
+  assert.equal(words, "That's a Zella Voice number, so it can't be your fallback number: calls sent there would come straight back. Use a phone a person answers, like your mobile or the front desk. Nothing was saved.");
+  for (const w of [admin, words]) assert.doesNotMatch(w, /FALLBACK_LOOPS|[—–]/);
+  assert.equal(context.guardErrorText(context.rpcError({ message: "FALLBACK_LOOPS" }, 400), failureNote), `${admin} Nothing was changed.`);
+});

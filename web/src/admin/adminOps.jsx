@@ -34,6 +34,8 @@ const ERRORS = {
   FALLBACK_NEEDS_NUMBER: "Add a fallback number before routing calls to it.",
   // sql/zella_fallback_number_required.sql (D-131)
   FALLBACK_NUMBER_REQUIRED: "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed.",
+  // D-273 (owner, 9 Dec 2026): any business's Zella Voice number, in any state, is never a fallback number
+  FALLBACK_LOOPS: "That number is a Zella Voice number (this business's or another's, even one that is paused or belongs to a suspended business), so it can't be a fallback number: calls sent there would come straight back. Use a phone a person answers.",
   BUSINESS_NOT_LIVE: "This business isn't live yet. Its automations start when it goes live.",
   BUSINESS_NOT_AVAILABLE: "This business is suspended or canceled.",
   BUSINESS_TEMPLATE: "Business templates are changed by that business, not here.",

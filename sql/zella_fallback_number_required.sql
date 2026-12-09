@@ -12,7 +12,10 @@
 --   2. a business can't become live (onboarding_status 'active', inserted or changed to it) without one, nor a live
 --      business be restored (its suspension or cancellation lifted) without one (CodeAnt Majors on #681), except lifting
 --      an account deletion's freeze in zella_business_deletion_cancel (replaced here: a transaction-local flag naming the
---      request it cancels; reviewer P1 ruling, 9 Dec 2026: it restores the state from before the freeze);
+--      request it cancels; reviewer P1 ruling, 9 Dec 2026: it restores the state from before the freeze). The freeze is
+--      recognised by its own marker, business_deletion_requests.froze_suspended_at (added here, set by the trigger
+--      zella_deletion_freeze_mark), never by the suspension's words (reviewer P3). "Keep my account" never fails: over a
+--      fallback clash saved before D-273 the business stays paused and the admins get a platform alert;
 --   3. on a live business, the default receptionist's fallback number can be replaced by another valid number but never
 --      cleared or made invalid, that receptionist's settings can't be deleted while it holds the number, and a first
 --      settings row can't bring an invalid one;
@@ -20,9 +23,13 @@
 --      valid number (checked when the change commits, so swapping the default in two updates works; review of #681);
 --   5. what makes the number valid can't change under a live business either (CodeAnt on #681): its forwarding line
 --      (setup_data integrations.phone.forward_from) can't become its fallback number, and no business's active Zella
---      Voice number (business_phone_numbers, inserted, re-numbered or switched on) can be a live business's fallback
---      number; and a live business's default receptionist's settings can't be moved to another receptionist (agent_id).
--- All five refuse with FALLBACK_NUMBER_REQUIRED. Every check takes a per business transaction lock first, and a per
+--      Voice number (business_phone_numbers, paused too, inserted, re-numbered or switched on) can be a live business's
+--      fallback number; and a live business's default receptionist's settings can't be moved to another receptionist.
+--   6. D-273 (owner, 9 Dec 2026, "Same number cant use"): on every receptionist of every business, in setup too, a
+--      fallback number saved, changed or moved is never a Zella Voice number of any business, whatever that business's
+--      state (suspended, canceled or frozen for deletion) or the number's (paused): refused FALLBACK_LOOPS. The guard and
+--      zella_fallback_number read business_phone_numbers directly (zella_business_for_number skips those numbers).
+-- The first five refuse with FALLBACK_NUMBER_REQUIRED. Every check takes a per business transaction lock first, and a per
 -- number lock where a number is the input, so two writes that each pass alone (going live while the number is cleared
 -- or registered as a Zella Voice number, a fallback set to a number being registered, settings moved onto a live
 -- default receptionist while their number is registered) can't both commit: the second waits and checks what the first
@@ -36,14 +43,15 @@
 -- A business can't be inserted live: its receptionist (and so its number) is added after the business row, so a live
 -- business is created in setup and then switched to live, which is checked (CodeAnt on #681).
 --   zella_fallback_number(business, value)   the business's valid fallback number, or null (server only)
---   zella_fallback_number_guard()            trigger function for the five checks (five triggers)
+--   zella_fallback_number_guard()            trigger function for the six checks (five triggers)
 --   zella_owner_invitation_give_back(id, lease, at)   gives Resend's claim back as sent at its old time, only while
 --                                            the lease is the invitation's (server only; backend review of #681)
--- Who can do what after it: no grant changes; both functions are server only (SEC-7).
--- Dependencies: sql/zella_call_limits.sql (applied: zella_strict_e164, zella_business_for_number).
--- Version guard (DB-3): the functions and the five triggers absent or exactly this file's version, otherwise
--- VERSION_MISMATCH and nothing
--- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
+--   zella_deletion_freeze_mark()             trigger function: the deletion freeze's marker (froze_suspended_at)
+-- Who can do what after it: no grant changes; the new functions are server only (SEC-7).
+-- Dependencies: sql/zella_call_limits.sql (applied: zella_strict_e164) and sql/zella_account_deletion.sql (applied).
+-- Version guard (DB-3): the functions, the six triggers and the froze_suspended_at column absent or exactly this file's
+-- version, otherwise VERSION_MISMATCH and nothing changes. Replaced: zella_business_deletion_cancel only (production's
+-- version or this file's). Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Verify: tests/fallback_number_required/run.sh. Rollback: sql/rollback/zella_fallback_number_required_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4).
 begin;
@@ -56,9 +64,10 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "3fb5cc51a66502df920bf82e01ccadfd",
-    "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "5ef531c015fbe104674062ed1e430f1d"
+    "public.zella_fallback_number(uuid,text)": "2a6a5a660dde0e3347a6be53efd3ce16",
+    "public.zella_fallback_number_guard()": "b4b7d2661ee45d0aa7f9adc4793f3ea2",
+    "public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)": "5ef531c015fbe104674062ed1e430f1d",
+    "public.zella_deletion_freeze_mark()": "29e76000605aace39df40a44e1a004e3"
   }';
 begin
   if to_regprocedure('public.zella_strict_e164(text)') is null or to_regprocedure('public.zella_business_for_number(text,text,uuid)') is null then
@@ -82,7 +91,11 @@ begin
      where ag.business_id = p_business and ag.is_default limit 1;
   end if;
   v_number := public.zella_strict_e164(v_raw);
-  if v_number is not null and (public.zella_business_for_number(v_number, null, null) is not null
+  -- D-273 (owner, 9 Dec 2026, "Same number cant use"): any business's Zella Voice number, whatever the business's state
+  -- (suspended or frozen for deletion too) or the number's (paused too), read here directly: the call gate's
+  -- zella_business_for_number skips suspended and cancelled businesses and paused numbers
+  if v_number is not null and (exists (select 1 from public.business_phone_numbers n
+                                        where n.e164 = v_number or public.zella_strict_e164(n.e164) = v_number)
       or exists (select 1 from public.businesses b where b.id = p_business
                   and public.zella_strict_e164(b.setup_data #>> '{integrations,phone,forward_from}') = v_number)) then
     return null;
@@ -141,9 +154,12 @@ begin
     return new;
   end if;
   if tg_table_name = 'business_phone_numbers' then
-    -- a Zella Voice number never doubles as a live business's fallback number (the call gate would refuse it)
+    -- a Zella Voice number never doubles as a live business's fallback number (the call gate would refuse it): paused
+    -- too (D-273: a paused number is still a Zella Voice number), checked when a number is added, re-numbered or
+    -- switched on (pausing one never is)
     v_new := public.zella_strict_e164(new.e164);
-    if new.status = 'active' and v_new is not null then
+    if v_new is not null and (tg_op = 'INSERT' or new.e164 is distinct from old.e164
+                              or (new.status = 'active' and old.status is distinct from 'active')) then
       perform pg_advisory_xact_lock(hashtextextended('zella_fallback_number:' || v_new, 0));
       if exists (select 1 from public.ai_agents ag join public.ai_agent_configs cfg on cfg.agent_id = ag.id
                    join public.businesses b on b.id = ag.business_id
@@ -204,11 +220,13 @@ begin
     if tg_op = 'UPDATE' and new.onboarding_status = 'active' and old.onboarding_status = 'active'
        and (old.suspended_at is not null or old.cancelled_at is not null) and new.suspended_at is null and new.cancelled_at is null
        and v_number is null
-       and not (old.cancelled_at is null and old.suspension_reason = public.zella_business_deletion_freeze_note()
+       and not (old.cancelled_at is null
                 and coalesce(current_setting('zella.deletion_cancel', true), '') <> ''
                 and exists (select 1 from public.business_deletion_requests d
                              where d.id::text = current_setting('zella.deletion_cancel', true) and d.business_id = new.id
-                               and d.status = 'cancelled' and d.cancelled_at = now() and d.froze_business)) then
+                               and d.status = 'cancelled' and d.cancelled_at = now() and d.froze_business
+                               -- the freeze by its own marker (reviewer P3 on #681), never the suspension's words
+                               and d.froze_suspended_at is not null and old.suspended_at = d.froze_suspended_at)) then
       raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business is restored only with a valid fallback number.';
     end if;
     -- a live business's forwarding line can't become its fallback number (only a change that breaks a valid number)
@@ -234,6 +252,22 @@ begin
       end loop;
     end if;
     return new;
+  end if;
+  -- D-273 (owner, 9 Dec 2026, "Same number cant use"): on every receptionist of every business (in setup too), a
+  -- fallback number saved, changed or moved with its settings is never a Zella Voice number, of any business in any
+  -- state, paused numbers too (read directly, as zella_fallback_number does). One saved before the ruling and left
+  -- unchanged never blocks other edits. The business's lock, then the number's, as everywhere here
+  if tg_op <> 'DELETE' then
+    v_new := public.zella_strict_e164(new.escalation_rules ->> 'fallback_number');
+    if v_new is not null and (tg_op = 'INSERT' or new.agent_id is distinct from old.agent_id
+                              or v_new is distinct from public.zella_strict_e164(old.escalation_rules ->> 'fallback_number')) then
+      select ag.business_id into v_business from public.ai_agents ag where ag.id = new.agent_id;
+      if v_business is not null then perform pg_advisory_xact_lock(hashtextextended('zella_fallback:' || v_business, 0)); end if;
+      perform pg_advisory_xact_lock(hashtextextended('zella_fallback_number:' || v_new, 0));
+      if exists (select 1 from public.business_phone_numbers n where n.e164 = v_new or public.zella_strict_e164(n.e164) = v_new) then
+        raise exception 'FALLBACK_LOOPS' using detail = 'That number is a Zella Voice number, so calls sent there would come straight back. Use a phone a person answers.';
+      end if;
+    end if;
   end if;
   -- ai_agent_configs: only the default receptionist of a live business. Settings moved to another receptionist
   -- (agent_id changed) count as removed from the old one and saved on the new one (CodeAnt on #681)
@@ -321,6 +355,49 @@ end $$;
 revoke all on function public.zella_owner_invitation_give_back(uuid, timestamptz, timestamptz) from public, anon, authenticated;
 grant execute on function public.zella_owner_invitation_give_back(uuid, timestamptz, timestamptz) to service_role;
 
+-- The deletion freeze's own marker (reviewer P3 on #681): business_deletion_requests.froze_suspended_at, the exact
+-- suspended_at the freeze set, so the freeze is recognised by it and never by the suspension's words (an admin's own
+-- suspension may carry the same text). Written only by zella_deletion_freeze_mark, when froze_business turns on (the
+-- confirm sets suspended_at, then froze_business, in one transaction), set once and never changed after; cleared with it.
+-- Requests frozen before this file get it once, below, from their business's suspension as it is now, only while that
+-- suspension still carries the freeze's note (the one time the words are read). The column absent, or exactly this
+-- type, otherwise VERSION_MISMATCH; the function and trigger absent or exactly this file's (pinned above and below)
+do $$ begin
+  if to_regclass('public.business_deletion_requests') is null then
+    raise exception 'VERSION_MISMATCH: business_deletion_requests is missing (sql/zella_account_deletion.sql)';
+  end if;
+  if exists (select 1 from pg_attribute where attrelid = 'public.business_deletion_requests'::regclass and attname = 'froze_suspended_at'
+               and not attisdropped and (format_type(atttypid, atttypmod) <> 'timestamp with time zone' or attnotnull or atthasdef)) then
+    raise exception 'VERSION_MISMATCH: business_deletion_requests.froze_suspended_at exists and is not this file''s column';
+  end if;
+  if exists (select 1 from pg_trigger g where g.tgrelid = 'public.business_deletion_requests'::regclass and g.tgname = 'zella_deletion_freeze_mark'
+               and (md5(pg_get_triggerdef(g.oid)) <> '570dfbd1409ad09e74f79227fc85a354' or g.tgenabled <> 'O')) then
+    raise exception 'VERSION_MISMATCH: the zella_deletion_freeze_mark trigger exists and is not this file''s';
+  end if;
+end $$;
+alter table public.business_deletion_requests add column if not exists froze_suspended_at timestamptz;
+comment on column public.business_deletion_requests.froze_suspended_at is
+  'The suspended_at the deletion freeze set (froze_business): how Keep my account recognises its own freeze';
+create or replace function public.zella_deletion_freeze_mark() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not new.froze_business then
+    new.froze_suspended_at := null;
+  elsif tg_op = 'INSERT' or not old.froze_business then
+    select b.suspended_at into new.froze_suspended_at from public.businesses b where b.id = new.business_id;
+  else
+    new.froze_suspended_at := coalesce(old.froze_suspended_at, new.froze_suspended_at);   -- set once, never changed after
+  end if;
+  return new;
+end $$;
+revoke all on function public.zella_deletion_freeze_mark() from public, anon, authenticated, service_role;
+update public.business_deletion_requests r set froze_suspended_at = b.suspended_at
+  from public.businesses b
+ where b.id = r.business_id and r.froze_business and r.froze_suspended_at is null and r.status in ('requested', 'confirmed', 'blocked')
+   and b.suspended_at is not null and b.suspension_reason = public.zella_business_deletion_freeze_note();
+create or replace trigger zella_deletion_freeze_mark before insert or update of froze_business, froze_suspended_at on public.business_deletion_requests
+  for each row execute function public.zella_deletion_freeze_mark();
+
 -- the five triggers: absent, or exactly this file's (CodeAnt on #681): a trigger of the same name that was changed
 -- since (another event set or function) is never replaced silently
 do $$
@@ -360,9 +437,12 @@ create or replace trigger zella_fallback_number_guard before insert or update of
 drop trigger if exists zella_fallback_number_guard on public.ai_agents;
 create constraint trigger zella_fallback_number_guard after insert or update of is_default, business_id or delete on public.ai_agents
   deferrable initially deferred for each row execute function public.zella_fallback_number_guard();
--- zella_business_deletion_cancel (sql/zella_account_deletion.sql, applied; reviewer P1 on #681): one change, the
--- transaction-local flag around its lift of the freeze, so "Keep my account" works for a live business with no valid
--- fallback number. Production's version (f3e11179817eb9477d4dabcee45c3344) or this file's, otherwise VERSION_MISMATCH.
+-- zella_business_deletion_cancel (sql/zella_account_deletion.sql, applied; reviewer P1 on #681, D-273): "Keep my
+-- account" never fails. It lifts the freeze by its marker (only the suspension the freeze set), with the transaction-
+-- local flag the fallback number guard lets through (it restores the state from before the freeze). When the lift would
+-- make another live business's fallback number ring back into Zella Voice (a clash saved before D-273), the request is
+-- still cancelled, the business stays paused, and a platform alert tells the admins; kept_paused says so.
+-- Production's version (f3e11179817eb9477d4dabcee45c3344) or this file's, otherwise VERSION_MISMATCH.
 do $zdo$
 declare v text;
 begin
@@ -370,7 +450,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_business_deletion_cancel or its freeze note is missing (sql/zella_account_deletion.sql)';
   end if;
   v := md5(pg_get_functiondef('public.zella_business_deletion_cancel(uuid)'::regprocedure));
-  if v not in ('f3e11179817eb9477d4dabcee45c3344', '56643b66fe8c12d69cb03633bb0d2c88') then
+  if v not in ('f3e11179817eb9477d4dabcee45c3344', 'fc7ae93611f6542d32e6e16162c25062') then
     raise exception 'VERSION_MISMATCH: zella_business_deletion_cancel is not a version this file was written for (%)', v;
   end if;
 end $zdo$;
@@ -380,27 +460,39 @@ create or replace function public.zella_business_deletion_cancel(p_business_id u
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-declare r public.business_deletion_requests;
+declare r public.business_deletion_requests; v_kept_paused boolean := false;
 begin
   if auth.uid() is null or not (public.zella_has_role(p_business_id, array['owner']) or public.zella_admin_can('businesses.manage')) then raise exception 'NOT_ALLOWED'; end if;
   update public.business_deletion_requests set status = 'cancelled', cancelled_by = auth.uid(), cancelled_at = now()
    where business_id = p_business_id and status in ('requested', 'confirmed', 'blocked') returning * into r;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
-  -- lift only the freeze this flow put on (an admin's own suspension stays)
-  if r.froze_business then
+  -- lift only the freeze this flow put on, by its marker (an admin's own suspension stays, whatever its words)
+  if r.froze_business and r.froze_suspended_at is not null then
     -- the fallback number guard lets exactly this lift through (sql/zella_fallback_number_required.sql, reviewer P1 on
     -- #681): it restores the state from before the freeze. The flag names this request, only for this statement
     perform set_config('zella.deletion_cancel', r.id::text, true);
-    update public.businesses set suspended_at = null, suspension_reason = null, updated_at = now()
-     where id = p_business_id and suspension_reason = public.zella_business_deletion_freeze_note();
+    begin
+      update public.businesses set suspended_at = null, suspension_reason = null, updated_at = now()
+       where id = p_business_id and suspended_at = r.froze_suspended_at;
+    exception when raise_exception then
+      -- D-273: one of its Zella Voice numbers is another live business's fallback number (saved before the ruling);
+      -- the account is kept, the business stays paused, and the admins are told
+      if sqlerrm <> 'FALLBACK_NUMBER_REQUIRED' then raise; end if;
+      v_kept_paused := true;
+    end;
     perform set_config('zella.deletion_cancel', '', true);
+    if v_kept_paused then
+      perform public.zella_platform_alert('business_deletion_kept_paused', 'A kept account is still paused',
+        r.business_name || ': the owner kept the account, but it stays paused because one of its Zella Voice numbers is another business''s fallback number. Change that business''s fallback number, then reactivate this one.',
+        'warning', p_business_id, r.id::text);
+    end if;
   end if;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id) values (p_business_id, auth.uid(), 'business.deletion_cancelled', 'business_deletion_request', r.id);
   perform public.zella_resolve_platform_alerts('business_deletion_requested', p_business_id, null, 'Cancelled');
-  return jsonb_build_object('id', r.id, 'status', r.status);
+  return jsonb_build_object('id', r.id, 'status', r.status, 'kept_paused', v_kept_paused);
 end $function$;
 do $zdo$ begin
-  if md5(pg_get_functiondef('public.zella_business_deletion_cancel(uuid)'::regprocedure)) <> '56643b66fe8c12d69cb03633bb0d2c88' then
+  if md5(pg_get_functiondef('public.zella_business_deletion_cancel(uuid)'::regprocedure)) <> 'fc7ae93611f6542d32e6e16162c25062' then
     raise exception 'VERSION_MISMATCH: the stored zella_business_deletion_cancel differs after the change';
   end if;
 end $zdo$;

@@ -532,6 +532,7 @@
     "billing_unpaid_30_days": "Unpaid for 30 days",
     "business_cancelled": "Business canceled",
     "business_deletion_blocked": "An account deletion is waiting",
+    "business_deletion_kept_paused": "A kept account is still paused",
     "business_deletion_requested": "An owner asked to delete their account",
     "business_email_domain_removal_failed": "Email domain not removed from Resend",
     "business_email_failed": "Business email could not be queued",

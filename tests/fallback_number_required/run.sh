@@ -35,7 +35,7 @@ appwait() {   # $1 application name, $2 wait event: up to 10 seconds
   local n=0; until [ "$("${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_stat_activity where datname = current_database() and application_name = '$1' and wait_event = '$2'" | tail -1)" = 1 ]; do
     n=$((n + 1)); [ $n -gt 200 ] && { echo "TIMEOUT waiting for $1 $2"; return 1; }; sleep 0.05; done; }
 F="$REPO/sql/zella_fallback_number_required.sql"; RB="$REPO/sql/rollback/zella_fallback_number_required_rollback.sql"
-fns() { q "select count(*) from pg_proc where proname in ('zella_fallback_number', 'zella_fallback_number_guard', 'zella_owner_invitation_give_back')"; }
+fns() { q "select count(*) from pg_proc where proname in ('zella_fallback_number', 'zella_fallback_number_guard', 'zella_owner_invitation_give_back', 'zella_deletion_freeze_mark')"; }
 agent() { q "with a as (insert into public.ai_agents (business_id, name, is_default, agent_type) values ('$1', 'Receptionist', $2, 'receptionist') returning id)
               insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) select id, '$1', '$3'::jsonb from a returning agent_id"; }
 setfb() { q "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"fallback_number\": $2}'::jsonb where agent_id = '$1'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
@@ -61,18 +61,18 @@ GMS=$(agent "$NM" false '{"fallback_number": "+15125550979"}' | head -1)
 [ "$(invite "$S" owner0@aiphone.test owner)" = "" ] && [ "$(setfb "$GA" null)" = "" ] && ok "before: an owner invitation without a number and clearing a live number both pass (the gap)" || bad "before"
 setfb "$GA" '"+15125550999"' > /dev/null; q "delete from public.business_invitations where email = 'owner0@aiphone.test'" > /dev/null
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 3 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 4 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 5 ] && ok "applies again (five triggers)" || bad "twice"
 # the DEPLOY_ORDER verify step names every function the file makes with its md5, and each matches what was applied
 # (backend review of #681): lines "- `public.<function>`: `<md5>`" between fallback-md5-start and fallback-md5-end
 PINS=$(sed -n '/fallback-md5-start/,/fallback-md5-end/p' "$REPO/docs/admin/DEPLOY_ORDER.md" | sed -nE 's/^ *- `(public\.[^`]+)`: `([0-9a-f]{32})`.*/\1 \2/p')
 r=""; while read -r fn want; do [ -n "$fn" ] && r="$r$fn=$([ "$(q "select md5(pg_get_functiondef('$fn'::regprocedure))")" = "$want" ] && echo ok || echo WRONG) "; done <<< "$PINS"
-[ "$r" = "public.zella_fallback_number(uuid,text)=ok public.zella_fallback_number_guard()=ok public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)=ok public.zella_business_deletion_cancel(uuid)=ok " ] \
-  && ok "the DEPLOY_ORDER verify step pins all four functions, each as applied" || bad "DEPLOY_ORDER pins: '$r'"
+[ "$r" = "public.zella_fallback_number(uuid,text)=ok public.zella_fallback_number_guard()=ok public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)=ok public.zella_deletion_freeze_mark()=ok public.zella_business_deletion_cancel(uuid)=ok " ] \
+  && ok "the DEPLOY_ORDER verify step pins all five functions, each as applied" || bad "DEPLOY_ORDER pins: '$r'"
 # settings saved for the first time on a live business's default receptionist (CodeAnt on #681, adc4005b): a live
 # default with no settings row can't get an invalid fallback number by an insert; an insert without one (its other
 # settings) is allowed, as an unchanged missing number never blocks other edits; a valid one is allowed
-[ "$(inv "insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"+15125550201\"}')")" = FALLBACK_NUMBER_REQUIRED ] \
+[ "$(inv "insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"+15125550201\"}')")" = FALLBACK_LOOPS ] \
   && [ "$(inv "insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"not a number\"}')")" = FALLBACK_NUMBER_REQUIRED ] \
   && ok "a first settings row for a live default receptionist can't bring an invalid fallback number (a Zella Voice number, or not a number)" || bad "insert invalid on a live default"
 [ "$(q "begin; insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"+15125550975\"}') returning agent_id; rollback;" 2>&1 | head -1)" = "$GM" ] \
@@ -171,8 +171,9 @@ q "insert into public.business_invitations (business_id, email, owner_name, invi
   && [ "$(inv "update public.business_invitations set status = 'pending' where email = 'ownerb2@aiphone.test'")" = FALLBACK_NUMBER_REQUIRED ] \
   && ok "reactivating an owner invitation on a live business without a number is refused" || bad "live reactivate"
 # 3. a live business's number: replaced, never cleared
-for v in null '""' '"not a number"' '"+15125550202"' '"+15125550101"'; do
+for v in null '""' '"not a number"' '"+15125550101"'; do
   [ "$(setfb "$GA" "$v")" = FALLBACK_NUMBER_REQUIRED ] || bad "cleared with $v"; done
+[ "$(setfb "$GA" '"+15125550202"')" = FALLBACK_LOOPS ] || bad "made a Zella Voice number"   # D-273: its own code
 [ "$(fb "$GA")" = "+15125550999" ] && ok "a live number can't be cleared, emptied, made invalid, a Zella Voice number or its own forwarding line" || bad "kept $(fb "$GA")"
 [ "$(q "update public.ai_agent_configs set escalation_rules = escalation_rules - 'fallback_number' where agent_id = '$GA'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1)" = FALLBACK_NUMBER_REQUIRED ] && ok "removing the key is refused too" || bad "remove key"
 [ "$(srv "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"fallback_number\": \"\"}' where agent_id = '$GA'")" = FALLBACK_NUMBER_REQUIRED ] && ok "the server key is refused too (every writer)" || bad "server"
@@ -193,12 +194,15 @@ fwd() { q "update public.businesses set setup_data = jsonb_set(coalesce(setup_da
 [ "$(fwd "$A" "+15125550102")" = "" ] && [ "$(fwd "$A" "+15125550101")" = "" ] && ok "its forwarding line can change to another line" || bad "forward_from other"
 zn() { q "insert into public.business_phone_numbers (business_id, e164, status) values ('$1', '$2', '$3') returning status" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
 [ "$(zn "$B" "+15125550888" active)" = FALLBACK_NUMBER_REQUIRED ] && ok "a live business's fallback number can't be registered as a Zella Voice number (any business)" || bad "register fallback"
-[ "$(zn "$B" "+15125550888" paused)" = paused ] && ok "a paused Zella Voice number may match a live business's fallback number" || bad "paused fallback number"
-# a paused row is not a registered number to the call gate either (CodeAnt on #681, disputed): the gate's loop check is
-# zella_business_for_number(number, null, null), which matches only active rows of businesses not suspended or
-# cancelled, so with the paused row the gate still forwards to the number, and the guard's own read agrees
-[ "$(q "select coalesce(public.zella_business_for_number('+15125550888', null, null)::text, 'none') || ':' || coalesce(public.zella_fallback_number('$A'), 'none')")" = "none:+15125550888" ] \
-  && ok "with the paused row the call gate's check and the guard both still take it as the fallback number" || bad "paused row read"
+# D-273 (owner, 9 Dec 2026, "Same number cant use"): a paused Zella Voice number is still a Zella Voice number, so it
+# can't be registered with a live business's fallback number either (before the ruling it could: CodeAnt on #681)
+[ "$(zn "$B" "+15125550888" paused)" = FALLBACK_NUMBER_REQUIRED ] && ok "D-273: a paused Zella Voice number can't be registered with a live business's fallback number either" || bad "paused fallback number"
+# a paused row already in the data: the call gate's loop check (zella_business_for_number) still forwards to it, as it
+# matches only active rows of businesses not suspended or cancelled; the guard counts it as no valid fallback number,
+# so the number can be replaced but nothing is checked against it as valid
+q "set session_replication_role = replica; insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '+15125550888', 'paused')" > /dev/null
+[ "$(q "select coalesce(public.zella_business_for_number('+15125550888', null, null)::text, 'none') || ':' || coalesce(public.zella_fallback_number('$A'), 'none')")" = "none:none" ] \
+  && ok "D-273: with a paused row already in the data, the guard no longer takes it as a valid fallback number" || bad "paused row read: $(q "select coalesce(public.zella_fallback_number('$A'), 'none')")"
 [ "$(q "update public.business_phone_numbers set status = 'active' where e164 = '+15125550888'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1)" = FALLBACK_NUMBER_REQUIRED ] \
   && ok "a paused one can't be switched on" || bad "activate fallback number"
 q "delete from public.business_phone_numbers where e164 = '+15125550888'" > /dev/null
@@ -208,13 +212,14 @@ q "delete from public.business_phone_numbers where e164 = '+15125550888'" > /dev
 # fallback. Restoring the suspended business would make that fallback invalid behind the guard's back: the restore is
 # refused, and goes through once the fallback is changed
 FB0=$(fb "$GA")
+# (since D-273 such a save is refused, below; the clash is written as data saved before the ruling)
 q "update public.businesses set suspended_at = now() where id = '$B'" > /dev/null
-[ "$(setfb "$GA" '"+15125550887"')" = "" ] && [ "$(q "select public.zella_fallback_number('$A')")" = "+15125550887" ] \
-  || bad "(set up) a suspended business's number saved as a live fallback: $(fb "$GA")"
+q "set session_replication_role = replica; update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"fallback_number\": \"+15125550887\"}' where agent_id = '$GA'" > /dev/null
+[ "$(fb "$GA")" = "+15125550887" ] || bad "(set up) a suspended business's number saved as a live fallback: $(fb "$GA")"
 RS=$(q "update public.businesses set suspended_at = null where id = '$B'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1)
-[ "$RS" = FALLBACK_NUMBER_REQUIRED ] && [ -n "$(q "select suspended_at from public.businesses where id = '$B'")" ] && [ "$(q "select public.zella_fallback_number('$A')")" = "+15125550887" ] \
-  && ok "restoring a business whose number is a live business's fallback is refused, nothing changed (the fallback stays valid)" \
-  || bad "restore over a fallback: [$RS] suspended $(q "select suspended_at is not null from public.businesses where id = '$B'") fallback $(q "select public.zella_fallback_number('$A')")"
+[ "$RS" = FALLBACK_NUMBER_REQUIRED ] && [ -n "$(q "select suspended_at from public.businesses where id = '$B'")" ] && [ "$(fb "$GA")" = "+15125550887" ] \
+  && ok "restoring a business whose number is a live business's fallback is refused, nothing changed" \
+  || bad "restore over a fallback: [$RS] suspended $(q "select suspended_at is not null from public.businesses where id = '$B'") fallback $(fb "$GA")"
 # the same for a cancelled business: trading the suspension for a cancellation is allowed, lifting it is refused
 q "update public.businesses set cancelled_at = now(), suspended_at = null where id = '$B'" > /dev/null
 RC=$(q "update public.businesses set cancelled_at = null where id = '$B'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1)
@@ -256,6 +261,64 @@ q "update public.businesses set suspended_at = now(), suspension_reason = null w
 [ "$(setfb "$GB" '"+15125550777"')" = "" ] || bad "(set up) B's fallback: $(fb "$GB")"
 [ "$(q "update public.businesses set suspended_at = null where id = '$B'" 2>&1 | grep -c ERROR)" = 0 ] && [ -z "$(q "select suspended_at from public.businesses where id = '$B'")" ] \
   && ok "once that fallback is changed, the business is restored" || bad "restore after the fallback changed"
+# Owner ruling D-273 ("Same number cant use", 9 Dec 2026): a Zella Voice number of any business, whatever the business's
+# state (suspended or frozen for deletion included) and whatever the number's (paused too), is never saved as a
+# fallback number, on any business (in setup too). The guard reads business_phone_numbers itself: the call gate's
+# zella_business_for_number skips suspended and cancelled businesses and paused numbers. Refused FALLBACK_LOOPS
+dcancel() { "${P[@]}" -c "select set_config('request.jwt.claims', json_build_object('sub', '${U}3', 'role', 'authenticated')::text, false)" -c "set role authenticated" \
+            -c "select public.zella_business_deletion_cancel('$B') ->> 'status'" 2>&1 | tail -1; }
+freeze() {   # B frozen by a confirmed deletion request, its suspension set $1 ago; prints the request's id
+  q "update public.businesses set suspended_at = now() - interval '$1', suspension_reason = public.zella_business_deletion_freeze_note() where id = '$B'" > /dev/null
+  q "insert into public.business_deletion_requests (business_id, business_name, status, reason, requested_by, confirmed_at, froze_business)
+     values ('$B', 'Birch Test Salon', 'confirmed', 'Closing the shop', '${U}3', now(), true) returning id" | head -1; }
+susp() { q "select (suspended_at is not null)::text from public.businesses where id = '$B'"; }
+FB1=$(fb "$GA")
+[ "$(q "select business_id || '|' || status from public.business_phone_numbers where e164 = '+15125550887'")" = "$B|active" ] || bad "(set up) B's Zella Voice number"
+RID2=$(freeze '3 hours')
+[ -n "$RID2" ] && [ "$(susp)" = true ] || bad "(set up) B frozen for deletion"
+[ "$(setfb "$GA" '"+15125550887"')" = FALLBACK_LOOPS ] && [ "$(fb "$GA")" = "$FB1" ] \
+  && ok "D-273: a frozen business's Zella Voice number can't be saved as a live business's fallback (nothing changed)" || bad "frozen number saved as a fallback: $(fb "$GA")"
+[ "$(zn "$B" "+15125550884" paused)" = paused ] && [ "$(setfb "$GA" '"+15125550884"')" = FALLBACK_LOOPS ] && [ "$(fb "$GA")" = "$FB1" ] \
+  && ok "D-273: nor a paused Zella Voice number" || bad "paused number saved as a fallback: $(fb "$GA")"
+N4=$(q "insert into public.businesses (name, onboarding_status) values ('Setup Four', 'started') returning id" | head -1)
+G4=$(agent "$N4" true '{}' | head -1)
+[ "$(setfb "$G4" '"+15125550887"')" = FALLBACK_LOOPS ] && [ "$(fb "$G4")" = "" ] && [ "$(setfb "$G4" '"+15125550983"')" = "" ] && ok "D-273: a business in setup can't save one either; another number saves" || bad "setup business saved a Zella Voice number: $(fb "$G4")"
+# a clash already in the data (saved before this ruling): "Keep my account" never fails. The request is cancelled, the
+# business stays paused (lifting the freeze would make the other business's fallback ring back into Zella Voice), and a
+# platform alert tells the admins (D-273, defence in depth)
+q "set session_replication_role = replica; update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"fallback_number\": \"+15125550887\"}' where agent_id = '$GA'" > /dev/null
+[ "$(fb "$GA")" = "+15125550887" ] || bad "(set up) a clash already in the data"
+DC2=$(dcancel)
+[ "$DC2" = cancelled ] && [ "$(q "select status from public.business_deletion_requests where id = '$RID2'")" = cancelled ] && [ "$(susp)" = true ] \
+  && [ "$(q "select count(*) from public.platform_alerts where kind = 'business_deletion_kept_paused' and business_id = '$B' and status = 'open'")" = 1 ] \
+  && ok "D-273: with a clash already in the data, Keep my account succeeds, the business stays paused and an admin alert is raised" \
+  || bad "keep my account over a clash: [$DC2] request $(q "select status from public.business_deletion_requests where id = '$RID2'") suspended $(susp) alerts $(q "select count(*) from public.platform_alerts where kind = 'business_deletion_kept_paused' and business_id = '$B'")"
+[ "$(setfb "$GA" "\"$FB1\"")" = "" ] && [ "$(q "update public.businesses set suspended_at = null, suspension_reason = null where id = '$B'" 2>&1 | grep -c ERROR)" = 0 ] && [ "$(susp)" = false ] \
+  && ok "once that fallback is changed, the admin reactivates it" || bad "reactivate after the clash: suspended $(susp)"
+q "delete from public.business_phone_numbers where e164 = '+15125550884'" > /dev/null
+# the freeze is recognised by its own marker (reviewer P3 on #681), never by the suspension's words: an admin's own
+# suspension that carries the freeze note's text (the freeze lifted by an admin, then suspended again) stays
+RID3=$(freeze '2 hours')
+[ "$(q "update public.businesses set suspended_at = null, suspension_reason = null where id = '$B'" 2>&1 | grep -c ERROR)" = 0 ] \
+  && q "update public.businesses set suspended_at = now() - interval '1 hour', suspension_reason = public.zella_business_deletion_freeze_note() where id = '$B'" > /dev/null \
+  && [ "$(susp)" = true ] || bad "(set up) an admin suspension with the freeze note's text"
+DC3=$(dcancel)
+[ "$DC3" = cancelled ] && [ "$(susp)" = true ] && ok "P3: an admin suspension carrying the freeze note's text isn't lifted by Keep my account" || bad "admin suspension lifted: [$DC3] suspended $(susp)"
+q "update public.businesses set suspended_at = null, suspension_reason = null where id = '$B'" > /dev/null
+[ "$(susp)" = false ] || bad "(clean up) B restored"
+# the marker: set from the business's suspension when froze_business turns on (as the confirm does, in one
+# transaction), never changed after; a request frozen before the file gets it when the file is applied (from a
+# suspension that still carries the freeze's note), and Keep my account then lifts that freeze
+mk() { q "select coalesce((r.froze_suspended_at = b.suspended_at)::text, 'null') from public.business_deletion_requests r join public.businesses b on b.id = r.business_id where r.id = '$1'"; }
+q "update public.businesses set suspended_at = now() - interval '5 hours', suspension_reason = public.zella_business_deletion_freeze_note() where id = '$B'" > /dev/null
+RID4=$(q "insert into public.business_deletion_requests (business_id, business_name, status, reason, requested_by, confirmed_at) values ('$B', 'Birch Test Salon', 'confirmed', 'Closing the shop', '${U}3', now()) returning id" | head -1)
+M0=$(mk "$RID4"); q "update public.business_deletion_requests set froze_business = true where id = '$RID4'" > /dev/null; M1=$(mk "$RID4")
+q "update public.business_deletion_requests set froze_suspended_at = now() where id = '$RID4'" > /dev/null; M2=$(mk "$RID4")
+[ "$M0|$M1|$M2" = "null|true|true" ] && ok "P3: the marker is the freeze's suspension, set when froze_business turns on and set once, never changed after" || bad "marker: $M0|$M1|$M2"
+q "set session_replication_role = replica; update public.business_deletion_requests set froze_suspended_at = null where id = '$RID4'" > /dev/null
+M2N=$(mk "$RID4"); AP=$("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR); M3=$(mk "$RID4"); DC4=$(dcancel)
+[ "$M2N|$M3" = "null|true" ] && [ -z "$AP" ] && [ "$DC4" = cancelled ] && [ "$(susp)" = false ] \
+  && ok "P3: a request frozen before the file gets its marker at the apply, and Keep my account lifts that freeze" || bad "backfill: $M2N|$M3 [$AP] [$DC4] suspended $(susp)"
 
 # concurrent writes are serialized per business and per number (CodeAnt P2 on #681): each check sees what the other
 # committed
@@ -267,7 +330,7 @@ sleep 0.7
 wait $bgp
 "${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '+15125550886', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
 sleep 0.7
-[ "$(setfb "$GA" '"+15125550886"')" = FALLBACK_NUMBER_REQUIRED ] && [ "$(fb "$GA")" = "+1 512 555 0888" ] && ok "a fallback set to a number being registered meanwhile waits for it and is refused" || bad "race number: $(fb "$GA")"
+[ "$(setfb "$GA" '"+15125550886"')" = FALLBACK_LOOPS ] && [ "$(fb "$GA")" = "+1 512 555 0888" ] && ok "a fallback set to a number being registered meanwhile waits for it and is refused" || bad "race number: $(fb "$GA")"
 wait $bgp
 
 # going live while another session registers the business's fallback number as a Zella Voice number: the go live waits
@@ -317,7 +380,7 @@ done
 mra "commit;" committed || bad "session A could not commit"
 wait "$mbp"
 [ $waited = 1 ] && ok "the move onto the live default waits on the number's lock while the registration is open" || bad "the move never waited on the number's lock: $(sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' "$MOUT.b" | head -1)"
-[ "$(sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' "$MOUT.b" | head -1)" = FALLBACK_NUMBER_REQUIRED ] \
+[ "$(sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' "$MOUT.b" | head -1)" = FALLBACK_LOOPS ] \
   && [ "$(q "select count(*) from public.ai_agent_configs where agent_id = '$GMS'")" = 1 ] && [ "$(q "select count(*) from public.ai_agent_configs where agent_id = '$GM'")" = 0 ] \
   && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550979' and status = 'active'")" = 1 ] \
   && ok "then it reads the number again and is refused: the registration stands, the settings stay where they were" \
@@ -391,37 +454,37 @@ done
 # rather than drop it, and the apply refuses rather than replace it; nothing changes either way
 q "create or replace trigger zella_fallback_number_guard before update of escalation_rules on public.ai_agent_configs for each row execute function public.zella_fallback_number_guard()" > /dev/null
 TD=$(q "$TRG")
-[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(q "$TRG")" = "$TD" ] && [ "$(fns)" = 3 ] && ok "rollback refuses a changed trigger, changing nothing" || bad "trigger drift rollback"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(q "$TRG")" = "$TD" ] && [ "$(fns)" = 4 ] && ok "rollback refuses a changed trigger, changing nothing" || bad "trigger drift rollback"
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(q "$TRG")" = "$TD" ] && ok "apply refuses a changed trigger, changing nothing" || bad "trigger drift apply"
 q "drop trigger zella_fallback_number_guard on public.ai_agent_configs" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "$TRG")" = "$TB" ] && ok "with the changed trigger gone, the file puts its own back" || bad "trigger drift repair"
 # a trigger of the file's switched to disabled, replica only or always (CodeAnt round 3 on #681): pg_get_triggerdef
 # doesn't show tgenabled, so its text alone passed. Only enabled as made ('O') is the file's; anything else is refused
 # by the rollback (ROLLBACK_DRIFT) and by the apply (VERSION_MISMATCH), changing nothing
-TE="select string_agg(tgrelid::regclass::text || '=' || tgenabled, ',' order by tgrelid::regclass::text) from pg_trigger where tgname = 'zella_fallback_number_guard'"
+TE="select string_agg(tgrelid::regclass::text || '=' || tgenabled::text, ',' order by tgrelid::regclass::text) from pg_trigger where tgname = 'zella_fallback_number_guard'"
 TEB=$(q "$TE")
 for m in "disable" "enable replica" "enable always"; do
   q "alter table public.businesses $m trigger zella_fallback_number_guard" > /dev/null
   TED=$(q "$TE")
-  [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(q "$TE")" = "$TED" ] && [ "$(fns)" = 3 ] \
+  [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(q "$TE")" = "$TED" ] && [ "$(fns)" = 4 ] \
     && ok "rollback refuses the businesses trigger after '$m', changing nothing" || bad "rollback over '$m': $(q "$TE") fns $(fns)"
   [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(q "$TE")" = "$TED" ] \
     && ok "apply refuses the businesses trigger after '$m', changing nothing" || bad "apply over '$m': $(q "$TE")"
   q "alter table public.businesses enable trigger zella_fallback_number_guard" > /dev/null
-  [ "$(fns)" = 3 ] || "${P[@]}" -f "$F" > /dev/null 2>&1   # a red run's rollback went through: put the file back
+  [ "$(fns)" = 4 ] || "${P[@]}" -f "$F" > /dev/null 2>&1   # a red run's rollback went through: put the file back
 done
 [ "$(q "$TE")" = "$TEB" ] && [ "$(q "$TRG")" = "$TB" ] && ok "enabled again, the triggers are the file's" || bad "triggers after the tgenabled checks: $(q "$TE")"
 
 # rollback
-[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 3 ] && ok "rollback refuses repeatable read" || bad "rb iso"
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 4 ] && ok "rollback refuses repeatable read" || bad "rb iso"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 0 ] && [ "$(setfb "$GA" null)" = "" ] && ok "rollback removes the checks (no row changed)" || bad "rb"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "rb twice"
 [ "$(q "select md5(pg_get_functiondef('public.zella_business_deletion_cancel(uuid)'::regprocedure))")" = f3e11179817eb9477d4dabcee45c3344 ] \
   && ok "the rollback puts zella_business_deletion_cancel back exactly (production's f3e11179)" || bad "deletion cancel after the rollback"
 setfb "$GA" '"+15125550999"' > /dev/null
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 3 ] && ok "applies again" || bad "reapply"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 4 ] && ok "applies again" || bad "reapply"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_fallback_number_guard()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed function" || bad "drift apply"
-[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = 3 ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rb"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = 4 ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rb"
 # the run's own databases are dropped before the summary, so a drop that fails is counted
 finish   # the library drops what this run made at exit, and a failed drop fails the run
