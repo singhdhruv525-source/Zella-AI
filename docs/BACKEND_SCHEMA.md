@@ -17,7 +17,7 @@ It reads the catalog only, never rows.
 |---|---|
 | Tables (schema `public`) | 224 |
 | Tables with row security on | 224 of 224 |
-| Row security policies | 361 |
+| Row security policies | 363 |
 | Columns | 2544 |
 | Views | 1 |
 | Functions | 1262 (1149 security definer, 30 callable by `anon`) |
@@ -390,7 +390,7 @@ Append-only record of every privileged action. Only the server can write it.
 - Primary key: `id`.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
-- Row security: on; policies: business members can view audit logs (select), zella_mfa_required (all).
+- Row security: on; policies: business members can view audit logs (select), zella_audit_billing_roles (select), zella_audit_hide_plan_saves (select), zella_mfa_required (all).
 
 ### `rollback_approvals`
 
@@ -5400,7 +5400,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 |---|---|---|---|
 | `zella_admin_acknowledge_alert(p_alert_id uuid)` | boolean | yes | signed in |
 | `zella_admin_agent_deliveries(p_business_id uuid, p_limit integer)` | jsonb | yes | signed in |
-| `zella_admin_agent_deliveries_summary(p_business_ids uuid[])` | TABLE(business_id uuid, last_outcome text, last_at timestamp with time zone, served_7d integer, not_ready_7d integer, unknown_number_7d integer, forwarded_usage_7d integer, last_problems jsonb, last_problem_at timestamp with time zone, served_version integer, published_version integer, published_sync_status text, published_sync_error text) | yes | signed in |
+| `zella_admin_agent_deliveries_summary(p_business_ids uuid[])` | TABLE(business_id uuid, last_outcome text, last_at timestamp with time zone, served_7d integer, not_ready_7d integer, unknown_number_7d integer, forwarded_usage_7d integer, last_problems jsonb, last_problem_at timestamp with time zone, served_version integer, published_version integer, published_sync_status text, published_sync_error text, closed_usage_7d integer, over_call_limit_7d integer, forwarded_payment_7d integer, closed_payment_7d integer) | yes | signed in |
 | `zella_admin_alert_rule_save(p_kind text, p_rule jsonb, p_reason text)` | jsonb | yes | signed in |
 | `zella_admin_alert_rules()` | jsonb | yes | signed in |
 | `zella_admin_audit(p_action text, p_entity_type text, p_entity_id uuid, p_business_id uuid, p_old jsonb, p_new jsonb)` | void | yes | server only |

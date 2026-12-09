@@ -114,7 +114,18 @@ file accepts; it needs a reviewed rebuild). `sql/live/production.fingerprint` is
 afterwards: 28 industries, 28 seeded identities, none with ink under 4.5:1 on its tint, the shape check present, and
 its four functions as the file pins them (`401eec69`, `f54b3c77`, `e6c5aaae`, `68c3b977`); now in `sql/MANIFEST`. Step
 2 (`sql/zella_workspace_identity.sql`, #749, so the CRM's workspace carries `industry_identity`) is built, not applied.
-`sql/live/production.fingerprint` is the 9 Dec capture, taken read only on production after this apply (256 groups, 5,071 items).
+The 9 Dec morning capture after this apply was 256 groups, 5,071 items.
+
+**9 Dec 2026 pm production apply (owner approved card 0 and Batch 1; `docs/admin/handoff/deploy-9dec-pm/`):** cards
+A1 `sql/zella_service_role_default_grants.sql` (#744, migration 20261209103311: the card 08 and 09 grant difference is
+closed; service_role keeps only select on `auto_reload_cap_overrides`), A2 `sql/zella_plan_audit_member_reads.sql` (#257,
+20261209103428: inside a business, staff and viewers no longer read billing audit rows and nobody reads plan save rows;
+the `owner-provision-business` part is not deployed) and A3 `sql/zella_delivery_summary_outcomes.sql` (#679,
+20261209103654: four more outcome counts on the admin AI agents summary, grants unchanged). Each the file as on main,
+every pre- and post-check as the cards expected; now in `sql/MANIFEST`. No live switch changed. Read-only preflight
+found production's default privileges for postgres in public: functions and tables to service_role. `sql/live/production.fingerprint`
+is the capture after A3 (256 groups, 5,073 items, aggregate `4490c766`), equal to the isolated build. Next ready, not
+applied: Batch 2, `zella_phone_routing_identity` then `zella_released_number_moves` (#263), each its own approval.
 
 **Database (checked read only 28 Nov 2026 against Supabase's migration log and the SQL editor applies recorded below):** every migration on `main` is applied; `docs/SCHEMA_STATUS.md` rows that said built, not applied were updated the same day. On 28 Nov 2026, with the owner's
 approval, `sql/zella_voice_samples.sql` and `sql/zella_admin_mfa.sql` were applied and the `voice-sample` edge function
@@ -329,8 +340,8 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 - **After the 8 Dec 2026 deploy (`docs/admin/handoff/deploy-8dec/`):** (1) card 02b, the n8n Event Router update for
   the shared-number STOP, waits for the owner (production's router is inactive); (2) card 04c,
   `sql/zella_owner_invitation_acceptance.sql`, needs a reviewed pull request that rebuilds its guard on production's
-  `zella_accept_my_invitations` (`13e7b4a7`); (3) `sql/zella_service_role_default_grants.sql` (#744, not merged or applied)
-  revokes the `service_role` grants production's default privileges added on cards 08 and 09. #729's four 7 Dec lines
+  `zella_accept_my_invitations` (`13e7b4a7`); (3) done 9 Dec 2026 pm: `sql/zella_service_role_default_grants.sql` (#744, card A1)
+  revoked the `service_role` grants production's default privileges added on cards 08 and 09. #729's four 7 Dec lines
   are in `sql/MANIFEST` since #729 was merged into this pull request, before the 8 Dec lines (production's order).
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`

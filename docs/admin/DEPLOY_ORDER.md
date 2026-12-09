@@ -17,8 +17,17 @@ schedule callbacks: `zella_call_schedule_callback` 6297b2b4, `zella_staff_create
 `zella_preset_field_privacy`, 12 `zella_checkout_never_sent`, 13 `zella_merge_ledger` (migration log 20261208180927 to
 20261208192357; all in `sql/MANIFEST`). **Held:** 02b (the n8n Event Router; production's is inactive) and 04c
 (`zella_owner_invitation_acceptance`: production's `zella_accept_my_invitations` is `13e7b4a7`, not `d7649fe0`). No live
-switch changed. **Follow-up:** `sql/zella_service_role_default_grants.sql` (#744, not merged or applied) revokes the
-`service_role` grants production's default privileges added on cards 08 and 09. Each section below says what it did.
+switch changed. **Follow-up:** `sql/zella_service_role_default_grants.sql` (#744) revokes the `service_role` grants production's
+default privileges added on cards 08 and 09: applied 9 Dec 2026 pm (below). Each section below says what it did.
+
+## Applied on 9 Dec 2026 pm
+
+Card 0 (read only) and Batch 1, each with the owner's approval and a read-only check before and after; cards and
+evidence in `docs/admin/handoff/deploy-9dec-pm/`. In order: A1 `zella_service_role_default_grants` (20261209103311),
+A2 `zella_plan_audit_member_reads` (20261209103428) and A3 `zella_delivery_summary_outcomes` (20261209103654); all in
+`sql/MANIFEST`. No live switch changed. No edge function deployed (`owner-provision-business` still waits for other
+files). **Next, ready but not applied:** Batch 2, A4 `zella_phone_routing_identity` then A5
+`zella_released_number_moves`, each with its own approval.
 
 ## Why the order matters
 
@@ -956,7 +965,11 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
 
 ## Billing audit rows (pull request #257, replacing #211)
 
-`sql/zella_plan_audit_member_reads.sql` is built, not applied, and the `owner-provision-business` change is not
+**Done, 9 Dec 2026 pm (owner's approval, card A2; migration log 20261209103428).** Step 1 is applied: both policies
+as below (`f`), `zella_security_log` `ac7e2be9…` with its grants unchanged, one archive row (`7a694e75…`). Step 2, the
+`owner-provision-business` deploy, is not done (it needs other unapplied files).
+
+`sql/zella_plan_audit_member_reads.sql` was built, and the `owner-provision-business` change is not
 deployed. Owner decisions of 4 Dec 2026: on the admin pages only a Zella Voice owner (the owner or the
 partner, D-80) sees plan save rows (D-72);
 inside a business, staff and viewers see no billing row. Each step needs the owner's approval on its own, with a backup
@@ -1187,6 +1200,8 @@ turns the stop on.
    build after it; both work without it (the extra counts are left out). Rollback:
    `sql/rollback/zella_delivery_summary_outcomes_rollback.sql` (the archived definition and grants, exactly), before
    step 3's rollback.
+   **Done, 9 Dec 2026 pm (owner's approval, card A3; migration log 20261209103654), ahead of steps 1 to 3 (it needs
+   none of them):** `ad61819d…`, grants the same set as before, one archive row, its `acl` record.
 4. The later parts (R12d, R12e) come after step 3, each with its own approval.
 5. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
@@ -2283,7 +2298,12 @@ Tests: `tests/dispatch_destination/run.sh`, `tests/tenant_isolation/suite/dispat
 
 ## Service role grants after the 8 Dec 2026 deploy (cards 08 and 09)
 
-`sql/zella_service_role_default_grants.sql` is built, not applied. On production, Supabase's default privileges gave
+**Done, 9 Dec 2026 pm (owner's approval, card A1; migration log 20261209103311).** The three functions are
+`{postgres=X/postgres}` with md5s unchanged; the table `{postgres=arwdDxtm/postgres,service_role=r/postgres}`; the
+record lists the three functions and DELETE, INSERT, MAINTAIN, REFERENCES, TRIGGER, TRUNCATE, UPDATE, grantor postgres,
+nothing grantable.
+
+`sql/zella_service_role_default_grants.sql` was built for this. On production, Supabase's default privileges gave
 `service_role` EXECUTE on the three dispatch destination functions (`zella_sms_destination`,
 `zella_dispatch_destination_ok`, `zella_dispatch_destination_guard`) and every privilege on `auto_reload_cap_overrides`
 when cards 08 and 09 created them; the files meant postgres only for the functions and select only for the table (the

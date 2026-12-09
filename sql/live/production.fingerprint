@@ -1,5 +1,6 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 9 Dec 2026 after zella_industry_identity: 256 groups, 5,071 items, read only on production.
+# the first 8 characters of its hash. Captured 9 Dec 2026 pm after zella_delivery_summary_outcomes (cards A1 to A3): 256 groups,
+# 5,073 items, aggregate md5 4490c7663f37c08f27feffa5cd5f6814, read only on production; the isolated build of the baseline plus sql/MANIFEST gives the same.
 # Refresh it read only after every production apply, in the same pull request that appends to sql/MANIFEST.
 00 f7d8e59c
 01 97363fa6
@@ -57,7 +58,7 @@
 35 813c6b7f
 36 ea2346df
 37 93e58c20
-38 b9c5c0ad
+38 6bad6587
 39 ba4f80d8
 3a 9309f52b
 3b 79585ea6
@@ -114,7 +115,7 @@
 6e 1a6bec59
 6f ddb2f254
 70 b2e03d9b
-71 1acacd70
+71 3040e673
 72 6d089b21
 73 6780eb8d
 74 78c51724
@@ -188,7 +189,7 @@ b7 b65ba49e
 b8 7d6959dc
 b9 482dff87
 ba be09d0e0
-bb 0f98ff04
+bb 71fd95d1
 bc ec1ea1ef
 bd 54cda065
 be 9a1f4f21
@@ -244,7 +245,7 @@ ef 7b5c3e89
 f0 115874f8
 f1 a85deae8
 f2 1082430a
-f3 d6087e03
+f3 26822c41
 f4 3f983fc2
 f5 d73f2a4c
 f6 d7ca3ae1
