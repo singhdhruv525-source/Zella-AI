@@ -306,6 +306,20 @@ test("a GPT name split across two added lines still fails, on the line it starts
   assert.deepEqual(words("the GPU\n5 cores"), []);
 });
 
+// CodeAnt Major on #279 (check-model-names.mjs:27): the reasoning series split over two added lines is one name too:
+// the company's name at the end of one line and the model at the start of the next, or the model and its suffix on
+// either side of the line break, before or after the hyphen
+test("a reasoning-series name split across two added lines still fails, on the line it starts on", () => {
+  const co = "Open" + "AI", m = "o" + "1";
+  for (const [a, b] of [[`we tried ${co}`, `${m} for this`], [`we tried ${m}-`, "mini here"], [`we tried ${m}`, "-mini here"]]) {
+    const r = checkAddedLines(diff("docs/z.md", 10, ["intro", a, b]));
+    assert.equal(r.errors.length, 1, `${a} | ${b}: ${r.errors.join("\n")}`);
+    assert.match(r.errors[0], /docs\/z\.md:11:/);
+  }
+  // a bare letter and digit at a line end, and a next line starting with an ordinary word, stays clean
+  assert.deepEqual(words(`step ${m}\nminimal`), []);
+});
+
 // CodeAnt round 3 on #279 (check-model-names.mjs:47): the claude.ai and claude.com mask is anchored on a host
 // boundary, so a host that only ends in those letters (notclaude.com) is not masked and a name in its path is found
 test("the URL mask covers claude.ai and claude.com hosts only, never a host that merely ends in them", () => {
