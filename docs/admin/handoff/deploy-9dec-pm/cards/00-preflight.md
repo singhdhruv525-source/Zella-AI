@@ -29,9 +29,14 @@ Read only: every statement is one SELECT, through Supabase `execute_sql`, on cat
 
 ## E. Each READY card's expected production values (md5 of pg_get_functiondef, grants)
 - `select p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)), p.proacl from pg_proc p where p.oid::regprocedure::text = any (array['zella_sms_destination(text)','zella_dispatch_destination_ok(uuid,uuid,text,text)','zella_dispatch_destination_guard()','zella_security_log(uuid,integer,timestamp with time zone)','zella_admin_agent_deliveries_summary(uuid[])']) order by 1;`
-  expected md5: `0b8f40ab34fb826c9e231c59169c18f1`, `7cbefabbb16b2faf013b3413bd3d7ef9`, `4f212ddbbd84ed4cf6c923a84843f47e`
-  (each `{postgres=X/postgres,service_role=X/postgres}`), `7a694e75d6baed82cb8760f094db0419`,
-  `39670a0a9cf1cc2c70d8002f30bd5e98` (record both grants as the reference).
+  expected, by function (the rows come sorted by name, so match each row by its name, never by position):
+  `zella_admin_agent_deliveries_summary(uuid[])` `39670a0a9cf1cc2c70d8002f30bd5e98`;
+  `zella_dispatch_destination_guard()` `4f212ddbbd84ed4cf6c923a84843f47e`;
+  `zella_dispatch_destination_ok(uuid,uuid,text,text)` `7cbefabbb16b2faf013b3413bd3d7ef9`;
+  `zella_security_log(uuid,integer,timestamp with time zone)` `7a694e75d6baed82cb8760f094db0419`;
+  `zella_sms_destination(text)` `0b8f40ab34fb826c9e231c59169c18f1`.
+  The two dispatch functions and `zella_sms_destination` each `{postgres=X/postgres,service_role=X/postgres}`; record
+  the other two's grants as the reference.
 - `select relacl, relowner::regrole from pg_class where oid = 'public.auto_reload_cap_overrides'::regclass;`
   expected `{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres}`, postgres.
 - Absent: `select s, to_regprocedure(s) from unnest(array['public.zella_phone_routing_identity_guard()','public.zella_released_number_record()','public.zella_released_number_record_all()','public.zella_released_number_guard()']) s;` all null;
