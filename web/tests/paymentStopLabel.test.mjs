@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NOT_SENT, PAYMENT_PAUSED, loadPaymentStop, pausedForPayment, paymentStopStatus } from "../src/paymentStop.js";
+import { NOT_SENT, PAYMENT_PAUSED, PAYMENT_STOP_NOT_INSTALLED, loadPaymentStop, pausedForPayment, paymentStopStatus } from "../src/paymentStop.js";
 
 const stop = { paused: true, since: "2026-12-05T10:00:00Z" };
 
@@ -50,6 +50,17 @@ test("a failed read is unknown, never not paused", async () => {
   const ok = { rpc: async () => ({ data: { paused: false }, error: null }) };
   assert.deepEqual(await loadPaymentStop(fail, "b"), { unknown: true });
   assert.deepEqual(await loadPaymentStop(ok, "b"), { paused: false });
+});
+
+// reviewer P2 (on #702 at 3f2a9a91): the state function not installed yet (PGRST202, or 42883) means no stop can be
+// enforced, a confirmed "not paused" (the shell's read says the same), never unknown, so no page shows a lasting
+// "couldn't check" line before the SQL is applied
+test("the state function not installed yet is not paused, never unknown", async () => {
+  for (const code of ["PGRST202", "42883"]) {
+    const missing = { rpc: async () => ({ data: null, error: { code, message: "Could not find the function" } }) };
+    assert.deepEqual(await loadPaymentStop(missing, "b"), { paused: false, since: null }, code);
+  }
+  assert.ok(PAYMENT_STOP_NOT_INSTALLED.has("PGRST202") && PAYMENT_STOP_NOT_INSTALLED.has("42883"));
 });
 
 test("with the state unknown a message_only skip reads Not sent, never Done", () => {

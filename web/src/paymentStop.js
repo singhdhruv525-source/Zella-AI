@@ -12,10 +12,14 @@ export function pausedForPayment(item, stop) {
 
 // { paused, since }; { unknown: true } when it can't be read, kept apart from a confirmed "not paused" (CodeAnt design
 // review on #682): then no item is labeled as paused for payment, and a message_only skip never reads "Done"
+// The state function not installed yet (the SQL not applied) means no stop can be enforced: a confirmed "not paused",
+// never unknown (reviewer P2 on #702). One list, shared with the shell's read of the stop.
+export const PAYMENT_STOP_NOT_INSTALLED = new Set(["PGRST202", "42883"]);
 export async function loadPaymentStop(client, businessId) {
   try {
     const { data, error } = await client.rpc("zella_payment_stop_state", { p_business: businessId });
-    return error ? { unknown: true } : data ?? { unknown: true };
+    if (error) return PAYMENT_STOP_NOT_INSTALLED.has(error.code) ? { paused: false, since: null } : { unknown: true };
+    return data ?? { unknown: true };
   } catch {
     return { unknown: true };
   }
