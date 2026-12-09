@@ -29,7 +29,7 @@ test("the follow-up and callback screens use it", () => {
   assert.match(followUps, /if \(pausedForPayment\(f, stop\)\) return PAYMENT_PAUSED;/);
   assert.match(profile, /followLabel\(e\.follow, data\.stop\)/);
   assert.match(profile, /zella_payment_stop_state/);
-  assert.match(callbacks, /pausedForPayment\(c, data\.stop\)/);
+  assert.match(callbacks, /paymentStopStatus\(c, data\.stop\)\?\.\[0\]/);   // the phone row
   assert.match(callbacks, /paymentStopStatus\(cb, stop\)/);   // the detail pill (paused, or Not sent when unknown)
 });
 
@@ -38,8 +38,11 @@ test("the phone callback queue shows the same label as the desktop table", () =>
   const callbacks = readFileSync(new URL("../src/BusinessCallbacks.jsx", import.meta.url), "utf8");
   const phone = callbacks.slice(callbacks.indexOf('<ul className="pn-list pn-swipes">'), callbacks.indexOf('<section className="ba-panel">'));
   assert.ok(phone.length > 0, "the phone branch is there");
-  assert.match(phone, /const paused = pausedForPayment\(c, data\.stop\);/);
-  assert.match(phone, /\{paused && <small>\{PAYMENT_PAUSED\}<\/small>\}/, "its own line, so it isn't cut off");
+  // the same words as the desktop pill, from paymentStopStatus: "Paused: plan payment needed", or "Not sent" when the
+  // state couldn't be read (CodeAnt nitpick on #682, BusinessCallbacks.jsx:283)
+  assert.match(phone, /const stopWord = paymentStopStatus\(c, data\.stop\)\?\.\[0\];/);
+  assert.match(phone, /\{stopWord && <small>\{stopWord\}<\/small>\}/, "its own line, so it isn't cut off");
+  assert.match(phone, /\{!stopWord && <span className=\{`pn-meta wide/);
 });
 
 // CodeAnt design review on #682 (coordinator's wording A, 9 Dec 2026): a failed read of the state is kept apart from a
