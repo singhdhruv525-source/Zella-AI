@@ -616,6 +616,15 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 ## 5. Decisions
 
+- **Dedicated receptionist, step 2c part 1: the saved receptionist records and the switch (D-276 spec §4, §7.2):**
+  built, not applied (`sql/zella_dedicated_receptionist.sql`). Server-only `business_assistants` and
+  `business_assistant_events`; `dedicated_receptionist_live` off, an empty pilot scope, 30 Vapi requests a minute; only a
+  Zella Voice owner changes the scope (audited); admins read codes and the id's last 6 characters. Nothing writes the
+  tables until the queue file (part 2), and nothing on a call reads them until the routing file (part 3).
+  `live_switch_catalog` is in production (`sql/zella_live_switches.sql`, applied 9 Dec 2026), so the first apply lists
+  the switch; on a fresh database without that table the row is skipped. Events are append only: an update, delete or
+  truncate is refused for every role; only a business purge's cascade removes them.
+
 - **Dedicated receptionist, knowledge cap (owner, 9 Dec 2026, D-276 §5.6; C-1 to C-3 "Accept all (Recommended)"):**
   built, not applied (`sql/zella_knowledge_cap.sql`, REQ-KNW-08). Its own trigger, not a change to
   `zella_knowledge_guard`. It also stops staff approving answers: the owner decided "Owner/admin/manager only" (9 Dec 2026, recorded under
