@@ -6,6 +6,9 @@ import { makeTerm } from "./businessWorkspace";
 import { Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, clock, explain, useLoad, callResult, isAnswered } from "./BusinessShared";
 import { useServerPages, useSettled } from "./crm/paging";
 import { formatPhone } from "./lib/format";
+import { usePhoneUi } from "./navigation/phoneContext";
+import { PhoneHead, PhoneRow, PhoneState } from "./crm/PhonePage";
+import { filterTabs } from "./crm/phonePages";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
@@ -118,18 +121,31 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   const openId = opened?.id ?? null;
   const setOpenId = (id) => setOpened(id ? leads.find((p) => p.id === id) ?? null : null);
   const changed = () => reload();
+  // On a phone (owner, 9 Dec 2026: the admin dashboard's design): the admin's header band with the lead filter as its
+  // pill tabs, the other choices under it, and the leads as the admin's list rows; a tap opens the lead as before.
+  const { phone } = usePhoneUi();
+  const filterOptions = [["all", "All"], ["follow", "Needs follow up"], ["overdue", `Overdue${overdueCount ? ` (${overdueCount})` : ""}`], ["mine", "Mine"]];
+  const sub = overdueCount ? `${overdueCount} ${overdueCount === 1 ? "lead is" : "leads are"} overdue for a follow up.` : "Everyone who reached out, by where they are and who is following up.";
 
   return (
     <>
-      <PageHead crumb="CRM / Leads" title="Leads"
-        sub={overdueCount ? `${overdueCount} ${overdueCount === 1 ? "lead is" : "leads are"} overdue for a follow up.` : "Everyone who reached out, by where they are and who is following up."}>
-        <Segment label="Lead view" value={view} onChange={setView} options={[["pipeline", "Pipeline"], ["list", "List"]]} />
-      </PageHead>
+      {phone ? (
+        <PhoneHead workspace={workspace} title="Leads" line={sub.replace(/\.$/, "")}
+          chips={overdueCount ? [<PhoneState key="overdue" word={`${overdueCount} overdue`} tone="danger" />] : []}
+          tabs={{ label: "Lead filter", groups: filterTabs("Lead filter", filterOptions), current: filter, onSelect: setFilter, idPrefix: "lead-filter", controls: () => null }} />
+      ) : (
+        <PageHead crumb="CRM / Leads" title="Leads" sub={sub}>
+          <Segment label="Lead view" value={view} onChange={setView} options={[["pipeline", "Pipeline"], ["list", "List"]]} />
+        </PageHead>
+      )}
 
       <Notice error={list.status === "stale" ? `${error} Showing the last list loaded.` : error} onRetry={reload} />
-      <div className="ba-toolbar ba-lead-tools">
-        <Segment label="Lead filter" value={filter} onChange={setFilter}
-          options={[["all", "All"], ["follow", "Needs follow up"], ["overdue", `Overdue${overdueCount ? ` (${overdueCount})` : ""}`], ["mine", "Mine"]]} />
+      <div className={phone ? "crm-selects" : "ba-toolbar ba-lead-tools"}>
+        {phone ? (
+          <label className="ba-select"><span>View</span>
+            <select value={view} onChange={(e) => setView(e.target.value)}><option value="pipeline">Pipeline</option><option value="list">List</option></select>
+          </label>
+        ) : <Segment label="Lead filter" value={filter} onChange={setFilter} options={filterOptions} />}
         <label className="ba-select"><span>Source</span>
           <select value={source} onChange={(e) => setSource(e.target.value)}>
             <option value="all">All sources</option>
@@ -150,6 +166,26 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
         <Empty title={query || filter !== "all" || source !== "all" || assignee !== "all" ? "No matches" : "No leads yet"}>
           New leads from calls, your website and the team will appear here.
         </Empty>
+      ) : phone ? (
+        <section className="crm-panel" aria-label="Leads">
+          <ul className="crm-list">
+            {leads.map((p) => {
+              const name = personName(p) ?? "Unnamed";
+              const stage = leadStage(p);
+              const col = COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
+              const word = stage === "unqualified" ? "Not a fit" : col.label;
+              const over = isOverdue(p);
+              const line = `${sourceName(p.source)}, ${p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "not contacted"}`;
+              return (
+                <PhoneRow key={p.id} lead={initials(name)} name={name} meta={p.next_follow_up_at ? formatDay(p.next_follow_up_at, tz) : ""} line={line}
+                  state={<PhoneState word={over ? `${word}, follow up overdue` : word} tone={over ? "danger" : stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"} />}
+                  label={`${name}, ${word}${over ? ", follow up overdue" : ""}. Open`} onOpen={() => setOpenId(p.id)} />
+              );
+            })}
+          </ul>
+          {view === "list" && <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading}
+            onPage={(n) => (n > list.page ? list.next() : list.prev())} noun="lead" />}
+        </section>
       ) : view === "pipeline" ? (
         <div className="ba-board" role="list">
           {COLUMNS.map((col) => {

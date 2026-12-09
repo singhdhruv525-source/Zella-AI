@@ -73,3 +73,6 @@ html.pn-phone .crm-selects select { min-height: var(--zella-tap-min); font-size:
   .crm-row { transition: none; }
   .crm-row:active { transform: none; }
 }
+
+/* ---------- Inbox: an open call or conversation keeps its page; its header buttons are full size ---------- */
+html.pn-phone .ba-inbox-head :is(.ba-btn, a.ba-btn) { min-height: var(--zella-tap-min); }
