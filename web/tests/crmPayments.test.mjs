@@ -522,3 +522,17 @@ test("payment stop: a neutral checking line until the first answer", () => {
   assert.match(p, /const checkingLine = loadStop && stop === null && !stopStale \? <p className="zpay-checking" role="status">Checking whether your AI receptionist and automations are paused…<\/p> : null;/);
   assert.match(p, /\{!paused && \(staleLine \?\? checkingLine\)\}/);
 });
+
+// reviewer P2 on #702 (3f2a9a91): before the SQL is applied the state function isn't installed; loadPaymentStop (#682)
+// answers "not paused", so once answered the panel shows neither the out of date line nor the checking line
+test("payment stop not installed yet: answered, no stale or checking line", async () => {
+  const { loadPaymentStop } = await import("../src/paymentStop.js");
+  const { refreshedStop } = await import("../src/billing/payState.js");
+  for (const code of ["PGRST202", "42883"]) {
+    const next = await loadPaymentStop({ rpc: async () => ({ data: null, error: { code, message: "not found" } }) }, "b");
+    const r = refreshedStop(null, next);
+    assert.equal(r.stale, false, `${code}: no "couldn't check" line`);
+    assert.notEqual(r.stop, null, `${code}: answered, so no checking line (it shows only while stop is null)`);
+    assert.equal(r.stop.paused, false);
+  }
+});
