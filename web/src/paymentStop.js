@@ -19,7 +19,9 @@ export async function loadPaymentStop(client, businessId) {
 // R12e: the banner while the stop is enforced (zella_payment_stop_state answers paused only while payment_stop_live is
 // on, D-125; nothing is shown while it is off). Owners get Pay now, which opens Billing and subscription, Invoices and
 // payments (the existing pay path). Admins get the same words and are told an owner pays: the pay page is the owner's
-// (TEN-9; main session, 5 Dec 2026). Managers, staff and viewers get a short notice with no money details (TEN-9).
+// (TEN-9; main session, 5 Dec 2026). Managers, staff and viewers get a short notice with no money details (TEN-9): an
+// owner can turn it back on. Owner decision D-271 (9 Dec 2026, "Pay now for owners only"); a failed read never shows
+// Pay now.
 // the reason a write control is hidden, in the banner and on the pages that hide them (Calendar, Tables)
 // most things, never "nothing": opt outs, billing, support and exports stay open (D-132; CodeAnt on #683)
 export const PAYMENT_STOP_READ_ONLY = "Until then you can look at everything, but most things can't be added or changed.";
@@ -42,8 +44,9 @@ export function paymentStopBanner(role, stop) {
       title: "Your plan payment failed. Calls are being forwarded to your own phone.",
       body: `Your AI receptionist has stopped answering and automations are paused until the payment is made. ${PAYMENT_STOP_READ_ONLY} Opt outs, billing, support and exports still work.`
         + (role === "admin" ? " An owner can pay on the Billing page." : ""),
-      action: role === "owner" ? "Pay now" : null,
-      page: role === "owner" ? "settings/billing/invoices" : null,
+      // Pay now for owners only, and only on a fresh answer: a failed read never offers it (D-271)
+      action: role === "owner" && !stop.stale ? "Pay now" : null,
+      page: role === "owner" && !stop.stale ? "settings/billing/invoices" : null,
       ...mark,
     };
   }
@@ -51,7 +54,7 @@ export function paymentStopBanner(role, stop) {
     kicker: "Service paused",
     title: "Calls are being forwarded to the business's own phone.",
     // no money or billing words for these roles (TEN-9, D-152; CodeAnt on #683)
-    body: `The AI receptionist and automations are paused. The owner knows what to do. ${PAYMENT_STOP_READ_ONLY}`,
+    body: `The AI receptionist and automations are paused. An owner can turn it back on. ${PAYMENT_STOP_READ_ONLY}`,
     action: null,
     page: null,
     ...mark,

@@ -86,7 +86,7 @@ test("a failed read never looks like not paused (CodeAnt on #683, coordinator's 
 
 test("managers, staff and viewers: the coordinator's notice, no billing words", () => {
   for (const role of ["manager", "staff", "viewer"]) {
-    assert.equal(paymentStopBanner(role, on).body, "The AI receptionist and automations are paused. The owner knows what to do. Until then you can look at everything, but most things can't be added or changed.", role);
+    assert.equal(paymentStopBanner(role, on).body, "The AI receptionist and automations are paused. An owner can turn it back on. Until then you can look at everything, but most things can't be added or changed.", role);
     assert.doesNotMatch(paymentStopBanner(role, on).body, /paid|plan|bill/i, role);
   }
 });
@@ -103,4 +103,31 @@ test("the banner shows the out of date mark and Try again, which reads the stop 
   assert.match(app, /<PaymentStopBanner role=\{workspace\.role\} stop=\{paymentStop\} onGo=\{setPage\} onRetry=\{retryPaymentStop\} \/>/);
   // write controls follow paused only: unknown or out of date never hides them by itself
   assert.match(app, /const stopped = Boolean\(paymentStop\?\.paused\);/);
+});
+
+// Owner decision D-271 (9 Dec 2026, "Pay now for owners only"): the owner's banner has Pay now, which opens the existing
+// Invoices and payments page (no new billing logic); admins, managers, staff and viewers never see it; staff are told an
+// owner can turn it back on, with no billing words; and a failed read never shows Pay now.
+test("D-271: Pay now for owners only, never on a failed read", () => {
+  const owner = paymentStopBanner("owner", on);
+  assert.equal(owner.action, "Pay now");
+  assert.equal(owner.page, "settings/billing/invoices", "the existing Invoices and payments page");
+  for (const role of ["admin", "manager", "staff", "viewer"]) {
+    assert.equal(paymentStopBanner(role, on).action, null, role);
+    assert.equal(paymentStopBanner(role, on).page, null, role);
+  }
+  for (const role of ["manager", "staff", "viewer"]) {
+    const b = paymentStopBanner(role, on);
+    assert.match(b.body, /An owner can turn it back on\./, role);
+    assert.doesNotMatch(b.body, /knows what to do/, role);
+    assert.doesNotMatch(`${b.title} ${b.body}`, /pay|paid|plan|bill|invoice/i, role);
+  }
+  // failed reads: never known, the last answer not paused out of date, and the last answer paused out of date
+  for (const role of ["owner", "admin", "manager", "staff", "viewer"]) {
+    for (const stop of [{ paused: false, since: null, unknown: true }, { paused: false, since: null, stale: true }, { ...on, stale: true }]) {
+      const b = paymentStopBanner(role, stop);
+      assert.equal(b.action, null, `${role} ${JSON.stringify(stop)}`);
+      assert.equal(b.page, null, `${role} ${JSON.stringify(stop)}`);
+    }
+  }
 });
