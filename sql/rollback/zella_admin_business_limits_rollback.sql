@@ -21,7 +21,7 @@ declare s text; d text; a record;
   }';
   owned constant jsonb := '{
     "public.zella_plan_limit_state_read(uuid)": "e80cfe9581eee045222df9dde85e76a8",
-    "public.zella_admin_business_limits(uuid,uuid)": "4628a8bdc42aaf216db528653346aa91"
+    "public.zella_admin_business_limits(uuid,uuid)": "5729ee75dc28b9720279bc1d6b4349ba"
   }';
 begin
   for s in select jsonb_object_keys(known) loop

@@ -44,7 +44,7 @@ declare s text; d text; a record;
   }';
   owned constant jsonb := '{
     "public.zella_plan_limit_state_read(uuid)": "e80cfe9581eee045222df9dde85e76a8",
-    "public.zella_admin_business_limits(uuid,uuid)": "4628a8bdc42aaf216db528653346aa91"
+    "public.zella_admin_business_limits(uuid,uuid)": "5729ee75dc28b9720279bc1d6b4349ba"
   }';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.number_orders') is null
@@ -125,7 +125,10 @@ begin
       (select count(*) from public.business_invitations where business_id = p_business and status in ('pending', 'sent') and role <> 'owner')),
     'open_number_requests', (select count(*) from public.number_orders where business_id = p_business and kind = 'purchase'
                               and status in ('requested', 'approved', 'placing', 'needs_check')),
-    'open_invitations', (select count(*) from public.business_invitations where business_id = p_business and status in ('pending', 'sent')));
+    -- an invitation past its expiry stays pending or sent until cleanup but can't be accepted: not open (CodeAnt
+    -- nitpick on #688). The seats keep counting it, as zella_usage_counts does, so the seat figures match what is enforced
+    'open_invitations', (select count(*) from public.business_invitations where business_id = p_business and status in ('pending', 'sent')
+                           and (expires_at is null or expires_at > now())));
 end $$;
 revoke all on function public.zella_admin_business_limits(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.zella_admin_business_limits(uuid, uuid) to service_role;
@@ -139,7 +142,7 @@ do $$
 declare s text; known constant jsonb := '{
     "public.zella_plan_limit_state(uuid)": "a93c7738fe21e599efff25dc025a303c",
     "public.zella_plan_limit_state_read(uuid)": "e80cfe9581eee045222df9dde85e76a8",
-    "public.zella_admin_business_limits(uuid,uuid)": "4628a8bdc42aaf216db528653346aa91"
+    "public.zella_admin_business_limits(uuid,uuid)": "5729ee75dc28b9720279bc1d6b4349ba"
   }';
 begin
   for s in select jsonb_object_keys(known) loop

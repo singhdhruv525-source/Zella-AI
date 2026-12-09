@@ -42,9 +42,13 @@ q "insert into public.business_phone_numbers (business_id, e164, status) values 
 # open and closed number requests and invitations, for A and for B
 order() { q "insert into public.number_orders (kind, e164, business_id, status, idempotency_key, requested_by, request_reason) values ('$1', '$2', '$3', '$4', gen_random_uuid(), '${U}09', 'Test request')" > /dev/null; }
 order purchase +15555550191 "$BA" requested; order purchase +15555550192 "$BA" approved; order purchase +15555550193 "$BA" completed
-order release +15555550181 "$BA" requested; order purchase +15555550194 "$BB" requested
+# a release of a number no business has: with #607 applied, an open release of an assigned number is refused (RELEASE_IN_USE)
+order release +15555550189 "$BA" requested; order purchase +15555550194 "$BB" requested
 inv() { q "insert into public.business_invitations (business_id, email, owner_name, role, status, expires_at, invited_by) values ('$1', '$2', 'Test Person', '$3', '$4', now() + interval '7 days', '${U}07')" > /dev/null; }
 inv "$BA" staff1@example.com staff sent; inv "$BA" staff2@example.com manager pending; inv "$BA" old@example.com staff revoked; inv "$BB" staff3@example.com staff sent
+# CodeAnt nitpick on #688: an invitation past its expiry stays sent until cleanup, but it isn't open (an owner one here,
+# so B's seats don't change)
+q "insert into public.business_invitations (business_id, email, owner_name, role, status, expires_at, invited_by) values ('$BB', 'expired@example.com', 'Test Person', 'owner', 'sent', now() - interval '1 day', '${U}07')" > /dev/null
 
 SIG='zella_admin_business_limits(uuid,uuid)'
 lim() { srv "select public.zella_admin_business_limits('$1', '$2')${3:-}"; }
@@ -90,7 +94,7 @@ X=$(q "insert into public.billing_extra_lines (business_id, kind, location_id, c
 [ "$(lim "${U}08" "$BN" " ->> 'status'")/$(lim "${U}08" "$BN" " #>> '{phone_numbers,limit}'")/$(lim "${U}08" "$BN" " #>> '{team_seats,limit}'")" = "no_plan//" ] \
   && ok "no saved plan: no limit is enforced, so none is given (null, never 0)" || bad "no plan: $(lim "${U}08" "$BN")"
 [ "$(lim "${U}08" "$BB" " #>> '{phone_numbers,limit}'")/$(lim "${U}08" "$BB" " ->> 'open_number_requests'")/$(lim "${U}08" "$BB" " ->> 'open_invitations'")" = 1/1/1 ] \
-  && ok "another business has its own numbers (nothing from A)" || bad "B: $(lim "${U}08" "$BB")"
+  && ok "another business has its own numbers and open invitations (nothing from A; an expired invitation isn't open)" || bad "B: $(lim "${U}08" "$BB")"
 [ "$(as "${U}06" "select public.zella_plan_limit_state('$BA')")" = NOT_ALLOWED ] && ok "zella_plan_limit_state still refuses another business's owner (TEN-7)" || bad "cross read"
 [ "$(as "${U}01" "select public.zella_plan_limit_state('$BA') ->> 'status'")" = plan ] && ok "zella_plan_limit_state still answers the business's own owner" || bad "own read"
 q "delete from public.billing_extra_lines where id = '$X'" > /dev/null
