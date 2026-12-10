@@ -25,7 +25,7 @@ export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_resend_lock_order}
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 # a build --until an applied file makes no template, so there is none to record
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || [ -z "$(zclaim_oid "$ZPG_TEMPLATE")" ] || { echo "FAIL the template's OID was not recorded"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { echo "FAIL the template's OID was not recorded (or its lookup failed)"; exit 1; }
 F="$REPO/sql/zella_resend_lock_order.sql"; RB="$REPO/sql/rollback/zella_resend_lock_order_rollback.sql"
 K=auth_invite_emails_live; SIG="'public.zella_staff_invite_resend(uuid,uuid,jsonb)'::regprocedure"
 md5f() { local o; o=$(q "select md5(pg_get_functiondef($SIG))") && [[ "$o" =~ ^[0-9a-f]{32}$ ]] \

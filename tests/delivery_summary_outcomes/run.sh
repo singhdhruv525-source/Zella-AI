@@ -22,7 +22,7 @@ export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_delivery_summary_outcomes}
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop zella_payment_stop_calls
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 # a build --until an applied file makes no template, so there is none to record
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || [ -z "$(zclaim_oid "$ZPG_TEMPLATE")" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { echo "FAIL the template's OID was not recorded (or its lookup failed); $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 F="$REPO/sql/zella_delivery_summary_outcomes.sql"; RB="$REPO/sql/rollback/zella_delivery_summary_outcomes_rollback.sql"
 SIG="public.zella_admin_agent_deliveries_summary(uuid[])"
 OLD=39670a0a9cf1cc2c70d8002f30bd5e98; NEW=ad61819d3985ebf03d1bac3df36ea7a8

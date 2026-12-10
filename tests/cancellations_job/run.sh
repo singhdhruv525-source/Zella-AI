@@ -7,9 +7,17 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zt_cancellations_job
-"$REPO/tests/lib/build_live.sh" $DB --until zella_cancellations_job || exit 1   # applied 9 Dec (sql/MANIFEST): the state just before it
-P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
+# run-unique names, claimed for the whole run; only what this run made is dropped, by its OID (tests/lib/name_claim.sh;
+# a fixed name let a second run's build drop the first run's database mid-test, CodeAnt on #773)
+ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zt_canjob_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_canjob_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+# applied 9 Dec (sql/MANIFEST): the state just before it
+zclaim_build --until zella_cancellations_job > /dev/null || { zclaim_fail "build_live.sh $DB"; ZCLAIM_STATUS=1; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; ZCLAIM_STATUS=1; exit 1; }
+# a build --until an applied file makes no template, so there is none to record
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { echo "FAIL the template's OID was not recorded (or its lookup failed)"; ZCLAIM_STATUS=1; exit 1; }
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_cancellations_job.sql"; RB="$REPO/sql/rollback/zella_cancellations_job_rollback.sql"
@@ -18,7 +26,7 @@ batch() { q "select to_regprocedure('public.zella_cancel_due_batch(integer)') is
 job() { q "select coalesce((select active::text || '|' || schedule || '|' || command from cron.job where jobname = 'zella_cancellations_due'), 'none')"; }
 before=$(fp)
 
-"${P[@]}" -f "$F" > /dev/null && [ "$(batch)" = t ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null && [ "$(batch)" = t ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; ZCLAIM_STATUS=1; exit 1; }
 "${P[@]}" -f "$F" > /dev/null && [ "$(q "select count(*) from cron.job where jobname = 'zella_cancellations_due'")" = 1 ] && ok "applies again (one job)" || bad "second apply"
 [ "$(job)" = "false|*/15 * * * *|select public.zella_cancel_due_batch(200)" ] && ok "the job runs every 15 minutes, one batch of 200, created switched off" || bad "job: $(job)"
 
@@ -57,4 +65,6 @@ q "update cron.job set active = true where jobname = 'zella_cancellations_due'" 
 q "create or replace function public.zella_cancel_due_batch(p_limit integer) returns integer language sql as \$\$ select 0 \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed batch function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(batch)" = t ] && ok "rollback refuses a changed batch function (ROLLBACK_DRIFT)" || bad "rollback drift"
-echo "$fails failed"; [ $fails -eq 0 ]
+echo "$fails failed"
+ZCLAIM_STATUS=$([ "$fails" = 0 ] && echo 0 || echo 1)
+exit "$ZCLAIM_STATUS"
