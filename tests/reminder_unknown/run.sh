@@ -9,10 +9,25 @@
 #   tests/reminder_unknown/run.sh      (env ZPG_HOST ZPG_PORT DB)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
+# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
+# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
+if [ -z "${ZBASE:-}" ]; then
+  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
+fi
+UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
+# test.sql as written (before); on today's production a customer text is logged only with the exact stop line
+# (#727, applied), so the logged resend's body gets it there, the only change ("Reminder" -> "Reminder. Reply STOP to
+# opt out.")
+T="$HERE/test.sql"
+if [ "$ZBASE" = today ]; then T=$(mktemp)
+  sed "s/'Reminder', 'reminder:/'Reminder. Reply STOP to opt out.', 'reminder:/" "$HERE/test.sql" > "$T"
+  [ "$(grep -c "'Reminder. Reply STOP to opt out.', 'reminder:" "$T")" -ge 1 ] || { echo "FAIL could not add the stop line to test.sql's logged text"; exit 1; }
+fi
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_reminder_unknown}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL could not build the copy"; exit 1; }
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" "${UNTIL[@]}" > /dev/null || { echo "FAIL could not build the copy"; exit 1; }
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1; [ "$T" = "$HERE/test.sql" ] || rm -f "$T"' EXIT
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 "${P[@]}" -f "$REPO/sql/zella_envelope_reminders.sql" > /dev/null 2>&1 || { echo "FAIL could not apply sql/zella_envelope_reminders.sql"; exit 1; }
 F="$REPO/sql/zella_reminder_unknown.sql"; RB="$REPO/sql/rollback/zella_reminder_unknown_rollback.sql"
@@ -42,7 +57,7 @@ missing_case() { # side (apply|rollback), object, code
   "put_$obj"
 }
 
-"${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1 && bad "test.sql passed without the file" || ok "test.sql fails without the file"
+"${P[@]}" -f "$T" > /dev/null 2>&1 && bad "test.sql passed without the file" || ok "test.sql fails without the file"
 before=$(fp); before_con=$(con)
 # a constraint by that name that isn't production's: the file stops, nothing changes
 out=$("${P[@]}" -c "begin" -c "alter table public.appointment_reminders drop constraint appointment_reminders_status_check" \
@@ -70,7 +85,7 @@ printf '%s;\n' "$ovdef" | "${P[@]}" -f - > /dev/null; [ "$(fp)" = "$before" ] ||
 for o in con idx ov claim; do missing_case apply $o VERSION_MISMATCH; done
 [ "$(fp)" = "$before" ] || bad "could not restore production's objects after the missing cases"
 "${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$F" > /dev/null && ok "applies twice" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
-out=$("${P[@]}" -f "$HERE/test.sql" 2>&1); n=$(echo "$out" | grep -c 'NOTICE:  PASS')
+out=$("${P[@]}" -f "$T" 2>&1); n=$(echo "$out" | grep -c 'NOTICE:  PASS')
 [ "$n" = 19 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 19 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, email refused, started appointment never queued again, replan beside an unknown reminder, reconcile replans for the current time, catch-up reads only its business's templates, a reminder in flight blocks the catch-up, a reminder on a changed channel is never sent, a channel switch replans, the stale check reads only its business's customer, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
 
 # the rollback refuses while a reminder is unknown (staff resolve it first; nothing recorded is deleted, DB-4)
@@ -133,7 +148,7 @@ echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(fp)" = "$changed" ] && ok "the roll
 
 rollback > /dev/null && rollback > /dev/null && [ "$(fp)" = "$before" ] && [ "$(con)" = "$before_con" ] \
   && ok "the rollback (twice) restores the structure exactly" || bad "rollback: $(con)"
-"${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1 && bad "test.sql passed after the rollback" || ok "after the rollback test.sql fails again"
-"${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1 && ok "applies again after the rollback, and test.sql passes" || bad "reapply"
+"${P[@]}" -f "$T" > /dev/null 2>&1 && bad "test.sql passed after the rollback" || ok "after the rollback test.sql fails again"
+"${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$T" > /dev/null 2>&1 && ok "applies again after the rollback, and test.sql passes" || bad "reapply"
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

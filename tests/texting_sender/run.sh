@@ -53,7 +53,9 @@ build() {
   dropmade || exit 1
   [ -z "$(dboid)" ] && "${PD[@]}" -c "create database \"$DB\"" > /dev/null 2>&1 \
     || { echo "REFUSED: $DB already exists (or could not be made); this suite uses only a database it creates" >&2; exit 1; }
-  MADE=$(dboid); "$REPO/tests/lib/build_live.sh" "$DB"; local rc=$?
+  # the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST
+  # lists #678, #725 and #727 as applied (7 Dec 2026)
+  MADE=$(dboid); "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match; local rc=$?
   MADE=$(dboid) || { echo "FAIL $DB: its OID could not be read; drop it by this exact name"; exit 1; }
   [ $rc = 0 ] || exit 1
   "${P[@]}" -f "$REPO/sql/zella_texting_registration.sql" > /dev/null 2>&1 || { echo "build: zella_texting_registration failed"; exit 1; }

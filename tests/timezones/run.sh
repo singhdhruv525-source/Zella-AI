@@ -9,9 +9,16 @@
 #   BEFORE=1 tests/timezones/run.sh   the behavior checks against production's current state (they should fail)
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
+# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
+# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
+if [ -z "${ZBASE:-}" ]; then
+  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
+fi
+UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zella_tz}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+"$REPO/tests/lib/build_live.sh" $DB "${UNTIL[@]}" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\)' | head -1; }
 fails=0; passes=0
@@ -46,15 +53,19 @@ if [ "${BEFORE:-}" != 1 ]; then
   "${P[@]}" -c "create or replace function public.zella_resync_reminders(p_business_id uuid) returns integer language sql as 'select 0'" > /dev/null
   run "$C"
   ! run "$R" && [ "$(q "$NEW")" = 2 ] && ok "a drifted zella_resync_reminders stops the reminder migration (VERSION_MISMATCH), nothing changed" || bad "drift not refused: $(q "$NEW")"
-  run "$CRB"; "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  run "$CRB"; "$REPO/tests/lib/build_live.sh" $DB "${UNTIL[@]}" || exit 1
   run "$C" && run "$R" && [ "$(state)" = 10/1/4 ] && [ "$(q "$FNS")" = "$after" ] && ok "applies again after the rollback" || bad "re-apply"
   # the customer time zone rollback keeps the column (and its values) once one is stored
   "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null || { bad "fixture"; exit 1; }
   q "update public.customers set timezone = 'America/Chicago' where id = 'f2000000-0000-0000-0000-000000000001'" > /dev/null
   run "$RRB" && run "$CRB" && [ "$(q "$COL")" = 1 ] && [ "$(q "select timezone from public.customers where id = 'f2000000-0000-0000-0000-000000000001'")" = America/Chicago ] \
     && ok "the customer time zone rollback keeps a stored time zone, with its value (never deletes data)" || bad "rollback lost a stored time zone"
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  "$REPO/tests/lib/build_live.sh" $DB "${UNTIL[@]}" || exit 1
   run "$C" && run "$R" || { bad "final apply"; exit 1; }
+fi
+if [ "$ZBASE" = today ]; then
+  echo "NOTE not run on today's production: the rest needs sql/zella_live_switches.sql, sql/zella_contact_window.sql and sql/zella_business_clock.sql, which refuse there (stale base, D-258); it runs on the before base"
+  echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit $?
 fi
 # this branch's later pending migrations (owner decisions AA20-AA22, 2 Dec 2026): reminders keep 07:00-21:00 on the
 # business's clock with the customer's night check on top, and a time that can't fit is kept as skipped
@@ -233,7 +244,7 @@ case ",$CLAIM," in *",$(q "select id from public.appointment_reminders where app
 
 # ---- reminders already waiting when the migration is applied are recalculated (owner decision T4), once
 if [ "${BEFORE:-}" != 1 ]; then
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  "$REPO/tests/lib/build_live.sh" $DB "${UNTIL[@]}" || exit 1
   "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null 2>&1 || { bad "T4 fixture"; exit 1; }
   setrem 1 '{"hours_before": [4], "channel": "sms"}' > /dev/null
   book 81 1 1 '2038-01-13 09:00' > /dev/null      # production's code queues it at 5:00

@@ -13,7 +13,11 @@ turns the stop on.
    row per business:** the check reads that row, so the file refuses to install unless `subscriptions_business_id_key`
    (`UNIQUE (business_id)`) is in place, valid and ready. It checks this only when it is applied: never drop or rebuild
    that key while any payment stop part is applied.
-2. `sql/zella_payment_stop_writes.sql` (R12b), after step 1 (`VERSION_MISMATCH` before it). It lists the four tables the 8 Dec 2026 deploy made with `business_id` (`inbound_sms_routes`, `auto_reload_cap_overrides`, `billing_checkout_holds`, `concurrent_call_limit_reasons`) as not guarded, each with its reason, so it applies on production since then. It adds the guard on the 89
+2. **Merged, not applied** (#735, merged 8 Dec 2026, under D-258: the fix for the rollback found at the 7 Dec 727-1 deploy,
+   which would have dropped #727's `payment_stop_tables` and its row). A full apply on production's current state can't be
+   tested until its prerequisites (`zella_live_switches`, `zella_platform_approvers`, `zella_payment_stop`,
+   `zella_invite_email_gate`) are applied.
+   `sql/zella_payment_stop_writes.sql` (R12b), after step 1 (`VERSION_MISMATCH` before it). It lists the four tables the 8 Dec 2026 deploy made with `business_id` (`inbound_sms_routes`, `auto_reload_cap_overrides`, `billing_checkout_holds`, `concurrent_call_limit_reasons`) as not guarded, each with its reason, so it applies on production since then. It adds the guard on the 89
    tables in `payment_stop_tables`. Production already has that list: #727 made it on 7 Dec 2026 (card 727-1), with
    its one row `zella_sms_stop_line_days` (not guarded). Owner decision D-258: this file accepts an existing list only
    with exactly its shape (the check #727 makes), keeps #727's row, refuses (`VERSION_MISMATCH`) a row for one of its

@@ -1,2 +1,3 @@
-# right after it (its index and column); before or after the payment stop writes
+# zella_message_caller_match and zella_callback_customer were applied on 7 Dec 2026 (sql/MANIFEST; D-256)
 sql: sql/zella_callback_customer_backfill.sql
+skip: never apply (D-257): skipped at the 7 Dec 2026 deploy, where production had 0 callbacks (nothing to mark); kept as the record (docs/admin/deploy-steps/, docs/SCHEMA_STATUS.md)

@@ -7,8 +7,9 @@ run before the one it needs (`VERSION_MISMATCH`). The sender file needs `sql/zel
 `sql/zella_contact_window.sql` first (Messaging safety order, above). Before step 2, record the registration of every business that may
 text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
-of order. Details: `docs/admin/TEXTING_SENDER.md`.
-With #727 (`sql/zella_sms_stop_line.sql`) applied first (owner decision D-258, 7 Dec 2026), `sql/zella_texting_range_guard.sql`
+of order. Details: `docs/admin/TEXTING_SENDER.md`. **Rebuilt on top of #727 (D-258): merged, not applied** (#732, merged
+8 Dec 2026); it needs the owner's approval like every step above.
+With #727 (`sql/zella_sms_stop_line.sql`) applied first (owner decision D-258, 7 Dec 2026; rebuild #736, merged 8 Dec 2026, not applied), `sql/zella_texting_range_guard.sql`
 also accepts #727's `zella_log_outbound_sms` on the sender's (`e0da1b39`), as an exact pair: it becomes `4e198fda`,
 exactly what #727's edit makes of the range guard's own version (`2c1420a6`), so the log keeps the stop line whole. On it
 the change is made by exact edits and checked; the found version is archived, and the rollback puts it back (md5

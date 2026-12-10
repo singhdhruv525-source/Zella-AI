@@ -18,7 +18,8 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_message_caller_match.sql"; RB="$REPO/sql/rollback/zella_message_caller_match_rollback.sql"
 cleanup() { "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; }
 trap cleanup EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+# the state just before this file: production's before 7 Dec 2026, now that sql/MANIFEST lists it (applied)
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 fp() { q "select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) || ' ' || (to_regprocedure('public.zella_message_customer(uuid,text,text,text)') is not null)"; }
@@ -99,4 +100,13 @@ wait $early
 got=$(q "select count(*) || ':' || bool_and(summary = 'First unknown caller' and customer_id is null and call_id is null)
   from public.callbacks where business_id = '0a200000-0000-0000-0000-0000000000a1' and contact_number = '+15555550482'")
 [ "$got" = "2:true" ] && ok "an earlier-started unknown caller never rewrites a later unknown caller's callback" || bad "unknown race: $got"
+# today's production (the full sql/MANIFEST: this file applied on 7 Dec 2026, with its exact-text fix, then #725 and #727):
+# zella_message_customer and zella_resolve_duplicate are this file's; zella_ai_voice is #725's edit of this file's, whose
+# behavior is tests/callback_customer's (cases 16 and 16b change there, as the owner decided)
+NOW="${DB}_now"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$NOW" || exit 1
+if "$REPO/tests/lib/build_live.sh" "$NOW" > /dev/null; then
+  got=$("${P[@]}" -d "$NOW" -c "select md5(pg_get_functiondef('public.zella_message_customer(uuid,text,text,text)'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure))")
+  [ "$got" = "a5303149351791ef979a5895888dbe67 da85e9e8c0192121b255377403b98609" ] && ok "on today's production (the full manifest) zella_message_customer and zella_resolve_duplicate are this file's" || bad "on today's production: $got"
+else bad "build of today's production"; fi
+"${P[@]}" -d postgres -c "drop database if exists $NOW" > /dev/null 2>&1
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

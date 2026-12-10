@@ -3,7 +3,7 @@
 `sql/zella_live_switches.sql` (message only, `ARC-8`, `NN-3`) and `sql/zella_contact_window.sql` (contact hours,
 `COM-3`) both change `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`;
 `sql/zella_texting_sender.sql` (each business's own number, owner decision D1, `COM-11`) changes `zella_prepare_sms`
-too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
+too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`). **Rebuilt (D-258):** the rebuilds of `sql/zella_live_switches.sql` (#730), `sql/zella_contact_window.sql` (#731, merged 8 Dec 2026), `sql/zella_texting_sender.sql` (#732) and `sql/zella_texting_range_guard.sql` (#736) are merged and apply on top of #727; none is applied.
 
 1. `sql/zella_admin_access_safety.sql`, then `sql/zella_live_switches.sql` (Admin safety steps 1 and 2 above).
    #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`, "Every text says how to stop" below) deploys
@@ -13,8 +13,8 @@ too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
    message only both hold) and the files above it see one version. Its rollback puts back the version it found
    (archived, md5 checked against its pair) and refuses (`ROLLBACK_DRIFT`) when #727 was applied on top of it; #727's
    rollback refuses while live switches sits on top. Tests: `tests/live_switches/after_stop_line.sh`.
-   With #727 first, the steps after this one need their rebuilt files (owner decision D-258; CodeAnt on #730): before
-   #731, #732 and #736 merge, main's `sql/zella_contact_window.sql` accepts only live switches' `d4d29b8c` and refuses
+   With #727 first, the steps after this one need their rebuilt files (owner decision D-258; CodeAnt on #730; #731, #732
+   and #736 are merged since 8 Dec 2026, so this is history): before #731, #732 and #736 merged, main's `sql/zella_contact_window.sql` accepts only live switches' `d4d29b8c` and refuses
    `4724dbb5` (`VERSION_MISMATCH`, nothing changed), and main's `sql/zella_texting_sender.sql` and
    `sql/zella_texting_range_guard.sql` likewise refuse #727's versions. So merge #730, #731 (contact window), #732 (texting sender) and #736 (range guard) before applying
    any of steps 1 to 4, and apply them in this order: live switches, PR #168's files, contact window, then the texting

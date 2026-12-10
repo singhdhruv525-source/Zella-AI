@@ -49,8 +49,10 @@ can't be parsed reliably; the assembled order is the one the rehearsal reads.
   hide only its own rollback's items), and applies everything
   again. It names the file, the step and the error. `--keep-going` applies every file to list all failures.
 - A line may say `skip: <reason>` (a file that needs data or an external precondition, or one `docs/SCHEMA_STATUS.md`
-  marks "never apply"; the reason is printed. Two do: `zella_stripe_plan_guard`, superseded by
-  `zella_plan_step_guard`, and `zella_voice_model_list`, which needs the owner's platform setting `voice_llm_vapi_models`) or
+  marks "never apply"; the reason is printed. Three do: `zella_stripe_plan_guard`, superseded by
+  `zella_plan_step_guard`; `zella_callback_customer_backfill`, skipped at the 7 Dec 2026 deploy under D-257 and never to
+  be applied (the record stays, #725's step 4); and `zella_voice_model_list`, which needs the owner's platform setting
+  `voice_llm_vapi_models`) or
   `keeps: <tables>; <reason>` (what its rollback keeps on purpose, DB-4; only what the rollback leaves of those objects
   is left out of the exact comparison, never a change to them, and they are printed: what the file's apply created is
   expected as that apply left it, and a kept table or column that existed before the apply is expected exactly as it

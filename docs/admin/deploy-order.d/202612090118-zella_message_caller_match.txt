@@ -1,2 +1,0 @@
-# after zella_tool_policy_shared and zella_emergency_alert_email, whose zella_ai_voice it accepts (DEPLOY_ORDER.md, D-128)
-sql: sql/zella_message_caller_match.sql

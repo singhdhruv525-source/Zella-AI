@@ -19,7 +19,7 @@ from `deploy-order.txt` carry their old position as minutes after 9 Dec 2026 00:
 sql: sql/<name>.sql
 after: <name>          (optional, one per real dependency: a pending or applied file this one must follow)
 skip: <reason>         (optional, see below)
-keeps: <tables>; <reason>   (optional, see below)
+keeps: <tables or indexes>; <reason>   (optional, see below)
 ```
 
 - `skip: <reason>`: the rehearsal does not apply it, and prints the reason (SKIP). Only for a file that needs data or
@@ -30,6 +30,9 @@ keeps: <tables>; <reason>   (optional, see below)
   column that existed before the apply must come back exactly as it was before it, with only the declared renames
   applied and nothing the apply added (row security, grants, policies, indexes and triggers included; `QA-5`,
   `SEC-8`). The rehearsal prints them (KEPT) and reports any change, and any expected line that is gone.
+- `keeps: index <name>[, ...]; <reason>`: its rollback leaves these indexes on purpose (for example for a separate
+  `DROP INDEX CONCURRENTLY` step). Each must be made by the file's apply (not there before it); only its own definition
+  and comment lines are left out of the rollback and whole-run comparisons, exactly as applied (#729).
 - `keeps: <tables>; rename: <table>.<old> -> <new>[, ...]; <reason>`: the rollback also renames a column of a kept
   table on purpose: that rename is then the only other change accepted, on the lines it touches. The old column must
   exist after the apply and the new name must not. Any other `<word>:` declaration, or a malformed rename, fails.

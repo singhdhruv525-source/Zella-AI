@@ -61,13 +61,23 @@ test("skip: and keeps: come out in the rehearsal's line format", () => {
 
 // The folder replaced docs/admin/deploy-order.txt on 9 Dec 2026 keeping its exact order (fixture: that file's lines).
 // Files leave the folder once applied (sql/MANIFEST), and new ones join it, so every file of the old list that is still
-// pending keeps its place relative to the others, with its line unchanged.
+// pending keeps its place relative to the others, with its line unchanged unless it only gained a skip: or keeps:
+// declaration (main's #729 marked zella_callback_customer_backfill "skip: never apply", D-257).
 test("the repository's folder keeps the old deploy-order.txt order for every file still pending", () => {
   const out = execFileSync("node", [join(REPO, "scripts/deploy_order.mjs")], { encoding: "utf8" }).trim().split("\n");
   const old = readFileSync(new URL("./fixtures/deploy-order-2026-12-09.txt", import.meta.url), "utf8").trim().split("\n");
-  const still = old.filter((l) => out.includes(l));
-  assert.deepEqual(out.filter((l) => old.includes(l)), still, "same relative order, same lines");
-  const gone = old.filter((l) => !out.includes(l)).map((l) => l.split(/\s+/)[0]);
+  const name = (l) => l.split(/\s+/)[0];
+  const outNames = out.map(name);
+  const oldNames = old.map(name);
+  const still = oldNames.filter((n) => outNames.includes(n));
+  assert.deepEqual(outNames.filter((n) => oldNames.includes(n)), still, "same relative order");
+  for (const l of old) {
+    const now = out.find((o) => name(o) === name(l));
+    if (now === undefined || now === l) continue;
+    assert.equal(l, name(l), `${name(l)}: only a line without a declaration may change`);
+    assert.match(now, new RegExp(`^${name(l)}\\s+(skip|keeps): \\S`), `${name(l)}: changed only by gaining skip: or keeps:`);
+  }
+  const gone = oldNames.filter((n) => !outNames.includes(n));
   const manifest = readFileSync(join(REPO, "sql/MANIFEST"), "utf8");
   for (const n of gone) assert.match(manifest, new RegExp(`^${n}\\b`, "m"), `${n} left the order without being applied`);
 });
@@ -80,12 +90,9 @@ test("the repository's order lists every pending migration exactly once, each wi
   const applied = new Set([...list("sql/MANIFEST"), ...list("docs/admin/before-baseline.txt")]);
   const pending = readdirSync(join(REPO, "sql")).filter((f) => f.endsWith(".sql")).map((f) => f.slice(0, -4)).filter((n) => !applied.has(n)).sort();
   const listed = assemble(join(REPO, "docs/admin/deploy-order.d"), join(REPO, "sql/MANIFEST")).map((l) => l.split(/\s+/)[0]);
-  // main's own gap on 9 Dec 2026, from before this folder (deploy-order.txt had it too): #729 records zella_contact_key and
-  // zella_sms_stop_line as applied and lists zella_merge_ledger and zella_form_lead_match. Remove each name here when it
-  // is listed or applied; the test fails until then, and on any other gap
-  const KNOWN_UNLISTED = ["zella_contact_key", "zella_form_lead_match", "zella_merge_ledger", "zella_sms_stop_line"];
-  assert.deepEqual(pending.filter((n) => !listed.includes(n)), KNOWN_UNLISTED.filter((n) => pending.includes(n)), "pending but not listed");
-  assert.deepEqual(KNOWN_UNLISTED.filter((n) => listed.includes(n) || !pending.includes(n)), [], "a known gap closed: remove it from KNOWN_UNLISTED");
+  // main's gap of 9 Dec 2026 (zella_contact_key, zella_sms_stop_line, zella_merge_ledger, zella_form_lead_match) closed
+  // with #729: the first two are in sql/MANIFEST, the other two are listed. No gap is accepted now
+  assert.deepEqual(pending.filter((n) => !listed.includes(n)), [], "pending but not listed");
   assert.deepEqual(listed.filter((n) => !pending.includes(n)), [], "listed but not pending (applied, before the baseline or unknown)");
   assert.equal(new Set(listed).size, listed.length, "each once");
   for (const n of listed) assert.ok(existsSync(join(REPO, `sql/rollback/${n}_rollback.sql`)), `${n} has its rollback`);

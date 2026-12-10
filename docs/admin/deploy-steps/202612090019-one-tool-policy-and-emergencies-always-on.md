@@ -1,5 +1,10 @@
 ## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
 
+**Rebuilt on top of #678 and #725 (D-256, D-258): merged, not applied** (#733, merged 8 Dec 2026). Its earlier guards
+(`zella_ai_voice` `923639e6`, `zella_create_callback` `f9221c13` or `d64861c5`) no longer match production after #678
+and #725; the rebuild accepts production's `cf2dacc9` and `da0bf254` (step 2). **It cannot be deployed until the AI
+evaluation set exists (`AI-15`, `AI-16`); none exists yet.**
+
 The migration and the web app change together what the receptionist does and what the CRM promises, so the order keeps
 the screens honest (UX-1, NN-11). Each step needs the owner's approval (`NN-4`), and the evaluation set runs before
 step 2 (AI-15).

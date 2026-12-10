@@ -1,5 +1,9 @@
 ## Emergency alert email (owner decisions, 4 Dec 2026; branch `claude/emergency-alert-email`)
 
+**Rebuilt with #235 on top of #678 and #725 (D-256, D-258): merged, not applied** (#734, merged 8 Dec 2026). It needs
+#235 (#733) applied first, so **it cannot be deployed until the AI evaluation set exists (`AI-15`, `AI-16`); none exists
+yet.**
+
 Needs #235 first: `sql/zella_tool_policy_shared.sql` must be applied (the file refuses otherwise), and #235 must be
 merged before this pull request. Its own approval (`NN-4`). Production has #678 and #725 (D-256), so this file is
 rebuilt on top of them (owner decision D-258, 7 Dec 2026): `zella_ai_voice` `45d405b3` (#235's with #678 and #725)
