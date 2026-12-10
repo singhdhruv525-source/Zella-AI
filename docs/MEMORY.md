@@ -1865,6 +1865,34 @@ most often needed:
   Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
   owner can change. (Transcripts and recordings replaced by D-84, and who gets the download by D-88, 4 Dec 2026.)
 
+- **AI model name kept out of business exports (D-96, 5 Dec 2026; the export gap listed in draft PR #281):** fixed by
+  `sql/zella_export_no_model.sql` (pull request "Keep the AI model name out of business exports"; built, not applied,
+  needs the owner's approval). `zella_export_platform_only(table)` is the one place that names the platform only
+  columns an export withholds: `call_insights.model`, and the platform diagnostics that quote the model settings,
+  `assistant_deliveries.problems` and `agent_config_versions.sync_error`; and for tables added later, any column named
+  model (or models) as a whole snake_case word anywhere in it, fail closed (CodeAnt Major on #283, 9 Dec 2026: a later
+  `call_intel_model` would have escaped a list of exact names; a business's own `car_model` column would be withheld
+  too, and none exists in an exported table), `ai_provider`, `*_ai_provider`, or with llm as a word. The stored rows don't change. The file refuses while an
+  export is running or paused with copies taken under the old rule (`EXPORT_RUNNING`), and while a ready export the old
+  exporter made can still be downloaded (`EXPORT_READY`; its 7 days end it, plus 10 minutes: a download signs its links
+  for the time its export had left when it read it, so a link signed in the last moments outlasts the export by as long
+  as that call took, at most 400 seconds; CodeAnt on #283, 9 Dec 2026), so no export made under the old rule can be
+  downloaded after the apply; the rollback refuses a running or paused export too, and runs the archived exporter only
+  when it is production's, whole (8 Dec 2026, CodeAnt).
+  The test claims its template name whether or not it exists, records and drops the databases a failed build made,
+  and fails when it can't drop a database it made (`tests/export_no_model/claim_test.sh`; 8 Dec 2026, CodeAnt nitpick).
+  Its cleanup now uses the shared inline name claim: it drops a database only while it still holds the claim on the
+  name and only when the name has the OID it recorded; a database replaced under the name is kept and fails the run,
+  and a stale template passed in `ZPG_TEMPLATE` is refused, never rebuilt (8 Dec 2026, CodeAnt on #283).
+  The export's manifest (`left_out`, written by the `business-export` worker) names the platform only columns too,
+  deployed after the file (8 Dec 2026, CodeAnt nitpick on #283).
+  Order: apply it before `sql/zella_erase_customer_export_copies.sql` (pull request #692), which changes
+  `zella_export_rows` again and accepts this file's version, while this file accepts only production's; #692's
+  rollback runs before this file's.
+  Still open for D-96 (not fixed here): members can read `agent_config_versions.sync_error` (the table) and, through
+  `zella_assistant_delivery_status`, `assistant_deliveries.problems`; that text can quote the voice model setting when the
+  receptionist can't be served. Closed by `sql/zella_receptionist_problem_privacy.sql` (D-107, pull request #291).
+
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,
   so a large business takes as many runs as it needs; only failures and runs that stop answering count toward the 3.
