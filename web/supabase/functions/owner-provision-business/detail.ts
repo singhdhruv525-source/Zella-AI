@@ -63,6 +63,8 @@ export const DETAIL_PERMISSIONS: Record<string, string> = {
   member_set_status: MEMBER_SUPPORT_PERMISSION,   // UI-06 part c: needs the owner's approval to deploy
   member_mfa_reset: MEMBER_SUPPORT_PERMISSION,   // UI-06 part d: needs the owner's approval to deploy
   member_set_role: MEMBER_SUPPORT_PERMISSION,   // #169 rebuild R7 (D-115): needs the owner's approval to deploy
+  member_invite: MEMBER_SUPPORT_PERMISSION,   // #169 rebuild R8: needs the owner's approval to deploy
+  member_invite_cancel: MEMBER_SUPPORT_PERMISSION,   // #169 rebuild R8
   business_pack_catalog: "billing.view",   // CFG-22
   business_pack_grant: "billing.manage",   // CFG-22: needs the owner's approval to deploy; each real grant too
 };
@@ -101,6 +103,30 @@ export const MEMBER_ROLE_ERRORS: Record<string, [string, number]> = {
   // accepting it would give a member who isn't active the invitation's role back (zella_accept_my_invitations)
   OPEN_INVITATION: ["This person has an open invitation to this business, and accepting it would bring back the invitation's role. Cancel the invitation first. Nothing was changed.", 409],
 };
+// #169 rebuild R8: what the staff invitation functions' refusals mean (sql/zella_admin_staff_invite.sql,
+// sql/zella_admin_staff_invite_manage.sql). Each says nothing was saved or changed (UX-10).
+export const STAFF_INVITE_ERRORS: Record<string, [string, number]> = {
+  OWNER_NOT_HERE: ["Owners can't be invited here. The owner joins through the owner invitation. Nothing was saved.", 409],
+  ADMIN_OWNER_ONLY: ["Only the business owner can invite someone as an Admin. Nothing was saved.", 403],
+  MEMBER_ROLE_PROTECTED: ["This email belongs to an owner or Admin of this business, so it can't be invited here. Only the business owner changes their role. Nothing was saved.", 409],
+  NOT_ADMIN_INVITATION: ["This invitation was made in the business's own app, so it's sent again from there. Nothing was changed.", 409],
+  PAYMENT_STOP_UNKNOWN: ["Zella Voice couldn't check this business's payment status. Nothing was saved. Try again in a few minutes.", 503],
+  PAUSED_FOR_PAYMENT: ["This business is paused for payment, so no one can be invited until its plan bill is paid. Nothing was saved.", 409],
+  INVITE_EMAILS_OFF: ["Invitation emails are off, so nothing was sent. Nothing was changed.", 409],
+  BAD_ROLE: ["Choose Manager, Staff or Viewer. Nothing was saved.", 400],
+  BAD_EMAIL: ["Enter a full email address, like name@example.com. Nothing was saved.", 400],
+  REASON_REQUIRED: ["Give a reason of 10 to 300 characters. Nothing was saved.", 400],
+  ALREADY_A_MEMBER: ["This email is already a member of this business. Nothing was saved.", 409],
+  ALREADY_INVITED: ["This email already has an open invitation. Use Send again on it instead. Nothing was saved.", 409],
+  TEAM_LIMIT_REACHED: ["Every seat on this business's plan is taken. Change the plan or remove someone first. Nothing was saved.", 409],
+  TOO_MANY_INVITES: ["Too many invitations for this business in a short time (20 an hour, 60 a day). Try again later. Nothing was saved.", 429],
+  RESEND_TOO_SOON: ["An email for this invitation went out less than 10 minutes ago. Try again after that. Nothing was changed.", 409],
+  BUSINESS_CLOSED: ["This business is canceled, so no one can be invited. Nothing was saved.", 409],
+  CLOSED: ["This invitation was accepted or canceled meanwhile. Reload the page to see it. Nothing was changed.", 409],
+  NOT_FOUND: ["This invitation or business wasn't found. Reload the page. Nothing was changed.", 404],
+  NOT_ALLOWED: ["Your admin role doesn't allow inviting people to a business. Nothing was saved.", 403],
+};
+const STAFF_INVITE_MISSING = "Staff invitations from this page need a database update that isn't applied yet. Nothing was saved.";
 // the design system: never "database update" on screens
 export const ROLE_CHANGE_MISSING = "Changing a member's role isn't available yet. Nothing was changed.";
 export const STALE_PAGE = "This page is out of date. Reload the page and try again. Nothing was changed.";
@@ -146,6 +172,18 @@ export const BUSINESS_SIZES = ["small", "medium", "large"] as const;
 
 // This page's actions. Each returns what the page shows; `audited` says what each records (null records nothing).
 export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit, userId = "", caller?: SupabaseClient) {
+  // #169 rebuild R8: one call to a staff invitation function, its refusals in words, its absence said plainly
+  const staffInviteRpc = async (fn: string, args: Row): Promise<Row> => {
+    const { data, error } = await admin.rpc(fn, args);
+    if (error) {
+      const m = error.message ?? "";
+      const code = Object.keys(STAFF_INVITE_ERRORS).find((c) => new RegExp(`(^|\\W)${c}(\\W|$)`).test(m));
+      if (code) throw new k.InputError(...STAFF_INVITE_ERRORS[code]);
+      if (error.code === "PGRST202" || m.includes(fn)) throw new k.InputError(STAFF_INVITE_MISSING, 503);
+      throw error;
+    }
+    return (data ?? {}) as Row;
+  };
   const handlers: Record<string, () => Promise<unknown>> = {
     // CFG-22: the packs an admin can grant (active catalog rows).
     business_pack_catalog: async () => {
@@ -290,6 +328,38 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
       const out = (data ?? {}) as Row;
       return { businessId, userId: memberId, role: out.role ?? next, before: out.before ?? expected, status: out.status ?? null };
     },
+    // #169 rebuild R8: invite a staff member, send it again or cancel it. The database checks the admin again, applies the
+    // business app's limits and writes the audit row in the same transaction; nothing is emailed here (the page then
+    // asks staff-invite, which sends only through the invitation emails switch, D-113, D-145).
+    member_invite: async () => {
+      const businessId = k.requireId(fields.businessId);
+      // one character past the limit is kept, so a longer address is refused, never cut and saved as a different one
+      const email = k.text(fields.email, 255);
+      if (email.length > 254) throw new k.InputError(...STAFF_INVITE_ERRORS.BAD_EMAIL);
+      const name = k.text(fields.name, 100);
+      const role = k.text(fields.role, 20);
+      const reason = k.text(fields.reason, 301);
+      if (role === "owner") throw new k.InputError(...STAFF_INVITE_ERRORS.OWNER_NOT_HERE);
+      // D-173: Zella Voice staff invite up to Manager only; only the business owner makes someone an Admin
+      if (role === "admin") throw new k.InputError(...STAFF_INVITE_ERRORS.ADMIN_OWNER_ONLY);
+      if (!(MEMBER_ROLES as readonly string[]).includes(role)) throw new k.InputError(...STAFF_INVITE_ERRORS.BAD_ROLE);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new k.InputError(...STAFF_INVITE_ERRORS.BAD_EMAIL);
+      const bad = reasonProblem(reason);
+      if (bad) throw new k.InputError(bad);
+      const out = await staffInviteRpc("zella_admin_staff_invite", { p_actor: userId, p_business: businessId, p_email: email, p_name: name, p_role: role, p_reason: reason });
+      return { businessId, invitationId: out.id ?? null, role: out.role ?? role, status: out.status ?? null, expiresAt: out.expires_at ?? null };
+    },
+    // Send again isn't an action here: staff-invite runs zella_admin_staff_invite_resend right before the email (D-199,
+    // D-187 on the admin path), so the invitation is never reopened without the email it is for
+    member_invite_cancel: async () => {
+      const businessId = k.requireId(fields.businessId);
+      const invitationId = k.requireId(fields.invitationId, "invitation");
+      const reason = k.text(fields.reason, 301);
+      const bad = reasonProblem(reason);
+      if (bad) throw new k.InputError(bad);
+      const out = await staffInviteRpc("zella_admin_staff_invite_cancel", { p_actor: userId, p_business: businessId, p_invitation: invitationId, p_reason: reason });
+      return { businessId, invitationId, status: out.status ?? "revoked", before: out.before ?? null };
+    },
     // BIZ-21: cancel the owner's open invitation. The link stops working (zella_accept_my_invitations only accepts an
     // open one) and the invited owner seat is removed, so inviting the same person again works.
     invitation_cancel: async () => {
@@ -354,6 +424,8 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
     member_mfa_reset: () => null,   // recorded before anything was removed
     member_set_status: () => null,   // zella_admin_member_set_status writes member.suspended / member.reactivated itself
     member_set_role: () => null,   // zella_admin_member_set_role writes member.role_changed itself
+    member_invite: () => null,   // zella_admin_staff_invite writes staff_invited itself
+    member_invite_cancel: () => null,   // zella_admin_staff_invite_cancel writes invitation_revoked itself
     invitation_cancel: (r) => ({
       action: "invitation.revoked", business_id: r.businessId as string, entity_type: "business_invitation", entity_id: r.invitationId as string,
       old_data: { status: r.before ?? null }, new_data: { status: "revoked", reason: r.reason ?? null, seat_removed: r.seatRemoved ?? false, email: mask(r.email) },

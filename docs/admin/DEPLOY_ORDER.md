@@ -1126,7 +1126,11 @@ turns the stop on.
    the list in a reviewed change first. Two such tables are known: `concurrent_call_limit_reasons`
    (`sql/zella_calls_at_same_time.sql`, #287) and `staff_invitation_admin_reasons` (#705). Both are written only by
    Zella Voice owners through a server function, so each is added as
-   `('<table>', false, 'Zella Voice platform data')`, not guarded, in whichever order they are applied. Verify: `select count(*) from pg_trigger where tgname =
+   `('<table>', false, 'Zella Voice platform data')`, not guarded, in whichever order they are applied.
+   `sql/zella_admin_staff_invite.sql` (#705) adds its own row itself, making the list (empty, in this file's shape) if
+   this file isn't applied yet (a list already there is used only when its definition and security are this file's,
+   as #671 checks `payment_stop_events`), so the two apply in either order and this file can run again
+   (`tests/admin_staff_invite/apply_order.sh`). Verify: `select count(*) from pg_trigger where tgname =
    'zella_payment_stop_guard';` gives 89. It also changes `zella_invite_email_gate` (`7bb7a7f7…` to `c39bee09…`,
    archived first), so no invitation email goes out while the business is stopped: **apply
    `sql/zella_invite_email_gate.sql` first** (otherwise `VERSION_MISMATCH`, nothing changes).
@@ -1587,6 +1591,35 @@ Tests: `tests/tenant_mismatch_log/run.sh`, `tests/security/tenant_mismatch_test.
 
 Rollback: the previous web build and edge function, then `sql/rollback/zella_admin_member_role_rollback.sql` (roles
 already changed stay as they are).
+
+## Staff invitations from the admin business page (#169 rebuild R8; D-113, D-115, D-150, D-151)
+
+**Gate (D-150, owner-reviewer and CodeAnt, 5 Dec 2026): nothing in this section is applied or deployed before
+`sql/zella_payment_stop.sql` (R12a, #671) is applied.** The payment stop write guard (#676) lets Zella Voice admins
+and the server key through on purpose, so the R8 functions check the stop themselves: invite and Send again refuse
+`PAUSED_FOR_PAYMENT` while the stop is enforced (nothing saved, no notice, no limit counted) and record a dry run while
+it isn't. `sql/zella_admin_staff_invite.sql` and `sql/zella_admin_staff_invite_manage.sql` stop with
+`PAYMENT_STOP_MISSING`, changing nothing, until `zella_payment_stop` and `zella_payment_stop_note` exist, so the gate
+can't be skipped. staff-invite's admin path asks `zella_payment_stop_note` again right before Auth and sends nothing
+while the stop is enforced or can't be read.
+
+1. `sql/zella_invite_email_gate.sql` (R6) first, then `sql/zella_resend_lock_order.sql` (#722: the business app's Send
+   again counts hour then day; `sql/zella_admin_staff_invite_manage.sql` stops with `RESEND_ORDER_MISSING` until it is
+   applied), then `sql/zella_admin_staff_invite.sql`, then
+   `sql/zella_admin_staff_invite_manage.sql`, then `sql/zella_staff_joined_owners.sql` (changes only who is told
+   "joined your team"). Approval needed for each (`NN-4`). The first file stops with
+   `OPEN_DUPLICATES` if a business already has two open staff invitations for one email: a person resolves them first.
+2. Deploy `owner-provision-business` (`member_invite`, `member_invite_cancel`) and `staff-invite` (`asPlatformAdmin`, and
+   its Send again: `resend` with a reason runs `zella_admin_staff_invite_resend` right before the email, D-199, D-187; the first send counts its email limits in `zella_admin_staff_invite_send_step`). Deployed before step 1, the actions answer that the database update is needed and save nothing.
+3. The web build (People tab).
+4. When `sql/zella_date_cosmetics.sql` is applied it moves the business app's 60 a day counter to the business's own day
+   (`zella_rate_limit_day`); the admin functions still count a rolling day on the old key, so update them in the same
+   release.
+
+Rollback: the previous web build and edge functions, then `sql/rollback/zella_staff_joined_owners_rollback.sql`,
+`sql/rollback/zella_admin_staff_invite_manage_rollback.sql`, then `sql/rollback/zella_admin_staff_invite_rollback.sql` (which refuses, `ROLLBACK_IN_USE`, while Send again is still there)
+(every invitation, notice and audit row stays; it puts production's `zella_team_capacity_trg` back exactly; the reasons
+table `staff_invitation_admin_reasons` is dropped only while it is empty).
 
 ## Work envelope: reminders (tenant isolation F-06, queue 1)
 

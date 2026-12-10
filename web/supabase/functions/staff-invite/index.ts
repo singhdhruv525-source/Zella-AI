@@ -5,6 +5,11 @@
 // the invitation is finished atomically by zella_staff_invite_finalize and acceptance needs a session signed in
 // through an email link (sql/zella_invitation_hardening.sql). Deploy that SQL before this function.
 //
+//   POST { invitationId }   (signed in; the caller must be an active owner or admin of that business)
+//   POST { invitationId, asPlatformAdmin: true, resend?, reason? }   (#169 rebuild R8: a Zella Voice admin with
+//        businesses.manage, for a staff invitation made on the admin business page; finished by
+//        zella_admin_staff_invite_finalize. resend: true with a reason is the admin page's Send again: its reopening runs
+//        in zella_admin_staff_invite_resend right before the email, D-199 and D-187)
 //   POST { invitationId, resend? }   (signed in; the caller must be an active owner or admin of that business;
 //   resend: true is Send again, D-199: its checks, limits and re-dating run in zella_staff_invite_resend before the email)
 //   -> { sent: true, existingAccount: boolean }
@@ -66,9 +71,14 @@ Deno.serve(withCors(async (req: Request) => {
   body = obj;
   const invitationId = typeof body?.invitationId === "string" ? body.invitationId : "";
   if (!UUID_RE.test(invitationId)) return respond({ error: "Invalid request" }, 400);
+  if (body.asPlatformAdmin !== undefined && typeof body.asPlatformAdmin !== "boolean") return respond({ error: "Invalid request" }, 400);   // SEC-13
+  const asPlatformAdmin = body.asPlatformAdmin === true;
   // D-199: Send again from the Team page (true only; anything else is a first send)
   if (body.resend !== undefined && typeof body.resend !== "boolean") return respond({ error: "Invalid request" }, 400);
   const resend = body.resend === true;
+  // R8: the admin page's Send again carries its reason (checked again by the database; never trusted as an identity)
+  if (body.reason !== undefined && typeof body.reason !== "string") return respond({ error: "Invalid request" }, 400);   // SEC-13
+  const reason = typeof body.reason === "string" ? body.reason.slice(0, 1201) : undefined;
 
   const admin = createClient(supabaseUrl, serverSecretKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const publicClient = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -98,6 +108,26 @@ Deno.serve(withCors(async (req: Request) => {
       if (error) throw error;
       return data?.status === "active";
     },
+    async protectedMember(businessId, userId) {
+      const { data, error } = await admin.from("business_members").select("role").eq("business_id", businessId).eq("user_id", userId).maybeSingle();
+      if (error) throw error;
+      return data?.role === "owner" || data?.role === "admin";
+    },
+    async adminMade(invitationId, businessId) {
+      const { data, error } = await admin.from("audit_logs").select("id").eq("business_id", businessId).eq("entity_type", "business_invitation").eq("entity_id", invitationId)
+        .eq("action", "staff_invited").eq("new_data->>by", "platform_admin").limit(1);
+      if (error) throw error;
+      return (data ?? []).length > 0;
+    },
+    async paymentStopEnforced(businessId, record = true) {
+      // the note records a dry run while the stop isn't enforced; the plain check records nothing (the second read)
+      const { data, error } = record
+        ? await admin.rpc("zella_payment_stop_note", { p_business: businessId, p_area: "writes" })
+        : await admin.rpc("zella_payment_stop", { p_business: businessId });
+      if (error) throw error;
+      if (!data || typeof data.enforced !== "boolean") throw new Error("payment stop answer not readable");
+      return data.enforced;
+    },
     async inviteNewUser(email, name) {
       const { data, error } = await admin.auth.admin.inviteUserByEmail(email, { data: { full_name: name ?? null }, redirectTo: `${appUrl}/welcome` });
       if (error || !data?.user) throw new Error(error?.message ?? "The invitation email could not be sent");
@@ -116,15 +146,38 @@ Deno.serve(withCors(async (req: Request) => {
       if (error) throw new Error(`zella_invite_email_gate: ${error.message}`);
       return data as { live: boolean };
     },
+    async platformCanManage(id) {
+      const { data, error } = await admin.rpc("zella_actor_can", { p_actor: id, p_permission: "businesses.manage" });
+      if (error) throw error;
+      return data === true;
+    },
+    finalizeAsPlatformAdmin: (invitationId, actorId, userId, existing) =>
+      rpcText(admin, "zella_admin_staff_invite_finalize", { p_actor: actorId, p_invitation: invitationId, p_auth_user: userId, p_existing_account: existing }),
     appUrlSet: () => appUrl !== "",
     // D-199: Send again's server step (zella_staff_invite_resend, server only)
     resendStep: (id, actorId, limits) => rpcText(admin, "zella_staff_invite_resend", { p_invitation: id, p_actor: actorId, p_send_limits: limits }),
+    // R8: the switch as it is now, read only (the admin Send again's last check before Auth; records nothing)
+    async emailsLive() {
+      const { data, error } = await admin.from("platform_settings").select("value").eq("key", "auth_invite_emails_live").maybeSingle();
+      if (error) throw error;
+      return data?.value === true;
+    },
+    // R8 (D-199, D-187 on the admin path): the admin page's Send again step; a refusal is its stable code
+    async adminResendStep(id, actorId, businessId, why, limits) {
+      const { error } = await admin.rpc("zella_admin_staff_invite_resend", { p_actor: actorId, p_business: businessId, p_invitation: id, p_reason: why, p_send_limits: limits });
+      if (!error) return "ok";
+      const code = /^[A-Z_]{3,}$/.exec((error.message ?? "").trim())?.[0];
+      if (code) return code;
+      throw new Error(`zella_admin_staff_invite_resend: ${error.message}`);
+    },
+    // CodeAnt on #705: the admin first send's step (zella_admin_staff_invite_send_step, server only); "ok" or a stable code
+    adminSendStep: (id, actorId, limits) => rpcText(admin, "zella_admin_staff_invite_send_step", { p_actor: actorId, p_invitation: id, p_send_limits: limits }),
     rateLimit: async (key, max, seconds) => (await rpcText(admin, "zella_rate_limit", { p_key: key, p_max: max, p_window_seconds: seconds })) === "true",
     now: () => new Date(),
   };
 
   try {
-    const result = await sendInvitation(deps, user.id, invitationId, resend);
+    const result = await sendInvitation(deps, user.id, invitationId, { asPlatformAdmin, resend, reason });
     if (result.status >= 500) console.error("staff-invite failed", invitationId, result.body.error);
     return respond(result.body, result.status);
   } catch (e) {

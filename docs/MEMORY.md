@@ -1818,6 +1818,29 @@ most often needed:
   `more_horiz` menu (`ManageMenu icon`); the only active owner's row says "Only owner". Owner answers (5 Dec 2026): L1 always notify the
   business's owners in the app (kind `member_role_changed_by_zella_voice`); L2 at most Manager from the admin path
   and never an Admin moved down (`ADMIN_OWNER_ONLY`, REQ-LC-06, D-173, replaces D-115 here). `OPEN_INVITATION` refuses a change a pending invitation would undo.
+- **Staff invitations from the admin business page (#169 rebuild R8; D-113, D-115, D-145, D-150, D-151, D-173, owner,
+  5 Dec 2026):** manager, staff or viewer only (D-173: only the business owner makes someone an Admin,
+  `ADMIN_OWNER_ONLY`); `zella_admin_staff_invite`, `zella_admin_staff_invite_resend`, `zella_admin_staff_invite_cancel` and the
+  finalizer `zella_admin_staff_invite_finalize` (all server only, `businesses.manage` checked again, a reason, audited
+  without the email address, the audit rows say only `reason_given`: the reason text is in `staff_invitation_admin_reasons`,
+  which business members can't read; Zella Voice staff with `audit.view` read it through
+  `zella_admin_staff_invitation_reasons`, TEN-9, as #287 does); never someone already an owner or Admin of the business, whatever their status (`MEMBER_ROLE_PROTECTED`, checked
+  again by the finalizer and when an admin page invitation is accepted, D-115, D-173); Send again is one staff-invite request (`asPlatformAdmin`, `resend`, a reason): its reopening runs in
+  `zella_admin_staff_invite_resend` right before the email, so a switch turned off before it changes nothing (D-199 and
+  D-187 on the admin path; `INVITE_EMAILS_OFF`, no dry run recorded); the switch is read once more, recording nothing,
+  right before Auth, so an email never goes out while it is off (the step is the dispatch boundary: a switch-off before
+  it changes nothing, D-187; after it the reopening stays and the invitation shows saved, not emailed); the business app's limits (the plan's seats checked again when a failed or expired invitation is sent again, and
+  Cancel refuses a canceled business like Send again); the unique index `business_invitations_one_open_staff` (one
+  open staff invitation per business and email, for the business app's writes too); staff-invite's
+  `asPlatformAdmin` mode sends only through `zella_invite_email_gate`, and never an Admin invitation the business app made
+  (`ADMIN_OWNER_ONLY` before any email; the finalizer refuses it too, D-173); each active owner gets one in-app notice
+  (D-151: "A Zella Voice admin invited a new {role}. Open Team access to see who."; the notice doesn't repeat the
+  reason, which is kept in the audit row), and "joined your team" goes to each active owner when the invitation came from the admin page (its
+  `staff_invited` audit row, by `platform_admin`) or the inviter isn't on the team (`sql/zella_staff_joined_owners.sql`;
+  before, it went to the Zella Voice admin). The CRM's Team page reads the unique index's refusal as "already has an
+  invitation waiting", never as SQL (`SEC-14`). One name for the action:
+  "Send again" (docs/DESIGN_SYSTEM.md). D-150: invite and Send again refuse `PAUSED_FOR_PAYMENT` while the payment stop is enforced (a dry run is recorded), and the R8 files refuse to apply (`PAYMENT_STOP_MISSING`) until `sql/zella_payment_stop.sql` (#671) is applied. The admin path's staff-invite emails only an invitation made on the admin page (its `staff_invited` audit row by `platform_admin`; else `NOT_ADMIN_INVITATION`, and the admin finalizer checks it again) and only a pending one (just saved or reopened by the database, which holds the 10 minute wait and the limits; anything else is `RESEND_NEEDED`), asks whether the person is an owner or Admin of the business, whatever their status, before any email (`MEMBER_ROLE_PROTECTED`), and asks the payment stop again right before Auth (`PAUSED_FOR_PAYMENT`; unreadable: `PAYMENT_STOP_UNKNOWN`, nothing sent). Send again holds the business row before its seat check, and the seat check every invitation insert runs (`zella_team_capacity_trg`, the business app included) holds it too, so every writer takes a business's seats one at a time. The admin invite and Send again take the shared invitation counters before the business row, the business app's order, so the two paths can't deadlock. Send again refuses an Admin invitation the business app made (`ADMIN_OWNER_ONLY`, D-173), changing nothing. The seat line in the invite
+  pop-up waits for #688 (R5). Built, not applied.
 - **Admin Business page reads (lane E defaults, 16 Nov 2026, owner can change):** the Activity list and who did each
   action go only to admins with `audit.view` (BIZ-04); caller numbers and connection account details are masked by
   default with the `zella_admin_mask` rule (`mask.ts`), the Spam page keeps its older rule for now (BIZ-22). The
