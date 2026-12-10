@@ -96,7 +96,7 @@ Not found (no record anywhere).
 | [D-75](#d-75) | 4 Dec 2026 | Open | Backend questions on limits | open question (ARCHITECTURE §23.2) |
 | [D-76](#d-76) | 5 Dec 2026 | Decided (reconfirmed 5 Dec 2026) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open); ARCHITECTURE §23.1g |
 | [D-77](#d-77) | 4 Dec 2026 | Decided | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
-| [D-78](#d-78) | 4 Dec 2026 | Open | Web CRM access after a downgrade to Nova or Core | open question (ARCHITECTURE §23.2) |
+| [D-78](#d-78) | 4 Dec 2026 | Open | Web CRM access after a downgrade to Core (D-278) | open question (ARCHITECTURE §23.2) |
 | [D-79](#d-79) | 4 Dec 2026 | Decided | Who approves Custom prices, discounts and trials | main (merged), rulebook header, ARCHITECTURE §23.2 |
 | [D-80](#d-80) | 4 Dec 2026 | Decided | Two Zella Voice owners | main (merged); code [#247](https://github.com/singhdhruv525-source/Zella-AI/pull/247) (merged) |
 | [D-81](#d-81) | 4 Dec 2026 | Decided | Emergency when passing calls to a person is off | main (merged); email [#248](https://github.com/singhdhruv525-source/Zella-AI/pull/248) (merged) |
@@ -283,6 +283,7 @@ Not found (no record anywhere).
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
+| [D-278](#d-278) | 10 Dec 2026 | Decided | Nova gets the web CRM as well as the app; only Core is app only | ARCHITECTURE REQ-MOB-01a |
 
 ## Each decision
 
@@ -592,11 +593,11 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-77
 
-**Smaller plans and the web CRM.** The web CRM is only for Apex and Custom; Core and Nova are app only, blocked on the server. _(4 Dec 2026; Decided; rules: NN-6, UX-3; main (merged), ARCHITECTURE REQ-MOB-01a)_ Owner's words: "yes they cant access the crm" (4 Dec 2026).
+**Smaller plans and the web CRM.** The web CRM is only for Apex and Custom; Core and Nova are app only, blocked on the server. Changed on 10 Dec 2026 by D-278: Nova gets the web CRM too. _(4 Dec 2026; Decided; rules: NN-6, UX-3; main (merged), ARCHITECTURE REQ-MOB-01a)_ Owner's words: "yes they cant access the crm" (4 Dec 2026).
 
 ### D-78
 
-**Web CRM access after a downgrade to Nova or Core.** When access ends and what the business is told; its data stays either way. D-160 (5 Dec 2026) makes every downgrade take effect from the next billing period, which suggests access ends then; the owner has not confirmed that or what the business is told. _(4 Dec 2026; Open; open question (ARCHITECTURE §23.2))_
+**Web CRM access after a downgrade to Core.** When access ends and what the business is told; its data stays either way. D-160 (5 Dec 2026) makes every downgrade take effect from the next billing period, which suggests access ends then; the owner has not confirmed that or what the business is told. _(4 Dec 2026; Open; open question (ARCHITECTURE §23.2))_
 
 ### D-79
 
@@ -1363,6 +1364,10 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 ### D-272
 
 **Cancel move, alert admin.** When a number move is completed and the business getting the number was canceled or paused (suspended) after the move was approved, the move is canceled instead and the number stays with the business it belongs to, unchanged. Both businesses get an audit row (`telephony.number_move_cancelled`; the losing business's row never says why, `TEN-8`), and an admin gets a platform alert (`number_move_destination_closed`) asking them to check with both businesses before preparing a new move. The admin page says "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is." (toast wording A, chosen by the coordinator on 9 Dec 2026 from approved phrases; admin only). The owner's words: "Cancel move, alert admin". Raised by a CodeAnt nitpick on #607 (the move guard accepted such a destination). _(9 Dec 2026; Decided; rules: TEN-5, TEN-8, TEN-11, NN-6, DB-3; [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql`)_
+
+### D-278
+
+**Nova gets the web CRM.** Nova businesses get the web CRM dashboard as well as the app, like Apex and Custom. Only Core is app only and is blocked from the web CRM by the server. This changes D-77 (4 Dec 2026). The server block (a plan capability such as `web_crm`) is not built yet, so nothing in production changes. D-78 now asks when web access ends on a downgrade to Core. Owner's words: "Let nove also have app or crm both" (10 Dec 2026). _(10 Dec 2026; Decided; rules: NN-6, UX-3; ARCHITECTURE REQ-MOB-01a)_
 
 ## Needs a number or conflicts
 
