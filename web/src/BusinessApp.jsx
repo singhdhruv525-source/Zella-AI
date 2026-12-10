@@ -1,4 +1,7 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
+import { buildGroupedNavigation } from "./navigation/navGroups";
+import { industryTheme } from "./industryTheme";
+import { previewFor } from "./preview/previewIndustries";
 import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
@@ -165,7 +168,10 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const records = useRecordTypes(workspace, 0);
   // The sidebar for this business and this person: industry, enabled modules, record types and role (navConfig.js).
   const nav = useWorkspaceNavigation(workspace, navPreview);
-  const groups = nav.status === "ready" ? buildNavigation({
+  // Development preview only: /app/preview?menu=new shows the redesigned menu (navGroups.js) in the real CRM shell.
+  const build = navPreview && import.meta.env.DEV && new URLSearchParams(window.location.search).get("menu") === "new"
+    ? buildGroupedNavigation : buildNavigation;
+  const groups = nav.status === "ready" ? build({
     role: workspace.role,
     modules: new Set((nav.data.modules ?? []).filter((m) => m.enabled).map((m) => m.slug)),
     recordTypes: records.types,
@@ -406,7 +412,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   return (
     <PhoneUi.Provider value={phoneUi}>
     <TodayTop.Provider value={phone ? <NeedsYouNow signals={signals} onGo={setPage} /> : null}>
-    <div className="ba-root" data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
+    <div className="ba-root" style={industryTheme(workspace).style} data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
       {!phone && navOpen && <button type="button" className="zella-nav-backdrop" aria-label="Close menu" onClick={() => setNavOpenAt(null)} />}
       {!phone && <aside id="ba-sidebar" className={`ba-sidebar ${navOpen ? "open" : ""}`} aria-label="Main navigation">
         <SidebarBrand caption={`${nav.data?.industry?.name ?? workspace.industry ?? "Business"} CRM`} toggle={<DockToggle />} />
@@ -905,46 +911,21 @@ function forgetLinkBusiness() {
   try { localStorage.removeItem(LINK_BUSINESS); } catch { /* nothing to clear */ }
 }
 
-const PREVIEW_WORKSPACE = {
-  // A real-shaped UUID that matches no business. Queries return nothing instead
-  // of failing with: invalid input syntax for type uuid: "preview".
-  id: "00000000-0000-0000-0000-000000000000",
-  name: "Bright Smile Dental",
-  timezone: "America/New_York",
-  industry: "Dental clinic",
-  role: "owner",
-  is_active: true,
-  onboarding_status: "active",
-  suspended_at: null,
-  cancel_at: null,
-  cancelled_at: null,
-  terminology: {
-    customer: "Patient", customers: "Patients", appointment: "Appointment",
-    appointments: "Appointments", staff: "Dentist", staff_plural: "Dentists",
-  },
-  modules: ["ai-receptionist", "automations", "calendar", "calls", "sms", "email"],
-  receptionist: { name: "Ava", status: "active" },
-  phone_connected: true,
-  voice_connected: true,
-};
-
-// Development preview only (never in a production build): the menu comes from this sample instead of the database.
-const PREVIEW_NAV = {
-  role: "owner", configured: true, industry: { slug: "dental", name: "Dental clinic" }, operations_label: "Clinic operations",
-  modules: PREVIEW_WORKSPACE.modules.map((slug) => ({ slug, enabled: true, available: true })), location: "New York, US", logo_url: null, phone: null,
-};
-
+// Development preview only (never in a production build): /app/preview?industry=<slug> shows a sample workspace for
+// dental (the default), hvac, restaurant or beauty-salon (web/src/preview/previewIndustries.js). The menu comes from
+// the sample instead of the database.
 function Preview() {
+  const { workspace, nav } = previewFor(new URLSearchParams(window.location.search).get("industry"));
   return (
     <Workspace
-      workspace={PREVIEW_WORKSPACE}
-      workspaces={[PREVIEW_WORKSPACE]}
+      workspace={workspace}
+      workspaces={[workspace]}
       onSwitch={() => {}}
       email="preview@zellavoice.com"
       base="/app/preview"
       onSignOut={() => { window.location.href = "/app"; }}
       onReload={() => {}}
-      navPreview={PREVIEW_NAV}
+      navPreview={nav}
     />
   );
 }

@@ -2049,6 +2049,18 @@ it: billing_checkout_holds, CodeAnt on #604; when the start itself refuses, anot
 preparing checkout is left to the sweep, CodeAnt on #604), the billing worker sweeps each run. Anything that may have reached Stripe keeps the hold. Built, not
 applied or deployed.
 
+- **CRM redesign (owner, 9 Dec 2026):** the business CRM is redesigned on the structure from the 8 Dec CRM review: about 20
+  menu entries in five groups (Today, Customers, Inbox, Receptionist and growth, Team and settings), one home per job,
+  the industry's own words everywhere, professional and lively within `docs/DESIGN_SYSTEM.md`, phone layouts from UXKIN
+  references (D-82), every page mapped to an existing feature, reviewed after building. Approach: foundation first, then
+  batches; each batch goes live when the owner merges it. Settings is the first batch, designed specialist first (the
+  owner, 9 Dec). Spec and plan: `docs/superpowers/specs/2026-12-09-crm-redesign-design.md`,
+  `docs/superpowers/plans/2026-12-09-crm-redesign.md`; feature map `docs/superpowers/specs/crm-feature-map.md`. Phase 1
+  adds the menu model (`web/src/navigation/navGroups.js`, not yet the live menu), the words layer (`makeTerm`,
+  `termSentence`), the building blocks (`web/src/ui/`) and a dev-only preview (`/app/preview?industry=<slug>`;
+  add `&menu=new` for the grouped menu, which is how the mock-ups are shown; the standalone mock-up and `/app/mockup`
+  were removed). The stored industry words fix (sentence case, US spelling) is a separate pull request.
+
 ## 6. Lessons learnt (don't repeat these)
 
 - **Rehearse the whole release, not each file (5 Dec 2026):** each migration's own suite builds only the files it needs,

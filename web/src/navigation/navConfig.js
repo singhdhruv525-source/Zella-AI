@@ -105,12 +105,16 @@ export const NAV_ITEMS = [
 //   access: { role, modules: Set of enabled module slugs, recordTypes: [...], operationsLabel, configured,
 //             capabilities: zella_capabilities() result or undefined }
 //   term:   the business's words (makeTerm)
-export function buildNavigation(access, term) {
-  const allowed = (item) =>
-    (!item.module || access.modules.has(item.module)) && (!item.roles || item.roles.includes(access.role))
+// The four checks every menu entry passes: module, role, capability (navConfig and navGroups share it).
+export function itemAllowed(access, item) {
+  return (!item.module || access.modules.has(item.module)) && (!item.roles || item.roles.includes(access.role))
     && capabilityOn(access.capabilities, item.capability)
     // pages that only exist once the capabilities update is applied (Money's tables come with it)
     && (!item.capabilityRequired || Boolean(access.capabilities?.[item.capability]));
+}
+
+export function buildNavigation(access, term) {
+  const allowed = (item) => itemAllowed(access, item);
   const shape = (item) => ({ ...item, label: typeof item.label === "function" ? item.label(term) : item.label });
 
   const items = NAV_ITEMS.filter(allowed).map((item) => {
