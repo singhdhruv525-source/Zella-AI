@@ -5,7 +5,7 @@
 
 import { moneyText, decimalText } from "../lib/money.js";
 import { formatInstant, viewerZone } from "../lib/time.js";
-import { TIERS, tierLabel } from "../lib/tiers.js";
+import { TIERS, tierLabel, hasWebCrm } from "../lib/tiers.js";
 import { bpText } from "../admin/planDiscount.js";
 
 export const READY = Object.freeze(TIERS.map(([k]) => k).filter((k) => k !== "custom"));
@@ -226,6 +226,8 @@ export function compareRows(options, interval = "monthly") {
       return show === "money" ? money(v) : show(v);
     }),
   })).filter((r) => r.cells.some((c) => c !== ""));
+  // not a price list limit: which plans get the web CRM (D-278)
+  rows.push({ label: "Web CRM", cells: PLAN_KEYS.map((k) => FLAG[String(hasWebCrm(k))]) });
   return { cols, rows };
 }
 

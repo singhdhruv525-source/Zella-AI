@@ -829,6 +829,11 @@ list's counts (owner, 4 Dec 2026); the add-ons list's "9 Essentials" names a sub
 | Web CRM (the app is on every plan) | no, app only | yes | yes | yes |
 | Activation | 3 business days | 5 business days | 7 business days | 10 to 15 business days |
 
+The plan cards (`web/src/plan/PlanCards.jsx`, used by the Create Business plan step now and by the CRM's plan change
+once built) end each card with **Web CRM and app** and a tick on Nova, Apex and Custom, or **App only, no web CRM** and a
+cross on Core; Compare plans has a Web CRM row (D-278, `web/src/lib/tiers.js` `webCrmLine`). Tested locally only:
+`web/tests/webCrmAccess.test.mjs`, `tests/browser/plan-step.cjs`.
+
 Custom is for at least 10 users **and** (4 or more locations **or** 3,000 or more minutes a month), counted on the business's real size,
 with a written "Why Custom". A request that falls below the current minimum price by the time it is approved needs a
 written reason; the approver may type it while approving (saved with their name and time, audited), otherwise the

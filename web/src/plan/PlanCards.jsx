@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { Badge } from "../wizard/fields";
 import { PLAN_KEYS, billingNote, cardView, compareRows, minimumText, priceListLabel } from "./planModel.js";
-import { tierLabel } from "../lib/tiers.js";
+import { tierLabel, webCrmLine } from "../lib/tiers.js";
 import "../billing.css";
 import "../settings/settings.css";
 
@@ -62,6 +62,12 @@ function Limits({ lines }) {
   );
 }
 
+// "Web CRM and app" with a tick, or "App only, no web CRM" with a cross (D-278); the words carry it, the icon repeats it
+function WebCrm({ tier }) {
+  const l = webCrmLine(tier);
+  return <p className={`ps-access is-${l.tone}`}><Icon name={l.icon} />{l.text}</p>;
+}
+
 function SkeletonCard() {
   return (
     <div className="ps-plan is-skel" aria-hidden="true">
@@ -100,7 +106,7 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
         <h2 id={`${id}-h`}>Choose a plan</h2>
         {label && <span className="ps-admin-note">{label}{changedAt ? `, updated ${changedAt}` : ""}</span>}
       </div>
-      <p className="ps-incl"><Icon name="check" />Every plan includes the AI receptionist and CRM.</p>
+      <p className="ps-incl"><Icon name="check" />Every plan includes the AI receptionist and the Zella Voice app with its CRM.</p>
 
       {phase === "nolist" ? (
         <div className="banner-warning is-band" role="alert">
@@ -137,6 +143,7 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
                         {head}
                         <div className="ps-blurb">For larger businesses<span>Custom pricing</span></div>
                         {minimum && <div className="ps-min" id={`${id}-min`}>{minimum}</div>}
+                        <WebCrm tier={k} />
                       </div>
                     );
                   }
@@ -147,6 +154,7 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
                       <div className="ps-price">{c.price}<span className="ps-unit">{c.per}</span></div>
                       <div className="ps-setup">{c.setup}</div>
                       <Limits lines={c.limits} />
+                      <WebCrm tier={k} />
                     </div>
                   );
                 })}
