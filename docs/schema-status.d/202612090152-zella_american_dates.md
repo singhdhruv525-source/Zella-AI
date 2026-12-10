@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_american_dates.sql` | American date order in every date a person reads (owner decision AA27; `BRD-3`): milestone notes "(due Mar 15, 2027)", the moments notice "since Dec 14, 2026", the dispute alert's respond-by on the business's clock with its UTC offset; replaces `zella_milestone_save`, `zella_milestone_done`, `zella_check_business_moments`, `zella_stripe_dispute_record`; internal keys unchanged | Four function bodies; **built, not applied**; rollback `sql/rollback/zella_american_dates_rollback.sql`; tests `tests/datetime/run.sh` (230 checks; a check refuses any day-before-month `to_char` format in a public function) |

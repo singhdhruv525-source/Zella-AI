@@ -25,7 +25,7 @@ DB=${DB:-zt6b_sns_$$}   # one database per run, dropped by exact name at the end
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 F="$REPO/sql/zella_shared_number_stop.sql"; R="$REPO/sql/rollback/zella_shared_number_stop_rollback.sql"
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_shared_number_stop || exit 1
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 rb() { "$REPO/sql/rollback/run.sh" "$R" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1; }

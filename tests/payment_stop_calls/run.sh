@@ -134,7 +134,7 @@ for x in "--migration $F" "--migration $VF" "--lock $F" "--lock $VF" "$RB" "$VRB
 done
 [ -z "$VSHAPE" ] && ! grep -qi 'validate constraint' "$F" \
   && ok "each file and each rollback is one transaction, the lock first (validate.py); this file never scans the check" || bad "shape:$VSHAPE; validate in the main file: $(grep -ci 'validate constraint' "$F")"
-NEXT=$(grep -v '^\s*#' "$REPO/docs/admin/deploy-order.txt" | awk 'NF {print $1}' | grep -A1 -x 'zella_payment_stop_calls' | tail -1)
+NEXT=$(node "$REPO/scripts/deploy_order.mjs" | awk 'NF {print $1}' | grep -A1 -x 'zella_payment_stop_calls' | tail -1)   # docs/admin/deploy-order.d
 [ "$NEXT" = zella_payment_stop_calls_validate ] && ok "deploy order: the validate file comes right after this one" || bad "deploy order: after zella_payment_stop_calls comes '$NEXT'"
 CKF=$(CK)
 [[ "$CKF" == *" NOT VALID false" ]] && ok "after this file the check is added, NOT VALID (no scan under its lock)" || bad "after the file: $CKF"

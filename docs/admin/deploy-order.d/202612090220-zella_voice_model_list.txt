@@ -1,0 +1,2 @@
+sql: sql/zella_voice_model_list.sql
+skip: needs the owner's platform setting voice_llm_vapi_models (the model ids are configuration, never in the repository)

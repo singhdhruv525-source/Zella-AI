@@ -15,7 +15,7 @@ ensure_template() {
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
   # rebuilt whenever its inputs change: the base, and every file it applies (their content), kept as the database comment
   local want; want=$(cd "$REPO" && { echo "$BASE"; cat sql/zella_writing_cleanup.sql tests/industry_data/production_zella_sensitive_industry.sql tests/alert_rules_email/prod_claim_admin_alert_email.sql docs/SCHEMA_STATUS.md;
-    for m in $(grep "built, not applied" docs/SCHEMA_STATUS.md | sed -n 's/^| `\([^`]*\)\.sql`.*/\1/p'); do case " $MINE " in *" $m "*) ;; *) cat "sql/$m.sql";; esac; done; } | md5sum | cut -c1-32)
+    for m in $(cat docs/SCHEMA_STATUS.md docs/schema-status.d/*.md | grep "built, not applied" | sed -n 's/^| `\([^`]*\)\.sql`.*/\1/p'); do case " $MINE " in *" $m "*) ;; *) cat "sql/$m.sql";; esac; done; } | md5sum | cut -c1-32)
   if [ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TEMPLATE'")" = "$want" ]; then return 0; fi
   "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $TEMPLATE" > /dev/null || exit 1
   "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists ${TEMPLATE}_build" -c "create database ${TEMPLATE}_build template $BASE" > /dev/null || exit 1
@@ -23,7 +23,7 @@ ensure_template() {
   for f in sql/zella_writing_cleanup.sql tests/industry_data/production_zella_sensitive_industry.sql tests/alert_rules_email/prod_claim_admin_alert_email.sql; do
     "${P[@]}" -d "${TEMPLATE}_build" -f "$REPO/$f" > /dev/null 2>&1 || { echo "template build failed at $f"; exit 1; }
   done
-  for m in $(grep "built, not applied" "$REPO/docs/SCHEMA_STATUS.md" | sed -n 's/^| `\([^`]*\)\.sql`.*/\1/p'); do
+  for m in $(cat "$REPO/docs/SCHEMA_STATUS.md" "$REPO"/docs/schema-status.d/*.md | grep "built, not applied" | sed -n 's/^| `\([^`]*\)\.sql`.*/\1/p'); do
     case " $MINE " in *" $m "*) continue;; esac
     "${P[@]}" -d "${TEMPLATE}_build" -f "$REPO/sql/$m.sql" > /dev/null 2>&1 || { echo "template build failed at $m"; exit 1; }
   done

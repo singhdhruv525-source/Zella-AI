@@ -1,0 +1,2 @@
+# D-95 (#278): after zella_tool_policy_shared (and #725 zella_callback_customer, applied 7 Dec), whose zella_create_callback it accepts (9285ad0b, 8786da22); the next line's zella_emergency_callback_late_failure (#292) changes that function again and accepts this file's results (b4101afb, 2390e0c9)
+sql: sql/zella_one_callback_per_transfer.sql

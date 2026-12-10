@@ -10,6 +10,7 @@ Table purposes and groups are kept by hand below: a new table without an entry i
 so the gap is visible. Keep this file and the generated document in the same pull request.
 """
 import argparse
+import re
 import json
 import subprocess
 import sys
@@ -17,6 +18,8 @@ import sys
 # group, then table -> one-line purpose
 GROUPS = [
     ("Tenancy, people and access", {
+        "ownership_transfers": "A business's ownership transfer: a code to the owner, the new owner accepts, a 48 hour wait, then the roles swap (AA31; only the code's hash is kept).",
+        "support_access_grants": "Read-only support access to one business for one ticket, 2 hours, visible to the business, every view audited (AA32).",
         "businesses": "One row per business (tenant): name, industry, status, time zone, plan link.",
         "business_members": "A person's membership in a business and their role (owner, admin, manager, staff, viewer).",
         "business_invitations": "Team and owner invitations: email, role, token, expiry, who accepted.",
@@ -35,6 +38,8 @@ GROUPS = [
         "legal_documents": "Versions of the terms and policies people accept.",
         "legal_acceptances": "Who accepted which legal document version, and when.",
         "audit_logs": "Append-only record of every privileged action. Only the server can write it.",
+        "rollback_approvals": "A Zella Voice owner's approval to undo one guarded security rule: the migration, who approved and why, a 24-hour expiry, used once (server only, no policies, no grants).",
+        "tenant_mismatches": "Refused cross-business requests, for investigation: the trusted and the other business, scope, function, reason and record IDs only (append only, server only; no business_id column, so no business export includes it).",
         "zella_function_archive": "Original function definitions a migration replaced, kept for its exact rollback (server only, no tenant data).",
         "zella_migration_values": "Values a migration replaced (for example retention periods), kept so its rollback puts back exactly what it found (server only, no tenant data).",
         "platform_report_runs": "One weekly platform summary per week for Zella Voice admins (counts only; server only, read through zella_admin_weekly_reports with reports.view).",
@@ -83,6 +88,7 @@ GROUPS = [
         "business_usage_preferences": "What a business wants to happen near or over its usage limits.",
     }),
     ("Customers and CRM", {
+        "zella_customer_merges": "The merge ledger: which customer was merged into which in a business, and when, so later readers can tell a merged record from a new one (server only).",
         "customers": "A person the business serves (caller, client, patient, guest). Leads are customers not yet converted.",
         "customer_pending_changes": "A new email or phone a caller gave by phone for a customer on file, waiting for the team to approve.",
         "customer_relationships": "Verified links between people (parent, guardian, partner) with what each may do.",
@@ -119,7 +125,10 @@ GROUPS = [
         "assignment_rules": "How new work is assigned to staff, and when to alert about unassigned work.",
     }),
     ("Calls and the AI receptionist", {
+        "released_phone_numbers": "Each released Zella Voice number and the business it last belonged to: only that business gets it back, any other only through an approved number move (server only).",
+        "released_phone_ids": "The voice provider phone ID of each released number that had one, under the same rule (server only).",
         "ai_call_verification_failures": "Failed booking checks per phone call (name and date, or confirmation code), three then a message (server only).",
+        "concurrent_call_limit_reasons": "Why a Zella Voice owner set a business's calls-at-the-same-time limit: old and new limit, reason, who, linked audit row (server only).",
         "calls": "Every inbound and outbound call: numbers, status, outcome, summary, transcript (role-restricted).",
         "call_messages": "Messages the receptionist took for the business.",
         "call_insights": "AI call intelligence results (topics, sentiment) when switched on.",
@@ -179,11 +188,17 @@ GROUPS = [
         "table_events": "History of table changes.",
     }),
     ("Messages and conversations", {
+        "texting_registrations": "A business's texting registration (10DLC), a record only; no row means not started.",
+        "business_texting_pauses": "A business's texting paused for a carrier spam flag (AA33); lifted only by the owner or the partner.",
+        "business_document_links": "Signed links to one document of one business, 7 days; only the SHA-256 of the code is kept.",
+        "business_documents": "Receipts and confirmations behind signed links; the facts are fixed when made, amounts in cents.",
+        "business_purge_notices": "Data deletion notices (M18): the address is kept only until the notice is finished, with no key to the business.",
         "conversations": "A thread with a customer on one channel.",
         "conversation_messages": "Messages in a conversation.",
         "conversation_notes": "Staff notes on a conversation.",
         "message_templates": "Text and email templates (platform defaults and business copies).",
         "message_drafts": "Suggested messages waiting for staff approval.",
+        "inbound_sms_routes": "One row per inbound text event the Event Router routed: business and result, so each event is handled once (server only).",
         "sms_messages": "Every text prepared, sent, skipped or received, with status.",
         "zella_sms_stop_line_days": "One row per business, hashed customer number and local day: whether a typed inbox reply that day already carried the exact stop line (confirmed once it was sent), so the line is added at most once a day (D-245, D-249; server only, no phone number kept).",
         "email_messages": "Every email prepared, sent or skipped, with status.",
@@ -218,7 +233,7 @@ GROUPS = [
         "integration_secrets": "References to secrets for integrations (values in Vault).",
         "provider_health": "Latest health check per provider.",
     }),
-    ("Locations (sql/zella_location*.sql; built, not applied: listed once applied)", {
+    ("Locations (sql/zella_location*.sql)", {
         "locations": "A business's locations: one main named after it, more within its plan; status setting up, live, paused or closed.",
         "location_settings": "Only what is changed for one location (time zone, address, hours, closed days, greeting, transfers, services, knowledge).",
         "member_locations": "Members limited to chosen locations; no rows means every location.",
@@ -233,7 +248,6 @@ GROUPS = [
         "location_test_calls": "Setup test calls asked for a location's own number, in request order, with the number choice they tested.",
         "location_number_choices": "How each location gets its own number: a new number order or its own number forwarded, with its revision.",
         "location_close_moves": "What a closing location's bookings and callbacks became: moved, canceled, left, callbacks moved, messages or drafts.",
-        "location_email_intents": "Location and number confirmation emails waiting to be written into the platform outbox, one per event.",
     }),
     ("Offers, reviews and growth", {
         "offers": "Platform offers and promotions.",
@@ -246,6 +260,9 @@ GROUPS = [
         "reviews": "Reviews received and the reply drafts waiting for owner approval.",
     }),
     ("Billing and usage", {
+        "billing_extra_lines": "Paid extra locations and numbers on a business's Stripe subscription.",
+        "billing_next_bill_previews": "Stripe's preview of each business's next bill, kept with the time it was read.",
+        "payment_stop_events": "One row per business for its latest failed payment stop: when it began and ended, and whether it was only a dry run while payment_stop_live is off.",
         "plans": "Shared (standard) plans, for later. Readable only by billing admins and members of a business on that plan.",
         "business_plans": "Each business's own plan, versioned: tier label, price, setup fee, allowances, languages, trial; a change is a new version.",
         "billing_pack_catalog": "The fixed add-on pack prices (minutes, texts, emails).",
@@ -284,6 +301,8 @@ GROUPS = [
         "billing_owner_requests": "The owner's request keys for billing changes made from the CRM (Auto pay today): one row per operation and key with the value asked, so a double submit changes nothing and the same key with another value is refused. Server only (RLS on, no policies).",
         "billing_payment_consents": "The owner's agreement before each payment (the required I agree box): who, when, which business and payment, the exact words shown and their sha256, the terms version, the amount today, whether it recurs and the recurring amount, the add ons covered, and for Pay now when it went with the payment to Stripe (submitted_at: only that agreement buys add ons). One row per agreement: unique on the payment kind, the payment, the sha256 of the words and the exact add ons (codes, keys, prices), so two selections with the same total are two agreements. payment_intent: the PaymentIntent a Pay now press confirms; a paid invoice's add ons come only from the agreement submitted with the intent that paid it. Written only by the owner payment functions after rebuilding the words from server figures; read by the business's active owner; no client writes.",
         "billing_checkout_addons": "The add on packs chosen for an onboarding checkout, at the catalogue price when it started; lines of the same Checkout Session, granted once from that checkout's verified first invoice. Server only.",
+        "billing_checkout_holds": "A billing-api request's 15-minute hold on a business's preparing Stripe Checkout (sha256 of the token only), so the release and the sweep keep a checkout a live request still uses (server only).",
+        "auto_reload_cap_overrides": "A Zella Voice owner's highest auto reload monthly limit for one business, with the reason and who set it; otherwise the plan's limit applies (server only).",
         "billing_checkouts": "One Stripe Checkout attempt for a business's first payment or trial: the plan version, the amount from the plan, the session and its link; one open at a time. Server only.",
         "billing_refunds": "Refund requests and refunds: the payment, the kind (guarantee, setup fee, pack, yearly, error, made outside Zella Voice), the reserved amount in cents, the Zella Voice owner's decision and the Stripe refund. Server only.",
         "billing_disputes": "Chargebacks from Stripe: the payment, amount in cents, reason, respond by date and outcome (open, won, lost); the account is suspended while one is open. Server only.",
@@ -468,7 +487,8 @@ def main():
         w(f"| `{j[0]}` | {j[1]} | {j[2]} |\n")
     w("\n## Contents\n\n")
     for title, g in GROUPS:
-        anchor = title.lower().replace(",", "").replace(" ", "-")
+        # GitHub's heading id: lower case, punctuation other than "-" and "_" dropped, spaces to "-" (CodeAnt on #769)
+        anchor = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
         w(f"- [{title}](#{anchor}): {', '.join(f'`{n}`' for n in g if n in tables)}\n")
     if missing:
         w(f"- [Not yet described](#not-yet-described): {', '.join(f'`{n}`' for n in missing)}\n")

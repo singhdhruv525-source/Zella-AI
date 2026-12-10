@@ -9,6 +9,8 @@
 # status; rollback exact and twice, keeping every row; drift refused.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only (SEC-4).
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr7_memberrole}
+# the file is applied on production (8 Dec 2026, sql/MANIFEST): the base is production just before it
+AIPHONE_UNTIL=zella_admin_member_role
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_admin_member_role.sql"; RB="$REPO/sql/rollback/zella_admin_member_role_rollback.sql"
 SIG='zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'

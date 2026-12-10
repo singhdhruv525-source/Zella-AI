@@ -1,13 +1,13 @@
 # Zella Voice: the files of sql/ from before the schema baseline (sql/baseline, captured read only on 4 Nov 2026).
 # One file of sql/ per line, without ".sql". Production's state after them is the baseline itself, so they are neither
-# in sql/MANIFEST (files applied after the baseline) nor pending (docs/admin/deploy-order.txt).
+# in sql/MANIFEST (files applied after the baseline) nor pending (docs/admin/deploy-order.d/).
 #
 # Source (5 Dec 2026): every file of sql/ that is not in sql/MANIFEST and came in with the repository's first import
 # (5 Nov 2026), and none of them recorded as "built, not applied" in docs/SCHEMA_STATUS.md. Every file added since then
 # and not in sql/MANIFEST is "built, not applied" there, and is pending. tests/lib/live_check.sh proves the baseline plus
 # sql/MANIFEST is production.
 #
-# Rules: never add a file written after the baseline here. A new migration goes into docs/admin/deploy-order.txt; once
+# Rules: never add a file written after the baseline here. A new migration adds its file to docs/admin/deploy-order.d/; once
 # it is applied to production it moves to sql/MANIFEST (docs/admin/DEPLOY_ORDER.md). tests/release_rehearsal/run.sh
 # refuses a file that is in two lists, or in none.
 hardening
