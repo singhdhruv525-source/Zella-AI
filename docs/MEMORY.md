@@ -1636,10 +1636,49 @@ most often needed:
 
 - **One list of audit actions, alert kinds and permissions (PLT-08, 16 Nov 2026):** they live in
   `web/supabase/functions/_shared/catalog.json`. `tests/catalog/drift_test.mjs` runs in `npm run lint` and fails when SQL,
-  an edge function module, n8n or the web app uses a name that isn't listed, or a listed name is no longer used. No CI
-  yet: adding GitHub Actions is the owner's choice. The Audit logs page already reads its labels from the list first
-  (`catalog.audit_actions`, falling back to `actionLabel`); pages that still call `web/src/ownerFormat.js`'s
+  an edge function module, n8n or the web app uses a name that isn't listed, or a listed name is no longer used. It
+  runs locally only: the one GitHub Actions workflow is the model name check below. The Audit logs page already reads
+  its labels from the list first (`catalog.audit_actions`, falling back to `actionLabel`); pages that still call `web/src/ownerFormat.js`'s
   `ACTION_LABELS` directly move to the list next (PLT-08 part 2).
+
+- **Model name check on every pull request (REL-11, owner request, 5 Dec 2026):** `.github/workflows/model-names.yml`
+  runs `scripts/check-model-names.mjs` (tested by `scripts/check-model-names.test.mjs`, node only, no dependencies). It
+  checks only what a pull request adds: added lines in every file, commit messages, and the title and body. The names it
+  knows (`MODEL_NAME_PATTERNS`): the vendor's own family names after "Claude", GPT of every version and the chat
+  product's name, the "o" reasoning series written as a model (with a suffix or after the company's name; a bare "o1"
+  is also a diagram node, so it passes), and the Google and Meta families (CodeAnt on #279). Plain
+  "Claude", "Claude Code", claude.ai and claude.com links and the trailer `Co-Authored-By: Claude <noreply@anthropic.com>`
+  pass. Commit messages dated before 6 Dec 2026 00:00 UTC only warn, so open pull requests are not blocked by history
+  that can't be rewritten (no force-push); squash merge keeps those trailers out of main. No path is allowed yet
+  (`ALLOWED_PATHS` is empty): model ids already sit in settings defaults and applied migrations, kept as history (D-191),
+  and in one test that asserts no message names a model (60 hits on 26 lines in 10 files on main f2dfd3b6, 8 Dec 2026;
+  85 hits on 50 lines in 27 files on 5 Dec), and a pull request that adds such a line again fails until the owner approves allow-list
+  entries or a fix (open decision, listed in that pull request). It is the first GitHub Actions workflow in the
+  repository. Making it a required check is a branch protection setting only the owner changes.
+  Limits a reviewer should know: a commit's date is set by whoever commits, so a backdated new commit only warns (the
+  warning is still shown on the pull request); and the workflow runs on `pull_request_target`, so GitHub runs the
+  base branch's copy of the workflow and the job runs the base branch's `scripts/check-model-names.mjs` (CodeAnt
+  round 5 on #279: on `pull_request` a pull request's own copy of the workflow runs, so it could delete the check's
+  steps and still pass). That event runs with the base repository's token, so the pull request is data only: the base
+  is checked out as the code that runs (`base/`), the pull request's head into its own folder (`pr/`), and nothing
+  from `pr/` is installed or run (no npm, no tests, no script of its own); the base checker reads `git diff
+  base...head` there, read with `--text --no-textconv` so the pull request's own `.gitattributes` (`* -diff`, a diff
+  driver) or a NUL byte can't turn its added lines into "Binary files differ" (reviewer P2 on #279); neither checkout keeps credentials and the token is read only (`contents: read`). The checker's
+  own tests run locally and in review, not in this job. With no checker on the base branch the job fails, never
+  running the pull request's. The pull request that adds the workflow (#279) gets no run of its own, since its base
+  has none yet. The check still holds only once branch protection on `main` requires it: the owner sets that, and a
+  change to the workflow is then
+  merged only after the owner reviews it. A name split over two added lines is found for GPT too ("GPT-" at the end of
+  one line), and the claude.ai and claude.com mask is anchored on the host, so a host such as notclaude.com is checked.
+  Each commit message is read whole, the body is checked whole, and added lines next to each other in a file are
+  checked together, so a name split over two lines still fails; so is an added line with the unchanged lines next to it
+  (the diff is read with 2 lines of context), so a name the pull request completes against an old line fails too, while
+  a name wholly in unchanged lines isn't reported (CodeAnt nitpick on #279).
+  Open for the owner (8 Dec 2026): the co-author trailer that Claude Code sessions are told to add names the model
+  family and version, so every new commit with it fails this check (D-186 blocks every new commit with a model name).
+  Run against the last 195 commits on main, the check finds 67 such commits after the cutoff. Before this check is
+  turned on, the owner chooses: sessions use the plain `Co-Authored-By: Claude <noreply@anthropic.com>` trailer, or the
+  trailer becomes an approved exception.
 
 - **Incident updates never notify businesses by default (OPS-12, 16 Nov 2026, recommended default taken):** an update
   is internal unless the admin ticks Tell all active businesses (`p_notify`, false by default, in
