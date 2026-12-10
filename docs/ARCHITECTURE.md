@@ -510,7 +510,7 @@ Each assistant loads only its own business's:
 
 | ID | Requirement |
 |---|---|
-| REQ-VOX-ISO-02 | Inbound **and** outbound assistants are per business (or built per call from that business's settings); no shared assistant carries business data. |
+| REQ-VOX-ISO-02 | Every business (later every location) has its own saved Vapi assistant, used for its incoming and outgoing calls; a call may instead get one built per call from that business's settings. No shared assistant carries business data, and no business's call uses a shared assistant or another business's number. (Owner, 9 Dec 2026, D-276, `AI-10`. Current state: not built; incoming calls get the assistant built per call, and outgoing calls use one shared assistant and number while `calls_live` is off, G-45. Design: `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md`.) |
 | REQ-VOX-ISO-03 | Tool results contain only the bound business's data; customer lookups match only inside it. |
 | REQ-VOX-ISO-04 | Transfer numbers are resolved server-side from the bound business; the model never sees them. |
 | REQ-VOX-ISO-05 | Webhook replays and duplicates are idempotent per business and provider call ID. |
@@ -1645,7 +1645,7 @@ sequenceDiagram
 
 | ID | Requirement |
 |---|---|
-| REQ-VOX-01 | The assistant is assembled **per call** from current settings; every delivery is recorded (`served`, `not_ready`, `unknown_number`). |
+| REQ-VOX-01 | The assistant is assembled **per call** from current settings (D-276: a saved assistant when built; per call until then); every delivery is recorded (`served`, `not_ready`, `unknown_number`). |
 | REQ-VOX-02 | If the business is not ready or the database is unreachable, a **standby assistant** answers, takes a message and promises a callback; the message is stored once recovered. |
 | REQ-VOX-03 | Tools: check hours; search knowledge; look up / update caller; check availability; book / find / reschedule / cancel appointment; take message; request follow-up; report emergency; transfer to a person; report unanswered question; look up order (if Orders on). Each is idempotent per tool-call ID, permission- and capability-checked, answered within budget (DB step p95 < 800 ms; whole request well under the provider timeout). |
 | REQ-VOX-04 | Facts only from tools and `ready` knowledge; read back before committing; never advise on medical/legal/financial matters; emergencies → emergency services first; identify as an assistant if asked. |
@@ -4447,7 +4447,8 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-202 | An uncollectible plan bill shows "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you." Support works through the bill with the business; no outcome is promised (`BRD-5`). Updated by D-220: an uncollectible bill comes back through the Pay to resume checkout (#702). | §17 |
 | D-203 | Revoking supabase_admin's default function grants from anon and authenticated (with the grants added to the version fingerprint) joins the small pull request queue; applying it needs its own approval. | §20, `SEC-6` |
 | D-204 | The entry-point authentication sweep's gaps are fixed as small pull requests after the payment-stop series. | §20, `SEC-11` |
-| D-205 | Held: outbound calls use one shared Vapi assistant and number today (G-45); the owner's plan is one personal Vapi assistant per business, scope held until the current work is done. | §13, `COM-11` |
+| D-205 | Superseded by D-276 (9 Dec 2026). Was held: outbound calls use one shared Vapi assistant and number today (G-45); the owner's plan is one personal Vapi assistant per business, scope held until the current work is done. | §13, `COM-11` |
+| D-276 | 9 Dec 2026: every business gets its own saved Vapi assistant, created when it is ready to go live, used for its incoming and outgoing calls on its own number, updated automatically on publish and removed when the business is closed; every business keeps its own knowledge base. Design only, not built: `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md`; the owner approved the new `AI-10` and REQ-VOX-ISO-02 wording and the knowledge cap answers C-1 to C-3 the same day ("Accept all (Recommended)"). | §6.7, §11, §13, §16, `AI-10`, `COM-11` |
 | D-206 | While paused for non-payment, Buy for add-on packs is hidden, with a line saying it comes back once paid. | §17, `BIL-6` |
 | D-207 | A paused business's owner or admin gets a Contact support button in the payment alert, pre-filled "Billing: paused for payment"; since D-220 the main action for an uncollectible bill is Pay to resume, with Contact support as a link. | §17 |
 | D-208 | CRM pages not yet updated for the payment stop are swept in a follow-up pull request; the payment-stop switch stays off until every page is swept, and meanwhile they show a plain refusal ("Nothing was saved"). | §17, `ARC-8` |

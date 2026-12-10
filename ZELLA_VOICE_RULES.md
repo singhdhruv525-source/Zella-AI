@@ -468,7 +468,7 @@ flowchart TD
 - `AI-9` **Respect the caller's time:** greet within 1 second of answer, keep calls focused, no upselling unless the business enabled it and the caller is booking.
 
 ### 11.2 Engineering
-- `AI-10` The assistant is assembled **per call from live settings**; no manual sync.
+- `AI-10` **Every business has its own saved assistant, kept in step with its live settings by the system.** A call uses it only while it matches those settings, and otherwise gets one built per call from the same settings. Nobody syncs or edits it by hand. (Owner, 9 Dec 2026, D-276, "Accept all (Recommended)"; replaces "The assistant is assembled per call from live settings; no manual sync". Current state: not built yet; until it is, every call gets the assistant built per call from live settings.)
 - `AI-11` The available tools match the business's **capabilities and plan**; the server refuses anything else regardless.
 - `AI-12` **Every tool call returns exactly one answer**, matched to its ID, in under 800 ms at p95 for the database work, and always within the provider's timeout with a safe failure.
 - `AI-13` **Retries are idempotent:** a repeated tool call returns the first result.
