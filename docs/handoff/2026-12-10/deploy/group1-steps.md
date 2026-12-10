@@ -1,4 +1,4 @@
-# Zella Voice: group 1 deploy (9 Dec 2026)
+# Zella Voice: group 1 deploy (prepared 9 Dec 2026, deployed by the owner 10 Dec 2026)
 
 All checks passed before this:
 - the code on main equals the deployed snapshot b53172dc;

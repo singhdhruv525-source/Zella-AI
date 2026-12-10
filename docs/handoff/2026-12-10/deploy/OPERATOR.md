@@ -1,4 +1,10 @@
 # One-part deploy operator (owner approved 9 Dec: 98-file deploy, one confirmation prompt per part)
+
+**Record only, do not run again.** All 98 files are applied. Parts B1 and B2 went in with this procedure; the owner
+then pasted B3 to B5 into the Supabase SQL editor themselves, which writes no `schema_migrations` row (HANDOFF section 2,
+`deploy-log.md`). So step 2's "newest migration is the previous part's" check and step 3's apply do not describe B3 to
+B5, and running this procedure now would try to apply applied files again. Check production with the fingerprint
+instead (`fingerprint-query.sql`).
 Supabase project pffqxlumqhjdbzvvoszm. Scratchpad = /tmp/claude-0/-home-user-zella-ai/58823c8d-9af3-5361-a674-6d6aa3bb79c6/scratchpad.
 Parts (in order): b3_part1..4, b4_part1..5, b5_part1..2 in deploy-plan/. Migration name = zella_max_<part> (e.g. zella_max_b3_part1).
 Expected file md5s: see deploy-plan/parts.md5.

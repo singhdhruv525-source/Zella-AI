@@ -56,9 +56,9 @@ index 000000000..f0444dce2
 +     s as (insert into public.sms_messages (business_id, customer_id, direction, status, from_number, to_number, message_body)
 +           select business_id, id, 'inbound', 'received', '+15555550187', '+15555550100', 'EXRBSECRET text' from c returning id),
 +     j as (insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, attempts, claim_token, claimed_at, started_at, progress)
-+           select u.id, 'Test export', c.business_id, 'Export rollback race', 'running', 1, gen_random_uuid(), now(), now(), '{"done": ["customers"]}' from c, u returning id)
++           select u.id, 'Test export', c.business_id, 'Export rollback race', 'running', 1, gen_random_uuid(), now(), now(), '{"done": ["customers"]}' from c, u returning id),
 +     t as (insert into public.business_export_tables (job_id, table_name, row_count) select j.id, 'customers', 1 from j returning job_id),
-+     r as (insert into public.business_export_rows (job_id, table_name, k, r) select j.id, 'customers', c.id::text, jsonb_build_object('first_name', 'EXRBSECRET') from j, c returning job_id)
++     r as (insert into public.business_export_rows (job_id, table_name, k, r) select j.id, 'customers', c.id::text, jsonb_build_object('first_name', 'EXRBSECRET') from j, c, t returning job_id)
 +select c.business_id || ' ' || c.id || ' ' || u.id || ' ' || j.id from c, u, m, s, j, t, r;
 +SQL
 +)
