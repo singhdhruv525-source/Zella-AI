@@ -830,7 +830,7 @@ list's counts (owner, 4 Dec 2026); the add-ons list's "9 Essentials" names a sub
 | Activation | 3 business days | 5 business days | 7 business days | 10 to 15 business days |
 
 The plan cards (`web/src/plan/PlanCards.jsx`, used by the Create Business plan step now and by the CRM's plan change
-once built) end each card with **Web CRM and app** and a tick on Nova, Apex and Custom, or **App only, no web CRM** and a
+once built) end each card's list with one row, **Web CRM and app** with a tick on Nova, Apex and Custom, or **App only** with a
 cross on Core; Compare plans has a Web CRM row (D-278, `web/src/lib/tiers.js` `webCrmLine`). Tested locally only:
 `web/tests/webCrmAccess.test.mjs`, `tests/browser/plan-step.cjs`.
 

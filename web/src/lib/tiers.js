@@ -19,4 +19,4 @@ export const hasWebCrm = (tier) => WEB_CRM.has(tier);
 // the plan card's line: words first, the tick or cross only repeats them
 export const webCrmLine = (tier) => (hasWebCrm(tier)
   ? { icon: "check", tone: "yes", text: "Web CRM and app" }
-  : { icon: "close", tone: "no", text: "App only, no web CRM" });
+  : { icon: "close", tone: "no", text: "App only" });

@@ -12,7 +12,7 @@ test("only Core is app only", () => {
 });
 
 test("the card line says it in words, with a tick or a cross", () => {
-  assert.deepEqual(webCrmLine("core"), { icon: "close", tone: "no", text: "App only, no web CRM" });
+  assert.deepEqual(webCrmLine("core"), { icon: "close", tone: "no", text: "App only" });
   assert.deepEqual(webCrmLine("nova"), { icon: "check", tone: "yes", text: "Web CRM and app" });
   assert.deepEqual(webCrmLine("custom"), { icon: "check", tone: "yes", text: "Web CRM and app" });
 });

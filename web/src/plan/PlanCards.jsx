@@ -54,18 +54,20 @@ export function BillingChoice({ value, onPick, disabled, note = "" }) {
   );
 }
 
-function Limits({ lines }) {
+// the card's rows: the price list's limits, then which plans get the web CRM as the last row, in the same row style
+function Limits({ lines, tier }) {
   return (
     <ul className="ps-limits">
       {lines.map((parts, i) => <li key={i}>{parts.map(([k, t], j) => (k === "b" ? <b key={j}>{t}</b> : <span key={j}>{t}</span>))}</li>)}
+      <WebCrm tier={tier} />
     </ul>
   );
 }
 
-// "Web CRM and app" with a tick, or "App only, no web CRM" with a cross (D-278); the words carry it, the icon repeats it
+// "Web CRM and app" with a tick, or "App only" with a cross (D-278); the words carry it, the icon repeats it
 function WebCrm({ tier }) {
   const l = webCrmLine(tier);
-  return <p className={`ps-access is-${l.tone}`}><Icon name={l.icon} />{l.text}</p>;
+  return <li className={`ps-access is-${l.tone}`}><Icon name={l.icon} /><span>{l.text}</span></li>;
 }
 
 function SkeletonCard() {
@@ -143,7 +145,7 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
                         {head}
                         <div className="ps-blurb">For larger businesses<span>Custom pricing</span></div>
                         {minimum && <div className="ps-min" id={`${id}-min`}>{minimum}</div>}
-                        <WebCrm tier={k} />
+                        <Limits lines={[]} tier={k} />
                       </div>
                     );
                   }
@@ -153,8 +155,7 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
                       {head}
                       <div className="ps-price">{c.price}<span className="ps-unit">{c.per}</span></div>
                       <div className="ps-setup">{c.setup}</div>
-                      <Limits lines={c.limits} />
-                      <WebCrm tier={k} />
+                      <Limits lines={c.limits} tier={k} />
                     </div>
                   );
                 })}
