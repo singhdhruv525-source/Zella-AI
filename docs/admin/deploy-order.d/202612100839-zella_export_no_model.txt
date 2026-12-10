@@ -1,0 +1,6 @@
+# After #726's block, which says it goes last: this file pins no table list (zella_export_platform_only reads the
+# columns when an export runs) and #726's files don't change zella_export_rows, so their new tables change nothing here.
+# D-96 (#283): needs only production (zella_business_export's zella_export_rows, 4adac748); no file pending on main
+# replaces that function (zella_business_staff_notes changes zella_export_tables only). Before #692's
+# zella_erase_customer_export_copies (not merged), which changes zella_export_rows again and accepts this file's version
+sql: sql/zella_export_no_model.sql

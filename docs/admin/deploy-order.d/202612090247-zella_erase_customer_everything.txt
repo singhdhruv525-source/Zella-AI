@@ -1,0 +1,2 @@
+# #686 (D-139): after zella_erase_customer_lost_reason (#684), whose versions its guard accepts; zella_payment_stop_writes lets the erasure through (its zella_erase_customer frame); after zella_merge_keeps_opt_out (#728) once listed (its guard accepts #728's versions; the two files' edits commute)
+sql: sql/zella_erase_customer_everything.sql
