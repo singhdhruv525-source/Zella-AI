@@ -32,6 +32,16 @@
 -- Rollback: sql/rollback/zella_mfa_policy_gap_rollback.sql (drops only the policies this file added).
 -- Never disables row security; adds no permissive policy (SEC-8); the only grant change is the revoke on the backups.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- ai_call_verification_failures, business_capabilities and platform_alert_rules carry the voice and call path: wait at most 2 seconds for a lock on them, then stop, changing
+-- nothing (AI-12, REL-1); run it again at a quiet moment
+set local lock_timeout = '2s';
 
 do $$
 declare

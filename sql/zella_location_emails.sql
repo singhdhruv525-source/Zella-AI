@@ -26,6 +26,16 @@
 -- Verify: tests/location_emails/run.sh and the platform-emails Deno tests. Rollback: sql/rollback/zella_location_emails_rollback.sql.
 -- Needs the owner's approval before production (NN-4), and the owner's approval of the wording before email_live.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- businesses and business_phone_numbers carry the voice and call path: wait at most 2 seconds for a lock on them, then stop, changing
+-- nothing (AI-12, REL-1); run it again at a quiet moment
+set local lock_timeout = '2s';
 
 do $$
 declare f record;

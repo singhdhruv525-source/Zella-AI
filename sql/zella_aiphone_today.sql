@@ -20,6 +20,13 @@
 -- zella_number_moves.sql, zella_ai_rollouts.sql, zella_emergency_ack.sql (their tables). Safe to run twice.
 -- Verify: tests/aiphone_today/run.sh. Rollback: sql/rollback/zella_aiphone_today_rollback.sql.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare

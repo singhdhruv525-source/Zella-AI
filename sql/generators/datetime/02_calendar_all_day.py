@@ -30,6 +30,8 @@ HEADER = r"""
 -- rewrites them; the trigger and its function are dropped). Tests: tests/datetime/run.sh, n8n/test.mjs.
 """
 NEEDS = [('public.zella_business_moment(uuid,timestamp without time zone,uuid)', 'sql/zella_business_clock.sql')]
+# the trigger or table change locks a table the voice and call path uses: lock_timeout 2s (gen.py, lock_block)
+LOCK_TIMEOUT_TABLES = ['businesses']
 ADDED_SIGS = ['public.zella_calendar_timezone_refresh_trg()']
 ADDED = r"""
 -- ---- a business's time zone changes: its all-day blocks were the old zone's midnights, so its calendars are read

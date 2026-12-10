@@ -41,6 +41,13 @@
 -- DEPLOY: database first, then owner-provision-business, then the web app, each with the owner's approval (NN-4).
 -- Rules: ACC-01, ACC-19, ACC-30, SEC-5, SEC-7, SEC-17, TEN-2, DB-1 to DB-4, DB-12, QA-1.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local search_path = public;
 do $$
 declare item record;

@@ -8,6 +8,16 @@
 -- 07:00-21:00 window, 24 real hours a day, a flat 24 hours when a business has no times) and any number of times
 -- from 0.25 to 48 is accepted again. Then sql/rollback/zella_customer_timezone_rollback.sql can run. Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- automations, businesses and customers carry the voice and call path: wait at most 2 seconds for a lock on them, then stop, changing
+-- nothing (AI-12, REL-1); run it again at a quiet moment
+set local lock_timeout = '2s';
 do $$
 declare s text;
   replaced constant jsonb := '{

@@ -17,6 +17,16 @@
 -- absent or exactly this file's version, otherwise VERSION_MISMATCH. Safe to run twice.
 -- Verify: tests/aiphone_emergency_ack/run.sh. Rollback: sql/rollback/zella_emergency_ack_rollback.sql.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- businesses and calls carry the voice and call path: wait at most 2 seconds for a lock on them, then stop, changing
+-- nothing (AI-12, REL-1); run it again at a quiet moment
+set local lock_timeout = '2s';
 
 do $$
 declare

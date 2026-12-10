@@ -18,6 +18,13 @@
 -- Verify: select jobname, schedule, active from cron.job where jobname = 'zella_cancellations_due'; (active false)
 -- Rollback: sql/rollback/zella_cancellations_job_rollback.sql. Tests: tests/cancellations_job/run.sh.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s constant text := 'public.zella_process_cancellations()'; b constant text := 'public.zella_cancel_due_batch(integer)'; d text;

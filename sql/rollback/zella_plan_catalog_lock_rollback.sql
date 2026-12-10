@@ -7,6 +7,13 @@
 -- exclusive) before those checks, so it never upgrades a lock after them; gives up after 5 seconds of waiting for a lock
 -- (nothing changed; run it again when saves are quiet). Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; d text; v_has boolean := false;

@@ -19,6 +19,13 @@
 -- writes; a business with nothing restored gets no undo row, only a notice. Safe to run twice.
 -- Refuses (ROLLBACK_DRIFT) if its greeting list isn't the migration's (the same md5).
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 create temp table zella_greeting_brand_map (slug text primary key, old_text text not null, new_text text not null) on commit drop;
 insert into zella_greeting_brand_map (slug, old_text, new_text) values

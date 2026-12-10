@@ -4,6 +4,13 @@
 -- (ROLLBACK_DRIFT) when a function has changed since, or while a later date file that uses the words helpers is
 -- applied (roll those back first). No row is changed (DB-4). Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 begin

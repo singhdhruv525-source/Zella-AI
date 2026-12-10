@@ -10,6 +10,13 @@
 -- Verify: tests/location_time_zone/run.sh. Rollback: sql/rollback/zella_location_time_zone_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4).
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare f record;

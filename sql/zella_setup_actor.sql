@@ -16,6 +16,13 @@
 -- (restores the five exactly, drops zella_request_actor). Needs the owner's approval before it is applied to production.
 -- Tests: tests/setup_saves/run.sh. Apply before sql/zella_setup_saves.sql.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 create temp table zella_setup_actor_known (sig text primary key, before_md5 text not null) on commit drop;
 insert into zella_setup_actor_known values

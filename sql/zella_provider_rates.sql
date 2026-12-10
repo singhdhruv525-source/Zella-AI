@@ -16,6 +16,13 @@
 -- Needs sql/zella_platform_approvers.sql. Verify: tests/aiphone_provider_rates/run.sh.
 -- Rollback: sql/rollback/zella_provider_rates_rollback.sql.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare

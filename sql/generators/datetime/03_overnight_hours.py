@@ -43,6 +43,8 @@ HEADER = r"""
 -- tests/datetime/run.sh.
 """
 NEEDS = [('public.zella_offset_instant(text)', 'sql/zella_ai_dates.sql'), ('public.zella_subject_time_zone(uuid,uuid)', 'sql/zella_contact_window.sql')]
+# the trigger or table change locks a table the voice and call path uses: lock_timeout 2s (gen.py, lock_block)
+LOCK_TIMEOUT_TABLES = ['business_hours']
 ADDED_SIGS = ['public.zella_wall_instants(tsrange,text)', 'public.zella_open_ranges(uuid,date,date)']
 ADDED = r"""
 -- the checks are this file's to change only in a whole state: first apply, the old business_hours_check (closes >

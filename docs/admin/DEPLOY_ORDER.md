@@ -259,6 +259,13 @@ unless the transaction is read committed (`ISOLATION_REQUIRED`), then takes
 `select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));` before its version check. Two such files
 run at once then queue, and the second checks what the first committed, so nothing slips in between a check and its
 change. The lock is held to the end of the transaction. First used by `sql/zella_callback_scheduling_edit.sql` (#238).
+A file that also takes a chain's own lock (`zella_billing_chain`, `zella_legal_holds`, `zella_pricing_versions`) takes
+`zella_schema_change` first and the chain's second: one order for every file, so two files never wait on each other's
+lock (deadlock). `sql/rollback/validate.py --lock`, and so the release rehearsal, refuses the other order, counting
+every lock a top level statement or DO block takes (#742). One exception, applied before the rule existed:
+`sql/zella_auto_reload_cap_max.sql` (applied 8 Dec 2026, card 09) and its rollback take `zella_billing_chain` first; an
+applied file is never edited (`DB-7`). Never run that rollback alongside another schema change (one person, one change
+at a time, as below); if it ever needs a different order, a new version-guarded file does it.
 
 The lock orders transactions; it does not decide what the release should be. So one person owns each production change
 from start to finish (`NN-4`): the same person runs the migration or its rollback, never both at once and never
@@ -266,6 +273,38 @@ alongside someone else's run of the same file, then checks the result (the file'
 and only then records it in `sql/MANIFEST` and `docs/SCHEMA_STATUS.md`. A rollback that ends with "already rolled
 back, nothing to do" while an apply of the same file may still be running is not a result: wait for that run to end,
 check the md5s again, and record what is there.
+
+**Lock sweep (8 Dec 2026; HANDOFF build list 1).** Every pending file whose apply or rollback the release rehearsal
+flagged ("no shared schema lock first") now takes it, exactly as above, unless an open pull request changes the file.
+92 files and their rollbacks changed in place (`DB-7`: merged, never applied):
+- right after `begin`: the read committed check (`ISOLATION_REQUIRED`), then
+  `select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));`. The seven billing chain files
+  (`zella_billing_email_fixes`, `zella_extra_line_money_rules`, `zella_onboarding_pack_90_days`, `zella_pack_90_days`,
+  `zella_rollover_minutes_cap`, `zella_stripe_embedded_checkout`, `zella_stripe_owner_pay`) already took the
+  `zella_billing_chain` lock first; they keep it and gain only the read committed check before it, as
+  `sql/zella_checkout_never_sent.sql` does;
+- where the file or rollback locks a table the voice and call path reads or writes (a trigger, index, policy, foreign key
+  or column on `businesses`, `calls`, `appointments`, `customers`, `business_phone_numbers`, `platform_settings`,
+  `ai_agent_configs` and the like; 61 applies and rollbacks in 40 files), then `set local lock_timeout = '2s';` (`AI-12`, `REL-1`;
+  as `sql/zella_merge_ledger.sql`): after the shared lock, so a second schema change still queues for it, but a busy
+  table is never waited on longer than 2 seconds while calls queue behind the file. A file that stops with "canceling
+  statement due to lock timeout" changed nothing: run it again when calls are quiet.
+  Two rollbacks are left without it on purpose, because their suites prove they are meant to wait:
+  `sql/rollback/zella_locations_rollback.sql` waits for a business being created at the same moment
+  (`tests/locations/run.sh`), and `sql/rollback/zella_platform_approvers_rollback.sql` waits for a switch off's lock
+  (`tests/platform_approvers/run.sh`). Whether they should stop instead while calls are live is an open question (AI-12).
+- Nothing else changed: no function body (each function's md5 after every file in deploy order is the same as before
+  the sweep, on isolated builds), no guard, no order. `sql/generators/datetime/gen.py` writes the same lines, so a
+  regeneration keeps them.
+
+Left for the pull request that changes them (20 files, 40 findings of `sql/rollback/validate.py --lock`): #288 for
+`zella_business_email_send`, `zella_closures_local_day`, `zella_email_action_buttons`, `zella_email_emergency_ack`,
+`zella_email_switch_on_cutoff`, `zella_extra_number_capacity`, `zella_live_switches`, `zella_no_card_details`,
+`zella_plan_limits_closed` and `zella_stripe_plan_guard` (superseded, never to be applied); #701 for
+`zella_billing_tab_reads`, `zella_email_industry_updates`, `zella_email_must`, `zella_email_number_moves`,
+`zella_email_read_only`, `zella_email_safety_lines`, `zella_email_texting_pause`, `zella_ownership_transfer` and
+`zella_support_access`; #607 for `zella_number_moves`. The only other finding is `zella_auto_reload_cap_max`'s lock
+order (applied 8 Dec; it leaves the pending list when #745 records the deploy in `sql/MANIFEST`).
 
 ## Texting sender (owner decisions D1 and D8, separate from the steps above)
 

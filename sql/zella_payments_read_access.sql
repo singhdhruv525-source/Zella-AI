@@ -20,6 +20,13 @@
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_payments_read_access_rollback.sql restores the policy and the grant exactly.
 -- DEPLOY: database only, with the owner's approval (NN-4). Rules: TEN-2, TEN-9, SEC-8, DB-1 to DB-4, QA-1.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local search_path = pg_catalog, public;
 
 do $$

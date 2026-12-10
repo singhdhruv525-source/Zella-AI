@@ -20,6 +20,13 @@
 -- Needs the owner's approval before it is applied to production. Rollback: sql/rollback/zella_offers_owner_only_rollback.sql.
 -- Tests: tests/offers_owner_only/run.sh.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 -- replace one exact, unique block of a function; skip when the function already holds the new text
 create or replace function pg_temp.zella_offers_owner_only_swap(p_sig text, p_md5 text, p_old text, p_new text) returns void
