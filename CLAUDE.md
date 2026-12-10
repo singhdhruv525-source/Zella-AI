@@ -20,16 +20,21 @@ Update them in the same pull request as the change:
 
 - **A new or changed feature or page:** update `docs/PRODUCT.md`, and `docs/ARCHITECTURE.md` when the design
   changes (`ARC-11`).
-- **A schema change:** add the purpose of any new table in `docs/generators/backend_schema.py` and list the file in
-  `docs/SCHEMA_STATUS.md` (built, not applied). `docs/BACKEND_SCHEMA.md` shows only what is live: regenerate it from the
+- **A schema change:** add the purpose of any new table in `docs/generators/backend_schema.py`; add the file's own
+  `docs/admin/deploy-order.d/<YYYYMMDDHHMM>-<name>.txt` (its place in the order, `after:` for a real dependency),
+  `docs/schema-status.d/<same key>.md` (its row, built, not applied) and, for its steps in words,
+  `docs/admin/deploy-steps/<YYYYMMDDHHMM>-<topic>.md`. Never edit another pull request's files there: one file per
+  change keeps open pull requests from conflicting. When it is applied, its row moves to `docs/SCHEMA_STATUS.md` and its
+  order file is deleted (the name goes to `sql/MANIFEST`). `docs/BACKEND_SCHEMA.md` shows only what is live: regenerate it from the
   isolated copy of production (`tests/lib/build_live.sh`, the baseline plus `sql/MANIFEST`) in the pull request that
   records the migration as applied to production, never for built but unapplied work (owner, 4 Dec 2026).
 - **A UI change:** follow `docs/DESIGN_SYSTEM.md`, and update it if a token or component changes.
-- **Anything that changes what is live, a decision, or a lesson:** update `docs/MEMORY.md`.
+- **Anything that changes what is live, a decision, or a lesson:** update `docs/MEMORY.md`'s stable sections, or add a
+  dated entry as its own file in `docs/memory.d/` (`<YYYY-MM-DD>-<topic>.md`).
 
 ## Commands
 
-- Database, before a release (`QA-5`): `tests/release_rehearsal/run.sh --keep-going` applies, re-runs and rolls back every pending file of `docs/admin/deploy-order.txt` on an isolated copy of production (without `--keep-going` the applies stop at the first failing file, as a real deploy would; its own tests: `tests/release_rehearsal/test.sh`).
+- Database, before a release (`QA-5`): `tests/release_rehearsal/run.sh --keep-going` applies, re-runs and rolls back every pending file of `docs/admin/deploy-order.d/` (in the order `node scripts/deploy_order.mjs` prints) on an isolated copy of production (without `--keep-going` the applies stop at the first failing file, as a real deploy would; its own tests: `tests/release_rehearsal/test.sh`).
 
 ## Never, without the owner's explicit approval for that specific action
 
