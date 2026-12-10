@@ -21,6 +21,12 @@
 #             sql/baseline plus its own MIGRATIONS list, so some tests fail on production itself: those are listed
 #             (NOTE); a test fails the rehearsal when it passes on the base and fails after the pending files; a run that
 #             exits without a PASS line ran no test and is no result, a failure of its own
+#   sample data  owner decision D-134: two fake businesses (tests/release_rehearsal/sample_data.sql) in this run's own
+#             copy only; the seed must load every business, row count and row it names ("-- sample rows:", "-- sample
+#             row ids:"); values are read in one fixed form (UTC and fixed styles); after every
+#             successful apply, second run, rollback, second rollback run and re-apply every row of theirs must still
+#             exist with every value it had; removed with the copy at the end, and on every exit, early ones too, the
+#             run fails if anything of it is left
 #   owner admin  the copy has no data, so before the rollbacks one fake owner admin (rehearsal-owner@example.com, role
 #             zella_owner; SEC-4) is added to this run's own database only, for a rollback that refuses without one on
 #             purpose (sql/zella_partner_equal_owner.sql's); printed as SEED every run. Where sql/zella_rollback_approvals.sql
@@ -35,9 +41,9 @@
 #             KEPT with the reason), and of those only what the rollback leaves behind: a kept table whose row
 #             security, grants or columns changed is still reported, and a kept table or column that existed before
 #             the apply must come back exactly as it was before it with only the declared renames applied; a second run of the rollback must succeed and
-#             change nothing, in the schema or in any table's number of rows. Data: the copy holds no customer rows,
-#             so the rehearsal compares schema (functions and relations with their owner) and, for each second run,
-#             row counts; that a rollback keeps customer rows (DB-4) is each file's own suite's test, not this one's
+#             change nothing, in the schema or in any table's number of rows. Data: besides the sample data
+#             (D-134), the rehearsal compares schema (functions and relations with their owner) and, for each
+#             second run, row counts; each file's own suite also tests that its rollback keeps customer rows (DB-4)
 #   whole run the schema after every rollback equals the one before the first apply
 #   second apply  every file applied again after the rollback; the result must equal the first apply's (DB-2): its
 #             schema and every table's number of rows (CodeAnt on #284). The schema snapshot includes each column's
@@ -68,10 +74,14 @@ BEFORE=${ZRR_BEFORE_BASELINE:-$REPO/docs/admin/before-baseline.txt}; MANIFEST=${
 BASE=${ZRR_BASE:-production}; SECURITY=${ZRR_SECURITY-1}
 # every switch takes only what it documents, checked before anything runs: a typo never silently skips a check or
 # points the run at nothing (CodeAnt P2 on #284; ZRR_SECURITY=treu used to leave the security suite out and pass)
+# sample data (owner decision D-134): production's tables get tests/release_rehearsal/sample_data.sql; another file only
+# for this script's own tests; the empty base gets none unless one is named
+SAMPLE=${ZRR_SAMPLE:-}; [ -z "$SAMPLE" ] && [ "$BASE" = production ] && SAMPLE="$HERE/sample_data.sql"
 [ "$BASE" = production ] || [ "$BASE" = empty ] || { echo "ZRR_BASE must be production or empty" >&2; exit 2; }
 [ "$SECURITY" = 0 ] || [ "$SECURITY" = 1 ] || { echo "ZRR_SECURITY must be 0 or 1 (got '$SECURITY')" >&2; exit 2; }
 [ -d "$SQL" ] || { echo "ZRR_SQL: $SQL is not a directory" >&2; exit 2; }
 for f in "$ORDER" "$BEFORE" "$MANIFEST"; do [ -f "$f" ] || { echo "ZRR_ORDER, ZRR_BEFORE_BASELINE, ZRR_MANIFEST: $f is not a file" >&2; exit 2; }; done
+[ -z "$SAMPLE" ] || [ -f "$SAMPLE" ] || { echo "ZRR_SAMPLE: '$SAMPLE' is not a file" >&2; exit 2; }
 if [ -n "${ZRR_SECURITY_SUITE+x}" ]; then [ -x "$ZRR_SECURITY_SUITE" ] || { echo "ZRR_SECURITY_SUITE: '$ZRR_SECURITY_SUITE' is not an executable file" >&2; exit 2; }; fi
 
 RID="zrr$$$(printf '%04d' $((RANDOM % 10000)))"
@@ -162,12 +172,19 @@ pass "order: ${#PENDING[@]} pending files, each listed once, ${#SKIP_REASON[@]} 
 
 # ---- databases: this run's own ------------------------------------------------------------------------------------
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -X -q -tA -v ON_ERROR_STOP=1)
+# values are read as text in one fixed form (CodeAnt on #695): timestamptz in UTC, intervals, dates and floats in one
+# style, whatever the database's or a migration's settings, so a setting that changes how a value is shown is never
+# reported as a changed value. Only the reads that compare values use it (data_rows, rows); applies run as production does
+READ=(env "PGOPTIONS=-c TimeZone=UTC -c IntervalStyle=postgres -c DateStyle=ISO,MDY -c extra_float_digits=1" "${P[@]}")
 WORK="${RID}_w"
 # the security suite's databases: <prefix><test name>, which the isolation guard allows up to 41 characters (z + 40). The
 # run id (up to 14 characters) plus "_s_" left the longest test name over it (CodeAnt P1 on #284), so the prefix is
 # short and still this run's own: "zs", 8 characters of the run id's md5, "_" (11 characters)
 SPREFIX="zs$(printf '%s' "$RID" | md5sum | cut -c1-8)_"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WORK" || exit 1
+# the names of this run's databases still on the server, and the security suite's copies of them (D-134): "." when none
+sample_left() { "${P[@]}" -d postgres -c "select coalesce(string_agg(datname, ' '), '') || '.' from pg_database
+  where datname = '$RID' or datname like '${RID}\\_%' or datname like '${SPREFIX%_}\\_%'"; }
 CREATED=(); declare -A OIDS=(); CLEANUP_BAD=0
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
 ours() { # 0: $WORK is the very database this run made; 1: it isn't; 2: its OID could not be read (reported as a failure)
@@ -205,10 +222,17 @@ dropdb_() { # only a database this run created, and only the very one (same oid)
   echo "dropped database $1"
 }
 finish() {
-  local rc=$? d bad=$CLEANUP_BAD
+  local rc=$? d bad=$CLEANUP_BAD left
   for d in "${CREATED[@]}"; do dropdb_ "$d" || bad=1; done
   # the security suite's copies are dropped by the suite itself, each only if it is the very database it made (its own
   # list, on exit too); nothing here drops a database by name pattern, which could be another run's (CodeAnt P2 on #284)
+  # a run that loaded sample data checks that nothing of it is left on every exit, the early ones too (CodeAnt on #695):
+  # its own databases and the security suite's copies of them (only looked at, never dropped by name here)
+  if [ -n "${SAMPLE_LOADED:-}" ] && [ -z "${REMOVAL_CHECKED:-}" ]; then
+    left=$(sample_left) || left="unknown (the check failed)."
+    if [ "$left" = . ]; then echo "PASS sample data: removed with this run's databases (none left)"
+    else echo "FAIL sample data: databases of this run are left: ${left%.}"; rc=1; FINAL=FAILED; fi
+  fi
   rm -rf "$TMP"
   if [ $bad = 1 ]; then echo "RESULT: FAILED (cleanup: a database this run made is still there)"; exit 1; fi
   echo "RESULT: ${FINAL:-FAILED}"   # exactly one RESULT line on every exit, a refusal before any result too
@@ -236,6 +260,86 @@ else
   echo "NOTE ZRR_BASE=empty: the base is an empty database, not production (this script's own tests only)"
   "${P[@]}" -d postgres -c "create database \"$WORK\"" > /dev/null || { fail "base: cannot create $WORK"; result; exit 1; }
   made "$WORK"
+fi
+
+# ---- sample data (owner decision D-134), in this run's own copy only -----------------------------------------------
+# Two fake businesses (SEC-4 values) with customers, bookings, messages, consent and opt-outs, loaded into $WORK, the
+# database this run created (checked by its oid), never into a template, a shared database or production (QA-1, BIZ-9).
+# Every row of those businesses is recorded (every table with id and business_id, and their businesses rows); after
+# each apply and each rollback every recorded row must still exist with every value it had: a lost row, a lost column
+# or a changed value is a failure (DB-4, DB-5). Removed at the end: the copy is dropped, and the run fails if any of its
+# databases is left.
+SAMPLE_IDS=""
+data_rows() { # out: table, id and the row as JSON, for every row of the sample businesses in the recorded tables
+  local q t; q=""
+  for t in $(cut -f1 "$TMP/sample_tables"); do
+    if [ "$("${P[@]}" -d "$WORK" -c "select to_regclass('$t') is not null")" = t ]; then
+      if [ "$t" = public.businesses ]; then w="t.id::text in ($SAMPLE_IDS)"; else w="t.business_id::text in ($SAMPLE_IDS)"; fi
+      q="${q:+$q union all }select '$t', t.id::text, to_jsonb(t)::text from $t t where $w"
+    fi
+  done
+  "${READ[@]}" -d "$WORK" -F $'\t' -c "${q:-select null limit 0}" > "$1" 2> "$1.err" \
+    || { fail "sample data: could not read it back: $(head -1 "$1.err")"; result; exit 1; }
+}
+data_check() { # step label: compares the sample rows with the ones recorded at load; prints problems not seen before
+  [ -n "$SAMPLE_IDS" ] || return 0
+  data_rows "$TMP/data_now"
+  python3 -I - "$TMP/data_ref" "$TMP/data_now" > "$TMP/data_problems" <<'PY'
+import sys, json
+def load(p):
+    d = {}
+    for line in open(p):
+        line = line.rstrip('\n')
+        if not line: continue
+        t, i, j = line.split('\t', 2); d[(t, i)] = json.loads(j)
+    return d
+ref, now = load(sys.argv[1]), load(sys.argv[2])
+for (t, i), row in sorted(ref.items()):
+    cur = now.get((t, i))
+    if cur is None: print(f"lost|{t} {i}"); continue
+    for k, v in sorted(row.items()):
+        if k not in cur: print(f"lost|{t} {i} column {k}")
+        elif cur[k] != v: print(f"changed|{t} {i} {k}")
+PY
+  sort -u "$TMP/data_problems" -o "$TMP/data_problems"
+  comm -23 "$TMP/data_problems" "$TMP/data_known" > "$TMP/data_new"
+  if [ -s "$TMP/data_new" ]; then
+    grep -q '^lost|' "$TMP/data_new" && what=lost || what=changed
+    fail "$1 $what sample data ($(wc -l < "$TMP/data_new") items):"; sed -e 's/^[a-z]*|/    /' "$TMP/data_new" | head -8
+    sort -u "$TMP/data_known" "$TMP/data_problems" -o "$TMP/data_known"
+  elif [ -s "$TMP/data_known" ]; then pass "$1: sample data: nothing more lost or changed (earlier problems are reported above)"
+  else pass "$1: sample data kept"; fi
+}
+: > "$TMP/data_known"
+if [ -z "$SAMPLE" ]; then echo "SAMPLE not loaded: the empty base has no business tables (this script's own tests)"
+elif [ "$(dboid "$WORK")" != "${OIDS[$WORK]:-x}" ]; then fail "sample data: $WORK is not the database this run created; nothing loaded"; result; exit 1
+else
+  SAMPLE_IDS=$(sed -n 's/^-- sample businesses: //p' "$SAMPLE" | head -1 | tr -s ' ' '\n' | grep -E '^[0-9a-f-]{36}$' | sed "s/.*/'&'/" | paste -sd,)
+  [ -n "$SAMPLE_IDS" ] || { fail "sample data: $SAMPLE names no sample businesses"; result; exit 1; }
+  SAMPLE_LOADED=1
+  "${P[@]}" -d "$WORK" -f "$SAMPLE" > "$TMP/sample.log" 2>&1 || { fail "sample data: could not load: $(grep -m1 ERROR "$TMP/sample.log")"; result; exit 1; }
+  "${P[@]}" -d "$WORK" -F $'\t' -c "select c.table_schema || '.' || c.table_name from information_schema.columns c
+      join information_schema.tables x on x.table_schema = c.table_schema and x.table_name = c.table_name and x.table_type = 'BASE TABLE'
+     where c.table_schema not in ('pg_catalog', 'information_schema') and c.column_name = 'business_id'
+       and exists (select 1 from information_schema.columns i where i.table_schema = c.table_schema and i.table_name = c.table_name and i.column_name = 'id')
+     union select 'public.businesses' where to_regclass('public.businesses') is not null order by 1" > "$TMP/sample_tables"
+  data_rows "$TMP/data_ref"
+  # the seed must have loaded what it names (CodeAnt on #695): every sample business, and at least the rows per table
+  # its "-- sample rows:" line promises; otherwise a removed insert would quietly shrink what every later check compares
+  short=$(for b in $(echo "$SAMPLE_IDS" | tr -d "'" | tr ',' ' '); do
+            grep -qP "^public\.businesses\t$b\t" "$TMP/data_ref" || echo "business $b"; done
+          for tn in $(sed -n 's/^-- sample rows: //p' "$SAMPLE" | head -1); do
+            t=${tn%%=*}; want=${tn#*=}; got=$(cut -f1 "$TMP/data_ref" | grep -cxF "$t")
+            [ "$got" -ge "$want" ] 2> /dev/null || echo "$t: $got of $want rows"; done
+          # and every row its "-- sample row ids:" line names, by table and id (CodeAnt on #695): a count alone passes
+          # when another row takes the place of a missing one
+          for ti in $(sed -n 's/^-- sample row ids: //p' "$SAMPLE" | head -1); do
+            t=${ti%%=*}; i=${ti#*=}; [[ "$t" =~ ^[a-z_]+\.[a-z_]+$ && "$i" =~ ^[0-9a-f-]{36}$ ]] || { echo "bad entry $ti"; continue; }
+            grep -qP "^\Q$t\E\t$i\t" "$TMP/data_ref" || echo "$t row $i"; done)
+  grep -q '^-- sample rows: ' "$SAMPLE" || short="$short no \"-- sample rows:\" line"
+  grep -q '^-- sample row ids: ' "$SAMPLE" || short="$short no \"-- sample row ids:\" line"
+  [ -z "$short" ] || { fail "sample data: the seed did not load what it names: $(echo $short)"; result; exit 1; }
+  echo "SAMPLE loaded: $(echo "$SAMPLE_IDS" | tr ',' '\n' | wc -l) businesses, $(wc -l < "$TMP/data_ref") rows in $(cut -f1 "$TMP/data_ref" | sort -u | wc -l) tables of this run's own copy $WORK (fake values, SEC-4; removed with the copy at the end)"
 fi
 
 # ---- helpers -------------------------------------------------------------------------------------------------------
@@ -272,7 +376,7 @@ rows() {
                           and (n.nspname, c.relname, a.attname) not in (('vault', 'secrets', 'secret'))
                           and coalesce(pg_get_expr(d.adbin, d.adrelid), '') !~* '(now\(\)|current_timestamp|clock_timestamp|statement_timestamp|transaction_timestamp|localtimestamp|gen_random_uuid|uuid_generate_v[14]|nextval\()'"
   [ "${2:-}" = strict ] && keep=true
-  "${P[@]}" -d "$WORK" -c "with t as (
+  "${READ[@]}" -d "$WORK" -c "with t as (
       select n.nspname, c.relname, c.oid,
              coalesce((select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
                          from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
@@ -426,6 +530,7 @@ for n in "${ORDERED[@]}"; do
   fi
   pass "$n: apply"
   APPLIED+=("$n")
+  data_check "$n: apply"
   snap "$TMP/after.$n"; rows "$TMP/rows.$n"
   if ! apply_file "$f" "$TMP/apply2.$n"; then fail "$n: second run (DB-2): $(err "$TMP/apply2.$n")"
   else
@@ -433,6 +538,7 @@ for n in "${ORDERED[@]}"; do
     if differs "$TMP/after.$n" "$TMP/after2.$n" > "$TMP/dd"; then fail "$n: second run (DB-2) changed the schema:"; cat "$TMP/dd"
     elif differs "$TMP/rows.$n" "$TMP/rows2.$n" > "$TMP/dd"; then fail "$n: second run (DB-2) changed the rows:"; cat "$TMP/dd"
     else pass "$n: second run (DB-2)"; fi
+    data_check "$n: second run (DB-2)"
   fi
 done
 snap "$TMP/applied"; rows "$TMP/appliedrows"
@@ -664,12 +770,14 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
     head -20 "$TMP/d"; [ "$(wc -l < "$TMP/d")" -gt 20 ] && echo "    ... $(( $(wc -l < "$TMP/d") - 20 )) more"
     sort -u "$TMP/known" "$TMP/now" -o "$TMP/known"; RB_OK=0
   else pass "$n: rollback exact"; fi
+  data_check "$n: rollback"
   if ! rollback_file "$rb" "$TMP/rb2.$n"; then fail "$n: second run of the rollback: $(err "$TMP/rb2.$n")"
   else
     snap "$TMP/rolled2.$n"; rows "$TMP/rolledrows2.$n"
     if differs "$TMP/rolled.$n" "$TMP/rolled2.$n" > "$TMP/dd"; then fail "$n: second run of the rollback changed the schema:"; cat "$TMP/dd"
     elif differs "$TMP/rolledrows.$n" "$TMP/rolledrows2.$n" > "$TMP/dd"; then fail "$n: second run of the rollback changed the rows:"; cat "$TMP/dd"
     else pass "$n: second run of the rollback"; fi
+    data_check "$n: second run of the rollback"
   fi
 done
 snap "$TMP/end"; rows "$TMP/endrows"
@@ -687,6 +795,7 @@ else
   again=1
   for n in "${APPLIED[@]}"; do
     apply_file "$SQL/$n.sql" "$TMP/again.$n" || { fail "$n: second apply (after the rollback): $(err "$TMP/again.$n")"; again=0; break; }
+    data_check "$n: second apply (after the rollback)"
   done
   if [ $again = 1 ]; then
     snap "$TMP/again"; rows "$TMP/againrows"
@@ -700,5 +809,13 @@ else
       fail "second apply (after the rollback) wrote other values than the first, in tables the rollbacks restored exactly:"; cat "$TMP/dd"
     else pass "second apply (after the rollback) reproduces the first, schema, row counts and values: ${#APPLIED[@]} files"; fi
   fi
+fi
+# ---- removal (D-134): the copy and the sample data in it are dropped now, and nothing of this run may be left -------
+if [ -n "${SAMPLE_LOADED:-}" ]; then
+  for d in "${CREATED[@]}"; do dropdb_ "$d" || CLEANUP_BAD=1; done; CREATED=()
+  left=$(sample_left) || left="unknown (the check failed)."
+  # marked done only now (CodeAnt nitpick on #695): an INT or TERM during the drops leaves the check to finish()
+  REMOVAL_CHECKED=1
+  [ "$left" = . ] && pass "sample data: removed with this run's databases (none left)" || fail "sample data: databases of this run are left: ${left%.}"
 fi
 result

@@ -700,6 +700,62 @@ else bad "security suite: an unreadable OID passed (exit $CODE)"; show security_
 for d in $(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select datname from pg_database where datname like '${SID}\_%'"); do
   psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database \"$d\" with (force)" > /dev/null; done
 rm -f "$CNT"
+# 30. sample data (owner decision D-134): two businesses' rows in the run's own copy; an apply that deletes one and a
+# rollback that changes one are failures; the data goes with the copy at the end, and the run checks nothing is left
+fx="$HERE/fixtures/sample_loss"
+ZRR_SQL="$fx/migrations" ZRR_ORDER="$fx/order.txt" ZRR_BEFORE_BASELINE="$fx/before-baseline.txt" ZRR_BASE=empty ZRR_SECURITY=0 \
+  ZRR_SAMPLE="$fx/sample.sql" "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+if [ "$CODE" = 1 ] && has "SAMPLE loaded" && has "FAIL zrrfx_trim: apply lost sample data" && has "public.customers 5a5a0000-0000-4000-8000-0000000000b1" \
+   && has "FAIL zrrfx_rename: rollback changed sample data" && has "name" \
+   && has "PASS sample data: removed with this run's databases"; then
+  ok "sample data: a lost row at an apply and a changed value at a rollback fail the run; the data is removed with the copy"
+else bad "sample data: loss not reported or not removed (exit $CODE)"; show sample_loss; fi
+cleaned "sample data"
+ZRR_SAMPLE="$HERE/fixtures/sample_loss/sample.sql" rehearse clean
+if [ "$CODE" = 0 ] && has "SAMPLE loaded" && has "PASS zrrfx_alpha: apply: sample data kept" && has "PASS zrrfx_alpha: rollback: sample data kept" && has "PASS sample data: removed with this run's databases"; then
+  ok "sample data: files that keep every sample row pass"
+else bad "sample data: a clean run with sample data did not pass (exit $CODE)"; show clean_sample; fi
+cleaned "sample data, clean"
+
+# 31. sample data is checked after every successful run of a file, its second run and the re-apply too (CodeAnt on #695)
+ZRR_SAMPLE="$HERE/fixtures/sample_loss/sample.sql" rehearse sample_rerun
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_rerun: second run (DB-2) changed sample data" && has "name"; then
+  ok "sample data: a second run that changes a sample value fails the run"
+else bad "sample data: a change made by a second run passed (exit $CODE)"; show sample_rerun; fi
+cleaned "sample data, second run"
+
+# 32. the seed must load what it promises (CodeAnt on #695): a business or rows missing from it stop the run, and the
+# check that nothing of the run is left runs on that early exit too
+ZRR_SAMPLE="$HERE/fixtures/sample_short/sample.sql" rehearse clean
+if [ "$CODE" = 1 ] && has "FAIL sample data: the seed did not load what it names" && has "5a5a0000-0000-4000-8000-00000000000b" && has "public.customers" \
+   && has "PASS sample data: removed with this run's databases"; then
+  ok "sample data: a seed missing a business or rows is refused, and the early exit still checks nothing is left"
+else bad "sample data: a short seed was accepted, or its early exit left no removal check (exit $CODE)"; show sample_short; fi
+cleaned "sample data, short seed"
+
+# 33. the seed is checked row by row (CodeAnt on #695): a seed that loads as many rows as it promises, but not the rows
+# its "-- sample row ids:" line names, is refused
+ZRR_SAMPLE="$HERE/fixtures/sample_wrongid/sample.sql" rehearse clean
+if [ "$CODE" = 1 ] && has "FAIL sample data: the seed did not load what it names" && has "public.customers row 5a5a0000-0000-4000-8000-0000000000b1" \
+   && has "PASS sample data: removed with this run's databases"; then
+  ok "sample data: a seed missing a named row is refused even when the counts are met"
+else bad "sample data: a seed missing a named row was accepted (exit $CODE)"; show sample_wrongid; fi
+cleaned "sample data, wrong row"
+
+# 34. sample values are read in one fixed form (CodeAnt on #695): a file that only changes the database's time zone
+# setting (and a rollback that resets it) changes no sample value
+ZRR_SAMPLE="$HERE/fixtures/sample_tz/sample.sql" rehearse sample_tz
+if [ "$CODE" = 0 ] && has "PASS zrrfx_tz: apply: sample data kept" && has "PASS zrrfx_tz: rollback: sample data kept"; then
+  ok "sample data: a time zone setting change is not reported as changed values"
+else bad "sample data: a time zone setting change was reported as changed sample data (exit $CODE)"; show sample_tz; fi
+cleaned "sample data, time zone"
+
+# 35. the end of run removal check is marked done only once it has run (CodeAnt nitpick on #695): an INT or TERM during
+# the drops leaves it to finish(), which then checks that nothing is left
+blk=$(sed -n '/^# ---- removal (D-134)/,/^result$/p' "$HERE/run.sh")
+if [ -n "$blk" ] && [ "$(printf '%s\n' "$blk" | grep -n 'REMOVAL_CHECKED=1' | cut -d: -f1)" -gt "$(printf '%s\n' "$blk" | grep -n 'left=$(sample_left)' | cut -d: -f1)" ] 2> /dev/null; then
+  ok "sample data: the removal check is marked done only after it ran, so an interrupted removal is checked on exit"
+else bad "sample data: the removal check is marked done before the drops (an interrupted removal goes unchecked)"; fi
 
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean

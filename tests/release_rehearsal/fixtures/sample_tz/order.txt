@@ -1,0 +1,3 @@
+# Fixture: an apply that changes the database's time zone setting, and a rollback that resets it; no sample value
+# changes, so the run passes (CodeAnt on #695: the sample rows are read in UTC, never in the session's time zone)
+zrrfx_tz
