@@ -1,5 +1,6 @@
 # Zella Voice: instructions for AI agents
 
+Start with `docs/HANDOFF.md` (where the last session left off: what is live, what is open, what to do next).
 Read these before any work, and follow them. They are the project's source of truth:
 
 | # | Document | Use it for |
