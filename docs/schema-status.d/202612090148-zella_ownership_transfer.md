@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_ownership_transfer.sql` | AA31: `ownership_transfers` (tenant owned, one open per business, code hash only), `zella_ownership_transfer_request`, `_new_code`, `_confirm` (the emailed code, SEC-18), `_accept` (the new owner), `_cancel` (an owner, or the owner or the partner with a reason), `_complete_due` (pg_cron every 15 minutes: new owner owner, old owner admin; requests not accepted in 7 days expire, AA35); M12 at every step; every step audited | One table, eight functions, one cron job; needs `sql/zella_email_must.sql`; **built, not applied**; rollback `sql/rollback/zella_ownership_transfer_rollback.sql` (exact; refused once a transfer exists); tests `tests/waiting_emails/run.sh` |

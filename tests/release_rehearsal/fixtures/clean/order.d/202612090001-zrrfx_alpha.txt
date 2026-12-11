@@ -1,0 +1,2 @@
+# Fixture: the clean deploy order as a folder (docs/admin/deploy-order.d layout)
+sql: sql/zrrfx_alpha.sql

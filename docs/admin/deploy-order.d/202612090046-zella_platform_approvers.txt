@@ -1,0 +1,2 @@
+sql: sql/zella_platform_approvers.sql
+keeps: platform_partner, live_switch_approvals, live_switch_stop_asks; the rollback keeps them with every row, never deletes data (DB-4)

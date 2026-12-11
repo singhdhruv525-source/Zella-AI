@@ -51,7 +51,7 @@ if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a different
 "${P[@]}" -c "create table public.tenant_mismatches (id uuid, occurred_at timestamptz, scope text, trusted_business_id uuid, other_business_id uuid,
   actor_kind text, function_name text, reason text, ids jsonb, alert_id uuid)" > /dev/null
 # the read-only pre-apply check in docs/admin/DEPLOY_ORDER.md (the sql block after its marker) refuses it as well
-check=$(awk '/<!-- tenant-mismatch-log-check -->/ {m = 1; next} m && /^ *```sql/ {c = 1; next} c && /^ *```/ {exit} c' "$REPO/docs/admin/DEPLOY_ORDER.md")
+check=$(awk '/<!-- tenant-mismatch-log-check -->/ {m = 1; next} m && /^ *```sql/ {c = 1; next} c && /^ *```/ {exit} c' <(cat "$REPO/docs/admin/DEPLOY_ORDER.md" "$REPO"/docs/admin/deploy-steps/*.md))
 [ -n "$check" ] && [ "$("${P[@]}" -c "$check" | cut -d'|' -f3)" = f ] || fail "the pre-apply check passed a table without defaults"
 if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a table without its defaults"; fi
 [[ "$out" == *VERSION_MISMATCH* ]] || fail "defaults drift refusal: $out"

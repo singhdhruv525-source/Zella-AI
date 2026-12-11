@@ -45,7 +45,7 @@ build() { dropmade || exit 1
 cbmd5() { "${P[@]}" -c "select md5(pg_get_functiondef($CB))"; }
 CB="'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure"
 # the read only pre-apply check of docs/admin/DEPLOY_ORDER.md, "Callback call links", taken from the doc itself
-CHECK=$(awk '/^ *<!-- callback-call-links-check -->$/ {f = 1; next} f && /^ *```sql$/ {g = 1; next} g && /^ *```$/ {exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
+CHECK=$(awk '/^ *<!-- callback-call-links-check -->$/ {f = 1; next} f && /^ *```sql$/ {g = 1; next} g && /^ *```$/ {exit} g' <(cat "$REPO/docs/admin/DEPLOY_ORDER.md" "$REPO"/docs/admin/deploy-steps/*.md))
 [ -n "$CHECK" ] || { echo "FAIL the pre-apply check is missing from docs/admin/DEPLOY_ORDER.md"; exit 1; }
 counts() { "${P[@]}" -F' ' -c "$CHECK"; }
 

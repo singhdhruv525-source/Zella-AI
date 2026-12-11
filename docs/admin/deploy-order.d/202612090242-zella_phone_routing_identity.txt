@@ -1,0 +1,2 @@
+# #263 (TEN-11): needs only production's business_phone_numbers; no pending file replaces its trigger or function. Before zella_released_number_moves (#266), whose version check needs it
+sql: sql/zella_phone_routing_identity.sql

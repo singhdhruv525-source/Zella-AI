@@ -1,0 +1,3 @@
+# rollback approvals: before the files whose rollbacks it guards (zella_platform_approvers, zella_admin_mfa_enrollment; its DEPLOY line)
+sql: sql/zella_rollback_approvals.sql
+keeps: rollback_approvals; the rollback keeps the approvals table while it has rows (DB-4), and the rehearsal's own approvals are rows

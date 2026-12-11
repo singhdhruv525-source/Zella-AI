@@ -1,0 +1,2 @@
+sql: sql/zella_ai_model_gate.sql
+keeps: ai_model_choices, ai_model_eval_runs, ai_model_change_requests; the rollback keeps them with every row, never deletes data (DB-4)

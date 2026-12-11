@@ -1,0 +1,3 @@
+# D-72, TEN-9 (#257): needs only production (zella_security_log 7a694e75 from zella_team_screens, the member read policy
+# on audit_logs); no pending file replaces that function or changes audit_logs' policies
+sql: sql/zella_plan_audit_member_reads.sql

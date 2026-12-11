@@ -1,0 +1,1 @@
+sql: sql/zella_email_texting_registration.sql

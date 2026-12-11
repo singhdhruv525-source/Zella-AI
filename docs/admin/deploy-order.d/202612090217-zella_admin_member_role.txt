@@ -1,0 +1,1 @@
+sql: sql/zella_admin_member_role.sql

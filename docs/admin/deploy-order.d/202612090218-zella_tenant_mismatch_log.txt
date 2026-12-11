@@ -1,0 +1,1 @@
+sql: sql/zella_tenant_mismatch_log.sql

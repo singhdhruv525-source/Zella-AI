@@ -1,0 +1,2 @@
+# failed payment stop: after zella_live_switches and zella_platform_approvers; the writes after it and zella_invite_email_gate
+sql: sql/zella_payment_stop.sql

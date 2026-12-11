@@ -37,7 +37,7 @@ before=$(state)
   insert into public.email_messages (business_id, customer_id, direction, status, to_email, subject, body_text) values
   ('7f000000-0000-4000-8000-00000000000a', '7f000000-0000-4000-8000-0000000000cb', 'outbound', 'sent', 'two@example.com,x@example.test', 's', 'old, two')" > /dev/null
 # the read only pre-apply check in docs/admin/DEPLOY_ORDER.md finds the same rows the file will count (texts|emails)
-check=$(awk '/<!-- dispatch-destination-check -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
+check=$(awk '/<!-- dispatch-destination-check -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' <(cat "$REPO/docs/admin/DEPLOY_ORDER.md" "$REPO"/docs/admin/deploy-steps/*.md))
 [ -n "$check" ] && [ "$("${P[@]}" -d "$DB" -c "$check")" = "1|2" ] && ok "the DEPLOY_ORDER pre-apply check counts the existing rows (1 text, 2 emails)" \
   || bad "DEPLOY_ORDER pre-apply check: $("${P[@]}" -d "$DB" -c "$check" 2>&1 | tr '\n' ' ')"
 # the history counts run before the triggers are created, so they never hold the trigger locks during the scan
@@ -49,7 +49,7 @@ apply "$HERE/cases.sql" > /dev/null && bad "the cases pass before the file (they
 "${P[@]}" -d "$DB" -c "insert into public.sms_messages (id, business_id, direction, status, to_number, message_body) values
   ('7f000000-0000-4000-8000-0000000000ab', '7f000000-0000-4000-8000-00000000000a', 'outbound', 'queued', '+15555550179', 'old, queued')" > /dev/null
 out=$(apply "$M"); [[ "$out" == *"QUEUED_MISMATCH: 1"* ]] && [ "$(state)" = "$before" ] && ok "an old mismatched queued row stops the file (QUEUED_MISMATCH: 1) and nothing changes" || bad "queued mismatch: $out"
-listing=$(awk '/<!-- dispatch-destination-queued -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
+listing=$(awk '/<!-- dispatch-destination-queued -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' <(cat "$REPO/docs/admin/DEPLOY_ORDER.md" "$REPO"/docs/admin/deploy-steps/*.md))
 [ -n "$listing" ] && [ "$("${P[@]}" -d "$DB" -c "$listing" | cut -d'|' -f1-2)" = "sms|7f000000-0000-4000-8000-0000000000ab" ] \
   && ok "the DEPLOY_ORDER listing shows that queued row" || bad "queued listing: $("${P[@]}" -d "$DB" -c "$listing" 2>&1 | tr '\n' ' ')"
 "${P[@]}" -d "$DB" -c "delete from public.sms_messages where id = '7f000000-0000-4000-8000-0000000000ab'" > /dev/null

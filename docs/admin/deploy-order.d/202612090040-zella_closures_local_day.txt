@@ -1,0 +1,1 @@
+sql: sql/zella_closures_local_day.sql

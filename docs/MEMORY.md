@@ -6,6 +6,10 @@ date. No secrets, passwords, keys or customer data ever go here (`NN-2`).
 
 Every owner decision (D-1 onward) is logged in `docs/DECISIONS.md`, the single source for owner decisions.
 
+New dated entries (since 9 Dec 2026) are files in `docs/memory.d/`, one per entry (`<YYYY-MM-DD>-<topic>.md`), read in
+name order after this file; together they are the project memory. Pending migrations' status rows are in
+`docs/schema-status.d/`, their steps in `docs/admin/deploy-steps/` and their order in `docs/admin/deploy-order.d/`.
+
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:225374b8e494f642f3ced945062943e128dd978756436742f4c094cb3e31b3ba -->

@@ -1,0 +1,2 @@
+# work envelope: follow-up texts; the reminder retry wait after zella_envelope_reminders (#672)
+sql: sql/zella_envelope_followup_texts.sql

@@ -1,0 +1,2 @@
+sql: sql/zella_number_moves.sql
+keeps: number_moves; the rollback keeps every row, never deletes data (DB-4)

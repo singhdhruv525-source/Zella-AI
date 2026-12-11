@@ -1,0 +1,3 @@
+sql: sql/zella_form_lead_match.sql
+after: zella_merge_ledger
+keeps: index customers_form_lead_key_idx, index customers_form_lead_phone_key_idx, index customers_form_lead_email_key_idx; its rollback leaves the three marked indexes for the owner's separate DROP INDEX CONCURRENTLY step (its header; REL-1, AI-12)

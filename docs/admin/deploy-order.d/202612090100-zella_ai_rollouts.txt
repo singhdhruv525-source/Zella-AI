@@ -1,0 +1,2 @@
+sql: sql/zella_ai_rollouts.sql
+keeps: ai_change_rollouts; the rollback keeps every row, never deletes data (DB-4)

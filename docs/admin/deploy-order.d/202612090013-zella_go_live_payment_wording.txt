@@ -1,0 +1,1 @@
+sql: sql/zella_go_live_payment_wording.sql
