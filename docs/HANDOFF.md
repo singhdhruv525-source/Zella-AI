@@ -186,6 +186,64 @@ The reasons are in `deploy/plan-9dec-max.md` section (2). In short:
   - The shared tool policy (needs the AI evaluation set).
 - **Edge functions still blocked:** billing-api, reschedule-appointment, and the n8n SMS, Meta and email senders.
 
+## 5a. What to deploy next, in order
+
+Each step needs the owner's approval of that exact step. Check the fingerprint after each database step.
+
+1. **n8n Follow-up Emails import (owner, in n8n).** This is the last piece of group 1. File:
+   `deploy/zella-followup-emails.json`; steps: `deploy/group1-steps.md` part B. Check afterwards: 25 nodes, active.
+2. **The stuck-send index from #770** (`sql/zella_platform_emails_sending_index.sql`), after #770 merges. It's one
+   small file the owner pastes into the SQL editor. Expected effect: one new index; the function md5s are unchanged.
+3. **The Inbox filters** (`sql/zella_inbox_messages_filters.sql` on `claude/crm-batch1-today`). Do this once the owner
+   approves the Inbox mock-up and the CRM batch 1 PR merges. Production md5 of `zella_inbox_page` before is
+   `bdbd7f01`, after is `72b6a96f`.
+4. **The 12 database files that need a fix first** (section 5), once the fixer fixes and tests them, together with the
+   about 25 files that wait only on them. Rehearse the whole set on an isolated production-equal copy first (as was
+   done for the 98: `deploy/plan-9dec-max.md` describes the method), then hand the owner part files of at most 150 KB.
+5. **Owner decisions (group 3)**, then their files: D1 to D6, #746, the industry launch gate, D4 and the shared tool
+   policy (after the AI evaluation set passes).
+6. **Price list v12 (#758)**, after its review is clean.
+7. **Knowledge caps and the dedicated receptionist** (#759 to #772), after review, in DEPLOY_ORDER steps 4 to 12.
+   - Every switch and cron job stays off. Then deploy the `assistant-sync` edge function and the updated
+     `voice-rules` and `provider-deletions`.
+   - Then the owner's live steps with real calls (spec §7.3), and only then a pilot business.
+8. **Edge functions still blocked:** billing-api, reschedule-appointment, and the n8n SMS, Meta and email senders.
+   They follow once steps 4 and 5 give them the database functions they need (`deploy/plan-9dec-max.md` section 5).
+
+## 5b. Where to continue the CRM work
+
+- **Branch:** `claude/crm-batch1-today`, head `d68cf9830`, pushed. It starts from `claude/crm-phone` (#751), and there
+  is no PR yet. Make one PR to base `claude/crm-phone` once Today, Inbox and Callbacks are all approved.
+- **Approved by the owner:** the phone pages ("good to go") and Today, desktop and phone (9 Dec).
+- **Waiting for the owner:** the Inbox mock-up and the separate Calls page mock-up.
+  - Inbox tabs: All, Unread, Needs a person, Texts, Email.
+  - Assign and priority use the new PickerChip dropdowns.
+  - Calls is its own page (D-274).
+  - The sheets were sent to the owner on 9 Dec. They can be made again with the harness below.
+- **Next page:** Callbacks, then Calendar, Dispatch and Recurring visits.
+  - Mock-up first, desktop and phone, in five industries (dental, HVAC, restaurant, beauty salon, legal).
+  - Wait for "approve" before building. Callbacks still uses native selects; move them to PickerChip.
+- **The CRM page system:**
+  - Rules: `web/src/crm/pageSystem.js`.
+  - Desktop styles: `web/src/styles/crm-page.css`; the phone dock is in `phone-pages.css`.
+  - Building blocks: TopTabs band in the industry tint, PillTabs, the toolbar, a 12-column grid, a right-side drawer,
+    Popup dialogs, the phone bottom sheet and `web/src/ui/PickerChip.jsx`.
+  - Industry words come from `makeTerm`. Each page takes a `redesign` prop: the live order stays until the build is
+    finished.
+- **The owner's design direction:** clean and professional tabs and pop-ups, like a senior SaaS designer would make;
+  use the space on desktop; tools and buttons organised; dropdowns that don't look plain; everything by
+  `docs/DESIGN_SYSTEM.md`. The owner checks it closely.
+- **The mock-up harness** is in `docs/handoff/2026-12-10/crm-mockup-harness/`:
+  - `fake.cjs` answers every Supabase read with invented data;
+  - `shoot*.cjs` takes the screenshots, and `sheet*.py` makes the contact sheets;
+  - `vite.batch1.mjs` is the dev server config. Change its `cacheDir` to your own scratch folder.
+  How to run it: `crm_batch1_state.md`. Run the dev server on port 5190 in the background.
+- **Before the PR:** redirect the old routes, make the phone tab "Dispatch" use the job word, grep the production build
+  for the sample names, and update PRODUCT and MEMORY. The details are in `crm_batch1_state.md`. `npm run lint`
+  already fails on the base, because of the catalog drift on two SQL alert kinds.
+- **Other CRM PRs:** #747 (design: feature map, menu model, words layer), #748 and #752 (Settings), #751 (phone pages).
+  Their notes are in `phone_state.md`.
+
 ## 6. Decisions recorded this session (see `docs/DECISIONS.md`)
 
 - **D-275:** one file per change for the deploy docs (#753).
@@ -218,7 +276,7 @@ The reasons are in `deploy/plan-9dec-max.md` section (2). In short:
   - The timers don't slow the database (measured: about 30 seconds of work a day).
   - Core includes the CRM in the app only; Nova now gets the web CRM too (D-278).
 
-## 7. Lessons from this session
+## 8. Lessons from this session
 
 - Build test templates equal to production. A stale template made #764 pin the wrong md5.
 - The SQL editor shows "pg advisory..." (the last statement's result) or "Success. No rows returned" when a part
