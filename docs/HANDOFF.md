@@ -84,14 +84,20 @@ This file says what is live, what is open, and what to do next. If it disagrees 
 ## 3. What the owner must do next (in this order)
 
 1. Import the n8n Follow-up Emails JSON (section 2), then say "done".
-2. **Merges**, with "Create a merge commit", one at a time:
-   1. #283;
-   2. #753, which conflicts with main now; the fixer merges main into it after #283;
-   3. #769, then #773 right after it;
-   4. #770;
-   5. #771;
-   6. #774.
-   The owner may merge #771 (the docs cleanup) earlier. The fixer then updates the others to the new folders.
+2. **Merges** (state on 11 Dec 2026), with "Create a merge commit", one at a time. #283 is merged (main `a493349fe`).
+   All of these were brought up to date after #283, and GitHub said each could be merged:
+   1. #753 (head `7c30331d`);
+   2. #769 (head `6f6c939e`; it already contains #753 and main);
+   3. #773 (head `4889e75d`, stacked on #769);
+   4. #770 (head `abaa4c67`);
+   5. #775, this handoff (head `9a6d11d5`).
+   **Then #771 (docs cleanup) and #774 (Nova web CRM).** Each gets a small conflict once #753 lands:
+   - #771 on rulebook line AGT-9 and `SCHEMA_STATUS.md`;
+   - #774 on `DECISIONS.md`, next to D-275.
+   Merge main into each with a merge commit, then the owner merges them. When #771 lands after #769, it also moves the
+   8 Dec and 9 Dec deploy folders and `docs/handoff/` into `docs/archive/` and fixes their links. CodeAnt skips #769
+   and #770 (over 100 files), so they get no further automatic review.
+   No agent was running when this was written. The fixer's state is in `fixer_state.md`.
 3. **CRM mock-ups:** the verdict on Inbox (the PickerChip dropdowns, and the All and Needs a person tabs) and on the
    separate Calls page, before Callbacks starts.
 4. **The decisions** left from the deploy, one at a time with a recommendation: D1 to D6, the payment stop per table
@@ -197,6 +203,20 @@ The reasons are in `deploy/plan-9dec-max.md` section (2). In short:
   - #681: the same number can't be used.
   - #683: Pay now for owners only.
   - CRM: Calls is a separate page; Inbox gets both tabs.
+
+## 7. Other work this session
+
+- **Instagram moodboard (11 Dec 2026):** a one-page PDF in the Zella Voice theme, sent to the owner and kept in
+  `docs/handoff/2026-12-10/brand/`. It has:
+  - a nine-post grid, a story, the palette and the type;
+  - posting rules: coral only for what is live, real product moments, plain words, no made-up numbers, feed posts 4:5
+    and stories 9:16.
+  Business and caller names on it are samples. Next, if the owner picks posts: full-size 1080 by 1350 exports.
+- **Questions the owner asked, with the answers given:**
+  - The every-minute email timer uses no n8n credits: it runs in the database and calls only when something is due.
+  - Ownership transfers need a timer for the 7-day expiry and the end of the safety hold; every click is event-based.
+  - The timers don't slow the database (measured: about 30 seconds of work a day).
+  - Core includes the CRM in the app only; Nova now gets the web CRM too (D-278).
 
 ## 7. Lessons from this session
 

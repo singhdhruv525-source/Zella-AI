@@ -1,0 +1,197 @@
+<title>Zella Voice Instagram Moodboard</title>
+<meta name="claude:search" content="A moodboard for the Zella Voice Instagram account, built from the product's own theme: paper white, midnight ink and a coral live accent. It shows the colour palette, type, motifs and sample square posts, a story and a nine post grid preview. Also called a brand board, social media style guide or Instagram look book.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* VOICE everyday brand board for a phone product; calm, confident, small business
+   IDEA the product's own live call card: paper, midnight ink, one coral "live" dot
+   PICTURE a nine post Instagram grid drawn as real posts, beside a story frame
+   COLOUR paper #FAFAF7, midnight #0B0F1A, coral #FF4F2E, coral tint #FFE9E3, plus green #0B7A5E and blue #3150E0 sparingly
+   TYPE Inter Tight 600 display + Inter text
+   LAYOUT laptop: title row, then grid (60%) beside story and palette; phone: title, grid, story, palette, rules */
+:root{color-scheme:light;--paper:#FAFAF7;--ink:#0B0F1A;--ink2:#2A3142;--mute:#5B6474;--line:#D9DCE1;--coral:#FF4F2E;--tint:#FFE9E3;--green:#0B7A5E;--greenbg:#E3F5EF;--blue:#3150E0;--bluebg:#E6EAFF;--card:#fff;--subtle:#F1F2F4}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,.disp{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:22px;margin-bottom:14px}
+.lede{color:var(--ink2);max-width:62ch;margin:12px 0 0}
+.top{display:flex;flex-wrap:wrap;gap:20px;align-items:end;justify-content:space-between}
+.handle{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 18px 8px 8px}
+.av{width:44px;height:44px;border-radius:50%;background:var(--ink);display:grid;place-items:center}
+.handle b{display:block;font-size:15px}.handle span{font-size:13px;color:var(--mute)}
+.main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px;margin-top:28px}
+.feed{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px}
+.post{aspect-ratio:4/5;border-radius:10px;overflow:hidden;position:relative;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(10px,1.6vw,18px)}
+.post .disp{font-size:clamp(15px,2vw,26px)}
+.post small{font-size:clamp(10px,1vw,13px);opacity:.8}
+.p-ink{background:var(--ink);color:#fff}.p-paper{background:var(--paper);color:var(--ink);border:1px solid var(--line)}.p-coral{background:var(--coral);color:#fff}.p-tint{background:var(--tint);color:var(--ink)}.p-white{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:clamp(10px,1vw,13px);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 4px color-mix(in srgb,var(--coral) 22%,transparent)}
+.p-coral .dot{background:#fff;box-shadow:0 0 0 4px rgba(255,255,255,.3)}
+.callcard{background:#fff;color:var(--ink);border-radius:12px;padding:10px;font-size:clamp(10px,1vw,13px);display:grid;gap:6px;border:1px solid var(--line)}
+.callcard .row{display:flex;justify-content:space-between;gap:8px}
+.pill{display:inline-block;border-radius:999px;padding:2px 8px;font-size:clamp(9px,.9vw,12px);font-weight:600;white-space:nowrap}
+.pg{background:var(--greenbg);color:var(--green)}.pb{background:var(--bluebg);color:var(--blue)}.pc{background:var(--tint);color:#B33A1F}
+.wave{display:flex;align-items:center;gap:3px;height:34%}
+.wave i{flex:1;border-radius:3px;background:currentColor;opacity:.9}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chips span{border:1px solid currentColor;border-radius:999px;padding:2px 8px;font-size:clamp(9px,.95vw,12px);white-space:nowrap}
+.side{display:grid;gap:22px;align-content:start}
+.story{aspect-ratio:9/16;max-height:620px;margin:0 auto;width:100%;max-width:330px;border-radius:26px;background:var(--ink);color:#fff;padding:22px 18px;display:flex;flex-direction:column;gap:16px;position:relative;overflow:hidden}
+.story .bar{height:3px;border-radius:2px;background:rgba(255,255,255,.25);display:flex;gap:4px}
+.story .bar i{flex:1;background:rgba(255,255,255,.35);border-radius:2px}.story .bar i:first-child{background:#fff}
+.story .disp{font-size:30px}
+.story .bubble{background:#fff;color:var(--ink);border-radius:16px 16px 16px 4px;padding:12px 14px;font-size:14px;max-width:88%}
+.story .bubble.me{align-self:end;background:var(--coral);color:#fff;border-radius:16px 16px 4px 16px}
+.story .cta{margin-top:auto;background:#fff;color:var(--ink);border-radius:999px;text-align:center;padding:12px;font-weight:600;font-size:15px}
+.ring{position:absolute;right:-60px;top:120px;width:220px;height:220px;border-radius:50%;border:28px solid var(--coral);opacity:.18}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.sw{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sw div{border-radius:12px;padding:10px;min-height:86px;display:flex;flex-direction:column;justify-content:end;font-size:12px;border:1px solid var(--line)}
+.sw b{font-size:13px}
+.type .disp{font-size:40px}
+.type p{margin:6px 0 0;color:var(--ink2)}
+.rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.rule h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;font-size:18px;margin:0 0 6px;letter-spacing:-.01em}
+.rule p{margin:0;color:var(--ink2);font-size:15px}
+.yes,.no{list-style:none;padding:0;margin:8px 0 0;font-size:15px}
+.yes li,.no li{display:flex;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.yes li::before{content:"";flex:none;width:10px;height:10px;margin-top:7px;border-radius:50%;background:var(--green)}
+.no li::before{content:"";flex:none;width:10px;height:2px;margin-top:11px;background:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin-top:14px}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}.rules{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.post .disp{font-size:clamp(12px,3.6vw,18px)}.callcard{padding:6px}.chips span{padding:1px 5px}}
+@media(prefers-reduced-motion:no-preference){.dot.pulse{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--coral) 10%,transparent)}}}
+</style>
+
+<section class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Zella Voice on Instagram</h1>
+      <p class="lede">The same look as the app: paper white, midnight ink and one coral dot that means live. Posts show real moments from a front desk, never stock smiles.</p>
+    </div>
+    <div class="handle">
+      <div class="av"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="5" fill="#FF4F2E"/><circle cx="11" cy="11" r="9" fill="none" stroke="#fff" stroke-width="1.6" opacity=".5"/></svg></div>
+      <div><b>zellavoice</b><span>AI receptionist for small businesses</span></div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div>
+      <div class="feed" aria-label="Nine sample posts in the profile grid">
+        <div class="post p-ink">
+          <span class="live"><i class="dot pulse"></i>On a call</span>
+          <div class="wave" id="w1"></div>
+          <div class="disp">Your phone, answered.</div>
+        </div>
+        <div class="post p-paper">
+          <small>Missed call, 9:14 PM</small>
+          <div class="callcard">
+            <div class="row"><b>Maria Lopez</b><span class="pill pg">Booked</span></div>
+            <div>Cleaning, Thu 10:30 AM</div>
+            <div class="row"><span>Bright Smile Dental</span><span>2 min</span></div>
+          </div>
+          <div class="disp">Booked before she hung up.</div>
+        </div>
+        <div class="post p-coral">
+          <span class="live"><i class="dot"></i>Live</span>
+          <div class="disp" style="font-size:clamp(26px,4.4vw,56px)">24/7</div>
+          <small>Nights, weekends, lunch rush.</small>
+        </div>
+        <div class="post p-tint">
+          <small>Words your trade uses</small>
+          <div class="chips"><span>Patients</span><span>Jobs</span><span>Covers</span><span>Clients</span><span>Matters</span><span>Guests</span></div>
+          <div class="disp">Speaks your business.</div>
+        </div>
+        <div class="post p-white">
+          <small>Hi, thanks for calling</small>
+          <div class="disp">"Cool Air HVAC, how can I help?"</div>
+          <span class="live"><i class="dot"></i>Picks up on the first ring</span>
+        </div>
+        <div class="post p-ink">
+          <small>Today</small>
+          <div style="display:grid;gap:6px">
+            <div class="callcard"><div class="row"><b>12 calls</b><span class="pill pg">Handled</span></div></div>
+            <div class="callcard"><div class="row"><b>3 callbacks</b><span class="pill pc">Waiting</span></div></div>
+            <div class="callcard"><div class="row"><b>5 bookings</b><span class="pill pb">Scheduled</span></div></div>
+          </div>
+          <div class="disp">One look, whole day.</div>
+        </div>
+        <div class="post p-paper">
+          <small>English and Spanish</small>
+          <div class="disp" style="font-size:clamp(18px,2.8vw,36px)">Hola. Hello.</div>
+          <small>Every caller hears their own language.</small>
+        </div>
+        <div class="post p-ink" style="background:linear-gradient(160deg,#0B0F1A 55%,#1C2333)">
+          <small>Your team, in the app</small>
+          <div class="callcard"><div class="row"><b>Call back Sam</b><span class="pill pc">Now</span></div><div>Leak under sink, wants today</div></div>
+          <div class="disp">Nothing slips.</div>
+        </div>
+        <div class="post p-coral">
+          <small>Zella Voice</small>
+          <div class="wave" id="w2"></div>
+          <div class="disp">Never miss a call again.</div>
+        </div>
+      </div>
+      <p class="note">Sample businesses and names. Posts are drafts for the look, not final copy.</p>
+    </div>
+
+    <div class="side">
+      <div class="story" aria-label="Sample story">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <span class="live"><i class="dot pulse"></i>Live call, 9:14 PM</span>
+        <div class="disp">After hours. Still booked.</div>
+        <div class="bubble">Hi, do you have anything this week for a cleaning?</div>
+        <div class="bubble me">Thursday at 10:30 is open. Shall I book it for you?</div>
+        <div class="bubble">Yes please!</div>
+        <div class="ring"></div>
+        <div class="cta">See how it sounds</div>
+      </div>
+      <div class="panel">
+        <h2>Palette</h2>
+        <div class="sw">
+          <div style="background:#FAFAF7"><b>Paper</b>#FAFAF7</div>
+          <div style="background:#0B0F1A;color:#fff;border-color:#0B0F1A"><b>Midnight</b>#0B0F1A</div>
+          <div style="background:#FF4F2E;color:#fff;border-color:#FF4F2E"><b>Coral live</b>#FF4F2E</div>
+          <div style="background:#FFE9E3"><b>Coral tint</b>#FFE9E3</div>
+          <div style="background:#E3F5EF;color:#0B7A5E"><b>Done green</b>#0B7A5E</div>
+          <div style="background:#E6EAFF;color:#3150E0"><b>Info blue</b>#3150E0</div>
+        </div>
+      </div>
+      <div class="panel type">
+        <div class="disp">Inter Tight 600</div>
+        <p>Headlines, tight and short. Body in Inter 400 and 500, calm and readable.</p>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="background:#fff;border-top:1px solid var(--line)"><div class="wrap">
+  <h2>How the account looks and sounds</h2>
+  <div class="rules">
+    <div class="rule"><h3>Coral means live</h3><p>Coral marks only what is happening now: a live call, a new booking, the one thing to tap. Everything else stays paper and midnight.</p></div>
+    <div class="rule"><h3>Show the real moment</h3><p>Call cards, a quote from a greeting, a callback waiting. The product is the picture. No stock photos, no robots, no headsets.</p></div>
+    <div class="rule"><h3>Plain and warm</h3><p>Short lines a busy owner reads in one glance. Sentence case, no jargon, no dashes. Always "Zella Voice" in full.</p></div>
+  </div>
+  <div class="rules" style="margin-top:22px">
+    <div class="rule"><h3>Do</h3><ul class="yes"><li>One idea per post, one headline</li><li>Big type, lots of air</li><li>Real trades: dental, HVAC, salons, restaurants, legal</li></ul></div>
+    <div class="rule"><h3>Avoid</h3><ul class="no"><li>Made up numbers or reviews</li><li>Busy gradients and glows</li><li>More than one coral thing per post</li></ul></div>
+    <div class="rule"><h3>Formats</h3><ul class="yes"><li>Feed posts 4:5, 1080 by 1350</li><li>Stories and reels 9:16, 1080 by 1920</li><li>Carousels for industry tips, 5 to 7 slides</li></ul></div>
+  </div>
+</div></section>
+
+<script>
+{
+  const wave = (id, n, seed) => {
+    const el = document.getElementById(id); if (!el) return;
+    let s = seed, bars = "";
+    for (let i = 0; i < n; i++) { s = s * 16807 % 2147483647; const h = 20 + (s % 80) * (0.4 + 0.6 * Math.sin(Math.PI * i / (n - 1))); bars += `<i style="height:${Math.round(h)}%"></i>`; }
+    el.innerHTML = bars;
+  };
+  wave("w1", 22, 7); wave("w2", 18, 31);
+}
+</script>
