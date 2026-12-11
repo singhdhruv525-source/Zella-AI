@@ -20,6 +20,8 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr607_moveclosed_tpl_$ZSFX}
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 zella_after_build() { zclaim_record; }
 zclaim_check
+# zella_number_move_closed_destination is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_number_move_closed_destination}
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_number_moves zella_phone_routing_identity zella_released_number_moves zella_admin_number_assign
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 F="$REPO/sql/zella_number_move_closed_destination.sql"; RB="$REPO/sql/rollback/zella_number_move_closed_destination_rollback.sql"

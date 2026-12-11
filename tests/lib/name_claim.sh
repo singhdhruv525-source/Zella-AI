@@ -75,6 +75,7 @@ zclaim_inputs() {
 zclaim_psql() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres "$@"; }
 zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*"; }
 zclaim_oid() { zclaim_psql -c "select oid from pg_database where datname = '$1'"; }   # fails when the lookup failed
+zclaim_absent() { local o; o=$(zclaim_oid "$1") || return 1; [ -z "$o" ]; }   # no such database; fails when the lookup failed
 zclaim_ask() {   # one statement on the claim session; prints its one-line answer, or fails when the session didn't answer
   # Bash unsets ZCLAIM_LK (and ZCLAIM_LK_PID) once the coprocess has exited: never expanded bare, so set -u can't abort
   # here (#686). Always called inside $(...): a pipe closed by a dead psql (SIGPIPE) ends only that command

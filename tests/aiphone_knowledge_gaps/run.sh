@@ -4,6 +4,8 @@
 # question, suggested answer or customer (TEN-8, AA9); resolved gaps and closed businesses don't count; admins only;
 # grants.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_gaps}
+# zella_knowledge_gap_counts is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_knowledge_gap_counts}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_knowledge_gap_counts.sql"; RB="$REPO/sql/rollback/zella_knowledge_gap_counts_rollback.sql"
 state() { q "select count(*) from pg_proc where proname = 'zella_aiphone_knowledge_gaps'"; }
