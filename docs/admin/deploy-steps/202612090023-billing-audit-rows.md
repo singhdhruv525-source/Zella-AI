@@ -1,6 +1,10 @@
 ## Billing audit rows (pull request #257, replacing #211)
 
-`sql/zella_plan_audit_member_reads.sql` is built, not applied, and the `owner-provision-business` change is not
+**Done, 9 Dec 2026 pm (owner's approval, card A2; migration log 20261209103428).** Step 1 is applied: both policies
+as below (`f`), `zella_security_log` `ac7e2be9…` with its grants unchanged, one archive row (`7a694e75…`). Step 2, the
+`owner-provision-business` deploy, is not done (it needs other unapplied files).
+
+`sql/zella_plan_audit_member_reads.sql` was built, and the `owner-provision-business` change is not
 deployed. Owner decisions of 4 Dec 2026: on the admin pages only a Zella Voice owner (the owner or the
 partner, D-80) sees plan save rows (D-72);
 inside a business, staff and viewers see no billing row. Each step needs the owner's approval on its own, with a backup

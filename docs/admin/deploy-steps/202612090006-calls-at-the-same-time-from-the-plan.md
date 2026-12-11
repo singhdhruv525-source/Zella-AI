@@ -1,6 +1,8 @@
 ## Calls at the same time from the plan (owner decision PL3, 5 Dec 2026, D-105)
 
-`sql/zella_calls_at_same_time.sql` is built, not applied. It depends only on production (md5 checked) and works before
+**Done, 8 Dec 2026 (owner's approval, card 10; migration log 20261208191640).** `sql/zella_calls_at_same_time.sql` is applied: assistant_for_call c53f11fc, call_limit 570a103e; no limit changes until the price list (`pricing_plan_limits`) is applied. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
+
+`sql/zella_calls_at_same_time.sql` was built, not applied, when the steps below were written; it is applied now (above). It depends only on production (md5 checked) and works before
 or after `sql/zella_pricing_v11.sql`. Until the price list is applied, production's plans are `base` or `pro`, and
 those keep today's rule (the business's own value, else the platform setting `voice_max_concurrent_calls`, 10), so the
 file changes nothing for callers on its own. Each step needs the owner's approval (`NN-4`):

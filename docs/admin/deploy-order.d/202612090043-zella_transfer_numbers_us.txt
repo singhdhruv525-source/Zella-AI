@@ -1,1 +1,0 @@
-sql: sql/zella_transfer_numbers_us.sql

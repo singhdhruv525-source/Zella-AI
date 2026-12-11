@@ -1,2 +1,0 @@
-# each needs only production (or works before and after zella_pricing_v11)
-sql: sql/zella_auto_reload_cap_max.sql

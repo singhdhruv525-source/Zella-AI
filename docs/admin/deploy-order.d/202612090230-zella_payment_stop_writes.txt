@@ -1,1 +1,3 @@
+# failed payment stop: zella_payment_stop, zella_live_switches, zella_platform_approvers and zella_invite_email_gate were
+# applied on 9 Dec 2026 pm (sql/MANIFEST); the writes need them
 sql: sql/zella_payment_stop_writes.sql

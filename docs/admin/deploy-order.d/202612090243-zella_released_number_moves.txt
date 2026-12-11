@@ -1,3 +1,0 @@
-# 266 (D-89): right after zella_phone_routing_identity (its version check needs that guard)
-sql: sql/zella_released_number_moves.sql
-keeps: released_phone_numbers, released_phone_ids; release history is a record (DB-4): the rollback removes only the triggers and functions, and the file reuses the kept tables when applied again

@@ -1,1 +1,0 @@
-sql: sql/zella_callback_scheduling_edit.sql

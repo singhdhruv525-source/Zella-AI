@@ -1,1 +1,0 @@
-sql: sql/zella_billing_email_fixes.sql

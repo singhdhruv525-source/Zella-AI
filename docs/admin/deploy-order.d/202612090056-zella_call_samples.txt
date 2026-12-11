@@ -1,2 +1,0 @@
-sql: sql/zella_call_samples.sql
-keeps: call_samples; the rollback keeps every verdict, never deletes data (DB-4)

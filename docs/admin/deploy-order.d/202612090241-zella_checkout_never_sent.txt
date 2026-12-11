@@ -1,2 +1,0 @@
-# D-121 (#604): needs only billing_checkouts and billing_outbox (applied); after every file whose table checks its new holds table could change; each file after it checks only its own tables and functions
-sql: sql/zella_checkout_never_sent.sql

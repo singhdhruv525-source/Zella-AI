@@ -1,1 +1,0 @@
-sql: sql/zella_preset_field_privacy.sql

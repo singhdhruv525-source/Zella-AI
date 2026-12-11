@@ -1,3 +1,0 @@
-| File | What it does | Changes tables? |
-| --- | --- | --- |
-| `zella_number_order_approvers.sql` | Number orders by the owner or the partner (AP4, AA15): five number order functions follow `zella_platform_is_approver` (archived, md5 guarded); `number_orders.reminded_at`; `zella_number_orders_remind` (48 hours, both alerted again, never decides); list adds `can_decide` and `can_resolve`; job `zella_number_orders_remind` hourly, created off | Six functions changed, one new, one column, one index, one job; **built, not applied**; rollback restores the six exactly, keeps `reminded_at`, refuses while a partner approved order is open; tests `tests/aiphone_number_orders/run.sh` (35 checks) |

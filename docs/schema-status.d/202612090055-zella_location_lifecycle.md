@@ -1,3 +1,0 @@
-| File | What it does | Changes tables? |
-| --- | --- | --- |
-| `zella_location_lifecycle.sql` | Locations step 4 (LO1, LO2, LO5, LO6, LO9, LO13, AA1, AA3): allowance, add, paid extra requests approved by the owner or the partner, rename, pause, resume (scheduled job `zella_location_resume_due`), main, close, 30 day number holds, metered extra days, downgrade refusal trigger on business_plans Review 6182355085: approval expiry is checked at the decision (`clock_timestamp`, <=); the approvers' list leaves out expired requests. | Three tables, eighteen functions, two columns on locations, one trigger, one cron job; **built, not applied**; rollback `sql/rollback/zella_location_lifecycle_rollback.sql`; tests `tests/location_lifecycle/run.sh` (97 checks) |

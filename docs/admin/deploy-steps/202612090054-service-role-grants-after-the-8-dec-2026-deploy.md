@@ -1,6 +1,11 @@
 ## Service role grants after the 8 Dec 2026 deploy (cards 08 and 09)
 
-`sql/zella_service_role_default_grants.sql` is built, not applied. On production, Supabase's default privileges gave
+**Done, 9 Dec 2026 pm (owner's approval, card A1; migration log 20261209103311).** The three functions are
+`{postgres=X/postgres}` with md5s unchanged; the table `{postgres=arwdDxtm/postgres,service_role=r/postgres}`; the
+record lists the three functions and DELETE, INSERT, MAINTAIN, REFERENCES, TRIGGER, TRUNCATE, UPDATE, grantor postgres,
+nothing grantable.
+
+`sql/zella_service_role_default_grants.sql` was built for this. On production, Supabase's default privileges gave
 `service_role` EXECUTE on the three dispatch destination functions (`zella_sms_destination`,
 `zella_dispatch_destination_ok`, `zella_dispatch_destination_guard`) and every privilege on `auto_reload_cap_overrides`
 when cards 08 and 09 created them; the files meant postgres only for the functions and select only for the table (the

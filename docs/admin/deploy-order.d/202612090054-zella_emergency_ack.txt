@@ -1,2 +1,0 @@
-sql: sql/zella_emergency_ack.sql
-keeps: emergency_ack_alerts; the rollback keeps every row, never deletes data (DB-4)

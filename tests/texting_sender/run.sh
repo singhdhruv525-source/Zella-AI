@@ -158,7 +158,12 @@ q "update public.business_phone_numbers set status = 'active' where business_id 
 task() { q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, status, attempts, max_attempts, claimed_at) values ('$1', '$2', 'no_show_follow_up', 'sms', now(), 'in_progress', 1, 3, now()) returning id" | head -1; }
 # log a text for business $1 to $2 from $3, key $4, status $5, meta $6, to customer $7 (none when empty): a worker sends
 # its item's customer, which the range guard's finish checks against the item (tenant hardening, review of #736)
-logq() { local c=null; [ -n "${7:-}" ] && c="'$7'"; q "select public.zella_log_outbound_sms('$1', $c, '$2', '$3', 'Hi', '$4', '$5', '$6'::jsonb)"; }
+# an outgoing text goes only to the customer it names or an active member (sql/zella_dispatch_destination.sql, applied 8 Dec
+# 2026): cid gives business $1's customer with number $2, made when there is none, and logq sends to it when no customer is named
+cid() { q "with f as (select id from public.customers where business_id = '$1' and public.zella_sms_destination(phone) = public.zella_sms_destination('$2') order by created_at limit 1),
+  i as (insert into public.customers (business_id, first_name, phone) select '$1', 'Casey', '$2' where not exists (select 1 from f) returning id)
+  select id from f union all select id from i" | head -1; }
+logq() { local c; c="'${7:-$(cid "$1" "$2")}'"; q "select public.zella_log_outbound_sms('$1', $c, '$2', '$3', 'Hi', '$4', '$5', '$6'::jsonb)"; }
 TB=$(task "$B" "$CB"); r=$(logq "$B" '+15555550111' "$SHARED" "task:$TB" queued "{\"task_id\": \"$TB\"}" "$CB")
 [ "$(j "->> 'status'")" = blocked ] && [ "$(j "->> 'duplicate'")" = true ] && [ "$(j "->> 'reason'")" = texting_registration_not_approved ] \
   && [ "$(q "select status || ',' || outcome from public.followup_tasks where id = '$TB'")" = "skipped,texting_registration_not_approved" ] \
@@ -172,7 +177,7 @@ TB2=$(task "$B" "$CB"); r=$(logq "$C" '+15555550112' '+15555550101' "task:x-$TB2
 [ "$(j "->> 'reason'")" = no_own_number ] && [ "$(q "select status from public.followup_tasks where id = '$TB2'")" = in_progress ] && ok "cross-business: a refusal for one business never finishes another business's task named in its meta" || bad "cross: $r"
 q "update public.followup_tasks set status = 'done' where id = '$TB2'" > /dev/null
 r=$(logq "$C" '+15555550112' '' "dry:test-c-1" dry_run '{}'); [ "$(j "->> 'status'")" = dry_run ] && ok "dry runs are logged as before" || bad "dry: $r"
-q "insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, metadata) values ('$A', 'outbound', 'failed', '+15555550103', '+15555550110', 'Hi', '{\"dedupe_key\": \"requeue:test-1\"}')" > /dev/null
+q "insert into public.sms_messages (business_id, customer_id, direction, status, from_number, to_number, message_body, metadata) values ('$A', '$CA', 'outbound', 'failed', '+15555550103', '+15555550110', 'Hi', '{\"dedupe_key\": \"requeue:test-1\"}')" > /dev/null
 r=$(logq "$A" '+15555550110' '+15555550101' "requeue:test-1" queued '{}')
 [ "$(j "->> 'status'")" = queued ] && [ "$(j "->> 'duplicate'")" = false ] && [ "$(q "select status || ',' || from_number from public.sms_messages where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1'")" = "queued,+15555550101" ] \
   && ok "a failed text sent again is requeued with the sender it now goes from" || bad "requeue: $r $(q "select status, from_number from public.sms_messages where metadata ->> 'dedupe_key' = 'requeue:test-1'")"
@@ -180,7 +185,7 @@ r=$(logq "$A" '+15555550110' '+15555550101' "requeue:test-1" queued '{}')
 q "update public.sms_messages set status = 'queued' where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1'" > /dev/null
 "${P[@]}" -c "begin; update public.sms_messages set status = 'failed' where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1';
   update public.texting_registrations set status = 'rejected', rejected_at = now(), rejection_reason = 'test' where business_id = '$A'; select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
-r=$(q "select pg_sleep(0.5); select public.zella_log_outbound_sms('$A', null, '+15555550110', '+15555550101', 'Hi', 'requeue:test-1', 'queued', '{}'::jsonb)" | tail -1); wait
+r=$(q "select pg_sleep(0.5); select public.zella_log_outbound_sms('$A', '$CA', '+15555550110', '+15555550101', 'Hi', 'requeue:test-1', 'queued', '{}'::jsonb)" | tail -1); wait
 [ "$(j "->> 'status'")" = blocked ] && [ "$(j "->> 'reason'")" = texting_registration_not_approved ] && [ "$(q "select status from public.sms_messages where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1'")" = failed ] \
   && ok "a retry that meets a failure committed meanwhile checks the sender again before requeueing" || bad "retry race: $r"
 q "update public.texting_registrations set status = 'approved', approved_at = now(), rejected_at = null, rejection_reason = null where business_id = '$A'" > /dev/null
@@ -215,11 +220,20 @@ for i in $(seq -w 2 20); do r=$(logq "$A" "+155577701$i" '+15555550101' "postlif
 r=$(logq "$A" '+15557770150' '+15555550101' "postlift:test-21" queued '{}')
 [ "$(j "->> 'status'")" = held ] && [ "$(q "select count(*) from public.sms_range_holds where range_prefix = '+1555777' and status = 'held'")" = 1 ] \
   && ok "texts in the same minute as the lift count: the 21st after the lift is held again" || bad "post-lift burst: $r"
+C4=$(cid "$A" '+15554440001'); C3=$(cid "$A" '+15553330001')
 # one statement string is one transaction, so now() is the same for the old bucket and the dispatch
-r=$(q "insert into public.sms_range_counters (range_prefix, bucket, texts) values ('+1555444', date_trunc('minute', now() - interval '10 minutes'), 20); select public.zella_log_outbound_sms('$A', null, '+15554440001', '+15555550101', 'Hi', 'window:test-1', 'queued', '{}'::jsonb)" | tail -1); [ "$(j "->> 'status'")" = held ] && ok "the oldest minute of the window counts in full" || bad "window floor: $r"
+r=$(q "insert into public.sms_range_counters (range_prefix, bucket, texts) values ('+1555444', date_trunc('minute', now() - interval '10 minutes'), 20); select public.zella_log_outbound_sms('$A', '$C4', '+15554440001', '+15555550101', 'Hi', 'window:test-1', 'queued', '{}'::jsonb)" | tail -1); [ "$(j "->> 'status'")" = held ] && ok "the oldest minute of the window counts in full" || bad "window floor: $r"
 # the same new text from two workers at once is counted once, never a hold for a text that was not new
-"${P[@]}" -c "begin; select public.zella_log_outbound_sms('$A', null, '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
-r=$(q "select pg_sleep(0.5); select public.zella_log_outbound_sms('$A', null, '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb)" | tail -1); wait
+# the first worker logs the text and then sleeps in its open transaction; the second starts only once that sleep is
+# seen (pg_stat_activity, by a run-unique application_name), so the first row is surely in (CodeAnt on #769: a fixed
+# pg_sleep(0.5) did not prove it)
+RACE_APP="zts_race_$$_$RANDOM"
+PGAPPNAME=$RACE_APP "${P[@]}" -c "begin; select public.zella_log_outbound_sms('$A', '$C3', '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb); select pg_sleep(3); commit;" > /dev/null 2>&1 & RACE_PID=$!
+for _ in $(seq 1 200); do
+  [ "$(q "select count(*) from pg_stat_activity where application_name = '$RACE_APP' and wait_event = 'PgSleep'")" = 1 ] && break
+  kill -0 "$RACE_PID" 2> /dev/null || break; sleep 0.05
+done
+r=$(q "select public.zella_log_outbound_sms('$A', '$C3', '+15553330001', '+15555550101', 'Hi', 'race:test-1', 'queued', '{}'::jsonb)" | tail -1); wait "$RACE_PID"
 [ "$(j "->> 'duplicate'")" = true ] && [ "$(q "select coalesce(sum(texts), 0) from public.sms_range_counters where range_prefix = '+1555333'")" = 1 ] \
   && ok "two workers with the same new text: the second waits, is a duplicate and is not counted" || bad "dedupe race: $r $(q "select sum(texts) from public.sms_range_counters where range_prefix = '+1555333'")"
 
@@ -229,9 +243,15 @@ r=$(inb '+15555550101' '+15555550110' 'STOP'); [ "$(j "->> 'action'")" = opted_o
   && [ "$(q "select count(*) from public.contact_consents where phone_digits = '5555550110' and status = 'opted_out' and business_id = '$A'")" = 2 ] \
   && [ "$(q "select count(*) from public.contact_consents where phone_digits = '5555550110' and business_id <> '$A'")" = 0 ] && ok "a STOP to a business's own number opts out of that business only" || bad "own stop: $r"
 PH='+15556660123'
-q "insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, created_at) values
-     ('$A', 'outbound', 'sent', '$SHARED', '$PH', 'x', now() - interval '10 days'), ('$B', 'outbound', 'delivered', '$SHARED', '$PH', 'x', now() - interval '89 days'),
-     ('$C', 'outbound', 'dry_run', null, '$PH', 'x', now() - interval '1 day'), ('$D', 'outbound', 'sent', '$SHARED', '$PH', 'x', now() - interval '100 days');
+# each text to its business's own customer with that number; the team alert to D's active member with that number
+DM=d1000000-0000-0000-0000-0000000000d9
+q "insert into auth.users (id, email, invited_at) values ('$DM', 'member@d.test', now());
+   insert into public.profiles (id, phone) values ('$DM', '$PH') on conflict (id) do update set phone = excluded.phone;
+   insert into public.business_members (business_id, user_id, role, status) values ('$D', '$DM', 'staff', 'active')" > /dev/null
+SPA=$(cid "$A" "$PH"); SPB=$(cid "$B" "$PH"); SPC=$(cid "$C" "$PH"); SPD=$(cid "$D" "$PH")
+q "insert into public.sms_messages (business_id, customer_id, direction, status, from_number, to_number, message_body, created_at) values
+     ('$A', '$SPA', 'outbound', 'sent', '$SHARED', '$PH', 'x', now() - interval '10 days'), ('$B', '$SPB', 'outbound', 'delivered', '$SHARED', '$PH', 'x', now() - interval '89 days'),
+     ('$C', '$SPC', 'outbound', 'dry_run', null, '$PH', 'x', now() - interval '1 day'), ('$D', '$SPD', 'outbound', 'sent', '$SHARED', '$PH', 'x', now() - interval '100 days');
    insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, metadata) values ('$D', 'outbound', 'sent', '$SHARED', '$PH', 'x', '{\"staff_alert\": \"true\"}')" > /dev/null
 r=$(inb "$SHARED" "$PH" 'Stop'); [ "$(j "->> 'businesses'")" = 2 ] \
   && [ "$(q "select string_agg(distinct business_id::text, ',' order by business_id::text) || ':' || count(*) from public.contact_consents where phone_digits = '5556660123' and status = 'opted_out'")" = "$A,$B:4" ] \
@@ -243,7 +263,8 @@ r=$(inb "$SHARED" '+15556660999' 'STOP'); [ "$(j "->> 'businesses'")" = 0 ] && [
 r=$(inb "$SHARED" '+445556660123' 'STOP'); [ "$(j "->> 'businesses'")" = 0 ] && [ "$(q "select count(*) from public.contact_consents where phone_digits = '5556660123'")" = 4 ] \
   && [ "$(q "select severity from public.platform_alerts where kind = 'inbound_stop_shared_number' and dedupe_key = 'stop:' || md5('+445556660123')")" = urgent ] \
   && ok "a STOP from another country's number with the same last 10 digits opts nobody out (only the full number matches)" || bad "other country: $r $(q "select business_id, purpose from public.contact_consents where phone_digits = '5556660123'")"
-q "insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, created_at) values ('$B', 'outbound', 'sent', '$SHARED', '(555) 666-0124', 'x', now() - interval '5 days')" > /dev/null
+P4=$(cid "$B" '+15556660124')
+q "insert into public.sms_messages (business_id, customer_id, direction, status, from_number, to_number, message_body, created_at) values ('$B', '$P4', 'outbound', 'sent', '$SHARED', '(555) 666-0124', 'x', now() - interval '5 days')" > /dev/null
 r=$(inb "$SHARED" '+15556660124' 'STOP'); [ "$(j "->> 'businesses'")" = 1 ] && [ "$(q "select string_agg(distinct business_id::text, ',') from public.contact_consents where phone_digits = '5556660124' and status = 'opted_out'")" = "$B" ] \
   && ok "a text logged to the same number in another format still matches its STOP" || bad "format: $r"
 r=$(inb "$SHARED" "$PH" 'START'); [ "$(j "->> 'action'")" = quarantined ] && [ "$(q "select count(*) from public.contact_consents where phone_digits = '5556660123' and status = 'opted_in'")" = 0 ] && ok "START to the shared number opts nobody back in; quarantined with an alert" || bad "start: $r"

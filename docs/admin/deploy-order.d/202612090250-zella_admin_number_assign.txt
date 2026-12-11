@@ -1,2 +1,0 @@
-# 607 (TEN-11): after zella_number_moves, zella_phone_routing_identity and zella_released_number_moves (its version check needs all three); no pending file replaces its functions or triggers
-sql: sql/zella_admin_number_assign.sql

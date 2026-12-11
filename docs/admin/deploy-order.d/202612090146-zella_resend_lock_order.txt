@@ -1,2 +1,0 @@
-# #722: right after zella_invite_email_gate, whose zella_staff_invite_resend (md5 315b080e) it accepts; no later pending file replaces that function
-sql: sql/zella_resend_lock_order.sql

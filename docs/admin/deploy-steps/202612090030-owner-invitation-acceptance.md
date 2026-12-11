@@ -1,5 +1,7 @@
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 
+**Held, not applied (card 04c, 8 Dec 2026).** Production's `zella_accept_my_invitations` is md5 `13e7b4a7`, not the `d7649fe0` this file accepts, so it would refuse (`VERSION_MISMATCH`). It needs a reviewed pull request that rebuilds its guard on production's version, then the owner's approval. Evidence: `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`.
+
 `sql/zella_owner_invitation_acceptance.sql` replaces one function, `zella_accept_my_invitations()`. It needs nothing
 else deployed first and nothing waits for it. Needs the owner's approval (`NN-4`).
 

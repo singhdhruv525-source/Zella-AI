@@ -1,5 +1,7 @@
 ## Industry record field privacy (CodeRabbit Deep Scan, high; branch `claude/industry-field-privacy`, replaces #225 and #250)
 
+**Done, 8 Dec 2026 (owner's approval, card 11; migration log 20261208191859).** `sql/zella_preset_field_privacy.sql` is applied: trigger function 6edeece1, copy c2a71db3, trigger enabled. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
+
 Three parts, each with its own approval (`NN-4`), in this order:
 
 1. Read only, before applying: which private fields each industry preset has now. It changes nothing:

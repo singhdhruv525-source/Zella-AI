@@ -1,3 +1,0 @@
-| File | What it does | Changes tables? |
-| --- | --- | --- |
-| `zella_support_access.sql` | AA32: `support_access_grants` (tenant owned, composite key to that business's ticket, exactly 2 hours), `zella_support_access_open` (`support.manage`, two step sign in, ticket and reason; M13 to the owners at once), `_read` (the opener only, read only, transcripts or contact details, every view audited first), `_close` (an owner or the opener), `_list` (owners and admins); the unique index `support_tickets_id_business_key` | One table, one index on `support_tickets`, four functions; **built, not applied**; rollback `sql/rollback/zella_support_access_rollback.sql` (exact; refused once a grant exists); tests `tests/waiting_emails/run.sh` |

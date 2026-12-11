@@ -25,7 +25,7 @@ cleanup() {
   exit $rc
 }
 trap cleanup EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_rollback_approvals > /dev/null
 Q=("${P[@]}" -d "$DB")
 q() { "${Q[@]}" -c "$1" 2>&1; }
 # Supabase gives every new public table to anon, authenticated and service_role by default (service_role also bypasses

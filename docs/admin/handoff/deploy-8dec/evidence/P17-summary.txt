@@ -1,0 +1,33 @@
+Card P17, Postgres 17 check, 8 Dec 2026. Isolated clusters only; no production read or write; no Supabase or n8n tool used.
+
+Clusters
+- 16: existing isolated server, PostgreSQL 16.15 (Ubuntu), socket /var/lib/postgresql/zella-sec, port 55433.
+- 17: PostgreSQL 17.12 built with `nix build nixpkgs#postgresql_17` from cache.nixos.org (source: upstream tag REL_17_12;
+  nixpkgs patches are packaging only). Throwaway cluster, port 55437, socket only, PID 26564, stopped by its PID, data removed.
+  Data directory /var/lib/postgresql/zdep17_65112 (the 7 Dec location pattern), not the scratchpad: the session resets
+  /tmp/claude-0 to mode 700, so the postgres user cannot reach a data directory there (the first attempt in the scratchpad
+  stopped with PANIC on pg_control once the mode was reset; nothing else was affected; modes restored to 700).
+  Settings equal on both: UTF8, C.UTF-8, TimeZone Etc/UTC.
+- The 17 runs used a scratch copy of the tree whose only change is the isolation guard's pinned data directory
+  (tools/isolated_guard_17.patch), as on 7 Dec.
+
+Tree: main c76b7c55 merged with #729 head 768990e7 (git merge-tree 2a9bd84f). sql/MANIFEST and
+sql/live/production.fingerprint are #729's byte for byte. docs/admin/deploy-order.txt conflicted (new since the plan):
+resolved as #729's file plus main's one new line (zella_texting_registration_send_again, #276).
+
+Files: all 25 (16 READY, D1 to D5, the four D6 files) and their rollbacks are unchanged on main between 340fc66c and
+c76b7c55; every md5 on cards 01 to 13, D1 to D5 and D6 matches.
+
+Base: build_live.sh (ZPG_PORT=55437, template zp17tpl_17t65112): fingerprint EQUAL to production.fingerprint on 16 and 17,
+256 groups, 4951 items, card 0 aggregate 7037f13f2b92280aee749824acfafd07 on both. All 1220 public function definitions
+print byte-identically on 16 and 17; all index, constraint, trigger, policy, view and default text identical.
+
+Results: see run16/, run17/, suites17/, card_md5_check_17.txt (the two D4 "MISMATCH" lines are the card's (...)
+short-form repeat; the full-signature lines match), residual_after_normalisation.txt (empty = no difference).
+Postgres 17 storage differences seen and normalised before the comparison (none is read by any card file or rollback):
+MAINTAIN privilege letter m in ACLs; attstattarget null instead of -1; attoptions pg_attver=<n> on every column (17.12).
+tests/release_rehearsal/schema.sql fails on 17 (pg_collation.colliculocale is colllocale in 17); runs used
+tools/schema17.patch on a scratch copy.
+
+04c: Postgres 17 prints zella_accept_my_invitations() as d7649fe0 (same as 16). No committed version of the function
+prints 13e7b4a7 on 17 (inv04c/). Production's 13e7b4a7 is a different stored text, not 17's printing.

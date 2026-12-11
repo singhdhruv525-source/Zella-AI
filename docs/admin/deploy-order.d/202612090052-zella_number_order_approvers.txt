@@ -1,2 +1,0 @@
-sql: sql/zella_number_order_approvers.sql
-keeps: number_orders.reminded_at; the rollback keeps the column with its values, never deletes data (DB-4)

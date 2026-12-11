@@ -1,1 +1,0 @@
-sql: sql/zella_pricing_versions.sql

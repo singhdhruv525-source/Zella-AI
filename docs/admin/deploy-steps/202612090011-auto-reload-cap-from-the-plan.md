@@ -1,6 +1,8 @@
 ## Auto reload cap from the plan (owner decision PL4, 5 Dec 2026, D-106)
 
-`sql/zella_auto_reload_cap_max.sql` is built, not applied. It depends only on production (md5 checked), works before
+**Done, 8 Dec 2026 (owner's approval, card 09; migration log 20261208191503).** `sql/zella_auto_reload_cap_max.sql` is applied: save aa86e2cf, cap_max_for 3ef46658, cap_max 6a258828, admin_set 0838d760. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **Table grants differ:** production gives `service_role` arwdDxtm on `auto_reload_cap_overrides` (default privileges, as card 08). Follow-up: `sql/zella_service_role_default_grants.sql` (#744, not merged or applied) revokes all but select. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
+
+`sql/zella_auto_reload_cap_max.sql` was built, not applied, when the steps below were written; it is applied now (above). It depends only on production (md5 checked), works before
 or after `sql/zella_pricing_v11.sql`, and takes the billing chain's lock, then the schema change lock. Until the price
 list is applied, production's plans are `base` or `pro`, and those keep today's highest ($100,000), so the file
 changes nothing for saves on its own. It rewrites no saved limit (`DB-5`). Each step needs the owner's approval

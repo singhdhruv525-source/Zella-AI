@@ -1,5 +1,7 @@
 ## A lead form never changes a customer on file (owner, 6 Dec 2026)
 
+**Merge ledger applied, 8 Dec 2026 (owner's approval, card 13; migration log 20261208192357).** `sql/zella_merge_ledger.sql` is applied: `zella_evidence_time` 4be8b3fa, `zella_merge_marker_time` f4a0da98, `customers_business_id_id_key` valid. 13a, the CONCURRENTLY prebuild of that key, was skipped: `customers` had 2 rows. `sql/zella_form_lead_match.sql` itself is **not applied** (owner decision D4). Evidence: `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`.
+
 `sql/zella_form_lead_match.sql` is built, not applied. It changes no row when applied. Afterwards a website or Meta
 lead form whose typed phone or email is on file makes a new lead under duplicate review, records no consent and starts
 no call, text or callback; a member who is staff or above resolving the review records the form's consent (D-243),

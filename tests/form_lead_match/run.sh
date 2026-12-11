@@ -389,7 +389,8 @@ V="${DB}_lt"; fresh "$V" && withkey "$V" && {
 # it needs sql/zella_merge_ledger.sql (shared with #728): without it, with the key helper there, it refuses, naming
 # that file, and changes nothing
 V="${DB}_nl"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
-if "$REPO/tests/lib/build_live.sh" "$V" --until zella_message_caller_match > /dev/null && [ "$(err "$V" "$CK")" = "" ]; then
+# the state just before the ledger (applied 8 Dec 2026, sql/MANIFEST), which is what this check is about
+if "$REPO/tests/lib/build_live.sh" "$V" --until zella_merge_ledger > /dev/null && [ "$(err "$V" "$CK")" = "" ]; then
   d=$(fp "$V")
   [ "$("${P[@]}" -d "$V" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first" ] && [ "$(fp "$V")" = "$d" ] \
     && ok "before sql/zella_merge_ledger.sql it refuses, naming that file, changing nothing" || bad "ledger dependency guard: $("${P[@]}" -d "$V" -f "$M" 2>&1 | grep -m1 ERROR)"
@@ -436,8 +437,9 @@ if "${REPO}/tests/lib/build_live.sh" "$KV" --until zella_message_caller_match > 
 else bad "build of the key copy"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null
 
-# today's production (the full sql/MANIFEST: #678, #725, the key helper and #727's stop line applied, 7 Dec 2026): the
-# ledger file and this file apply on it as they come, the key helper already there, and the behavior passes
+# today's production (the full sql/MANIFEST: #678, #725, the key helper and #727's stop line applied 7 Dec 2026, and the
+# 8 Dec cards, the ledger file among them, card 13): the ledger file applies again (a re-run) and this file applies on
+# it as it comes, the key helper already there, and the behavior passes (CodeAnt nitpick on #745)
 V="${DB}_now"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
 if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; then
   r=""; for f in "$REPO/sql/zella_merge_ledger.sql" "$M"; do e=$(err "$V" "$f"); [ -n "$e" ] && r="$r $(basename "$f"):$e"; done

@@ -23,6 +23,7 @@
 #      (sessions are ended only once the claim is confirmed as this run's; the tenant review of fabcdf5f, its case 1b);
 #   9. the run's claim session died before it built anything, and another run claimed the name and made it: this run's
 #      zclaim_record records nothing (the other run's OID is never taken as this run's), and cleanup keeps it;
+#   0. (static) every run-unique name a suite builds from ZSFX fits zclaim_init's limit with a 7-digit process ID;
 #  10. a claim session matched by process ID only: build_live.sh also matches its run-unique application_name, so a
 #      reused process ID that holds the name for another session is refused.
 # Isolated server only (QA-1); made-up names unique to this run; it drops only databases under those names.
@@ -38,6 +39,13 @@ PQ=("$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_
 dboid() { "${PQ[@]}" -c "select oid from pg_database where datname = '$1'"; }
 fpr() { "${PQ[@]}" -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$1'"; }
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+# 0. every run-unique name a suite builds from ZSFX="$$_$RANDOM" fits zclaim_init's limit (z, then at most 40 more) with
+#    the longest process ID Linux allows (pid_max 4194304, 7 digits) and a 5-digit $RANDOM (CodeAnt on #750): static
+LONG=""; while IFS= read -r m; do f=${m%%:*}; n=${m#*:}; n=${n%%\$*}4194304_32767
+  [[ "$n" =~ ^z[a-z0-9_]{1,40}$ ]] || LONG+=" $f:$n(${#n})"
+done < <(grep -rlF 'ZSFX="$$_$RANDOM"' "$REPO/tests" --include='*.sh' | xargs grep -oE 'z[a-z0-9_]*_\$\{?ZSFX' | sed "s|^$REPO/||")
+[ -z "$LONG" ] && ok "0. every run-unique ZSFX name fits zclaim_init's 41-character limit with a 7-digit process ID" \
+  || bad "0. names longer than zclaim_init allows with a 7-digit process ID:$LONG"
 for n in "${NAMES[@]}"; do [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists"; exit 1; }; done
 W=$(mktemp -d)
 clear() { local n; for n in "${NAMES[@]}" $("${PQ[@]}" -c "select datname from pg_database where datname like '${N}\_%\_zd%'"); do   # what a case left under this run's names, so one case never sets up the next

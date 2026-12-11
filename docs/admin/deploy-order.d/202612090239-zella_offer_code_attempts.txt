@@ -1,2 +1,0 @@
-# #261 (SEC-12): needs only production's zella_offer_check_code and zella_offer_claim, which no pending file replaces
-sql: sql/zella_offer_code_attempts.sql

@@ -2,8 +2,10 @@
 
 
 The order in which the admin redesign (pull requests #163 to #166) reaches production. Each step needs the owner's
-approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`). Nothing here has been applied or deployed.
-Owner decision E10, 1 Dec 2026.
+approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`). In this first part (#163 to #166),
+step 1 (`sql/zella_industry_identity.sql`) was applied on 9 Dec 2026 in the morning, and the later steps' SQL files that were in the
+maximum safe deploy set (`zella_admin_industry_reads` among them) that afternoon (deploy step "Applied on 9 Dec 2026 pm, later"; `sql/MANIFEST` is the record of what is applied). Other
+deploy steps say when theirs were ("Applied on 8 Dec 2026"). Owner decision E10, 1 Dec 2026.
 
 ## Why the order matters
 
@@ -22,7 +24,7 @@ from there would replace the seeded colors.
 
 ## Steps
 
-1. Apply `sql/zella_industry_identity.sql` (#163).
+1. Apply `sql/zella_industry_identity.sql` (#163). **Applied 9 Dec 2026** (owner's approval; migration 20261209051404).
 2. Apply `sql/zella_admin_industry_reads.sql` (#163). It refuses to run without step 1 (`VERSION_MISMATCH`).
 3. Apply `sql/zella_admin_businesses_page.sql` (#164). The Businesses list falls back to the edge list until it is
    applied.

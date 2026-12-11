@@ -1,6 +1,8 @@
 ## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
 
-`sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table
+**Done, 8 Dec 2026 (owner's approval, card 07; migration log 20261208190956).** `sql/zella_tenant_mismatch_log.sql` is applied (after two confirmation prompt timeouts): table fingerprint b597dc27, 0 rows. On production nothing records into it yet: its only callers are the pending work envelope files (`zella_envelope_reminders`, `zella_envelope_followup_texts`), and no edge function or workflow posts to `zella_record_tenant_mismatch`; a refusal is still only an error until those land (CodeAnt on #745). Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
+
+`sql/zella_tenant_mismatch_log.sql` was built, not applied, when the steps below were written; it is applied now (above). It adds new objects only: the append only table
 `tenant_mismatches` and the functions `zella_record_tenant_mismatch(jsonb)` (record plus one grouped urgent
 `tenant_mismatch` alert), `zella_refuse_tenant_mismatch(jsonb)` (raises `TENANT_MISMATCH: <reason>`, errcode 23514)
 `zella_tenant_mismatch_clean(jsonb)` and `zella_tenant_mismatches_fingerprint()` (the one table fingerprint the checks below use). It changes no existing function or table. It comes **before** any file

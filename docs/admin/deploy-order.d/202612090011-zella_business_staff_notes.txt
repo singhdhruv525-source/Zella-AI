@@ -1,2 +1,0 @@
-sql: sql/zella_business_staff_notes.sql
-keeps: business_staff_notes; rename: business_staff_notes.business_id -> archived_business_id; the rollback keeps every note (business_id renamed archived_business_id, so business exports no longer find them), never deletes data (DB-4)

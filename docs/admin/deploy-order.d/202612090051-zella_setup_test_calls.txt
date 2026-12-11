@@ -1,2 +1,0 @@
-sql: sql/zella_setup_test_calls.sql
-keeps: setup_test_calls; the rollback keeps every row, never deletes data (DB-4)

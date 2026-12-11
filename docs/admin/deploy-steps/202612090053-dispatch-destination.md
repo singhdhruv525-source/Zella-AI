@@ -1,6 +1,8 @@
 ## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
 
-`sql/zella_dispatch_destination.sql` is built, not applied. An outgoing text or email goes only to the verified
+**Done, 8 Dec 2026 (owner's approval, card 08; migration log 20261208191217).** `sql/zella_dispatch_destination.sql` is applied: 0b8f40ab, 7cbefabb, 4f212ddb; both triggers enabled. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **Grants differ:** production gives the three functions `{postgres=X,service_role=X}` (its default privileges grant EXECUTE to `service_role` on new public functions; the isolated copy has no such default, so the card expected postgres only). No tenant exposure. Follow-up: `sql/zella_service_role_default_grants.sql` (#744, not merged or applied; its own approval). **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
+
+`sql/zella_dispatch_destination.sql` was built, not applied, when the steps below were written; it is applied now (above). An outgoing text or email goes only to the verified
 customer it names, of the same business, or with no customer to an active member of that business (`TEN-13`,
 REQ-AUT-ISO-02). It is a table guard on `sms_messages` and `email_messages` and changes no function, so it has no
 place in the messaging safety order: it applies before or after `sql/zella_texting_sender.sql`,

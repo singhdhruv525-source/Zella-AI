@@ -1,6 +1,8 @@
 ## Inbound email sender (pull request replacing #209)
 
-`sql/zella_inbound_email_sender.sql` is built, not applied. It changes only how `zella_receive_inbound_email` reads
+**Done, 8 Dec 2026 (owner's approval, card 04b; migration log 20261208182105).** `sql/zella_inbound_email_sender.sql` is applied: `zella_receive_inbound_email` 6a50df02 (the replaced 1f3faa7e archived). Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
+
+`sql/zella_inbound_email_sender.sql` was built, not applied, when the steps below were written; it is applied now (above). It changes only how `zella_receive_inbound_email` reads
 the From address. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`,
 `DEC-1`):
 

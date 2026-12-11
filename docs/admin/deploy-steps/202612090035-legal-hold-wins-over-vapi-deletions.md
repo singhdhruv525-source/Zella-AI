@@ -1,5 +1,7 @@
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
 
+**Done, 8 Dec 2026 (owner's approval, card 05; migration log 20261208184950).** 05a deployed the `provider-deletions` edge function v6 to v7 (main's code, `verify_jwt` false as before); after 10 minutes 05b applied `sql/zella_legal_hold_deletions.sql` (the first try timed out on the confirmation prompt and was checked not applied). `vapi_deletion_live` stays off. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
+
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
 owner's approval (`NN-4`). `vapi_deletion_live` stays as it is throughout.
 

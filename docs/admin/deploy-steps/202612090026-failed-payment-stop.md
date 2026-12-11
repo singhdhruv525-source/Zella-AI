@@ -73,6 +73,8 @@ turns the stop on.
    build after it; both work without it (the extra counts are left out). Rollback:
    `sql/rollback/zella_delivery_summary_outcomes_rollback.sql` (the archived definition and grants, exactly), before
    step 3's rollback.
+   **Done, 9 Dec 2026 pm (owner's approval, card A3; migration log 20261209103654), ahead of steps 1 to 3 (it needs
+   none of them):** `ad61819d…`, grants the same set as before, one archive row, its `acl` record.
 4. The later parts (R12d, R12e) come after step 3, each with its own approval.
 5. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
