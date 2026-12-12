@@ -108,3 +108,10 @@ test("the lead's name is a real button that opens it; the row is not a fake cont
 test("on a phone the List and Board switch is a 44px target", () => {
   assert.match(css, /\.ba-lead-head \.ba-segment button \{ min-height: 44px; \}/);
 });
+
+test("a row's Call and Email respect the lead's opt outs, and a lead who opted out of both says so", () => {
+  assert.match(src, /const canCall = Boolean\(p\.phone\) && !p\.do_not_contact && !p\.do_not_call;/);
+  assert.match(src, /const canEmail = Boolean\(p\.email\) && !p\.do_not_contact && !p\.do_not_email;/);
+  assert.match(src, /\{canCall\n\s+\? <a className="ba-btn sm" href=\{`tel:/);
+  assert.match(src, /: p\.do_not_contact \|\| p\.do_not_call \|\| p\.do_not_email \? <span className="ba-muted">Opted out<\/span> : null\}/);
+});
