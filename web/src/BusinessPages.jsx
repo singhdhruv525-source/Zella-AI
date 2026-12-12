@@ -713,7 +713,7 @@ export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
         {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : error && !data ? null : !rows.length ? (
           <div className="ba-panel-body"><Empty title="No conversations yet">Texts and emails from your {makeTerm(workspace)("customers").toLowerCase()} will appear here.</Empty></div>
         ) : (
-          <ul className="ba-threads">
+          <ul className="ba-threads ba-message-threads">
             {rows.map((r) => {
               const name = personName(data.people[r.customer_id]) ?? "Unknown contact";
               return (
