@@ -84,7 +84,7 @@ function LeadCard({ p, tz, nameOf, onOpen }) {
       <small>{sourceName(p.source)}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "not contacted"}</small>
       <span className="ba-lead-foot">
         {over
-          ? <span className="ba-flag"><Icon name="schedule" size="sm" />Overdue</span>
+          ? <span className="ba-flag danger"><Icon name="schedule" size="sm" />Overdue</span>
           : p.next_follow_up_at ? <span className="ba-muted"><Icon name="event" size="sm" />{formatDay(p.next_follow_up_at, tz)}</span> : <span className="ba-muted">Not planned</span>}
         <Assignee id={p.assigned_to} nameOf={nameOf} />
       </span>
@@ -289,7 +289,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                       {showCol("source") && <td className="ba-wide">{sourceName(p.source)}</td>}
                       {showCol("owner") && <td className="ba-wide"><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>}
                       {showCol("last") && <td className="ba-wide">{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Never</span>}</td>}
-                      {showCol("next") && <td className="ba-wide">{isOverdue(p) ? <span className="ba-flag"><Icon name="schedule" size="sm" />Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>}
+                      {showCol("next") && <td className="ba-wide">{isOverdue(p) ? <span className="ba-flag danger"><Icon name="schedule" size="sm" />Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>}
                       {showCol("added") && <td className="ba-wide">{p.created_at ? formatDay(p.created_at, tz) : <span className="ba-muted">Not recorded</span>}</td>}
                       {showCol("priority") && <td className="ba-wide">{p.priority && p.priority !== "normal" ? <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill> : "Normal"}</td>}
                       <td className="col-actions">
@@ -316,7 +316,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
               <ChipSelect label="Move to" value="" disabled={bulkBusy} lead={<Icon name="swap_horiz" size="sm" />}
                 options={[["", "Choose"], ...BULK_STAGES]}
                 onChange={(v) => v && bulk("Stage changed", (id) => supabase.rpc("zella_set_lead_stage", { p_customer_id: id, p_stage: v }),
-                  (p) => p?.lead_stage === v, "already had that stage")} />
+                  (p) => Boolean(p) && leadStage(p) === v, "already had that stage")} />
               {bulkBusy && <span className="ba-muted" role="status">Updating…</span>}
             </BulkBar>
           )}
@@ -425,7 +425,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
         {error && <p className="ba-error" role="alert">{error}</p>}
         <div className="ba-kn-head">
           <Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill>
-          {isOverdue(person) && <span className="ba-flag"><Icon name="schedule" size="sm" />Follow up overdue</span>}
+          {isOverdue(person) && <span className="ba-flag danger"><Icon name="schedule" size="sm" />Follow up overdue</span>}
           {person.phone && <a className="ba-btn sm" href={`tel:${person.phone}`}><Icon name="call" size="sm" />{formatPhone(person.phone)}</a>}
           <button type="button" className="ba-btn sm" onClick={() => onOpenProfile(person.id)}>Full profile</button>
         </div>

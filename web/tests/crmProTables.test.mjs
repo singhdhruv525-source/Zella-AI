@@ -99,8 +99,8 @@ test("Columns is a disclosure, not a menu: aria-expanded and aria-controls, no a
 });
 
 test("on a phone the Columns button, Reset and the sort headers are 44px targets", () => {
-  const phone = kitCss.match(/@media \(max-width: 760px\) \{[\s\S]*?\n\}/)[0];
-  assert.match(phone, /\.zv-colmenu > \.ba-btn, \.zv-colmenu-panel \.ba-link, \.zv-sort \{ min-height: 44px; \}/);
+  const phone = kitCss.match(/@media \(max-width: 767px\) \{[\s\S]*?\n\}/)[0];
+  assert.match(phone, /\.zv-colmenu > \.ba-btn, \.zv-colmenu-panel \.ba-link, \.zv-sort \{ min-height: var\(--zella-tap-min\); \}/);
 });
 
 test("in Glass, the Columns panel and the bulk bar are nearly solid, like every other menu over content", () => {
@@ -136,5 +136,28 @@ test("Clients: a new sort shows the table as busy (dimmed, aria-busy) until the 
 
 test("bulk Move to skips leads already in that stage, so converting twice never re-runs on the server (even before #788 is live)", () => {
   const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
-  assert.match(src, /bulk\("Stage changed", \(id\) => supabase\.rpc\("zella_set_lead_stage", \{ p_customer_id: id, p_stage: v \}\),\s*\(p\) => p\?\.lead_stage === v, "already had that stage"\)/);
+  assert.match(src, /bulk\("Stage changed", \(id\) => supabase\.rpc\("zella_set_lead_stage", \{ p_customer_id: id, p_stage: v \}\),\s*\(p\) => Boolean\(p\) && leadStage\(p\) === v, "already had that stage"\)/);
+});
+
+test("bulk Move to compares the stage the lead shows (contacted by history counts), not only the stored one", () => {
+  const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
+  assert.match(src, /\(p\) => Boolean\(p\) && leadStage\(p\) === v, "already had that stage"\)/);
+});
+
+test("Clients goes back to page 1 when the sort changes, so a new order never opens on an empty later page", () => {
+  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
+  // browser paging resets its page on a new sort; server paging (useServerPages, #786) starts again at page 1 whenever
+  // its arguments change, and the sort is one of them
+  assert.ok(/useEffect\(\(\) => setPage\(0\), \[filter, source, query, mode, sort\?\.key, sort\?\.dir\]\);/.test(pages)
+    || /useServerPages\("zella_clients_page", \{[^}]*p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/.test(pages));
+});
+
+test("Leads marks its table busy while a new page loads, like Clients", () => {
+  const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
+  assert.match(src, /<div className=\{`ba-table-wrap\$\{list\.loading \? " zv-table-busy" : ""\}`\} tabIndex=\{0\} aria-busy=\{list\.loading \|\| undefined\}>/);
+});
+
+test("sort headers and the other table controls are full touch size across the whole phone layout (under 768px)", () => {
+  const css = readFileSync(new URL("../src/ui/table/tableKit.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 767px\) \{\n  \.zv-select \{ width: 22px; height: 22px; \}\n  \.zv-colmenu-panel label \{ min-height: var\(--zella-tap-min\); \}\n  \.zv-colmenu > \.ba-btn, \.zv-colmenu-panel \.ba-link, \.zv-sort \{ min-height: var\(--zella-tap-min\); \}/);
 });
