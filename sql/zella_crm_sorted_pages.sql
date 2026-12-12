@@ -32,7 +32,8 @@ language plpgsql immutable set search_path = public as $$
 begin
   if p_after is null or p_after = 'null'::jsonb then return; end if;
   -- an object with a position: every cursor this file writes has n, t, x and id; a Batch 3 one has t and id
-  if jsonb_typeof(p_after) <> 'object' or not (p_after ?| array['t', 'x']) then raise exception 'BAD_CURSOR' using errcode = '22023'; end if;
+  if jsonb_typeof(p_after) <> 'object' or coalesce(jsonb_typeof(p_after -> 't'), 'null') = 'null' and coalesce(jsonb_typeof(p_after -> 'x'), 'null') = 'null'
+  then raise exception 'BAD_CURSOR' using errcode = '22023'; end if;
   begin
     n := coalesce((p_after ->> 'n')::boolean, false);
     t := coalesce((p_after ->> 't')::timestamptz, '-infinity'::timestamptz);
