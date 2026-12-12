@@ -29,14 +29,14 @@
 
 /* The empty state: an icon tile, what is missing, one line on why, and the action that fixes it. */
 .zv-empty { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--zella-space-4); align-items: center; padding: var(--zella-space-6);
-  background: var(--zella-card); border: 1px solid var(--zella-border); border-radius: 16px; color: var(--zella-text); }
-.zv-empty.compact { padding: 14px 16px; gap: var(--zella-space-3); border-radius: 12px; background: var(--zella-subtle); border-color: transparent; }
-.zv-empty-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--zella-primary-soft); color: var(--zella-primary); }
-.zv-empty.compact .zv-empty-icon { width: 36px; height: 36px; border-radius: 10px; }
+  background: var(--zella-card); border: 1px solid var(--zella-border); border-radius: var(--zella-radius-panel); color: var(--zella-text); }
+.zv-empty.compact { padding: var(--zella-space-3) var(--zella-space-4); gap: var(--zella-space-3); border-radius: var(--zella-radius-card); background: var(--zella-subtle); border-color: transparent; }
+.zv-empty-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--zella-radius-lg); background: var(--zella-primary-soft); color: var(--zella-primary); }
+.zv-empty.compact .zv-empty-icon { width: 36px; height: 36px; border-radius: var(--zella-radius-md); }
 .zv-empty-title { display: block; font-size: var(--zella-text-lg); font-weight: 600; line-height: 1.3; }
 .zv-empty.compact .zv-empty-title { font-size: var(--zella-text-base); }
 .zv-empty-text { margin-top: var(--zella-space-1); color: var(--zella-text-secondary); font-size: var(--zella-text-base); line-height: var(--zella-leading); }
 .zv-empty-actions { display: flex; flex-wrap: wrap; gap: var(--zella-space-2); margin-top: var(--zella-space-3); }
 /* pages that pass their own add buttons in a .ba-empty-actions row keep that row's layout */
 .zv-empty .ba-empty-actions { display: flex; flex-wrap: wrap; gap: var(--zella-space-2); margin-top: var(--zella-space-3); justify-content: flex-start; }
-@media (max-width: 600px) { .zv-empty:not(.compact) { grid-template-columns: 1fr; padding: 18px; } .zv-empty.compact { padding: var(--zella-space-3) 14px; } }
+@media (max-width: 600px) { .zv-empty:not(.compact) { grid-template-columns: 1fr; padding: var(--zella-space-5); } .zv-empty.compact { padding: var(--zella-space-3) var(--zella-space-4); } }
