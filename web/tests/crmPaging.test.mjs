@@ -71,3 +71,12 @@ test("All sources sends no source filter, so a client whose source is literally 
   assert.match(pages, /options=\{\[\[ALL_SOURCES, "All sources"\], \.\.\.sources\.map\(\(s\) => \[s, sourceLabel\(s\)\]\)\]\}/);
   assert.match(pages, /const filtered = searching \|\| source !== ALL_SOURCES;/);
 });
+
+test("on a phone, where the date columns are folded away, a Sort by picker offers the same sorts", () => {
+  // every order a header can give, so a sort chosen at desk width is always one of the choices
+  assert.match(leads, /export const LEAD_SORT_CHOICES = \[\["added:desc", "Newest first"\], \["added:asc", "Oldest first"\], \["name:asc", "Name A to Z"\], \["name:desc", "Name Z to A"\], \["last:desc", "Last contact, latest first"\], \["last:asc", "Last contact, earliest first"\], \["next:asc", "Next follow up, soonest first"\], \["next:desc", "Next follow up, latest first"\]\];/);
+  assert.match(leads, /<span className="ba-lead-sortpick">\s*<ChipSelect label="Sort by" value=\{`\$\{\(sort \?\? LEAD_DEFAULT_SORT\)\.key\}:\$\{\(sort \?\? LEAD_DEFAULT_SORT\)\.dir\}`\}/);
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  assert.match(css, /\.ba-lead-sortpick \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 767px\) \{ \.ba-lead-sortpick \{ display: inline-flex; \} \}/);
+});
