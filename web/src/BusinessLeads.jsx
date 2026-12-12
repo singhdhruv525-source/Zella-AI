@@ -6,6 +6,7 @@ import { makeTerm } from "./businessWorkspace";
 import { Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, clock, explain, useLoad, callResult, isAnswered } from "./BusinessShared";
 import { useServerPages, useSettled } from "./crm/paging";
 import { formatPhone } from "./lib/format";
+import { ZellaLoader } from "./ui/ZellaLoader.jsx";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
@@ -95,7 +96,7 @@ function LeadCard({ p, tz, nameOf, onOpen }) {
  */
 export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
-  const [view, setView] = useState("pipeline");
+  const [view, setView] = useState("list");   // the table first, like the big CRMs; the board is one click away
   const [filter, setFilter] = useState("all");
   const [source, setSource] = useState("all");
   const [assignee, setAssignee] = useState("all");
@@ -118,13 +119,36 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   const openId = opened?.id ?? null;
   const setOpenId = (id) => setOpened(id ? leads.find((p) => p.id === id) ?? null : null);
   const changed = () => reload();
+  const term = makeTerm(workspace);
+  const filtered = Boolean(search) || filter !== "all" || source !== "all" || assignee !== "all";
+  // Number cards: the server's own counts for this list (zella_leads_page), never made up.
+  const cards = data ? [
+    { icon: "person_add", tone: "info", label: "New", value: columnCount("new"), note: "Not contacted yet" },
+    { icon: "forum", tone: "warning", label: "In progress", value: columnCount("contacted") + columnCount("qualified"), note: "Contacted or qualified" },
+    { icon: "schedule", tone: "danger", label: "Overdue", value: overdueCount, note: overdueCount ? "Follow up now" : "Nothing late" },
+    { icon: "how_to_reg", tone: "success", label: "Converted", value: columnCount("converted"), note: `Now ${term("customers").toLowerCase()}` },
+  ] : [];
 
   return (
     <>
       <PageHead crumb="CRM / Leads" title="Leads"
         sub={overdueCount ? `${overdueCount} ${overdueCount === 1 ? "lead is" : "leads are"} overdue for a follow up.` : "Everyone who reached out, by where they are and who is following up."}>
-        <Segment label="Lead view" value={view} onChange={setView} options={[["pipeline", "Pipeline"], ["list", "List"]]} />
+        <Segment label="Lead view" value={view} onChange={setView} options={[["list", "List"], ["pipeline", "Board"]]} />
       </PageHead>
+
+      {cards.length > 0 && (
+        <div className="td-kpis ba-lead-kpis">
+          {cards.map((c) => (
+            <div key={c.label} className="ba-kpi td-kpi">
+              <span className={`td-kpi-icon tone-${c.tone}`}><Icon name={c.icon} /></span>
+              <div className="td-kpi-body">
+                <span className="td-kpi-label">{c.label}</span>
+                <div className="td-kpi-row"><span className="ba-kpi-value">{c.value.toLocaleString()}</span><span className="td-trend">{c.note}</span></div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <Notice error={list.status === "stale" ? `${error} Showing the last list loaded.` : error} onRetry={reload} />
       <div className="ba-toolbar ba-lead-tools">
@@ -146,8 +170,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
         )}
       </div>
 
-      {list.status === "loading" || (list.loading && !data) ? <p className="ba-muted">Loading…</p> : list.status === "failed" ? null : !leads.length ? (
-        <Empty title={query || filter !== "all" || source !== "all" || assignee !== "all" ? "No matches" : "No leads yet"}>
+      {list.status === "loading" || (list.loading && !data) ? <ZellaLoader /> : list.status === "failed" ? null : !leads.length ? (
+        <Empty icon={filtered ? "search_off" : "person_add"} title={filtered ? "No matches" : "No leads yet"}>
           New leads from calls, your website and the team will appear here.
         </Empty>
       ) : view === "pipeline" ? (
@@ -161,7 +185,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                 <div className="ba-board-list">
                   {items.map((p) => <LeadCard key={p.id} p={p} tz={tz} nameOf={roster.nameOf} onOpen={setOpenId} />)}
                   {count > items.length && <p className="ba-muted">+{count - items.length} more. Switch to the list, or use a filter or search.</p>}
-                  {!items.length && <p className="ba-muted ba-board-empty">No leads here yet</p>}
+                  {!items.length && <p className="ba-muted ba-board-empty">{filtered ? "None match" : "No leads here yet"}</p>}
                 </div>
               </section>
             );
@@ -170,8 +194,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
       ) : (
         <section className="ba-panel">
           <div className="ba-table-wrap" tabIndex={0}>
-            <table className="ba-table">
-              <thead><tr><th>Name</th><th>Status</th><th>Source</th><th>Assigned to</th><th>Next follow up</th><th>Last contact</th><th>Priority</th></tr></thead>
+            <table className="ba-table ba-lead-table">
+              <thead><tr><th>Lead</th><th>Stage</th><th className="ba-wide">Source</th><th className="ba-wide">Owner</th><th className="ba-wide">Last contact</th><th className="ba-wide">Next follow up</th><th className="col-actions"><span className="zv-visually-hidden">Actions</span></th></tr></thead>
               <tbody>
                 {leads.map((p) => {
                   const name = personName(p) ?? "Unnamed";
@@ -179,13 +203,19 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                   const col = COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
                   return (
                     <tr key={p.id} tabIndex={0} onClick={() => setOpenId(p.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(p.id)}>
-                      <td><div className="ba-person"><div className="ba-avatar sm">{initials(name)}</div><div><strong>{name}</strong><small>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small></div></div></td>
-                      <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>
-                      <td>{sourceName(p.source)}</td>
-                      <td><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>
-                      <td>{isOverdue(p) ? <span className="ba-flag">Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>
-                      <td>{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-flag">Not yet</span>}</td>
-                      <td>{p.priority && p.priority !== "normal" ? <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill> : "Normal"}</td>
+                      <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><strong>{name}</strong>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {isOverdue(p) ? "overdue" : p.next_follow_up_at ? `next ${formatDay(p.next_follow_up_at, tz)}` : "no follow up planned"}</small></div></div></td>
+                      <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : stage === "new" ? "info" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>
+                      <td className="ba-wide">{sourceName(p.source)}</td>
+                      <td className="ba-wide"><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>
+                      <td className="ba-wide">{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Never</span>}</td>
+                      <td className="ba-wide">{isOverdue(p) ? <span className="ba-flag"><Icon name="schedule" size="sm" />Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>
+                      <td className="col-actions">
+                        {p.phone
+                          ? <a className="ba-btn sm" href={`tel:${p.phone}`} onClick={(e) => e.stopPropagation()} aria-label={`Call ${name}`}><Icon name="call" size="sm" /><span className="ba-btn-label">Call</span></a>
+                          : p.email
+                            ? <a className="ba-btn sm" href={`mailto:${p.email}`} onClick={(e) => e.stopPropagation()} aria-label={`Email ${name}`}><Icon name="mail" size="sm" /><span className="ba-btn-label">Email</span></a>
+                            : null}
+                      </td>
                     </tr>
                   );
                 })}

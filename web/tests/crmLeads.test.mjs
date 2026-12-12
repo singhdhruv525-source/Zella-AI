@@ -5,21 +5,61 @@ import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
 const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
 
-test("lead cards show tinted initials", () => {
-  assert.match(src, /import[^;]*avatarHue[^;]*from/);
+// The approved Leads design (owner, 12 Dec 2026): number cards, quick tabs, then a table like the big CRMs.
+test("Leads opens on the table, with the board one click away", () => {
+  assert.match(src, /useState\("list"\)/);
+  assert.match(src, /\[\["list", "List"\], \["pipeline", "Board"\]\]/);
+});
+
+test("four number cards come from the server's own counts, never made up", () => {
+  for (const label of ["New", "In progress", "Overdue", "Converted"]) assert.match(src, new RegExp(`label: "${label}"`));
+  assert.match(src, /columnCount\("new"\)/);
+  assert.match(src, /columnCount\("contacted"\) \+ columnCount\("qualified"\)/);
+  assert.match(src, /columnCount\("converted"\)/);
+  assert.match(src, /data\?\.overdue_total/);
+});
+
+test("the converted note uses the business's own word for customers", () => {
+  assert.match(src, /`Now \$\{term\("customers"\)\.toLowerCase\(\)\}`/);
+});
+
+test("number card tiles have a tone for each meaning", () => {
+  for (const tone of ["info", "warning", "danger", "success"]) {
+    assert.match(css, new RegExp(`\\.td-kpi-icon\\.tone-${tone}\\s*\\{[^}]*var\\(--zella-${tone}-bg\\)`));
+  }
+});
+
+test("each row has one action (call, or email when there is no phone) that does not open the panel", () => {
+  assert.match(src, /href=\{`tel:\$\{p\.phone\}`\}/);
+  assert.match(src, /href=\{`mailto:\$\{p\.email\}`\}/);
+  assert.match(src, /onClick=\{\(e\) => e\.stopPropagation\(\)\}/);
+});
+
+test("empty values follow the writing rules", () => {
+  assert.match(src, />Never</);
+  assert.doesNotMatch(src, /["'>]\s*None\s*[<"']/);
+  assert.doesNotMatch(src, /Not yet<\/span>/);
+});
+
+test("lead cards and rows show tinted initials", () => {
   assert.match(src, /ba-avatar sm \$\{avatarHue\(name\)\}/);
 });
 
-test("empty pipeline columns explain themselves", () => {
-  assert.match(src, /No leads here yet/);
-  assert.match(css, /\.ba-board-empty\s*\{[^}]*dashed/);
+test("a loading list shows the Zella Voice loader, not the word Loading", () => {
+  assert.match(src, /<ZellaLoader \/>/);
+  assert.doesNotMatch(src, /<p className="ba-muted">Loading…<\/p>/);
 });
 
-test("no bare None labels remain on the Leads page", () => {
-  assert.doesNotMatch(src, />\s*None\s*</);
-  assert.doesNotMatch(src, /["']None["']/);
+test("an empty board column says whether filters are hiding leads", () => {
+  assert.match(src, /filtered \? "None match" : "No leads here yet"/);
 });
 
-test("only one empty-column rule, so the dashed box is not overridden", () => {
-  assert.equal((css.match(/\.ba-board-empty\s*\{/g) || []).length, 1);
+test("on a phone the lead table folds its details under the name instead of scrolling", () => {
+  assert.match(css, /\.ba-lead-table \.ba-wide \{ display: none; \}/);
+  assert.match(src, /className="ba-phone-only"/);
+});
+
+test("on a phone the row action is a 44px icon button with its name kept for screen readers", () => {
+  assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: 44px; min-height: 44px;/);
+  assert.match(src, /aria-label=\{`Call \$\{name\}`\}/);
 });

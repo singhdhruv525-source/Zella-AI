@@ -1663,6 +1663,21 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .td-kpi { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 16px 20px; }
 .td-kpi-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--zella-radius-sm); background: var(--zella-primary-soft); color: var(--zella-primary); }
 .td-kpi-icon .ba-icon { font-size: 18px; }
+/* a tile's tone says what the number means (Leads: new, in progress, overdue, converted); the plain tile is Today's */
+.td-kpi-icon.tone-info { background: var(--zella-info-bg); color: var(--zella-info); }
+.td-kpi-icon.tone-warning { background: var(--zella-warning-bg); color: var(--zella-warning); }
+.td-kpi-icon.tone-danger { background: var(--zella-danger-bg); color: var(--zella-danger); }
+.td-kpi-icon.tone-success { background: var(--zella-success-bg); color: var(--zella-success); }
+.ba-lead-kpis { margin-bottom: 16px; }
+.ba-table td.col-actions, .ba-table th.col-actions { width: 1%; white-space: nowrap; text-align: right; }
+.ba-lead-table .ba-phone-only { display: none; }
+@media (max-width: 760px) {   /* a phone folds source and follow up under the name, so the table never scrolls sideways */
+  .ba-lead-table .ba-wide { display: none; }
+  .ba-lead-table .ba-phone-only { display: block; }
+  .ba-lead-kpis .td-trend { display: none; }
+  .ba-lead-table .col-actions .ba-btn { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+  .ba-lead-table .col-actions .ba-btn-label { display: none; }
+}
 .td-kpi-body { min-width: 0; }
 .td-kpi > .td-kpi-body:first-child { grid-column: 1 / -1; }   /* a card with no icon tile (Spam protection page) uses the full width */
 .td-kpi-label { display: flex; align-items: center; min-height: 32px; color: var(--ba-muted); font-size: 13px; font-weight: 500; line-height: 1.3; }
