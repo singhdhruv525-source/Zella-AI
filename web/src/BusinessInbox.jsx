@@ -205,7 +205,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
  * Retain the list row while details load or fail, and offer a retry for detail failures.
  * Scheduled callback times are interpreted in the workspace timezone.
  */
-function CallPane({ item, person, workspace, onChanged, onNotice, onOpenPerson, onBack }) {
+function CallPane({ item, person, personStatus, workspace, onChanged, onNotice, onOpenPerson, onBack }) {
   const tz = workspace.timezone;
   // the list row has no transcript or recording link; the opened call is read in full, under calls_view's rules
   const full = useLoad(async () => {
@@ -219,6 +219,8 @@ function CallPane({ item, person, workspace, onChanged, onNotice, onOpenPerson, 
   const [error, setError] = useState("");
   const missed = call.status === "missed";
   const phone = person?.phone ?? call.from_number;
+  // Call, like the conversation pane, only once the caller's preferences loaded and they have not opted out (NN-8)
+  const callerCanCall = Boolean(phone) && personStatus === "ok" && !person?.do_not_contact && !person?.do_not_call;
 
   async function schedule(event) {
     event.preventDefault();
@@ -246,7 +248,7 @@ function CallPane({ item, person, workspace, onChanged, onNotice, onOpenPerson, 
         </div>
         <div className="ba-kn-head">
           {isOpenEscalation(call) && <Pill tone="danger">Needs a person</Pill>}
-          {phone && <a className="ba-btn sm" href={`tel:${phone}`}><Icon name="call" size="sm" />Call</a>}
+          {callerCanCall && <a className="ba-btn sm" href={`tel:${phone}`}><Icon name="call" size="sm" />Call</a>}
           <button type="button" className="ba-btn sm" onClick={() => setCb({ date: todayInput(tz), time: "10:00" })}>Schedule callback</button>
           {person && <button type="button" className="ba-btn sm" onClick={() => onOpenPerson(person.id)}>Open profile</button>}
         </div>
@@ -399,7 +401,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
         <section className="ba-inbox-detail">
           {!current ? <div className="ba-inbox-choose"><EmptyState icon="forum" title="Choose a conversation">Select one on the left to read it, reply, assign it or add a note.</EmptyState></div>
             : current.kind === "call"
-              ? <CallPane key={current.key} item={current} person={person} workspace={workspace} onChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} />
+              ? <CallPane key={current.key} item={current} person={person} personStatus={current.customer_id ? personStatus : "ok"} workspace={workspace} onChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} />
               : <ConversationPane key={current.key} item={current} person={person} personStatus={current.customer_id ? personStatus : "ok"} workspace={workspace} roster={roster} integrations={integrations}
                 conversationReady={conversationReady} conversationError={conversation.error} onRetryConversation={conversation.reload} onChanged={refreshConversation} onListChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} onRetrySupport={retrySupport} />}
         </section>
