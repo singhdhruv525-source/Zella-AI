@@ -151,3 +151,11 @@ test('a run stops (nothing recorded) when the database lists rule checks this ha
   await assert.rejects(runBusinessEval(db, A), /RULE_CHECKS_DIFFER/);
   assert.ok(!db.log.some(([fn]) => fn === 'zella_eval_harness_record'));
 });
+
+test('the runner sets its exit code after printing, so piped output is never cut off by process.exit', () => {
+  const src = readFileSync(new URL('../../web/scripts/ai-eval-run.mjs', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('try {'));
+  assert.doesNotMatch(body, /process\.exit\(/);
+  assert.match(body, /process\.exitCode = run\.business_passes \? 0 : 1;/);
+  assert.match(body, /process\.exitCode = 2;/);
+});
