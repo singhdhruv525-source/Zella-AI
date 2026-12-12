@@ -17,6 +17,8 @@ insert into public.customers (business_id, phone, source, created_at)
 select 'b3000000-0000-0000-0000-0000000000a1', '+1555600' || lpad(i::text, 4, '0'), 'campaign_' || lpad(i::text, 3, '0'), now() - make_interval(days => 700 + i)
   from generate_series(1, 250) i;
 insert into public.customers (business_id, first_name, source, created_at)
+values ('b3000000-0000-0000-0000-0000000000a1', 'Allsource', 'all', now() - interval '950 days');
+insert into public.customers (business_id, first_name, source, created_at)
 values ('b3000000-0000-0000-0000-0000000000a1', 'Longsource', repeat('s', 300), now() - interval '900 days');
 insert into public.customers (business_id, first_name, phone, created_at)
 values ('b3000000-0000-0000-0000-0000000000a1', 'Tendigit', '5557770042', now() - interval '800 days');
@@ -143,6 +145,10 @@ do $$ declare r jsonb; begin
   -- source filter and the list of every source
   r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_source => 'walk_in');
   if (r ->> 'total')::int <> 40 then raise exception 'source filter %', r ->> 'total'; end if;
+  -- every source is no source filter (null); a client whose source is literally "all" is still a source you can filter by
+  r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_source => 'all');
+  if (r ->> 'total')::int <> 1 then raise exception 'a source named all: %', r ->> 'total'; end if;
+  if (public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_source => null) ->> 'total')::int <> (r ->> 'all_total')::int then raise exception 'null source is every client'; end if;
   r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_source => 'other');
   if (r ->> 'total')::int <> 11 then raise exception 'no source counts as other: %', r ->> 'total'; end if;
   if not (r -> 'sources') @> '["walk_in", "other", "referral"]'::jsonb then raise exception 'sources %', r -> 'sources'; end if;

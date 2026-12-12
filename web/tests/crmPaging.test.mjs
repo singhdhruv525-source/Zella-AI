@@ -25,7 +25,7 @@ test("the Lead, Last contact, Next follow up and Added columns sort; the others 
 
 test("Clients pages on the server: no 1,000 limit, no browser filtering, and no 'newest 1,000' notice", () => {
   assert.match(pages, /useServerPages\("zella_clients_page", \{/);
-  assert.match(pages, /p_business_id: workspace\.id, p_query: search \|\| null, p_source: source, p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/);
+  assert.match(pages, /p_business_id: workspace\.id, p_query: search \|\| null, p_source: source === ALL_SOURCES \? null : source, p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/);
   assert.doesNotMatch(pages, /from\("customers"\)\.select\("\*"\)\.eq\("business_id", workspace\.id\)/);
   assert.doesNotMatch(pages, /Showing the newest 1,000/);
   // and the rows shown are exactly the server's page: nothing filters, searches, sorts or slices them in the browser
@@ -62,4 +62,12 @@ test("the Leads table always tells a screen reader its order, even when the sort
 
 test("a later Clients page that has emptied (clients removed meanwhile) offers the first page, never a dead end", () => {
   assert.match(pages, /: !rows\.length && list\.page > 0 \? \(\n\s+<div className="ba-panel-body">\n\s+<Empty icon="group" title="Nothing more on this page"\n\s+action=\{<button type="button" className="ba-btn sm" onClick=\{list\.first\}>Back to the first page<\/button>\}>/);
+});
+
+test("All sources sends no source filter, so a client whose source is literally all can still be picked", () => {
+  assert.match(pages, /const ALL_SOURCES = "__all__";/);
+  assert.match(pages, /const \[source, setSource\] = useState\(ALL_SOURCES\);/);
+  assert.match(pages, /p_source: source === ALL_SOURCES \? null : source,/);
+  assert.match(pages, /options=\{\[\[ALL_SOURCES, "All sources"\], \.\.\.sources\.map\(\(s\) => \[s, sourceLabel\(s\)\]\)\]\}/);
+  assert.match(pages, /const filtered = searching \|\| source !== ALL_SOURCES;/);
 });
