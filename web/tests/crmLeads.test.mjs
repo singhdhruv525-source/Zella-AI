@@ -73,7 +73,8 @@ test("no matches tells people to change the filters", () => {
 });
 
 test("Enter on a row's Call or Email link does not also open the row", () => {
-  assert.match(src, /e\.key === "Enter" && e\.target === e\.currentTarget && setOpenId\(p\.id\)/);
+  // the row has no key handler at all now; the name button opens the lead, and Call or Email keep their own keys
+  assert.doesNotMatch(src, /<tr key=\{p\.id\}[^>]*onKeyDown/);
 });
 
 test("with filters on, the Overdue card says it counts every lead (the server's overdue_total is unfiltered)", () => {
@@ -96,5 +97,14 @@ test("on a phone the folded line keeps the owner and last contact the hidden col
 
 test("the New card's note says only what its count means (a stage), and long names truncate", () => {
   assert.match(src, /label: "New", value: columnCount\("new"\), note: "Still in the New stage"/);
-  assert.match(src, /<strong className="ba-cell-truncate" title=\{name\}>\{name\}<\/strong>/);
+  assert.match(src, /className="ba-namebtn strong ba-cell-truncate" title=\{name\}/);
+});
+
+test("the lead's name is a real button that opens it; the row is not a fake control", () => {
+  assert.match(src, /<button type="button" className="ba-namebtn strong ba-cell-truncate" title=\{name\} onClick=\{\(e\) => \{ e\.stopPropagation\(\); setOpenId\(p\.id\); \}\}>\{name\}<\/button>/);
+  assert.match(src, /<tr key=\{p\.id\} onClick=\{\(\) => setOpenId\(p\.id\)\}>/);
+});
+
+test("on a phone the List and Board switch is a 44px target", () => {
+  assert.match(css, /\.ba-lead-head \.ba-segment button \{ min-height: 44px; \}/);
 });
