@@ -70,3 +70,8 @@ test("a failed first load shows one message with Try again, not two", () => {
 test("on a phone the three dots button is a full 44px target like the contact icons", () => {
   assert.match(css, /\.ba-inbox-actions \.bd-row-more \{ width: 44px; height: 44px; min-height: 44px; \}/);
 });
+
+test("the handling line says only what the record shows: AI, a real take over, or the team by default", () => {
+  assert.match(src, /c\.ai_handled \? <Pill tone="indigo">Your AI receptionist is handling this<\/Pill>\n\s+: c\.handover_at \? <span title=\{`\$\{formatDay\(c\.handover_at, tz\)\}, \$\{formatTime\(c\.handover_at, tz\)\}`\}><Pill tone="warning">A person took over<\/Pill><\/span>\n\s+: <Pill>Your team replies to this one<\/Pill>/);
+  assert.doesNotMatch(src, /A person is handling this/);
+});
