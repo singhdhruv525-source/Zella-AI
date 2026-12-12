@@ -450,7 +450,8 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      select string_agg(data ->> 'period', ' | ' order by dedupe_key) from public.billing_email_intents where business_id = '${B}3' and code = 'C1'; rollback" \
     "Dec 31, 2026 to Jan 31, 2027 | Mar 1 to Apr 1, 2027"
   # F3: a pack paid at 03:30 UTC on 1 Jan 2027 was paid on Dec 31 in Los Angeles; the intent carries that date and the
-  # receipt the email catalogue renders from it shows it (web/supabase/functions/_shared/businessEmails.js, F3)
+  # receipt the email catalogue renders from it shows it (web/supabase/functions/_shared/businessEmails.js, F3); the
+  # reader's role is added per copy by the sender (_shared/billingEmails.ts: a billing intent goes to owners), as here
   PACK=$(q "begin; set session_replication_role = replica;
      insert into public.billing_periods (id, business_id, business_plan_id, period_start, period_end)
        values ('df100000-0000-0000-0000-000000000003', '${B}3', gen_random_uuid(), timestamptz '2026-12-01 08:00+00', timestamptz '2027-01-01 08:00+00');
@@ -461,7 +462,7 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      select data::text from public.billing_email_intents where business_id = '${B}3' and code = 'F3' and dedupe_key like '%df000000-0000-0000-0000-000000000003%'; rollback")
   t "[$1] F3: a pack paid at 03:30 UTC on 1 Jan 2027 has the date Dec 31, 2026 (Los Angeles), not the UTC date" "select '$PACK'::jsonb ->> 'date'" "Dec 31, 2026"
   RECEIPT=$(cd "$REPO/web" && node --input-type=module -e "import { renderEmail } from './supabase/functions/_shared/businessEmails.js';
-    const d = JSON.parse(process.argv[1]); console.log(/Date: Dec 31, 2026/.test(renderEmail('F3', { ...d, card: '4242' }, { strict: true }).text))" "$PACK" 2>&1)
+    const d = JSON.parse(process.argv[1]); console.log(/Date: Dec 31, 2026/.test(renderEmail('F3', { ...d, card: '4242', role: 'owner' }, { strict: true }).text))" "$PACK" 2>&1)
   [ "$RECEIPT" = true ] && ok "[$1] F3: the receipt rendered from that intent shows 'Date: Dec 31, 2026'" || bad "[$1] F3 receipt render: $RECEIPT"
   # F3: a pack payment that succeeded at 23:58 PST on Nov 30 but is applied later (now) dates the receipt by the
   # payment's own time (the verified Stripe event's created time), not by when the worker applied it
