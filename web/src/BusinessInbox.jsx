@@ -62,9 +62,10 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
     return threadFrom({ msgs, notes, sms, mail });
   }, [c.id]);
 
-  // Opening a conversation reads it.
+  // Opening a conversation reads it. Mark unread waits for this read, so it can never land after and undo it.
+  const opening = useRef(null);
   useEffect(() => {
-    if (isUnread(c)) supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(() => onChanged());
+    if (isUnread(c)) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(() => onChanged());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.id]);
 
@@ -106,7 +107,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const canEmail = Boolean(person?.email) && !person.do_not_contact && !person.do_not_email;
   const locked = Boolean(busy) || !conversationReady;
   const more = [
-    { key: "unread", label: "Mark unread", detail: "Show it as new in the list again", run: () => run("unread", () => supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }), "Marked unread.") },
+    { key: "unread", label: "Mark unread", detail: "Show it as new in the list again", run: () => run("unread", async () => { await opening.current; return supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }); }, "Marked unread.") },
     ...(person ? [{ key: "profile", label: "Open profile", detail: `See everything about ${name}`, run: () => onOpenPerson(person.id) }] : []),
   ];
 

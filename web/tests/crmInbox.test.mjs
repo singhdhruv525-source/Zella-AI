@@ -76,3 +76,17 @@ test("the handling line says only what the record shows: AI, a real take over, o
   assert.match(src, /c\.ai_handled \? <Pill tone="indigo">Your AI receptionist is handling this<\/Pill>\n\s+: c\.handover_at \? <span title=\{`\$\{formatDay\(c\.handover_at, tz\)\}, \$\{formatTime\(c\.handover_at, tz\)\}`\}><Pill tone="warning">A person took over<\/Pill><\/span>\n\s+: <Pill>Your team replies to this one<\/Pill>/);
   assert.doesNotMatch(src, /A person is handling this/);
 });
+
+test("Mark unread waits for the read that opening the conversation started, so it is never undone", () => {
+  assert.match(src, /opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(\(\) => onChanged\(\)\);/);
+  assert.match(src, /run\("unread", async \(\) => \{ await opening\.current; return supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: false \}\); \}, "Marked unread\."\)/);
+});
+
+test("an assignee who left the team reads No longer available, never Unassigned", () => {
+  const chip = readFileSync(new URL("../src/ui/ChipSelect.jsx", import.meta.url), "utf8");
+  assert.match(chip, /const list = known \? options : \[\[value, missing\], \.\.\.options\];/);
+});
+
+test("the contact icons and three dots stay 44px wherever the inbox shows one pane (up to 860px)", () => {
+  assert.match(css, /@media \(max-width: 860px\) \{ \.ba-icon-btn \{ width: 44px; height: 44px; min-height: 44px; \} \.ba-inbox-actions \.bd-row-more \{ width: 44px; height: 44px; min-height: 44px; \} \}/);
+});
