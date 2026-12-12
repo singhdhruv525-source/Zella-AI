@@ -2284,7 +2284,7 @@ after (`NN-4`).
    up after a 2 second lock wait, changing nothing. Nothing is queued or sent. Verify:
    `select string_agg(pg_get_constraintdef(oid) || ' ' || convalidated, ' | ') from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname like 'provider_deletions_%_check' and conname in ('provider_deletions_object_kind_check', 'provider_deletions_reason_check');`
    shows `assistant` and `orphan`, both true. Rollback newest first: the validate rollback, then the main rollback
-   (refuses while an assistant or orphan deletion is queued). Tests: `tests/provider_deletions_assistant/run.sh`.
+   (refuses while any assistant or orphan deletion row exists, finished ones included). Tests: `tests/provider_deletions_assistant/run.sh`.
 3. **Knowledge base cap** (spec §5.6, REQ-KNW-08). Apply `sql/zella_knowledge_cap.sql` (read committed; 3 second lock
    wait). The cap takes effect when this file is applied: the price list v11 is in production (applied 9 Dec 2026 with `zella_pricing_versions.sql`, migrations `zella_max_b2_part2` and `zella_max_b2_part3`), so a
    business on Core, Nova, Apex or Custom is capped from then on; any other tier or no plan has no cap. One more thing
