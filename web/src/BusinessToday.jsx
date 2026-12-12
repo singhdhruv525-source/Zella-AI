@@ -2,7 +2,7 @@ import { TodayTopSlot, usePhoneUi } from "./navigation/phoneContext";
 import { usePendingViews } from "./navigation/PhoneNav";
 import { createPendingStore, deferChange, pendingToastText, undoAll } from "./navigation/phoneHelpers";
 import { keepaliveReady, sendKeepalive } from "./navigation/keepalive";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import UsageLive from "./UsageLive";
 import { supabase } from "./supabase";
 import { Icon, Pill, personName } from "./BusinessUI";
@@ -257,8 +257,12 @@ function NeedsRecordCard({ workspace, tz, canEdit, onGo, onNotice }) {
 
 // Today's cards share the one empty state (ui/EmptyState.jsx) and the Zella Voice loader while a card waits.
 const LOADING = "Loading…";
+// true when Today's main read failed: every card built from it says so instead of looking empty (UX-1)
+const TodayFailed = createContext(false);
 function Empty({ title, children, icon = "inbox", action }) {
+  const failed = useContext(TodayFailed);
   if (title === LOADING) return <ZellaLoader />;
+  if (failed) return <EmptyState compact alert icon="error" title="Couldn't load this card">Try Refresh. Nothing was changed.</EmptyState>;
   return <EmptyState compact icon={icon} title={title} action={action} alert={icon === "error"}>{children}</EmptyState>;
 }
 
@@ -477,6 +481,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const opsTypes = operations.filter((t) => opsKeys.includes(t.key));
 
   return (
+    <TodayFailed.Provider value={!loading && !data}>
     <>
       <div className="ba-page-head td-head">
         <div>
@@ -707,5 +712,6 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
           onClose={() => setMoving(null)} onSaved={(message) => { setMoving(null); onNotice(message); load(); }} />
       )}
     </>
+    </TodayFailed.Provider>
   );
 }
