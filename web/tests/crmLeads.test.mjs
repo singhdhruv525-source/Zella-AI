@@ -93,3 +93,8 @@ test("on a phone the folded line keeps the owner and last contact the hidden col
   assert.match(src, /<small className="ba-phone-only">\{sourceName\(p\.source\)\}, \{roster\.nameOf\[p\.assigned_to\] \?\? "Unassigned"\}<\/small>/);
   assert.match(src, /<small className="ba-phone-only">\{isOverdue\(p\) \? "Overdue" : p\.next_follow_up_at \? `Next \$\{formatDay\(p\.next_follow_up_at, tz\)\}` : "No follow up planned"\}, \{p\.last_contacted_at \? `contacted \$\{timeAgo\(p\.last_contacted_at\)\}` : "never contacted"\}<\/small>/);
 });
+
+test("the New card's note says only what its count means (a stage), and long names truncate", () => {
+  assert.match(src, /label: "New", value: columnCount\("new"\), note: "Still in the New stage"/);
+  assert.match(src, /<strong className="ba-cell-truncate" title=\{name\}>\{name\}<\/strong>/);
+});
