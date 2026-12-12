@@ -89,5 +89,7 @@ test("the Spam card tells screen readers when it failed or is not set up", () =>
 
 test("choosing another day clears the old day's data first", () => {
   const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
-  assert.match(src, /loadedDay\.current !== day\) setData\(null\)/);
+  // the data carries its own day, so the very first render for a new day already shows no old rows (no effect wait)
+  assert.match(src, /const data = loaded\?\.day === day \? loaded : null;/);
+  assert.match(src, /setData\(\{\n\s+day,\n\s+workFailed,/);
 });
