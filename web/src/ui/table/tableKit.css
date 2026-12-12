@@ -30,14 +30,16 @@ td.zv-col-select, th.zv-col-select { width: 1%; padding-right: 0; }
 .zv-bulkbar strong { font-size: var(--zella-text-sm); font-weight: 600; }
 .zv-bulkbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--zella-space-3); flex: 1 1 auto; }
 
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .zv-select { width: 22px; height: 22px; }
-  .zv-colmenu-panel label { min-height: 44px; }
-  .zv-colmenu > .ba-btn, .zv-colmenu-panel .ba-link, .zv-sort { min-height: 44px; }
+  .zv-colmenu-panel label { min-height: var(--zella-tap-min); }
+  .zv-colmenu > .ba-btn, .zv-colmenu-panel .ba-link, .zv-sort { min-height: var(--zella-tap-min); }
   .zv-bulkbar { bottom: calc(var(--zella-space-3) + 64px); }
 }
 /* a ticked row: a quiet surface, never the open-row tint (DESIGN_SYSTEM Tables) */
 tr.zv-row-selected > td { background: var(--zella-alt); }
 
-/* a new sort or page is loading: the last rows stay, dimmed and not clickable, so the old order is never passed off as the new one */
-.zv-table-busy { opacity: 0.55; pointer-events: none; }
+/* a new sort or page is loading: the last rows stay at full contrast but not clickable, under a bar along the top edge,
+   so the old order is never passed off as the new one */
+.zv-table-busy { position: relative; pointer-events: none; cursor: progress; }
+.zv-table-busy::before { content: ""; position: absolute; inset: 0 0 auto 0; height: var(--zella-space-1); background: var(--zella-primary); z-index: 1; }

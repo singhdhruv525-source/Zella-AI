@@ -86,7 +86,10 @@ test("while a new sort or page loads, the last rows stay on screen but dimmed an
     assert.match(src, /<div className=\{`ba-table-wrap\$\{list\.loading \? " zv-table-busy" : ""\}`\} tabIndex=\{0\} aria-busy=\{list\.loading \|\| undefined\}>/);
   }
   const kitCss = readFileSync(new URL("../src/ui/table/tableKit.css", import.meta.url), "utf8");
-  assert.match(kitCss, /\.zv-table-busy \{ opacity: 0\.55; pointer-events: none; \}/);
+  // the rows keep full contrast; a bar along the top edge and the progress cursor say it's loading
+  assert.match(kitCss, /\.zv-table-busy \{ position: relative; pointer-events: none; cursor: progress; \}/);
+  assert.match(kitCss, /\.zv-table-busy::before \{ content: ""; position: absolute; inset: 0 0 auto 0; height: var\(--zella-space-1\); background: var\(--zella-primary\); z-index: 1; \}/);
+  assert.doesNotMatch(kitCss, /\.zv-table-busy \{[^}]*opacity/);
   // the rows shown while loading are the last page the server sent, and the loader replaces them only before any page arrived
   assert.match(pages, /list\.status === "loading" \|\| \(list\.loading && !list\.data\) \? <div className="ba-panel-body"><ZellaLoader \/><\/div>/);
 });
@@ -102,6 +105,12 @@ test("after a page fails to load, the pager names the page the rows on screen be
   assert.match(paging, /shownPage: state\.data \? state\.dataPage : state\.page,/);
   for (const src of [leads, pages]) {
     assert.match(src, /<Pager page=\{list\.shownPage\} pages=\{list\.pages\} total=\{list\.total\} hasNext=\{list\.hasNext\} busy=\{list\.loading( \|\| bulkBusy)?\}/);
-    assert.match(src, /onPage=\{\(n\) => \(n > list\.shownPage \? list\.next\(\) : list\.prev\(\)\)\}/);
+    assert.match(src, /onPage=\{\(n\) => \(n > list\.shownPage \? \(list\.page > list\.shownPage \? list\.reload\(\) : list\.next\(\)\) : list\.prev\(\)\)\}/);
+  }
+});
+
+test("after a page fails to load, Next tries that page again instead of doing nothing", () => {
+  for (const src of [leads, pages]) {
+    assert.match(src, /onPage=\{\(n\) => \(n > list\.shownPage \? \(list\.page > list\.shownPage \? list\.reload\(\) : list\.next\(\)\) : list\.prev\(\)\)\}/);
   }
 });
