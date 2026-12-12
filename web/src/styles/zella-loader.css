@@ -39,5 +39,5 @@
 /* pages that pass their own add buttons in a .ba-empty-actions row keep that row's layout */
 .zv-empty .ba-empty-actions { display: flex; flex-wrap: wrap; gap: var(--zella-space-2); margin-top: var(--zella-space-3); justify-content: flex-start; }
 /* on phones an empty state's buttons are full touch size (UX-19) */
-@media (max-width: 600px) { .zv-empty-actions .ba-btn, .zv-empty .ba-empty-actions .ba-btn { min-height: 44px; } }
+@media (max-width: 767px) { .zv-empty-actions .ba-btn, .zv-empty .ba-empty-actions .ba-btn { min-height: 44px; } }
 @media (max-width: 600px) { .zv-empty:not(.compact) { grid-template-columns: 1fr; padding: var(--zella-space-5); } .zv-empty.compact { padding: var(--zella-space-3) var(--zella-space-4); } }
