@@ -14,8 +14,11 @@ Not applied to production; each still needs the owner's approval of its own step
   before the 7 to 9 Dec deploys; they now start from production as it is. Extra-line money rules only needed Deno.
 - **Results on the exact copy:** every held file's own suite passes. The display time zone suite still has 2 failures,
   in `zella_money_dates`'s checks, which wait on the `zella_business_clock` rebuild.
-- **The set (16 files) applies in order with no owner decision:** the 12, plus `zella_stripe_owner_pay`,
-  `zella_billing_email_autopay` and `zella_payment_stop_calls_validate`, which waited on them. Left out: owner
+- **The set (16 files) applies in order without any file that waits on an owner decision** (deploying it still needs
+  the owner's approval of each part, after #742 per D-279): the 12, plus `zella_texting_range_guard`,
+  `zella_stripe_owner_pay`, `zella_billing_email_autopay` and `zella_payment_stop_calls_validate`, which waited on
+  them. The range guard and owner pay now add the two step sign in rule to the five tables they create (found in
+  self-review of #776). Left out: owner
   decisions (D1 to D6, #746, the industry launch gate, the shared tool policy), `zella_business_clock` and the ~10
   date files behind it (needs a rebuild: production's `zella_brain_context` changed on 9 Dec), and files that are
   their own steps (`zella_platform_emails_sending_index`, `zella_export_no_model`).

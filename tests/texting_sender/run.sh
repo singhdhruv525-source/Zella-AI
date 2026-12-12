@@ -181,11 +181,19 @@ q "insert into public.sms_messages (business_id, customer_id, direction, status,
 r=$(logq "$A" '+15555550110' '+15555550101' "requeue:test-1" queued '{}')
 [ "$(j "->> 'status'")" = queued ] && [ "$(j "->> 'duplicate'")" = false ] && [ "$(q "select status || ',' || from_number from public.sms_messages where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1'")" = "queued,+15555550101" ] \
   && ok "a failed text sent again is requeued with the sender it now goes from" || bad "requeue: $r $(q "select status, from_number from public.sms_messages where metadata ->> 'dedupe_key' = 'requeue:test-1'")"
+# waits until the session named $1 (pid $2 in the background) sleeps inside its transaction, that is after its writes;
+# fails when it never gets there (no fixed sleep: CodeAnt on #769 and #776)
+sleeping() { local _; for _ in $(seq 1 200); do
+    [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and wait_event = 'PgSleep'")" = 1 ] && return 0
+    kill -0 "$2" 2> /dev/null || return 1; sleep 0.05
+  done; return 1; }
 # a failure and a withdrawn registration commit while a retry of the same text is on its way: the retry checks the sender again
 q "update public.sms_messages set status = 'queued' where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1'" > /dev/null
-"${P[@]}" -c "begin; update public.sms_messages set status = 'failed' where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1';
-  update public.texting_registrations set status = 'rejected', rejected_at = now(), rejection_reason = 'test' where business_id = '$A'; select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
-r=$(q "select pg_sleep(0.5); select public.zella_log_outbound_sms('$A', '$CA', '+15555550110', '+15555550101', 'Hi. Reply STOP to opt out.', 'requeue:test-1', 'queued', '{}'::jsonb)" | tail -1); wait
+RETRY_APP="zts_retry_$$_$RANDOM"
+PGAPPNAME=$RETRY_APP "${P[@]}" -c "begin; update public.sms_messages set status = 'failed' where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1';
+  update public.texting_registrations set status = 'rejected', rejected_at = now(), rejection_reason = 'test' where business_id = '$A'; select pg_sleep(1.5); commit;" > /dev/null 2>&1 & RETRY_PID=$!
+sleeping "$RETRY_APP" "$RETRY_PID" || bad "retry race: the failing transaction never reached its writes"
+r=$(q "select public.zella_log_outbound_sms('$A', '$CA', '+15555550110', '+15555550101', 'Hi. Reply STOP to opt out.', 'requeue:test-1', 'queued', '{}'::jsonb)" | tail -1); wait "$RETRY_PID"
 [ "$(j "->> 'status'")" = blocked ] && [ "$(j "->> 'reason'")" = texting_registration_not_approved ] && [ "$(q "select status from public.sms_messages where business_id = '$A' and metadata ->> 'dedupe_key' = 'requeue:test-1'")" = failed ] \
   && ok "a retry that meets a failure committed meanwhile checks the sender again before requeueing" || bad "retry race: $r"
 q "update public.texting_registrations set status = 'approved', approved_at = now(), rejected_at = null, rejection_reason = null where business_id = '$A'" > /dev/null
@@ -229,10 +237,7 @@ r=$(q "insert into public.sms_range_counters (range_prefix, bucket, texts) value
 # pg_sleep(0.5) did not prove it)
 RACE_APP="zts_race_$$_$RANDOM"
 PGAPPNAME=$RACE_APP "${P[@]}" -c "begin; select public.zella_log_outbound_sms('$A', '$C3', '+15553330001', '+15555550101', 'Hi. Reply STOP to opt out.', 'race:test-1', 'queued', '{}'::jsonb); select pg_sleep(3); commit;" > /dev/null 2>&1 & RACE_PID=$!
-for _ in $(seq 1 200); do
-  [ "$(q "select count(*) from pg_stat_activity where application_name = '$RACE_APP' and wait_event = 'PgSleep'")" = 1 ] && break
-  kill -0 "$RACE_PID" 2> /dev/null || break; sleep 0.05
-done
+sleeping "$RACE_APP" "$RACE_PID" || bad "dedupe race: the first worker never reached its sleep, so the race was not tested"
 r=$(q "select public.zella_log_outbound_sms('$A', '$C3', '+15553330001', '+15555550101', 'Hi. Reply STOP to opt out.', 'race:test-1', 'queued', '{}'::jsonb)" | tail -1); wait "$RACE_PID"
 [ "$(j "->> 'duplicate'")" = true ] && [ "$(q "select coalesce(sum(texts), 0) from public.sms_range_counters where range_prefix = '+1555333'")" = 1 ] \
   && ok "two workers with the same new text: the second waits, is a duplicate and is not counted" || bad "dedupe race: $r $(q "select sum(texts) from public.sms_range_counters where range_prefix = '+1555333'")"
