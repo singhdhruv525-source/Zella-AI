@@ -143,7 +143,7 @@ test("the larger primary unread dot is the inbox's own; status pill dots keep th
 
 test("a network failure never leaves the reading pane's actions locked: the opening mark read is caught, and run catches a thrown failure", () => {
   const inbox = readFileSync(new URL("../src/BusinessInbox.jsx", import.meta.url), "utf8");
-  assert.match(inbox, /else onChanged\(\); \}\)\.catch\(\(\) => \{ if \(live\) setError\("Couldn't mark this conversation read\. Check your connection, then try again\."\); \}\);/);
+  assert.match(inbox, /else onListChanged\(\); \}\)\.catch\(\(\) => \{ if \(live\) setError\("Couldn't mark this conversation read\. Check your connection, then try again\."\); \}\);/);
   assert.match(inbox, /let failure;\n    try \{ \(\{ error: failure \} = await work\(\)\); \} catch \(e\) \{ failure = e; \}/);
 });
 
