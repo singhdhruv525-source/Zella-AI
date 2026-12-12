@@ -348,7 +348,7 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
             </div>
             <div className="ba-inbox-controls">
               {roster.list.length > 0 && (
-                <ChipSelect label="Assigned to" value={person.assigned_to ?? ""} disabled={busy} onChange={assignTo} lead={<Icon name="person" size="sm" />}
+                <ChipSelect label="Assigned to" value={person.assigned_to ?? ""} disabled={busy} missing="Team member" onChange={assignTo} lead={<Icon name="person" size="sm" />}
                   options={[["", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]} />
               )}
               {usualProvider && <span className="ba-muted">Usually sees {usualProvider}</span>}

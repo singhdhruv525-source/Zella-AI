@@ -65,3 +65,7 @@ test("records' Show chip leaves out a status whose key is a reserved filter (ope
   const src = read("BusinessRecords.jsx");
   assert.match(src, /type\.statuses\.filter\(\(s\) => !\["open", "closed", "all"\]\.includes\(s\.key\)\)\.map/);
 });
+
+test("a profile assigned to someone off the active team list reads Team member and keeps the assignment", () => {
+  assert.match(read("BusinessProfile.jsx"), /<ChipSelect label="Assigned to" value=\{person\.assigned_to \?\? ""\}[^>]*missing="Team member"/);
+});
