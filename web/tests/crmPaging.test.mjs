@@ -80,3 +80,19 @@ test("on a phone, where the date columns are folded away, a Sort by picker offer
   assert.match(css, /\.ba-lead-sortpick \{ display: none; \}/);
   assert.match(css, /@media \(max-width: 767px\) \{ \.ba-lead-sortpick \{ display: inline-flex; \} \}/);
 });
+
+test("while a new sort or page loads, the last rows stay on screen but dimmed and marked busy (never the old order passed off as the new one)", () => {
+  for (const src of [leads, pages]) {
+    assert.match(src, /<div className=\{`ba-table-wrap\$\{list\.loading \? " zv-table-busy" : ""\}`\} tabIndex=\{0\} aria-busy=\{list\.loading \|\| undefined\}>/);
+  }
+  const kitCss = readFileSync(new URL("../src/ui/table/tableKit.css", import.meta.url), "utf8");
+  assert.match(kitCss, /\.zv-table-busy \{ opacity: 0\.55; pointer-events: none; \}/);
+  // the rows shown while loading are the last page the server sent, and the loader replaces them only before any page arrived
+  assert.match(pages, /list\.status === "loading" \|\| \(list\.loading && !list\.data\) \? <div className="ba-panel-body"><ZellaLoader \/><\/div>/);
+});
+
+test("Clients sorts by Name, Added and Last contacted from their headers", () => {
+  assert.match(pages, /<SortHeader label="Name" col="name" sort=\{sort\} onSort=\{setSort\} \/>/);
+  assert.match(pages, /<SortHeader label="Added" col="added" sort=\{sort\} fallback=\{CLIENT_DEFAULT_SORT\} onSort=\{setSort\} \/>/);
+  assert.match(pages, /<SortHeader label="Last contacted" col="last" sort=\{sort\} onSort=\{setSort\} \/>/);
+});
