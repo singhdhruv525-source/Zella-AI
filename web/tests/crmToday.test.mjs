@@ -93,3 +93,20 @@ test("choosing another day clears the old day's data first", () => {
   assert.match(src, /const data = loaded\?\.day === day \? loaded : null;/);
   assert.match(src, /setData\(\{\n\s+day,\n\s+workFailed,/);
 });
+
+test("between choosing a day and its load starting, cards wait instead of saying Couldn't load", () => {
+  const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(src, /const \[loadingState, setLoading\] = useState\(true\);/);
+  assert.match(src, /const loading = loadingState \|\| \(loaded !== null && loaded\.day !== day\);/);
+});
+
+test("the table layout card loads on its own, so the main read's failure never covers it", () => {
+  const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(src, /<TodayFailed\.Provider value=\{false\}><TableLayoutCard /);
+});
+
+test("the design notes no longer say number cards have no coloured tile", () => {
+  const doc = readFileSync(new URL("../../docs/DESIGN_SYSTEM.md", import.meta.url), "utf8");
+  assert.doesNotMatch(doc, /never a coloured tile \(Calendar/);
+  assert.doesNotMatch(doc, /text colour, no coloured tile\./);
+});

@@ -554,7 +554,8 @@ for dialogs that open outside it), so the CRM does not change. A shared componen
   heads, code lines, small notes).
 - **Icons (A1):** Refresh, New, Add, Back, Continue, Close and every tick are Material Symbols (`refresh`, `add`,
   `arrow_back`, `arrow_forward`, `close`, `check`, `priority_high`), never typed symbols; the words stay.
-- **Stat icons and the selected card (A11, A39):** stat icons are plain grey at 22px with no coloured tile; the
+- **Stat icons and the selected card (A11, A39):** stat icons are plain grey at 22px with no coloured tile until the
+  admin pass moves them to tinted tiles ("Number cards", 13 Dec 2026); the
   selected count card is the soft tint with a hairline, like the selected tab.
 - **Danger (A12, A13):** a danger action on a row or card is a quiet button with red text (36px, border
   `--zella-border-strong`); only the confirm button in its dialog is full red, and the dialog keeps its normal border.
@@ -725,7 +726,7 @@ Classic and the Zella Voice theme stay; no feature, section or order changed.
 - **The accent means today or current:** `--crm-accent` is the look's primary (mocha in Classic, copper or the
   picture's copper in Glass) and coral `#FF4F2E` in the Zella Voice theme, where the primary is midnight.
 - **Icons:** number cards carry a 16px icon in the faint text colour next to the label (`.crm-kpi-label`,
-  `.crm-kpi-glyph`), never a coloured tile (Calendar, Tables, Spam protection, the check ins columns). Icons in lists
+  `.crm-kpi-glyph`); since 13 Dec 2026 that icon sits in a tinted tile (see "Number cards"). Icons in lists
   (`.ba-thread-icon`: Integrations cards, Inbox, Messages and other rows) sit in a neutral `--zella-subtle` box with
   secondary text; red (`.bad`) stays only for failed or missed.
 - **Charts:** soft grey bars (the text colour at 50%) with the latest day or today in the accent: Spam protection's
@@ -759,8 +760,8 @@ and the Zella Voice brand are kept; no feature, section or order changed. Files:
 Today section of `web/src/BusinessApp.css`, and `web/src/styles/crm-polish.css` (every rule scoped to the CRM root,
 loaded last from `web/src/main.jsx`).
 
-- **Number cards:** a label, the figure (32px, weight 500, tabular) and its change; a small 18px icon in the faint
-  text colour, no coloured tile.
+- **Number cards:** a label, the figure (32px, weight 500, tabular) and its change; the icon sits in a tinted tile
+  since 13 Dec 2026 (see "Number cards", which replaces the earlier plain icon).
 - **Colour means something:** list and feed icons sit in a neutral 32px box (`--zella-subtle`, secondary text);
   only a missed call (danger) and a call handed to a person (warning) keep a colour. "To review" counts are plain
   danger text, not a bubble. The top guests mark uses the secondary text colour.
