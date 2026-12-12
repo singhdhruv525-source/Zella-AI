@@ -156,7 +156,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   useEffect(() => { setSelected(new Set()); }, [pageIds, view]);
   // and a new page, filter, search or sort clears it at once, while the old rows may still be on screen, so a bulk action
   // can never reach rows of the page being left
-  const selectionKey = [view, filter, source, assignee, search, sort?.key, sort?.dir, list.page].join("|");
+  // the raw search, not the settled one, so typing clears the selection before the new results arrive
+  const selectionKey = [view, filter, source, assignee, (query ?? "").trim(), sort?.key, sort?.dir, list.page].join("|");
   useEffect(() => { setSelected(new Set()); }, [selectionKey]);
   // Acts on each selected lead through the same server functions as the lead panel (the server checks every one),
   // then says exactly how many changed (bulkSummary): never a success it didn't confirm.

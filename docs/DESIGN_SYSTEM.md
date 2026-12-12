@@ -468,7 +468,7 @@ Leads is the first (`web/src/BusinessLeads.jsx`, tested in `web/tests/crmLeads.t
 - **Table:** tinted initials, the name (a button that opens the record) and phone, the stage as a pill, then the details; one action per row (Call, or
   Email when there is no phone) in `col-actions`, which never opens the row. Empty values follow Writing: "Never"
   for a time, "Not planned" for a follow up.
-- **Phone (under 760px):** the detail columns fold into two lines under the name (source and owner; next follow up and last contact) (`.ba-wide`, `.ba-phone-only`) and
+- **Phone (767px and under, with the phone navigation):** the detail columns fold into two lines under the name (source and owner; next follow up and last contact) (`.ba-wide`, `.ba-phone-only`) and
   the row action becomes a 44px icon button with its name kept for screen readers, so the table never scrolls
   sideways.
 

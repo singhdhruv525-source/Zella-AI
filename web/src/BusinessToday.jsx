@@ -87,6 +87,7 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
   useEffect(() => {
     if (!allowed) return undefined;
     let live = true;
+    setState({ loading: true });   // a new day, refresh or business: never the last query's count shown as current
     const cur = dayBounds(day, tz);
     const prev = dayBounds(addDays(day, -7), tz);
     const ask = (b) => supabase.rpc("zella_spam_overview", { p_business_id: workspace.id, p_from: b.start.toISOString(), p_to: b.end.toISOString() });
@@ -264,7 +265,7 @@ const TodayFailed = createContext(false);
 function Empty({ title, children, icon = "inbox", action }) {
   const failed = useContext(TodayFailed);
   if (title === LOADING) return <ZellaLoader />;
-  if (failed) return <EmptyState compact alert icon="error" title="Couldn't load this card">Try Refresh. Nothing was changed.</EmptyState>;
+  if (failed) return <EmptyState compact alert icon="error" title="Couldn't load this card">Nothing was changed. Use Try again at the top of the page.</EmptyState>;
   return <EmptyState compact icon={icon} title={title} action={action} alert={icon === "error"}>{children}</EmptyState>;
 }
 
@@ -473,6 +474,8 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
     return undefined;
   };
   const todayTasks = (data?.tasks ?? []).filter((t) => !views.get(t.id)?.hidden);
+  // tasks ticked on a phone are hidden while their Undo is offered: the card says so instead of "Nothing to follow up"
+  const tasksWaitingUndo = (data?.tasks ?? []).length > todayTasks.length;
   const person = (id, label) => (id && onOpenPerson ? <button type="button" className="ba-namebtn" onClick={() => onOpenPerson(id)}>{label}</button> : <span>{label}</span>);
 
   const now = Date.now();
@@ -688,7 +691,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 );
               })}
             </ul>
-          ) : <Empty icon="task_alt" title={loading && !data ? LOADING : "Nothing to follow up"}>{!loading && "Tasks from calls, leads and your team appear here."}</Empty>}
+          ) : <Empty icon="task_alt" title={loading && !data ? LOADING : tasksWaitingUndo ? "Marked done" : "Nothing to follow up"}>{!loading && (tasksWaitingUndo ? "Use Undo in the message below to bring a task back." : "Tasks from calls, leads and your team appear here.")}</Empty>}
         </Card>
 
         {scheduling && <Card title={`Upcoming ${bookingWord.toLowerCase()}`} action={<button type="button" className="ba-btn sm" onClick={() => onGo("calendar")}>View all</button>}>

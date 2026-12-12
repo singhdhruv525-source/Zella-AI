@@ -15,6 +15,8 @@ test("ChipSelect keeps the real select for keyboard and screen readers, drawn as
 test("the chip uses tokens only, shows focus, and is a full touch target on phones", () => {
   const css = read("ui/chipSelect.css");
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,6}\b/);
+  assert.doesNotMatch(css, /border-radius: \d/, "the pill uses the radius token, not a raw value");
+  assert.match(css, /border-radius: var\(--zella-radius-full\)/);
   assert.match(css, /\.zv-chip-select select \{[^}]*opacity: 0/);
   assert.match(css, /\.zv-chip-select:has\(select:focus-visible\) \.zv-chip-face \{[^}]*outline/);
   assert.match(css, /@media \(max-width: 760px\) \{[^}]*\.zv-chip-face \{ min-height: 44px; \}/);
