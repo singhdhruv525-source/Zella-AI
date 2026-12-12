@@ -297,6 +297,9 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   the files of an expired business export in the `business-exports` bucket.
   Also found: nothing deletes
   the files of an expired business export in the `business-exports` bucket. D-139 follow-ups 1 to 4 are built as stacked
+  Also found: nothing deleted
+  the files of an expired business export in the `business-exports` bucket; `sql/zella_export_file_purge.sql` and the
+  `business-export` worker's `purge.ts` now do, behind `export_file_purge_live` (off), built, not applied. D-139 follow-ups 1 to 4 are built as stacked
   pull requests (call metadata, export copies, copies without a customer key, other customers' links); provider copies
   have a design note in `docs/admin/DEPLOY_ORDER.md`, not built.
   #698 second review (8 Dec 2026): `zella_charge_payment_write`, `zella_set_charge_status`, `zella_relationship_revoke`
@@ -602,9 +605,18 @@ The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and th
 most often needed:
 
 - **D-264, export links and erased customers (owner, 8 Dec 2026):** an export that includes an erased customer is
-  ended at once, and its files are deleted on the export worker's next run (#700, behind `export_file_purge_live`, off; turning it on needs the owner's
-  approval); a business export download link works for at most 24 hours, never past the end of the export's 7
-  days (#692). D-92's emailed link (not built) still says 7 days: the owner to confirm.
+  ended and its files are deleted first, on the purge worker's next timed run (#700, behind `export_file_purge_live`,
+  off; turning it on needs the owner's approval; nothing in the repository sets how often that job runs, every 5 minutes
+  is recommended); a business export download link works for at most 24 hours, never past the end of the export's
+  7 days (#692). The owner asked for "at once"; waking the worker from the database is an owner decision. Second review
+  (8 Dec 2026): an export already expired by time, or failed, that held the customer is recorded and put first too; a
+  failed item waiting for its retry is moved to the front; the rollback refuses (`ROLLBACK_BLOCKED`) while the switch is
+  on or an erased customer's export still has files to delete. Third review (9 Dec 2026, CodeAnt Majors): an export
+  being purged (`sending`) or already queued when its customer is erased is marked erased by the claim's sweep, so a
+  claim that fails or times out is retried ahead of routine items (the erasure itself leaves an item in flight as it
+  is); and the rollback also refuses while an export recorded for an erased customer while the switch was off (only in
+  the audit log, never queued) still has stored files. The claim token stays a plain uuid, as on
+  `business_export_jobs` (server only; a fencing token, not a credential). D-92's emailed link (not built) still says 7 days: the owner to confirm.
 - **D-139, erasing a customer erases everything about them (owner, 5 Dec 2026):** when a customer asks to be deleted,
   everything about them is erased within 30 days (`PRV-5`), including what staff, callers, the AI and the system wrote.
   Kept: the consent and opt-out records (`contact_consents` untouched, opt-ins included with their number, email and

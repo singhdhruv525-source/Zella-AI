@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Zella Voice: sql/zella_export_file_purge.sql on the isolated build of production's schema (QA-1; never production). The
+# flow (flow.sql) fails before the file (QA-3) and passes after it. The rollback removes everything the file added and
+# runs twice; the guards refuse another definition and any isolation level but read committed. Run-unique database and
+# template names, claimed for the whole run; only what the run made is dropped, by its OID. The worker side is tested by web/supabase/functions/business-export/purge_test.ts.
+set -uo pipefail
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZER_DB:-zer_export_purge_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zer_export_purge_tpl_$$_$RANDOM}
+# a ZER_DB naming a database that already exists (another test's template such as zlive) is refused by the claim below
+# Test database names claimed for the whole run: tests/lib/name_claim.sh (#740, on main; this suite's inline copy is
+# gone). The isolation check first; a name another run holds is refused; only what this run made is dropped, by its OID.
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+MIG="$REPO/sql/zella_export_file_purge.sql"; RB="$REPO/sql/rollback/zella_export_file_purge_rollback.sql"; FLOW="$REPO/tests/export_file_purge/flow.sql"
+pass=0; fail=0
+ok() { pass=$((pass + 1)); echo "ok   $*"; }
+bad() { fail=$((fail + 1)); echo "FAIL $*"; }
+q() { "${P[@]}" -d "$DB" "$@"; }
+added() { q -c "select (to_regclass('public.export_file_purges') is not null)::int + (to_regprocedure('public.zella_export_files_purge_claim(integer)') is not null)::int
+                + (to_regprocedure('public.zella_export_files_purge_result(uuid,uuid,boolean,text)') is not null)::int
+                + (to_regprocedure('public.zella_export_files_purge_dispatch(uuid,uuid)') is not null)::int
+                + (to_regprocedure('public.zella_export_files_purge_hold_alert()') is not null)::int
+                + (select count(*) from pg_trigger where tgname = 'zella_export_files_purge_hold_alert')
+                + (select count(*) from public.platform_settings where key = 'export_file_purge_live')"; }
+md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'zella_export_files_purge%'"; }
+WANT="c078e3465fed0c2fd8a862dab0e5029b df174344c35a0ec7209cec56cfe29de7 143f23365396b5f13a74d8e702e280be 8cdd814285fa1a4884375a68292c4a79"
+CASES="$REPO/tests/export_file_purge/review_cases.sql"; NOW="$REPO/tests/export_file_purge/erasure_now.sql"; REVIEW="$REPO/tests/export_file_purge/erasure_review.sql"
+# the erasure files this file stacks on (it changes zella_erase_customer_records, D-264), applied after every build
+STACK="sql/zella_erase_customer_qualification.sql sql/zella_erase_customer_lost_reason.sql sql/zella_erase_customer_everything.sql sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql sql/zella_erase_customer_other_refs.sql"
+build() { zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null || return 1; done; }
+
+build || { bad "build"; exit 1; }
+out=$(q -f "$FLOW" 2>&1); [ $? -ne 0 ] && [ "$(added)" = 0 ] && ok "without the file the flow fails" || bad "flow before the file: $out"
+q -f "$MIG" > /dev/null && q -f "$MIG" > /dev/null && ok "applies, and again" || bad "apply"
+[ "$(md5s)" = "$WANT" ] && ok "functions at this file's versions" || bad "md5 $(md5s)"
+[ "$(q -c "select value from public.platform_settings where key = 'export_file_purge_live'")" = false ] && ok "the switch is added off" || bad "switch"
+out=$(q -f "$CASES" 2>&1) && ok "a deleted business's exports still purged; a hold placed after the claim wins (held), after 'go' alerts; abandoned claims count as failures, partial batches don't" || bad "review cases: $out"
+out=$(q -f "$REVIEW" 2>&1) && ok "an export expired by time or failed that held the erased customer is recorded and handed out first; a failed item waiting for its retry is moved to the front (D-264, review)" || bad "erasure review: $out"
+out=$(q -f "$REPO/tests/export_file_purge/erasure_sending.sql" 2>&1) && ok "an item being purged (sending) or already queued when its customer was erased is marked erased by the claim's sweep and retried first (CodeAnt on #700)" || bad "erasure while sending: $out"
+out=$(q -f "$NOW" 2>&1) && ok "an export holding an erased customer is queued by the erasure and handed out first; nothing is queued while the switch is off (D-264)" || bad "erasure now: $out"
+out=$(q -f "$FLOW" 2>&1) && ok "expired, failed and erased exports' files go through the queue; batch limit, legal holds, retries, alert, audit; another export's or business's files never handed out; server only" || bad "flow: $out"
+q -c "update public.platform_settings set value = 'true' where key = 'export_file_purge_live'" > /dev/null
+out=$(q -f "$RB" 2>&1); [[ "$out" == *"ROLLBACK_BLOCKED: export_file_purge_live is on"* && "$(added)" = 7 ]] && ok "the rollback refuses while the switch is on (ROLLBACK_BLOCKED)" || bad "rollback while on: $out"
+# an export that held an erased customer still owed its file deletion: the rollback refuses (it would drop that record)
+j=$(q <<'SQL'
+create temp table rbj (j uuid) on commit preserve rows;
+do $$ declare o uuid := gen_random_uuid(); biz uuid; t uuid; j uuid; begin
+  insert into auth.users (id, email, email_confirmed_at) values (o, 'rb700-' || o || '@example.com', now());
+  insert into public.businesses (name, industry_id, is_active) select 'Rollback owed', id, true from public.industries limit 1 returning id into biz;
+  insert into public.business_members (business_id, user_id, role, status) values (biz, o, 'owner', 'active');
+  insert into public.customers (business_id, first_name, created_at) values (biz, 'RBSECRET', now() - interval '3 days') returning id into t;
+  insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, finished_at, expires_at)
+    values (o, 'Ready', biz, 'Rollback owed', 'ready', now() - interval '1 day', now() + interval '6 days') returning id into j;
+  perform set_config('request.jwt.claims', json_build_object('sub', o, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  perform public.zella_erase_customer(biz, t);
+  insert into rbj values (j);
+end $$;
+select j from rbj;
+SQL
+)
+q -c "update public.platform_settings set value = 'false' where key = 'export_file_purge_live'" > /dev/null
+out=$(q -f "$RB" 2>&1); [[ "$out" == *"ROLLBACK_BLOCKED: 1 export(s) that held an erased customer still have files to delete"* && "$(added)" = 7 ]] \
+  && ok "with the switch off, the rollback refuses while an erased customer's export still has files to delete (ROLLBACK_BLOCKED), nothing changes" || bad "rollback while owed: $(grep -m1 ERROR <<< "$out")"
+q -c "update public.export_file_purges set status = 'done', done_at = now() where job_id = '$j'" > /dev/null
+# an export recorded for an erased customer while the switch was off (audit only, never queued) whose files are still
+# stored: the rollback refuses too, or it would drop the only path that deletes them (CodeAnt on #700)
+k=$(q -c "insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, finished_at)
+          select requested_by, 'Recorded only', business_id, business_name, 'failed', now() - interval '1 day' from public.business_export_jobs where id = '$j' returning id" | head -1)
+q -c "insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data) select business_id, 'export.erasure_files_due', 'business_export', id, '{}'::jsonb from public.business_export_jobs where id = '$k';
+      insert into storage.objects (bucket_id, name) values ('business-exports', '$k/customers.csv')" > /dev/null
+out=$(q -f "$RB" 2>&1); [[ "$out" == *"ROLLBACK_BLOCKED"*"erased customer"* && "$(added)" = 7 ]] \
+  && ok "the rollback refuses while an erased customer's export recorded with the switch off still has stored files (ROLLBACK_BLOCKED)" || bad "rollback with recorded files: $(grep -m1 ERROR <<< "$out")"
+q -c "delete from storage.objects where bucket_id = 'business-exports' and name like '$k/%'" > /dev/null
+q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && [ "$(added)" = 0 ] && ok "rolls back everything it added, and again" || bad "rollback"
+[ "$(q -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure))")" = 73fe69efc1ce524d8f146a874e5f67dd ] \
+  && ok "the rollback restores zella_erase_customer_records exactly (D-139 follow up 4's 73fe69ef)" || bad "records after the rollback"
+q -f "$MIG" > /dev/null && [ "$(md5s)" = "$WANT" ] && ok "applies again after the rollback" || bad "reapply"
+q -f "$RB" > /dev/null
+q -c "create function public.zella_export_files_purge_claim(p_limit integer default 20) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null
+out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(q -c "select to_regclass('public.export_file_purges') is null")" = t ] && ok "another definition is refused (VERSION_MISMATCH), nothing changes" || bad "guard: $out"
+q -c "drop function public.zella_export_files_purge_claim(integer)" > /dev/null
+out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' q -f "$MIG" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refused outside read committed" || bad "isolation: $out"
+echo "export_file_purge: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]; ZCLAIM_STATUS=$?
+exit "$ZCLAIM_STATUS"
