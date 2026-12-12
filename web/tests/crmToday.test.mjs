@@ -28,7 +28,7 @@ test("Today's empty cards use the shared empty state and loader", () => {
   assert.match(src, /import \{ EmptyState \} from "\.\/ui\/EmptyState"/);
   assert.match(src, /if \(title === LOADING\) return <ZellaLoader \/>/);
   assert.doesNotMatch(src, /className="ba-empty"/);
-  assert.match(src, /action=\{!loading && data && tab === "all" && canEdit[\s\S]{0,200}onBook\(\)/);
+  assert.match(src, /action=\{!loading && data && tab === "all" && canEdit[\s\S]{0,200}onBook\(\{ date: day \}\)/);
 });
 
 test("on phones the odd last number card spans the row, inside the one narrow-screen block", () => {
@@ -50,4 +50,12 @@ test("a failed load never reads as an empty day, empty activity or empty work", 
   assert.match(src, /failed \? "Couldn't load open work" : work === null \? "Open work isn't available yet"/);
   assert.match(src, /const workFailed = !!ops\.error && !workMissing;/);
   assert.doesNotMatch(src, /Removed table/);
+});
+
+test("New booking from Today books on the day being looked at; a missing spam table is not a failed load", () => {
+  assert.doesNotMatch(src, /onClick=\{\(\) => onBook\(\)\}/);
+  assert.match(src, /onBook\(\{ date: day \}\)/);
+  assert.match(src, /a\.error\.code === "42P01"/);
+  const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
+  assert.match(app, /else if \(opts\?\.date\) setBookInitial\(\{ date: opts\.date \}\);/);
 });

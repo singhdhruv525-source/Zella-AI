@@ -446,9 +446,10 @@ One loader and one empty state for the admin dashboard, the CRM, settings and se
 
 ## Number cards (owner, 13 Dec 2026: "nothing should be plain")
 
-Every number card in the CRM and the admin dashboard has a small tinted icon tile (`--zella-primary-soft` behind a
-`--zella-primary` icon, 32 px, radius 9) beside its label, with the number below and its change under it. This replaces
-the 25 Nov 2026 rule of a small grey icon with no tile. A card that failed to load says "Couldn't load"; one whose
+Every number card has a small tinted icon tile (`--zella-primary-soft` behind a `--zella-primary` icon, 32 px,
+`--zella-radius-sm`) beside its label, with the number below and its change under it. This replaces the 25 Nov 2026 rule
+of a small grey icon with no tile. Done in the CRM (Today's cards and the shared `crm-kpi-glyph`); the admin dashboard's
+metric cards change in the admin page pass, and until then they keep their current look. A card that failed to load says "Couldn't load"; one whose
 source isn't set up says "Not set up yet"; neither ever shows "Not available". No change line under two empty weeks.
 
 ## Shared components (every new admin page uses these)

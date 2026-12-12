@@ -1657,8 +1657,8 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 
 .td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 16px; margin-bottom: 16px; }
 /* a number card: a small tinted icon tile beside the label, the number below, the change under it (owner, 13 Dec 2026) */
-.td-kpi { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 16px 18px; }
-.td-kpi-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: var(--zella-primary-soft); color: var(--zella-primary); }
+.td-kpi { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 16px 20px; }
+.td-kpi-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--zella-radius-sm); background: var(--zella-primary-soft); color: var(--zella-primary); }
 .td-kpi-icon .ba-icon { font-size: 18px; }
 .td-kpi-body { min-width: 0; }
 .td-kpi-label { display: flex; align-items: center; min-height: 32px; color: var(--ba-muted); font-size: 13px; font-weight: 500; line-height: 1.3; }
