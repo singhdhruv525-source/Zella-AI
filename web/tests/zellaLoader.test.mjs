@@ -108,3 +108,9 @@ test("paused and failed setups read as words, and a failed load is announced at 
 test("a whole business page waits with the page-size loader", () => {
   assert.match(read("BusinessDetails.jsx"), /<ZellaLoader size="page" label="Loading business" \/>/);
 });
+
+test("the two bars rise in turn, half a beat apart", () => {
+  const css = read("styles/zella-loader.css");
+  assert.match(css, /i:first-child \{ animation: zv-bar-up 1\.1s ease-in-out infinite; \}/);
+  assert.match(css, /i:last-child \{ animation: zv-bar-up 1\.1s ease-in-out -0\.55s infinite; \}/);
+});
