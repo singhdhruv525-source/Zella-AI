@@ -6,7 +6,7 @@
 # and applies again; for a sample of each kind of table (tenant, platform, mixed; reachable by signed in people or not):
 # aal1 of a person the rule covers is refused and aal2 is allowed, a member without two step sign in is unaffected,
 # other businesses' rows stay hidden, the service role still works; a future grant on a server only table is covered
-# too; the 60 new policies are exactly the existing pattern; the rollback restores pg_policies exactly (also when one
+# too; the 130 new policies are exactly the existing pattern; the rollback restores pg_policies exactly (also when one
 # target already had the policy), runs twice, and refuses a changed helper; reapply; and the guard: every table with
 # row security carries the policy unless it is on EXCLUDE below, with a reason.
 set -uo pipefail
