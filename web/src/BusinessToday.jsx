@@ -301,8 +301,9 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const data = loaded?.day === day ? loaded : null;
   // a new day counts as loading from its first render, before its load starts, so no card says Couldn't load
   const [loadingState, setLoading] = useState(true);
-  const loading = loadingState || (loaded !== null && loaded.day !== day);
   const [error, setError] = useState("");
+  // ...until its load fails: then the failure shows instead of a loader that never ends
+  const loading = loadingState || (loaded !== null && loaded.day !== day && !error);
   const [actionError, setActionError] = useState("");
   const [working, setWorking] = useState(null);
   const [moving, setMoving] = useState(null);
