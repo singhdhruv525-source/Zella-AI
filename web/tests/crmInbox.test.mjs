@@ -102,8 +102,9 @@ test("an assignee missing from the loaded team list reads Team member, true whet
   assert.match(src, /<ChipSelect label="Assigned to"[^>]*missing="Team member"/);
 });
 
-test("a late mark read from the last conversation never reloads after switching away", () => {
-  assert.match(src, /let live = true;\n\s+if \(isUnread\(c\)\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(\(\) => \{ if \(live\) onChanged\(\); \}\);\n\s+return \(\) => \{ live = false; \};/);
+test("a mark read that lands after switching away still refreshes the list (a read only), but its error shows only while open", () => {
+  assert.match(src, /let live = true;\n\s+if \(isUnread\(c\)\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(/);
+  assert.match(src, /\} else onChanged\(\); \}\);\n\s+return \(\) => \{ live = false; \};/);
 });
 
 test("a closed conversation says Closed, not who is handling it", () => {
@@ -122,4 +123,20 @@ test("the inbox icon button sizes stay inside the inbox and never change the Tab
   const all = (css.match(/\.ba-icon-btn \{ width/g) ?? []).length;
   const inbox = (css.match(/\.ba-inbox-actions \.ba-icon-btn \{ width/g) ?? []).length;
   assert.ok(all > 0 && all === inbox, "every icon button size rule is scoped to .ba-inbox-actions");
+});
+
+test("opening a conversation that fails to mark read says so, and a success refreshes the list even after moving on", () => {
+  const s = readFileSync(new URL("../src/BusinessInbox.jsx", import.meta.url), "utf8");
+  assert.match(s, /\.then\(\(\{ error: readFailed \}\) => \{ if \(readFailed\) \{ if \(live\) setError\(`Couldn't mark this conversation read\. \$\{explain\(readFailed\)\}`\); \} else onChanged\(\); \}\)/);
+});
+
+test("handing a conversation to the AI receptionist the first time says handed to, not handed back", () => {
+  const s = readFileSync(new URL("../src/BusinessInbox.jsx", import.meta.url), "utf8");
+  assert.match(s, /c\.ai_handled \? "You took over from the AI receptionist\." : c\.handover_at \? "Handed back to the AI receptionist\." : "Handed to the AI receptionist\."/);
+});
+
+test("the larger primary unread dot is the inbox's own; status pill dots keep their size and colour", () => {
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /^\.ba-dot \{ width: 8px;/m);
+  assert.match(css, /\.ba-dot\.ba-inbox-unread \{ width: 8px; height: 8px; border-radius: 50%; background: var\(--ba-primary\); \}/);
 });
