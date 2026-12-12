@@ -11,11 +11,15 @@
 # row security carries the policy unless it is on EXCLUDE below, with a reason.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zella_mfa}
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+# run-unique names claimed for the whole run; only what this run made is dropped, by its OID (tests/lib/name_claim.sh:
+# a fixed default name let concurrent runs drop each other's database, CodeAnt on #777)
+DB=${DB:-zella_mfa_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zella_mfa_tpl_$$_$RANDOM}
 # this suite drops and recreates DB: only a database named for this suite
 [[ "$DB" =~ ^z[a-z0-9_]*mfa[a-z0-9_]*$ ]] && [ "$DB" != zlive ] || { echo "REFUSED: DB must be this suite's own database (z...mfa...), not '$DB'" >&2; exit 1; }
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_mfa_policy_gap || { echo "could not build $DB"; exit 1; }   # applied 12 Dec (sql/MANIFEST): the state just before it
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
+zclaim_build --until zella_mfa_policy_gap || { echo "could not build $DB"; exit 1; }   # applied 12 Dec (sql/MANIFEST): the state just before it
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 MIG="$REPO/sql/zella_mfa_policy_gap.sql"; RB="$REPO/sql/rollback/zella_mfa_policy_gap_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -286,4 +290,4 @@ r=$(as "$E" aal1 "select count(*) from public.backup_20261104_presets"); [ "$r" 
 q "drop table public.backup_20261104_presets, public.backup_20261104_records" > /dev/null
 
 echo; echo "$passes passed, $fails failed"
-[ "$fails" = 0 ]
+[ "$fails" = 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"
