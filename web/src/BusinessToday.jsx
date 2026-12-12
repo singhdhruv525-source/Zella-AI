@@ -59,14 +59,14 @@ function trend(cur, prev, upIsGood = true) {
   return { text: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, label: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, tone: up === upIsGood ? "up" : "down", arrow: up ? "arrow_upward" : "arrow_downward" };
 }
 
-function Kpi({ icon, label, value, change, loading, unavailable }) {
+function Kpi({ icon, label, value, change, loading, unavailable, unavailableText = "Couldn't load" }) {
   return (
     <div className="ba-kpi td-kpi">
       <span className="td-kpi-icon"><Icon name={icon} /></span>
       <div className="td-kpi-body">
         <span className="td-kpi-label">{label}</span>
         <div className="td-kpi-row">
-          <span className="ba-kpi-value">{loading ? "…" : unavailable ? <span className="td-kpi-failed">Couldn't load</span> : <CountUp value={value} />}</span>
+          <span className="ba-kpi-value">{loading ? "…" : unavailable ? <span className="td-kpi-failed">{unavailableText}</span> : <CountUp value={value} />}</span>
           {change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
@@ -388,6 +388,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       setData({
         day,
         workFailed,
+        workMissing,
         appts: appts.map((a) => ({ ...withPerson(a), forTitle: forTitle[a.record_id] })),
         prev: {
           bookings: prevAppts.length, guests: prevAppts.reduce((n, a) => n + (a.party_size ?? 0), 0), leads: prevLeadCount,
@@ -514,7 +515,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         </div>
       </div>
 
-      {error && <div className="ba-banner error">Couldn't load everything: {error} <button type="button" className="ba-link" onClick={reloadAll}>Try again</button></div>}
+      {error && <div className="ba-banner error">Couldn't load everything: {error}{data ? " Showing the last figures loaded." : ""} <button type="button" className="ba-link" onClick={reloadAll}>Try again</button></div>}
       {actionError && <div className="ba-banner error" role="alert">{actionError}</div>}
       {/* On a phone: "Needs you now" (approved 25 Nov 2026, P14). Nothing on a tablet or desktop. */}
       <TodayTopSlot />
@@ -522,7 +523,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
 
       <div className="td-kpis">
         {scheduling && <Kpi icon="event" label={`${bookingWord} ${isToday ? "today" : ""}`.trim()} value={active.length} loading={loading && !data} unavailable={!data && !loading} change={p && trend(active.length, p.bookings)} />}
-        {!scheduling && <Kpi icon="pending_actions" label="Open work" value={(data?.work ?? []).reduce((n, w) => n + w.open, 0)} loading={loading && !data} unavailable={(!data && !loading) || !!data?.workFailed} />}
+        {!scheduling && <Kpi icon="pending_actions" label="Open work" value={(data?.work ?? []).reduce((n, w) => n + w.open, 0)} loading={loading && !data} unavailable={(!data && !loading) || (data != null && data.work === null)} unavailableText={data?.workMissing ? "Not set up yet" : "Couldn't load"} />}
         {scheduling && showGuests && <Kpi icon="groups" label={`Total ${term("customers").toLowerCase()}`} value={guests} loading={loading && !data} unavailable={!data && !loading} change={p && trend(guests, p.guests)} />}
         <Kpi icon="person_add" label="New leads" value={data?.leads.length ?? 0} loading={loading && !data} unavailable={!data && !loading} change={p && trend(data.leads.length, p.leads)} />
         <Kpi icon="smart_toy" label="AI answered calls" value={data?.aiCalls ?? 0} loading={loading && !data} unavailable={!data && !loading} change={p && trend(data.aiCalls, p.aiCalls)} />
