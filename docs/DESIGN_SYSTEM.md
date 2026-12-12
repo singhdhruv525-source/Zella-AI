@@ -430,7 +430,9 @@ colors, no industry branch). Approved mock-up: the email and PDF mock-up of 2 De
 
 ## Loading and empty states (owner, 13 Dec 2026)
 
-One loader and one empty state for the admin dashboard, the CRM, settings and setup. No page draws its own.
+One loader and one empty state for the admin dashboard, the CRM, settings and setup. New and fixed pages use only
+these; pages still on their own pieces (for example `LoadState` in `BusinessScheduling.jsx` and the phone `Skeleton` in
+`navigation/PhoneNav.jsx`) move over as the page by page fix reaches them.
 
 - **`ZellaLoader`** (`web/src/ui/ZellaLoader.jsx`, styles in `web/src/styles/zella-loader.css`): the logo's two bars
   (`--zella-bar-1` #FF4F2E, `--zella-bar-2` #FD9C88, the proportions of `public/brand/zella-two-bars.svg`) moving up
