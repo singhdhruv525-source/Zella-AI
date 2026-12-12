@@ -92,7 +92,7 @@ test("a missing follow up time reads Not planned, since Not set is kept for sett
 
 test("on a phone the folded line keeps the owner and last contact the hidden columns held", () => {
   assert.match(src, /<small className="ba-phone-only">\{sourceName\(p\.source\)\}, \{p\.assigned_to \? roster\.nameOf\[p\.assigned_to\] \?\? "Team member" : "Unassigned"\}<\/small>/);
-  assert.match(src, /<small className="ba-phone-only">\{isOverdue\(p\) \? "Overdue" : p\.next_follow_up_at \? `Next \$\{formatDay\(p\.next_follow_up_at, tz\)\}` : "No follow up planned"\}, \{p\.last_contacted_at \? `contacted \$\{timeAgo\(p\.last_contacted_at\)\}` : "never contacted"\}<\/small>/);
+  assert.match(src, /<small className="ba-phone-only">\{isOverdue\(p\) \? "Overdue" : p\.next_follow_up_at \? `Next \$\{when\(p\.next_follow_up_at, tz\)\}` : "No follow up planned"\}, \{p\.last_contacted_at \? `contacted \$\{timeAgo\(p\.last_contacted_at\)\}` : "never contacted"\}<\/small>/);
 });
 
 test("the New card's note says only what its count means (a stage), and long names truncate", () => {
@@ -136,4 +136,13 @@ test("overdue follow ups are flagged in the danger colour (red), and phone targe
   assert.match(css, /\.ba-flag\.danger \{ color: var\(--ba-danger\); \}/);
   assert.match(css, /\.ba-lead-head \.ba-segment button \{ min-height: var\(--zella-tap-min\); \}/);
   assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
+});
+
+test("the lead panel offers no Call link for a lead who opted out of calls or of all contact", () => {
+  assert.match(src, /const panelCanCall = Boolean\(person\.phone\) && !person\.do_not_contact && !person\.do_not_call;/);
+  assert.match(src, /\{panelCanCall\n\s+\? <a className="ba-btn sm" href=\{`tel:\$\{person\.phone\}`\}><Icon name="call" size="sm" \/>\{formatPhone\(person\.phone\)\}<\/a>\n\s+: person\.phone && <span className="ba-muted">\{formatPhone\(person\.phone\)\}, opted out of calls<\/span>\}/);
+});
+
+test("on a phone the folded follow up line keeps the time, so two follow ups on one day differ", () => {
+  assert.match(src, /p\.next_follow_up_at \? `Next \$\{when\(p\.next_follow_up_at, tz\)\}`/);
 });
