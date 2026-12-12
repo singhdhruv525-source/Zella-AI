@@ -258,7 +258,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                   return (
                     <tr key={p.id} onClick={() => setOpenId(p.id)} className={selected.has(p.id) ? "zv-row-selected" : undefined}>
                       {canEdit && <td className="zv-col-select"><SelectBox disabled={bulkBusy} checked={selected.has(p.id)} label={`Select ${name}`} onChange={() => setSelected(toggleRow(selected, p.id))} /></td>}
-                      <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><button type="button" className="ba-namebtn strong ba-cell-truncate" title={name} onClick={(e) => { e.stopPropagation(); setOpenId(p.id); }}>{name}</button>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small className="ba-cell-truncate" title={p.phone ? formatPhone(p.phone) : p.email ?? ""}>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {p.assigned_to ? roster.nameOf[p.assigned_to] ?? "Team member" : "Unassigned"}</small><small className="ba-phone-only">{isOverdue(p) ? "Overdue" : p.next_follow_up_at ? `Next ${formatDay(p.next_follow_up_at, tz)}` : "No follow up planned"}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "never contacted"}</small></div></div></td>
+                      <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><button type="button" className="ba-namebtn strong ba-cell-truncate" title={name} onClick={(e) => { e.stopPropagation(); setOpenId(p.id); }}>{name}</button>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small className="ba-cell-truncate" title={p.phone ? formatPhone(p.phone) : p.email ?? ""}>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {p.assigned_to ? roster.nameOf[p.assigned_to] ?? "Team member" : "Unassigned"}</small><small className="ba-phone-only">{isOverdue(p) ? "Overdue" : p.next_follow_up_at ? `Next ${when(p.next_follow_up_at, tz)}` : "No follow up planned"}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "never contacted"}</small></div></div></td>
                       {showCol("stage") && <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : stage === "new" ? "info" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>}
                       {showCol("source") && <td className="ba-wide">{sourceName(p.source)}</td>}
                       {showCol("owner") && <td className="ba-wide"><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>}
@@ -392,6 +392,8 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
   };
 
   const col = COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
+  // an opt-out (do not call, or do not contact at all) hides the Call link here too, as on the row
+  const panelCanCall = Boolean(person.phone) && !person.do_not_contact && !person.do_not_call;
   return (
     <Modal wide title={name} onClose={onClose} busy={Boolean(busy)}
       description={`${sourceName(person.source)}, added ${timeAgo(person.created_at)}${person.last_contacted_at ? `, last contact ${timeAgo(person.last_contacted_at)}` : ", not contacted yet"}`}>
@@ -400,7 +402,9 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
         <div className="ba-kn-head">
           <Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill>
           {isOverdue(person) && <span className="ba-flag danger"><Icon name="schedule" size="sm" />Follow up overdue</span>}
-          {person.phone && <a className="ba-btn sm" href={`tel:${person.phone}`}><Icon name="call" size="sm" />{formatPhone(person.phone)}</a>}
+          {panelCanCall
+            ? <a className="ba-btn sm" href={`tel:${person.phone}`}><Icon name="call" size="sm" />{formatPhone(person.phone)}</a>
+            : person.phone && <span className="ba-muted">{formatPhone(person.phone)}, opted out of calls</span>}
           <button type="button" className="ba-btn sm" onClick={() => onOpenProfile(person.id)}>Full profile</button>
         </div>
         {stage === "lost" && person.lost_reason && <p className="ba-item-text">Lost: {person.lost_reason}</p>}

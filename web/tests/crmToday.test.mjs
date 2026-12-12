@@ -162,7 +162,7 @@ test("Tasks: while the last tasks wait for Undo, the card says they were marked 
   assert.match(today, /const hiddenTasks = \(data\?\.tasks \?\? \[\]\)\.filter\(\(t\) => views\.get\(t\.id\)\?\.hidden\);/);
   assert.match(today, /const tasksWaitingUndo = hiddenTasks\.some\(\(t\) => store\.has\(t\.id\)\);/);
   assert.match(today, /hiddenTasks\.length \? "Marked done" : "Nothing to follow up"/);
-  assert.match(today, /tasksWaitingUndo \? "Use Undo in the message below to bring a task back\." : hiddenTasks\.length \? "Saved\. The list updates when Today reads again\." : "Tasks from calls, leads and your team appear here\."/);
+  assert.match(today, /tasksWaitingUndo \? "Saving\. While the message below still shows Undo, you can bring a task back\." : hiddenTasks\.length \? "Saved\. The list updates when Today reads again\." : "Tasks from calls, leads and your team appear here\."/);
 });
 
 test("Table layout: a refresh shows the floor plan as updating (aria-busy, dimmed), never stale seating as current", () => {
@@ -183,4 +183,13 @@ test("the Spam card shows a count only for the day, business and refresh it was 
 test("Table layout shows the loader, not the old error, while it tries again after a failed load", () => {
   const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
   assert.match(today, /\{state\.error && !state\.loading \? <Empty icon="error" title="Couldn't load the tables">\{state\.error\}<\/Empty>\n\s+: !state\.data \|\| \(state\.error && state\.loading\) \? <Empty title=\{LOADING\} \/>/);
+});
+
+test("the refresh failure banner is announced to screen readers (role alert)", () => {
+  assert.match(src, /\{error && <div className="ba-banner error" role="alert">Couldn't load everything:/);
+});
+
+test("the Marked done hint never points at an Undo message that may already be gone", () => {
+  assert.match(src, /tasksWaitingUndo \? "Saving\. While the message below still shows Undo, you can bring a task back\."/);
+  assert.doesNotMatch(src, /"Use Undo in the message below to bring a task back\."/);
 });

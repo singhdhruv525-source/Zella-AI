@@ -529,7 +529,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         </div>
       </div>
 
-      {error && <div className="ba-banner error">Couldn't load everything: {error}{data ? " Showing the last figures loaded." : ""} <button type="button" className="ba-link" onClick={reloadAll}>Try again</button></div>}
+      {error && <div className="ba-banner error" role="alert">Couldn't load everything: {error}{data ? " Showing the last figures loaded." : ""} <button type="button" className="ba-link" onClick={reloadAll}>Try again</button></div>}
       {actionError && <div className="ba-banner error" role="alert">{actionError}</div>}
       {/* On a phone: "Needs you now" (approved 25 Nov 2026, P14). Nothing on a tablet or desktop. */}
       <TodayTopSlot />
@@ -699,7 +699,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 );
               })}
             </ul>
-          ) : <Empty icon="task_alt" title={loading && !data ? LOADING : hiddenTasks.length ? "Marked done" : "Nothing to follow up"}>{!loading && (tasksWaitingUndo ? "Use Undo in the message below to bring a task back." : hiddenTasks.length ? "Saved. The list updates when Today reads again." : "Tasks from calls, leads and your team appear here.")}</Empty>}
+          ) : <Empty icon="task_alt" title={loading && !data ? LOADING : hiddenTasks.length ? "Marked done" : "Nothing to follow up"}>{!loading && (tasksWaitingUndo ? "Saving. While the message below still shows Undo, you can bring a task back." : hiddenTasks.length ? "Saved. The list updates when Today reads again." : "Tasks from calls, leads and your team appear here.")}</Empty>}
         </Card>
 
         {scheduling && <Card title={`Upcoming ${bookingWord.toLowerCase()}`} action={<button type="button" className="ba-btn sm" onClick={() => onGo("calendar")}>View all</button>}>
