@@ -36,7 +36,9 @@ import { formatPhone, formatTimeZone } from "./lib/format";
 // (zella_clients_page, sql/zella_crm_sorted_pages.sql). It used to load the newest 1,000 and filter them here, so
 // anyone older was missing from the list and its search.
 // The Source filter's "every source" choice: sent as no filter, so it can't clash with a source named "all".
-const ALL_SOURCES = "__all__";
+const ALL_SOURCES = "all";
+// a real source is sent as "s:<source>", so no stored source (even one named "all") can look like All sources
+const sourceKey = (s) => `s:${s}`;
 // The order before any header click (newest first), so Added reads as sorted for screen readers.
 const CLIENT_DEFAULT_SORT = { key: "added", dir: "desc" };
 
@@ -49,7 +51,7 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
   const [sort, setSort] = useState(null);
   const search = useSettled((query ?? "").trim());
   const list = useServerPages("zella_clients_page", {
-    p_business_id: workspace.id, p_query: search || null, p_source: source === ALL_SOURCES ? null : source, p_sort: sort?.key ?? "added", p_dir: sort?.dir ?? "desc",
+    p_business_id: workspace.id, p_query: search || null, p_source: source === ALL_SOURCES ? null : source.slice(2), p_sort: sort?.key ?? "added", p_dir: sort?.dir ?? "desc",
   }, PAGE_SIZE);
   const { reload } = list;
   useEffect(() => { if (refreshKey) reload(); }, [refreshKey, reload]);
@@ -88,7 +90,7 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
         <div className="ba-toolbar">
           <span className="ba-muted">Search by name, phone or email in the top bar.</span>
           <ChipSelect label="Source" value={source} onChange={setSource} lead={<Icon name="hub" size="sm" />}
-            options={[[ALL_SOURCES, "All sources"], ...sources.map((s) => [s, sourceLabel(s)])]} />
+            options={[[ALL_SOURCES, "All sources"], ...sources.map((s) => [sourceKey(s), sourceLabel(s)])]} />
         </div>
 
         {list.status === "loading" || (list.loading && !list.data) ? <div className="ba-panel-body"><ZellaLoader /></div> : list.status === "failed" ? null : !rows.length && list.page > 0 ? (
