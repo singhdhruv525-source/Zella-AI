@@ -277,8 +277,7 @@ function InboxPhoneList({ list, items, filter, peopleMap, people, previews, onOp
                 : priority && priority !== "normal" ? <PhoneState word={priority === "urgent" ? "Urgent" : "High"} tone={PRIORITY_TONE[priority] || "neutral"} />
                   : r.unread ? <PhoneState word="Unread" tone="info" /> : null;
             return (
-              <PhoneRow key={i.key} lead={<Icon name={r.icon} size="sm" />} name={r.label} meta={timeAgoLabel(i.at)} line={r.line} state={state}
-                label={`${r.label}, ${r.line}, ${timeAgoLabel(i.at)}${r.unread ? ", unread" : ""}`} onOpen={() => onOpen(i)} />
+              <PhoneRow key={i.key} lead={<Icon name={r.icon} size="sm" />} name={r.label} meta={timeAgoLabel(i.at)} line={r.line} state={state} onOpen={() => onOpen(i)} />
             );
           })}
         </ul>

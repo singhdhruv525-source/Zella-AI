@@ -118,6 +118,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   const error = list.error;
   const overdueCount = Number(data?.overdue_total) || 0;
   const columnCount = (key) => Number(data?.columns?.[key]) || 0;
+  // the board loads the newest of each stage (BOARD_SIZE): the phone's single list says how many more there are
+  const boardMore = view === "pipeline" ? COLUMNS.reduce((n, c) => n + Math.max(0, columnCount(c.key) - leads.filter((p) => c.stages.includes(leadStage(p))).length), 0) : 0;
   const openId = opened?.id ?? null;
   const setOpenId = (id) => setOpened(id ? leads.find((p) => p.id === id) ?? null : null);
   const changed = () => reload();
@@ -179,10 +181,11 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
               return (
                 <PhoneRow key={p.id} lead={initials(name)} name={name} meta={p.next_follow_up_at ? formatDay(p.next_follow_up_at, tz) : ""} line={line}
                   state={<PhoneState word={over ? `${word}, follow up overdue` : word} tone={over ? "danger" : stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"} />}
-                  label={`${name}, ${word}${over ? ", follow up overdue" : ""}. Open`} onOpen={() => setOpenId(p.id)} />
+                  onOpen={() => setOpenId(p.id)} />
               );
             })}
           </ul>
+          {boardMore > 0 && <p className="ba-muted">+{boardMore} more. Switch to the list, or use a filter or search.</p>}
           {view === "list" && <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading}
             onPage={(n) => (n > list.page ? list.next() : list.prev())} noun="lead" />}
         </section>

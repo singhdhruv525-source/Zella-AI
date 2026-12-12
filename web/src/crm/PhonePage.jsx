@@ -54,12 +54,13 @@ export function PhoneState({ word, tone }) {
 }
 
 // One row of a phone list: a lead (icon or initials in the neutral box), the name with a time on the right, one line,
-// a state with its dot. The whole row is the button.
+// a state with its dot. The whole row is the button, named by its own text (name, time, line and state), so a state such
+// as "Missed call" or "Needs a person" is always read (an aria-label would replace it).
 // time: the lead is a time column (Today's bookings) instead of the neutral box.
-export function PhoneRow({ lead, time = false, name, meta, line, state, onOpen, label }) {
+export function PhoneRow({ lead, time = false, name, meta, line, state, onOpen }) {
   return (
     <li>
-      <button type="button" className="crm-row" onClick={onOpen} aria-label={label}>
+      <button type="button" className="crm-row" onClick={onOpen}>
         <span className={time ? "crm-row-time" : "crm-row-lead"} aria-hidden={time ? undefined : "true"}>{lead}</span>
         <span className="crm-row-main">
           <span className="crm-row-top"><strong>{name}</strong>{meta && <small className="crm-row-meta">{meta}</small>}</span>

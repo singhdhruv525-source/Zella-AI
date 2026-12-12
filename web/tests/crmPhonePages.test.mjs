@@ -89,3 +89,28 @@ test("status words take the DotText tone from the badge table", () => {
   assert.equal(dotTone("Checked in", "success"), "success");
   assert.equal(dotTone("Anything", ""), "neutral");
 });
+
+// CodeAnt on #751
+import { readFileSync as readSrc } from "node:fs";
+const srcOf = (f) => readSrc(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("a phone row's name for screen readers is its own text, so states like Missed call and Needs a person are read", () => {
+  const page = srcOf("crm/PhonePage.jsx");
+  assert.match(page, /export function PhoneRow\(\{ lead, time = false, name, meta, line, state, onOpen \}\)/);
+  assert.match(page, /<button type="button" className="crm-row" onClick=\{onOpen\}>/);
+  for (const f of ["BusinessToday.jsx", "BusinessPages.jsx", "BusinessLeads.jsx", "BusinessInbox.jsx"]) {
+    const rows = srcOf(f).match(/<PhoneRow [\s\S]*?\/>/g) ?? [];
+    assert.ok(rows.length, f);
+    for (const r of rows) assert.doesNotMatch(r, /\blabel=/, `${f}: no label that replaces the row's text`);
+  }
+});
+
+test("Today on a phone: open work that didn't load reads Not available, never 0", () => {
+  assert.match(srcOf("BusinessToday.jsx"), /stat\("work", "Open work", \(data\?\.work \?\? \[\]\)\.reduce\(\(n, w\) => n \+ w\.open, 0\), null, \{ hidden: scheduling, missing: missingAll \|\| \(Boolean\(data\) && data\.work == null\) \}\)/);
+});
+
+test("Leads board on a phone says how many more each stage holds, as the desk board does", () => {
+  const leads = srcOf("BusinessLeads.jsx");
+  assert.match(leads, /const boardMore = view === "pipeline" \? COLUMNS\.reduce\(\(n, c\) => n \+ Math\.max\(0, columnCount\(c\.key\) - leads\.filter\(\(p\) => c\.stages\.includes\(leadStage\(p\)\)\)\.length\), 0\) : 0;/);
+  assert.match(leads, /\{boardMore > 0 && <p className="ba-muted">\+\{boardMore\} more\. Switch to the list, or use a filter or search\.<\/p>\}/);
+});

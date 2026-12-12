@@ -129,7 +129,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
                 const name = personName(p) ?? "Unnamed";
                 const fact = p.phone ? formatPhone(p.phone) : p.email ?? sourceLabel(p.source);
                 return <PhoneRow key={p.id} lead={initials(name)} name={name} meta={timeAgoLabel(p.created_at)} line={fact} state={contacted(p)}
-                  label={`${name}, ${fact}. Open actions`} onOpen={() => setSheet(p)} />;
+                  onOpen={() => setSheet(p)} />;
               })}
             </ul>
           )}

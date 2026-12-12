@@ -491,7 +491,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   // Today's figures as the admin's stat cards on a phone (the same figures and order as the cards on a desktop)
   const statItems = [
     stat("bookings", `${bookingWord} ${isToday ? "today" : ""}`.trim(), active.length, p && trend(active.length, p.bookings), { hidden: !scheduling }),
-    stat("work", "Open work", (data?.work ?? []).reduce((n, w) => n + w.open, 0), null, { hidden: scheduling }),
+    stat("work", "Open work", (data?.work ?? []).reduce((n, w) => n + w.open, 0), null, { hidden: scheduling, missing: missingAll || (Boolean(data) && data.work == null) }),
     stat("guests", `Total ${term("customers").toLowerCase()}`, guests, p && trend(guests, p.guests), { hidden: !(scheduling && showGuests) }),
     stat("leads", "New leads", data?.leads.length ?? 0, p && trend(data.leads.length, p.leads)),
     stat("ai", "AI answered calls", data?.aiCalls ?? 0, p && trend(data.aiCalls, p.aiCalls)),
@@ -596,7 +596,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 return (
                   <PhoneRow key={a.id} time lead={<><b>{formatTime(a.start_time, tz)}</b>{mins ? <small>{mins} min</small> : null}</>}
                     name={name} line={folded} state={<PhoneState word={a.booking_state === "requested" ? `${stageLabel}, request` : stageLabel} tone={tone || "neutral"} />}
-                    label={`${formatTime(a.start_time, tz)}, ${name}, ${stageLabel}. Open actions`} onOpen={() => setSheet(a.id)} />
+                    onOpen={() => setSheet(a.id)} />
                 );
               })}
             </ul>
