@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { LOADER_DELAY_MS } from "./loaderLogic.js";
 
 // The one Zella Voice loader (owner, 13 Dec 2026): the brand's two bars (public/brand/zella-two-bars.svg proportions)
@@ -6,17 +6,15 @@ import { LOADER_DELAY_MS } from "./loaderLogic.js";
 // the screen's middle; "inline" sits in a card or a row. label is what screen readers hear, and is shown under the
 // bars only when it says more than "Loading" ("Checking your sign in").
 export function ZellaLoader({ size = "inline", label = "Loading", delay = LOADER_DELAY_MS }) {
-  // the delay the timer has finished for: a new positive delay waits again; a delay of 0 shows at once
-  const [waitedFor, setWaitedFor] = useState(null);
+  // One wait per delay value: a new object each time delay changes, so going 300 -> 600 -> 300 waits again.
+  const wait = useMemo(() => ({ delay }), [delay]);
+  const [done, setDone] = useState(null);   // the wait whose timer has finished
   useEffect(() => {
-    if (delay <= 0) {
-      setWaitedFor(null);   // a later positive delay waits again, even the same one as before
-      return undefined;
-    }
-    const t = setTimeout(() => setWaitedFor(delay), delay);
+    if (wait.delay <= 0) return undefined;
+    const t = setTimeout(() => setDone(wait), wait.delay);
     return () => clearTimeout(t);
-  }, [delay]);
-  const shown = delay <= 0 || waitedFor === delay;
+  }, [wait]);
+  const shown = delay <= 0 || done === wait;
   const caption = label && !/^loading[.…]*$/i.test(label.trim()) ? label : "";
   return (
     <div className={`zv-loader ${size === "page" ? "page" : "inline"}${shown ? " shown" : ""}`} role="status" aria-live="polite">
