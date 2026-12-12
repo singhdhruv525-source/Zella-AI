@@ -179,3 +179,8 @@ test("the Spam card shows a count only for the day, business and refresh it was 
   assert.match(src, /const current = state\.key === queryKey \? state : \{ loading: true \};/);
   assert.match(src, /setState\(\{ key: queryKey, loading: false, data: a\.data, prev: b\.error \? null : b\.data \}\);/);
 });
+
+test("Table layout shows the loader, not the old error, while it tries again after a failed load", () => {
+  const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(today, /\{state\.error && !state\.loading \? <Empty icon="error" title="Couldn't load the tables">\{state\.error\}<\/Empty>\n\s+: !state\.data \|\| \(state\.error && state\.loading\) \? <Empty title=\{LOADING\} \/>/);
+});
