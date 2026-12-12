@@ -65,7 +65,9 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   // Opening a conversation reads it. Mark unread waits for this read, so it can never land after and undo it.
   const opening = useRef(null);
   useEffect(() => {
-    if (isUnread(c)) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(() => onChanged());
+    let live = true;
+    if (isUnread(c)) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(() => { if (live) onChanged(); });
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.id]);
 
@@ -132,12 +134,13 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
         </div>
       </header>
       <div className="ba-inbox-handling">
-        {c.ai_handled ? <Pill tone="indigo">Your AI receptionist is handling this</Pill>
+        {c.status === "closed" ? <Pill>Closed</Pill>
+          : c.ai_handled ? <Pill tone="indigo">Your AI receptionist is handling this</Pill>
           : c.handover_at ? <span title={`${formatDay(c.handover_at, tz)}, ${formatTime(c.handover_at, tz)}`}><Pill tone="warning">A person took over</Pill></span>
           : <Pill>Your team replies to this one</Pill>}
         <button type="button" className="ba-btn sm" disabled={locked}
           onClick={() => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? "You took over from the AI receptionist." : "Handed back to the AI receptionist.")}>
-          {c.ai_handled ? "Take over" : "Hand back to AI receptionist"}
+          {c.ai_handled ? "Take over" : c.handover_at ? "Hand back to AI receptionist" : "Hand to AI receptionist"}
         </button>
       </div>
       {!conversationReady && <Notice error={conversationError || "Checking conversation status…"} onRetry={onRetryConversation} />}
