@@ -1682,6 +1682,8 @@ flowchart LR
   e --> f[6 · Open to all businesses]
 ```
 
+Step 3 runs on the production project, not staging (owner decision D-280, 12 Dec 2026; conditions in §16.7).
+
 **Go live gates for card entry in our pages (owner decision, 27 Nov 2026):**
 1. The **enforcing** Content Security Policy is live on `/welcome/setup` and the CRM's payment pages
    (`/app/settings/billing/pay/*`, `/app/settings/billing/pack/*`) and a release ran clean on them.
@@ -1875,6 +1877,11 @@ yet is kept and applied when its parent arrives, fetching the object from the AP
 | Separate sandbox and live webhook endpoints | sandbox → staging, live → production; each endpoint pinned to the same API version as our requests | a sandbox event can never grant in live (§6.0a: `livemode` and account checked); payload shapes stay what we tested |
 
 ### 16.7 The owner's account checklist (needs the owner; nothing here is done by Claude)
+
+**Changed by owner decision D-280 (12 Dec 2026):** there is no staging project; the sandbox proofs run on the
+production project with Stripe test keys and one made-up test business, payments staying off for every real
+business, and the test keys and sandbox webhook are removed before any live key is set. Where this section says
+staging, read the production project under those conditions; each production step needs the owner's approval.
 
 **Apply order (review 5):** the migrations first (`zella_billing_email_fixes.sql` on its prerequisites, then
 `zella_stripe_embedded_checkout.sql`, then `zella_stripe_owner_pay.sql`, which builds on email_fixes' invoice email

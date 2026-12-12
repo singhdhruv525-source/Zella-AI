@@ -38,9 +38,14 @@ do $$ declare j jsonb; begin
   j := public.zella_appointments_needing_record('7b000000-0000-4000-8000-00000000000a', 7);
   assert j::text not like '%B PRIVATE RECORD TITLE%' and j::text not like '%7b000000-0000-4000-8000-0000000003cb%', 'F-03: B''s record never reaches A';
   assert j::text like '%Rex (A)%', 'same business: A still sees its own suggestion';
-  -- a member cannot clear it either, nor insert a booking with B's record suggested
+  -- clearing it is allowed (FOLLOWUPS deploy blocker from #698, 6 Dec 2026: customer erasure clears the suggestions
+  -- that point at the erased customer's records); clearing shows nobody anything. Setting a value again is still
+  -- refused: the cleared suggestion stays cleared
   update public.appointments set record_suggested_id = null where id = '7b000000-0000-4000-8000-0000000002ca';
-  assert (select record_suggested_id from public.appointments where id = '7b000000-0000-4000-8000-0000000002ca') is not null, 'the suggestion is the database''s alone';
+  assert (select record_suggested_id from public.appointments where id = '7b000000-0000-4000-8000-0000000002ca') is null, 'a suggestion can be cleared';
+  update public.appointments set record_suggested_id = '7b000000-0000-4000-8000-0000000003ca' where id = '7b000000-0000-4000-8000-0000000002ca';
+  assert (select record_suggested_id from public.appointments where id = '7b000000-0000-4000-8000-0000000002ca') is null, 'a cleared suggestion cannot be set again by a member';
+  -- nor can a booking be inserted with B's record suggested
   insert into public.appointments (id, business_id, title, start_time, end_time, record_suggested_id) values
    ('7b000000-0000-4000-8000-0000000002cc', '7b000000-0000-4000-8000-00000000000a', 'Visit A2', now() + interval '3 days', now() + interval '3 days 1 hour', '7b000000-0000-4000-8000-0000000003cb');
   assert (select record_suggested_id from public.appointments where id = '7b000000-0000-4000-8000-0000000002cc') is null, 'a value sent on insert is dropped';

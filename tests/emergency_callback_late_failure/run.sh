@@ -189,7 +189,7 @@ q "do \$\$ begin execute replace(pg_get_functiondef('$T'::regprocedure), 'begin 
   && "${P[@]}" -d "$DB" -f "$REPO/sql/zella_voice_assistant.sql" > /dev/null 2>&1 && [ "$(md)" = 0c55bd05/0c1142fb ] \
   && ok "the voice assistant marker stays; running zella_voice_assistant.sql again changes nothing" || bad "voice assistant re-run: $(md)"
 
-# production's order (docs/admin/deploy-order.txt; review of #292): production now (#678, #725), the live switches
+# production's order (docs/admin/deploy-order.d; review of #292): production now (#678, #725), the live switches
 # chain, contact window (3a3e563f), #235 (8786da22), #278 (2390e0c9), this file (0c55bd05/5f43e8e3). Main's
 # sql/zella_contact_window.sql (#731's rebuild, merged) accepts production's zella_create_callback, so this path runs; a
 # contact window file that refuses it is reported NOT RUN, never passed. ZCONTACT_WINDOW_FILE runs it with another file.

@@ -283,7 +283,10 @@ Not found (no record anywhere).
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
+| [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
 | [D-276](#d-276) | 9 Dec 2026 | Decided (design only, not built) | Every business gets its own saved Vapi assistant, created when it is ready to go live, used for its incoming and outgoing calls on its own number, updated automatically on publish, removed when the business is closed | `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md` [#757](https://github.com/singhdhruv525-source/Zella-AI/pull/757) (open) |
+| [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
+| [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 
 ## Each decision
 
@@ -1365,9 +1368,42 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 
 **Cancel move, alert admin.** When a number move is completed and the business getting the number was canceled or paused (suspended) after the move was approved, the move is canceled instead and the number stays with the business it belongs to, unchanged. Both businesses get an audit row (`telephony.number_move_cancelled`; the losing business's row never says why, `TEN-8`), and an admin gets a platform alert (`number_move_destination_closed`) asking them to check with both businesses before preparing a new move. The admin page says "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is." (toast wording A, chosen by the coordinator on 9 Dec 2026 from approved phrases; admin only). The owner's words: "Cancel move, alert admin". Raised by a CodeAnt nitpick on #607 (the move guard accepted such a destination). _(9 Dec 2026; Decided; rules: TEN-5, TEN-8, TEN-11, NN-6, DB-3; [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql`)_
 
+### D-275
+
+**"Fix the files (Recommended)"** (owner, 9 Dec 2026). Nearly every pull request appended to the same lines of
+`docs/admin/deploy-order.txt`, `docs/admin/DEPLOY_ORDER.md`, `docs/SCHEMA_STATUS.md` and `docs/MEMORY.md`, so each
+merge made every other open pull request conflict. Each change now has its own file: `docs/admin/deploy-order.d/`
+(the order, assembled by `scripts/deploy_order.mjs`), `docs/admin/deploy-steps/`, `docs/schema-status.d/` and
+`docs/memory.d/`. Rules unchanged; CLAUDE.md's "Keep them true" describes the folders.
+
 ### D-276
 
 **Every business gets its own dedicated receptionist: an own saved Vapi assistant.** The owner, on 9 Dec 2026: "every business will get there personal receptionist which will be dedicated for that business", choosing the option "Own saved assistant". Each business gets its own permanent Vapi assistant, created when it goes live and used for both its incoming and its outgoing calls on its own number; it updates automatically whenever the business publishes new receptionist settings, and it is removed if the business is closed. Un-holds and widens D-205 (outgoing only) to incoming calls too, and ends the shared outgoing assistant and number (G-45, `COM-11`). The design, with its open questions for the owner (when to create it, keeping `assistant-request` and answering with the saved id, repairing hand edits, when to delete, holding outgoing calls while it is out of date, the number's Vapi fallback, the evaluation set), is `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md`. Added the same day: "also every business will have their own knowledge base"; each business already has its own knowledge base in Zella Voice (§16), and the spec (§5.5) recommends its assistant keeps reading it live through the tenant-checked `search_knowledge` tool rather than copying it into a Vapi knowledge base (owner to confirm, K1 to K3). It changes `AI-10` ("assembled per call from live settings") and REQ-VOX-ISO-02; the owner approved the new wording the same day (see below). The owner answered the spec's twelve questions on 9 Dec 2026: "Accept all recommended" (create when ready for the go-live test call; keep `assistant-request` and answer with the saved id; repair hand edits at Vapi and alert; delete at cancellation; hold outgoing calls while out of date; each number's Vapi fallback to the business's fallback number as a later step; one Vapi key; Vapi dashboard access for the two owners only; one switch with a pilot list; the evaluation runner first; knowledge kept in Zella Voice, read live, with the topic titles sent per call; the CRM Knowledge base's approved answers as the only facts, AI drafting a helper). Also added: "plus there is a capping of knowledge base according to different plans": the plan's `knowledge_words` (price list v11: Core 5,000, Nova 20,000, Apex 50,000, Custom from its contract), not enforced anywhere today, is to be counted on approved and published answers and refused at approval, never deleting what is published (spec §5.6). The owner then answered, also on 9 Dec 2026, "Accept all (Recommended)" on the knowledge cap's questions and on the rule wording: a Custom business with no contract value yet gets 50,000 words plus an admin alert (C-1); the title, question and answer all count (C-2); services, hours and prices kept in Settings don't count (C-3); and the new `AI-10` and REQ-VOX-ISO-02 wording, now in `ZELLA_VOICE_RULES.md` and `docs/ARCHITECTURE.md` §6.7. Nothing is built, applied, deployed or switched on; every step (a new live switch `dedicated_receptionist_live`, off; the first saved assistant on one test business; the backfill; outgoing calls) needs the owner's approval for that step (`NN-3`, `NN-4`). _(9 Dec 2026; Decided (design only, not built); rules: COM-11, TEN-8, TEN-11, AI-10, AI-15, ARC-4, ARC-8, VEN-5, PRV-8; supersedes D-205; `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md`)_
+
+### D-279
+
+**"#742 first (Recommended)"** (owner, 12 Dec 2026). The 16 held database files fixed on 12 Dec (branch
+`claude/held-db-fixes`) had a release rehearsal with 69 checks passed and 0 failed, but its result was FAILED for 14
+lock findings: 7 of them did not take the shared `zella_schema_change` lock first, and the open lock sweep #742 adds it to exactly those 7. Order:
+#742 is reviewed and merged first; the 16 are then rebuilt on it, rehearsed again, and only then handed to the owner
+as paste-in parts, one approval per part (`NN-4`, `DEC-1`). Not chosen: deploying the 16 now (as on 9 Dec), which
+would have made #742 drop its changes to the 7 (`DB-7`).
+Carried out (12 Dec 2026): the lock was added to those 7 files and their rollbacks in #776 itself (#742's exact lines,
+after CodeAnt flagged the missing lock on #776), so every file of the set goes in with the lock without waiting for
+#742; #742 drops its changes to these 7 when it is updated. The rehearsal after it: RESULT: PASSED (69 checks
+passed, 0 failed, 0 lock findings).
+
+### D-280
+
+**"Practice on production"** (owner, 12 Dec 2026, when the owner said the Stripe account is ready). The Stripe sandbox
+proofs (`docs/PAYMENTS_ARCHITECTURE.md` §16.8) run on the production project with Stripe test keys, not on a separate
+staging project (§14 step 3 and §16.7 assumed staging; there is none today). Conditions, so a test can never reach a
+real business: payments stay off for every real business; the proofs use one made-up test business only; the test
+keys and the sandbox webhook are removed before any live key is set. Each production step (secrets entered by the
+owner, edge function deploys, the webhook, `zella_payments_switch`) needs the owner's approval of that exact step
+(`NN-3`, `NN-4`, `DEC-1`). Not chosen: a staging project (safer, a monthly cost). Found the same day: once the 16 files
+of #776 are applied, `billing-api`, `billing-webhook` and `billing-worker` have every database function they call
+(35, 18 and 19 calls, by name).
 
 ## Needs a number or conflicts
 

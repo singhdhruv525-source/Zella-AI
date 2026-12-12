@@ -31,6 +31,15 @@ Zella Voice platform admin at `aal1`, set up or not. For those sessions a table 
 every write fails the row security check. Adding it to more tables can't lock out anyone it doesn't already lock out
 everywhere else: the same sessions are already refused by layer 1 on every API call and by the policy on 155 tables.
 
+## Update, 12 Dec 2026: 130 tables, not 60
+
+This audit was written on 1 Dec, when 60 tables lacked the policy. Tables made since (by the files applied on 7 to
+9 Dec) raised that to **130** on production's copy after the 9 Dec deploy: **18** of them open to signed in people,
+**112** server only. `sql/zella_mfa_policy_gap.sql` now lists all 130 (rebuilt from production's copy; PR #776), with
+the same policy, guards and rollback rule. Two files of the same deploy set, `zella_texting_range_guard` and
+`zella_stripe_owner_pay`, add the policy to the 5 tables they create themselves. The sections below are the 1 Dec
+audit as it was; its numbers (60, 9 and 51) are that day's.
+
 ## What was found
 
 215 public tables have row security on. 155 carry `zella_mfa_required`; **60 don't**. All 60 were made after

@@ -1,0 +1,2 @@
+# #677 (merged): after zella_envelope_reminders (its claim token) and zella_contact_window (the claim version it edits)
+sql: sql/zella_reminder_unknown.sql
