@@ -127,11 +127,11 @@ test("on a phone the Columns menu hides: the detail columns fold under the name 
   assert.match(phone, /\.ba-lead-tools \.zv-colmenu \{ display: none; \}/);
 });
 
-test("Clients: a new sort shows the table as busy (dimmed, aria-busy) until the new order arrives", () => {
+test("Clients: a new sort shows the table as busy (top bar, aria-busy) until the new order arrives", () => {
   const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
   // ClientsPage (#786): the server pages' own loading flag
   assert.match(pages, /<div className=\{`ba-table-wrap\$\{list\.loading \? " zv-table-busy" : ""\}`\} tabIndex=\{0\} aria-busy=\{list\.loading \|\| undefined\}>/);
-  assert.match(kitCss, /\.zv-table-busy \{ opacity: 0\.55; pointer-events: none; \}/);
+  assert.match(kitCss, /\.zv-table-busy \{ position: relative; pointer-events: none; cursor: progress; \}/);
 });
 
 test("bulk Move to skips leads already in that stage, so converting twice never re-runs on the server (even before #788 is live)", () => {

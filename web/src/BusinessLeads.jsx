@@ -321,7 +321,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
             </BulkBar>
           )}
           <Pager page={list.shownPage} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading || bulkBusy}
-            onPage={(n) => (n > list.shownPage ? list.next() : list.prev())} noun="lead" />
+            onPage={(n) => (n > list.shownPage ? (list.page > list.shownPage ? list.reload() : list.next()) : list.prev())} noun="lead" />
         </section>
       )}
 

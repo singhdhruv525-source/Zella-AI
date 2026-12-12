@@ -39,5 +39,7 @@ td.zv-col-select, th.zv-col-select { width: 1%; padding-right: 0; }
 /* a ticked row: a quiet surface, never the open-row tint (DESIGN_SYSTEM Tables) */
 tr.zv-row-selected > td { background: var(--zella-alt); }
 
-/* a new sort or page is loading: the last rows stay, dimmed and not clickable, so the old order is never passed off as the new one */
-.zv-table-busy { opacity: 0.55; pointer-events: none; }
+/* a new sort or page is loading: the last rows stay at full contrast but not clickable, under a bar along the top edge,
+   so the old order is never passed off as the new one */
+.zv-table-busy { position: relative; pointer-events: none; cursor: progress; }
+.zv-table-busy::before { content: ""; position: absolute; inset: 0 0 auto 0; height: var(--zella-space-1); background: var(--zella-primary); z-index: 1; }
