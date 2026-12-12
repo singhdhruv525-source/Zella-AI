@@ -60,7 +60,8 @@ test("assigned, priority and status are pill pickers, not plain selects", () => 
 });
 
 test("screen readers hear each row's channel, since the badge itself is decorative", () => {
-  assert.match(src, /<span className="zv-visually-hidden">\{missed \? "Missed call" : \(CHANNEL\[ch\] \?\? CHANNEL\.other\)\[1\]\}, <\/span>/);
+  // the channel only ("Call", "Text"); a missed call says "Missed call" once, in the visible line under the name
+  assert.match(src, /<span className="zv-visually-hidden">\{\(CHANNEL\[ch\] \?\? CHANNEL\.other\)\[1\]\}, <\/span>/);
 });
 
 test("a failed first load shows one message with Try again, not two", () => {
