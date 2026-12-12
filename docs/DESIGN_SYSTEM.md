@@ -450,7 +450,8 @@ these; pages still on their own pieces (for example `LoadState` in `BusinessSche
 
 Every number card has a small tinted icon tile (`--zella-primary-soft` behind a `--zella-primary` icon, 32 px,
 `--zella-radius-sm`) beside its label, with the number below and its change under it. This replaces the 25 Nov 2026 rule
-of a small grey icon with no tile. Done in the CRM (Today's cards and the shared `crm-kpi-glyph`); the admin dashboard's
+of a small grey icon with no tile. Done on Today's cards (`.td-kpi-icon`); the other CRM pages' `crm-kpi-glyph` moves to the tile in the next pull
+request (#780, `styles/crm-look.css`); the admin dashboard's
 metric cards change in the admin page pass, and until then they keep their current look. A card that failed to load says "Couldn't load"; one whose
 source isn't set up says "Not set up yet"; neither ever shows "Not available". No change line under two empty weeks.
 
