@@ -614,7 +614,10 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
         />
       )}
       {!loading && data && total === 0 && !blocks.length && view !== "agenda" && (
-        <Empty title={`No ${term("appointments").toLowerCase()} here`}>Click an empty time to book one, or let your AI receptionist fill the calendar.</Empty>
+        <Empty icon="event" title={`No ${term("appointments").toLowerCase()} here`}
+          action={<button type="button" className="ba-btn primary sm" onClick={() => setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who })}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>}>
+          Click an empty time to book one, or let your AI receptionist fill the calendar.
+        </Empty>
       )}
 
       {open && (

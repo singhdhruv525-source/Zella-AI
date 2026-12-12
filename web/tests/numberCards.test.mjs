@@ -1,0 +1,20 @@
+// Number cards everywhere carry a tinted icon tile (owner, 13 Dec 2026: "nothing should be plain"), the same in the
+// CRM's shared card style (crm-look.css C9) as on Today (docs/DESIGN_SYSTEM.md, Number cards).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const css = readFileSync(new URL("../src/styles/crm-look.css", import.meta.url), "utf8");
+
+test("the CRM number card icon is a tinted tile, not a bare grey icon", () => {
+  const rule = css.slice(css.indexOf(".crm-kpi-glyph {"), css.indexOf("}", css.indexOf(".crm-kpi-glyph {")));
+  assert.match(rule, /background: var\(--zella-primary-soft\)/);
+  assert.match(rule, /color: var\(--zella-primary\)/);
+  assert.match(rule, /width: 28px; height: 28px/);
+  assert.doesNotMatch(rule, /color: var\(--zella-text-faint\)/);
+});
+
+test("an empty calendar offers New booking right in its empty state", () => {
+  const src = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
+  assert.match(src, /<Empty icon="event" title=\{`No \$\{term\("appointments"\)\.toLowerCase\(\)\} here`\}\s+action=\{<button[^>]*onClick=\{\(\) => setBooking/);
+});
