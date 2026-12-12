@@ -28,6 +28,8 @@ test("the loader is announced to screen readers and holds still for people who t
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /var\(--zella-bar-1\)/);
   assert.match(css, /var\(--zella-bar-2\)/);
+  assert.match(css, /\.zv-empty-title \{[^}]*font-weight: 600;/, "headings are weight 600 (DESIGN_SYSTEM.md)");
+  assert.match(css, /\.zv-empty \.ba-empty-actions \{/, "add buttons passed in a .ba-empty-actions row keep their layout");
   const tokens = read("styles/tokens.css");
   assert.match(tokens, /--zella-bar-1: #FF4F2E;/);
   assert.match(tokens, /--zella-bar-2: #FD9C88;/);
