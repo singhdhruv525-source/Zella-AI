@@ -49,7 +49,7 @@ test("every shared empty helper uses the one empty state", () => {
     assert.match(read(file), /<EmptyState\b/, `${file} renders the shared empty state`);
   }
   const jsx = read("ui/EmptyState.jsx");
-  assert.match(jsx, /role="status"/);
+  assert.match(jsx, /role=\{alert \? "alert" : "status"\}/, "status by default, alert for a failed load");
 });
 
 test("every setup stage reads as words, and an unknown one never shows its code", () => {
