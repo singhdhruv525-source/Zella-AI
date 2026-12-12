@@ -20,10 +20,11 @@ fi
 # ... and only the very database this run built: its OID is recorded after each build (DB_OID), and one that
 # no longer has it is left alone (CodeAnt on #776)
 zdb_oid() { psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select oid from pg_database where datname = '$DB'" 2> /dev/null; }
-zdrop_own() { local o; o=$(zdb_oid); [ -n "$o" ] && [ "$o" = "${DB_OID:-}" ] \
-  && psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; return 0; }
+zdrop_own() { local o; o=$(zdb_oid); { [ -n "$o" ] && [ "$o" = "${DB_OID:-}" ]; } || return 0
+  psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1 \
+    || { echo "FAIL cleanup: $DB could not be dropped; drop it by this exact name"; return 1; }; }
 DB_OID=""
-[ -n "${DROP_DB_AT_END:-}" ] && trap zdrop_own EXIT
+[ -n "${DROP_DB_AT_END:-}" ] && trap 'rc=$?; zdrop_own || rc=1; exit $rc' EXIT   # a failed drop fails the run
 "$REPO/tests/lib/build_live.sh" "$DB" --until zella_admin_setup_state || exit 1   # applied 9 Dec (sql/MANIFEST): the state just before it
 DB_OID=$(zdb_oid)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
