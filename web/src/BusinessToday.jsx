@@ -296,7 +296,9 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   // the app's phone New booking books on the day shown here
   useEffect(() => { onDayChange?.(day); }, [day, onDayChange]);
   const [tab, setTab] = useState("all");
-  const [data, setData] = useState(null);
+  const [loaded, setData] = useState(null);
+  // the data names its own day: on the first render after another day is chosen it is already hidden, before any load
+  const data = loaded?.day === day ? loaded : null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -311,13 +313,11 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const store = ui.pending ?? ownStore;
   // A newer load (another day, a refresh) wins: an older one that finishes later must not overwrite it.
   const loadSeq = useRef(0);
-  const loadedDay = useRef(null);   // the day `data` belongs to: another day never shows the last day's rows
   const load = useCallback(async () => {
     const request = ++loadSeq.current;
     const settledBefore = store.settledSnapshot();   // acknowledged once this read's data is on screen
     setLoading(true);
     setError("");
-    if (loadedDay.current !== day) setData(null);
     const id = workspace.id;
     const cur = dayBounds(day, tz);
     const prev = dayBounds(addDays(day, -7), tz);
@@ -383,8 +383,8 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
 
       if (request !== loadSeq.current) return;
       store.clearSettledSnapshot(settledBefore, "today");
-      loadedDay.current = day;
       setData({
+        day,
         workFailed,
         appts: appts.map((a) => ({ ...withPerson(a), forTitle: forTitle[a.record_id] })),
         prev: {
