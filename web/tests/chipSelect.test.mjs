@@ -6,7 +6,7 @@ const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"
 
 test("ChipSelect keeps the real select for keyboard and screen readers, drawn as a chip", () => {
   const src = read("ui/ChipSelect.jsx");
-  assert.match(src, /export function ChipSelect\(\{ label, value, options, onChange, disabled, lead, tone = "" \}\)/);
+  assert.match(src, /export function ChipSelect\(\{ label, value, options, onChange, disabled, lead, tone = "", missing = "No longer available" \}\)/);
   assert.match(src, /<select aria-label=\{label\}/);
   assert.match(src, /className="zv-chip-face" aria-hidden="true"/);
   assert.match(src, /<Icon name="expand_more" size="sm" \/>/);
@@ -39,4 +39,17 @@ test("every CRM filter dropdown is a chip now, none plain", () => {
 
 test("check ins and follow through wait with the Zella Voice loader", () => {
   for (const f of ["BusinessCheckIns.jsx", "RecordWorkflow.jsx"]) assert.doesNotMatch(read(f), /<p className="ba-muted">Loading…<\/p>/, f);
+});
+
+test("a chosen value that is no longer an option is shown truthfully, never as the first option", () => {
+  const src = read("ui/ChipSelect.jsx");
+  assert.match(src, /missing = "No longer available"/);
+  assert.match(src, /const known = options\.some\(\(\[v\]\) => v === value\);/);
+  assert.match(src, /const list = known \? options : \[\[value, missing\], \.\.\.options\];/);
+});
+
+test("follow through shows the loader, not the last range's results, while a new range loads", () => {
+  const src = read("RecordWorkflow.jsx");
+  assert.match(src, /return \{ days, rows: r\.data \};/);
+  assert.match(src, /const d = due\.data\?\.days === days \? due\.data\.rows : null;/);
 });

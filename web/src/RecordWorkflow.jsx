@@ -396,10 +396,11 @@ export function FollowThroughPage({ workspace, types, refreshKey }) {
   const due = useLoad(async () => {
     const r = await supabase.rpc("zella_workflow_due", { p_business_id: workspace.id, p_days: days });
     if (r.error) throw r.error;
-    return r.data;
+    return { days, rows: r.data };
   }, [workspace.id, days, refreshKey]);
   const typeName = (key) => types?.find((t) => t.key === key)?.singular ?? "Record";
-  const d = due.data;
+  // results name their own range: while a new range loads, the loader shows instead of the last range's rows
+  const d = due.data?.days === days ? due.data.rows : null;
   return (
     <div className="ba-page" data-follow="ready">
       <PageHead crumb="Workspace / Follow through" title="Follow through" sub="Approvals you're waiting on, dates coming up, and problems holding work up, across every kind of record." />
