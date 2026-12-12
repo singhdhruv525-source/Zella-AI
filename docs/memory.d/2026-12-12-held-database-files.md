@@ -15,7 +15,7 @@ Not applied to production; each still needs the owner's approval of its own step
 - **Results on the exact copy:** every held file's own suite passes. The display time zone suite still has 2 failures,
   in `zella_money_dates`'s checks, which wait on the `zella_business_clock` rebuild.
 - **The set (16 files) applies in order without any file that waits on an owner decision** (deploying it still needs
-  the owner's approval of each part, after #742 per D-279): the 12, plus `zella_texting_range_guard`,
+  the owner's approval of each part): the 12, plus `zella_texting_range_guard`,
   `zella_stripe_owner_pay`, `zella_billing_email_autopay` and `zella_payment_stop_calls_validate`, which waited on
   them. The range guard and owner pay now add the two step sign in rule to the five tables they create (found in
   self-review of #776). Left out: owner
@@ -36,3 +36,7 @@ Not applied to production; each still needs the owner's approval of its own step
 - **Pre-existing failures, not caused by this branch** (same with and without the Stripe helper change):
   `stripe_disputes` ("admin"), `stripe_invoices` ("admin read"), `billing_migration_order` (the platform approvers
   rollback needs an approval, ROLLBACK_NOT_APPROVED). Not investigated yet.
+- **Lock added in #776 (D-279 carried out):** the 7 files without the `zella_schema_change` lock now take it, with
+  #742's exact lines (applied cleanly); their suites pass. #742 must drop its changes to these 7.
+- **MFA policy gap guard (CodeAnt on #776):** a backup table that already carries this file's policy but has no
+  record row stops the file (VERSION_MISMATCH), so a re-run never records the protected state as the previous one.

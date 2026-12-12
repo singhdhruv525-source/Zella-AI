@@ -32,6 +32,13 @@
 -- Rollback: sql/rollback/zella_admin_attention_rollback.sql (drops this function, only if it is still this version).
 -- Tests: tests/admin_attention/run.sh (isolated Postgres built with tests/lib/build_live.sh).
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$ begin
   if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_admin_can(text)') is null then

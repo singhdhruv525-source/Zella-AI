@@ -33,6 +33,16 @@
 -- Rollback: sql/rollback/zella_mfa_policy_gap_rollback.sql (drops only the policies this file added).
 -- Never disables row security; adds no permissive policy (SEC-8); the only grant change is the revoke on the backups.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- ai_call_verification_failures, business_capabilities and platform_alert_rules carry the voice and call path: wait at most 2 seconds for a lock on them, then stop, changing
+-- nothing (AI-12, REL-1); run it again at a quiet moment
+set local lock_timeout = '2s';
 
 do $$
 declare
@@ -149,6 +159,24 @@ begin
                         and x.grantee in (0::oid, 'anon'::regrole::oid, 'authenticated'::regrole::oid))$q$
       into bad using backups;
     if bad is not null then raise exception 'VERSION_MISMATCH: the recorded previous state of % conflicts with the table now', bad; end if;
+  end if;
+  -- a backup table that already carries this file's marked policy was protected by an earlier run, so its record row
+  -- must be there: without it, this run would record the protected state as the previous one and the rollback could
+  -- not restore the real previous state (CodeAnt on #776). Stop instead
+  if to_regclass('public.zella_mfa_policy_gap_prior') is null then
+    select string_agg(c.relname, ', ') into bad from pg_class c join pg_policy pol on pol.polrelid = c.oid and pol.polname = 'zella_mfa_required'
+     where c.relnamespace = 'public'::regnamespace and c.relname = any (backups)
+       and obj_description(pol.oid, 'pg_policy') like 'zella_mfa_policy_gap:%';
+  else
+    execute $q$
+      select string_agg(c.relname, ', ') from pg_class c join pg_policy pol on pol.polrelid = c.oid and pol.polname = 'zella_mfa_required'
+       where c.relnamespace = 'public'::regnamespace and c.relname = any ($1)
+         and obj_description(pol.oid, 'pg_policy') like 'zella_mfa_policy_gap:%'
+         and not exists (select 1 from public.zella_mfa_policy_gap_prior r where r.tbl = c.relname)$q$
+      into bad using backups;
+  end if;
+  if bad is not null then
+    raise exception 'VERSION_MISMATCH: % already carry this file''s policy but have no recorded previous state; nothing was changed', bad;
   end if;
   -- a grant made by someone else can't be put back exactly by this file's rollback: stop instead
   select string_agg(distinct c.relname, ', ') into bad

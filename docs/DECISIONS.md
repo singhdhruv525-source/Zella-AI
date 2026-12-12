@@ -284,7 +284,7 @@ Not found (no record anywhere).
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
-| [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files wait for the lock sweep #742; then they are rebuilt on it and rehearsed again | `claude/held-db-fixes` |
+| [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
 
 ## Each decision
 
@@ -1382,6 +1382,9 @@ merge made every other open pull request conflict. Each change now has its own f
 #742 is reviewed and merged first; the 16 are then rebuilt on it, rehearsed again, and only then handed to the owner
 as paste-in parts, one approval per part (`NN-4`, `DEC-1`). Not chosen: deploying the 16 now (as on 9 Dec), which
 would have made #742 drop its changes to the 7 (`DB-7`).
+Carried out (12 Dec 2026): the lock was added to those 7 files and their rollbacks in #776 itself (#742's exact lines,
+after CodeAnt flagged the missing lock on #776), so every file of the set goes in with the lock without waiting for
+#742; #742 drops its changes to these 7 when it is updated.
 
 ## Needs a number or conflicts
 
