@@ -45,3 +45,7 @@ test("hiding the column the Leads table is sorted by goes back to the default or
   assert.match(leads, /onToggle=\{\(key\) => \{\n\s+const next = toggleColumn\(LEAD_COLUMNS, prefs\.columns, key\);\n\s+if \(sort && !visibleColumns\(LEAD_COLUMNS, next\)\.some\(\(c\) => c\.sort === sort\.key\)\) setSort\(null\);\n\s+updatePrefs\(\{ \.\.\.prefs, columns: next \}\);\n\s+\}\}/);
   assert.match(leads, /onReset=\{\(\) => \{ if \(sort && !visibleColumns\(LEAD_COLUMNS, null\)\.some\(\(c\) => c\.sort === sort\.key\)\) setSort\(null\); updatePrefs\(\{ \.\.\.prefs, columns: null \}\); \}\}/);
 });
+
+test("Clients' empty state follows the search the server answered (the settled one), not the box mid typing", () => {
+  assert.match(pages, /const searching = Boolean\(search\);/);
+});

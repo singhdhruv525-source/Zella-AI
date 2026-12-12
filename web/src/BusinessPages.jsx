@@ -56,7 +56,7 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
   const sources = Array.isArray(list.data?.sources) ? list.data.sources : [];
   const noun = term("customer").toLowerCase();
   const nounMany = term("customers").toLowerCase();
-  const searching = Boolean((query ?? "").trim());   // a search of only spaces is no search
+  const searching = Boolean(search);   // the search the server answered (settled; only spaces is no search)
   const filtered = searching || source !== "all";
 
   return (

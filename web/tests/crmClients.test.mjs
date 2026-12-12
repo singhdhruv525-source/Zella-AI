@@ -29,7 +29,7 @@ test("missing phone and never contacted read calmly, never None or a warning", (
 
 test("an empty client list offers Add client; lists wait with the loader", () => {
   assert.match(pages, /action=\{!filtered && workspace\.role !== "viewer"/);
-  assert.match(pages, /const searching = Boolean\(\(query \?\? ""\)\.trim\(\)\);/);
+  assert.match(pages, /const searching = Boolean\(search\);/);
   assert.equal((pages.match(/<div className="ba-panel-body"><ZellaLoader \/><\/div>/g) ?? []).length, 2);
   assert.doesNotMatch(pages, /<p className="ba-muted">Loading…<\/p>/);
 });
