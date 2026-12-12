@@ -48,7 +48,7 @@ test("the conversation header has Call, Text and Email icon buttons that respect
 
 test("the extra actions sit in the shared three dots menu", () => {
   assert.match(src, /import ManageMenu from "\.\/business\/ManageMenu";/);
-  assert.match(src, /<ManageMenu icon id=\{`convo-more-\$\{c\.id\}`\} label=\{`More actions for \$\{name\}`\}/);
+  assert.match(src, /\{more\.length > 0 && <ManageMenu icon id=\{`convo-more-\$\{c\.id\}`\} label=\{`More actions for \$\{name\}`\}/);
   assert.match(src, /label: "Mark unread"/);
   assert.match(src, /label: "Open profile"/);
   assert.doesNotMatch(src, /"Marked unread\."\)\}>Mark unread<\/button>/);
@@ -112,4 +112,8 @@ test("a closed conversation says Closed, not who is handling it", () => {
 
 test("the hand over button says back only when the AI had it before", () => {
   assert.match(src, /\{c\.ai_handled \? "Take over" : c\.handover_at \? "Hand back to AI receptionist" : "Hand to AI receptionist"\}/);
+});
+
+test("Mark unread is offered only where it can work: a conversation with a message from the customer that is read", () => {
+  assert.match(src, /\.\.\.\(c\.last_inbound_at && !isUnread\(c\) \? \[\{ key: "unread", label: "Mark unread"/);
 });
