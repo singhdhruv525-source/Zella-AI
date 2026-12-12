@@ -5,8 +5,8 @@ import { industryTheme } from "../industryTheme";
 import { orThrow } from "../BusinessShared";
 import { supabase } from "../supabase";
 import { PillNav } from "../ui/TopTabs";
-import { Card, Pill, useAsync } from "./SettingsKit";
-import { HOME_GROUPS, PERSONAL, resolveSettings, searchSettings, sectionLabel, sectionsFor, settingsPath } from "./settingsMap";
+import { Card, Loading, Pill, useAsync } from "./SettingsKit";
+import { HOME_GROUPS, PERSONAL, resolveSettings, searchSettings, sectionLabel, sectionsFor, settingsPath, waitingForTables } from "./settingsMap";
 import { attentionRows, pageStatus, sectionStatus } from "./settingsHealth";
 import "./settings.css";
 import "./settingsHome.css";
@@ -31,6 +31,7 @@ export default function SettingsHome({ w, byId, context, section, page, tab, tab
   const sections = useMemo(() => sectionsFor({ tables: tables === true }), [tables]);
   useEffect(() => { if (r.kind === "redirect") onRedirect(r.to, r.notice); }, [r.kind, r.to, r.notice]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (r.kind === "redirect") return null;
+  if (waitingForTables(r, tables)) return <Loading />;
   const link = (path) => ({
     href: `${base}/${path}`,
     onClick: (e) => { if (!plainClick(e)) return; e.preventDefault(); onGo(path); },

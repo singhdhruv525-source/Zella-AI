@@ -149,3 +149,20 @@ test("labels follow the writing guide: sentence case, no dashes, no ampersand", 
 test("every page has a Material Symbols icon for its row", () => {
   for (const sec of SECTIONS) for (const p of sec.pages) assert.match(p.icon ?? "", /^[a-z_]+$/, `${sec.key}/${p.key}`);
 });
+
+test("while the business's tables setting is still loading, a Tables address waits instead of showing another page", async () => {
+  const { resolveSettings, waitingForTables } = await import("../src/settings/settingsMap.js");
+  const r = resolveSettings("industry", "tables", null, { tables: true });
+  assert.equal(r.kind, "page");
+  assert.equal(waitingForTables(r, null), true, "still loading: wait");
+  assert.equal(waitingForTables(r, undefined), true, "not passed yet: wait");
+  assert.equal(waitingForTables(r, true), false, "on: the page shows");
+  assert.equal(waitingForTables(resolveSettings("industry", "profile", null, { tables: true }), null), false, "any other page shows at once");
+  assert.equal(waitingForTables({ kind: "home" }, null), false);
+});
+
+test("SettingsHome waits with Loading while a Tables address waits for the setting", async () => {
+  const { readFileSync } = await import("node:fs");
+  const home = readFileSync(new URL("../src/settings/SettingsHome.jsx", import.meta.url), "utf8");
+  assert.match(home, /if \(waitingForTables\(r, tables\)\) return <Loading \/>;/);
+});
