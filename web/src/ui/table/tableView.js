@@ -77,6 +77,12 @@ export function toggleAll(selected, ids) {
 }
 
 // What a bulk action did, in words, counting only what the server confirmed (UX-2, NN-11).
+// summary: bulkSummary's words for the rows sent, or null when none needed changing; n rows already had the value
+export function withUnchanged(summary, n, text) {
+  if (!n) return summary;
+  return `${summary ?? "Nothing to change."} ${n} ${text}.`;
+}
+
 export function bulkSummary(done, total, ok, failed, noun = "lead") {
   const word = (n) => `${n} ${n === 1 ? noun : `${noun}s`}`;
   if (ok === 0) return `Nothing changed. ${failed} couldn't be changed; try again.`;

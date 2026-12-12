@@ -490,7 +490,9 @@ Every CRM list moves to these shared parts (`web/src/ui/table/`): the rules in `
   every one), and the notice says only what the server confirmed (`bulkSummary`: "Owner changed for 3 of 4 leads.
   1 couldn't be changed; try again."). Viewers get no select boxes. A new page, filter, search or view clears the selection at once, and
   while a bulk action runs the select boxes and the pager are disabled. The Columns button is a disclosure
-  (`aria-expanded`, `aria-controls`), not an ARIA menu.
+  (`aria-expanded`, `aria-controls`), not an ARIA menu. On a phone the Columns menu hides (the detail columns fold under the name
+  there). A bulk change skips rows that already have the value and says how many ("1 already had that owner."), and
+  while it runs no row opens. A list reading a new sort or page dims its rows and marks them busy (`.zv-table-busy`).
   On a phone the select column and the bulk bar hide; a phone acts on one record at a time. Each select box sits in a
   label at least 24 by 24 px, so the target meets WCAG 2.5.8 while the box stays small.
 
