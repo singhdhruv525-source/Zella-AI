@@ -773,3 +773,36 @@ and `wizard/LocationsStep.jsx`. Tokens only.
 | Close location | A full page in the setup builder's three columns, built from the pop-up parts (`.zp-parts`): the what happens list, Now and After, the typed confirm as letter tiles, check rows. Under 860px the steps become "Step 2 of 5" and the summary moves under the step. |
 | Dialogs | Pause is a narrow Popup; rename, resume, make main, the number hold, cancel request, test call, go live and the setting changes are ReasonConfirm (ui/ConfirmPopup), each with the server's refusal in words. |
 
+
+## CRM building blocks (redesign phase 1, 9 Dec 2026)
+
+The redesigned CRM adds no new look. Its blocks in `web/src/ui/` are thin wrappers over the approved CRM components, so
+every rule above ("Rules of use", "CRM look", "CRM polish", "Badge tones", the CRM motion rule) applies unchanged:
+
+| Block | Wraps | What it adds |
+|---|---|---|
+| `SummaryTile` | Today's number card (`.ba-kpi .td-kpi`, `.td-kpi-icon`, `.td-kpi-label`, `.ba-kpi-value` with `CountUp`, `.td-trend`) | A figure that didn't load is the small `.ba-kpi-missing` note "Didn't load" with Try again, never 0 and never a big "Not available"; a trend only when there is an earlier figure, in Today's words ("Up 12% vs last period"), coloured by `upIsGood`. |
+| `StatusBadge` | `Pill` (`BusinessUI.jsx`) | The tone from the "Badge tones" table (`blocksLogic.badgeTone`); the word always shows; Live gets the pill's live dot. |
+| `EmptyState` | `Empty` (`BusinessShared.jsx`) | The body line and the page's own add button (`.ba-empty-actions`). |
+| `PageHeader` | `PageHead` (`BusinessShared.jsx`) | Names: eyebrow (the menu group, as the crumb), title, description, actions. |
+
+The redesigned menu is shown in the real CRM shell in development only: `/app/preview?industry=<slug>&menu=new`.
+
+## Industry themes (owner, 9 Dec 2026)
+
+Each business's CRM takes its industry's identity, the one definition in `industries.identity`
+(`sql/zella_industry_identity.sql`: a soft tint, a deeper mark, an ink at least 4.5:1 on the tint, and a picture), the
+same identity the admin's industry spaces use (`web/src/admin/spaces/identity.js`, `IndustryArt.jsx`).
+
+- `web/src/industryTheme.js` turns the business's identity into `--ind-tint`, `--ind-deep` and `--ind-ink` on the CRM
+  root. No identity, or one that isn't valid: the neutral identity, and nothing is tinted.
+- Where it shows: Today's title block sits on the industry tint, in the industry ink, with the industry picture at its
+  right (`.td-head--industry`, `crm-look.css`). Later batches may add identity places (an empty state's picture, a
+  page header band through `TopTabs tint="ind"`); each is listed here when it lands.
+- What it never changes: coral marks only what is selected or live, midnight is for actions, status colours keep
+  their meanings, and figures, text and cards keep the CRM look. In Glass the title keeps Glass's own surface and the
+  picture is hidden.
+- Where the colours come from: the workspace's `industry_identity`. Nothing fills it in the live CRM yet: the
+  workspace list (`zella_my_workspaces`) gains it in the industry identity step 2 pull request (#749, open), so today
+  every business shows the neutral identity, and only the development preview's sample workspaces carry one. Owner edits to an industry's identity
+  (`zella_admin_industry_identity_save`, contrast checked) change every business in that industry.

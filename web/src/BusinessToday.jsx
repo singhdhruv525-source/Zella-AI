@@ -16,6 +16,8 @@ import { CONNECT, todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { capabilityOn } from "./navigation/navConfig";
 import { FloorPlan } from "./FloorPlan";
+import IndustryArt from "./admin/spaces/IndustryArt";
+import { industryTheme } from "./industryTheme";
 
 // Today dashboard, built only from this business's real records, read with the member's own session so row level
 // security returns this business's data only. Words follow the industry (Reservations, Patients, Technicians ...)
@@ -464,12 +466,15 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const p = data?.prev;
   const bookingWord = term("appointments");
   const oneBooking = term("appointment");
+  // Industry theme (owner, 9 Dec 2026): the header carries the industry's tint and picture (industryTheme.js)
+  const theme = industryTheme(workspace);
   const opsTypes = operations.filter((t) => opsKeys.includes(t.key));
 
   return (
     <>
-      <div className="ba-page-head td-head">
-        <div>
+      <div className={`ba-page-head td-head${theme.themed ? " td-head--industry" : ""}`}>
+        <div className="td-head-title">
+          {theme.themed && <IndustryArt identity={theme.identity} className="td-head-art" />}
           {/* The page or the day as the title, then the date, then the business on a quieter line
               (approved 25 Nov 2026, changes 1 and 2; no "A, B" meta line, owner 25 Nov 2026) */}
           <h1>{isToday ? "Today" : dayLabel}</h1>
