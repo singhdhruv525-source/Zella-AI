@@ -240,7 +240,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
         </div>
       ) : (
         <section className="ba-panel ba-lead-panel">
-          <div className="ba-table-wrap" tabIndex={0}>
+          <div className={`ba-table-wrap${list.loading ? " zv-table-busy" : ""}`} tabIndex={0} aria-busy={list.loading || undefined}>
             <table className="ba-table ba-lead-table">
               <thead><tr>
                 {canEdit && <th className="zv-col-select"><SelectAll disabled={bulkBusy} selected={selected} ids={leads.map((p) => p.id)} noun="leads" onToggleAll={() => setSelected(toggleAll(selected, leads.map((p) => p.id)))} /></th>}
@@ -290,7 +290,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
               <ChipSelect label="Move to" value="" disabled={bulkBusy} lead={<Icon name="swap_horiz" size="sm" />}
                 options={[["", "Choose"], ...BULK_STAGES]}
                 onChange={(v) => v && bulk("Stage changed", (id) => supabase.rpc("zella_set_lead_stage", { p_customer_id: id, p_stage: v }),
-                  (p) => p?.lead_stage === v, "already had that stage")} />
+                  (p) => Boolean(p) && leadStage(p) === v, "already had that stage")} />
               {bulkBusy && <span className="ba-muted" role="status">Updating…</span>}
             </BulkBar>
           )}

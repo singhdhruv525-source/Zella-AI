@@ -69,7 +69,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
     });
   }, [data, filter, source, query, isLeads]);
 
-  useEffect(() => setPage(0), [filter, source, query, mode]);
+  useEffect(() => setPage(0), [filter, source, query, mode, sort?.key, sort?.dir]);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const visible = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const sources = [...new Set((data ?? []).map((p) => p.source || "other"))].sort();
