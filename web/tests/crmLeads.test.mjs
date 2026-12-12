@@ -63,3 +63,15 @@ test("on a phone the row action is a 44px icon button with its name kept for scr
   assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: 44px; min-height: 44px;/);
   assert.match(src, /aria-label=\{`Call \$\{name\}`\}/);
 });
+
+test("board cards say Not planned instead of leaving the follow up blank", () => {
+  assert.doesNotMatch(src, /formatDay\(p\.next_follow_up_at, tz\)\}<\/span> : <span \/>\}/);
+});
+
+test("no matches tells people to change the filters", () => {
+  assert.match(src, /Try a different search, or clear the filters\./);
+});
+
+test("Enter on a row's Call or Email link does not also open the row", () => {
+  assert.match(src, /e\.key === "Enter" && e\.target === e\.currentTarget && setOpenId\(p\.id\)/);
+});

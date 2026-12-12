@@ -82,7 +82,7 @@ function LeadCard({ p, tz, nameOf, onOpen }) {
       <span className="ba-lead-foot">
         {over
           ? <span className="ba-flag"><Icon name="schedule" size="sm" />Overdue</span>
-          : p.next_follow_up_at ? <span className="ba-muted"><Icon name="event" size="sm" />{formatDay(p.next_follow_up_at, tz)}</span> : <span />}
+          : p.next_follow_up_at ? <span className="ba-muted"><Icon name="event" size="sm" />{formatDay(p.next_follow_up_at, tz)}</span> : <span className="ba-muted">Not planned</span>}
         <Assignee id={p.assigned_to} nameOf={nameOf} />
       </span>
     </button>
@@ -172,7 +172,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
 
       {list.status === "loading" || (list.loading && !data) ? <ZellaLoader /> : list.status === "failed" ? null : !leads.length ? (
         <Empty icon={filtered ? "search_off" : "person_add"} title={filtered ? "No matches" : "No leads yet"}>
-          New leads from calls, your website and the team will appear here.
+          {filtered ? "Try a different search, or clear the filters." : "New leads from calls, your website and the team will appear here."}
         </Empty>
       ) : view === "pipeline" ? (
         <div className="ba-board" role="list">
@@ -202,7 +202,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                   const stage = leadStage(p);
                   const col = COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
                   return (
-                    <tr key={p.id} tabIndex={0} onClick={() => setOpenId(p.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(p.id)}>
+                    <tr key={p.id} tabIndex={0} onClick={() => setOpenId(p.id)} onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setOpenId(p.id)}>
                       <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><strong>{name}</strong>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {isOverdue(p) ? "overdue" : p.next_follow_up_at ? `next ${formatDay(p.next_follow_up_at, tz)}` : "no follow up planned"}</small></div></div></td>
                       <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : stage === "new" ? "info" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>
                       <td className="ba-wide">{sourceName(p.source)}</td>
