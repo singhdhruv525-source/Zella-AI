@@ -28,6 +28,10 @@ test("Clients pages on the server: no 1,000 limit, no browser filtering, and no 
   assert.match(pages, /p_business_id: workspace\.id, p_query: search \|\| null, p_source: source, p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/);
   assert.doesNotMatch(pages, /from\("customers"\)\.select\("\*"\)\.eq\("business_id", workspace\.id\)/);
   assert.doesNotMatch(pages, /Showing the newest 1,000/);
+  // and the rows shown are exactly the server's page: nothing filters, searches, sorts or slices them in the browser
+  const clients = pages.slice(pages.indexOf("function ClientsPage("), pages.indexOf('export { LeadsPage } from "./BusinessLeads";'));
+  assert.match(clients, /const rows = list\.rows;/);
+  assert.doesNotMatch(clients, /rows\.(filter|sort|slice)\(|list\.rows\.(filter|sort|slice)\(|phoneMatches|\.toLowerCase\(\)\.includes\(q\)/);
   assert.doesNotMatch(pages, /const CLIENT_SORT =/);
 });
 
