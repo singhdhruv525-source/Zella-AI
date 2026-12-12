@@ -28,8 +28,8 @@ try {
   console.log(`${run.passed} of ${run.total} test questions passed; rule checks ${run.checks_passed ? 'all passed' : 'failed'}; ` +
     `the business ${run.business_passes ? 'passes' : 'does not pass'} (at least ${run.min_cases} questions, all passing).`);
   for (const f of run.failed ?? []) console.log(`  failed: ${f.question} (expected ${f.expected})`);
-  process.exit(run.business_passes ? 0 : 1);
+  process.exitCode = run.business_passes ? 0 : 1;   // an exit code, not an immediate exit: piped output is flushed first
 } catch (e) {
   console.error('The run stopped and nothing was stored: ' + String(e?.message ?? e).slice(0, 300));
-  process.exit(2);
+  process.exitCode = 2;
 }
