@@ -41,7 +41,8 @@ test("on phones the odd last number card spans the row, inside the one narrow-sc
 
 test("spam protection that isn't set up reads Not set up yet, not a failed load", () => {
   assert.match(src, /state\.missing \? "Not set up yet" : "Couldn't load"/);
-  assert.equal((src.match(/Not set up yet/g) ?? []).length, 1, "the spam card says it once");
+  // once on the spam card, once on the Open work number (when its function isn't deployed)
+  assert.equal((src.match(/Not set up yet/g) ?? []).length, 2, "the spam card and Open work say it once each");
 });
 
 test("a failed load never reads as an empty day, empty activity or empty work", () => {
@@ -66,7 +67,7 @@ test("when Today's main read fails, every card built from it says Couldn't load 
 });
 
 test("the Open work number says Couldn't load when its read failed, matching its card", () => {
-  assert.match(src, /label="Open work"[^\n]*unavailable=\{\(!data && !loading\) \|\| !!data\?\.workFailed\}/);
+  assert.match(src, /label="Open work"[^\n]*unavailable=\{\(!data && !loading\) \|\| \(data != null && data\.work === null\)\}/);
 });
 
 test("the phone's sticky New booking books on the day Today shows", () => {
@@ -109,4 +110,16 @@ test("the design notes no longer say number cards have no coloured tile", () => 
   const doc = readFileSync(new URL("../../docs/DESIGN_SYSTEM.md", import.meta.url), "utf8");
   assert.doesNotMatch(doc, /never a coloured tile \(Calendar/);
   assert.doesNotMatch(doc, /text colour, no coloured tile\./);
+});
+
+test("Open work never shows 0 when its count isn't available, and says Not set up yet when it isn't deployed", () => {
+  const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(src, /function Kpi\(\{ icon, label, value, change, loading, unavailable, unavailableText = "Couldn't load" \}\)/);
+  assert.match(src, /unavailable=\{\(!data && !loading\) \|\| \(data != null && data\.work === null\)\} unavailableText=\{data\?\.workMissing \? "Not set up yet" : "Couldn't load"\}/);
+  assert.match(src, /setData\(\{\n\s+day,\n\s+workFailed,\n\s+workMissing,/);
+});
+
+test("a failed refresh says the figures shown are the last ones loaded", () => {
+  const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(src, /Couldn't load everything: \{error\}\{data \? " Showing the last figures loaded\." : ""\}/);
 });
