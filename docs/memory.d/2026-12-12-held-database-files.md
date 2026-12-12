@@ -11,7 +11,9 @@ Not applied to production; each still needs the owner's approval of its own step
   (accepts production's logger e33b6272 on a repeat run).
 - **Tests changed, files not:** admin attention, Stripe embedded checkout (helper read errors from `\i`), erase customer
   everything, payment stop calls, texting sender/range guard/inbound, datetime (role). All were written on bases from
-  before the 7 to 9 Dec deploys; they now start from production as it is. Extra-line money rules only needed Deno.
+  before the 7 to 9 Dec deploys; they now start from production as it is, except datetime, which still builds production
+  before 7 Dec (`--until zella_message_caller_match`) until the `zella_business_clock` rebuild. Extra-line money rules
+  only needed Deno.
 - **Results on the exact copy:** every held file's own suite passes. The display time zone suite still has 2 failures,
   in `zella_money_dates`'s checks, which wait on the `zella_business_clock` rebuild.
 - **The set (16 files) applies in order without any file that waits on an owner decision** (deploying it still needs
