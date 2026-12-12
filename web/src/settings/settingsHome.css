@@ -1,0 +1,126 @@
+/* The business Settings home and sections (CRM redesign, settings batch 1). The settings look (.zs-*, settings.css)
+   with tokens only, through the settings --zs-* colours (so Zella Voice, Classic and Glass all apply). Weights 400 and
+   500, 600 only for the page title. Hover changes colour only; a press scales to 0.98; nothing lifts. The selected
+   page carries the selected mark (--zella-live: coral in Zella Voice); tabs are the top tabs' PillNav. */
+
+.zh { max-width: 1120px; }
+.zh-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--zella-space-4); flex-wrap: wrap; margin-bottom: var(--zella-space-5); }
+.zh-head h1 { margin: 0; font-size: var(--zella-text-page); font-weight: 600; line-height: var(--zella-leading-tight); }
+.zh-head p { margin: var(--zella-space-1) 0 0; color: var(--zs-text-2); font-size: var(--zella-text-sm); }
+.zh-search { flex: 0 1 360px; min-height: var(--zella-tap-min); background: var(--zs-surface); }
+.zh-search input { height: var(--zella-tap-min); font-size: var(--zella-text-base); }
+
+.zh-attention { margin-bottom: var(--zella-space-2); }
+.zh-note { margin: var(--zella-space-2) 0 0; font-size: var(--zella-text-xs); }
+.zh-note .zs-link { min-height: var(--zella-tap-min); }
+
+.zh-group { margin-top: var(--zella-space-6); }
+.zs .zh-group > h2 { margin: 0 0 var(--zella-space-2); font-size: var(--zella-text-sm); font-weight: 500; color: var(--zs-text-2); }
+.zh-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--zella-space-3); margin: 0; padding: 0; list-style: none; }
+.zh-cards-one { grid-template-columns: minmax(0, 1fr); max-width: calc((100% - 2 * var(--zella-space-3)) / 3); }
+.zh-card { display: flex; align-items: flex-start; gap: var(--zella-space-3); height: 100%; box-sizing: border-box; padding: var(--zella-space-4); border: 1px solid var(--zs-border); border-radius: var(--zs-radius); background: var(--zs-surface); color: var(--zs-text); text-decoration: none; transition: border-color .15s ease, transform .15s cubic-bezier(0.22, 1, 0.36, 1); }
+.zh-card:hover { border-color: var(--zs-border-strong); }
+.zh-card:active, .zh-row:active, .zh-pages a:active { transform: scale(0.98); }
+.zh-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--zella-radius-md); background: var(--zs-subtle); color: var(--zs-text-2); }
+.zh-card-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.zh-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-2); flex-wrap: wrap; }
+.zs .zh-card-text strong { font-size: var(--zella-text-md); font-weight: 500; }
+.zh-card-text small { color: var(--zs-text-2); font-size: var(--zella-text-sm); line-height: var(--zella-leading); }
+.zh-chev { display: none; }
+.zh-apart { margin-top: var(--zella-space-8); padding-top: var(--zella-space-5); border-top: 1px solid var(--zs-border); }
+
+/* Search results */
+.zh-results { margin: 0; padding: var(--zella-space-2) var(--zella-space-3); list-style: none; border: 1px solid var(--zs-border); border-radius: var(--zs-radius); background: var(--zs-surface); }
+.zh-results > li + li, .zh-list > li + li { border-top: 1px solid var(--zs-border); }
+.zh-list { margin: 0; padding: 0; list-style: none; }
+.zh-row { display: flex; align-items: center; gap: var(--zella-space-3); min-height: var(--zella-tap-min); padding: var(--zella-space-2) var(--zella-space-1); color: var(--zs-text); text-decoration: none; border-radius: var(--zs-radius-sm); }
+.zh-row:hover { background: var(--zs-subtle); }
+.zh-row > :last-child { margin-left: auto; color: var(--zs-muted); }
+.zh-row-text { display: flex; flex-direction: column; min-width: 0; }
+.zs .zh-row-text strong { font-size: var(--zella-text-base); font-weight: 500; }
+.zh-row-text small { color: var(--zs-text-2); font-size: var(--zella-text-sm); }
+.zh-none { padding: var(--zella-space-3) var(--zella-space-1); color: var(--zs-muted); font-size: var(--zella-text-sm); }
+
+/* A section: its pages on the left, the open page on the right */
+.zh-section { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: var(--zella-space-6); align-items: start; }
+.zh-rail { position: sticky; top: var(--zella-space-4); }
+.zh-back { display: inline-flex; align-items: center; gap: var(--zella-space-1); min-height: var(--zella-tap-min); color: var(--zs-text-2); font-size: var(--zella-text-sm); font-weight: 500; text-decoration: none; }
+.zh-back:hover { color: var(--zs-text); }
+.zh-rail-title { display: flex; align-items: center; gap: var(--zella-space-2); margin: var(--zella-space-1) 0 var(--zella-space-3); font-size: var(--zella-text-lg); font-weight: 600; line-height: var(--zella-leading-tight); }
+.zh-pages { margin: 0; padding: 0; list-style: none; }
+.zh-pages a { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-2); min-height: 40px; padding: 0 var(--zella-space-3); border-radius: var(--zs-radius-sm); color: var(--zs-text-2); font-size: var(--zella-text-base); text-decoration: none; transition: transform .15s cubic-bezier(0.22, 1, 0.36, 1); }
+.zh-pages a:hover { background: var(--zs-subtle); color: var(--zs-text); }
+.zh-pages a.here { background: var(--zs-surface); color: var(--zs-text); font-weight: 500; box-shadow: inset 3px 0 0 var(--crm-accent, var(--zella-primary)); }
+.zh-pages a > :last-child { display: none; }
+.zh-pages .zh-icon { width: 28px; height: 28px; }
+.zh-page-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zh-pages li.apart { margin-top: var(--zella-space-3); padding-top: var(--zella-space-3); border-top: 1px solid var(--zs-border); }
+.zh-back-phone { display: none; }
+.zs .zh-title { margin-top: 0; font-size: var(--zella-text-xl); font-weight: 500; }
+.zh-tabs { margin: 0 0 var(--zella-space-4); }
+
+@media (max-width: 1000px) {
+  .zh-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .zh-cards-one { max-width: calc((100% - var(--zella-space-3)) / 2); }
+}
+
+/* Phone: one column of cards; a section shows its page list, then the page on its own screen with a back button */
+@media (max-width: 760px) {
+  .zh-head { margin-bottom: var(--zella-space-4); }
+  .zh-search { flex-basis: 100%; }
+  /* The home as grouped lists (Asana): one white list per group, one 52 px row per section, labels on one line */
+  .zh-cards, .zh-cards-one { grid-template-columns: minmax(0, 1fr); max-width: none; gap: 0; border: 1px solid var(--zs-border); border-radius: var(--zs-radius); background: var(--zs-surface); overflow: hidden; }
+  .zh-cards > li + li { border-top: 1px solid var(--zs-border); }
+  .zh-card { align-items: center; min-height: 52px; padding: var(--zella-space-2) var(--zella-space-3); border: 0; border-radius: 0; }
+  .zh-card:hover { background: var(--zs-subtle); }
+  .zh-card .zh-icon { width: 32px; height: 32px; }
+  .zh-card-top { flex-wrap: nowrap; }
+  .zh-card-text strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .zh-card-text small { display: none; }
+  .zh-chev { display: inline-flex; flex: none; color: var(--zs-muted); }
+  .zh-section { display: block; }
+  .zh-section.at-page .zh-rail, .zh-section.at-list .zh-main { display: none; }
+  .zh-rail { position: static; }
+  .zh-pages { border: 1px solid var(--zs-border); border-radius: var(--zs-radius); background: var(--zs-surface); overflow: hidden; }
+  .zh-pages li + li { border-top: 1px solid var(--zs-border); }
+  .zh-pages li.apart { margin-top: 0; padding-top: 0; border-top-width: 6px; border-top-color: var(--zs-subtle); }
+  /* A section as rows (Revolut): icon, page name, status on the right, chevron */
+  .zh-pages a { min-height: 52px; border-radius: 0; color: var(--zs-text); }
+  .zh-pages .zh-icon { width: 32px; height: 32px; }
+  .zh-pages a.here { background: none; font-weight: 400; box-shadow: none; }
+  .zh-pages a > :last-child { display: inline-flex; color: var(--zs-muted); }
+  .zh-back-phone { display: inline-flex; }
+}
+
+/* Industry identity places (docs/DESIGN_SYSTEM.md "Industry themes"), as Today's title: the settings title block and
+   the Your industry card on the industry tint, in the industry ink, with the industry picture at the right. Glass keeps
+   its own surface and hides the picture. Status pills, coral and midnight keep their meanings. */
+html:root:has(.ba-root) .zh-head--industry .zh-head-title { position: relative; overflow: hidden; min-width: min(100%, 420px); padding: 16px 168px 16px 20px; border-radius: var(--zella-radius-card); background: var(--ind-tint); color: var(--ind-ink); }
+html:root:has(.ba-root) .zh-head--industry .zh-head-title :is(h1, p) { position: relative; color: var(--ind-ink); }
+html:root:has(.ba-root) .zh-head--industry .zh-head-art { position: absolute; right: 0; top: 0; width: 160px; height: 100%; }
+html:root:has(.ba-root) .zh-card--industry { position: relative; overflow: hidden; padding-right: 96px; background: var(--ind-tint); border-color: var(--ind-deep); color: var(--ind-ink); }
+html:root:has(.ba-root) .zh-card--industry :is(strong, small) { position: relative; color: var(--ind-ink); }
+html:root:has(.ba-root) .zh-card--industry .zh-icon { position: relative; }
+html:root:has(.ba-root) .zh-card--industry .zh-card-text { position: relative; }
+html:root:has(.ba-root) .zh-card-art { position: absolute; right: 0; top: 0; width: 88px; height: 100%; }
+html[data-zella-theme="glass"]:has(.ba-root) .zh-head--industry .zh-head-title { padding: 0; background: none; color: inherit; }
+html[data-zella-theme="glass"]:has(.ba-root) .zh-head--industry .zh-head-title :is(h1, p) { color: inherit; }
+html[data-zella-theme="glass"]:has(.ba-root) .zh-card--industry { padding-right: var(--zella-space-4); background: var(--zs-surface); border-color: var(--zs-border); color: var(--zs-text); }
+html[data-zella-theme="glass"]:has(.ba-root) .zh-card--industry :is(strong, small) { color: inherit; }
+html[data-zella-theme="glass"]:has(.ba-root) :is(.zh-head-art, .zh-card-art) { display: none; }
+@media (max-width: 760px) {
+  html:root:has(.ba-root) .zh-head--industry .zh-head-title { min-width: 0; width: 100%; box-sizing: border-box; padding: 14px 116px 14px 16px; }
+  html:root:has(.ba-root) .zh-head--industry .zh-head-art { width: 110px; }
+  /* a phone row keeps one line: the tint only; the picture stays in the title block */
+  html:root:has(.ba-root) .zh-card--industry { padding-right: var(--zella-space-3); border-color: transparent; }
+  html:root:has(.ba-root) .zh-card-art { display: none; }
+}
+
+/* Settings pages drawn under the menu page they moved to (Reports, Reviews, Integrations, Automations) */
+.zh-moved { margin-top: var(--zella-space-6); }
+.zh-moved > * + * { margin-top: var(--zella-space-4); }
+
+@media (prefers-reduced-motion: reduce) {
+  .zh-card, .zh-pages a { transition: none; }
+  .zh-card:active, .zh-row:active, .zh-pages a:active { transform: none; }
+}

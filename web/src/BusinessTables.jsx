@@ -612,7 +612,7 @@ export function TableSetup({ workspace, onNotice }) {
           <li>Table time: {data.duration_minutes} minutes (the usual reservation length)</li>
           <li>Reset between parties: {data.buffer_minutes} minutes (the gap between bookings)</li>
           <li>Largest party your AI receptionist books itself: {data.max_party_ai || "none yet"}; larger parties go to the team</li>
-          <li>Opening hours and holidays: Settings, Business hours</li>
+          <li>Opening hours and holidays: Settings, Business profile, Hours and holidays</li>
         </ul>
       </section>
     </div>

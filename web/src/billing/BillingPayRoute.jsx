@@ -38,7 +38,7 @@ export default function BillingPayRoute({ workspace, kind, id, base = "/app" }) 
   return (
     <section className="zpay-route" aria-labelledby="zpay-route-title">
       <nav className="zpay-route-crumbs" aria-label="Breadcrumb">
-        <a href={overview} onClick={link}><Icon name="arrow_back" size="sm" /> Billing and subscription</a>
+        <a href={overview} onClick={link}><Icon name="arrow_back" size="sm" /> Billing and plan</a>
       </nav>
       <h1 id="zpay-route-title" className="zpay-route-title" tabIndex={-1}>{title}</h1>
       <ErrorBoundary resetKey={`${kind}:${id}`} fallback={(retry) => (
@@ -55,7 +55,7 @@ export default function BillingPayRoute({ workspace, kind, id, base = "/app" }) 
 }
 
 function DoneLink({ onDone }) {
-  return <div className="zpay-actions zpay-route-done"><button type="button" className="ba-btn primary" onClick={onDone}><Icon name="arrow_back" size="sm" /> Back to Billing and subscription</button></div>;
+  return <div className="zpay-actions zpay-route-done"><button type="button" className="ba-btn primary" onClick={onDone}><Icon name="arrow_back" size="sm" /> Back to Billing and plan</button></div>;
 }
 
 // an add on whose card was declined after the plan payment: its own pack page, on THAT purchase (full navigation: the
