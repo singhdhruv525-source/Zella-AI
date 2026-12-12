@@ -285,6 +285,7 @@ Not found (no record anywhere).
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
 | [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
+| [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 
 ## Each decision
 
@@ -1386,6 +1387,18 @@ Carried out (12 Dec 2026): the lock was added to those 7 files and their rollbac
 after CodeAnt flagged the missing lock on #776), so every file of the set goes in with the lock without waiting for
 #742; #742 drops its changes to these 7 when it is updated. The rehearsal after it: RESULT: PASSED (69 checks
 passed, 0 failed, 0 lock findings).
+
+### D-280
+
+**"Practice on production"** (owner, 12 Dec 2026, when the owner said the Stripe account is ready). The Stripe sandbox
+proofs (`docs/PAYMENTS_ARCHITECTURE.md` §16.8) run on the production project with Stripe test keys, not on a separate
+staging project (§14 step 3 and §16.7 assumed staging; there is none today). Conditions, so a test can never reach a
+real business: payments stay off for every real business; the proofs use one made-up test business only; the test
+keys and the sandbox webhook are removed before any live key is set. Each production step (secrets entered by the
+owner, edge function deploys, the webhook, `zella_payments_switch`) needs the owner's approval of that exact step
+(`NN-3`, `NN-4`, `DEC-1`). Not chosen: a staging project (safer, a monthly cost). Found the same day: once the 16 files
+of #776 are applied, `billing-api`, `billing-webhook` and `billing-worker` have every database function they call
+(35, 18 and 19 calls, by name).
 
 ## Needs a number or conflicts
 
