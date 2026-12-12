@@ -23,7 +23,13 @@ fi
 # every psql here runs only against the isolated test server, and never with an inherited PGHOSTADDR or service
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 # dropped at the end only once the guard has confirmed the isolated test server, and only a name this run made up
-[ -n "${DROP_DB_AT_END:-}" ] && trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
+# ... and only the very database this run built: its OID is recorded after each build (DB_OID), and one that
+# no longer has it is left alone (CodeAnt on #776)
+zdb_oid() { psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select oid from pg_database where datname = '$DB'" 2> /dev/null; }
+zdrop_own() { local o; o=$(zdb_oid); [ -n "$o" ] && [ "$o" = "${DB_OID:-}" ] \
+  && psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; return 0; }
+DB_OID=""
+[ -n "${DROP_DB_AT_END:-}" ] && trap zdrop_own EXIT
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGHOST PGPORT PGDATABASE
 MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics zella_display_timezone zella_american_dates)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
@@ -35,6 +41,7 @@ run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
 fresh() {
   # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
   "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
+  DB_OID=$(zdb_oid)
   for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
     run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }
   done

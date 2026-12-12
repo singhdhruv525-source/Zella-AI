@@ -18,8 +18,15 @@ fi
 # reaches the server it checked
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 # dropped at the end only once the guard has confirmed the isolated test server, and only a name this run made up
-[ -n "${DROP_DB_AT_END:-}" ] && trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
+# ... and only the very database this run built: its OID is recorded after each build (DB_OID), and one that
+# no longer has it is left alone (CodeAnt on #776)
+zdb_oid() { psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select oid from pg_database where datname = '$DB'" 2> /dev/null; }
+zdrop_own() { local o; o=$(zdb_oid); [ -n "$o" ] && [ "$o" = "${DB_OID:-}" ] \
+  && psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; return 0; }
+DB_OID=""
+[ -n "${DROP_DB_AT_END:-}" ] && trap zdrop_own EXIT
 "$REPO/tests/lib/build_live.sh" $DB --until zella_pricing_v11 || exit 1   # applied 9 Dec (sql/MANIFEST): the state just before it
+DB_OID=$(zdb_oid)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }

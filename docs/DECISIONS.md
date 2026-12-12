@@ -1377,14 +1377,15 @@ merge made every other open pull request conflict. Each change now has its own f
 ### D-279
 
 **"#742 first (Recommended)"** (owner, 12 Dec 2026). The 16 held database files fixed on 12 Dec (branch
-`claude/held-db-fixes`) passed their release rehearsal (69 checks, 0 failed), but 7 of them do not take the shared
-`zella_schema_change` lock first (14 lock findings), and the open lock sweep #742 adds it to exactly those 7. Order:
+`claude/held-db-fixes`) had a release rehearsal with 69 checks passed and 0 failed, but its result was FAILED for 14
+lock findings: 7 of them did not take the shared `zella_schema_change` lock first, and the open lock sweep #742 adds it to exactly those 7. Order:
 #742 is reviewed and merged first; the 16 are then rebuilt on it, rehearsed again, and only then handed to the owner
 as paste-in parts, one approval per part (`NN-4`, `DEC-1`). Not chosen: deploying the 16 now (as on 9 Dec), which
 would have made #742 drop its changes to the 7 (`DB-7`).
 Carried out (12 Dec 2026): the lock was added to those 7 files and their rollbacks in #776 itself (#742's exact lines,
 after CodeAnt flagged the missing lock on #776), so every file of the set goes in with the lock without waiting for
-#742; #742 drops its changes to these 7 when it is updated.
+#742; #742 drops its changes to these 7 when it is updated. The rehearsal after it: RESULT: PASSED (69 checks
+passed, 0 failed, 0 lock findings).
 
 ## Needs a number or conflicts
 
