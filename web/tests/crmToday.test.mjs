@@ -40,7 +40,7 @@ test("on phones the odd last number card spans the row, inside the one narrow-sc
 });
 
 test("spam protection that isn't set up reads Not set up yet, not a failed load", () => {
-  assert.match(src, /state\.missing \? "Not set up yet" : "Couldn't load"/);
+  assert.match(src, /current\.missing \? "Not set up yet" : "Couldn't load"/);
   // once on the spam card, once on the Open work number (when its function isn't deployed)
   assert.equal((src.match(/Not set up yet/g) ?? []).length, 2, "the spam card and Open work say it once each");
 });
@@ -147,7 +147,7 @@ test("Refresh and Try again read the table board again even when the main read f
 
 test("Spam card: a new day, refresh or business shows the loader, never the previous query's count as current", () => {
   const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
-  assert.match(today, /if \(!allowed\) return undefined;\n    let live = true;\n    setState\(\{ loading: true \}\);/);
+  assert.match(today, /if \(!allowed\) return undefined;\n    let live = true;\n    setState\(\{ key: queryKey, loading: true \}\);/);
 });
 
 test("a failed card names the page's own retry button", () => {
@@ -171,4 +171,11 @@ test("Table layout: a refresh shows the floor plan as updating (aria-busy, dimme
   assert.match(today, /<div className=\{state\.loading \? "td-layout-busy" : undefined\} aria-busy=\{state\.loading \|\| undefined\}>/);
   const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
   assert.match(css, /\.td-layout-busy \{ opacity: 0\.6; \}/);
+});
+
+test("the Spam card shows a count only for the day, business and refresh it was read for, from the very first draw", () => {
+  const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(src, /const queryKey = `\$\{workspace\.id\}\|\$\{day\}\|\$\{tz\}\|\$\{refresh\}`;/);
+  assert.match(src, /const current = state\.key === queryKey \? state : \{ loading: true \};/);
+  assert.match(src, /setState\(\{ key: queryKey, loading: false, data: a\.data, prev: b\.error \? null : b\.data \}\);/);
 });
