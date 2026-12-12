@@ -64,3 +64,7 @@ test("when Today's main read fails, every card built from it says Couldn't load 
   assert.match(src, /<TodayFailed\.Provider value=\{!loading && !data\}>/);
   assert.match(src, /if \(failed\) return <EmptyState compact alert icon="error" title="Couldn't load this card">/);
 });
+
+test("the Open work number says Couldn't load when its read failed, matching its card", () => {
+  assert.match(src, /label="Open work"[^\n]*unavailable=\{\(!data && !loading\) \|\| !!data\?\.workFailed\}/);
+});
