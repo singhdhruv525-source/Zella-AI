@@ -260,7 +260,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
         </div>
       ) : (
         <section className="ba-panel ba-lead-panel">
-          <div className="ba-table-wrap" tabIndex={0}>
+          <div className={`ba-table-wrap${list.loading ? " zv-table-busy" : ""}`} tabIndex={0} aria-busy={list.loading || undefined}>
             <table className="ba-table ba-lead-table">
               <caption className="zv-visually-hidden">{leadSortCaption(sort ?? LEAD_DEFAULT_SORT)}</caption>
               <thead><tr>

@@ -109,7 +109,7 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
           </div>
         ) : (
           <>
-            <div className="ba-table-wrap" tabIndex={0}>
+            <div className={`ba-table-wrap${list.loading ? " zv-table-busy" : ""}`} tabIndex={0} aria-busy={list.loading || undefined}>
               <table className="ba-table">
                 <thead>
                   <tr>
