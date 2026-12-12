@@ -43,7 +43,7 @@ function Bubble({ m, tz }) {
  * Message reads fall back to provider records when no conversation messages are available;
  * failures of all message sources show a retry notice, and note failures use an empty list.
  */
-function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation }) {
+function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onListChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation }) {
   const tz = workspace.timezone;
   const c = item.convo;
   const [body, setBody] = useState("");
@@ -62,11 +62,12 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
     return threadFrom({ msgs, notes, sms, mail });
   }, [c.id]);
 
-  // Opening a conversation reads it. Mark unread waits for this read, so it can never land after and undo it.
+  // Opening a conversation reads it. Mark unread waits for this read, so it can never land after and undo it. If the read
+  // lands after you switched away, only the list is read again (its unread count), never the old conversation's details.
   const opening = useRef(null);
   useEffect(() => {
     let live = true;
-    if (isUnread(c)) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else onChanged(); }).catch(() => { if (live) setError("Couldn't mark this conversation read. Check your connection, then try again."); });
+    if (isUnread(c)) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else if (live) onChanged(); else onListChanged(); }).catch(() => { if (live) setError("Couldn't mark this conversation read. Check your connection, then try again."); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.id]);
@@ -400,7 +401,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
             : current.kind === "call"
               ? <CallPane key={current.key} item={current} person={person} workspace={workspace} onChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} />
               : <ConversationPane key={current.key} item={current} person={person} personStatus={current.customer_id ? personStatus : "ok"} workspace={workspace} roster={roster} integrations={integrations}
-                conversationReady={conversationReady} conversationError={conversation.error} onRetryConversation={conversation.reload} onChanged={refreshConversation} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} onRetrySupport={retrySupport} />}
+                conversationReady={conversationReady} conversationError={conversation.error} onRetryConversation={conversation.reload} onChanged={refreshConversation} onListChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} onRetrySupport={retrySupport} />}
         </section>
       </div>
     </>
