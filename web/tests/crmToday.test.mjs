@@ -158,7 +158,17 @@ test("a failed card names the page's own retry button", () => {
 
 test("Tasks: while the last tasks wait for Undo, the card says they were marked done, not that nothing is left", () => {
   const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
-  assert.match(today, /const tasksWaitingUndo = \(data\?\.tasks \?\? \[\]\)\.length > todayTasks\.length;/);
-  assert.match(today, /tasksWaitingUndo \? "Marked done" : "Nothing to follow up"/);
-  assert.match(today, /tasksWaitingUndo \? "Use Undo in the message below to bring a task back\." : "Tasks from calls, leads and your team appear here\."/);
+  // hidden tasks whose change is still waiting (store.has) can be undone; a sent one waits only for the list to refresh
+  assert.match(today, /const hiddenTasks = \(data\?\.tasks \?\? \[\]\)\.filter\(\(t\) => views\.get\(t\.id\)\?\.hidden\);/);
+  assert.match(today, /const tasksWaitingUndo = hiddenTasks\.some\(\(t\) => store\.has\(t\.id\)\);/);
+  assert.match(today, /hiddenTasks\.length \? "Marked done" : "Nothing to follow up"/);
+  assert.match(today, /tasksWaitingUndo \? "Use Undo in the message below to bring a task back\." : hiddenTasks\.length \? "Saved\. The list updates when Today reads again\." : "Tasks from calls, leads and your team appear here\."/);
+});
+
+test("Table layout: a refresh shows the floor plan as updating (aria-busy, dimmed), never stale seating as current", () => {
+  const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(today, /setState\(\(s\) => \(\{ \.\.\.s, loading: true \}\)\);/);
+  assert.match(today, /<div className=\{state\.loading \? "td-layout-busy" : undefined\} aria-busy=\{state\.loading \|\| undefined\}>/);
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  assert.match(css, /\.td-layout-busy \{ opacity: 0\.6; \}/);
 });
