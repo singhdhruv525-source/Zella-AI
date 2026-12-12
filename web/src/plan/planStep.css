@@ -83,6 +83,13 @@ html.pn-phone:not(.pn-kb) .wiz .ps { --ps-bar-bottom: calc(var(--wiz-footer-h, 0
 .ps-limits { list-style: none; margin: auto 0 0; padding: 0; font-size: var(--zella-text-sm); color: var(--zella-text-2); font-variant-numeric: tabular-nums; }
 .ps-limits li { padding: var(--zella-space-1) 0; border-top: 1px solid var(--zella-border); }
 .ps-limits b { font-weight: 600; color: var(--zella-text); }
+/* which plans get the web CRM (D-278): the last row of the card's list, the same row as the others, one line; an 18px
+   tick in the success colour or a quiet cross, the words saying it either way */
+.ps-limits li.ps-access { display: flex; align-items: center; gap: var(--zella-space-2); white-space: nowrap; }
+.ps-access .ba-icon { font-size: 18px; flex: none; }
+.ps-access.is-yes .ba-icon { color: var(--zella-success); }
+.ps-access.is-no .ba-icon { color: var(--zella-text-faint); }
+.ps-min + .ps-limits { margin-top: 0; }
 .ps-blurb { font: 600 var(--zella-text-lg)/var(--zella-leading-tight) var(--zella-font); margin-top: var(--zella-space-3); }
 .ps-blurb span { display: block; font-weight: 500; color: var(--zella-text-secondary); font-size: var(--zella-text-base); margin-top: var(--zella-space-1); }
 .ps-min { font-size: var(--zella-text-sm); color: var(--zella-text-2); margin-top: auto; padding-top: var(--zella-space-3); border-top: 1px solid var(--zella-border); }

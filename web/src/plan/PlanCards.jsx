@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { Badge } from "../wizard/fields";
 import { PLAN_KEYS, billingNote, cardView, compareRows, minimumText, priceListLabel } from "./planModel.js";
-import { tierLabel } from "../lib/tiers.js";
+import { tierLabel, webCrmLine } from "../lib/tiers.js";
 import "../billing.css";
 import "../settings/settings.css";
 
@@ -54,12 +54,20 @@ export function BillingChoice({ value, onPick, disabled, note = "" }) {
   );
 }
 
-function Limits({ lines }) {
+// the card's rows: the price list's limits, then which plans get the web CRM as the last row, in the same row style
+function Limits({ lines, tier }) {
   return (
     <ul className="ps-limits">
       {lines.map((parts, i) => <li key={i}>{parts.map(([k, t], j) => (k === "b" ? <b key={j}>{t}</b> : <span key={j}>{t}</span>))}</li>)}
+      <WebCrm tier={tier} />
     </ul>
   );
+}
+
+// "Web CRM and app" with a tick, or "App only" with a cross (D-278); the words carry it, the icon repeats it
+function WebCrm({ tier }) {
+  const l = webCrmLine(tier);
+  return <li className={`ps-access is-${l.tone}`}><Icon name={l.icon} /><span>{l.text}</span></li>;
 }
 
 function SkeletonCard() {
@@ -100,7 +108,7 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
         <h2 id={`${id}-h`}>Choose a plan</h2>
         {label && <span className="ps-admin-note">{label}{changedAt ? `, updated ${changedAt}` : ""}</span>}
       </div>
-      <p className="ps-incl"><Icon name="check" />Every plan includes the AI receptionist and CRM.</p>
+      <p className="ps-incl"><Icon name="check" />Every plan includes the AI receptionist and the Zella Voice app with its CRM.</p>
 
       {phase === "nolist" ? (
         <div className="banner-warning is-band" role="alert">
@@ -137,6 +145,7 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
                         {head}
                         <div className="ps-blurb">For larger businesses<span>Custom pricing</span></div>
                         {minimum && <div className="ps-min" id={`${id}-min`}>{minimum}</div>}
+                        <Limits lines={[]} tier={k} />
                       </div>
                     );
                   }
@@ -146,7 +155,7 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
                       {head}
                       <div className="ps-price">{c.price}<span className="ps-unit">{c.per}</span></div>
                       <div className="ps-setup">{c.setup}</div>
-                      <Limits lines={c.limits} />
+                      <Limits lines={c.limits} tier={k} />
                     </div>
                   );
                 })}

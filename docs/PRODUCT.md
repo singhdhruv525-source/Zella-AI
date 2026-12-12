@@ -45,9 +45,9 @@ switched on until its calling and messaging rules are reviewed.
 or, when it wants a Custom plan or can't sign up itself, is created by the Zella Voice team in the platform admin, which
 sends an invite link. On a phone the link asks to download the Zella Voice app (or opens it); on a computer it finishes
 setup on the web and offers the app too: set password, verify documents, review the plan, pay (while payments are
-live), then the dashboard. The app is for every business. The web CRM dashboard is only for Apex and Custom
-businesses (which can also use the app); Core and Nova are app only and the server blocks them from the web CRM (owner,
-4 Dec 2026, D-77 closed; what happens on a downgrade from Apex is open, D-78). Nothing goes live until the owner's identity is verified, a
+live), then the dashboard. The app is for every business. The web CRM dashboard is for Nova, Apex and Custom
+businesses (which can also use the app); Core is app only and the server will block it from the web CRM (owner,
+4 Dec 2026, D-77; Nova added 10 Dec 2026, D-278; what happens on a downgrade to Core is open, D-78). Nothing goes live until the owner's identity is verified, a
 plan is chosen, payment is confirmed (once payments are live; while they are off, going live doesn't wait for payment)
 and the go live checks pass. No demo or sample data is ever loaded into production.
 
@@ -380,8 +380,8 @@ Multi-factor sign-in is enforced on the server for the roles that require it. Ev
 What a business owner sees after opening their invitation, at `/welcome/setup` (`web/src/onboarding/`). Who gets an
 invitation (owner, 4 Dec 2026): businesses that want a Custom plan and anyone who can't sign up themselves, created by
 the Zella Voice team. On a phone the link first asks them to download the Zella Voice app, or opens it when installed,
-and the same steps run in the app (planned, §8.10); on a computer they run here on the web, which also offers the app. After setup an Apex or Custom business lands on the
-web dashboard; a Core or Nova business is pointed to the app, since only Apex and Custom have the web CRM. The server
+and the same steps run in the app (planned, §8.10); on a computer they run here on the web, which also offers the app. After setup a Nova, Apex or Custom business lands on the
+web dashboard; a Core business is pointed to the app, since Core has no web CRM (D-278). The server
 side is described in `docs/OWNER_ONBOARDING_CONTRACT.md` (built on its own branch, not applied or deployed); the
 screens call only what it lists and the database decides every rule. Every screen has a progress bar (step n of 7),
 Finish later (the owner comes back to the same step, from the email link or from a "Finish setting up" banner in the
@@ -430,8 +430,8 @@ keep the slim icon rail and desktops keep the sidebar, unchanged.
 ### 8.10 The Zella Voice app and self sign-up (planned)
 
 Decided by the owner on 4 Dec 2026 (`docs/ARCHITECTURE.md` §23.1f, REQ-LC-03, REQ-MOB-01 and REQ-MOB-13 to 17). The app is published in the United States only (REQ-MOB-16). It is for every business. The web CRM dashboard is
-only for Apex and Custom businesses; Core and Nova are app only, blocked from the web CRM by the server (owner, 4 Dec
-2026, D-77 closed; downgrade from Apex: D-78). A team-created owner's invite link opens the app on a phone (REQ-MOB-01a). **Status: planned, not
+for Nova, Apex and Custom businesses; Core is app only, blocked from the web CRM by the server (owner, 4 Dec
+2026, D-77; Nova added 10 Dec 2026, D-278; downgrade to Core: D-78). A team-created owner's invite link opens the app on a phone (REQ-MOB-01a). **Status: planned, not
 built.** The screens will be designed with the UXKIN plugin, using the owner's Stitch file as the reference for layout and
 flow. The look (D-58) is decided with the owner before app work starts. The app is built with React Native, one shared
 codebase (owner, 4 Dec 2026, D-59 closed).
@@ -826,8 +826,13 @@ list's counts (owner, 4 Dec 2026); the add-ons list's "9 Essentials" names a sub
 | CRM contacts | 1,000 | 10,000 | 50,000 | 100,000 |
 | Recordings | add-on | 30 days | 90 days | 1 year |
 | Support | email | chat and email | priority, named manager | priority, named account manager |
-| Web CRM (the app is on every plan) | no, app only | no, app only | yes | yes |
+| Web CRM (the app is on every plan) | no, app only | yes | yes | yes |
 | Activation | 3 business days | 5 business days | 7 business days | 10 to 15 business days |
+
+The plan cards (`web/src/plan/PlanCards.jsx`, used by the Create Business plan step now and by the CRM's plan change
+once built) end each card's list with one row, **Web CRM and app** with a tick on Nova, Apex and Custom, or **App only** with a
+cross on Core; Compare plans has a Web CRM row (D-278, `web/src/lib/tiers.js` `webCrmLine`). Tested locally only:
+`web/tests/webCrmAccess.test.mjs`, `tests/browser/plan-step.cjs`.
 
 Custom is for at least 10 users **and** (4 or more locations **or** 3,000 or more minutes a month), counted on the business's real size,
 with a written "Why Custom". A request that falls below the current minimum price by the time it is approved needs a
@@ -1009,7 +1014,7 @@ are recorded on open pull requests and none of them is live yet. Details and sta
 | Invitations | Until launch, business invitation emails sit behind their own live switch: while it is off, invitations are saved but not emailed, the screen says so, and "Send again" extends nothing and changes nothing, and shows a pop-up saying emails are off and where Zella Voice turns them on (D-187); staff resend them once it is on, with no special backlog feature (D-188). At launch the owner turns it on once, and from then on they always send. Zella Voice's own admin invitations always send and are never behind that switch. The business owner is always told when a Zella Voice admin invites someone to their business, and Zella Voice admins can't invite anyone to a business stopped for non-payment. | D-113, D-145, D-146, D-150, D-151, D-187, D-188, D-199 | D-113, D-150 and D-151 planned on an open PR; D-145 and D-146 decided, not built |
 | Admin page | Plan changes from the admin business page pick Core, Nova or Apex; a hand-set price only through a Custom request. Overlapping closed days are refused (only the business owner sets them, D-163). | D-116, D-117 | Planned on an open PR |
 | Closed days | A full closed day can't overlap any other entry on that date; several separate special-hours ranges on one date are allowed; overlapping or identical ranges are refused. Only the business owner sets closed days, in their own app; Zella Voice admins don't. | D-157, D-163 (D-158 superseded) | Decided, not built |
-| Plan changes | A Zella Voice admin starts an upgrade only when the business asked (the reason is noted); the prorated bill is generated at once, the business owner pays it immediately in the app, and the plan changes only when it is paid. If Stripe permanently refuses that bill, the business stays on its paid plan with service on and a person is alerted with the exact amount; the upgrade completes once paid (D-182). Only the business owner downgrades, from their own CRM (the app for Core and Nova), from the next billing period; the admin dashboard doesn't start downgrades. A downgrade over the new plan's limits shows a pop-up with the benefits lost and the charge for keeping the extras, added to the bill if the owner accepts. | D-159 to D-162 | Decided, not built |
+| Plan changes | A Zella Voice admin starts an upgrade only when the business asked (the reason is noted); the prorated bill is generated at once, the business owner pays it immediately in the app, and the plan changes only when it is paid. If Stripe permanently refuses that bill, the business stays on its paid plan with service on and a person is alerted with the exact amount; the upgrade completes once paid (D-182). Only the business owner downgrades, from their own CRM (the app for Core; D-278), from the next billing period; the admin dashboard doesn't start downgrades. A downgrade over the new plan's limits shows a pop-up with the benefits lost and the charge for keeping the extras, added to the bill if the owner accepts. | D-159 to D-162 | Decided, not built |
 | Paid extras from admin | A paid extra (an extra seat or number) added from the admin dashboard is requested by the Zella Voice team, approved by a Zella Voice owner, and the business owner is told before being charged. | D-155 | Decided, not built |
 | Refunds | No refund is ever made automatically. A business that wants one gets a call from Zella Voice first, and every refund is processed by a Zella Voice owner from the admin dashboard. | D-190 | Decided, not built |
 | Number purchase approval | When a Zella Voice owner approves buying a phone number for a business, the approval shows the number's monthly cost and the business's plan room (for example "1 of 1 numbers used: this would be an extra, paid number"). | D-156 | Plan room built on an open PR; cost not built |

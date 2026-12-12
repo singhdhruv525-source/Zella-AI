@@ -14,8 +14,8 @@ production or deployed. Changes to this contract are listed here, newest first, 
 
 Where the invite link opens (owner, 4 Dec 2026; no change to the calls below): on a phone it first asks the owner to
 download the Zella Voice app, or opens it when installed, and the app runs the same steps against this contract; on a
-computer the steps run on the web and the app is offered too; after setup an Apex or Custom business lands on the web
-dashboard and a Core or Nova business is pointed to the app, as only Apex and Custom have the web CRM
+computer the steps run on the web and the app is offered too; after setup a Nova, Apex or Custom business lands on the web
+dashboard and a Core business is pointed to the app, as Core has no web CRM (D-278)
 (`docs/ARCHITECTURE.md` REQ-LC-03, REQ-MOB-01a).
 
 The screens (branch `claude/owner-onboarding-screens`) call only what is listed here. Every rule is decided by the
