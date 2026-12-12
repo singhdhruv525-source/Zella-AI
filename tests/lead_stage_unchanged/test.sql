@@ -21,7 +21,7 @@ set local role authenticated;
 -- the same stage again (bulk Move to Converted, or the panel): nothing changes
 select public.zella_set_lead_stage('b3000000-0000-0000-0000-0000000009aa', 'won');
 do $$ begin
-  if (select converted_at from public.customers where id = 'b3000000-0000-0000-0000-0000000009aa') <> '2026-12-01 10:00:00+00' then
+  if (select converted_at from public.customers where id = 'b3000000-0000-0000-0000-0000000009aa') is distinct from '2026-12-01 10:00:00+00'::timestamptz then
     raise exception 'converting again reset the conversion time'; end if;
   if (select count(*) from public.crm_tasks where customer_id = 'b3000000-0000-0000-0000-0000000009aa' and kind = 'onboarding') <> 1 then
     raise exception 'converting again added another onboarding task: %', (select count(*) from public.crm_tasks where customer_id = 'b3000000-0000-0000-0000-0000000009aa' and kind = 'onboarding'); end if;
