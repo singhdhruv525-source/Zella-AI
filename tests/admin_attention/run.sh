@@ -10,7 +10,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=zt_admin_attention_$$_$RANDOM; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_admin_attention_tpl_$$_$RANDOM}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
-zclaim_build || exit 1
+zclaim_build --until zella_admin_attention || exit 1   # applied 12 Dec (sql/MANIFEST): the state just before it
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 code() { "${P[@]}" -c "$1" 2>&1 | sed -nE 's/^ERROR: +([A-Za-z_]+).*/\1/p' | head -1; }
