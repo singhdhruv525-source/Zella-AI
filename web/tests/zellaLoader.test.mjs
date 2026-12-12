@@ -92,3 +92,9 @@ test("the empty state's spacing comes from the spacing tokens", () => {
   const empty = css.slice(css.indexOf(".zv-empty {"));
   assert.doesNotMatch(empty, /(gap|margin-top): (8|12|16|24)px/);
 });
+
+test("a CRM empty state with a Loading title shows the loader, and the empty state uses radius tokens", () => {
+  assert.match(read("BusinessShared.jsx"), /\/\^loading\\b\/i\.test\(title\)\) return <ZellaLoader/);
+  const css = read("styles/zella-loader.css");
+  assert.doesNotMatch(css.slice(css.indexOf(".zv-empty {")), /border-radius: [0-9]+px/);
+});

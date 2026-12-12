@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { EmptyState } from "./ui/EmptyState";
+import { ZellaLoader } from "./ui/ZellaLoader";
 import { humanize } from "./copy/labels";
 import { blockCovers } from "./schedulingLogic";
 import { countWord } from "./lib/format";
@@ -47,7 +48,9 @@ export function Segment({ value, onChange, options, label }) {
   );
 }
 
+// A "Loading…" title is a wait, not an empty state: the CRM pages pass one while their data is pending.
 export function Empty({ title, icon = "inbox", children, action }) {
+  if (typeof title === "string" && /^loading\b/i.test(title)) return <ZellaLoader label={title.replace(/[.…]+$/, "")} />;
   return <EmptyState icon={icon} title={title} action={action}>{children}</EmptyState>;
 }
 
