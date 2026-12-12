@@ -1024,6 +1024,10 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-avatar.hue-3 { background: var(--zella-warning-bg); color: var(--zella-warning); }
 .ba-avatar.hue-4 { background: var(--zella-danger-bg); color: var(--zella-danger); }
 .ba-avatar.hue-5 { background: var(--zella-subtle); color: var(--zella-text-2); }
+/* Leads pipeline: a lead card shows the person's tint beside their name; an empty column says so in words */
+.ba-lead-who { display: inline-flex; align-items: center; gap: var(--zella-space-2); min-width: 0; }
+.ba-lead-who strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ba-board-empty { border: 1px dashed var(--zella-border-strong); border-radius: var(--zella-radius-md); padding: var(--zella-space-3); text-align: center; font-size: var(--zella-text-sm); }
 .ba-flag { color: var(--ba-warning); font-weight: 600; }
 
 .ba-detail { display: flex; flex-direction: column; gap: 14px; padding: 4px 22px 18px; }
@@ -1406,7 +1410,6 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-board-col > header strong { font-size: 13px; }
 .ba-board-col > header span { min-width: 22px; padding: 1px 7px; border-radius: 10px; background: var(--ba-subtle); color: var(--ba-muted); font-size: 11.5px; text-align: center; }
 .ba-board-list { display: flex; flex-direction: column; gap: 8px; }
-.ba-board-empty { padding: 8px 2px; }
 .ba-lead { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-md); background: var(--ba-surface); font: inherit; text-align: left; cursor: pointer; }
 .ba-lead:hover { border-color: var(--ba-border-strong); box-shadow: var(--ba-shadow-1); }
 .ba-lead.overdue { border-left: 3px solid var(--ba-danger); }

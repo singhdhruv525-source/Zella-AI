@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
-import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
+import { Field, Icon, Modal, Pill, avatarHue, initials, personName } from "./BusinessUI";
 import { formatDay, formatTime, timeAgo, timeAgoLabel, todayInput, zonedDateTime } from "./businessTime";
 import { makeTerm } from "./businessWorkspace";
 import { Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, clock, explain, useLoad, callResult, isAnswered } from "./BusinessShared";
@@ -10,7 +10,7 @@ import { formatPhone } from "./lib/format";
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
 
-const when = (value, tz) => (value ? `${formatDay(value, tz)}, ${formatTime(value, tz)}` : "None");
+const when = (value, tz) => (value ? `${formatDay(value, tz)}, ${formatTime(value, tz)}` : "Not set");
 const PRIORITY_TONE = { urgent: "danger", high: "warning", normal: "" };
 const PRIORITY_LABEL = { urgent: "Urgent", high: "High", normal: "Normal" };
 
@@ -74,7 +74,7 @@ function LeadCard({ p, tz, nameOf, onOpen }) {
   return (
     <button type="button" className={`ba-lead ${over ? "overdue" : ""}`} onClick={() => onOpen(p.id)}>
       <span className="ba-lead-top">
-        <strong>{name}</strong>
+        <span className="ba-lead-who"><span className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</span><strong>{name}</strong></span>
         {p.priority && p.priority !== "normal" && <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill>}
       </span>
       <small>{sourceName(p.source)}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "not contacted"}</small>
@@ -161,7 +161,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                 <div className="ba-board-list">
                   {items.map((p) => <LeadCard key={p.id} p={p} tz={tz} nameOf={roster.nameOf} onOpen={setOpenId} />)}
                   {count > items.length && <p className="ba-muted">+{count - items.length} more. Switch to the list, or use a filter or search.</p>}
-                  {!items.length && <p className="ba-muted ba-board-empty">None</p>}
+                  {!items.length && <p className="ba-muted ba-board-empty">No leads here yet</p>}
                 </div>
               </section>
             );
@@ -183,7 +183,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                       <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>
                       <td>{sourceName(p.source)}</td>
                       <td><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>
-                      <td>{isOverdue(p) ? <span className="ba-flag">Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : "None"}</td>
+                      <td>{isOverdue(p) ? <span className="ba-flag">Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>
                       <td>{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-flag">Not yet</span>}</td>
                       <td>{p.priority && p.priority !== "normal" ? <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill> : "Normal"}</td>
                     </tr>
