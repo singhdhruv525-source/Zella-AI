@@ -49,9 +49,10 @@ export function Segment({ value, onChange, options, label }) {
 }
 
 // A "Loading…" title is a wait, not an empty state: the CRM pages pass one while their data is pending.
-// alert: a failed load, announced at once with its retry (the empty state's role becomes alert).
+// alert: a failed load, announced at once with its retry (the empty state's role becomes alert). An "error" icon
+// means a failed load, so it is an alert unless the page says otherwise.
 // compact by default: the CRM shows its empty states inside panels and cards, so a second bordered card would nest.
-export function Empty({ title, icon = "inbox", children, action, alert = false, compact = true }) {
+export function Empty({ title, icon = "inbox", children, action, alert = icon === "error", compact = true }) {
   if (typeof title === "string" && /^loading\b/i.test(title)) return <ZellaLoader label={title.replace(/[.…]+$/, "")} />;
   return <EmptyState compact={compact} icon={icon} title={title} action={action} alert={alert}>{children}</EmptyState>;
 }
