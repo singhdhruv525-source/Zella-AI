@@ -28,3 +28,8 @@ test("the empty calendar shows only when nothing is on the grid, and its New boo
   // and clears the search too, so the booking just made can't be hidden by an old search
   assert.match(src, /onClick=\{\(\) => \{ setStatusFilter\("all"\); setQuery\(""\); setBooking\(/);
 });
+
+test("the empty calendar's hint fits the view: month view says to choose a day, the time grids say to click a time", () => {
+  const src = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
+  assert.match(src, /\{view === "month"\s*\? "Choose a day to see its times and book one, or let your AI receptionist fill the calendar\."\s*: "Click an empty time to book one, or let your AI receptionist fill the calendar\."\}/);
+});
