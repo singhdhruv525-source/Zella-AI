@@ -49,9 +49,10 @@ export function Segment({ value, onChange, options, label }) {
 }
 
 // A "Loading…" title is a wait, not an empty state: the CRM pages pass one while their data is pending.
-export function Empty({ title, icon = "inbox", children, action }) {
+// alert: a failed load, announced at once with its retry (the empty state's role becomes alert).
+export function Empty({ title, icon = "inbox", children, action, alert = false }) {
   if (typeof title === "string" && /^loading\b/i.test(title)) return <ZellaLoader label={title.replace(/[.…]+$/, "")} />;
-  return <EmptyState icon={icon} title={title} action={action}>{children}</EmptyState>;
+  return <EmptyState icon={icon} title={title} action={action} alert={alert}>{children}</EmptyState>;
 }
 
 // `plain`: the error already says what didn't load ("Your receptionist's settings didn't load."), so it stands alone.
