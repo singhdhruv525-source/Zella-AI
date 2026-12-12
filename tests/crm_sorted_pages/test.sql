@@ -16,6 +16,8 @@ select 'b3000000-0000-0000-0000-0000000000a1', (array['Acme Supply', 'blue river
 insert into public.customers (business_id, phone, source, created_at)
 select 'b3000000-0000-0000-0000-0000000000a1', '+1555600' || lpad(i::text, 4, '0'), 'campaign_' || lpad(i::text, 3, '0'), now() - make_interval(days => 700 + i)
   from generate_series(1, 250) i;
+insert into public.customers (business_id, first_name, phone, created_at)
+values ('b3000000-0000-0000-0000-0000000000a1', 'Tendigit', '5557770042', now() - interval '800 days');
 insert into public.customers (business_id, phone, created_at)
 select 'b3000000-0000-0000-0000-0000000000a1', '+1555500' || lpad(i::text, 4, '0'), now() - make_interval(days => 600 + i) from generate_series(1, 4) i;
 
@@ -124,6 +126,14 @@ do $$ declare r jsonb; begin
   if (r ->> 'total')::int <> 1 or r -> 'rows' -> 0 ->> 'id' <> 'b3000000-0000-0000-0000-0000000001aa' then raise exception 'name search %', r ->> 'total'; end if;
   r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_query => '(555) 199 9999');
   if (r ->> 'total')::int <> 1 or r -> 'rows' -> 0 ->> 'id' <> 'b3000000-0000-0000-0000-0000000001aa' then raise exception 'phone search %', r ->> 'total'; end if;
+  -- phone search follows phoneMatches (web/src/lib/format.js): a leading US 1 on either side is ignored
+  r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_query => '+1 (555) 777 0042');
+  if (r ->> 'total')::int <> 1 then raise exception '+1 search for a 10 digit number: %', r ->> 'total'; end if;
+  r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_query => '555 199 9999');
+  if (r ->> 'total')::int <> 1 then raise exception '10 digit search for a +1 number: %', r ->> 'total'; end if;
+  -- only a phone shaped search is compared by digits: a name or address with numbers in it never matches phones
+  r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_query => 'Suite 100');
+  if (r ->> 'total')::int <> 0 then raise exception 'non phone search matched phones: %', r ->> 'total'; end if;
   r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_query => 'acme');
   if (r ->> 'total')::int <> 2 then raise exception 'company search %', r ->> 'total'; end if;
   r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_query => 'ac%me');
@@ -132,7 +142,7 @@ do $$ declare r jsonb; begin
   r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_source => 'walk_in');
   if (r ->> 'total')::int <> 40 then raise exception 'source filter %', r ->> 'total'; end if;
   r := public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_source => 'other');
-  if (r ->> 'total')::int <> 10 then raise exception 'no source counts as other: %', r ->> 'total'; end if;
+  if (r ->> 'total')::int <> 11 then raise exception 'no source counts as other: %', r ->> 'total'; end if;
   if not (r -> 'sources') @> '["walk_in", "other", "referral"]'::jsonb then raise exception 'sources %', r -> 'sources'; end if;
   if (r ->> 'all_total')::int <= 1000 then raise exception 'all_total %', r ->> 'all_total'; end if;
   -- every source the business has is listed, however many (not an arbitrary subset)

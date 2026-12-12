@@ -130,8 +130,12 @@ language plpgsql stable security invoker set search_path = public as $$
 declare
   v_limit integer := least(greatest(coalesce(p_limit, 25), 1), 100);
   v_like text := public.zella_b3_like(p_query);
-  -- a search with 3 or more digits also matches phone numbers written any way: (555) 010 0142, 555-010-0142, +15550100142
-  v_digits text := nullif(regexp_replace(left(coalesce(p_query, ''), 100), '\D', '', 'g'), '');
+  -- a phone shaped search (digits and the usual separators only, 3 digits or more) also matches phone numbers written any
+  -- way: (555) 010 0142, 555-010-0142, +15550100142. The same rule as the browser's phoneMatches (web/src/lib/format.js):
+  -- a leading US 1 on either side is ignored, and a name or address with numbers in it never matches phones.
+  v_digits text := case when trim(coalesce(p_query, '')) ~ '^[0-9[:space:]+().\-/]+$'
+                        then nullif(regexp_replace(left(p_query, 100), '\D', '', 'g'), '') end;
+  v_national text;
   v_desc boolean := coalesce(p_dir, '') = 'desc';
   c record;
   v_out jsonb;
@@ -140,15 +144,18 @@ begin
   if coalesce(p_sort, '') not in ('added', 'name', 'last') or coalesce(p_dir, '') not in ('asc', 'desc')
      or p_source is null or length(p_source) > 100 then raise exception 'BAD_FILTER' using errcode = '22023'; end if;
   if length(coalesce(v_digits, '')) < 3 then v_digits := null; end if;
+  v_national := case when length(v_digits) = 11 and v_digits like '1%' then substr(v_digits, 2) else v_digits end;
   select * into c from public.zella_sort_cursor(p_after);
 
   with base as (
     select p.id, coalesce(nullif(p.source, ''), 'other') src,
            (v_like is null or concat_ws(' ', p.first_name, p.last_name) ilike v_like or p.company_name ilike v_like
               or p.phone ilike v_like or p.email ilike v_like
-              or (v_digits is not null and regexp_replace(coalesce(p.phone, ''), '\D', '', 'g') like '%' || v_digits || '%')) hit,
+              or (v_digits is not null and (d.digits like '%' || v_digits || '%'
+                    or (case when length(d.digits) = 11 and d.digits like '1%' then substr(d.digits, 2) else d.digits end) like '%' || v_national || '%'))) hit,
            k.n, k.t, k.x
       from public.customers p
+     cross join lateral (select regexp_replace(coalesce(p.phone, ''), '\D', '', 'g') digits) d
      cross join lateral (select case p_sort when 'added' then p.created_at when 'last' then p.last_contacted_at end ts,
                                 case when p_sort = 'name' then nullif(trim(coalesce(nullif(trim(concat_ws(' ', p.first_name, p.last_name)), ''),
                                                                                     p.company_name, '')), '') end txt) v
