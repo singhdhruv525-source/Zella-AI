@@ -17,11 +17,14 @@ test("the CRM number card icon is a tinted tile, not a bare grey icon", () => {
 
 test("an empty calendar offers New booking right in its empty state", () => {
   const src = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(src, /<Empty icon="event" title=\{`No \$\{term\("appointments"\)\.toLowerCase\(\)\} here`\}\s+action=\{<button[^>]*onClick=\{\(\) => \{ setStatusFilter\("all"\); setBooking/);
+  assert.match(src, /<Empty icon="event" title=\{`No \$\{term\("appointments"\)\.toLowerCase\(\)\} here`\}\s+action=\{<button[^>]*onClick=\{\(\) => \{ setStatusFilter\("all"\); setQuery\(""\); setBooking/);
 });
 
 test("the empty calendar shows only when nothing is on the grid, and its New booking clears the status filter", () => {
   const src = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(src, /\{!loading && data && !appts\.length && !blocks\.length && view !== "agenda" && \(/);
-  assert.match(src, /onClick=\{\(\) => \{ setStatusFilter\("all"\); setBooking\(/);
+  // Month hides canceled bookings, so they don't count as something on the grid there
+  assert.match(src, /const onGrid = view === "month" \? appts\.filter\(\(x\) => x\.status !== "cancelled"\) : appts;/);
+  assert.match(src, /\{!loading && data && !onGrid\.length && !blocks\.length && view !== "agenda" && \(/);
+  // and clears the search too, so the booking just made can't be hidden by an old search
+  assert.match(src, /onClick=\{\(\) => \{ setStatusFilter\("all"\); setQuery\(""\); setBooking\(/);
 });
