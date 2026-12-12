@@ -78,7 +78,7 @@ test("the handling line says only what the record shows: AI, a real take over, o
 });
 
 test("Mark unread waits for the read that opening the conversation started, so it is never undone", () => {
-  assert.match(src, /opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(\(\) => onChanged\(\)\);/);
+  assert.match(src, /opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(/);
   assert.match(src, /run\("unread", async \(\) => \{ await opening\.current; return supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: false \}\); \}, "Marked unread\."\)/);
 });
 
@@ -100,4 +100,16 @@ test("contact buttons show only once this person's contact preferences have load
 
 test("an assignee missing from the loaded team list reads Team member, true whether the list is loading or they left", () => {
   assert.match(src, /<ChipSelect label="Assigned to"[^>]*missing="Team member"/);
+});
+
+test("a late mark read from the last conversation never reloads after switching away", () => {
+  assert.match(src, /let live = true;\n\s+if \(isUnread\(c\)\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(\(\) => \{ if \(live\) onChanged\(\); \}\);\n\s+return \(\) => \{ live = false; \};/);
+});
+
+test("a closed conversation says Closed, not who is handling it", () => {
+  assert.match(src, /\{c\.status === "closed" \? <Pill>Closed<\/Pill>\n\s+: c\.ai_handled \?/);
+});
+
+test("the hand over button says back only when the AI had it before", () => {
+  assert.match(src, /\{c\.ai_handled \? "Take over" : c\.handover_at \? "Hand back to AI receptionist" : "Hand to AI receptionist"\}/);
 });
