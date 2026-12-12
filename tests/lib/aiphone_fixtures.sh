@@ -25,7 +25,11 @@ finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
 nocron_cycle() { local rc=0; q "alter schema cron rename to zella_cron_hidden" > /dev/null || return 1
   "${P[@]}" -f "$1" > /dev/null 2>&1 && "${P[@]}" -f "$2" > /dev/null 2>&1 || rc=1
   q "alter schema zella_cron_hidden rename to cron" > /dev/null; return $rc; }
+# the files the build already holds (sql/MANIFEST, up to AIPHONE_UNTIL) are never applied again: production has them
+# since the 9 Dec 2026 deploy, and a second apply would meet later files' versions (VERSION_MISMATCH)
+IN_BUILD=" $(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$' | awk -v u="${AIPHONE_UNTIL:-}" '$0 == u {exit} {print}' | tr '\n' ' ') "
 for f in zella_admin_access_safety zella_live_switches zella_platform_approvers zella_ai_model_gate "$@"; do
+  case "$IN_BUILD" in *" $f "*) continue;; esac
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL needs $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
 done
 U=ca000000-0000-0000-0000-00000000000

@@ -284,6 +284,8 @@ Not found (no record anywhere).
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
+| [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
+| [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 
 ## Each decision
 
@@ -1372,6 +1374,31 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 merge made every other open pull request conflict. Each change now has its own file: `docs/admin/deploy-order.d/`
 (the order, assembled by `scripts/deploy_order.mjs`), `docs/admin/deploy-steps/`, `docs/schema-status.d/` and
 `docs/memory.d/`. Rules unchanged; CLAUDE.md's "Keep them true" describes the folders.
+
+### D-279
+
+**"#742 first (Recommended)"** (owner, 12 Dec 2026). The 16 held database files fixed on 12 Dec (branch
+`claude/held-db-fixes`) had a release rehearsal with 69 checks passed and 0 failed, but its result was FAILED for 14
+lock findings: 7 of them did not take the shared `zella_schema_change` lock first, and the open lock sweep #742 adds it to exactly those 7. Order:
+#742 is reviewed and merged first; the 16 are then rebuilt on it, rehearsed again, and only then handed to the owner
+as paste-in parts, one approval per part (`NN-4`, `DEC-1`). Not chosen: deploying the 16 now (as on 9 Dec), which
+would have made #742 drop its changes to the 7 (`DB-7`).
+Carried out (12 Dec 2026): the lock was added to those 7 files and their rollbacks in #776 itself (#742's exact lines,
+after CodeAnt flagged the missing lock on #776), so every file of the set goes in with the lock without waiting for
+#742; #742 drops its changes to these 7 when it is updated. The rehearsal after it: RESULT: PASSED (69 checks
+passed, 0 failed, 0 lock findings).
+
+### D-280
+
+**"Practice on production"** (owner, 12 Dec 2026, when the owner said the Stripe account is ready). The Stripe sandbox
+proofs (`docs/PAYMENTS_ARCHITECTURE.md` §16.8) run on the production project with Stripe test keys, not on a separate
+staging project (§14 step 3 and §16.7 assumed staging; there is none today). Conditions, so a test can never reach a
+real business: payments stay off for every real business; the proofs use one made-up test business only; the test
+keys and the sandbox webhook are removed before any live key is set. Each production step (secrets entered by the
+owner, edge function deploys, the webhook, `zella_payments_switch`) needs the owner's approval of that exact step
+(`NN-3`, `NN-4`, `DEC-1`). Not chosen: a staging project (safer, a monthly cost). Found the same day: once the 16 files
+of #776 are applied, `billing-api`, `billing-webhook` and `billing-worker` have every database function they call
+(35, 18 and 19 calls, by name).
 
 ## Needs a number or conflicts
 
