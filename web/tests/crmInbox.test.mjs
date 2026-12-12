@@ -34,3 +34,27 @@ test("unread is a dot beside the time, named for screen readers, and names stay 
   assert.match(src, /<i className="ba-dot ba-inbox-unread" role="img" aria-label="Unread" \/>\}<time/);
   assert.match(css, /\.ba-inbox-row\.unread strong \{ font-weight: 600; \}/);
 });
+
+// The reading pane (owner, 12 Dec 2026: "give icon of all the option call mail text then rest of the extra things in
+// three dots").
+test("the conversation header has Call, Text and Email icon buttons that respect opt outs", () => {
+  assert.match(src, /canCall = Boolean\(person\?\.phone\) && !person\.do_not_contact && !person\.do_not_call/);
+  assert.match(src, /canText = Boolean\(person\?\.phone\) && !person\.do_not_contact && !person\.do_not_sms/);
+  assert.match(src, /canEmail = Boolean\(person\?\.email\) && !person\.do_not_contact && !person\.do_not_email/);
+  assert.match(src, /href=\{`tel:\$\{person\.phone\}`\} aria-label=\{`Call \$\{name\}`\}/);
+  assert.match(src, /href=\{`sms:\$\{person\.phone\}`\} aria-label=\{`Text \$\{name\}`\}/);
+  assert.match(src, /href=\{`mailto:\$\{person\.email\}`\} aria-label=\{`Email \$\{name\}`\}/);
+});
+
+test("the extra actions sit in the shared three dots menu", () => {
+  assert.match(src, /import ManageMenu from "\.\/business\/ManageMenu";/);
+  assert.match(src, /<ManageMenu icon id=\{`convo-more-\$\{c\.id\}`\} label=\{`More actions for \$\{name\}`\}/);
+  assert.match(src, /label: "Mark unread"/);
+  assert.match(src, /label: "Open profile"/);
+  assert.doesNotMatch(src, /"Marked unread\."\)\}>Mark unread<\/button>/);
+});
+
+test("assigned, priority and status are pill pickers, not plain selects", () => {
+  assert.match(src, /className="ba-inbox-props"/);
+  assert.match(src, /<ChipSelect label="Status"/);
+});

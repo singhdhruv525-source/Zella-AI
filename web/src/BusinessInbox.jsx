@@ -10,6 +10,9 @@ import { inboxItem, replyBlock, supportProblems, threadFrom } from "./crm/inbox"
 import { recordingAllowed } from "./BusinessCalls";
 import { EscalationControls, Transcript, isOpenEscalation } from "./BusinessProfile";
 import { Assignee, useRoster } from "./BusinessLeads";
+import ManageMenu from "./business/ManageMenu";
+import { ChipSelect } from "./ui/ChipSelect.jsx";
+import "./business/businessDetail.css";
 
 /* One place for every conversation: a list on the left, the thread on the right.
    Texts and emails can be answered here; calls show their summary and next steps. */
@@ -97,47 +100,59 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   };
   const name = personName(person) ?? "Unknown contact";
   const [icon, channelName] = CHANNEL[channel] ?? CHANNEL.other;
+  // Contact buttons open the person's own phone or mail app, and only where they have not opted out (NN-8).
+  const canCall = Boolean(person?.phone) && !person.do_not_contact && !person.do_not_call;
+  const canText = Boolean(person?.phone) && !person.do_not_contact && !person.do_not_sms;
+  const canEmail = Boolean(person?.email) && !person.do_not_contact && !person.do_not_email;
+  const locked = Boolean(busy) || !conversationReady;
+  const more = [
+    { key: "unread", label: "Mark unread", detail: "Show it as new in the list again", run: () => run("unread", () => supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }), "Marked unread.") },
+    ...(person ? [{ key: "profile", label: "Open profile", detail: `See everything about ${name}`, run: () => onOpenPerson(person.id) }] : []),
+  ];
 
   return (
     <div className="ba-inbox-pane">
       <header className="ba-inbox-head">
         <button type="button" className="ba-btn sm ba-inbox-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Back</button>
-        <div>
-          <strong>{person ? <button type="button" className="ba-namebtn strong" onClick={() => onOpenPerson(person.id)}>{name}</button> : name}</strong>
-          <small><Icon name={icon} size="sm" />{channelName}{c.subject ? `, ${c.subject}` : ""}</small>
+        <div className="ba-inbox-person">
+          <span className={`ba-avatar ${avatarHue(name)}`} aria-hidden="true">{person ? initials(name) : <Icon name="person" size="sm" />}</span>
+          <div>
+            <strong>{person ? <button type="button" className="ba-namebtn strong" onClick={() => onOpenPerson(person.id)}>{name}</button> : name}</strong>
+            <small><Icon name={icon} size="sm" />{channelName}{c.subject ? `, ${c.subject}` : ""}</small>
+          </div>
         </div>
-        <div className="ba-kn-head">
-          {c.ai_handled ? <Pill tone="indigo">Your AI receptionist is handling this</Pill> : <Pill tone="warning">A person is handling this</Pill>}
-          <button type="button" className="ba-btn sm" disabled={Boolean(busy) || !conversationReady}
-            onClick={() => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? "You took over from the AI receptionist." : "Handed back to the AI receptionist.")}>
-            {c.ai_handled ? "Take over" : "Hand back to AI receptionist"}
-          </button>
+        <div className="ba-inbox-actions">
+          {canCall && <a className="ba-btn sm ba-icon-btn" href={`tel:${person.phone}`} aria-label={`Call ${name}`} title="Call"><Icon name="call" size="sm" /></a>}
+          {canText && <a className="ba-btn sm ba-icon-btn" href={`sms:${person.phone}`} aria-label={`Text ${name}`} title="Text"><Icon name="sms" size="sm" /></a>}
+          {canEmail && <a className="ba-btn sm ba-icon-btn" href={`mailto:${person.email}`} aria-label={`Email ${name}`} title="Email"><Icon name="mail" size="sm" /></a>}
+          <ManageMenu icon id={`convo-more-${c.id}`} label={`More actions for ${name}`} disabled={locked} items={more} />
         </div>
       </header>
+      <div className="ba-inbox-handling">
+        {c.ai_handled ? <Pill tone="indigo">Your AI receptionist is handling this</Pill> : <Pill tone="warning">A person is handling this</Pill>}
+        <button type="button" className="ba-btn sm" disabled={locked}
+          onClick={() => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? "You took over from the AI receptionist." : "Handed back to the AI receptionist.")}>
+          {c.ai_handled ? "Take over" : "Hand back to AI receptionist"}
+        </button>
+      </div>
       {!conversationReady && <Notice error={conversationError || "Checking conversation status…"} onRetry={onRetryConversation} />}
       {error && <p className="ba-error" role="alert">{error}</p>}
       {threadError && <Notice error={`Couldn't load this conversation's messages. ${threadError}`} onRetry={reload} />}
       {data?.partial && <Notice error={data.notesFailed ? "Some messages or internal notes couldn't be loaded." : "Some messages couldn't be loaded."} onRetry={reload} />}
 
-      <div className="ba-inbox-controls">
-        <label className="ba-select"><span>Assigned to</span>
-          <select value={c.assigned_to ?? ""} disabled={Boolean(busy) || !conversationReady} onChange={(e) => update(e.target.value ? { p_assign_to: e.target.value } : { p_unassign: true }, "Assignment saved.")}>
-            <option value="">Unassigned</option>
-            {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-          </select>
-        </label>
-        <label className="ba-select"><span>Priority</span>
-          <select value={c.priority ?? "normal"} disabled={Boolean(busy) || !conversationReady} onChange={(e) => update({ p_priority: e.target.value }, "Priority saved.")}>
-            <option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option>
-          </select>
-        </label>
-        <label className="ba-select"><span>Status</span>
-          <select value={c.status} disabled={Boolean(busy) || !conversationReady} onChange={(e) => update({ p_status: e.target.value }, "Status saved.")}>
-            <option value="open">Open</option><option value="pending">Waiting on them</option><option value="closed">Closed</option>
-          </select>
-        </label>
-        <button type="button" className="ba-btn sm" disabled={Boolean(busy) || !conversationReady}
-          onClick={() => run("unread", () => supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }), "Marked unread.")}>Mark unread</button>
+      <div className="ba-inbox-props">
+        <ChipSelect label="Assigned to" value={c.assigned_to ?? ""} disabled={locked}
+          lead={c.assigned_to && roster.nameOf[c.assigned_to] ? <span className={`ba-avatar sm ${avatarHue(roster.nameOf[c.assigned_to])}`}>{initials(roster.nameOf[c.assigned_to])}</span> : <Icon name="person_add" size="sm" />}
+          options={[["", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]}
+          onChange={(v) => update(v ? { p_assign_to: v } : { p_unassign: true }, "Assignment saved.")} />
+        <ChipSelect label="Priority" value={c.priority ?? "normal"} disabled={locked}
+          tone={c.priority === "urgent" ? "danger" : c.priority === "high" ? "warning" : ""} lead={<Icon name="flag" size="sm" />}
+          options={[["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]]}
+          onChange={(v) => update({ p_priority: v }, "Priority saved.")} />
+        <ChipSelect label="Status" value={c.status} disabled={locked}
+          tone={c.status === "open" ? "info" : c.status === "pending" ? "warning" : "success"} lead={<span className="zv-chip-dot" />}
+          options={[["open", "Open"], ["pending", "Waiting on them"], ["closed", "Closed"]]}
+          onChange={(v) => update({ p_status: v }, "Status saved.")} />
       </div>
 
       <div className="ba-thread">
