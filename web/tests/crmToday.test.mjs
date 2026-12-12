@@ -38,3 +38,7 @@ test("on phones the odd last number card spans the row, inside the one narrow-sc
   assert.match(css.slice(i, i + 300), /\.td-kpis > :last-child:nth-child\(odd\) \{ grid-column: 1 \/ -1; \}/);
   assert.equal((css.match(/\.td-kpis \{ grid-template-columns: repeat\(2/g) ?? []).length, 1);
 });
+
+test("spam protection that isn't set up reads Not set up yet, not a failed load", () => {
+  assert.match(src, /state\.missing \? "Not set up yet" : "Couldn't load"/);
+});
