@@ -672,7 +672,7 @@ export function RecordSettingsPage({ workspace, types, loaded = true, canManage,
         <button type="button" className="ba-btn primary" onClick={() => setEditing("new")}><Icon name="add" size="sm" /> Add a type of record</button>
       </PageHead>
       <section className="ba-panel">
-        {loadError ? <div className="ba-panel-body"><Empty title={loadError}>Check your connection, then <button type="button" className="ba-btn sm" onClick={onChanged}>Try again</button></Empty></div>
+        {loadError ? <div className="ba-panel-body"><Empty icon="error" title={loadError}>Check your connection, then <button type="button" className="ba-btn sm" onClick={onChanged}>Try again</button></Empty></div>
           : !loaded ? <div className="ba-panel-body"><Empty title="Loading your records…" icon="hourglass_top" /></div>
           : types.length === 0 ? <div className="ba-panel-body"><Empty title="Nothing to customize yet">Your records appear here once your industry is set up.</Empty></div> : (
           <div className="ba-table-wrap" tabIndex={0}>
