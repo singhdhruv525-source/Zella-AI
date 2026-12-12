@@ -98,7 +98,7 @@ test("choosing another day clears the old day's data first", () => {
 test("between choosing a day and its load starting, cards wait instead of saying Couldn't load", () => {
   const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
   assert.match(src, /const \[loadingState, setLoading\] = useState\(true\);/);
-  assert.match(src, /const loading = loadingState \|\| \(loaded !== null && loaded\.day !== day\);/);
+  assert.match(src, /const loading = loadingState \|\| \(loaded !== null && loaded\.day !== day/);
 });
 
 test("the table layout card loads on its own, so the main read's failure never covers it", () => {
@@ -127,4 +127,10 @@ test("a failed refresh says the figures shown are the last ones loaded", () => {
 test("loadingState is declared before loading reads it (a read before would crash Today)", () => {
   const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
   assert.ok(src.indexOf("const [loadingState, setLoading] = useState(true);") < src.indexOf("const loading = loadingState ||"));
+});
+
+test("a new day whose load failed stops waiting and shows the failure", () => {
+  const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(src, /const loading = loadingState \|\| \(loaded !== null && loaded\.day !== day && !error\);/);
+  assert.ok(src.indexOf('const [error, setError] = useState("");') < src.indexOf("const loading = loadingState ||"), "error is declared before loading reads it");
 });
