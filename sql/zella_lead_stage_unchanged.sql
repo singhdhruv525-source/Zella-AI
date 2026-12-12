@@ -6,7 +6,8 @@
 -- task, and cancelled callbacks, reminders and quotes again. The rule belongs in the database, so every screen and worker
 -- gets it: a call with the stage the lead already has now returns at once, after the same permission and input checks.
 -- VERSION GUARD (DB-3): md5(prosrc) of public.zella_set_lead_stage(uuid,text,text,integer) must be production's
--- (fb66a7862606a00996c6b8a41425999b, sql/baseline) or this file's (759433c6998b14894af7fbf19b8b9da0).
+-- (fb66a7862606a00996c6b8a41425999b: the body in sql/baseline, which no file in sql/MANIFEST replaces; the same hash on
+-- tests/lib/build_live.sh's copy of production) or this file's (759433c6998b14894af7fbf19b8b9da0).
 -- WHO CAN DO WHAT AFTER: unchanged. Owners, admins, managers and staff (zella_can_edit) set stages; viewers and other
 -- businesses get NOT_ALLOWED; an erased customer gets CUSTOMER_ERASED; a bad stage BAD_STAGE; Lost without a reason
 -- REASON_REQUIRED. Those checks still run first, so an unchanged call is refused exactly as before when it should be.
