@@ -133,3 +133,8 @@ test("Clients: a new sort shows the table as busy (dimmed, aria-busy) until the 
   assert.match(pages, /<div className=\{`ba-table-wrap\$\{list\.loading \? " zv-table-busy" : ""\}`\} tabIndex=\{0\} aria-busy=\{list\.loading \|\| undefined\}>/);
   assert.match(kitCss, /\.zv-table-busy \{ opacity: 0\.55; pointer-events: none; \}/);
 });
+
+test("bulk Move to skips leads already in that stage, so converting twice never re-runs on the server (even before #788 is live)", () => {
+  const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
+  assert.match(src, /bulk\("Stage changed", \(id\) => supabase\.rpc\("zella_set_lead_stage", \{ p_customer_id: id, p_stage: v \}\),\s*\(p\) => p\?\.lead_stage === v, "already had that stage"\)/);
+});
