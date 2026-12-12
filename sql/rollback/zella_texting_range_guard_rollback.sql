@@ -36,8 +36,11 @@ begin
     end if;
   end loop;
   p := to_regprocedure('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)');
+  -- e33b6272: production's own since the 9 Dec 2026 deploy (none of the texting files applied), the state a repeat
+  -- run meets once the sender is rolled back too (cd8574c3 was production's before)
   if p is not null and md5(pg_get_functiondef(p)) not in ('2c1420a632b7aa6dfbfcf8377bb789fb', 'd4822732a8572cb7b921278f3398c90f', 'cd8574c3645cfd3137b0641806a3ae2c',
-                                                          '4e198fda7b1958308d41b112b535013d', 'e0da1b39d78d6334df92c52c1cdb7467') then
+                                                          '4e198fda7b1958308d41b112b535013d', 'e0da1b39d78d6334df92c52c1cdb7467',
+                                                          'e33b6272cc3ec06e59685e3ac84c7ae6') then
     raise exception 'ROLLBACK_DRIFT: public.zella_log_outbound_sms has changed since this migration';
   end if;
   -- the work envelope (owner ruling on #736): zella_text_item_finish is this file's 540b2de1 or the sender's 0b4ae294;
