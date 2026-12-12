@@ -136,8 +136,9 @@ function TableLayoutCard({ workspace, tz, refresh, onGo }) {
   const [section, setSection] = useState(null);
   useEffect(() => {
     let live = true;
+    setState((s) => ({ ...s, loading: true }));   // a refresh: the last floor plan stays, dimmed and marked busy
     supabase.rpc("zella_table_board", { p_business_id: workspace.id }).then(({ data, error }) => {
-      if (live) setState({ data: error ? null : data, error: error ? friendly(error) : "" });
+      if (live) setState({ data: error ? null : data, error: error ? friendly(error) : "", loading: false });
     });
     return () => { live = false; };
   }, [workspace.id, refresh]);
@@ -154,7 +155,7 @@ function TableLayoutCard({ workspace, tz, refresh, onGo }) {
       {state.error ? <Empty icon="error" title="Couldn't load the tables">{state.error}</Empty>
         : !state.data ? <Empty title={LOADING} />
         : !tables.length ? <Empty icon="table_restaurant" title="No tables yet">Add them in Settings → Tables and seating.</Empty>
-        : <FloorPlan compact tables={tables.filter((t) => t.section === show)} onSelect={() => onGo("tables")} label={`${show} floor plan`} tz={tz} formatTime={formatTime} />}
+        : <div className={state.loading ? "td-layout-busy" : undefined} aria-busy={state.loading || undefined}><FloorPlan compact tables={tables.filter((t) => t.section === show)} onSelect={() => onGo("tables")} label={`${show} floor plan`} tz={tz} formatTime={formatTime} /></div>}
     </Card>
   );
 }
@@ -474,8 +475,10 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
     return undefined;
   };
   const todayTasks = (data?.tasks ?? []).filter((t) => !views.get(t.id)?.hidden);
-  // tasks ticked on a phone are hidden while their Undo is offered: the card says so instead of "Nothing to follow up"
-  const tasksWaitingUndo = (data?.tasks ?? []).length > todayTasks.length;
+  // tasks ticked on a phone are hidden while their Undo is offered, and after it is sent until Today reads again: the card
+  // says so instead of "Nothing to follow up", and offers Undo only while a change still waits (store.has)
+  const hiddenTasks = (data?.tasks ?? []).filter((t) => views.get(t.id)?.hidden);
+  const tasksWaitingUndo = hiddenTasks.some((t) => store.has(t.id));
   const person = (id, label) => (id && onOpenPerson ? <button type="button" className="ba-namebtn" onClick={() => onOpenPerson(id)}>{label}</button> : <span>{label}</span>);
 
   const now = Date.now();
@@ -691,7 +694,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 );
               })}
             </ul>
-          ) : <Empty icon="task_alt" title={loading && !data ? LOADING : tasksWaitingUndo ? "Marked done" : "Nothing to follow up"}>{!loading && (tasksWaitingUndo ? "Use Undo in the message below to bring a task back." : "Tasks from calls, leads and your team appear here.")}</Empty>}
+          ) : <Empty icon="task_alt" title={loading && !data ? LOADING : hiddenTasks.length ? "Marked done" : "Nothing to follow up"}>{!loading && (tasksWaitingUndo ? "Use Undo in the message below to bring a task back." : hiddenTasks.length ? "Saved. The list updates when Today reads again." : "Tasks from calls, leads and your team appear here.")}</Empty>}
         </Card>
 
         {scheduling && <Card title={`Upcoming ${bookingWord.toLowerCase()}`} action={<button type="button" className="ba-btn sm" onClick={() => onGo("calendar")}>View all</button>}>
