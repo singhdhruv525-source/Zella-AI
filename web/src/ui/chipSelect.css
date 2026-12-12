@@ -21,4 +21,4 @@
 .zv-chip-select:has(select:focus-visible) .zv-chip-face { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 .zv-chip-select.disabled { opacity: 0.5; }
 .zv-chip-select.disabled select { cursor: not-allowed; }
-@media (max-width: 760px) { .zv-chip-face { min-height: 44px; } }
+@media (max-width: 860px) { .zv-chip-face { min-height: var(--zella-tap-min); } }
