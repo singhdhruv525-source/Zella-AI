@@ -116,7 +116,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
           </label>
         </div>
 
-        {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : !rows.length ? (
+        {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : error && !data ? null : !rows.length ? (
           <div className="ba-panel-body">
             <Empty icon={searching || source !== "all" ? "search_off" : isLeads ? "filter_alt" : "group"}
               title={searching || source !== "all" ? "No matches" : isLeads ? "No leads to follow up" : `No ${term("customers").toLowerCase()} yet`}
@@ -710,7 +710,7 @@ export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
       </PageHead>
       <Notice error={error} onRetry={reload} />
       <section className="ba-panel">
-        {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : !rows.length ? (
+        {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : error && !data ? null : !rows.length ? (
           <div className="ba-panel-body"><Empty title="No conversations yet">Texts and emails from your {makeTerm(workspace)("customers").toLowerCase()} will appear here.</Empty></div>
         ) : (
           <ul className="ba-threads">
