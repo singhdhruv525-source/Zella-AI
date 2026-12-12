@@ -8,9 +8,11 @@
 # U6 content reviewer (calls.content), U7 billing (billing.view, billing.manage). Every one has businesses.view.
 # Businesses: A and B (beauty salon, live), C (dental, live: a regulated industry), S (beauty salon, still in setup,
 # phone (512) 555-0100). Numbers: NA (A's), NB (B's), NS (S's).
+# AIPHONE_UNTIL=<file> (optional) builds production just before that applied file (build_live.sh --until), for a
+# suite whose own file is already in sql/MANIFEST; unset, the build is production now, as before.
 set -uo pipefail
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" ${AIPHONE_UNTIL:+--until "$AIPHONE_UNTIL"} || exit 1
 # a suite that drops only what it made records its database here, right after it is made and before anything else can fail
 declare -F zella_after_build > /dev/null && zella_after_build
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")

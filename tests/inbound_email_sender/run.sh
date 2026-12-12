@@ -7,10 +7,13 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=zpr_inbound_sender_$$   # one database per run, dropped at the end
+# a run-unique template name: build_live.sh checks the template name even with --until (which builds none), so the
+# shared default zlive, claimed by another run, would refuse this one (CodeAnt on #769)
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-${DB}_tpl}
 . "$REPO/tests/lib/isolated_guard.sh"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
-bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null
+bash "$REPO/tests/lib/build_live.sh" "$DB" --until zella_inbound_email_sender > /dev/null
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off)
 MIG="$REPO/sql/zella_inbound_email_sender.sql"
 RB="$REPO/sql/rollback/zella_inbound_email_sender_rollback.sql"

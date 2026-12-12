@@ -7,8 +7,12 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zt_admin_documents
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+# run-unique names (the database and build_live.sh's template), claimed for the whole run (tests/lib/name_claim.sh,
+# #740): concurrent runs never share or drop each other's database; only what this run made is dropped (CodeAnt on #750)
+ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zt_admin_documents_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_admin_documents_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"; zclaim_init "$DB" "$ZPG_TEMPLATE"
+# the state just before sql/zella_industry_identity.sql (applied 9 Dec 2026, sql/MANIFEST), which this suite applies itself
+zclaim_build --until zella_industry_identity || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -140,12 +144,33 @@ AUD=$(q "select action || '|' || business_id || '|' || user_id || '|' || entity_
 [ "$(decide 1 "$A_REG" verify null "$ALL" verified)" = NO_CHANGE ] && ok "verifying a verified document again: NO_CHANGE" || bad "no change"
 [ "$(q "select status from public.business_verification_documents where id = '$A_REG'")/$(q "select count(*) from public.audit_logs where entity_id = '$A_REG'")" = verified/1 ] && ok "the first decision stands, recorded once" || bad "first decision"
 
+# Overlapping sessions, lock-synchronized, never by sleeps (CodeAnt on #750): hold_begin runs a statement in its own
+# session (run-unique application_name, fed through a fifo) and returns once that session holds what it took (idle in its
+# open transaction); until_waits returns once the named session waits on a lock (pg_locks after
+# pg_stat_clear_snapshot()); hold_end commits it. Every job is waited for by its own pid: a bare wait would also wait
+# for the claim session (tests/lib/name_claim.sh).
+seen() { q "select pg_stat_clear_snapshot(); $1" | tail -1; }
+hold_begin() {
+  HAPP="zad_hold_$$_$RANDOM"; HDIR=$(mktemp -d); mkfifo "$HDIR/in"
+  PGAPPNAME=$HAPP "${P[@]}" < "$HDIR/in" > /dev/null 2>&1 & HPID=$!
+  exec {HIN}> "$HDIR/in"; ( printf 'begin;\n%s;\n' "$1" >&"$HIN" ) 2> /dev/null
+  local i; for i in $(seq 1 600); do [ "$(seen "select count(*) from pg_stat_activity where application_name = '$HAPP' and state = 'idle in transaction'")" = 1 ] && return 0; sleep 0.05; done
+  return 1; }
+hold_end() { ( printf 'commit;\n\\q\n' >&"$HIN" ) 2> /dev/null; exec {HIN}>&-; wait "$HPID"; rm -rf "$HDIR"; HPID=""; HDIR=""; }
+# a run that stops between hold_begin and hold_end still ends the holding session and removes its fifo (CodeAnt on #750)
+HPID=""; HDIR=""
+zclaim_on_exit() { [ -z "$HPID" ] || kill "$HPID" 2> /dev/null; [ -z "$HDIR" ] || rm -rf "$HDIR"; }
+until_waits() { local i; for i in $(seq 1 600); do
+  [ "$(seen "select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$1' and not l.granted")" -ge 1 ] && return 0
+  kill -0 "$2" 2> /dev/null || return 1; sleep 0.05; done; return 1; }
+
 # ---- two reviewers at the same moment: the second waits for the first and is refused
-"${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}1','role','authenticated','aal','aal2')::text, true); set local role authenticated;
-  select public.zella_admin_document_decide('$B_TAX', 'verify', null, '$ALL'::jsonb, 'pending_review'); select pg_sleep(1.5); commit;" > /dev/null 2>&1 &
-sleep 0.5
-RACE=$(decide 5 "$B_TAX" reject 'Not the right document' null pending_review); wait
-[ "$RACE" = STALE ] && [ "$(q "select status from public.business_verification_documents where id = '$B_TAX'")" = verified ] && ok "concurrent decisions: the first wins, the second is STALE" || bad "race: $RACE / $(q "select status from public.business_verification_documents where id = '$B_TAX'")"
+hold_begin "select set_config('request.jwt.claims', json_build_object('sub','${U}1','role','authenticated','aal','aal2')::text, true); set local role authenticated;
+  select public.zella_admin_document_decide('$B_TAX', 'verify', null, '$ALL'::jsonb, 'pending_review')" || bad "the first reviewer's decision never held its row"
+RAPP="zad_second_$$_$RANDOM"; ROUT=$(mktemp)
+( export PGAPPNAME=$RAPP; decide 5 "$B_TAX" reject 'Not the right document' null pending_review > "$ROUT" ) & RPID=$!
+until_waits "$RAPP" "$RPID"; w=$?; hold_end; wait "$RPID"; RACE=$(cat "$ROUT"); rm -f "$ROUT"
+[ $w = 0 ] && [ "$RACE" = STALE ] && [ "$(q "select status from public.business_verification_documents where id = '$B_TAX'")" = verified ] && ok "concurrent decisions: the first wins, the second is STALE" || bad "race: $RACE / $(q "select status from public.business_verification_documents where id = '$B_TAX'")"
 
 # ---- reject: the reason is stored, the owner's identity step counts it (the existing trigger)
 q "insert into public.owner_onboarding (business_id, current_step) values ('$BA', 'identity')" > /dev/null
@@ -208,14 +233,15 @@ q "create table public.zt_kept_checks as select id, review_checks from public.bu
    update public.business_verification_documents set review_checks = null where review_checks is not null;
    drop index public.business_verification_documents_status_idx" > /dev/null
 RACE=$(q "select id from public.zt_kept_checks order by id limit 1")
-"${P[@]}" -c "begin; update public.business_verification_documents d set review_checks = k.review_checks from public.zt_kept_checks k
-  where d.id = k.id and k.id = '$RACE'; select pg_sleep(2); commit;" > /dev/null &
-sleep 0.5
-"${P[@]}" -f "$RB" > /dev/null 2>&1; wait
-[ "$(col)" = 1 ] && [ "$(q "select count(*) from public.business_verification_documents where review_checks is not null")" = 1 ] \
+hold_begin "update public.business_verification_documents d set review_checks = k.review_checks from public.zt_kept_checks k
+  where d.id = k.id and k.id = '$RACE'" || bad "the checklist save never held its row"
+RAPP="zad_rb_$$_$RANDOM"
+( PGAPPNAME=$RAPP "${P[@]}" -f "$RB" > /dev/null 2>&1 ) & RPID=$!
+until_waits "$RAPP" "$RPID"; w=$?; hold_end; wait "$RPID"
+[ $w = 0 ] && [ "$(col)" = 1 ] && [ "$(q "select count(*) from public.business_verification_documents where review_checks is not null")" = 1 ] \
   && ok "a checklist stored while the rollback runs is kept with its column" || bad "rollback race: column $(col), the checklist stored during the rollback was lost"
 [ "$(col)" = 1 ] || q "alter table public.business_verification_documents add column review_checks jsonb" > /dev/null
 q "update public.business_verification_documents d set review_checks = k.review_checks from public.zt_kept_checks k where d.id = k.id;
    drop table public.zt_kept_checks" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 2/1/1 ] && ok "applies again after the race check" || bad "apply after race: $(state)"
-echo "$fails failed"; [ $fails -eq 0 ]
+echo "$fails failed"; ZCLAIM_STATUS=$fails; [ $fails -eq 0 ]
