@@ -269,7 +269,7 @@ function Empty({ title, children, icon = "inbox", action }) {
 // refresh: changes when the workspace asks for fresh data (Refresh, pull to refresh); Today reads again without being
 // remounted, so its chosen day and filter stay. onTaskDone: after a task is completed here (the bell and "Needs you
 // now" read again).
-export default function BusinessToday({ workspace, industry, operations = [], capabilities, canEdit = true, onAddLead, onBook, onGo, onNotice, onOpenPerson, refresh = 0, onTaskDone }) {
+export default function BusinessToday({ workspace, industry, operations = [], capabilities, canEdit = true, onAddLead, onBook, onGo, onNotice, onOpenPerson, refresh = 0, onTaskDone, onDayChange }) {
   // What this business does (zella_capabilities). A shop or a firm without bookings gets no booking cards or buttons.
   const scheduling = capabilityOn(capabilities, "scheduling");
   const checkinsOn = scheduling && capabilityOn(capabilities, "checkins");
@@ -291,6 +291,8 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
 
   const today = todayInput(tz);
   const [day, setDay] = useState(today);
+  // the app's phone New booking books on the day shown here
+  useEffect(() => { onDayChange?.(day); }, [day, onDayChange]);
   const [tab, setTab] = useState("all");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
