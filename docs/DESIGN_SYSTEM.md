@@ -444,6 +444,13 @@ One loader and one empty state for the admin dashboard, the CRM, settings and se
 - **Plain words for codes** (`web/src/copy/plainWords.js`): `setupStageWords` turns `businesses.onboarding_status`
   into words ("Business details saved"); an unknown code reads "Setup in progress", never the code.
 
+## Number cards (owner, 13 Dec 2026: "nothing should be plain")
+
+Every number card in the CRM and the admin dashboard has a small tinted icon tile (`--zella-primary-soft` behind a
+`--zella-primary` icon, 32 px, radius 9) beside its label, with the number below and its change under it. This replaces
+the 25 Nov 2026 rule of a small grey icon with no tile. A card that failed to load says "Couldn't load"; one whose
+source isn't set up says "Not set up yet"; neither ever shows "Not available". No change line under two empty weeks.
+
 ## Shared components (every new admin page uses these)
 
 All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styles/components.css`.

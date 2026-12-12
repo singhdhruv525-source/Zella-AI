@@ -258,7 +258,7 @@ function NeedsRecordCard({ workspace, tz, canEdit, onGo, onNotice }) {
 const LOADING = "Loading…";
 function Empty({ title, children, icon = "inbox", action }) {
   if (title === LOADING) return <ZellaLoader />;
-  return <EmptyState compact icon={icon} title={title} action={action}>{children}</EmptyState>;
+  return <EmptyState compact icon={icon} title={title} action={action} alert={icon === "error"}>{children}</EmptyState>;
 }
 
 // refresh: changes when the workspace asks for fresh data (Refresh, pull to refresh); Today reads again without being
