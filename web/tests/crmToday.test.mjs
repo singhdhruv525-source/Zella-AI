@@ -59,3 +59,8 @@ test("New booking from Today books on the day being looked at; a missing spam ta
   const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
   assert.match(app, /else if \(opts\?\.date\) setBookInitial\(\{ date: opts\.date \}\);/);
 });
+
+test("when Today's main read fails, every card built from it says Couldn't load instead of looking empty", () => {
+  assert.match(src, /<TodayFailed\.Provider value=\{!loading && !data\}>/);
+  assert.match(src, /if \(failed\) return <EmptyState compact alert icon="error" title="Couldn't load this card">/);
+});
