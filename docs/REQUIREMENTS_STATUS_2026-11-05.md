@@ -37,7 +37,7 @@ capacity. Until then the receptionist can't honour them.
 | --- | --- | --- |
 | No silent substitution of channels | built: AI-call reminders, confirmations and waitlist offers are held for the owner (applied). **W2** (staff-unavailable "email" saved as text) is fixed in the wizard and server | [det] tests/channel; code review |
 | Consent, quiet hours, opt-out, duplicate prevention, settings re-planned on change | existing (applied 5 Nov) | [det] tests/messaging; docs/MESSAGING_POLICY_2026-11-05.md |
-| Retries, and eligibility re-checked before sending | existing for texts and reminders | docs/MESSAGING_EXECUTION_AUDIT_2026-11-05.md |
+| Retries, and eligibility re-checked before sending | existing for texts and reminders | docs/archive/MESSAGING_EXECUTION_AUDIT_2026-11-05.md |
 | Actually sending | **off**: all n8n workflows inactive, no SMS or email provider test | [config] |
 
 ## 3. Business rules, CRM editing and automatic sync

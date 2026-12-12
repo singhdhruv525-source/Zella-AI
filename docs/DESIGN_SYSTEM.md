@@ -404,8 +404,8 @@ and security stay plain and serious, one line each (see Writing guide above):
 ## Emails (owner decision MA4, 2 Dec 2026)
 
 One layout for every email to a business and its team; a catalogue entry says what to show, never how (no HTML, no
-colors, no industry branch). Approved mock-up: the email and PDF mock-up of 2 Dec 2026. Samples:
-`docs/admin/screenshots/emails/` (600 and 375 px, light and dark).
+colors, no industry branch). Approved mock-up: the email and PDF mock-up of 2 Dec 2026. Samples (600 and
+375 px, light and dark): removed on 9 Dec 2026, in git history (`docs/admin/screenshots/emails/`).
 
 - **Anatomy.** The official Zella Voice logo (`/brand/zella-voice-logo-sidebar.png`, 140 by 29, alt "Zella Voice"; the
   white file in dark mode; never the wordmark alone), the business's logo from brand-assets (https only) or a tinted
