@@ -84,10 +84,12 @@ const SPAM_ROLES = ["owner", "admin", "manager"];
 function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
   const [state, setState] = useState({ loading: true });
   const allowed = SPAM_ROLES.includes(workspace.role);
+  // the answer names the query it belongs to, so a new day, business or refresh shows the loader from its first draw
+  const queryKey = `${workspace.id}|${day}|${tz}|${refresh}`;
   useEffect(() => {
     if (!allowed) return undefined;
     let live = true;
-    setState({ loading: true });   // a new day, refresh or business: never the last query's count shown as current
+    setState({ key: queryKey, loading: true });   // a new day, refresh or business: never the last query's count shown as current
     const cur = dayBounds(day, tz);
     const prev = dayBounds(addDays(day, -7), tz);
     const ask = (b) => supabase.rpc("zella_spam_overview", { p_business_id: workspace.id, p_from: b.start.toISOString(), p_to: b.end.toISOString() });
@@ -96,33 +98,36 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
       if (a.error) {
         // not deployed yet: the function (PGRST202) or the table behind it (42P01) is missing
         const missing = a.error.code === "PGRST202" || a.error.code === "42P01" || /could not find the function/i.test(a.error.message ?? "");
-        setState({ loading: false, missing, failed: !missing });
+        setState({ key: queryKey, loading: false, missing, failed: !missing });
       } else {
-        setState({ loading: false, data: a.data, prev: b.error ? null : b.data });
+        setState({ key: queryKey, loading: false, data: a.data, prev: b.error ? null : b.data });
       }
     });
     return () => { live = false; };
+    // queryKey is made of these same inputs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, workspace.id, day, tz, refresh]);
   if (!allowed) return null;
-  const d = state.data;
-  const change = d && state.prev && trend(d.total, state.prev.total, false);
+  const current = state.key === queryKey ? state : { loading: true };
+  const d = current.data;
+  const change = d && current.prev && trend(d.total, current.prev.total, false);
   return (
     <button type="button" className="ba-kpi td-kpi td-kpi-link td-kpi-spam" onClick={onOpen}
       aria-label={d ? `Spam: ${d.total} suspected, ${d.unreviewed} to review. Open Spam protection`
-        : state.loading ? "Spam: loading. Open Spam protection"
-        : state.missing ? "Spam: not set up yet. Open Spam protection" : "Spam: couldn't load. Open Spam protection"}>
+        : current.loading ? "Spam: loading. Open Spam protection"
+        : current.missing ? "Spam: not set up yet. Open Spam protection" : "Spam: couldn't load. Open Spam protection"}>
       <span className="td-kpi-icon"><Icon name="gpp_maybe" /></span>
       <div className="td-kpi-body">
         <span className="td-kpi-label">Spam</span>
         <div className="td-kpi-row">
-          {(state.loading || d) && <span className="ba-kpi-value">{state.loading ? "…" : <CountUp value={d.total} />}</span>}
+          {(current.loading || d) && <span className="ba-kpi-value">{current.loading ? "…" : <CountUp value={d.total} />}</span>}
           {d && d.unreviewed > 0 && <span className="td-spam-new">{d.unreviewed} to review</span>}
           {d && !d.unreviewed && change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
             </span>
           )}
-          {!state.loading && !d && <span className="td-kpi-failed">{state.missing ? "Not set up yet" : "Couldn't load"}</span>}
+          {!current.loading && !d && <span className="td-kpi-failed">{current.missing ? "Not set up yet" : "Couldn't load"}</span>}
         </div>
       </div>
     </button>
