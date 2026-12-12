@@ -194,6 +194,9 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                   const name = personName(p) ?? "Unnamed";
                   const stage = leadStage(p);
                   const col = COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
+                  // the person's own phone or mail app, and only where they have not opted out (NN-8)
+                  const canCall = Boolean(p.phone) && !p.do_not_contact && !p.do_not_call;
+                  const canEmail = Boolean(p.email) && !p.do_not_contact && !p.do_not_email;
                   return (
                     <tr key={p.id} onClick={() => setOpenId(p.id)}>
                       <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><button type="button" className="ba-namebtn strong ba-cell-truncate" title={name} onClick={(e) => { e.stopPropagation(); setOpenId(p.id); }}>{name}</button>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small className="ba-cell-truncate" title={p.phone ? formatPhone(p.phone) : p.email ?? ""}>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {roster.nameOf[p.assigned_to] ?? "Unassigned"}</small><small className="ba-phone-only">{isOverdue(p) ? "Overdue" : p.next_follow_up_at ? `Next ${formatDay(p.next_follow_up_at, tz)}` : "No follow up planned"}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "never contacted"}</small></div></div></td>
@@ -203,11 +206,11 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                       <td className="ba-wide">{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Never</span>}</td>
                       <td className="ba-wide">{isOverdue(p) ? <span className="ba-flag"><Icon name="schedule" size="sm" />Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>
                       <td className="col-actions">
-                        {p.phone
+                        {canCall
                           ? <a className="ba-btn sm" href={`tel:${p.phone}`} onClick={(e) => e.stopPropagation()} aria-label={`Call ${name}`}><Icon name="call" size="sm" /><span className="ba-btn-label">Call</span></a>
-                          : p.email
+                          : canEmail
                             ? <a className="ba-btn sm" href={`mailto:${p.email}`} onClick={(e) => e.stopPropagation()} aria-label={`Email ${name}`}><Icon name="mail" size="sm" /><span className="ba-btn-label">Email</span></a>
-                            : null}
+                            : p.do_not_contact || p.do_not_call || p.do_not_email ? <span className="ba-muted">Opted out</span> : null}
                       </td>
                     </tr>
                   );
