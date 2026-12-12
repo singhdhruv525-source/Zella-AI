@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChipSelect } from "./ui/ChipSelect.jsx";
+import { SortHeader } from "./ui/table/TableKit.jsx";
 import { ZellaLoader } from "./ui/ZellaLoader";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, avatarHue, initials, personName } from "./BusinessUI";
@@ -30,6 +31,9 @@ import { formatPhone, formatTimeZone, phoneMatches } from "./lib/format";
 /* Leads and people                                                    */
 /* ------------------------------------------------------------------ */
 
+// Clients sort keys and the columns each orders by (server side).
+const CLIENT_SORT = { name: ["first_name", "last_name"], added: ["created_at"], last: ["last_contacted_at"] };
+
 function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
   const term = makeTerm(workspace);
   const isLeads = mode === "leads";
@@ -38,14 +42,13 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
   const [page, setPage] = useState(0);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState("");
+  // A header click sorts on the server, so the order covers every client loaded, not just this page.
+  const [sort, setSort] = useState(null);
   const { data, error, loading, reload } = useLoad(async () => {
-    return orThrow(await supabase
-      .from("customers")
-      .select("*")
-      .eq("business_id", workspace.id)
-      .order("created_at", { ascending: false })
-      .limit(1000));
-  }, [workspace.id, refreshKey]);
+    let req = supabase.from("customers").select("*").eq("business_id", workspace.id);
+    (sort ? CLIENT_SORT[sort.key] : ["created_at"]).forEach((col) => { req = req.order(col, { ascending: sort ? sort.dir === "asc" : false, nullsFirst: false }); });
+    return orThrow(await req.limit(1000));
+  }, [workspace.id, refreshKey, sort?.key, sort?.dir]);
 
   const rows = useMemo(() => {
     const q = (query ?? "").trim().toLowerCase();
@@ -130,7 +133,13 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
             <div className="ba-table-wrap" tabIndex={0}>
               <table className="ba-table">
                 <thead>
-                  <tr><th>Name</th><th>Phone</th><th>Source</th><th>Added</th><th>Last contacted</th><th /></tr>
+                  <tr>
+                    <SortHeader label="Name" col="name" sort={sort} onSort={setSort} />
+                    <th scope="col">Phone</th><th scope="col">Source</th>
+                    <SortHeader label="Added" col="added" sort={sort} onSort={setSort} />
+                    <SortHeader label="Last contacted" col="last" sort={sort} onSort={setSort} />
+                    <th />
+                  </tr>
                 </thead>
                 <tbody>
                   {visible.map((p) => {
@@ -146,7 +155,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
                         <td>{p.phone ? formatPhone(p.phone) : <span className="ba-muted">No phone</span>}</td>
                         <td><Pill tone="indigo">{sourceLabel(p.source)}</Pill></td>
                         <td>{timeAgoLabel(p.created_at)}</td>
-                        <td>{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Not yet</span>}</td>
+                        <td>{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Never</span>}</td>
                         <td className="ba-actions" onClick={(e) => e.stopPropagation()}>
                           {p.phone && <a className="ba-btn sm" href={`tel:${p.phone}`} aria-label={`Call ${name}`}><Icon name="call" size="sm" /></a>}
                         </td>

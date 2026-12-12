@@ -22,7 +22,7 @@ test("the same name always gets the same of six tints", () => {
 
 test("missing phone and never contacted read calmly, never None or a warning", () => {
   assert.match(pages, /<span className="ba-muted">No phone<\/span>/);
-  assert.match(pages, /<span className="ba-muted">Not yet<\/span>/);
+  assert.match(pages, /<span className="ba-muted">Never<\/span>/);
   assert.doesNotMatch(pages, /: "None"\}/);
   assert.doesNotMatch(pages, /<span className="ba-flag">Not yet<\/span>/);
 });
