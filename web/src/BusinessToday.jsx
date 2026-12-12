@@ -93,7 +93,8 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
     Promise.all([ask(cur), ask(prev)]).then(([a, b]) => {
       if (!live) return;
       if (a.error) {
-        const missing = a.error.code === "PGRST202" || /could not find the function/i.test(a.error.message ?? "");
+        // not deployed yet: the function (PGRST202) or the table behind it (42P01) is missing
+        const missing = a.error.code === "PGRST202" || a.error.code === "42P01" || /could not find the function/i.test(a.error.message ?? "");
         setState({ loading: false, missing, failed: !missing });
       } else {
         setState({ loading: false, data: a.data, prev: b.error ? null : b.data });
@@ -491,7 +492,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
             <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label="Day to show" />
           </label>
           {!isToday && <button type="button" className="ba-btn" onClick={() => setDay(today)}>Today</button>}
-          {canEdit && scheduling && <button type="button" className="ba-btn primary" onClick={() => onBook()}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</button>}
+          {canEdit && scheduling && <button type="button" className="ba-btn primary" onClick={() => onBook({ date: day })}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</button>}
           {canEdit && (scheduling && cfg.walkIn
             ? <button type="button" className="ba-btn" onClick={() => onBook({ walkIn: true })}><Icon name="directions_walk" size="sm" />Walk in</button>
             : <button type="button" className={`ba-btn ${scheduling ? "" : "primary"}`} onClick={onAddLead}><Icon name="person_add" size="sm" />Add lead</button>)}
@@ -583,7 +584,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
           ) : (
             <Empty icon={!loading && !data ? "error" : "event"} title={loading && !data ? LOADING : !data ? `Couldn't load ${bookingWord.toLowerCase()}` : `No ${bookingWord.toLowerCase()} ${tab === "all" ? dayLabel : "here"}`}
               action={!loading && data && tab === "all" && canEdit
-                ? <button type="button" className="ba-btn primary sm" onClick={() => onBook()}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</button> : null}>
+                ? <button type="button" className="ba-btn primary sm" onClick={() => onBook({ date: day })}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</button> : null}>
               {!loading && data && tab === "all" && canEdit && "Bookings your AI receptionist or your team make show up here."}
             </Empty>
           )}
