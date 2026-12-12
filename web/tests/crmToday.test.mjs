@@ -138,3 +138,9 @@ test("a new day whose load failed stops waiting and shows the failure; an older 
   assert.match(src, /setFailure\(\{ day, text: friendly\(err\) \}\)/);
   assert.ok(src.indexOf("const [failure, setFailure] = useState(null);") < src.indexOf("const loading = loadingState ||"), "failure is declared before loading reads it");
 });
+
+test("Refresh and Try again read the table board again even when the main read failed", () => {
+  const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  // keyed on the page's refresh round, not on the main read's data (which stays the same when that read fails)
+  assert.match(src, /<TableLayoutCard workspace=\{workspace\} tz=\{tz\} refresh=\{`\$\{refresh\}:\$\{tableRound\}`\} onGo=\{onGo\} \/>/);
+});

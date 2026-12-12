@@ -632,7 +632,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
           )}
         </Card>
 
-        {tablesOn && <TodayFailed.Provider value={false}><TableLayoutCard workspace={workspace} tz={tz} refresh={data} onGo={onGo} /></TodayFailed.Provider>}
+        {tablesOn && <TodayFailed.Provider value={false}><TableLayoutCard workspace={workspace} tz={tz} refresh={`${refresh}:${tableRound}`} onGo={onGo} /></TodayFailed.Provider>}
 
         <WeekChart week={data?.week} loading={loading && !data} selected={day} onOpen={() => onGo("calls")} />
 
