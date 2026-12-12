@@ -623,7 +623,9 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
       {!loading && data && !onGrid.length && !blocks.length && view !== "agenda" && (
         <Empty icon="event" title={`No ${term("appointments").toLowerCase()} here`}
           action={<button type="button" className="ba-btn sm" onClick={() => { setStatusFilter("all"); setQuery(""); setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who }); }}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>}>
-          Click an empty time to book one, or let your AI receptionist fill the calendar.
+          {view === "month"
+            ? "Choose a day to see its times and book one, or let your AI receptionist fill the calendar."
+            : "Click an empty time to book one, or let your AI receptionist fill the calendar."}
         </Empty>
       )}
 
