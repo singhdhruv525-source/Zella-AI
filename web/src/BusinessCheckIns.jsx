@@ -81,7 +81,7 @@ const Card = ({ a, column, data, working, nowMs, onOpenPerson, tz, staffName, st
         <div className="ba-item-staff">
           <ChipSelect label="Provider" value={a.staff_id ?? ""} disabled={busy} lead={<Icon name="badge" size="sm" />}
             onChange={(v) => v && act(a, "assign", "Provider assigned.", { staffId: v })}
-            options={[["", "Not assigned"], ...staff.filter((m) => m.is_active || m.id === a.staff_id).map((m) => [m.id, m.name])]} />
+            options={[...(a.staff_id ? [] : [["", "Not assigned"]]), ...staff.filter((m) => m.is_active || m.id === a.staff_id).map((m) => [m.id, m.name])]} />
         </div>
       )}
 

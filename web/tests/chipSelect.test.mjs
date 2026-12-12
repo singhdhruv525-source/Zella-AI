@@ -69,3 +69,7 @@ test("records' Show chip leaves out a status whose key is a reserved filter (ope
 test("a profile assigned to someone off the active team list reads Team member and keeps the assignment", () => {
   assert.match(read("BusinessProfile.jsx"), /<ChipSelect label="Assigned to" value=\{person\.assigned_to \?\? ""\}[^>]*missing="Team member"/);
 });
+
+test("a check in card offers Not assigned only while nobody is assigned, since there is no unassign action", () => {
+  assert.match(read("BusinessCheckIns.jsx"), /options=\{\[\.\.\.\(a\.staff_id \? \[\] : \[\["", "Not assigned"\]\]\), \.\.\.staff/);
+});
