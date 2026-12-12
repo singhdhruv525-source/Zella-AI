@@ -240,7 +240,12 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
         )}
       </div>
 
-      {list.status === "loading" || (list.loading && !data) ? <ZellaLoader /> : list.status === "failed" ? null : !leads.length ? (
+      {list.status === "loading" || (list.loading && !data) ? <ZellaLoader /> : list.status === "failed" ? null : !leads.length && list.page > 0 ? (
+        <Empty icon="person_add" title="Nothing more on this page"
+          action={<button type="button" className="ba-btn sm" onClick={list.first}>Back to the first page</button>}>
+          Some leads were moved or removed since this list loaded.
+        </Empty>
+      ) : !leads.length ? (
         <Empty icon={filtered ? "search_off" : "person_add"} title={filtered ? "No matches" : "No leads yet"}>
           {filtered ? "Try a different search, or clear the filters." : "New leads from calls, your website and the team will appear here."}
         </Empty>
