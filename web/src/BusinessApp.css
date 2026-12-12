@@ -1445,9 +1445,18 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-inbox-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .ba-inbox-line strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-inbox-line time { flex-shrink: 0; color: var(--ba-muted); font-size: 11.5px; }
-.ba-inbox-row.unread strong { font-weight: 750; }
+.ba-inbox-row.unread strong { font-weight: 600; }
+.ba-inbox-unread { flex-shrink: 0; margin-left: auto; align-self: center; }
+.ba-inbox-unread + time { margin-left: 8px; }
 .ba-inbox-row small { overflow: hidden; color: var(--ba-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-inbox-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+/* who the row is (tinted initials) with the channel as a small badge on the corner, like the big inbox tools */
+.ba-inbox-who { position: relative; flex-shrink: 0; width: 36px; height: 36px; }
+.ba-inbox-who .ba-avatar { width: 36px; height: 36px; }
+.ba-inbox-badge { position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--zella-card); color: var(--ba-muted); box-shadow: 0 0 0 1px var(--ba-border); }
+.ba-inbox-badge .ba-icon { font-size: 13px; }
+.ba-inbox-badge.bad { color: var(--zella-danger); }
+.ba-inbox-choose { display: grid; place-items: center; min-height: 320px; height: 100%; padding: 24px; }
 .ba-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ba-primary); }
 .ba-inbox-detail { min-width: 0; max-height: 72vh; overflow-y: auto; }
 .ba-inbox-pane { display: flex; flex-direction: column; gap: 12px; padding: 16px; }

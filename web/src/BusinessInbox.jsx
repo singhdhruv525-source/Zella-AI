@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { Field, Icon, Pill, initials, personName } from "./BusinessUI";
+import { Field, Icon, Pill, avatarHue, initials, personName } from "./BusinessUI";
+import { ZellaLoader } from "./ui/ZellaLoader.jsx";
+import { EmptyState } from "./ui/EmptyState.jsx";
 import { formatDay, formatTime, timeAgoLabel, todayInput, zonedDateTime } from "./businessTime";
 import { Empty, Notice, PageHead, Pager, Segment, clock, explain, loadPeople, plural, useLoad, callResult, isAnswered } from "./BusinessShared";
 import { useServerPages } from "./crm/paging";
@@ -139,7 +141,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
       </div>
 
       <div className="ba-thread">
-        {threadError && !data ? <p className="ba-muted">Messages unavailable.</p> : !data ? <p className="ba-muted">Loading…</p>
+        {threadError && !data ? <p className="ba-muted">Messages unavailable.</p> : !data ? <ZellaLoader />
           : !data.messages.length ? <p className="ba-muted">{data.partial ? "No messages to display." : "No messages yet."}</p> : data.messages.map((m) => <Bubble key={m.id} m={m} tz={tz} />)}
       </div>
 
@@ -324,8 +326,15 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
       </div>
       <div className={`ba-inbox ${current ? "has-open" : ""}`}>
         <aside className="ba-inbox-list" aria-label="Conversations">
-          {list.loading && !list.data ? <p className="ba-muted ba-pad">Loading…</p> : list.status === "failed" ? <p className="ba-muted ba-pad">The inbox couldn't be loaded.</p> : !items.length ? (
-            <div className="ba-pad"><Empty title="Nothing here">{filter === "all" ? "Calls and messages appear as soon as your phone line and messaging are live." : "No conversations match this filter."}</Empty></div>
+          {list.loading && !list.data ? <ZellaLoader /> : list.status === "failed" ? (
+            <div className="ba-pad"><Empty icon="error" alert title="The inbox didn't load" action={<button type="button" className="ba-btn sm" onClick={reload}>Try again</button>}>Nothing was changed.</Empty></div>
+          ) : !items.length ? (
+            <div className="ba-pad">
+              <Empty icon={filter === "all" ? "forum" : "filter_alt_off"} title={filter === "all" ? "No conversations yet" : "No matches"}
+                action={filter === "all" ? null : <button type="button" className="ba-btn sm" onClick={() => setFilter("all")}>Show all</button>}>
+                {filter === "all" ? "Calls, texts and emails appear here as soon as your phone line and messaging are live." : "Nothing in the inbox matches this filter."}
+              </Empty>
+            </div>
           ) : items.map((i) => {
             const p = peopleMap[i.customer_id];
             const isCall = i.kind === "call";
@@ -337,13 +346,15 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
             const snippet = !isCall && previews.data ? previews.data[i.convo.id] : undefined;
             return (
               <button key={i.key} type="button" className={`ba-inbox-row ${selected?.key === i.key ? "active" : ""} ${unread ? "unread" : ""}`} onClick={() => setSelected(i)}>
-                <span className={`ba-thread-icon ${missed ? "bad" : ""}`}><Icon name={missed ? "phone_missed" : (CHANNEL[ch] ?? CHANNEL.other)[0]} size="sm" /></span>
+                <span className="ba-inbox-who" aria-hidden="true">
+                  <span className={`ba-avatar sm ${avatarHue(label)}`}>{p ? initials(label) : <Icon name="person" size="sm" />}</span>
+                  <span className={`ba-inbox-badge ${missed ? "bad" : ""}`}><Icon name={missed ? "phone_missed" : (CHANNEL[ch] ?? CHANNEL.other)[0]} size="sm" /></span>
+                </span>
                 <span className="ba-inbox-text">
-                  <span className="ba-inbox-line"><strong>{label}</strong><time title={`${formatDay(i.at, tz)} ${formatTime(i.at, tz)}`}>{timeAgoLabel(i.at)}</time></span>
+                  <span className="ba-inbox-line"><strong>{label}</strong>{unread && <i className="ba-dot ba-inbox-unread" role="img" aria-label="Unread" />}<time title={`${formatDay(i.at, tz)} ${formatTime(i.at, tz)}`}>{timeAgoLabel(i.at)}</time></span>
                   <small>{isCall ? (missed ? "Missed call" : i.call.summary || (isAnswered(i.call.status) ? `${i.call.ai_handled ? "AI receptionist answered" : "Team answered"}, ${clock(i.call.duration_seconds)}` : `Call ${callResult(i.call.status).label.toLowerCase()}`))
                     : snippet || (previews.error ? "Preview unavailable" : i.convo.subject || `${(CHANNEL[ch] ?? CHANNEL.other)[1]} conversation`)}</small>
                   <span className="ba-inbox-tags">
-                    {unread && <i className="ba-dot" aria-label="Unread" />}
                     {needsHuman(i) && <Pill tone="danger">Needs a person</Pill>}
                     {priority && priority !== "normal" && <Pill tone={PRIORITY_TONE[priority]}>{priority === "urgent" ? "Urgent" : "High"}</Pill>}
                     {!isCall && i.convo.ai_handled && <Pill tone="indigo">AI receptionist</Pill>}
@@ -359,7 +370,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
           )}
         </aside>
         <section className="ba-inbox-detail">
-          {!current ? <div className="ba-pad"><Empty title="Choose a conversation">Select one on the left to read it, reply, assign it or add a note.</Empty></div>
+          {!current ? <div className="ba-inbox-choose"><EmptyState icon="forum" title="Choose a conversation">Select one on the left to read it, reply, assign it or add a note.</EmptyState></div>
             : current.kind === "call"
               ? <CallPane key={current.key} item={current} person={person} workspace={workspace} onChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} />
               : <ConversationPane key={current.key} item={current} person={person} personStatus={current.customer_id ? personStatus : "ok"} workspace={workspace} roster={roster} integrations={integrations}
