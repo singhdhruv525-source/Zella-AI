@@ -480,7 +480,8 @@ Every CRM list moves to these shared parts (`web/src/ui/table/`): the rules in `
 - **Sort:** `SortHeader` is a button inside the `<th>`, which carries `aria-sort`. A click sorts ascending, then
   descending, then back to the page's default. Until a header is clicked, the default order's column (`fallback`)
   reads as sorted, so a screen reader hears it. Sorting is always done by the server, so it covers every record, not
-  just the page shown (Clients today; Leads once its server function takes a sort).
+  just the page shown (Clients today: the server sorts every client and the page loads the first 1,000 in that order,
+  with a notice saying so, until server paging in #786; Leads once its server function takes a sort).
 - **Columns:** `ColumnsMenu` lists the columns as checkboxes. The record's name is locked on; some columns start
   hidden. A person's choice is kept in their own browser, per business and page (`loadPrefs`/`savePrefs`): a
   convenience that never breaks the page if storage is blocked.
