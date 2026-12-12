@@ -13,13 +13,17 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB="zoia_$$"
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+# run-unique names claimed for the whole run; only what this run made is dropped, by its OID (tests/lib/name_claim.sh:
+# the fixed-per-process name was dropped and rebuilt without checking it was this run's, CodeAnt on #777)
+DB="zoia_$$_$RANDOM"; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zoia_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_owner_invitation_acceptance.sql"; RB="$REPO/sql/rollback/zella_owner_invitation_acceptance_rollback.sql"
-cleanup() { "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; }
-trap cleanup EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+zclaim_build --until zella_owner_invitation_acceptance || { echo "FAIL build"; exit 1; }   # applied 12 Dec (sql/MANIFEST): the state just before it
+# production held zella_accept_my_invitations without its comments (13e7b4a7) when 04c was applied: its exact text
+# (a past-state build doesn't apply sql/live/production_text.sql, a full build does)
+"${P[@]}" -d "$DB" -f "$REPO/sql/live/production_text.sql" > /dev/null || { echo "FAIL production text"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 fp() { q "select md5(pg_get_functiondef('public.zella_accept_my_invitations()'::regprocedure))"; }
@@ -114,4 +118,5 @@ rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "FAILED: former recipient activates nothing" && ok "after the rollback the finding is back (behavior test fails)" || { bad "after rollback: behavior test did not fail"; echo "$out" | tail -3; }
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 
-echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
+echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
+[ $fails = 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"

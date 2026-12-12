@@ -1,3 +1,0 @@
-# reviewer P1 on #679: right after zella_payment_stop_calls, whose NOT VALID outcome check it scans (its own transaction, SHARE UPDATE EXCLUSIVE, so calls are never held up); refuses any other check (VERSION_MISMATCH)
-sql: sql/zella_payment_stop_calls_validate.sql
-after: zella_payment_stop_calls
