@@ -15,6 +15,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
 # a run-unique database by default, dropped when the run ends; one named in ZTEST_DB is the caller's and is kept
 # (a fixed default name let two runs drop each other's database: CodeAnt on #776, the 7 Dec zella_fixc lesson)
+DROP_DB_AT_END=""   # never inherited: only a name this run makes up is dropped (CodeAnt on #776)
 if [ -n "${ZTEST_DB:-}" ]; then DB=$ZTEST_DB; else
   DB=zdt_datetime_$$_$RANDOM
   DROP_DB_AT_END=1
