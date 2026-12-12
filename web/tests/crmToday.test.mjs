@@ -68,3 +68,10 @@ test("when Today's main read fails, every card built from it says Couldn't load 
 test("the Open work number says Couldn't load when its read failed, matching its card", () => {
   assert.match(src, /label="Open work"[^\n]*unavailable=\{\(!data && !loading\) \|\| !!data\?\.workFailed\}/);
 });
+
+test("the phone's sticky New booking books on the day Today shows", () => {
+  const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
+  assert.match(app, /openBooking\(current\.key === "today" && todayDay \? \{ date: todayDay \} : undefined\)/);
+  assert.match(app, /onDayChange=\{setTodayDay\}/);
+  assert.match(src, /useEffect\(\(\) => \{ onDayChange\?\.\(day\); \}, \[day, onDayChange\]\);/);
+});
