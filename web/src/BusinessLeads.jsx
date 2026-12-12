@@ -11,7 +11,7 @@ import { ZellaLoader } from "./ui/ZellaLoader.jsx";
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
 
-const when = (value, tz) => (value ? `${formatDay(value, tz)}, ${formatTime(value, tz)}` : "Not set");
+const when = (value, tz) => (value ? `${formatDay(value, tz)}, ${formatTime(value, tz)}` : "Not planned");
 const PRIORITY_TONE = { urgent: "danger", high: "warning", normal: "" };
 const PRIORITY_LABEL = { urgent: "Urgent", high: "High", normal: "Normal" };
 
