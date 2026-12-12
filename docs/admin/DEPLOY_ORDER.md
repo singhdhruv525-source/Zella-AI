@@ -842,7 +842,8 @@ customer erasure, and every erasure request, fails with a not-null violation and
     ARC-8), like every live switch; it also starts the routine deletion of every expired and failed export's files.
     How soon: the purge runs on each run of the `business-export` worker's timed call, which the owner creates (off
     until then; nothing in this repository sets its interval). Set it to every 5 minutes: then an erased customer's
-    export files are deleted within one interval (at most about 5 minutes) of the erasure, first in that run's batch.
+    export files are deleted in the next run (at most about 5 minutes after the erasure), first in that run's batch. A
+    run takes 10 items, so when more than 10 erased exports wait at once, each further 10 take one more run.
 
 Not erased by steps 5 to 10 (follow-ups for the owner):
 
@@ -878,7 +879,11 @@ business first. What each provider allows must be confirmed against its current 
 Question for counsel (also above): whether a law needs the requester's name and contact kept on
 `data_rights_requests`. D-139 clears them.
 
-Rollback: turn `export_file_purge_live` off and run `sql/rollback/zella_export_file_purge_rollback.sql` first (redeploy
+Rollback: first let the worker finish the exports that held an erased customer, with the switch still on (the
+rollback refuses while any is owed:
+`select count(*) from public.export_file_purges where erased and status <> 'done';` must return 0; turning the switch
+off first would stop that queue and leave the rollback refused), then turn `export_file_purge_live` off and run
+`sql/rollback/zella_export_file_purge_rollback.sql` first (redeploy
 the edge function without `purge.ts` before or with it), then put the Meta Sender workflow back (its "Get token" step on `zella_meta_token`), then
 `sql/rollback/zella_erase_customer_other_refs_rollback.sql` (it refuses, `ROLLBACK_BLOCKED`, while any erased customer
 exists), then
