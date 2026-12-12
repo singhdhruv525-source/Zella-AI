@@ -114,3 +114,10 @@ test("the two bars rise in turn, half a beat apart", () => {
   assert.match(css, /i:first-child \{ animation: zv-bar-up 1\.1s ease-in-out infinite; \}/);
   assert.match(css, /i:last-child \{ animation: zv-bar-up 1\.1s ease-in-out -0\.55s infinite; \}/);
 });
+
+test("every setup stage the database allows has words", () => {
+  for (const code of ["started", "business_info", "industry_setup", "owner_setup", "plan_setup", "ai_setup", "communications_setup",
+    "calendar_setup", "automation_setup", "team_setup", "customer_import", "testing", "ready", "active", "paused", "failed"]) {
+    assert.notEqual(setupStageWords(code), "Setup in progress", code);
+  }
+});
