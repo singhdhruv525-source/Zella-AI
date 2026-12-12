@@ -12,7 +12,7 @@
 #   BEFORE=1 tests/datetime/run.sh   the behavior checks without the migrations (they should fail)
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 # run-unique names claimed for the whole run; only what this run made is dropped, by its OID, and a failed drop
 # fails the run (tests/lib/name_claim.sh: CodeAnt on #776 kept finding edge cases in a hand-written cleanup)
 DB=${ZTEST_DB:-zdt_datetime_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_datetime_tpl_$$_$RANDOM}
