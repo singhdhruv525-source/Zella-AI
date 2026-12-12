@@ -6,6 +6,8 @@
 # stale and duplicate moves refused; cancel; the list masks numbers; no direct writes; grants; rollback refuses while a
 # move is open and keeps every row.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_nummoves}
+# zella_number_moves is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_number_moves}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_number_moves.sql"; RB="$REPO/sql/rollback/zella_number_moves_rollback.sql"
 state() { q "select (select count(*) from pg_proc where proname like 'zella_number_move%') || '/' || (to_regclass('public.number_moves') is not null)"; }
