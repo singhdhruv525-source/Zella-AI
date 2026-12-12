@@ -284,6 +284,7 @@ Not found (no record anywhere).
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
+| [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files wait for the lock sweep #742; then they are rebuilt on it and rehearsed again | `claude/held-db-fixes` |
 
 ## Each decision
 
@@ -1372,6 +1373,15 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 merge made every other open pull request conflict. Each change now has its own file: `docs/admin/deploy-order.d/`
 (the order, assembled by `scripts/deploy_order.mjs`), `docs/admin/deploy-steps/`, `docs/schema-status.d/` and
 `docs/memory.d/`. Rules unchanged; CLAUDE.md's "Keep them true" describes the folders.
+
+### D-279
+
+**"#742 first (Recommended)"** (owner, 12 Dec 2026). The 16 held database files fixed on 12 Dec (branch
+`claude/held-db-fixes`) passed their release rehearsal (69 checks, 0 failed), but 7 of them do not take the shared
+`zella_schema_change` lock first (14 lock findings), and the open lock sweep #742 adds it to exactly those 7. Order:
+#742 is reviewed and merged first; the 16 are then rebuilt on it, rehearsed again, and only then handed to the owner
+as paste-in parts, one approval per part (`NN-4`, `DEC-1`). Not chosen: deploying the 16 now (as on 9 Dec), which
+would have made #742 drop its changes to the 7 (`DB-7`).
 
 ## Needs a number or conflicts
 

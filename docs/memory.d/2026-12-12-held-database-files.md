@@ -23,3 +23,13 @@ Not applied to production; each still needs the owner's approval of its own step
   carries it; it needs its own pull request to main.
 - Lesson: compare exact function md5s with production (`sql/live/README.md`), not only the fingerprint, before
   rehearsing a set.
+- **Release rehearsal of the 16** (`tests/release_rehearsal/run.sh` with every other pending file marked skip):
+  69 checks passed, 0 failed (apply, second run, security suite before and after, exact rollback, rollback twice).
+  The first run found one real test gap: `tests/dispatch_destination/cases.sql` no longer reached the destination check
+  after the texting sender (a live text without the business's own approved number is blocked earlier; nothing was
+  written to the other business's customer). Fixed in the test; checked by hand that the guard still refuses.
+  Still marked FAILED only for 14 lock findings: 7 files without the `zella_schema_change` lock, all covered by #742.
+- **Owner decision D-279:** #742 first; then rebuild the 16 on it, rehearse again, hand over 4 parts of at most 150 KB.
+- **Pre-existing failures, not caused by this branch** (same with and without the Stripe helper change):
+  `stripe_disputes` ("admin"), `stripe_invoices` ("admin read"), `billing_migration_order` (the platform approvers
+  rollback needs an approval, ROLLBACK_NOT_APPROVED). Not investigated yet.
