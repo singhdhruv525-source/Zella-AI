@@ -49,7 +49,7 @@ test("every shared empty helper uses the one empty state", () => {
     assert.match(read(file), /<EmptyState\b/, `${file} renders the shared empty state`);
   }
   const jsx = read("ui/EmptyState.jsx");
-  assert.match(jsx, /role="status"/);
+  assert.match(jsx, /role=\{alert \? "alert" : "status"\}/, "status by default, alert for a failed load");
 });
 
 test("every setup stage reads as words, and an unknown one never shows its code", () => {
@@ -97,4 +97,10 @@ test("a CRM empty state with a Loading title shows the loader, and the empty sta
   assert.match(read("BusinessShared.jsx"), /\/\^loading\\b\/i\.test\(title\)\) return <ZellaLoader/);
   const css = read("styles/zella-loader.css");
   assert.doesNotMatch(css.slice(css.indexOf(".zv-empty {")), /border-radius: [0-9]+px/);
+});
+
+test("paused and failed setups read as words, and a failed load is announced at once", () => {
+  assert.equal(setupStageWords("paused"), "Paused");
+  assert.equal(setupStageWords("failed"), "Setup failed");
+  assert.match(read("ui/EmptyState.jsx"), /role=\{alert \? "alert" : "status"\}/);
 });

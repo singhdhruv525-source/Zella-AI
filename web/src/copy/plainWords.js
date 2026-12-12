@@ -13,6 +13,8 @@ const SETUP_STAGES = {
   testing: "Testing",
   ready: "Ready to go live",
   active: "Live",
+  paused: "Paused",
+  failed: "Setup failed",
 };
 
 export function setupStageWords(code) {
