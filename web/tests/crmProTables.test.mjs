@@ -77,3 +77,28 @@ test("on a phone the bulk bar hides with the select column, so a desk selection 
   const src2 = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
   assert.match(src2, /<section className="ba-panel ba-lead-panel">/);
 });
+
+test("a new page, filter, source, owner, search, sort or view clears the selection at once, before the new rows arrive", () => {
+  assert.match(src, /const selectionKey = \[view, filter, source, assignee, search, sort\?\.key, sort\?\.dir, list\.page\]\.join\("\|"\);/);
+  assert.match(src, /useEffect\(\(\) => \{ setSelected\(new Set\(\)\); \}, \[selectionKey\]\);/);
+});
+
+test("while a bulk action runs, the select boxes and the pager are disabled, so the selection can't change under it", () => {
+  assert.match(src, /<SelectAll disabled=\{bulkBusy\}/);
+  assert.match(src, /<SelectBox disabled=\{bulkBusy\}/);
+  assert.match(src, /busy=\{list\.loading \|\| bulkBusy\}/);
+  assert.match(kit, /export function SelectBox\(\{ checked, mixed = false, label, onChange, disabled = false \}\)/);
+  assert.match(kit, /aria-label=\{label\} disabled=\{disabled\}/);
+});
+
+test("Columns is a disclosure, not a menu: aria-expanded and aria-controls, no aria-haspopup", () => {
+  assert.doesNotMatch(kit, /aria-haspopup/);
+  assert.match(kit, /aria-expanded=\{open\} aria-controls=\{panelId\}/);
+  assert.match(kit, /<fieldset id=\{panelId\} className="zv-colmenu-panel">/);
+  assert.match(kit, /Escape closes it and returns focus to the button; a click outside closes it and leaves focus where the/);
+});
+
+test("on a phone the Columns button, Reset and the sort headers are 44px targets", () => {
+  const phone = kitCss.match(/@media \(max-width: 760px\) \{[\s\S]*?\n\}/)[0];
+  assert.match(phone, /\.zv-colmenu > \.ba-btn, \.zv-colmenu-panel \.ba-link, \.zv-sort \{ min-height: 44px; \}/);
+});

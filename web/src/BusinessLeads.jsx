@@ -154,6 +154,10 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   // a selection belongs to the rows on screen: a new page, filter or view starts it again
   const pageIds = leads.map((p) => p.id).join(",");
   useEffect(() => { setSelected(new Set()); }, [pageIds, view]);
+  // and a new page, filter, search or sort clears it at once, while the old rows may still be on screen, so a bulk action
+  // can never reach rows of the page being left
+  const selectionKey = [view, filter, source, assignee, search, sort?.key, sort?.dir, list.page].join("|");
+  useEffect(() => { setSelected(new Set()); }, [selectionKey]);
   // Acts on each selected lead through the same server functions as the lead panel (the server checks every one),
   // then says exactly how many changed (bulkSummary): never a success it didn't confirm.
   async function bulk(done, call) {
@@ -240,7 +244,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
           <div className="ba-table-wrap" tabIndex={0}>
             <table className="ba-table ba-lead-table">
               <thead><tr>
-                {canEdit && <th className="zv-col-select"><SelectAll selected={selected} ids={leads.map((p) => p.id)} noun="leads" onToggleAll={() => setSelected(toggleAll(selected, leads.map((p) => p.id)))} /></th>}
+                {canEdit && <th className="zv-col-select"><SelectAll disabled={bulkBusy} selected={selected} ids={leads.map((p) => p.id)} noun="leads" onToggleAll={() => setSelected(toggleAll(selected, leads.map((p) => p.id)))} /></th>}
                 {shownCols.map((c) => (c.sort && view === "list"
                   ? <SortHeader key={c.key} label={c.label} col={c.sort} sort={sort} fallback={LEAD_DEFAULT_SORT} onSort={setSort} className={c.wide ? "ba-wide" : undefined} />
                   : <th key={c.key} scope="col" className={c.wide ? "ba-wide" : undefined}>{c.label}</th>))}
@@ -256,7 +260,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                   const canEmail = Boolean(p.email) && !p.do_not_contact && !p.do_not_email;
                   return (
                     <tr key={p.id} onClick={() => setOpenId(p.id)} className={selected.has(p.id) ? "zv-row-selected" : undefined}>
-                      {canEdit && <td className="zv-col-select"><SelectBox checked={selected.has(p.id)} label={`Select ${name}`} onChange={() => setSelected(toggleRow(selected, p.id))} /></td>}
+                      {canEdit && <td className="zv-col-select"><SelectBox disabled={bulkBusy} checked={selected.has(p.id)} label={`Select ${name}`} onChange={() => setSelected(toggleRow(selected, p.id))} /></td>}
                       <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><button type="button" className="ba-namebtn strong ba-cell-truncate" title={name} onClick={(e) => { e.stopPropagation(); setOpenId(p.id); }}>{name}</button>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small className="ba-cell-truncate" title={p.phone ? formatPhone(p.phone) : p.email ?? ""}>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {p.assigned_to ? roster.nameOf[p.assigned_to] ?? "Team member" : "Unassigned"}</small><small className="ba-phone-only">{isOverdue(p) ? "Overdue" : p.next_follow_up_at ? `Next ${formatDay(p.next_follow_up_at, tz)}` : "No follow up planned"}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "never contacted"}</small></div></div></td>
                       {showCol("stage") && <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : stage === "new" ? "info" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>}
                       {showCol("source") && <td className="ba-wide">{sourceName(p.source)}</td>}
@@ -291,7 +295,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
               {bulkBusy && <span className="ba-muted" role="status">Updating…</span>}
             </BulkBar>
           )}
-          <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading}
+          <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading || bulkBusy}
             onPage={(n) => (n > list.page ? list.next() : list.prev())} noun="lead" />
         </section>
       )}
