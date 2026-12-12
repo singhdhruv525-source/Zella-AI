@@ -1,2 +1,0 @@
-# #687 (D-136): billing chain step 7 (DEPLOY_ORDER.md), after step 6; needs zella_billing_email_fixes' zella_billing_email_common (no file between them replaces it) and owner-pay's customer.subscription.updated handler (zella_stripe_owner_pay, or zella_extra_line_money_rules' on it), which records collection_method
-sql: sql/zella_billing_email_autopay.sql

@@ -15,7 +15,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 # this suite drops and recreates DB: only a database named for this suite
 [[ "$DB" =~ ^z[a-z0-9_]*mfa[a-z0-9_]*$ ]] && [ "$DB" != zlive ] || { echo "REFUSED: DB must be this suite's own database (z...mfa...), not '$DB'" >&2; exit 1; }
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "could not build $DB"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_mfa_policy_gap || { echo "could not build $DB"; exit 1; }   # applied 12 Dec (sql/MANIFEST): the state just before it
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 MIG="$REPO/sql/zella_mfa_policy_gap.sql"; RB="$REPO/sql/rollback/zella_mfa_policy_gap_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }

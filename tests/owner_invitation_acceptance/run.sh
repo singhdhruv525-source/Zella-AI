@@ -19,7 +19,10 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_owner_invitation_acceptance.sql"; RB="$REPO/sql/rollback/zella_owner_invitation_acceptance_rollback.sql"
 cleanup() { "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; }
 trap cleanup EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_owner_invitation_acceptance || { echo "FAIL build"; exit 1; }   # applied 12 Dec (sql/MANIFEST): the state just before it
+# production held zella_accept_my_invitations without its comments (13e7b4a7) when 04c was applied: its exact text
+# (a past-state build doesn't apply sql/live/production_text.sql, a full build does)
+"${P[@]}" -d "$DB" -f "$REPO/sql/live/production_text.sql" > /dev/null || { echo "FAIL production text"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 fp() { q "select md5(pg_get_functiondef('public.zella_accept_my_invitations()'::regprocedure))"; }

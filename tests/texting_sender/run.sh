@@ -55,7 +55,7 @@ build() {
   [ -z "$(dboid)" ] && "${PD[@]}" -c "create database \"$DB\"" > /dev/null 2>&1 \
     || { echo "REFUSED: $DB already exists (or could not be made); this suite uses only a database it creates" >&2; exit 1; }
   MADE=$(dboid)
-  if [ "${1:-}" = production ]; then "$REPO/tests/lib/build_live.sh" "$DB" --until zella_live_switches; else "$REPO/tests/lib/build_live.sh" "$DB"; fi
+  if [ "${1:-}" = production ]; then "$REPO/tests/lib/build_live.sh" "$DB" --until zella_live_switches; else "$REPO/tests/lib/build_live.sh" "$DB" --until zella_texting_sender; fi   # applied 12 Dec (sql/MANIFEST): the state just before it
   local rc=$?
   MADE=$(dboid) || { echo "FAIL $DB: its OID could not be read; drop it by this exact name"; exit 1; }
   [ $rc = 0 ] || exit 1

@@ -1,2 +1,0 @@
-# R12c (#679): after zella_payment_stop, whose version (adab91fd) it checks, and after zella_calls_at_same_time (applied to production 8 Dec 2026, card 10), whose zella_assistant_for_call (c53f11fc) it accepts and keeps card 10's change in (86d2f66d); calls_at_same_time refuses this file's version; before zella_money_dates, which must accept its zella_call_gate
-sql: sql/zella_payment_stop_calls.sql

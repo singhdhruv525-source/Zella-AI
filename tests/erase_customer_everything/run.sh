@@ -61,7 +61,7 @@ cases=(
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want ewant <<< "$c"; want=${want// /}; ewant=${ewant// /}
-  { zclaim_check; zclaim_build > /dev/null; } || { bad "$label: build"; continue; }
+  { zclaim_check; zclaim_build --until zella_erase_customer_everything > /dev/null; } || { bad "$label: build"; continue; }
   for f in $pre; do
     if [ "$f" = +728 ]; then q -f "$REPO/tests/erase_customer_everything/as_728.sql" > /dev/null || bad "$label: #728's versions"
     else q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"; fi
@@ -91,7 +91,7 @@ for c in "${cases[@]}"; do
 done
 
 # an appointment booked while the erasure runs is erased too: the erasure waits for it (race.sh)
-{ zclaim_check; zclaim_build > /dev/null; } && for f in $Q; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
+{ zclaim_check; zclaim_build --until zella_erase_customer_everything > /dev/null; } && for f in $Q; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
 # the rollback never runs while an erasure that will mark its customer is in flight (rollback_race.sh): first, while no
 # customer is erased under the file yet
 out=$(bash "$REPO/tests/erase_customer_everything/rollback_race.sh" "$DB" 2>&1); [ "$out" = RB_RACE_OK ] && ok "a rollback that comes while an erasure holds its customer waits for it, then refuses (ROLLBACK_BLOCKED)" || bad "rollback race: $out"
