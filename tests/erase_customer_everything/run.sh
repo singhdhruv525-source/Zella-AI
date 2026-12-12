@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Zella Voice: sql/zella_erase_customer_everything.sql (owner decision D-139) on the isolated build of production's
-# schema (QA-1; never production). Each case applies PR #680's and PR #684's files first (on production's version and
-# on main's pending #215, #223, both). The flow (flow.sql) fails before this file (QA-3) and passes after it: nothing
+# schema (QA-1; never production). Cases: production as it is (PR #680's and #684's files, #215 and #223 applied on
+# 9 Dec) and with #728's versions. The flow (flow.sql) fails before this file (QA-3) and passes after it: nothing
 # about the target is left in any table the erasure covers, and every row of another customer and another business is
 # unchanged. The rollback restores zella_erase_customer and zella_fulfil_data_rights_request exactly (definition,
 # owner, grants) and drops the new functions and triggers. race.sh books an appointment while the erasure runs (two
@@ -50,19 +50,14 @@ emd5() { q -c "select md5(pg_get_functiondef('public.zella_receive_inbound_email
 LATE="$REPO/tests/erase_customer_everything/late.sql"
 fmd5() { q -c "select md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure))"; }
 
-# label, files applied first (main's pending versions, then PR #680's and #684's files; "+728" then makes the two
-# functions #728's versions, as_728.sql), md5s expected after this file: zella_erase_customer, zella_receive_inbound_email
-Q="sql/zella_erase_customer_qualification.sql sql/zella_erase_customer_lost_reason.sql"
-S=sql/zella_inbound_email_sender.sql
+# label, files applied first ("+728" makes the two functions #728's versions, as_728.sql), md5s expected after this
+# file: zella_erase_customer, zella_receive_inbound_email. Since the 9 Dec deploy production has every file this suite
+# used to apply first (#215's resolution note, #223's erasure hold, the inbound email sender, PR #680's qualification
+# and PR #684's lost reason; sql/MANIFEST), so production as it is was the fourth of the eight former cases.
+Q=""
 cases=(
-  "production|$Q                                                                                             |739c8cb28ece4783e2048bf53dc67b2b|d973c3497143a789fb12f26b3c9de270"
-  "with #215|sql/zella_erase_customer_resolution_note.sql $Q                                                  |68810614a965fd3270d863e66170431f|d973c3497143a789fb12f26b3c9de270"
-  "with #223|sql/zella_customer_erasure_hold.sql $Q                                                           |93b5948fd34fcdf9bb288c5038f629a3|d973c3497143a789fb12f26b3c9de270"
-  "with #215, #223 and the email sender file|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql $S $Q |972a3f6cad165091985dcca399d6e217|d9ab498e48124d06b0f899c1959e1459"
-  "production, after #728|$Q +728                                                                            |9dac5579d80c192714ec0284a8985207|e57768c05626257a21cc961a2cf7db2b"
-  "with #215, after #728|sql/zella_erase_customer_resolution_note.sql $Q +728                                 |40f24df75c483ade4edc19b9d1e17b71|e57768c05626257a21cc961a2cf7db2b"
-  "with #223, after #728|sql/zella_customer_erasure_hold.sql $Q +728                                          |dbbba4c11318d0391333a0b27d52ba75|e57768c05626257a21cc961a2cf7db2b"
-  "with #215, #223 and the email sender file, after #728|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql $S $Q +728 |12710692940f06df240ac99b6936c802|a9e56fe215d8ddda76723dc4382a93c6"
+  "production|                                                                                                 |972a3f6cad165091985dcca399d6e217|d9ab498e48124d06b0f899c1959e1459"
+  "production, after #728|+728                                                                                 |12710692940f06df240ac99b6936c802|a9e56fe215d8ddda76723dc4382a93c6"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want ewant <<< "$c"; want=${want// /}; ewant=${ewant// /}
@@ -112,8 +107,8 @@ before=$(snapshot); n=$(q -c "select count(distinct entity_id) from public.audit
 out=$(q -f "$RB" 2>&1); [[ "$out" == *"ROLLBACK_BLOCKED: $n customer(s) were erased"* && "$n" -gt 0 && "$(snapshot)" == "$before" && "$(helper)" == t ]] \
   && ok "with $n customer(s) erased (their metadata cleared, as a member can), the rollback refuses (ROLLBACK_BLOCKED, naming the count), nothing changes" || bad "rollback while erased: $out"
 
-# without PR #680's and #684's files first (production's version as it is), this file refuses and changes nothing
-{ zclaim_check; zclaim_build > /dev/null; } || bad "build for the order check"
+# without PR #680's and #684's files first (production just before them, sql/MANIFEST), this file refuses and changes nothing
+{ zclaim_check; zclaim_build --until zella_erase_customer_qualification > /dev/null; } || bad "build for the order check"
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" && "$(helper)" == f ]] && ok "refused on production's version without PR #680's and #684's files first (VERSION_MISMATCH), nothing changes" || bad "order guard: $out"
 # guards: an unknown version and a wrong isolation level change nothing
