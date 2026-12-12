@@ -803,6 +803,11 @@ same identity the admin's industry spaces use (`web/src/admin/spaces/identity.js
   (`.zh-head--industry`, tint, ink and the picture at its right, as Today's) and the Your industry section card
   (`.zh-card--industry`: the tint, the deep mark as its border, the ink, the picture at its right on desktop; on a
   phone the row keeps the tint only, so it stays one line). Glass keeps its own surface and hides both pictures.
+- Settings on a phone (owner, 9 Dec 2026: "Create it like the Zella Voice admin dashboard"): the home, a section and
+  a page open with the admin's top tabs band (`TopTabs tint="ind"`, `IndustryArt` as the mark, the business as the
+  eyebrow, a back link to Settings or the section), in place of the title block, the back links and the page heading.
+  The grouped rows take the admin's list and panel style (panels 16 with the small shadow, 64 px rows, the icon in an
+  8 px neutral box) and each status is `DotText`. Rules under `html.pn-phone` at the end of `settingsHome.css`.
 - What it never changes: coral marks only what is selected or live, midnight is for actions, status colours keep
   their meanings, and figures, text and cards keep the CRM look. In Glass the title keeps Glass's own surface and the
   picture is hidden.

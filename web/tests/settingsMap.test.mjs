@@ -166,3 +166,10 @@ test("SettingsHome waits with Loading while a Tables address waits for the setti
   const home = readFileSync(new URL("../src/settings/SettingsHome.jsx", import.meta.url), "utf8");
   assert.match(home, /if \(waitingForTables\(r, tables\)\) return <Loading \/>;/);
 });
+
+test("settings switch to their phone layout at the same width as the phone navigation (html.pn-phone, under 768)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../src/settings/settingsHome.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /@media \(max-width: 760px\)/);
+  assert.equal((css.match(/@media \(max-width: 767px\)/g) ?? []).length, 2);
+});
