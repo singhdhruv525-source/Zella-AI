@@ -601,7 +601,7 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
           onOpen={setOpen} onOpenBlock={setOpenBlock} onBook={bookAt} onMove={dropAppt}
         />
       )}
-      {!loading && data && !onGrid.length && !blocks.length && view !== "agenda" && (
+      {!loading && !error && data && !onGrid.length && !blocks.length && view !== "agenda" && (
         <Empty icon="event" title={`No ${term("appointments").toLowerCase()} here`}
           action={<button type="button" className="ba-btn sm" onClick={() => { setStatusFilter("all"); setQuery(""); setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who }); }}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>}>
           {view === "month"
