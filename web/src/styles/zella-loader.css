@@ -38,4 +38,4 @@
 .zv-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 /* pages that pass their own add buttons in a .ba-empty-actions row keep that row's layout */
 .zv-empty .ba-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-@media (max-width: 600px) { .zv-empty { grid-template-columns: 1fr; padding: 18px; } }
+@media (max-width: 600px) { .zv-empty:not(.compact) { grid-template-columns: 1fr; padding: 18px; } .zv-empty.compact { padding: 12px 14px; } }

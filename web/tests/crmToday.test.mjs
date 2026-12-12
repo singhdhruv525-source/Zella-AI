@@ -1,0 +1,32 @@
+// CRM Today (owner, 13 Dec 2026, page by page fix): number cards say nothing when both weeks are empty, a failed load
+// reads "Couldn't load" (never "Not available", UX-1), and every card's empty state is the shared one, with the loader
+// while it waits and the New booking button on an empty day.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const src = readFileSync(new URL(process.env.TODAY_SRC ?? "../src/BusinessToday.jsx", import.meta.url), "utf8");
+const start = src.indexOf("function trend(");
+const end = src.indexOf("\n}\n", start) + 3;
+const ctx = vm.createContext({});
+vm.runInContext(`${src.slice(start, end)}; this.trend = trend;`, ctx);
+
+test("no change line when both weeks have none; real changes still read in words", () => {
+  assert.equal(ctx.trend(0, 0), null);
+  assert.equal(ctx.trend(4, 4).text, "Same as last week");
+  assert.equal(ctx.trend(3, 0).text, "New vs last week");
+  assert.equal(ctx.trend(6, 4).text, "Up 50% vs last week");
+});
+
+test("a card that failed to load says so; nothing reads Not available", () => {
+  assert.doesNotMatch(src, /Not available/);
+  assert.match(src, /Couldn't load/);
+});
+
+test("Today's empty cards use the shared empty state and loader", () => {
+  assert.match(src, /import \{ EmptyState \} from "\.\/ui\/EmptyState"/);
+  assert.match(src, /if \(title === LOADING\) return <ZellaLoader \/>/);
+  assert.doesNotMatch(src, /className="ba-empty"/);
+  assert.match(src, /action=\{!loading && tab === "all" && canEdit[\s\S]{0,200}onBook\(\)/);
+});

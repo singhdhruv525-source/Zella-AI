@@ -16,6 +16,8 @@ import { CONNECT, todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { capabilityOn } from "./navigation/navConfig";
 import { FloorPlan } from "./FloorPlan";
+import { EmptyState } from "./ui/EmptyState";
+import { ZellaLoader } from "./ui/ZellaLoader";
 
 // Today dashboard, built only from this business's real records, read with the member's own session so row level
 // security returns this business's data only. Words follow the industry (Reservations, Patients, Technicians ...)
@@ -49,7 +51,7 @@ function stage(a, now) {
 // Change against the same day last week. upIsGood decides the colour; the words always say which way it went.
 function trend(cur, prev, upIsGood = true) {
   if (cur === null || prev === null || prev === undefined) return null;
-  if (prev === 0 && cur === 0) return { text: "Same as last week", tone: "" };
+  if (prev === 0 && cur === 0) return null;   // nothing either week: a "same as last week" under a 0 says nothing
   if (prev === 0) return { text: "New vs last week", tone: upIsGood ? "up" : "down", arrow: "arrow_upward" };
   const pct = Math.round(((cur - prev) / prev) * 100);
   if (pct === 0) return { text: "Same as last week", tone: "" };
@@ -64,7 +66,7 @@ function Kpi({ icon, label, value, change, loading, unavailable }) {
       <div className="td-kpi-body">
         <span className="td-kpi-label">{label}</span>
         <div className="td-kpi-row">
-          <span className="ba-kpi-value">{loading ? "…" : unavailable ? "Not available" : <CountUp value={value} />}</span>
+          <span className="ba-kpi-value">{loading ? "…" : unavailable ? <span className="td-kpi-failed">Couldn't load</span> : <CountUp value={value} />}</span>
           {change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
@@ -109,7 +111,7 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
       <div className="td-kpi-body">
         <span className="td-kpi-label">Spam</span>
         <div className="td-kpi-row">
-          <span className="ba-kpi-value">{state.loading ? "…" : d ? <CountUp value={d.total} /> : "Not available"}</span>
+          <span className="ba-kpi-value">{state.loading ? "…" : d ? <CountUp value={d.total} /> : <span className="td-kpi-failed">Couldn't load</span>}</span>
           {d && d.unreviewed > 0 && <span className="td-spam-new">{d.unreviewed} to review</span>}
           {d && !d.unreviewed && change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
@@ -145,9 +147,9 @@ function TableLayoutCard({ workspace, tz, refresh, onGo }) {
           {secs.map((x) => <button key={x} type="button" role="tab" aria-selected={show === x} className={show === x ? "active" : ""} onClick={() => setSection(x)}>{x}</button>)}
         </div>
       ) : null}>
-      {state.error ? <Empty title="Couldn't load the tables">{state.error}</Empty>
-        : !state.data ? <Empty title="Loading…" />
-        : !tables.length ? <Empty title="No tables yet">Add them in Settings → Tables and seating.</Empty>
+      {state.error ? <Empty icon="error" title="Couldn't load the tables">{state.error}</Empty>
+        : !state.data ? <Empty title={LOADING} />
+        : !tables.length ? <Empty icon="table_restaurant" title="No tables yet">Add them in Settings → Tables and seating.</Empty>
         : <FloorPlan compact tables={tables.filter((t) => t.section === show)} onSelect={() => onGo("tables")} label={`${show} floor plan`} tz={tz} formatTime={formatTime} />}
     </Card>
   );
@@ -187,7 +189,7 @@ function WeekChart({ week, loading, selected, onOpen }) {
           <p className="td-week-sum">{total} {total === 1 ? "call" : "calls"}, {week.reduce((n, d) => n + d.ai, 0)} answered by your AI receptionist, {week.reduce((n, d) => n + d.missed, 0)} missed</p>
         </>
       ) : (
-        <Empty title={loading ? "Loading…" : "No calls in the last 7 days"}>{!loading && "Each day's calls appear here as a bar."}</Empty>
+        <Empty icon="call" title={loading ? LOADING : "No calls in the last 7 days"}>{!loading && "Each day's calls appear here as a bar."}</Empty>
       )}
     </Card>
   );
@@ -212,7 +214,7 @@ function WorkCard({ work, operations, loading, wide, onGo }) {
           ))}
         </ul>
       ) : (
-        <Empty title={loading ? "Loading…" : work === null ? "Open work isn't available yet" : operations.some((t) => t.enabled) ? "Nothing open" : "No records set up yet"}>
+        <Empty icon="assignment" title={loading ? LOADING : work === null ? "Open work isn't available yet" : operations.some((t) => t.enabled) ? "Nothing open" : "No records set up yet"}>
           {!loading && work !== null && !operations.some((t) => t.enabled) && "Your record types appear here once your industry setup is done."}
         </Empty>
       )}
@@ -252,8 +254,11 @@ function NeedsRecordCard({ workspace, tz, canEdit, onGo, onNotice }) {
   );
 }
 
-function Empty({ title, children }) {
-  return <div className="ba-empty">{title && <strong>{title}</strong>}{children}</div>;
+// Today's cards share the one empty state (ui/EmptyState.jsx) and the Zella Voice loader while a card waits.
+const LOADING = "Loading…";
+function Empty({ title, children, icon = "inbox", action }) {
+  if (title === LOADING) return <ZellaLoader />;
+  return <EmptyState compact icon={icon} title={title} action={action}>{children}</EmptyState>;
 }
 
 // refresh: changes when the workspace asks for fresh data (Refresh, pull to refresh); Today reads again without being
@@ -533,7 +538,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                     const busy = working === `appt-${a.id}`;
                     const mins = minutes(a);
                     const note = a.description || a.internal_notes || a.location || "";
-                    const tableName = !(a.table_ids ?? []).length ? "Not set" : tableNames === null ? "…" : tableNames === "failed" ? "Not available" : a.table_ids.map((id) => tableNames[id] ?? "Not available").join(" + ");
+                    const tableName = !(a.table_ids ?? []).length ? "Not set" : tableNames === null ? "…" : tableNames === "failed" ? "Couldn't load" : a.table_ids.map((id) => tableNames[id] ?? "Removed table").join(" + ");
                     const staffName = showStaff ? data.staff[a.staff_id] ?? "Not set" : "";
                     // on a phone the folded columns read under the name instead
                     const folded = [showGuests ? (a.party_size ? `${a.party_size} ${term("customers").toLowerCase()}` : `${term("customers")}: None`) : "",
@@ -572,8 +577,10 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               </table>
             </div>
           ) : (
-            <Empty title={loading && !data ? "Loading…" : `No ${bookingWord.toLowerCase()} ${tab === "all" ? dayLabel : "here"}`}>
-              {!loading && tab === "all" && canEdit && `Book one with New ${oneBooking.toLowerCase()}.`}
+            <Empty icon="event" title={loading && !data ? LOADING : `No ${bookingWord.toLowerCase()} ${tab === "all" ? dayLabel : "here"}`}
+              action={!loading && tab === "all" && canEdit
+                ? <button type="button" className="ba-btn primary sm" onClick={() => onBook()}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</button> : null}>
+              {!loading && tab === "all" && canEdit && "Bookings your AI receptionist or your team make show up here."}
             </Empty>
           )}
         </Card>}
@@ -598,7 +605,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               })}
             </ul>
           ) : (
-            <Empty title={loading && !data ? "Loading…" : "No activity yet"}>{!loading && (agent.live ? "Calls and messages your AI receptionist handles appear here." : "Starts once your AI receptionist is live.")}</Empty>
+            <Empty icon="smart_toy" title={loading && !data ? LOADING : "No activity yet"}>{!loading && (agent.live ? "Calls and messages your AI receptionist handles appear here." : "Starts once your AI receptionist is live.")}</Empty>
           )}
         </Card>
 
@@ -622,7 +629,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                     </li>
                   ))}
                 </ul>
-              ) : <Empty title={loading && !data ? "Loading…" : `No open ${t.plural.toLowerCase()}`} />}
+              ) : <Empty icon="assignment" title={loading && !data ? LOADING : `No open ${t.plural.toLowerCase()}`} />}
             </Card>
           );
         })}
@@ -638,7 +645,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 </li>
               ))}
             </ul>
-          ) : <Empty title={loading && !data ? "Loading…" : "No completed visits yet"}>{!loading && `Ranked by completed ${bookingWord.toLowerCase()} in the last 90 days.`}</Empty>}
+          ) : <Empty icon="star" title={loading && !data ? LOADING : "No completed visits yet"}>{!loading && `Ranked by completed ${bookingWord.toLowerCase()} in the last 90 days.`}</Empty>}
         </Card>}
 
         <Card title="Tasks and follow ups" action={<button type="button" className="ba-btn sm" onClick={() => onGo("tasks")}>View all</button>}>
@@ -658,7 +665,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 );
               })}
             </ul>
-          ) : <Empty title={loading && !data ? "Loading…" : "Nothing to follow up"}>{!loading && "Tasks from calls, leads and your team appear here."}</Empty>}
+          ) : <Empty icon="task_alt" title={loading && !data ? LOADING : "Nothing to follow up"}>{!loading && "Tasks from calls, leads and your team appear here."}</Empty>}
         </Card>
 
         {scheduling && <Card title={`Upcoming ${bookingWord.toLowerCase()}`} action={<button type="button" className="ba-btn sm" onClick={() => onGo("calendar")}>View all</button>}>
@@ -671,7 +678,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 </li>
               ))}
             </ul>
-          ) : <Empty title={loading && !data ? "Loading…" : "Nothing in the next 7 days"} />}
+          ) : <Empty icon="event_upcoming" title={loading && !data ? LOADING : "Nothing in the next 7 days"} />}
         </Card>}
 
         {cfg.connect.filter((key) => !(key === "tables" && tablesOn)).map((key) => {   // the live layout replaces the placeholder

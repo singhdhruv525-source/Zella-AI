@@ -1648,14 +1648,20 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .td-date input { border: 0; outline: none; background: transparent; color: var(--ba-text); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
 .td-date:focus-within { border-color: var(--ba-primary); box-shadow: 0 0 0 3px var(--ba-primary-ring); }
 
-.td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 16px; margin-bottom: 16px; }
-.td-kpi { display: flex; align-items: center; gap: 12px; padding: 16px 20px; }
-/* a small icon in the muted text colour, no coloured tile */
-.td-kpi-icon { width: 24px; height: 24px; display: grid; place-items: center; flex-shrink: 0; color: var(--zella-text-faint); }
+.td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 16px; margin-bottom: 16px; }
+/* a number card: a small tinted icon tile beside the label, the number below, the change under it (owner, 13 Dec 2026) */
+.td-kpi { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 16px 18px; }
+.td-kpi-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: var(--zella-primary-soft); color: var(--zella-primary); }
 .td-kpi-icon .ba-icon { font-size: 18px; }
 .td-kpi-body { min-width: 0; }
-.td-kpi-label { display: block; color: var(--ba-muted); font-size: 13px; font-weight: 500; }
-.td-kpi-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 4px; }
+.td-kpi-label { display: flex; align-items: center; min-height: 32px; color: var(--ba-muted); font-size: 13px; font-weight: 500; line-height: 1.3; }
+.td-kpi-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 2px; }
+.td-kpi-failed { font-size: 15px; font-weight: 500; color: var(--ba-muted); }
+@media (max-width: 600px) {
+  .td-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .td-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .td-kpi { padding: 12px 14px; }
+}
 .td-kpi .ba-kpi-value { margin: 0; font-size: 32px; font-weight: 500; letter-spacing: 0; }
 .td-trend { display: inline; min-width: 0; color: var(--ba-muted); font-size: 12px; font-weight: 500; }
 .td-trend .ba-icon { font-size: 14px; vertical-align: -3px; margin-right: 2px; }
