@@ -1819,9 +1819,20 @@ applied or deployed.
   `termSentence`), the building blocks (`web/src/ui/`) and a dev-only preview (`/app/preview?industry=<slug>`;
   add `&menu=new` for the grouped menu, which is how the mock-ups are shown; the standalone mock-up and `/app/mockup`
   were removed). The stored industry words fix (sentence case, US spelling) is a separate pull request.
+- **CRM phone pages look like the admin dashboard (owner, 9 Dec 2026):** the first phone designs (UXKIN patterns
+  alone) were rejected; the owner's direction is "Create it like the Zella Voice admin dashboard". Today, Inbox,
+  Customers and Leads on a phone reuse the admin's own components (TopTabs band in the industry identity, PillTabs,
+  Metric stat cards, DotText, the Popup phone sheet). Later the same day the owner decided the admin dashboard on a
+  phone is the only reference: UXKIN is no longer used for the CRM phone pages (it was D-82's source; the spec keeps
+  the earlier research as a superseded note).
+  `docs/DESIGN_SYSTEM.md` "Phone pages (redesign, 9 Dec 2026)". Settings on a phone gets the same look in its own PR.
 
 ## 6. Lessons learnt (don't repeat these)
 
+- **Start a CRM design from the admin's approved parts (9 Dec 2026):** phone designs drawn from outside references
+  alone were rejected twice; the owner wants the CRM to look like the admin dashboard. Reuse the admin's components
+  (TopTabs, Metric, DotText, Popup) and extend a style's scope rather than inventing a new look; outside references
+  only support a decision.
 - **Rehearse the whole release, not each file (5 Dec 2026):** each migration's own suite builds only the files it needs,
   so two files that edit the same function from production's version both pass alone and refuse each other in a
   release, and a guard pinned to a draft passes until the real order runs (PR #277). Before a release run

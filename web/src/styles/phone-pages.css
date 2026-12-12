@@ -1,0 +1,78 @@
+/* =========================================================
+   CRM phone pages (redesign, 9 Dec 2026): Today, Inbox, Customers and Leads in the admin dashboard's approved design
+   (owner: "Create it like the Zella Voice admin dashboard"; docs/DESIGN_SYSTEM.md "Phone pages"). The parts are the
+   admin's own (TopTabs band, PillTabs, Metric, DotText, Popup); this file only fits them into the CRM's phone layout.
+   Every rule is scoped to html.pn-phone (set only under 768 wide), so tablets and desktops never change. Tokens only.
+   The admin's corner steps, stat card dot and "Not available" rules reach the CRM's phone layout through their own
+   scope in admin-polish.css, not copies here. Loaded after phone-nav.css (main.jsx).
+   ========================================================= */
+
+/* the header band sits in the CRM's 16 px gutter, pinned under the phone's top bar like the admin's */
+html.pn-phone .ba-content > .crm-zt { --zt-gutter: 16px; margin-top: -18px; }
+html.pn-phone .ba-content > .crm-zt .zt-band { margin-top: 8px; }
+/* the date choice in the band's actions: a secondary button that is the date field ("Pick a date") */
+html.pn-phone .crm-date { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: var(--zella-tap-min); cursor: pointer; }
+html.pn-phone .crm-date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+html.pn-phone .crm-date:focus-within { box-shadow: var(--zella-focus, 0 0 0 3px var(--zella-primary-ring)); }
+html.pn-phone .crm-zt .zt-act :is(.owner-secondary-button, .owner-primary-button) { min-height: var(--zella-tap-min); }
+
+/* the admin's corner steps (A22): panels 16, notes 8 */
+html.pn-phone .ba-root :is(.ba-panel, .td-card) { border-radius: var(--zella-radius-panel); }
+html.pn-phone .ba-root :is(.ba-banner, .ba-empty) { border-radius: var(--zella-radius-note); box-shadow: none; }
+
+/* the admin's stat cards, two to a row as on the admin's phone pages */
+html.pn-phone .ba-root .crm-stats { gap: 10px; margin-bottom: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html.pn-phone .ba-root .crm-stats .owner-stat-card { min-height: 104px; padding: 14px 16px; }
+html.pn-phone .ba-root .crm-stats .owner-stat-value:not(.is-na) { font-size: 28px; font-weight: 500; }
+html.pn-phone .ba-root .crm-stats .owner-stat-note { white-space: nowrap; }
+
+/* pill tabs inside a panel (Today's bookings by status) */
+html.pn-phone .td-card .crm-card-tabs { margin: 0 16px; }
+html.pn-phone .td-card .td-card-head { padding: 16px 16px 8px; }
+html.pn-phone .td-card .td-card-body:has(> .crm-list) { padding: 0 0 4px; }
+
+/* ---------- a phone list: the admin's list rows ---------- */
+.crm-list { margin: 0; padding: 0; list-style: none; }
+.crm-list > li + li { border-top: 1px solid var(--zella-border); }
+.crm-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 12px 12px 12px 16px;
+  border: 0; background: transparent; color: var(--zella-text); font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-tap-highlight-color: transparent;
+}
+.crm-row:active { background: var(--zella-alt, var(--zella-subtle)); transform: scale(0.98); }
+.crm-row:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--zella-primary-ring); }
+.crm-row-lead { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: var(--zella-radius-note); background: var(--zella-subtle); color: var(--zella-text-secondary); font-size: 13px; font-weight: 500; }
+.crm-row-lead .ba-icon { font-size: 18px; }
+.crm-row-time { display: flex; flex-direction: column; width: 64px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.crm-row-time b { font-size: 14px; font-weight: 500; white-space: nowrap; }
+.crm-row-time small { color: var(--zella-text-secondary); font-size: 12px; }
+.crm-row-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.crm-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.crm-row-top strong { flex: 1; min-width: 0; overflow: hidden; font-size: 15px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.crm-row-meta { flex-shrink: 0; color: var(--zella-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.crm-row-line { overflow: hidden; color: var(--zella-text-secondary); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+.crm-row-state { color: var(--zella-text); font-size: 12px; }
+.crm-row-chev { flex-shrink: 0; color: var(--zella-text-faint); }
+.crm-row.unread .crm-row-top strong { font-weight: 600; }
+/* a list straight on the page sits in an admin panel */
+.crm-panel { margin: 0 0 16px; overflow: hidden; border: 1px solid var(--zella-border); border-radius: var(--zella-radius-panel); background: var(--zella-card); box-shadow: var(--zella-shadow-sm); }
+.crm-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; color: var(--zella-text-secondary); font-size: 12px; font-weight: 500; }
+html[data-zella-theme="glass"] :is(.crm-panel) { background: var(--glass-solid); }
+/* the page's other choices (Source, Assigned to) under the pill tabs, each as wide as its options */
+html.pn-phone .crm-selects { display: flex; gap: 8px; margin: 0 0 12px; overflow-x: auto; scrollbar-width: none; }
+html.pn-phone .crm-selects .ba-select { flex: 0 0 auto; }
+html.pn-phone .crm-selects select { min-height: var(--zella-tap-min); font-size: 16px; }
+
+/* ---------- the pop-up's phone sheet: large actions, two to a row ---------- */
+.crm-sheet-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.crm-sheet-acts .zp-btn { min-height: var(--zella-tap-primary, 48px); text-decoration: none; }
+.zp-foot a.zp-btn { text-decoration: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .crm-row { transition: none; }
+  .crm-row:active { transform: none; }
+}
+
+/* ---------- Inbox: an open call or conversation keeps its page; its header buttons are full size ---------- */
+html.pn-phone .ba-inbox-head :is(.ba-btn, a.ba-btn) { min-height: var(--zella-tap-min); }

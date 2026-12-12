@@ -505,7 +505,8 @@ change). Design pass guided by unslop by heydamir (CC BY 4.0).
 The owner approved the admin items for every page except Overview on 25 Nov 2026 ("yes to all A and C"). Polish only:
 features, sections and their order stay; Glass, the dock, the picture palette, Classic and the Zella Voice look stay.
 The rules live in `web/src/styles/admin-polish.css`, loaded last and scoped to `.owner-app` (or `html:has(.owner-app)`
-for dialogs that open outside it), so the CRM does not change. A shared component change (the KPI card, the stat
+for dialogs that open outside it), so the CRM does not change; the stat card rules also reach the CRM's phone layout
+(see "Phone pages"). A shared component change (the KPI card, the stat
 "Not available", the icons) also reaches the Overview.
 
 - **Corner and shadow steps (A22):** panels and dialogs 16 (`--zella-radius-panel`), stat cards 12
@@ -667,6 +668,32 @@ branding, icons or copy. This adds to `UX-21` and `UX-24`; the tokens on this pa
 Motion: one curve, `cubic-bezier(0.22, 1, 0.36, 1)`; panel 280ms, sheets 300ms, backdrop 200ms, a press of 150ms on
 every tap (rows, tabs and buttons darken slightly and scale to 98%). Reduced motion turns every slide off. Phones on
 the web can't vibrate, so there are no haptics.
+
+### Phone pages (redesign, 9 Dec 2026)
+
+Owner, 9 Dec 2026: "Create it like the Zella Voice admin dashboard." On a phone (`html.pn-phone`, under 768 wide)
+Today, Inbox, Customers and Leads are built from the admin dashboard's approved components, not new ones; the approved
+CRM phone navigation (bottom bar, side panel, sticky action, live strip) stays. Tablets and desktops are unchanged
+(desktop screenshots before and after match). Where: `web/src/crm/PhonePage.jsx` (the parts), `web/src/crm/phonePages.js`
+(pure helpers, `web/tests/crmPhonePages.test.mjs`) and `web/src/styles/phone-pages.css` (only fitting them into the
+CRM's phone layout, loaded after `phone-nav.css`).
+
+| Part | Admin component | On the CRM's phone pages |
+| --- | --- | --- |
+| Header band | `TopTabs` (Top tabs, MA6) with `tint="ind"` | The business's industry identity (`industryTheme`), `IndustryArt` as the 52 px mark, the business as the eyebrow, the page in the industry's word ("Patients", "Guests"), one line, status chips on the surface, actions (Pick a date, Today, Add patient). Sticky under the phone's top bar and compact past 48 px, as in the admin |
+| Tabs | `PillTabs` | Today: the week (Sun to Sat holding the chosen day; today named in the tab's hint) and the bookings by status. Inbox, Customers and Leads: the page's own filter (Inbox filter, Source, Lead filter) |
+| Figures | `Metric` in `owner-stat-grid` (Admin pages polish) | Two to a row, 12 corners, label, figure at 28 px weight 500, one line of note; a warning is an 8 px dot before the label (missed calls waiting for a call back, spam to review); a figure that didn't load is "Not available" at 13 px faint with "Didn't load" under it |
+| States | `DotText` | A word with its dot in every row: booking stage, Unread, Needs a person, Missed call, Not contacted yet, a lead's stage |
+| Lists | Admin list rows in a 16 px panel | 64 px rows: initials or an icon in the neutral box (Today: the time column), the name with a time at the right, one line, the state; the whole row is the button |
+| Actions | `Popup` phone sheet (Pop-ups, MA3), `tint="biz"` | A booking or a customer tapped: icon tile, eyebrow, name, its state, facts as icon rows, the actions as 48 px buttons two to a row, Close and one primary (Open profile) in the sticky footer. A lead still opens its own panel; an inbox item opens the conversation |
+| Corners and notes | A22 | Panels 16, notes and empty states 8 with no shadow |
+
+The admin's stat card rules (12 corners, the warning dot, "Not available") reach the CRM's phone layout through their
+own scope in `admin-polish.css` (`:is(.owner-app, :where(html.pn-phone) .ba-root)`, the same specificity as before),
+not copies. Coral still marks only what is selected or live; status words always show.
+
+The only reference is the admin dashboard on a phone (owner, 9 Dec 2026); the UXKIN research done first was
+superseded that day (`docs/superpowers/specs/2026-12-09-crm-phone-design.md`, "Admin dashboard reference").
 
 ### Call card on a phone (owner, 4 Dec 2026; D-82)
 
