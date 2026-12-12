@@ -121,7 +121,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
             <Empty icon={searching || source !== "all" ? "search_off" : isLeads ? "filter_alt" : "group"}
               title={searching || source !== "all" ? "No matches" : isLeads ? "No leads to follow up" : `No ${term("customers").toLowerCase()} yet`}
               action={!searching && source === "all" && !isLeads && workspace.role !== "viewer"
-                ? <button type="button" className="ba-btn primary sm" onClick={() => { setAdded(""); setAdding(true); }}><Icon name="person_add" size="sm" /><span>Add {term("customer").toLowerCase()}</span></button> : null}>
+                ? <button type="button" className="ba-btn sm" onClick={() => { setAdded(""); setAdding(true); }}><Icon name="person_add" size="sm" /><span>Add {term("customer").toLowerCase()}</span></button> : null}>
               {searching || source !== "all"
                 ? "Try a different search or source."
                 : isLeads
