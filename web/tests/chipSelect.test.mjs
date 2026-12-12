@@ -6,7 +6,7 @@ const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"
 
 test("ChipSelect keeps the real select for keyboard and screen readers, drawn as a chip", () => {
   const src = read("ui/ChipSelect.jsx");
-  assert.match(src, /export function ChipSelect\(\{ label, value, options, onChange, disabled, lead, tone = "" \}\)/);
+  assert.match(src, /export function ChipSelect\(\{ label, value, options, onChange, disabled, lead, tone = "", missing = "No longer available" \}\)/);
   assert.match(src, /<select aria-label=\{label\}/);
   assert.match(src, /className="zv-chip-face" aria-hidden="true"/);
   assert.match(src, /<Icon name="expand_more" size="sm" \/>/);
