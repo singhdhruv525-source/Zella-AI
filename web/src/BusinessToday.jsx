@@ -111,14 +111,14 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
       <div className="td-kpi-body">
         <span className="td-kpi-label">Spam</span>
         <div className="td-kpi-row">
-          <span className="ba-kpi-value">{state.loading ? "…" : d ? <CountUp value={d.total} /> : <span className="td-kpi-failed">{state.missing ? "Not set up yet" : "Couldn't load"}</span>}</span>
+          {(state.loading || d) && <span className="ba-kpi-value">{state.loading ? "…" : <CountUp value={d.total} />}</span>}
           {d && d.unreviewed > 0 && <span className="td-spam-new">{d.unreviewed} to review</span>}
           {d && !d.unreviewed && change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
             </span>
           )}
-          {!state.loading && !d && <span className="td-trend">{state.missing ? "Not set up yet" : "Didn't load"}</span>}
+          {!state.loading && !d && <span className="td-kpi-failed">{state.missing ? "Not set up yet" : "Couldn't load"}</span>}
         </div>
       </div>
     </button>

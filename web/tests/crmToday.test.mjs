@@ -41,4 +41,5 @@ test("on phones the odd last number card spans the row, inside the one narrow-sc
 
 test("spam protection that isn't set up reads Not set up yet, not a failed load", () => {
   assert.match(src, /state\.missing \? "Not set up yet" : "Couldn't load"/);
+  assert.equal((src.match(/Not set up yet/g) ?? []).length, 1, "the spam card says it once");
 });
