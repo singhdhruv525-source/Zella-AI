@@ -104,7 +104,7 @@ test("an assignee missing from the loaded team list reads Team member, true whet
 
 test("a mark read that lands after switching away still refreshes the list (a read only), but its error shows only while open", () => {
   assert.match(src, /let live = true;\n\s+if \(isUnread\(c\)\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(/);
-  assert.match(src, /\} else onChanged\(\); \}\);\n\s+return \(\) => \{ live = false; \};/);
+  assert.match(src, /\} else onChanged\(\); \}\)\.catch\(\(\) => \{ if \(live\) setError\([^\n]*\); \}\);\n\s+return \(\) => \{ live = false; \};/);
 });
 
 test("a closed conversation says Closed, not who is handling it", () => {
@@ -139,4 +139,10 @@ test("the larger primary unread dot is the inbox's own; status pill dots keep th
   const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
   assert.doesNotMatch(css, /^\.ba-dot \{ width: 8px;/m);
   assert.match(css, /\.ba-dot\.ba-inbox-unread \{ width: 8px; height: 8px; border-radius: 50%; background: var\(--ba-primary\); \}/);
+});
+
+test("a network failure never leaves the reading pane's actions locked: the opening mark read is caught, and run catches a thrown failure", () => {
+  const inbox = readFileSync(new URL("../src/BusinessInbox.jsx", import.meta.url), "utf8");
+  assert.match(inbox, /else onChanged\(\); \}\)\.catch\(\(\) => \{ if \(live\) setError\("Couldn't mark this conversation read\. Check your connection, then try again\."\); \}\);/);
+  assert.match(inbox, /let failure;\n    try \{ \(\{ error: failure \} = await work\(\)\); \} catch \(e\) \{ failure = e; \}/);
 });
