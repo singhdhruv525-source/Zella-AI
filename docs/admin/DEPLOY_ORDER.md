@@ -2284,4 +2284,4 @@ after (`NN-4`).
    up after a 2 second lock wait, changing nothing. Nothing is queued or sent. Verify:
    `select string_agg(pg_get_constraintdef(oid) || ' ' || convalidated, ' | ') from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname like 'provider_deletions_%_check' and conname in ('provider_deletions_object_kind_check', 'provider_deletions_reason_check');`
    shows `assistant` and `orphan`, both true. Rollback newest first: the validate rollback, then the main rollback
-   (refuses while an assistant or orphan deletion is queued). Tests: `tests/provider_deletions_assistant/run.sh`.
+   (refuses while any assistant or orphan deletion row exists, finished ones included). Tests: `tests/provider_deletions_assistant/run.sh`.
