@@ -28,3 +28,15 @@ test("the Inbox uses chips for assigned to, priority and status", () => {
   assert.match(src, /<ChipSelect label="Status"/);
   assert.doesNotMatch(src, /<label className="ba-select"><span>Priority<\/span>/);
 });
+
+test("every CRM filter dropdown is a chip now, none plain", () => {
+  for (const f of ["BusinessCheckIns.jsx", "BusinessLeads.jsx", "BusinessPages.jsx", "BusinessProfile.jsx", "BusinessRecords.jsx", "RecordWorkflow.jsx"]) {
+    const src = read(f);
+    assert.doesNotMatch(src, /className="ba-select"/, f);
+    assert.match(src, /import \{ ChipSelect \} from "\.\/ui\/ChipSelect\.jsx";/, f);
+  }
+});
+
+test("check ins and follow through wait with the Zella Voice loader", () => {
+  for (const f of ["BusinessCheckIns.jsx", "RecordWorkflow.jsx"]) assert.doesNotMatch(read(f), /<p className="ba-muted">Loading…<\/p>/, f);
+});

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChipSelect } from "./ui/ChipSelect.jsx";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, avatarHue, initials, personName } from "./BusinessUI";
 import { formatDay, formatTime, timeAgo, timeAgoLabel, todayInput, zonedDateTime } from "./businessTime";
@@ -154,19 +155,11 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
       <div className="ba-toolbar ba-lead-tools">
         <Segment label="Lead filter" value={filter} onChange={setFilter}
           options={[["all", "All"], ["follow", "Needs follow up"], ["overdue", `Overdue${overdueCount ? ` (${overdueCount})` : ""}`], ["mine", "Mine"]]} />
-        <label className="ba-select"><span>Source</span>
-          <select value={source} onChange={(e) => setSource(e.target.value)}>
-            <option value="all">All sources</option>
-            {SOURCE_GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-        </label>
+        <ChipSelect label="Source" value={source} onChange={setSource} lead={<Icon name="hub" size="sm" />}
+          options={[["all", "All sources"], ...SOURCE_GROUPS]} />
         {roster.list.length > 0 && (
-          <label className="ba-select"><span>Assigned to</span>
-            <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-              <option value="all">Anyone</option><option value="none">Unassigned</option>
-              {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-            </select>
-          </label>
+          <ChipSelect label="Assigned to" value={assignee} onChange={setAssignee} lead={<Icon name="person" size="sm" />}
+            options={[["all", "Anyone"], ["none", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]} />
         )}
       </div>
 

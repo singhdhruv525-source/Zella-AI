@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChipSelect } from "./ui/ChipSelect.jsx";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, personName } from "./BusinessUI";
 import { formatDay, formatTime, timeAgo, timeAgoLabel, zonedDateTime } from "./businessTime";
@@ -473,15 +474,8 @@ export function RecordsPage({ workspace, type, query, refreshKey, canManage, onN
       <section className="ba-panel">
         <div className="ba-toolbar">
           <span className="ba-muted">Search in the top bar to find one.</span>
-          <label className="ba-select">
-            <span>Show</span>
-            <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-              <option value="open">Open</option>
-              <option value="closed">Finished</option>
-              <option value="all">All</option>
-              {type.statuses.map((s) => <option key={s.key} value={s.key}>{s.label} only</option>)}
-            </select>
-          </label>
+          <ChipSelect label="Show" value={filter} onChange={setFilter} lead={<Icon name="filter_list" size="sm" />}
+            options={[["open", "Open"], ["closed", "Finished"], ["all", "All"], ...type.statuses.map((s) => [s.key, `${s.label} only`])]} />
         </div>
         {list.loading && !list.data ? <div className="ba-panel-body"><p className="ba-muted">Loading…</p></div> : list.status === "failed" ? null : !visible.length ? (
           <div className="ba-panel-body">
