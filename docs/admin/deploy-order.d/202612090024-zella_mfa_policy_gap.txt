@@ -1,0 +1,2 @@
+# zella_industry_identity was applied on 9 Dec 2026 (sql/MANIFEST, migration 20261209051404); the next files still need it first
+sql: sql/zella_mfa_policy_gap.sql

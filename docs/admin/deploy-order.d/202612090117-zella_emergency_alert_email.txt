@@ -1,0 +1,1 @@
+sql: sql/zella_emergency_alert_email.sql

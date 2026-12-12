@@ -2,7 +2,7 @@
 
 - `fingerprint.sql`: one read-only query that fingerprints the structure the app owns (functions, columns, triggers,
   policies, indexes in `public`, plus storage policies), in 256 groups.
-- `production.fingerprint`: its result on production, captured read only. 30 Nov 2026: 256 groups, 4,919 items.
+- `production.fingerprint`: its result on production, captured read only. 9 Dec 2026 pm, after the maximum safe deploy set: 256 groups, 6,530 items.
 - `../MANIFEST`: the apply order after `../baseline`.
 
 Check: `tests/lib/live_check.sh` (isolated Postgres only). It builds `sql/baseline` plus `sql/MANIFEST` and must print

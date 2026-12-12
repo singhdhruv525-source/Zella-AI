@@ -1,0 +1,2 @@
+# card 04c of the 8 Dec 2026 deploy: held, so it stays pending (docs/admin/handoff/deploy-8dec/)
+sql: sql/zella_owner_invitation_acceptance.sql

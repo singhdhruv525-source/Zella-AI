@@ -5,8 +5,22 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zt_industry_identity
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+ZSFX="$$_$RANDOM"; DB=${DB:-zt_industry_identity_$ZSFX}
+# the names, the isolation check, the claim held for the whole run, the OIDs and the cleanup are tests/lib/name_claim.sh's
+# (#740; reviewer P3 on #750, as tests/checkout_never_sent/run.sh): run-unique by default, a database that already exists
+# is refused, a name another run holds is refused, and only what this run made is dropped at the end. The template is
+# run-unique too; one given in ZPG_TEMPLATE that already existed is used, never dropped
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_industry_identity_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+# the state just before sql/zella_industry_identity.sql (applied 9 Dec 2026, sql/MANIFEST), which this suite applies itself
+zclaim_build --until zella_industry_identity || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; ZCLAIM_STATUS=1; exit 1; }
+# --until of a file sql/MANIFEST lists builds the past state fresh and makes no template (tests/lib/build_live.sh)
+if [ "$ZCLAIM_TPL_NEW" = 1 ] && [ -z "$ZCLAIM_TPL_OID" ]; then
+  o=$(zclaim_oid "$ZPG_TEMPLATE") || { echo "FAIL could not check whether the template $ZPG_TEMPLATE exists"; ZCLAIM_STATUS=1; exit 1; }
+  [ -z "$o" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; ZCLAIM_STATUS=1; exit 1; }
+fi
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -60,9 +74,28 @@ as 1 "select public.zella_admin_industry_identity_save('$DENT', '$NEUTRAL'::json
 q "delete from public.industries where slug='new-one'" > /dev/null
 q "update public.industries set identity = public.zella_industry_identity_seed(slug) where id='$DENT'" > /dev/null
 # an owner's save that commits while the rollback runs is never dropped: the rollback waits for it, then refuses
-( "${P[@]}" -c "begin; update public.industries set identity = '$GOOD'::jsonb where id = '$DENT'; select pg_sleep(2); commit;" > /dev/null 2>&1 ) &
-q "select pg_sleep(0.5)" > /dev/null
-RACE=$("${P[@]}" -f "$RB" 2>&1); wait
+# Lock-synchronized, no fixed delays (CodeAnt on #750): the save runs in its own session (run-unique application_name,
+# fed through a fifo) and stays open until told to commit; pg_stat_activity shows when it holds its row, pg_locks (after
+# pg_stat_clear_snapshot()) when the rollback waits for it. Only then does the save commit.
+# an interrupted run still removes the fifo's folder and ends both sessions (CodeAnt nitpick on #750): the claim library
+# owns the EXIT trap and runs zclaim_on_exit after it drops the run's databases (their drops end these sessions first)
+HOLDP=""; RBP=""; HDIR=""
+zclaim_on_exit() { local p; for p in $HOLDP $RBP; do kill "$p" 2> /dev/null; wait "$p" 2> /dev/null; done; [ -z "$HDIR" ] || rm -rf "$HDIR"; }
+HAPP="zii_save_$$_$RANDOM"; RAPP="zii_rb_$$_$RANDOM"; HDIR=$(mktemp -d); mkfifo "$HDIR/in"; ROUT="$HDIR/rb.out"
+PGAPPNAME=$HAPP "${P[@]}" < "$HDIR/in" > /dev/null 2>&1 & HOLDP=$!
+exec {HIN}> "$HDIR/in"
+( printf "begin; update public.industries set identity = '%s'::jsonb where id = '%s';\n" "$GOOD" "$DENT" >&"$HIN" ) 2> /dev/null
+seen() { q "select pg_stat_clear_snapshot(); $1" | tail -1; }
+# polls are paced (CodeAnt nitpick on #750): at most 600 checks 0.1 s apart (60 s), never a tight loop of psql starts
+for i in $(seq 1 600); do [ "$(seen "select count(*) from pg_stat_activity where application_name = '$HAPP' and state = 'idle in transaction'")" = 1 ] && break; sleep 0.1; done
+( PGAPPNAME=$RAPP "${P[@]}" -f "$RB" > "$ROUT" 2>&1 ) & RBP=$!
+waited=0; for i in $(seq 1 600); do
+  [ "$(seen "select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$RAPP' and not l.granted")" -ge 1 ] && { waited=1; break; }
+  kill -0 $RBP 2> /dev/null || break; sleep 0.1
+done
+( printf 'commit;\n\\q\n' >&"$HIN" ) 2> /dev/null; exec {HIN}>&-
+wait $HOLDP; wait $RBP; RACE=$(cat "$ROUT"); rm -rf "$HDIR"; HOLDP=""; RBP=""; HDIR=""   # their own jobs only: a bare wait would also wait for the claim session
+[ $waited = 1 ] && ok "the rollback waited for the save in progress (pg_locks)" || bad "the rollback did not wait for the save in progress: $(grep -m1 ERROR <<< "$RACE")"
 [ "$(echo "$RACE" | grep -c ROLLBACK_WOULD_LOSE_EDITS)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback waits for a save in progress and then refuses (no edit lost)" || bad "rollback raced a save: column $(has_col), $(echo "$RACE" | grep -m1 ERROR)"
 if [ "$(has_col)" = 0 ]; then "${P[@]}" -f "$F" > /dev/null; fi
 q "update public.industries set identity = public.zella_industry_identity_seed(slug) where id='$DENT'" > /dev/null
@@ -74,4 +107,4 @@ q "create or replace function public.zella_admin_industry_identity_save(p_indust
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed save function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(has_col)" = 1 ] && ok "rollback refuses a changed save function (ROLLBACK_DRIFT)" || bad "rollback drift"
 [ "$(q "select has_function_privilege('anon','public.zella_contrast_ratio(text,text)','execute') or has_function_privilege('anon','public.zella_industry_identity_valid(jsonb)','execute')")" = f ] && ok "signed out callers can't run the helpers (SEC-6)" || bad "helpers open to anon"
-echo "$fails failed"; [ $fails -eq 0 ]
+echo "$fails failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"   # the library drops what this run made

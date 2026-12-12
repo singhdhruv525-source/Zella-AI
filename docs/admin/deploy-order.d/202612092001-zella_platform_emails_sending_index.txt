@@ -1,0 +1,3 @@
+# 9 Dec 2026 follow-up: the partial index for zella_dispatch_platform_emails' stuck-send check; needs only production's
+# staff_notifications and zella_function_archive (no pending file changes either), so its place in the order is free
+sql: sql/zella_platform_emails_sending_index.sql

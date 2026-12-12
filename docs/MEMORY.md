@@ -4,7 +4,13 @@ The running memory of the project: where things stand, what was decided, what is
 way. Read it at the start of every session; update it in the same pull request as the change that makes it out of
 date. No secrets, passwords, keys or customer data ever go here (`NN-2`).
 
+**Latest handoff (10 Dec 2026):** `docs/HANDOFF.md`, with the working notes in `docs/handoff/2026-12-10/`.
+
 Every owner decision (D-1 onward) is logged in `docs/DECISIONS.md`, the single source for owner decisions.
+
+New dated entries (since 9 Dec 2026) are files in `docs/memory.d/`, one per entry (`<YYYY-MM-DD>-<topic>.md`), read in
+name order after this file; together they are the project memory. Pending migrations' status rows are in
+`docs/schema-status.d/`, their steps in `docs/admin/deploy-steps/` and their order in `docs/admin/deploy-order.d/`.
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -94,6 +100,57 @@ history.
 
 **Not launched yet (owner, 15 Nov 2026):** Zella Voice is still being built. The live project holds 4 demo businesses and
 no real customers; tests on it use those demo businesses. Every apply, deploy and live switch still needs the owner's approval.
+
+**8 Dec 2026 production deploy (owner's approval per card; `docs/admin/handoff/deploy-8dec/`):** 15 migrations, each
+checked read only afterwards and now in `sql/MANIFEST`: `zella_rollback_approvals` (card 01), `zella_shared_number_stop`
+(02a), `zella_callback_call_tenant_fk` (03), `zella_callback_scheduling_edit` (04a), `zella_inbound_email_sender` (04b),
+`zella_offer_code_attempts` (04d), `zella_legal_hold_deletions` (05b), `zella_admin_member_role` (06),
+`zella_tenant_mismatch_log` (07; the record exists, but nothing records into it yet: its only callers are the pending work envelope files (`zella_envelope_reminders`, `zella_envelope_followup_texts`), and no edge function or workflow posts to `zella_record_tenant_mismatch`; only `service_role` may read it and no admin screen or read function shows it, so security staff read it only through the database for now), `zella_dispatch_destination` (08), `zella_auto_reload_cap_max` (09; production's default privileges left `service_role` direct writes on `auto_reload_cap_overrides`, and EXECUTE on card 08's functions, until `sql/zella_service_role_default_grants.sql`, #744, is applied),
+`zella_calls_at_same_time` (10), `zella_preset_field_privacy` (11), `zella_checkout_never_sent` (12) and
+`zella_merge_ledger` (13; the index prebuild 13a skipped, `customers` had 2 rows); migration log 20261208180927 to
+20261208192357. Card 05a deployed the `provider-deletions` edge function v7 (v6 before) ahead of 05b. No live switch
+changed (`vapi_deletion_live` stays off; every switch keeps its earlier value, `usage_enforcement.messages` on since 29 Nov). **Held:** 02b, the n8n Event Router update (production's router is
+inactive, last updated 26 Nov 2026), so the shared-number STOP rule is not called yet; and 04c,
+`zella_owner_invitation_acceptance` (production's `zella_accept_my_invitations` is `13e7b4a7`, not the `d7649fe0` the
+file accepts; it needs a reviewed rebuild). `sql/live/production.fingerprint` is the owner's read-only capture after
+`zella_merge_ledger` (256 groups, 5,066 items), equal to the isolated build in production's order.
+
+**9 Dec 2026 production apply (owner: "Apply step 1 now"):** `sql/zella_industry_identity.sql` (industry themes step
+1), migration 20261209051404, the file as on main with `lock_timeout` 2s set before its transaction. Checked read only
+afterwards: 28 industries, 28 seeded identities, none with ink under 4.5:1 on its tint, the shape check present, and
+its four functions as the file pins them (`401eec69`, `f54b3c77`, `e6c5aaae`, `68c3b977`); now in `sql/MANIFEST`. Step
+2 (`sql/zella_workspace_identity.sql`, #749, so the CRM's workspace carries `industry_identity`) is built, not applied.
+The 9 Dec morning capture after this apply was 256 groups, 5,071 items.
+
+**9 Dec 2026 pm production apply (owner approved card 0 and Batch 1; `docs/admin/handoff/deploy-9dec-pm/`):** cards
+A1 `sql/zella_service_role_default_grants.sql` (#744, migration 20261209103311: the card 08 and 09 grant difference is
+closed; service_role keeps only select on `auto_reload_cap_overrides`), A2 `sql/zella_plan_audit_member_reads.sql` (#257,
+20261209103428: inside a business, staff and viewers no longer read billing audit rows and nobody reads plan save rows;
+the `owner-provision-business` part is not deployed) and A3 `sql/zella_delivery_summary_outcomes.sql` (#679,
+20261209103654: four more outcome counts on the admin AI agents summary, grants unchanged). Each was the file as on main,
+every pre- and post-check as the cards expected; now in `sql/MANIFEST`. No live switch changed. Read-only preflight
+found production's default privileges for postgres in public: functions and tables to service_role. `sql/live/production.fingerprint`
+is the capture after A3 (256 groups, 5,073 items, aggregate `4490c766`), equal to the isolated build. Batch 2
+(`zella_phone_routing_identity`, `zella_released_number_moves`, #263) went in with the maximum safe deploy set below.
+
+**9 Dec 2026 pm, later: the maximum safe deploy set, 98 files (owner approved "Yes, all 5 batches";
+`docs/admin/handoff/deploy-9dec-max/`):** every pending file that applies cleanly on production without an open owner
+decision, in deploy order: messaging plumbing and admin reads, time zones, greetings, the price list v11 and offers,
+admin safety and live switches, AI and phone, locations, the contact window, emails, billing reads, privacy fixes, the
+two owners, the payment stop's switch and dry run (R12a), and the phone number rules. Files 1 to 29 through the
+migration tool (log 20261209122354 to 20261209132112), files 30 to 98 by the owner in the Supabase SQL editor (four
+confirmation prompts timed out unanswered first, nothing applied each time), so those 69 have no migration log row:
+`sql/MANIFEST` is their record. Each file as on main `b53172dc`. Checked read only after each batch against a fresh
+isolated rehearsal; after file 98, 256 groups, 6,530 items, aggregate `5020a1bb`, equal to the isolated build of the
+baseline plus `sql/MANIFEST` (`sql/live/production.fingerprint`). No live switch changed, no edge function or workflow
+deployed. Still pending: 54 files (`docs/admin/deploy-order.txt`; the plan's section (2) gives each reason). Follow-ups:
+#742 must drop its edits to the 72 applied files it touches; the security test `offer_code_attempts` step 7 now gets
+`one_per_year` (by design, `REQ-BIL-27`) and needs updating; `zella_invitation_resend_authorization`,
+`zella_pack_90_days` and `zella_onboarding_pack_90_days` need rebuilds on this set; the edge functions
+`business-email`, `document-link`, `owner-provision-business`, `platform-emails`, `staff-invite` and the n8n workflow
+`zella-followup-emails` now find their database functions by name, and each still needs its own review and deploy card.
+Many entries below that say "built, not applied" were written before this deploy: `sql/MANIFEST` and
+`docs/SCHEMA_STATUS.md` say what is applied.
 
 **Database (checked read only 28 Nov 2026 against Supabase's migration log and the SQL editor applies recorded below):** every migration on `main` is applied; `docs/SCHEMA_STATUS.md` rows that said built, not applied were updated the same day. On 28 Nov 2026, with the owner's
 approval, `sql/zella_voice_samples.sql` and `sql/zella_admin_mfa.sql` were applied and the `voice-sample` edge function
@@ -305,6 +362,12 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   text; manual grace only on the business's request with the admin's reason, both owners alerted when a non-owner gave
   it; changing Zella Voice's own sender number or email needs both owners; not decided: whether the admin team page
   moves into Settings; pending: the owner's approval of the admin mock-ups).
+- **After the 8 Dec 2026 deploy (`docs/admin/handoff/deploy-8dec/`):** (1) card 02b, the n8n Event Router update for
+  the shared-number STOP, waits for the owner (production's router is inactive); (2) card 04c,
+  `sql/zella_owner_invitation_acceptance.sql`, needs a reviewed pull request that rebuilds its guard on production's
+  `zella_accept_my_invitations` (`13e7b4a7`); (3) done 9 Dec 2026 pm: `sql/zella_service_role_default_grants.sql` (#744, card A1)
+  revoked the `service_role` grants production's default privileges added on cards 08 and 09. #729's four 7 Dec lines
+  are in `sql/MANIFEST` since #729 was merged into this pull request, before the 8 Dec lines (production's order).
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
   on origin/main (812766f6) applies 107 of the 125 pending files in deploy order (`docs/admin/deploy-order.txt`), each
@@ -621,6 +684,9 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
   (`docs/admin/screenshots/`, `docs/screenshots/`, `docs/industry-screens/`, about 170 MB) were removed; they are in git
   history. `tests/browser/admin-top-tabs.cjs` now writes its screenshots to `tests/browser/out/` (ignored by git).
   Deploy records made after this go in `docs/archive/admin/handoff/` too, or the record PR moves its folder there.
+  Not moved yet (they reached main before this cleanup merged): the 8 Dec and 9 Dec deploy folders under
+  `docs/admin/handoff/` and `docs/handoff/2026-12-10/`, which `docs/HANDOFF.md` still points to; a follow-up moves
+  them and fixes their links.
 
 ## 5. Decisions
 
@@ -740,9 +806,10 @@ most often needed:
 - **8 Dec 2026, D-259 and D-260 (`docs/DECISIONS.md`):** a merged-away customer is read only on the profile screen,
   with a note "This customer was merged into <kept customer name>" and an Open link to the kept customer; fields
   disabled or shown as text, Save hidden; staff make changes on the kept customer (D-259; not built; mock-up at 1440
-  and 390 made 8 Dec 2026, waiting for the owner's approval, D-227). Why: `web/src/BusinessProfile.jsx` saves all four
-  contact flags on every save, so saving a merged-away customer re-asserts its opt-outs on the kept customer and
-  unticking one is refused. The card details rule tells the caller in the language of the call, in the owner's
+  and 390 made 8 Dec 2026, waiting for the owner's approval, D-227). Why: `web/src/BusinessProfile.jsx` writes all four
+  contact flags to the customer it shows (the merged-away row itself) on every save, and the database carries a
+  merged-away customer's opt-outs to the kept customer (D-247, once #728 is applied), so saving it re-asserts them there and unticking one
+  is refused. The card details rule tells the caller in the language of the call, in the owner's
   approved words, instead of a fixed English sentence (D-260); `sql/zella_no_card_details.sql` was changed in place
   because it is not applied anywhere (`DB-7`), new md5 `cec707461fa93e47403eb675bf923884`, built, not applied.
 - **6 to 7 Dec 2026, D-235 to D-255 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1h, with #727's stop line rows in §23.1i, `docs/PRODUCT.md` §20):**
@@ -1313,8 +1380,8 @@ most often needed:
   moved: the answer rate note (`answerRateNote`, never 100% without a rate) is on Calls' inbound tile, and Missing
   routing (`zella_admin_routing_missing`, `routingEmptyWords`) is a list on Receptionists. The setup saves turn the
   industry launch gate's refusals into words (`setup_saves.ts`, `industryGateWords`).
-- **Legal hold and Vapi deletions (owner, 4 Dec 2026; replaces CodeRabbit PR #220):** the hold always wins. Placing it cancels at once the business's queued Vapi deletions, its failed ones and those whose current attempt the worker claimed but never let go (a claim is not a send: the worker asks the database right before each request, and a row it let go can still be unsent). A deletion in sending that the worker let go may have been sent: it is not cancelled, an urgent alert tells a person it may have been sent, its result is recorded, and it is marked held, so a failed answer is cancelled, also after the release (review 6201847052). Only attempts the worker let go, or a failure it recorded, use up a deletion's 10 attempts (a claim that stopped before uses none; a row the worker can't send, an unsupported provider, kind or id, records a failure each time and so ends as a dead letter after 10, never let go); and the tenth failed one makes a dead letter with an alert, never a stranded row (only a Zella Voice owner puts it back, D-118; a tenth failure the earlier code left as failed becomes one when the file is applied); the worker is let go only for its current claim, so one whose claim was taken over never sends a second request; a business already on hold when the file is applied gets the same urgent may-have-been-sent alert for its rows in sending; the new worker is deployed first and the file at least 10 minutes later, so the earlier worker never runs with it; a row the hold left in flight is never let go again by the worker, also after the release; one unclear provider answer never blocks a hold. Built in `sql/zella_legal_hold_deletions.sql` (built, not applied). What happens to recordings whose deletion was cancelled after a hold is released is a person's decision, never automatic.
-- **Legal hold, the window before a request to Vapi (owner decision D-111, 5 Dec 2026):** accepted. A deletion the worker authorized just before a legal hold can still reach Vapi; the hold alerts at once that it "may have been sent", a person follows up with Vapi, and nothing cancelled by a hold is ever retried after the release. Recorded in `sql/zella_legal_hold_deletions.sql` (built, not applied).
+- **Legal hold and Vapi deletions (owner, 4 Dec 2026; replaces CodeRabbit PR #220):** the hold always wins. Placing it cancels at once the business's queued Vapi deletions, its failed ones and those whose current attempt the worker claimed but never let go (a claim is not a send: the worker asks the database right before each request, and a row it let go can still be unsent). A deletion in sending that the worker let go may have been sent: it is not cancelled, an urgent alert tells a person it may have been sent, its result is recorded, and it is marked held, so a failed answer is cancelled, also after the release (review 6201847052). Only attempts the worker let go, or a failure it recorded, use up a deletion's 10 attempts (a claim that stopped before uses none; a row the worker can't send, an unsupported provider, kind or id, records a failure each time and so ends as a dead letter after 10, never let go); and the tenth failed one makes a dead letter with an alert, never a stranded row (only a Zella Voice owner puts it back, D-118; a tenth failure the earlier code left as failed becomes one when the file is applied); the worker is let go only for its current claim, so one whose claim was taken over never sends a second request; a business already on hold when the file is applied gets the same urgent may-have-been-sent alert for its rows in sending; the new worker is deployed first and the file at least 10 minutes later, so the earlier worker never runs with it; a row the hold left in flight is never let go again by the worker, also after the release; one unclear provider answer never blocks a hold. Built in `sql/zella_legal_hold_deletions.sql` (applied 8 Dec 2026, card 05b). What happens to recordings whose deletion was cancelled after a hold is released is a person's decision, never automatic.
+- **Legal hold, the window before a request to Vapi (owner decision D-111, 5 Dec 2026):** accepted. A deletion the worker authorized just before a legal hold can still reach Vapi; the hold alerts at once that it "may have been sent", a person follows up with Vapi, and nothing cancelled by a hold is ever retried after the release. Recorded in `sql/zella_legal_hold_deletions.sql` (applied 8 Dec 2026, card 05b; card 05's "no copy is deleted" doesn't cover this window: see the 8 Dec evidence README).
 - **Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026, D-166, D-167):** an outgoing text or email goes only to the verified customer it names, of the same business, or with no customer to an active member of that business (team alerts, owner emails). A table guard on `sms_messages` and `email_messages` (`sql/zella_dispatch_destination.sql`, built, not applied), not a change to `zella_log_outbound_sms` or `zella_log_outbound_email`, so the md5 chains of `zella_texting_sender.sql`, `zella_texting_range_guard.sql` and `zella_business_email_send.sql` apply in either order with it. A refusal is `DESTINATION_MISMATCH`; the worker records it on its item like any failed database call (a reminder is tried again in 10 minutes, then failed with a notice to the business; a follow-up task is retried up to its attempts, then failed; an owner email is marked failed). No growing delay or dead letter queue here. A retry under an existing dedupe key, by insert or by update, is bound to that row's customer and destination (no update may point a stored message elsewhere, change its direction, or move an outgoing one to another business); deleting a customer turns their still-queued messages into blocked (reason customer_deleted), never sent; only the foreign key's own cleanup (a deleted customer) may clear a message's customer. A row moving to queued (sendable) is always checked, so an old mismatched row is never sent again; it is never rewritten either. The file refuses to apply (`QUEUED_MISMATCH`) while an old queued row would not pass, and waits at most 10 s for each table lock (`LOCK_BUSY`). Opt-out is untouched and still wins (NN-8).
 - **Stuck call deletions (owner decision D-118, 5 Dec 2026):** Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18).
 - **Refused cross-business requests are recorded (tenant isolation finding F-13, 5 Dec 2026):** one convention for every same-business guard: raise `TENANT_MISMATCH: <reason>` with errcode 23514 (no other SQLSTATE). The record survives the refusal only outside the refused work: an entry function catches the refusal in a subtransaction and calls `zella_record_tenant_mismatch(jsonb)`, or the adapter posts the refusal to it in a new request. One grouped urgent alert `tenant_mismatch`. IDs only in the log; a member's error never names the other business. Built, not applied (`sql/zella_tenant_mismatch_log.sql`).
@@ -1873,6 +1940,34 @@ most often needed:
   Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
   owner can change. (Transcripts and recordings replaced by D-84, and who gets the download by D-88, 4 Dec 2026.)
 
+- **AI model name kept out of business exports (D-96, 5 Dec 2026; the export gap listed in draft PR #281):** fixed by
+  `sql/zella_export_no_model.sql` (pull request "Keep the AI model name out of business exports"; built, not applied,
+  needs the owner's approval). `zella_export_platform_only(table)` is the one place that names the platform only
+  columns an export withholds: `call_insights.model`, and the platform diagnostics that quote the model settings,
+  `assistant_deliveries.problems` and `agent_config_versions.sync_error`; and for tables added later, any column named
+  model (or models) as a whole snake_case word anywhere in it, fail closed (CodeAnt Major on #283, 9 Dec 2026: a later
+  `call_intel_model` would have escaped a list of exact names; a business's own `car_model` column would be withheld
+  too, and none exists in an exported table), `ai_provider`, `*_ai_provider`, or with llm as a word. The stored rows don't change. The file refuses while an
+  export is running or paused with copies taken under the old rule (`EXPORT_RUNNING`), and while a ready export the old
+  exporter made can still be downloaded (`EXPORT_READY`; its 7 days end it, plus 10 minutes: a download signs its links
+  for the time its export had left when it read it, so a link signed in the last moments outlasts the export by as long
+  as that call took, at most 400 seconds; CodeAnt on #283, 9 Dec 2026), so no export made under the old rule can be
+  downloaded after the apply; the rollback refuses a running or paused export too, and runs the archived exporter only
+  when it is production's, whole (8 Dec 2026, CodeAnt).
+  The test claims its template name whether or not it exists, records and drops the databases a failed build made,
+  and fails when it can't drop a database it made (`tests/export_no_model/claim_test.sh`; 8 Dec 2026, CodeAnt nitpick).
+  Its cleanup now uses the shared inline name claim: it drops a database only while it still holds the claim on the
+  name and only when the name has the OID it recorded; a database replaced under the name is kept and fails the run,
+  and a stale template passed in `ZPG_TEMPLATE` is refused, never rebuilt (8 Dec 2026, CodeAnt on #283).
+  The export's manifest (`left_out`, written by the `business-export` worker) names the platform only columns too,
+  deployed after the file (8 Dec 2026, CodeAnt nitpick on #283).
+  Order: apply it before `sql/zella_erase_customer_export_copies.sql` (pull request #692), which changes
+  `zella_export_rows` again and accepts this file's version, while this file accepts only production's; #692's
+  rollback runs before this file's.
+  Still open for D-96 (not fixed here): members can read `agent_config_versions.sync_error` (the table) and, through
+  `zella_assistant_delivery_status`, `assistant_deliveries.problems`; that text can quote the voice model setting when the
+  receptionist can't be served. Closed by `sql/zella_receptionist_problem_privacy.sql` (D-107, pull request #291).
+
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,
   so a large business takes as many runs as it needs; only failures and runs that stop answering count toward the 3.
@@ -2030,6 +2125,20 @@ preparing checkout is left to the sweep, CodeAnt on #604), the billing worker sw
 applied or deployed.
 
 ## 6. Lessons learnt (don't repeat these)
+
+- **An apply made outside the migration tool leaves no migration log row (9 Dec 2026, the max deploy):** when the
+  confirmation prompt can't reach the owner, the owner may run the part in the SQL editor, but then
+  `supabase_migrations.schema_migrations` never lists it. Record every such file in `sql/MANIFEST` with its part, and
+  prove the result by the read-only fingerprint against a fresh isolated rehearsal stopped at the same file, not by the
+  migration log.
+
+- **Production's default privileges are not in the isolated copy (8 Dec 2026):** on production, a new function or
+  table in `public` gets `service_role` EXECUTE (functions) or every table privilege (tables) from Supabase's default
+  privileges, unless the file revokes it from `service_role` by name. The isolated copy has no such default, so a card's
+  expected grants can be wrong: on cards 08 (`zella_dispatch_destination`) and 09 (`auto_reload_cap_overrides`) the
+  post-check found `service_role` grants the card did not expect. The fingerprint does not cover grants, so
+  `tests/lib/live_check.sh` can't catch it. In a new migration, revoke from `service_role` explicitly what it must not
+  have; in a test, grant `service_role` first to reproduce production; and in a card, read the grants after the apply.
 
 - **Rehearse the whole release, not each file (5 Dec 2026):** each migration's own suite builds only the files it needs,
   so two files that edit the same function from production's version both pass alone and refuse each other in a
