@@ -189,7 +189,7 @@ GROUPS = [
     }),
     ("Messages and conversations", {
         "texting_registrations": "A business's texting registration (10DLC), a record only; no row means not started.",
-        "sms_range_counters": "Live texts per number range per minute (sql/zella_texting_range_guard.sql): 20 texts to a range in its window go, and the next one holds the range; server only.",
+        "sms_range_counters": "Live texts per number range per minute (sql/zella_texting_range_guard.sql): up to sms_range_burst_limit texts (default 20) to a range within sms_range_burst_minutes (default 10) go, and the next one holds the range; server only.",
         "sms_range_holds": "A number range held by the texting range guard, with its alert; lifted by an admin with comms.manage and a reason, the history kept; server only.",
         "business_texting_pauses": "A business's texting paused for a carrier spam flag (AA33); lifted only by the owner or the partner.",
         "business_document_links": "Signed links to one document of one business, 7 days; only the SHA-256 of the code is kept.",
