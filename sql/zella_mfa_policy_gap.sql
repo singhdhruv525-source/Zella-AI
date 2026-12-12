@@ -1,10 +1,11 @@
--- Zella Voice: the two step sign in policy on the 60 tables made after it (2026-12-01). Safe to run twice.
+-- Zella Voice: the two step sign in policy on the 130 tables made after it (list rebuilt 2026-12-12). Safe to run twice.
 --
 -- Purpose: sql/zella_mfa_enforcement.sql put a RESTRICTIVE policy, zella_mfa_required, on every public table with row
 -- security that existed then (layer 2: paths that don't pass the API's request check, such as Realtime). Tables made
--- by later files only got it when their file remembered; 60 did not (docs/admin/MFA_POLICY_GAP.md). This file adds the
--- same policy, in the same form, to exactly those 60 (TEN-2, SEC-9, SEC-17). Nine of them are readable by signed in
--- people today; the other 51 are server only, and get it so a later grant can't open them without it.
+-- by later files only got it when their file remembered; 130 did not on 12 Dec 2026 (60 when this file was first
+-- written on 1 Dec, docs/admin/MFA_POLICY_GAP.md; the list was rebuilt from production's copy after the 9 Dec deploy).
+-- This file adds the same policy, in the same form, to exactly those 130 (TEN-2, SEC-9, SEC-17). 18 of them are open to
+-- signed in people today; the other 112 are server only, and get it so a later grant can't open them without it.
 --
 -- The policy (unchanged, from sql/zella_mfa_enforcement.sql and sql/zella_admin_mfa.sql): RESTRICTIVE, for all, to
 -- authenticated, using and with check (select public.zella_mfa_satisfied()). zella_mfa_satisfied() is true for server
@@ -19,7 +20,7 @@
 -- Idempotent: a listed table that already has zella_mfa_required is skipped (and left unmarked).
 -- After it: who can do what is unchanged for members without two step sign in, the service role (bypasses row
 -- security, and the policy is only for authenticated) and anonymous visitors; aal1 sessions of people the rule
--- covers read nothing and write nothing on these 60 tables, as on every other table.
+-- covers read nothing and write nothing on these 130 tables, as on every other table.
 -- Each policy this file adds carries the comment 'zella_mfa_policy_gap: ...', which is how the rollback knows it.
 -- Verify: tests/mfa_policy_gap/run.sh; on the database, no row from
 --   select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
@@ -32,25 +33,49 @@
 -- Rollback: sql/rollback/zella_mfa_policy_gap_rollback.sql (drops only the policies this file added).
 -- Never disables row security; adds no permissive policy (SEC-8); the only grant change is the revoke on the backups.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- ai_call_verification_failures, business_capabilities and platform_alert_rules carry the voice and call path: wait at most 2 seconds for a lock on them, then stop, changing
+-- nothing (AI-12, REL-1); run it again at a quiet moment
+set local lock_timeout = '2s';
 
 do $$
 declare
   targets constant text[] := array[
-    'ai_call_verification_failures', 'ai_eval_runs', 'allowance_buckets', 'assistant_deliveries',
-    'auto_reload_settings', 'automation_channel_reviews', 'billing_checkouts', 'billing_disputes',
-    'billing_email_intents', 'billing_invoices', 'billing_outbox', 'billing_pack_catalog',
-    'billing_periods', 'billing_plan_changes', 'billing_quarantine', 'billing_reconcile_runs',
-    'billing_refunds', 'billing_stripe_links', 'business_capabilities', 'business_deletion_requests',
-    'business_document_cleanup', 'business_export_jobs', 'business_export_rows', 'business_export_tables',
-    'business_plans', 'business_recording_policies', 'business_report_runs', 'business_report_schedules',
-    'config_migration_snapshots', 'data_retention_policies', 'google_lead_events', 'google_lead_keys',
-    'industry_message_policy', 'ledger_operation_keys', 'legal_holds', 'money_ledger',
-    'number_orders', 'oauth_states', 'pack_purchases', 'platform_alert_rules',
-    'platform_emails', 'platform_report_runs', 'provider_deletions', 'record_workflow_presets',
-    'restaurant_tables', 'retention_purge_runs', 'retention_removed_files', 'scheduled_job_intents',
-    'store_lookup_guards', 'support_ticket_notes', 'table_blocks', 'table_combinations',
-    'table_events', 'table_states', 'usage_charges', 'vapi_refusals',
-    'zella_function_archive', 'zella_migration_settings', 'zella_migration_values', 'zella_text_archive'];
+    'admin_mfa_permits', 'ai_call_verification_failures', 'ai_change_rollouts', 'ai_eval_runs',
+    'ai_model_change_requests', 'ai_model_choices', 'ai_model_eval_runs', 'allowance_buckets', 'assistant_deliveries',
+    'auto_reload_cap_overrides', 'auto_reload_settings', 'automation_channel_reviews', 'billing_checkouts',
+    'billing_discount_policy', 'billing_disputes', 'billing_email_intents', 'billing_extra_lines', 'billing_invoices',
+    'billing_next_bill_previews', 'billing_outbox', 'billing_pack_catalog', 'billing_periods', 'billing_plan_changes',
+    'billing_quarantine', 'billing_reconcile_runs', 'billing_refunds', 'billing_stripe_links', 'book_anyway_uses',
+    'business_addon_notices', 'business_addon_requests', 'business_addons', 'business_book_anyway',
+    'business_capabilities', 'business_deletion_requests', 'business_document_cleanup', 'business_document_links',
+    'business_documents', 'business_email_domain_removals', 'business_email_mailbox_links', 'business_email_senders',
+    'business_export_jobs', 'business_export_rows', 'business_export_tables', 'business_message_only',
+    'business_plan_discount_receipts', 'business_plan_discounts', 'business_plans', 'business_purge_notices',
+    'business_recording_policies', 'business_report_runs', 'business_report_schedules', 'business_staff_notes',
+    'business_texting_pauses', 'call_samples', 'config_migration_snapshots', 'custom_plan_requests',
+    'data_retention_policies', 'discount_approvals', 'emergency_ack_alerts', 'google_lead_events', 'google_lead_keys',
+    'industry_message_policy', 'ledger_operation_keys', 'legal_holds', 'live_switch_approvals', 'live_switch_catalog',
+    'live_switch_requests', 'live_switch_stop_asks', 'location_close_moves', 'location_extra_periods',
+    'location_go_live_checks', 'location_number_choices', 'location_number_holds', 'location_requests',
+    'location_settings', 'location_test_calls', 'locations', 'member_locations', 'money_ledger', 'number_moves',
+    'number_orders', 'oauth_states', 'ownership_transfers', 'pack_purchases', 'payment_stop_events',
+    'payment_stop_tables', 'platform_access_requests', 'platform_admin_grants', 'platform_alert_rules',
+    'platform_emails', 'platform_partner', 'platform_report_runs', 'price_change_notices', 'pricing_addon_plans',
+    'pricing_addons', 'pricing_automation_pack_plans', 'pricing_automation_packs', 'pricing_automations',
+    'pricing_catalog_versions', 'pricing_overage', 'pricing_plan_limits', 'pricing_plans', 'provider_deletions',
+    'record_workflow_presets', 'released_phone_ids', 'released_phone_numbers', 'resource_reservations',
+    'restaurant_tables', 'retention_purge_runs', 'retention_removed_files', 'rollback_approvals',
+    'scheduled_job_intents', 'setup_test_calls', 'staff_locations', 'store_lookup_guards', 'support_access_grants',
+    'support_ticket_notes', 'table_blocks', 'table_combinations', 'table_events', 'table_states',
+    'texting_registrations', 'usage_charges', 'vapi_refusals', 'zella_customer_merges', 'zella_function_archive',
+    'zella_migration_settings', 'zella_migration_values', 'zella_sms_stop_line_days', 'zella_text_archive'];
   t text; bad text;
 begin
   -- version guard: the helper
@@ -134,6 +159,24 @@ begin
                         and x.grantee in (0::oid, 'anon'::regrole::oid, 'authenticated'::regrole::oid))$q$
       into bad using backups;
     if bad is not null then raise exception 'VERSION_MISMATCH: the recorded previous state of % conflicts with the table now', bad; end if;
+  end if;
+  -- a backup table that already carries this file's marked policy was protected by an earlier run, so its record row
+  -- must be there: without it, this run would record the protected state as the previous one and the rollback could
+  -- not restore the real previous state (CodeAnt on #776). Stop instead
+  if to_regclass('public.zella_mfa_policy_gap_prior') is null then
+    select string_agg(c.relname, ', ') into bad from pg_class c join pg_policy pol on pol.polrelid = c.oid and pol.polname = 'zella_mfa_required'
+     where c.relnamespace = 'public'::regnamespace and c.relname = any (backups)
+       and obj_description(pol.oid, 'pg_policy') like 'zella_mfa_policy_gap:%';
+  else
+    execute $q$
+      select string_agg(c.relname, ', ') from pg_class c join pg_policy pol on pol.polrelid = c.oid and pol.polname = 'zella_mfa_required'
+       where c.relnamespace = 'public'::regnamespace and c.relname = any ($1)
+         and obj_description(pol.oid, 'pg_policy') like 'zella_mfa_policy_gap:%'
+         and not exists (select 1 from public.zella_mfa_policy_gap_prior r where r.tbl = c.relname)$q$
+      into bad using backups;
+  end if;
+  if bad is not null then
+    raise exception 'VERSION_MISMATCH: % already carry this file''s policy but have no recorded previous state; nothing was changed', bad;
   end if;
   -- a grant made by someone else can't be put back exactly by this file's rollback: stop instead
   select string_agg(distinct c.relname, ', ') into bad

@@ -32,9 +32,12 @@ L1=""; L2=""
 zclaim_on_exit() { rm -f "$L1" "$L2"; }
 zella_after_build() { zclaim_record; }   # called by the fixtures right after build_live made the database
 zclaim_check   # the claim session still holds the names, right before the fixtures build
+# zella_released_number_moves is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_released_number_moves}
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_number_moves zella_phone_routing_identity
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+# a build --until an applied file makes no template, so there is none to record
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { echo "FAIL the template's OID was not recorded (or its lookup failed); $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 MIG="$REPO/sql/zella_released_number_moves.sql"; RB="$REPO/sql/rollback/zella_released_number_moves_rollback.sql"
 # the error code of a failed command, else its last output line
 code() { awk '/^ERROR:/ { sub(/^ERROR: +/, ""); sub(/[^A-Z_].*/, ""); print; f = 1; exit } { last = $0 } END { if (!f) print last }'; }

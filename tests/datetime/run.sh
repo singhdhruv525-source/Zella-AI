@@ -12,10 +12,12 @@
 #   BEFORE=1 tests/datetime/run.sh   the behavior checks without the migrations (they should fail)
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
-DB=${ZTEST_DB:-zdt_datetime}
-# every psql here runs only against the isolated test server, and never with an inherited PGHOSTADDR or service
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+# run-unique names claimed for the whole run; only what this run made is dropped, by its OID, and a failed drop
+# fails the run (tests/lib/name_claim.sh: CodeAnt on #776 kept finding edge cases in a hand-written cleanup)
+DB=${ZTEST_DB:-zdt_datetime_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_datetime_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGHOST PGPORT PGDATABASE
 MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics zella_display_timezone zella_american_dates)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
@@ -26,7 +28,7 @@ t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$g
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
 fresh() {
   # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-  "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
+  zclaim_build --until zella_message_caller_match || exit 1
   for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
     run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }
   done
@@ -450,7 +452,8 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      select string_agg(data ->> 'period', ' | ' order by dedupe_key) from public.billing_email_intents where business_id = '${B}3' and code = 'C1'; rollback" \
     "Dec 31, 2026 to Jan 31, 2027 | Mar 1 to Apr 1, 2027"
   # F3: a pack paid at 03:30 UTC on 1 Jan 2027 was paid on Dec 31 in Los Angeles; the intent carries that date and the
-  # receipt the email catalogue renders from it shows it (web/supabase/functions/_shared/businessEmails.js, F3)
+  # receipt the email catalogue renders from it shows it (web/supabase/functions/_shared/businessEmails.js, F3); the
+  # reader's role is added per copy by the sender (_shared/billingEmails.ts: a billing intent goes to owners), as here
   PACK=$(q "begin; set session_replication_role = replica;
      insert into public.billing_periods (id, business_id, business_plan_id, period_start, period_end)
        values ('df100000-0000-0000-0000-000000000003', '${B}3', gen_random_uuid(), timestamptz '2026-12-01 08:00+00', timestamptz '2027-01-01 08:00+00');
@@ -461,8 +464,8 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      select data::text from public.billing_email_intents where business_id = '${B}3' and code = 'F3' and dedupe_key like '%df000000-0000-0000-0000-000000000003%'; rollback")
   t "[$1] F3: a pack paid at 03:30 UTC on 1 Jan 2027 has the date Dec 31, 2026 (Los Angeles), not the UTC date" "select '$PACK'::jsonb ->> 'date'" "Dec 31, 2026"
   RECEIPT=$(cd "$REPO/web" && node --input-type=module -e "import { renderEmail } from './supabase/functions/_shared/businessEmails.js';
-    const d = JSON.parse(process.argv[1]); console.log(/Date: Dec 31, 2026/.test(renderEmail('F3', { ...d, card: '4242' }, { strict: true }).text))" "$PACK" 2>&1)
-  [ "$RECEIPT" = true ] && ok "[$1] F3: the receipt rendered from that intent shows 'Date: Dec 31, 2026'" || bad "[$1] F3 receipt render: $RECEIPT"
+    const d = JSON.parse(process.argv[1]); console.log(/^Dec 31, 2026$/m.test(renderEmail('F3', { ...d, card: '4242', role: 'owner' }, { strict: true }).text))" "$PACK" 2>&1)
+  [ "$RECEIPT" = true ] && ok "[$1] F3: the receipt rendered from that intent shows the date line 'Dec 31, 2026'" || bad "[$1] F3 receipt render: $RECEIPT"
   # F3: a pack payment that succeeded at 23:58 PST on Nov 30 but is applied later (now) dates the receipt by the
   # payment's own time (the verified Stripe event's created time), not by when the worker applied it
   t "[$1] F3: a pack payment applied after it succeeded dates the receipt by the payment (Nov 30, 2026 in Los Angeles), not by now" \
@@ -701,4 +704,4 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
 behavior UTC
 behavior Pacific/Honolulu
 echo "$passes passed, $fails failed"
-[ $fails -eq 0 ]
+[ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"

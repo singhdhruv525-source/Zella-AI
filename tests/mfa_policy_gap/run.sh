@@ -6,7 +6,7 @@
 # and applies again; for a sample of each kind of table (tenant, platform, mixed; reachable by signed in people or not):
 # aal1 of a person the rule covers is refused and aal2 is allowed, a member without two step sign in is unaffected,
 # other businesses' rows stay hidden, the service role still works; a future grant on a server only table is covered
-# too; the 60 new policies are exactly the existing pattern; the rollback restores pg_policies exactly (also when one
+# too; the 130 new policies are exactly the existing pattern; the rollback restores pg_policies exactly (also when one
 # target already had the policy), runs twice, and refuses a changed helper; reapply; and the guard: every table with
 # row security carries the policy unless it is on EXCLUDE below, with a reason.
 set -uo pipefail
@@ -272,6 +272,14 @@ q "update public.zella_mfa_policy_gap_prior set tbl_oid = 1 where tbl = 'backup_
 [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(state)" = "$SX" ] && ok "backups: apply refuses a recorded previous state that conflicts with the table (VERSION_MISMATCH)" || bad "backups conflicting record: $(echo "$out" | grep -m1 -E 'ERROR|NOTICE')"
 q "update public.zella_mfa_policy_gap_prior set tbl_oid = 'public.backup_20261104_records'::regclass where tbl = 'backup_20261104_records'" > /dev/null
 [ "$(state)" = "$S1" ] || { bad "backup fixture not restored after the conflicting record check"; exit 1; }
+# a backup table this file already protected whose record row is gone (deleted by hand): apply refuses instead of
+# recording the protected state as the previous one, which the rollback would then "restore" (CodeAnt on #776)
+ROW=$(q "select format('(%L, %s, %L, %L)', tbl, tbl_oid, rls_was_on, prior_grants) from public.zella_mfa_policy_gap_prior where tbl = 'backup_20261104_records'")
+q "delete from public.zella_mfa_policy_gap_prior where tbl = 'backup_20261104_records'" > /dev/null; SX=$(state); out=$("${P[@]}" -f "$MIG" 2>&1)
+[[ "$out" == *VERSION_MISMATCH* ]] && [ "$(state)" = "$SX" ] && [ "$(q "select count(*) from public.zella_mfa_policy_gap_prior where tbl = 'backup_20261104_records'")" = 0 ] \
+  && ok "backups: apply refuses a protected backup table whose record row is missing (VERSION_MISMATCH), nothing recorded" || bad "backups missing record: $(echo "$out" | grep -m1 -E 'ERROR|NOTICE')"
+q "insert into public.zella_mfa_policy_gap_prior (tbl, tbl_oid, rls_was_on, prior_grants) values $ROW" > /dev/null
+[ "$(state)" = "$S1" ] || { bad "backup fixture not restored after the missing record check"; exit 1; }
 rollback && [ "$(state)" = "$S0" ] && ok "backups: rollback restores row security, table and column grants and policies exactly, and removes its record table" || bad "backup rollback: $(diff <(echo "$S0") <(state) | head -6)"
 rollback && [ "$(state)" = "$S0" ] && ok "backups: rollback runs twice" || bad "backup second rollback"
 r=$(as "$E" aal1 "select count(*) from public.backup_20261104_presets"); [ "$r" = "1" ] && ok "backups: after rollback the previous access is back exactly (aal1 reads again)" || bad "backup after rollback: $r"

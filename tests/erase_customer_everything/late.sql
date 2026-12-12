@@ -22,7 +22,9 @@ begin
   insert into public.business_members (business_id, user_id, role, status) values (biz, owner, 'owner', 'active');
   insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'late-staff-' || gen_random_uuid() || '@example.com', now()) returning id into staff;
   insert into public.business_members (business_id, user_id, role, status) values (biz, staff, 'staff', 'active');
-  insert into public.customers (business_id, first_name, phone) values (biz, 'LATESECRET', '+15555550170') returning id into target;
+  -- the email address the thread below was sent to (an outgoing email names its customer's own address since the
+  -- dispatch destination guard, 9 Dec 2026)
+  insert into public.customers (business_id, first_name, phone, email) values (biz, 'LATESECRET', '+15555550170', 'latesecret@example.com') returning id into target;
   insert into public.customers (business_id, first_name, phone) values (biz, 'Neighbour', '+15555550171') returning id into other;
   insert into public.conversations (business_id, customer_id, channel, last_inbound_at) values (biz, target, 'messenger', now()) returning id into conv;
   insert into public.conversations (business_id, customer_id, channel, last_inbound_at) values (biz, other, 'messenger', now()) returning id into conv2;

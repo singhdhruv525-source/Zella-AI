@@ -6,6 +6,8 @@
 # reason, is audited and is masked (numbers, email, the customer's name); verdicts once, a note for wrong fact, an
 # alert for the owner and the partner; the summary is theirs only; grants; rollback keeps every verdict.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_samples}
+# zella_call_samples is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_call_samples}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_call_samples.sql"; RB="$REPO/sql/rollback/zella_call_samples_rollback.sql"
 state() { q "select (select count(*) from pg_proc where proname in ('zella_mask_call_text','zella_call_samples_build','zella_call_samples','zella_call_sample_open','zella_call_sample_verdict','zella_call_samples_summary')) || '/' || (to_regclass('public.call_samples') is not null)"; }

@@ -7,11 +7,12 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_price}
-# the same guard as the builder, in this shell too: it clears libpq overrides (PGHOSTADDR...) so every psql below
-# reaches the server it checked
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+# run-unique names claimed for the whole run; only what this run made is dropped, by its OID, and a failed drop
+# fails the run (tests/lib/name_claim.sh: CodeAnt on #776 kept finding edge cases in a hand-written cleanup)
+DB=${ZT_DB:-zt_pricing_v11_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_pricing_v11_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
+zclaim_build --until zella_pricing_v11 || exit 1   # applied 9 Dec (sql/MANIFEST): the state just before it
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -286,4 +287,4 @@ q "create or replace function public.zella_admin_pricing_catalog() returns jsonb
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"
 
-echo "$passes passed, $fails failed"; [ $fails -eq 0 ]
+echo "$passes passed, $fails failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"

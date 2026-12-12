@@ -10,6 +10,8 @@
 # nothing (no 14 more days, no limit counted); on, it re-dates as before; all four of main's versions apply and roll back.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Nothing is emailed. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr6_invitegate}
+# zella_invite_email_gate is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_invite_email_gate}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_invite_email_gate.sql"; RB="$REPO/sql/rollback/zella_invite_email_gate_rollback.sql"
 K=auth_invite_emails_live

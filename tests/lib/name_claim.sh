@@ -69,12 +69,13 @@ zclaim_held_sql() { local pid=$1 app=$2; shift 2; local IFS=,
 # the build fingerprint tests/lib/build_live.sh stamps on a template (its comment): the md5 of the schema baseline,
 # sql/MANIFEST and every file it lists, first 12 characters; fails when an input can't be read. build_live.sh uses it too
 zclaim_inputs() {
-  local - f files=("$ZCLAIM_REPO"/sql/baseline/*.sql "$ZCLAIM_REPO/sql/MANIFEST"); set -o pipefail
+  local - f files=("$ZCLAIM_REPO"/sql/baseline/*.sql "$ZCLAIM_REPO/sql/MANIFEST" "$ZCLAIM_REPO/sql/live/production_text.sql"); set -o pipefail
   while read -r f; do files+=("$ZCLAIM_REPO/sql/$f.sql"); done < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZCLAIM_REPO/sql/MANIFEST" | grep -v '^$')
   cat "${files[@]}" | md5sum | cut -c1-12; }
 zclaim_psql() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres "$@"; }
 zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*"; }
 zclaim_oid() { zclaim_psql -c "select oid from pg_database where datname = '$1'"; }   # fails when the lookup failed
+zclaim_absent() { local o; o=$(zclaim_oid "$1") || return 1; [ -z "$o" ]; }   # no such database; fails when the lookup failed
 zclaim_ask() {   # one statement on the claim session; prints its one-line answer, or fails when the session didn't answer
   # Bash unsets ZCLAIM_LK (and ZCLAIM_LK_PID) once the coprocess has exited: never expanded bare, so set -u can't abort
   # here (#686). Always called inside $(...): a pipe closed by a dead psql (SIGPIPE) ends only that command

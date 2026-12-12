@@ -1,5 +1,5 @@
 -- Undoes sql/zella_mfa_policy_gap.sql: drops zella_mfa_required only where that file added it, that is on one of its
--- 60 tables AND carrying its comment ('zella_mfa_policy_gap: ...') AND still the exact pattern it created. A
+-- 130 tables AND carrying its comment ('zella_mfa_policy_gap: ...') AND still the exact pattern it created. A
 -- zella_mfa_required policy that was there before the file ran (it skipped those, unmarked) is kept, and so is every
 -- other policy. It refuses (VERSION_MISMATCH) if zella_mfa_satisfied() is not the version the file was written for,
 -- and refuses (DRIFT) if a marked policy no longer has the file's form. No data is touched. Safe to run twice.
@@ -8,28 +8,52 @@
 -- restores or deletes anything it locks them and refuses (DRIFT, record kept) if one is gone, is another relation than
 -- the one recorded (oid), or no longer has the state the file left (row security on, no grant to anon, authenticated
 -- or PUBLIC, no other policy).
--- After it, those 60 tables are back to their previous policies: an aal1 session of a person with two step sign in
--- set up can again read the nine of them that signed in people may read (see docs/admin/MFA_POLICY_GAP.md).
+-- After it, those 130 tables are back to their previous policies: an aal1 session of a person with two step sign in
+-- set up can again use the 18 of them that signed in people may use (see docs/admin/MFA_POLICY_GAP.md).
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- ai_call_verification_failures, business_capabilities and platform_alert_rules carry the voice and call path: wait at most 2 seconds for a lock on them, then stop, changing
+-- nothing (AI-12, REL-1); run it again at a quiet moment
+set local lock_timeout = '2s';
 
 do $$
 declare
   targets constant text[] := array[
-    'ai_call_verification_failures', 'ai_eval_runs', 'allowance_buckets', 'assistant_deliveries',
-    'auto_reload_settings', 'automation_channel_reviews', 'billing_checkouts', 'billing_disputes',
-    'billing_email_intents', 'billing_invoices', 'billing_outbox', 'billing_pack_catalog',
-    'billing_periods', 'billing_plan_changes', 'billing_quarantine', 'billing_reconcile_runs',
-    'billing_refunds', 'billing_stripe_links', 'business_capabilities', 'business_deletion_requests',
-    'business_document_cleanup', 'business_export_jobs', 'business_export_rows', 'business_export_tables',
-    'business_plans', 'business_recording_policies', 'business_report_runs', 'business_report_schedules',
-    'config_migration_snapshots', 'data_retention_policies', 'google_lead_events', 'google_lead_keys',
-    'industry_message_policy', 'ledger_operation_keys', 'legal_holds', 'money_ledger',
-    'number_orders', 'oauth_states', 'pack_purchases', 'platform_alert_rules',
-    'platform_emails', 'platform_report_runs', 'provider_deletions', 'record_workflow_presets',
-    'restaurant_tables', 'retention_purge_runs', 'retention_removed_files', 'scheduled_job_intents',
-    'store_lookup_guards', 'support_ticket_notes', 'table_blocks', 'table_combinations',
-    'table_events', 'table_states', 'usage_charges', 'vapi_refusals',
-    'zella_function_archive', 'zella_migration_settings', 'zella_migration_values', 'zella_text_archive'];
+    'admin_mfa_permits', 'ai_call_verification_failures', 'ai_change_rollouts', 'ai_eval_runs',
+    'ai_model_change_requests', 'ai_model_choices', 'ai_model_eval_runs', 'allowance_buckets', 'assistant_deliveries',
+    'auto_reload_cap_overrides', 'auto_reload_settings', 'automation_channel_reviews', 'billing_checkouts',
+    'billing_discount_policy', 'billing_disputes', 'billing_email_intents', 'billing_extra_lines', 'billing_invoices',
+    'billing_next_bill_previews', 'billing_outbox', 'billing_pack_catalog', 'billing_periods', 'billing_plan_changes',
+    'billing_quarantine', 'billing_reconcile_runs', 'billing_refunds', 'billing_stripe_links', 'book_anyway_uses',
+    'business_addon_notices', 'business_addon_requests', 'business_addons', 'business_book_anyway',
+    'business_capabilities', 'business_deletion_requests', 'business_document_cleanup', 'business_document_links',
+    'business_documents', 'business_email_domain_removals', 'business_email_mailbox_links', 'business_email_senders',
+    'business_export_jobs', 'business_export_rows', 'business_export_tables', 'business_message_only',
+    'business_plan_discount_receipts', 'business_plan_discounts', 'business_plans', 'business_purge_notices',
+    'business_recording_policies', 'business_report_runs', 'business_report_schedules', 'business_staff_notes',
+    'business_texting_pauses', 'call_samples', 'config_migration_snapshots', 'custom_plan_requests',
+    'data_retention_policies', 'discount_approvals', 'emergency_ack_alerts', 'google_lead_events', 'google_lead_keys',
+    'industry_message_policy', 'ledger_operation_keys', 'legal_holds', 'live_switch_approvals', 'live_switch_catalog',
+    'live_switch_requests', 'live_switch_stop_asks', 'location_close_moves', 'location_extra_periods',
+    'location_go_live_checks', 'location_number_choices', 'location_number_holds', 'location_requests',
+    'location_settings', 'location_test_calls', 'locations', 'member_locations', 'money_ledger', 'number_moves',
+    'number_orders', 'oauth_states', 'ownership_transfers', 'pack_purchases', 'payment_stop_events',
+    'payment_stop_tables', 'platform_access_requests', 'platform_admin_grants', 'platform_alert_rules',
+    'platform_emails', 'platform_partner', 'platform_report_runs', 'price_change_notices', 'pricing_addon_plans',
+    'pricing_addons', 'pricing_automation_pack_plans', 'pricing_automation_packs', 'pricing_automations',
+    'pricing_catalog_versions', 'pricing_overage', 'pricing_plan_limits', 'pricing_plans', 'provider_deletions',
+    'record_workflow_presets', 'released_phone_ids', 'released_phone_numbers', 'resource_reservations',
+    'restaurant_tables', 'retention_purge_runs', 'retention_removed_files', 'rollback_approvals',
+    'scheduled_job_intents', 'setup_test_calls', 'staff_locations', 'store_lookup_guards', 'support_access_grants',
+    'support_ticket_notes', 'table_blocks', 'table_combinations', 'table_events', 'table_states',
+    'texting_registrations', 'usage_charges', 'vapi_refusals', 'zella_customer_merges', 'zella_function_archive',
+    'zella_migration_settings', 'zella_migration_values', 'zella_sms_stop_line_days', 'zella_text_archive'];
   r record; bad text;
 begin
   if to_regprocedure('public.zella_mfa_satisfied()') is null

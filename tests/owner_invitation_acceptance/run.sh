@@ -27,7 +27,9 @@ acl() { q "select p.proowner::regrole || ' ' || coalesce(p.proacl::text, '') fro
 behavior() { "${P[@]}" -d "$DB" -f "$REPO/tests/security/owner_invitation_acceptance_test.sql" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1; }
 before=$(fp); before_acl=$(acl)
-[ "$before" = "d7649fe0f057b69d8643c4f84ff8dbef" ] && ok "the copy runs production's version" || bad "unexpected starting version $before"
+# production's version is zella_invitation_hardening.sql's text without its comments (13e7b4a7, read 12 Dec 2026);
+# build_live gives the copy that exact text (sql/live/production_text.sql)
+[ "$before" = "13e7b4a7af6cadb5b897d7bb74ac297b" ] && ok "the copy runs production's version" || bad "unexpected starting version $before"
 
 out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "FAILED: former recipient activates nothing" \
   && ok "before: the former recipient of a moved owner invitation becomes owner (the finding)" || bad "before: behavior test did not fail as expected"

@@ -5,8 +5,12 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zt_admin_attention
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+# run-unique names claimed for the whole run; only what this run made is dropped, by its OID, and a failed drop
+# fails the run (tests/lib/name_claim.sh: CodeAnt on #776 kept finding edge cases in a hand-written cleanup)
+DB=zt_admin_attention_$$_$RANDOM; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_admin_attention_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
+zclaim_build || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 code() { "${P[@]}" -c "$1" 2>&1 | sed -nE 's/^ERROR: +([A-Za-z_]+).*/\1/p' | head -1; }
@@ -56,11 +60,14 @@ q "insert into public.platform_incidents (title, status) values ('open one', 'op
 q "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes, status) values
    ('$BIZ', 'business_registration', 'a/1.pdf', '1.pdf', 'application/pdf', 1, 'pending_review'), ('$BIZ', 'owner_identity', 'a/2.pdf', '2.pdf', 'application/pdf', 1, 'verified')" > /dev/null
 q "insert into public.automation_dead_letters (source_table, source_id, reason, status) values ('t', gen_random_uuid(), 'r', 'open'), ('t', gen_random_uuid(), 'r', 'dismissed')" > /dev/null
-q "insert into public.sms_messages (business_id, direction, status, created_at) values ('$BIZ', 'outbound', 'failed', now() - interval '1 hour'), ('$BIZ', 'outbound', 'failed', now() - interval '2 days'), ('$BIZ', 'outbound', 'sent', now())" > /dev/null
+# an outgoing text names its customer and that customer's number (production's dispatch destination guard refuses any
+# other outgoing row since 9 Dec 2026): a fake test customer of this business
+CUS=$(q "insert into public.customers (business_id, first_name, phone) values ('$BIZ', 'Attention', '+15555550100') returning id" | head -1)
+q "insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at) values ('$BIZ', '$CUS', '+15555550100', 'outbound', 'failed', now() - interval '1 hour'), ('$BIZ', '$CUS', '+15555550100', 'outbound', 'failed', now() - interval '2 days'), ('$BIZ', '$CUS', '+15555550100', 'outbound', 'sent', now())" > /dev/null
 kinds() { as "$1" "select string_agg((e->>'kind') || '=' || (e->>'count'), ' ' order by o) from jsonb_array_elements(public.zella_admin_attention()) with ordinality x(e, o)"; }
 OWNER=$(kinds 1)
 [ "$OWNER" = "alert_urgent=1 incident_open=1 document_review=1 dead_letter=1 message_failed=1" ] && ok "owner sees each open item once, most urgent first: $OWNER" || bad "owner list: $OWNER"
 [ "$(kinds 2)" = "alert_urgent=1 incident_open=1 dead_letter=1 message_failed=1" ] && ok "billing admin doesn't see documents to review (needs businesses.manage)" || bad "billing admin: $(kinds 2)"
 [ "$(kinds 3)" = "alert_urgent=1 incident_open=1 dead_letter=1 message_failed=1" ] && ok "security admin sees only what its permissions allow" || bad "security admin: $(kinds 3)"
 [ "$(as 1 "select (public.zella_admin_attention()->0->>'oldest_at') is not null")" = t ] && ok "each item says how long it has waited (oldest_at)" || bad "oldest_at missing"
-echo "$((fails)) failed"; [ $fails -eq 0 ]
+echo "$((fails)) failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"
