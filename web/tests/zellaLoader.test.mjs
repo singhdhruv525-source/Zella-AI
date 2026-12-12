@@ -131,3 +131,8 @@ test("the CRM Empty can announce a failure at once, and empty-state buttons are 
 test("the empty state itself turns a Loading title into the loader", () => {
   assert.match(read("ui/EmptyState.jsx"), /\/\^loading\\b\/i\.test\(title\)\) return <ZellaLoader/);
 });
+
+test("the admin Empty can announce a failure at once; a loader that went to 0 waits again for a later delay", () => {
+  assert.match(read("business/shared.jsx"), /alert=\{alert\}>\{children\}<\/EmptyState>/);
+  assert.match(read("ui/ZellaLoader.jsx"), /if \(delay <= 0\) \{\n\s+setWaitedFor\(null\);/);
+});

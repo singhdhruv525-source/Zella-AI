@@ -9,7 +9,10 @@ export function ZellaLoader({ size = "inline", label = "Loading", delay = LOADER
   // the delay the timer has finished for: a new positive delay waits again; a delay of 0 shows at once
   const [waitedFor, setWaitedFor] = useState(null);
   useEffect(() => {
-    if (delay <= 0) return undefined;
+    if (delay <= 0) {
+      setWaitedFor(null);   // a later positive delay waits again, even the same one as before
+      return undefined;
+    }
     const t = setTimeout(() => setWaitedFor(delay), delay);
     return () => clearTimeout(t);
   }, [delay]);
