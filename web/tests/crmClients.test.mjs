@@ -42,3 +42,8 @@ test("empty-state actions are secondary buttons, so each page keeps one primary 
     assert.ok(i > 0 && seg.includes('className="ba-btn sm"') && !seg.includes("primary"), needle);
   }
 });
+
+test("a thread without a last-message time says the time wasn't recorded, not that it is empty", () => {
+  assert.match(pages, /: <span className="ba-muted">Time not recorded<\/span>/);
+  assert.doesNotMatch(pages, /"No messages yet"/);
+});

@@ -724,7 +724,7 @@ export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
                   <div className="ba-thread-meta">
                     {r.ai_handled && <Pill tone="indigo">AI</Pill>}
                     <Pill tone={r.status === "open" ? "warning" : r.status === "pending" ? "info" : ""}>{humanize(r.status)}</Pill>
-                    <span>{r.last_message_at ? timeAgoLabel(r.last_message_at) : "No messages yet"}</span>
+                    <span>{r.last_message_at ? timeAgoLabel(r.last_message_at) : <span className="ba-muted">Time not recorded</span>}</span>
                   </div>
                 </li>
               );
