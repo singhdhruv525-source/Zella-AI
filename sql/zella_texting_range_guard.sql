@@ -194,6 +194,17 @@ comment on table public.sms_range_holds is 'Zella Voice: number ranges whose tex
 
 alter table public.sms_range_counters enable row level security;
 alter table public.sms_range_holds enable row level security;
+-- the two step sign in rule (sql/zella_mfa_enforcement.sql's restrictive zella_mfa_required, the form
+-- sql/zella_mfa_policy_gap.sql uses) on the new tables, as on every other table with row security (TEN-2, SEC-17).
+-- Restrictive: it grants nothing. Dropped with a table the rollback drops; kept on a table it keeps.
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'sms_range_counters' and policyname = 'zella_mfa_required') then
+    execute 'create policy zella_mfa_required on public.sms_range_counters as restrictive for all to authenticated using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()))';
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'sms_range_holds' and policyname = 'zella_mfa_required') then
+    execute 'create policy zella_mfa_required on public.sms_range_holds as restrictive for all to authenticated using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()))';
+  end if;
+end $$;
 revoke all on table public.sms_range_counters from public, anon, authenticated;
 revoke all on table public.sms_range_holds from public, anon, authenticated;
 grant select, insert, update, delete on table public.sms_range_counters to service_role;

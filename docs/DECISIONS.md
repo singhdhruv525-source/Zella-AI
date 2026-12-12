@@ -157,7 +157,7 @@ Not found (no record anywhere).
 | [D-136](#d-136) | 5 Dec 2026 | Decided (refined by D-142) | Stripe charges only when automatic payment is on | not built; a payments review is checking the code |
 | [D-137](#d-137) | 5 Dec 2026 | Decided (changed by D-218) | Automatic payment off: service stops at renewal until paid | not built; a payments PR will implement it |
 | [D-138](#d-138) | 5 Dec 2026 | Decided (updated by D-218) | Prepaid: the renewal bill is issued 7 days early | not built; payments PR |
-| [D-139](#d-139) | 5 Dec 2026 | Decided (refined by D-232) | Erasing a customer removes everything | not built yet |
+| [D-139](#d-139) | 5 Dec 2026 | Decided (refined by D-232) | Erasing a customer removes everything | [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), follow-ups [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690), [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698), [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open); not applied |
 | [D-140](#d-140) | 5 Dec 2026 | Decided | Automatic payment on by default | not built; payments PR |
 | [D-141](#d-141) | 5 Dec 2026 | Decided | No auto top-up without automatic payment | not built; payments PR |
 | [D-142](#d-142) | 5 Dec 2026 | Decided (refines D-136) | Service keeps running during Stripe's charge window | not built; payments PR |
@@ -250,7 +250,7 @@ Not found (no record anywhere).
 | [D-229](#d-229) | 6 Dec 2026 | Decided | Written TEN-10 exception for export purge records | the export file purge work (#700) |
 | [D-230](#d-230) | 6 Dec 2026 | Decided | A customer erasure never stops a business export in progress | [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open) |
 | [D-231](#d-231) | 6 Dec 2026 | Decided | Staff work only on items assigned to them personally | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
-| [D-232](#d-232) | 6 Dec 2026 | Decided | Late details for an erased customer are thrown away | [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open) |
+| [D-232](#d-232) | 6 Dec 2026 | Decided | Late details for an erased customer are thrown away | [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698) (open) |
 | [D-233](#d-233) | 6 Dec 2026 | Decided (applied unless the owner objects) | Port-out PIN: never kept readable; the owner hands it over | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
 | [D-234](#d-234) | 6 Dec 2026 | Decided (applied unless the owner objects) | Number move consent counts only after the stop | [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open), `sql/zella_business_number_moves.sql` (not applied) |
 | [D-235](#d-235) | 6 Dec 2026 | Decided | Two customers sharing one phone each get their own callback | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged) |
@@ -276,7 +276,7 @@ Not found (no record anywhere).
 | [D-255](#d-255) | 7 Dec 2026 | Decided | The staff note when a form's callback is skipped because calls are blocked | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (merged, not applied) |
 | [D-256](#d-256) | 7 Dec 2026 | Decided (applied) | Deploy order A: #678, then #725, now; #235 and the emergency alert email rebuilt later on top of #678 and #725 (#235's guards before #733: `zella_ai_voice` `923639e6`, `zella_create_callback` `f9221c13` or `d64861c5`; production's are now `cf2dacc9` and `da0bf254`) | #678 and #725 applied to production 7 Dec 2026; follow-up PRs for `sql/zella_tool_policy_shared.sql` (#235: #733) and `sql/zella_emergency_alert_email.sql` (#734), both merged 8 Dec 2026, not applied; neither can be deployed until the AI evaluation set exists (`AI-15`) |
 | [D-257](#d-257) | 7 Dec 2026 | Decided (applied: backfill skipped) | Skip #725's one-time callback backfill while production has 0 callbacks | production had 0 callbacks at deploy; `sql/zella_callback_customer_backfill.sql` not run |
-| [D-258](#d-258) | 7 Dec 2026 | Decided | Rebuild the merged, unapplied files that refuse after #678, #725 and #727, so they apply on top of them | five rebuild pull requests: `sql/zella_live_switches.sql` first (open) |
+| [D-258](#d-258) | 7 Dec 2026 | Decided | Rebuild the merged, unapplied files that refuse after #678, #725 and #727, so they apply on top of them | the five rebuild pull requests, all merged 8 Dec 2026 (not applied): #730 `sql/zella_live_switches.sql`, #731 contact window, #732 texting sender, #733 tool policy, #734 emergency alert email; with #735 to #737 for the same cause |
 | [D-259](#d-259) | 8 Dec 2026 | Decided (not built yet; mock-up first, D-227) | A merged-away customer is read only on the profile screen, with a note and an Open link to the kept customer | mock-up made 8 Dec 2026, waiting for the owner's approval; then its own pull request |
 | [D-260](#d-260) | 8 Dec 2026 | Decided | The card details rule tells the caller in the language of the call, not in a fixed English sentence | `sql/zella_no_card_details.sql` changed in place (built, not applied); pull request #288 (`claude/pending-migration-conflicts`; CodeAnt on #288) |
 | [D-261](#d-261) | 8 Dec 2026 | Decided | Merges made before #728 get the same opt-out carry, through a one-time backfill applied only with the owner's approval | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open), `sql/zella_merge_opt_out_backfill.sql` (built, not applied) |
@@ -286,6 +286,10 @@ Not found (no record anywhere).
 | [D-266](#d-266) | 8 Dec 2026 | Decided (done: a plan only, nothing touched production) | One dedicated deploy agent plans the deploy of every pending file | the deploy plan of 8 Dec 2026 (cards P17, 0, 01 to 13, D1 to D6); not in the repository yet |
 | [D-267](#d-267) | 8 Dec 2026 | Decided (built on an open pull request, not live) | Google reviews: only the 200 most recently updated are imported at first connection | [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open) |
 | [D-268](#d-268) | 8 Dec 2026 | Decided (not built) | New Google reviews are picked up when they arrive (event based, Google Business Profile notifications); an hourly poll stays as a safety net | event based: not built (new build item); the hourly poll: built on #267 (merged into #270's branch) and #270, both open, not live |
+| [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
+| [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
+| [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
+| [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 
 ## Each decision
 
@@ -363,7 +367,7 @@ Not found (no record anywhere).
 
 ### D-19
 
-**Gmail and Outlook mailbox integration.** Build it: a business on Gmail or Outlook connects its mailbox to send customer email from its own address; until then email goes from a Zella Voice address with the business's Reply-To. Not built yet. **That fallback is superseded by D-263 (owner, 8 Dec 2026): no customer email from a Zella Voice address; until the business's own email is connected, customer email is not sent ("Don't send until connected"); the mailbox integration itself stands.** _(26 Nov 2026; Decided; rules: PRV-8; main (merged), ARCHITECTURE §14 (email sending))_
+**Gmail and Outlook mailbox integration.** Build it: a business on Gmail or Outlook connects its mailbox to send customer email from its own address; until then email goes from a Zella Voice address with the business's Reply-To. Built, not applied (the mailbox sign-in `sql/zella_business_email_mailbox.sql`, sending through it `sql/zella_business_email_send.sql`, its limits `sql/zella_business_email_caps.sql`; ARCHITECTURE §14.4; CodeAnt on #729). **That fallback is superseded by D-263 (owner, 8 Dec 2026): no customer email from a Zella Voice address; until the business's own email is connected, customer email is not sent ("Don't send until connected"); the mailbox integration itself stands.** _(26 Nov 2026; Decided; rules: PRV-8; main (merged), ARCHITECTURE §14 (email sending))_
 
 ### D-20
 
@@ -843,7 +847,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-139
 
-**Erasing a customer removes everything.** When a business's customer asks to be deleted, everything about them is erased within 30 days: staff notes, their messages, call notes, appointment notes, addresses and so on. Kept: the opt-out list, a short record that the deletion was done, and payment amounts for taxes with names and descriptions removed. The owner also confirmed that a cancelled business's data is deleted 30 days after it cancels (D-13). Refined by D-232: late details that arrive for an already erased customer are thrown away automatically. _(5 Dec 2026; Decided (refined by D-232); rules: PRV-5, NN-8, PRV-4; not built yet)_
+**Erasing a customer removes everything.** When a business's customer asks to be deleted, everything about them is erased within 30 days: staff notes, their messages, call notes, appointment notes, addresses and so on. Kept: the opt-out list, a short record that the deletion was done, and payment amounts for taxes with names and descriptions removed. The owner also confirmed that a cancelled business's data is deleted 30 days after it cancels (D-13). Refined by D-232: late details that arrive for an already erased customer are thrown away automatically. _(5 Dec 2026; Decided (refined by D-232); rules: PRV-5, NN-8, PRV-4; built in [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), follow-ups [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690), [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698), [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open); not applied)_
 
 ### D-140
 
@@ -1219,7 +1223,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-232
 
-**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open))_ **Coordinator call under D-232 (8 Dec 2026, not an owner decision):** every late writer to an erased customer refuses or ignores the write: a workflow run's finish (`zella_finish_execution`), the relationship, recurring and charge writers, the Meta outbox and conversation messages. Being built in the erasure pull requests (#686, #690, #692, #696, #698, #700; all open, none applied).
+**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698) (open))_**Coordinator call under D-232 (8 Dec 2026, not an owner decision):** every late writer to an erased customer refuses or ignores the write: a workflow run's finish (`zella_finish_execution`), the relationship, recurring and charge writers, the Meta outbox and conversation messages. Being built in the erasure pull requests (#686, #690, #692, #696, #698, #700; all open, none applied).
 
 ### D-233
 
@@ -1330,7 +1334,7 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 ### D-258
 
-**Rebuild the files that refuse after #678, #725 and #727.** Production has #678 (`sql/zella_message_caller_match.sql`) and #725 (`sql/zella_callback_customer.sql`), and #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`) is merged and deploys next. Merged files that are not applied yet and now refuse with `VERSION_MISMATCH` are rebuilt so they apply on top of those changes, each in its own pull request from main: `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and `sql/zella_texting_sender.sql` on #727, and `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` on #678 and #725. Each guard accepts the new versions as exact pairs, keeps the versions it accepted before, and keeps the earlier changes' behavior (#727's stop line, #725's callback key, #678's caller match), proven by behavior tests. _(7 Dec 2026; Decided; rules: DB-3, DB-4, DB-7, NN-10, REL-5; rebuild pull requests, open)_
+**Rebuild the files that refuse after #678, #725 and #727.** Production has #678 (`sql/zella_message_caller_match.sql`) and #725 (`sql/zella_callback_customer.sql`), and #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`) is merged and deploys next. Merged files that are not applied yet and now refuse with `VERSION_MISMATCH` are rebuilt so they apply on top of those changes, each in its own pull request from main: `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and `sql/zella_texting_sender.sql` on #727, and `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` on #678 and #725. Each guard accepts the new versions as exact pairs, keeps the versions it accepted before, and keeps the earlier changes' behavior (#727's stop line, #725's callback key, #678's caller match), proven by behavior tests. _(7 Dec 2026; Decided; rules: DB-3, DB-4, DB-7, NN-10, REL-5; rebuild pull requests #730 to #734, merged 8 Dec 2026, not applied)_
 
 7 Dec 2026, found after D-258 and covered by D-258, confirmed by the owner on 8 Dec 2026: zella_texting_range_guard.sql (rebuild PR #736, merged, not applied) and zella_callback_call_tenant_fk.sql (rebuild PR #737, merged, not applied). zella_callback_call_tenant_fk.sql is the F-01 tenant fix (`TEN-5`); before #737 its guard accepted `zella_create_callback` only as `f9221c13`, `d64861c5`, `0e45263a` or `dc595ffe`, and production's is `da0bf254` since #725; the merged file also accepts #725's versions.
 
@@ -1382,6 +1386,43 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 ### D-268
 
 **New Google reviews are picked up when they arrive.** The owner, on 8 Dec 2026 (relayed by the coordinator): new reviews come in event based. The intended build is Google Business Profile notifications: Google pushes `NEW_REVIEW` and `UPDATED_REVIEW` (through Pub/Sub) to Zella Voice. The event based build is decided, not built; a new build item. Until it is built, Zella Voice polls every hour, built on #267 (merged into #270's branch) and #270 (moved from every 6 hours at d358caad on #270, 15:06 UTC on 8 Dec 2026; both open, not live), and the hourly poll stays as a safety net after the event based build. Adds to D-267. Reviews stay off (`reviews_live`). _(8 Dec 2026; Decided (event based not built; the hourly poll on #267 and #270, open, not live); rules: ARC-8, NN-3; [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open, the poll))_
+
+### D-272
+
+**Cancel move, alert admin.** When a number move is completed and the business getting the number was canceled or paused (suspended) after the move was approved, the move is canceled instead and the number stays with the business it belongs to, unchanged. Both businesses get an audit row (`telephony.number_move_cancelled`; the losing business's row never says why, `TEN-8`), and an admin gets a platform alert (`number_move_destination_closed`) asking them to check with both businesses before preparing a new move. The admin page says "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is." (toast wording A, chosen by the coordinator on 9 Dec 2026 from approved phrases; admin only). The owner's words: "Cancel move, alert admin". Raised by a CodeAnt nitpick on #607 (the move guard accepted such a destination). _(9 Dec 2026; Decided; rules: TEN-5, TEN-8, TEN-11, NN-6, DB-3; [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql`)_
+
+### D-275
+
+**"Fix the files (Recommended)"** (owner, 9 Dec 2026). Nearly every pull request appended to the same lines of
+`docs/admin/deploy-order.txt`, `docs/admin/DEPLOY_ORDER.md`, `docs/SCHEMA_STATUS.md` and `docs/MEMORY.md`, so each
+merge made every other open pull request conflict. Each change now has its own file: `docs/admin/deploy-order.d/`
+(the order, assembled by `scripts/deploy_order.mjs`), `docs/admin/deploy-steps/`, `docs/schema-status.d/` and
+`docs/memory.d/`. Rules unchanged; CLAUDE.md's "Keep them true" describes the folders.
+
+### D-279
+
+**"#742 first (Recommended)"** (owner, 12 Dec 2026). The 16 held database files fixed on 12 Dec (branch
+`claude/held-db-fixes`) had a release rehearsal with 69 checks passed and 0 failed, but its result was FAILED for 14
+lock findings: 7 of them did not take the shared `zella_schema_change` lock first, and the open lock sweep #742 adds it to exactly those 7. Order:
+#742 is reviewed and merged first; the 16 are then rebuilt on it, rehearsed again, and only then handed to the owner
+as paste-in parts, one approval per part (`NN-4`, `DEC-1`). Not chosen: deploying the 16 now (as on 9 Dec), which
+would have made #742 drop its changes to the 7 (`DB-7`).
+Carried out (12 Dec 2026): the lock was added to those 7 files and their rollbacks in #776 itself (#742's exact lines,
+after CodeAnt flagged the missing lock on #776), so every file of the set goes in with the lock without waiting for
+#742; #742 drops its changes to these 7 when it is updated. The rehearsal after it: RESULT: PASSED (69 checks
+passed, 0 failed, 0 lock findings).
+
+### D-280
+
+**"Practice on production"** (owner, 12 Dec 2026, when the owner said the Stripe account is ready). The Stripe sandbox
+proofs (`docs/PAYMENTS_ARCHITECTURE.md` §16.8) run on the production project with Stripe test keys, not on a separate
+staging project (§14 step 3 and §16.7 assumed staging; there is none today). Conditions, so a test can never reach a
+real business: payments stay off for every real business; the proofs use one made-up test business only; the test
+keys and the sandbox webhook are removed before any live key is set. Each production step (secrets entered by the
+owner, edge function deploys, the webhook, `zella_payments_switch`) needs the owner's approval of that exact step
+(`NN-3`, `NN-4`, `DEC-1`). Not chosen: a staging project (safer, a monthly cost). Found the same day: once the 16 files
+of #776 are applied, `billing-api`, `billing-webhook` and `billing-worker` have every database function they call
+(35, 18 and 19 calls, by name).
 
 ## Needs a number or conflicts
 

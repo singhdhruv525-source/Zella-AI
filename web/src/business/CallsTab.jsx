@@ -1,6 +1,6 @@
 // One business's page, Calls tab (UI-10 part a): the last CALL_DAYS days of calls, paged and masked, from zella_admin_calls (the same list
-// as Voice & numbers, which masks the caller in the database). No search box here: searching by digits would let
-// anyone with businesses.view confirm a caller's full number (critic, BIZ-22). "See all" opens Voice & numbers.
+// as AI and phone's Calls view, which masks the caller in the database). No search box here: searching by digits would let
+// anyone with businesses.view confirm a caller's full number (critic, BIZ-22). "See all" opens AI and phone, Calls.
 import { useState } from "react";
 import { Pill } from "../OwnerOverview";
 import { navigate } from "../router";
@@ -8,7 +8,7 @@ import { DataTable, ErrorNote, PAGE, Pager, duration, rpc, useLoad, words } from
 import { formatDateTime } from "../ownerFormat";
 import { Card } from "./shared";
 
-const CALL_DAYS = 365;   // the tab's window; older calls are on Voice & numbers
+const CALL_DAYS = 365;   // the tab's window; older calls are on AI and phone, Calls
 const since = (days) => new Date(Date.now() - days * 864e5).toISOString();
 const tone = (s) => (s === "completed" || s === "answered" ? "success" : s === "missed" || s === "failed" ? "danger" : "neutral");
 

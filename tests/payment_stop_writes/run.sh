@@ -12,6 +12,7 @@
 # functions allowed; taking a member off the team and one's own availability allowed, an invitation refused (D-132);
 # paying ends it at once; rollback (twice), R12a's rollback refuses while the guard exists, applies again; drift refused.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only.
+# PSW_STATE=8dec (below) does the same on production's state since 8 Dec 2026.
 # PSW_STATE=727 runs every check, the per-business sweeps included, on production's state since 7 Dec 2026: #678, #725 and
 # #727 (sql/zella_contact_key.sql, sql/zella_sms_stop_line.sql, with a fake vault secret), whose list payment_stop_tables
 # and its row already exist; the rollback must then keep #727's list and row (owner decision D-258; reviews of #735).
@@ -45,6 +46,17 @@ if [ "${PSW_STATE:-}" = 727 ]; then   # applied after live switches (main's live
   for f in zella_contact_key zella_sms_stop_line; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 727: $f"; finish; exit 1; }; done
   [ "$(q "select string_agg(table_name || ':' || guarded || ':' || why, ',') from public.payment_stop_tables")" = "$ROW727" ] \
     && ok "state 727: #727's list with its one row, before this file" || { bad "state 727 base"; finish; exit 1; }
+fi
+# PSW_STATE=8dec: production's state since 8 Dec 2026 as main's sql/MANIFEST may not list it yet: the 8 Dec files that
+# made tables with business_id (inbound_sms_routes, auto_reload_cap_overrides, concurrent_call_limit_reasons,
+# billing_checkout_holds, zella_customer_merges) applied first. Each is safe to run twice, so on a manifest that already
+# lists them nothing changes. The file must decide each of those tables and apply
+if [ "${PSW_STATE:-}" = 8dec ]; then
+  for f in zella_rollback_approvals zella_shared_number_stop zella_auto_reload_cap_max zella_calls_at_same_time zella_checkout_never_sent zella_merge_ledger; do
+    "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 8dec: $f"; finish; exit 1; }
+  done
+  [ "$(q "select count(*) from unnest(array['inbound_sms_routes','auto_reload_cap_overrides','concurrent_call_limit_reasons','billing_checkout_holds','zella_customer_merges']) t where to_regclass('public.' || t) is not null")" = 5 ] \
+    && ok "state 8dec: the five tables of the 8 Dec deploy exist before this file" || { bad "state 8dec base"; finish; exit 1; }
 fi
 trg() { q "select count(*) from pg_trigger where tgname = 'zella_payment_stop_guard' and not tgisinternal"; }
 MA=${U}8; MB=${U}9

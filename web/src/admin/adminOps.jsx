@@ -11,7 +11,7 @@ import { Pill } from "./OpPill";
 import { humanize } from "../copy/labels";
 import { formatCount, formatDateTime, formatDuration, formatRelative, formatTime } from "../lib/format.js";
 
-// Shared pieces for the admin Voice & numbers, Messaging and Automations pages. Everything is read and changed
+// Shared pieces for the admin AI and phone (formerly Voice & numbers), Messaging and Automations pages. Everything is read and changed
 // through the zella_admin_* database functions (sql/zella_admin_ops.sql), which check the admin's permission,
 // page and filter on the server and write the audit log. Nothing here sends a message or places a call.
 
@@ -31,7 +31,7 @@ const ERRORS = {
   INVALID_FALLBACK_NUMBER: "Enter a valid US phone number for the fallback number, like (212) 555-0123. Numbers outside the US can't be used at launch. Nothing was saved.",
   FALLBACK_NEEDS_NUMBER: "Add a fallback number before routing calls to it.",
   BUSINESS_NOT_LIVE: "This business isn't live yet. Its automations start when it goes live.",
-  BUSINESS_NOT_AVAILABLE: "This business is suspended or canceled.",
+  BUSINESS_NOT_AVAILABLE: "This business is paused or canceled.",
   BUSINESS_TEMPLATE: "Business templates are changed by that business, not here.",
   BODY_LENGTH: "The message must be 1 to 1,600 characters.",
   SUBJECT_REQUIRED: "Emails need a subject.",

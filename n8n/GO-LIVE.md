@@ -146,7 +146,7 @@ that would also put an old dispatcher back and switch the timers on.
    To switch them off again, the same with `disable trigger`. The master switch `n8n_dispatch_enabled` also stops every call.
 4. The kick is not the whole wake up: a save within 2 seconds of the last kick, and work that falls due later (a
    reminder at 3 pm), wait for the next kick or for the `zella_dispatch` job, which is still off.
-5. Rollback: `sql/rollback/run.sh sql/rollback/zella_event_dispatch_rollback.sql ...` drops the triggers and the
+5. Rollback: `sql/rollback/run.sh sql/rollback/zella_event_dispatch_rollback.sql`, connected through PGHOST, PGPORT, PGUSER and PGDATABASE (or `-h`, `-p`, `-U`, `-d` after the file), drops the triggers and the
    function and deletes the `_kick` row from `n8n_dispatch_state`.
 Tests: `tests/event_dispatch/run.sh` (isolated test database only).
 

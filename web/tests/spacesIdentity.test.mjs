@@ -2,7 +2,7 @@
 // (sql/zella_industry_identity.sql).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { ART_KEYS, DEFAULT_IDENTITY, contrastLabel, contrastRatio, identityOf } from "../src/admin/spaces/identity.js";
 
 const sql = readFileSync(new URL("../../sql/zella_industry_identity.sql", import.meta.url), "utf8");
@@ -45,8 +45,11 @@ test("the pictures are exactly the database's list", () => {
   assert.equal(ART_KEYS.length, 28);
 });
 
-test("docs/admin/DEPLOY_ORDER.md applies the identity migration before the edge functions that read industries.identity", () => {
-  const doc = readFileSync(new URL("../../docs/admin/DEPLOY_ORDER.md", import.meta.url), "utf8");
+test("the admin redesign's deploy step applies the identity migration before the edge functions that read industries.identity", () => {
+  // docs/admin/deploy-steps/ (one file per change; DEPLOY_ORDER.md keeps the intro): the admin redesign's own step
+  const dir = new URL("../../docs/admin/deploy-steps/", import.meta.url);
+  const file = readdirSync(dir).find((f) => /^\d{12}-admin-redesign\.md$/.test(f));
+  const doc = readFileSync(new URL(file, dir), "utf8");
   const migration = doc.indexOf("Apply `sql/zella_industry_identity.sql`");
   const edge = doc.indexOf("Deploy `owner-provision-business`");
   assert.ok(migration > 0 && edge > migration, "identity migration first, then the edge function");

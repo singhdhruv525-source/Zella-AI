@@ -105,6 +105,21 @@ else bad "clean pass: the declared keep was not shown or not honoured"; show cle
 has "NOT RUN security suite (ZRR_SECURITY=0)" && ok "clean pass: the security suite not running is said, not hidden" \
   || { bad "clean pass: the skipped security suite is not reported"; show clean; }
 cleaned "clean pass"
+# the order read from a folder (docs/admin/deploy-order.d's layout, scripts/deploy_order.mjs), as the rehearsal reads
+# the repository's: the same fixture, the same result
+ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER_DIR="$HERE/fixtures/clean/order.d" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" \
+  ZRR_BASE=empty ZRR_SECURITY=0 "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?; one_result "the clean folder case"
+if [ "$CODE" = 0 ] && has "SKIP zrrfx_gamma: needs a provider number that a fixture cannot have" && has "PASS zrrfx_beta: rollback exact" \
+   && has "KEPT" && has "RESULT: PASSED"; then ok "order folder: the assembled order rehearses as the order file did"
+else bad "order folder: the clean fixture as a folder did not pass (exit $CODE)"; show clean; fi
+cleaned "clean folder"
+# a folder whose after: lines make a cycle stops the order step before any database, naming the files
+cyc=$(mktemp -d); cp "$HERE"/fixtures/clean/order.d/*.txt "$cyc"/; printf 'after: zrrfx_beta\n' >> "$cyc/202612090001-zrrfx_alpha.txt"
+ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER_DIR="$cyc" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" \
+  ZRR_BASE=empty ZRR_SECURITY=0 "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?; rm -rf "$cyc"; one_result "the folder cycle case"
+if [ "$CODE" = 1 ] && has "FAIL order: deploy order: a cycle of after: lines among: zrrfx_alpha, zrrfx_beta" && ! has "PASS zrrfx_alpha: apply"; then
+  ok "order folder: a cycle of after: lines stops the rehearsal before any apply, naming the files"
+else bad "order folder: a cycle was not refused (exit $CODE)"; show clean; fi
 
 # 7. a rollback that needs an active owner admin (as sql/zella_partner_equal_owner.sql's does) on a copy with no data:
 # the rehearsal adds one fake owner admin to its own copy before the rollbacks, says so, and the rollback runs
