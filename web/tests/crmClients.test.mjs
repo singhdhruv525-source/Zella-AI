@@ -28,7 +28,7 @@ test("missing phone and never contacted read calmly, never None or a warning", (
 });
 
 test("an empty client list offers Add client; lists wait with the loader", () => {
-  assert.match(pages, /action=\{!searching && source === "all" && !isLeads && workspace\.role !== "viewer"/);
+  assert.match(pages, /action=\{!filtered && workspace\.role !== "viewer"/);
   assert.match(pages, /const searching = Boolean\(\(query \?\? ""\)\.trim\(\)\);/);
   assert.equal((pages.match(/<div className="ba-panel-body"><ZellaLoader \/><\/div>/g) ?? []).length, 2);
   assert.doesNotMatch(pages, /<p className="ba-muted">Loading…<\/p>/);
@@ -36,7 +36,7 @@ test("an empty client list offers Add client; lists wait with the loader", () =>
 
 test("empty-state actions are secondary buttons, so each page keeps one primary action (UX-7)", () => {
   const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
-  for (const [src, needle] of [[pages, 'action={!searching && source === "all"'], [pages, '<Empty icon="event" title={`No ${term("appointments")'], [today, 'action={!loading && data && tab === "all" && canEdit']]) {
+  for (const [src, needle] of [[pages, 'action={!filtered && workspace.role'], [pages, '<Empty icon="event" title={`No ${term("appointments")'], [today, 'action={!loading && data && tab === "all" && canEdit']]) {
     const i = src.indexOf(needle);
     const seg = src.slice(i, src.indexOf("</button>", i));
     assert.ok(i > 0 && seg.includes('className="ba-btn sm"') && !seg.includes("primary"), needle);

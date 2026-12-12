@@ -7,8 +7,8 @@ const kit = readFileSync(new URL("../src/ui/table/TableKit.jsx", import.meta.url
 const kitCss = readFileSync(new URL("../src/ui/table/tableKit.css", import.meta.url), "utf8");
 
 test("Leads: a Columns menu, with the lead's name always shown and Added and Priority hidden at first", () => {
-  assert.match(src, /\{ key: "lead", label: "Lead", locked: true \}/);
-  assert.match(src, /\{ key: "added", label: "Added", wide: true, hidden: true \}/);
+  assert.match(src, /\{ key: "lead", label: "Lead", locked: true, sort: "name" \}/);
+  assert.match(src, /\{ key: "added", label: "Added", wide: true, hidden: true, sort: "added" \}/);
   assert.match(src, /<ColumnsMenu columns=\{LEAD_COLUMNS\} shown=\{shownCols\}/);
   assert.match(src, /const prefsKey = `\$\{workspace\.id\}:leads`;/);
 });
@@ -52,8 +52,7 @@ test("on a phone the select column hides, so the table never scrolls sideways", 
 
 test("Clients sorts on the server by name, added or last contacted, and defaults to newest first", () => {
   const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(pages, /const CLIENT_SORT = \{ name: \["first_name", "last_name"\], added: \["created_at"\], last: \["last_contacted_at"\] \};/);
-  assert.match(pages, /\(sort \? CLIENT_SORT\[sort\.key\] : \["created_at"\]\)\.forEach\(\(col\) => \{ req = req\.order\(col, \{ ascending: sort \? sort\.dir === "asc" : false, nullsFirst: false \}\); \}\);/);
+  // the sort now runs over every client in zella_clients_page (tests/crmPaging.test.mjs, tests/crm_sorted_pages)
+  assert.match(pages, /p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/);
   assert.match(pages, /<SortHeader label="Name" col="name" sort=\{sort\} onSort=\{setSort\} \/>/);
-  assert.match(pages, /\[workspace\.id, refreshKey, sort\?\.key, sort\?\.dir\]/);
 });

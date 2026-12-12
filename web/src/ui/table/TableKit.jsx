@@ -7,11 +7,11 @@ import "./tableKit.css";
 // and the bar that acts on the selected rows. The rules are in tableView.js.
 
 // A column header that sorts. The button carries the click; the <th> carries aria-sort (WAI-ARIA sortable table).
-export function SortHeader({ label, col, sort, onSort, align }) {
+export function SortHeader({ label, col, sort, onSort, align, className }) {
   const state = ariaSort(sort, col);
   const icon = state === "ascending" ? "arrow_upward" : state === "descending" ? "arrow_downward" : "unfold_more";
   return (
-    <th scope="col" aria-sort={state} className={align === "end" ? "zv-th-end" : undefined}>
+    <th scope="col" aria-sort={state} className={[align === "end" ? "zv-th-end" : "", className ?? ""].filter(Boolean).join(" ") || undefined}>
       <button type="button" className={`zv-sort${state !== "none" ? " on" : ""}`} onClick={() => onSort(nextSort(sort, col))}>
         {label}<Icon name={icon} size="sm" />
       </button>

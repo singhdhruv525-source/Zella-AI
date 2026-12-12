@@ -440,6 +440,14 @@ The table below lists each requirement and how it is checked. Composite keys are
 - **REQ-CRM-ISO-02** A custom field or record type created by A never appears in B. Industry defaults are copied
   into a business as its own rows (or read as platform templates); business changes never write back to the template.
 - **REQ-CRM-ISO-03** Duplicate detection, merging and search run **inside one business only**.
+- **REQ-CRM-ISO-04** The CRM's long lists are searched, filtered, sorted, counted and paged **by the database**,
+  inside one business, never by loading rows into the browser (SCL-1). Leads use `zella_leads_page_sorted` (sort by
+  name, date added, last contacted or next follow up, either way) and Clients use `zella_clients_page` (search by name,
+  company, email or phone typed any way; source filter; sort by name, date added or last contacted), both in
+  `sql/zella_crm_sorted_pages.sql`; inbox, records and calls use the Batch 3 functions (`sql/zella_batch3_pagination.sql`).
+  All are security invoker (row security applies as it does to the screens), refuse a business the caller isn't a
+  member of, and page by keyset cursor: (value missing, value, id), missing values last whichever the direction, so a
+  row never repeats or is skipped. `zella_leads_page` stays until the web app no longer calls it (expand, then contract).
 
 ### 6.6 Communication isolation: calls, SMS, email
 

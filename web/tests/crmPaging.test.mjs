@@ -1,0 +1,42 @@
+// Batch 1b (12 Dec 2026): Leads sort every lead on the server, and Clients page on the server instead of loading the
+// newest 1,000 into the browser (sql/zella_crm_sorted_pages.sql; database checks in tests/crm_sorted_pages).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const leads = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
+const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
+const kit = readFileSync(new URL("../src/ui/table/TableKit.jsx", import.meta.url), "utf8");
+
+test("Leads asks the server for the chosen sort, so it orders every lead, not only the page on screen", () => {
+  assert.match(leads, /useServerPages\("zella_leads_page_sorted", \{/);
+  assert.match(leads, /p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/);
+  assert.doesNotMatch(leads, /useServerPages\("zella_leads_page",/);
+});
+
+test("the Lead, Last contact, Next follow up and Added columns sort; the others don't", () => {
+  for (const [key, sort] of [["lead", "name"], ["last", "last"], ["next", "next"], ["added", "added"]]) {
+    assert.match(leads, new RegExp(`\\{ key: "${key}", [^}]*sort: "${sort}"`), key);
+  }
+  for (const key of ["stage", "source", "owner", "priority"]) assert.doesNotMatch(leads, new RegExp(`\\{ key: "${key}", [^}]*sort:`), key);
+  assert.match(leads, /c\.sort && view === "list"\s*\? <SortHeader key=\{c\.key\} label=\{c\.label\} col=\{c\.sort\} sort=\{sort\} onSort=\{setSort\} className=\{c\.wide \? "ba-wide" : undefined\} \/>/);
+  assert.match(kit, /export function SortHeader\(\{ label, col, sort, onSort, align, className \}\)/);
+});
+
+test("Clients pages on the server: no 1,000 limit, no browser filtering, and no 'newest 1,000' notice", () => {
+  assert.match(pages, /useServerPages\("zella_clients_page", \{/);
+  assert.match(pages, /p_business_id: workspace\.id, p_query: search \|\| null, p_source: source, p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/);
+  assert.doesNotMatch(pages, /from\("customers"\)\.select\("\*"\)\.eq\("business_id", workspace\.id\)/);
+  assert.doesNotMatch(pages, /Showing the newest 1,000/);
+  assert.doesNotMatch(pages, /const CLIENT_SORT =/);
+});
+
+test("Clients' Source list is every source the business has, from the server, and the pager follows the server's pages", () => {
+  assert.match(pages, /const sources = Array\.isArray\(list\.data\?\.sources\) \? list\.data\.sources : \[\];/);
+  assert.match(pages, /<Pager page=\{list\.page\} pages=\{list\.pages\} total=\{list\.total\} hasNext=\{list\.hasNext\} busy=\{list\.loading\}/);
+});
+
+test("Clients keeps the truthful states: a failed refresh keeps the last list and says so; a failed first load never shows 'No clients yet'", () => {
+  assert.match(pages, /<Notice error=\{list\.status === "stale" \? `\$\{list\.error\} Showing the last list loaded\.` : list\.error\} onRetry=\{list\.reload\} \/>/);
+  assert.match(pages, /list\.status === "failed" \? null : !rows\.length \?/);
+});
