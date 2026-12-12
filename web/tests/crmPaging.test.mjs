@@ -40,3 +40,8 @@ test("Clients keeps the truthful states: a failed refresh keeps the last list an
   assert.match(pages, /<Notice error=\{list\.status === "stale" \? `\$\{list\.error\} Showing the last list loaded\.` : list\.error\} onRetry=\{list\.reload\} \/>/);
   assert.match(pages, /list\.status === "failed" \? null : !rows\.length \?/);
 });
+
+test("hiding the column the Leads table is sorted by goes back to the default order, so no hidden column orders the table", () => {
+  assert.match(leads, /onToggle=\{\(key\) => \{\n\s+const next = toggleColumn\(LEAD_COLUMNS, prefs\.columns, key\);\n\s+if \(sort && !visibleColumns\(LEAD_COLUMNS, next\)\.some\(\(c\) => c\.sort === sort\.key\)\) setSort\(null\);\n\s+updatePrefs\(\{ \.\.\.prefs, columns: next \}\);\n\s+\}\}/);
+  assert.match(leads, /onReset=\{\(\) => \{ if \(sort && !visibleColumns\(LEAD_COLUMNS, null\)\.some\(\(c\) => c\.sort === sort\.key\)\) setSort\(null\); updatePrefs\(\{ \.\.\.prefs, columns: null \}\); \}\}/);
+});

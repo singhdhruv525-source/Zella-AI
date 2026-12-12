@@ -1,6 +1,6 @@
 -- CRM sorted pages checks (sql/zella_crm_sorted_pages.sql) on an ISOLATED copy of production (tests/crm_sorted_pages/run.sh).
 -- Synthetic data only: the Batch 3 fixture (business Alpha with 1,200 leads, Beta with 5) plus, here, 40 Alpha customers
--- added at the same instant (ties), 6 company-only customers and 4 with no name at all. Everything is rolled back.
+-- added at the same instant (ties), 6 company-only customers, 4 with no name at all and 250 from 250 different sources. Everything is rolled back.
 \set ON_ERROR_STOP on
 \timing off
 begin;
@@ -13,6 +13,9 @@ insert into public.customers (business_id, company_name, phone, source, created_
 select 'b3000000-0000-0000-0000-0000000000a1', (array['Acme Supply', 'blue river co', 'Zenith Labs', 'acme supply', 'Mojo Ltd', 'Bravo Inc'])[i],
        '+1555400' || lpad(i::text, 4, '0'), null, now() - make_interval(days => 500 + i)
   from generate_series(1, 6) i;
+insert into public.customers (business_id, phone, source, created_at)
+select 'b3000000-0000-0000-0000-0000000000a1', '+1555600' || lpad(i::text, 4, '0'), 'campaign_' || lpad(i::text, 3, '0'), now() - make_interval(days => 700 + i)
+  from generate_series(1, 250) i;
 insert into public.customers (business_id, phone, created_at)
 select 'b3000000-0000-0000-0000-0000000000a1', '+1555500' || lpad(i::text, 4, '0'), now() - make_interval(days => 600 + i) from generate_series(1, 4) i;
 
@@ -132,6 +135,9 @@ do $$ declare r jsonb; begin
   if (r ->> 'total')::int <> 10 then raise exception 'no source counts as other: %', r ->> 'total'; end if;
   if not (r -> 'sources') @> '["walk_in", "other", "referral"]'::jsonb then raise exception 'sources %', r -> 'sources'; end if;
   if (r ->> 'all_total')::int <= 1000 then raise exception 'all_total %', r ->> 'all_total'; end if;
+  -- every source the business has is listed, however many (not an arbitrary subset)
+  if jsonb_array_length(r -> 'sources') <> (select count(distinct coalesce(nullif(source, ''), 'other')) from public.customers where business_id = 'b3000000-0000-0000-0000-0000000000a1')
+    then raise exception 'sources incomplete: %', jsonb_array_length(r -> 'sources'); end if;
   -- refusals
   begin perform public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_after => '{"id":"nope"}'); raise exception 'bad cursor accepted';
   exception when sqlstate '22023' then null; end;

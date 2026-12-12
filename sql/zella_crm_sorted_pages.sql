@@ -174,7 +174,7 @@ begin
     'total', (select count(*) from hits),
     'all_total', (select count(*) from base),
     -- every source the business has (for the Source filter), not only this page's
-    'sources', (select coalesce(jsonb_agg(src order by src), '[]') from (select distinct src from base limit 200) q))
+    'sources', (select coalesce(jsonb_agg(src order by src), '[]') from (select distinct src from base) q))
   into v_out;
   return v_out;
 end $$;

@@ -209,8 +209,12 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
           options={[["all", "All sources"], ...SOURCE_GROUPS]} />
         {view === "list" && (
           <ColumnsMenu columns={LEAD_COLUMNS} shown={shownCols}
-            onToggle={(key) => updatePrefs({ ...prefs, columns: toggleColumn(LEAD_COLUMNS, prefs.columns, key) })}
-            onReset={() => updatePrefs({ ...prefs, columns: null })} />
+            onToggle={(key) => {
+              const next = toggleColumn(LEAD_COLUMNS, prefs.columns, key);
+              if (sort && !visibleColumns(LEAD_COLUMNS, next).some((c) => c.sort === sort.key)) setSort(null);
+              updatePrefs({ ...prefs, columns: next });
+            }}
+            onReset={() => { if (sort && !visibleColumns(LEAD_COLUMNS, null).some((c) => c.sort === sort.key)) setSort(null); updatePrefs({ ...prefs, columns: null }); }} />
         )}
         {roster.list.length > 0 && (
           <ChipSelect label="Assigned to" value={assignee} onChange={setAssignee} lead={<Icon name="person" size="sm" />}
