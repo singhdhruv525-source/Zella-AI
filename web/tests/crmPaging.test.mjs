@@ -42,7 +42,7 @@ test("Clients' Source list is every source the business has, from the server, an
 
 test("Clients keeps the truthful states: a failed refresh keeps the last list and says so; a failed first load never shows 'No clients yet'", () => {
   assert.match(pages, /<Notice error=\{list\.status === "stale" \? `\$\{list\.error\} Showing the last list loaded\.` : list\.error\} onRetry=\{list\.reload\} \/>/);
-  assert.match(pages, /list\.status === "failed" \? null : !rows\.length \?/);
+  assert.match(pages, /list\.status === "failed" \? null : !rows\.length && list\.page > 0 \?/);
 });
 
 test("hiding the column the Leads table is sorted by goes back to the default order, so no hidden column orders the table", () => {
@@ -58,4 +58,8 @@ test("the Leads table always tells a screen reader its order, even when the sort
   assert.match(leads, /<table className="ba-table ba-lead-table">\n\s+<caption className="zv-visually-hidden">\{leadSortCaption\(sort \?\? LEAD_DEFAULT_SORT\)\}<\/caption>/);
   assert.match(leads, /export function leadSortCaption\(\{ key, dir \}\)/);
   assert.match(leads, /key === "name" \? \(dir === "asc" \? "A to Z" : "Z to A"\) : dir === "asc" \? "earliest first" : "latest first"/);
+});
+
+test("a later Clients page that has emptied (clients removed meanwhile) offers the first page, never a dead end", () => {
+  assert.match(pages, /: !rows\.length && list\.page > 0 \? \(\n\s+<div className="ba-panel-body">\n\s+<Empty icon="group" title="Nothing more on this page"\n\s+action=\{<button type="button" className="ba-btn sm" onClick=\{list\.first\}>Back to the first page<\/button>\}>/);
 });

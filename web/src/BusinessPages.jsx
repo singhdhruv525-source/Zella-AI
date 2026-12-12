@@ -89,7 +89,14 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
             options={[["all", "All sources"], ...sources.map((s) => [s, sourceLabel(s)])]} />
         </div>
 
-        {list.status === "loading" || (list.loading && !list.data) ? <div className="ba-panel-body"><ZellaLoader /></div> : list.status === "failed" ? null : !rows.length ? (
+        {list.status === "loading" || (list.loading && !list.data) ? <div className="ba-panel-body"><ZellaLoader /></div> : list.status === "failed" ? null : !rows.length && list.page > 0 ? (
+          <div className="ba-panel-body">
+            <Empty icon="group" title="Nothing more on this page"
+              action={<button type="button" className="ba-btn sm" onClick={list.first}>Back to the first page</button>}>
+              {`Some ${nounMany} were removed or changed since this list loaded.`}
+            </Empty>
+          </div>
+        ) : !rows.length ? (
           <div className="ba-panel-body">
             <Empty icon={filtered ? "search_off" : "group"}
               title={filtered ? "No matches" : `No ${nounMany} yet`}
