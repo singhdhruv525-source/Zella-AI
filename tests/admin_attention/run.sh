@@ -56,7 +56,10 @@ q "insert into public.platform_incidents (title, status) values ('open one', 'op
 q "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes, status) values
    ('$BIZ', 'business_registration', 'a/1.pdf', '1.pdf', 'application/pdf', 1, 'pending_review'), ('$BIZ', 'owner_identity', 'a/2.pdf', '2.pdf', 'application/pdf', 1, 'verified')" > /dev/null
 q "insert into public.automation_dead_letters (source_table, source_id, reason, status) values ('t', gen_random_uuid(), 'r', 'open'), ('t', gen_random_uuid(), 'r', 'dismissed')" > /dev/null
-q "insert into public.sms_messages (business_id, direction, status, created_at) values ('$BIZ', 'outbound', 'failed', now() - interval '1 hour'), ('$BIZ', 'outbound', 'failed', now() - interval '2 days'), ('$BIZ', 'outbound', 'sent', now())" > /dev/null
+# an outgoing text names its customer and that customer's number (production's dispatch destination guard refuses any
+# other outgoing row since 9 Dec 2026): a fake test customer of this business
+CUS=$(q "insert into public.customers (business_id, first_name, phone) values ('$BIZ', 'Attention', '+15555550100') returning id" | head -1)
+q "insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at) values ('$BIZ', '$CUS', '+15555550100', 'outbound', 'failed', now() - interval '1 hour'), ('$BIZ', '$CUS', '+15555550100', 'outbound', 'failed', now() - interval '2 days'), ('$BIZ', '$CUS', '+15555550100', 'outbound', 'sent', now())" > /dev/null
 kinds() { as "$1" "select string_agg((e->>'kind') || '=' || (e->>'count'), ' ' order by o) from jsonb_array_elements(public.zella_admin_attention()) with ordinality x(e, o)"; }
 OWNER=$(kinds 1)
 [ "$OWNER" = "alert_urgent=1 incident_open=1 document_review=1 dead_letter=1 message_failed=1" ] && ok "owner sees each open item once, most urgent first: $OWNER" || bad "owner list: $OWNER"
