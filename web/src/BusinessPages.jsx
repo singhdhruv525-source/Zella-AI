@@ -401,6 +401,8 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
     .some((v) => String(v ?? "").toLowerCase().includes(q));
   const appts = (data?.appts ?? []).filter((x) => (who === "all" || x.staff_id === who) && matchesStatus(x, statusFilter) && matchesQuery(x));
   const blocks = (data?.blocks ?? []).filter((b) => who === "all" || blockCovers(b, who));
+  // what the grid actually draws: Month leaves canceled bookings out (BusinessCalendar.jsx MonthGrid)
+  const onGrid = view === "month" ? appts.filter((x) => x.status !== "cancelled") : appts;
   const inDay = (list, d) => list.filter((x) => {
     const t = new Date(x.start_time).getTime();
     return t >= d.start.getTime() && t < d.end.getTime();
@@ -613,9 +615,9 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
           onOpen={setOpen} onOpenBlock={setOpenBlock} onBook={bookAt} onMove={dropAppt}
         />
       )}
-      {!loading && data && !appts.length && !blocks.length && view !== "agenda" && (
+      {!loading && data && !onGrid.length && !blocks.length && view !== "agenda" && (
         <Empty icon="event" title={`No ${term("appointments").toLowerCase()} here`}
-          action={<button type="button" className="ba-btn sm" onClick={() => { setStatusFilter("all"); setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who }); }}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>}>
+          action={<button type="button" className="ba-btn sm" onClick={() => { setStatusFilter("all"); setQuery(""); setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who }); }}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>}>
           Click an empty time to book one, or let your AI receptionist fill the calendar.
         </Empty>
       )}
