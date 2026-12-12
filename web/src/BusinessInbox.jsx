@@ -102,9 +102,11 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const name = personName(person) ?? "Unknown contact";
   const [icon, channelName] = CHANNEL[channel] ?? CHANNEL.other;
   // Contact buttons open the person's own phone or mail app, and only where they have not opted out (NN-8).
-  const canCall = Boolean(person?.phone) && !person.do_not_contact && !person.do_not_call;
-  const canText = Boolean(person?.phone) && !person.do_not_contact && !person.do_not_sms;
-  const canEmail = Boolean(person?.email) && !person.do_not_contact && !person.do_not_email;
+  // ...and only once this person's preferences have loaded: while they load or fail, an older copy may predate an opt out
+  const fresh = personStatus === "ok";
+  const canCall = fresh && Boolean(person?.phone) && !person.do_not_contact && !person.do_not_call;
+  const canText = fresh && Boolean(person?.phone) && !person.do_not_contact && !person.do_not_sms;
+  const canEmail = fresh && Boolean(person?.email) && !person.do_not_contact && !person.do_not_email;
   const locked = Boolean(busy) || !conversationReady;
   const more = [
     { key: "unread", label: "Mark unread", detail: "Show it as new in the list again", run: () => run("unread", async () => { await opening.current; return supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }); }, "Marked unread.") },
@@ -144,7 +146,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
       {data?.partial && <Notice error={data.notesFailed ? "Some messages or internal notes couldn't be loaded." : "Some messages couldn't be loaded."} onRetry={reload} />}
 
       <div className="ba-inbox-props">
-        <ChipSelect label="Assigned to" value={c.assigned_to ?? ""} disabled={locked}
+        <ChipSelect label="Assigned to" value={c.assigned_to ?? ""} disabled={locked} missing="Team member"
           lead={c.assigned_to && roster.nameOf[c.assigned_to] ? <span className={`ba-avatar sm ${avatarHue(roster.nameOf[c.assigned_to])}`}>{initials(roster.nameOf[c.assigned_to])}</span> : <Icon name="person_add" size="sm" />}
           options={[["", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]}
           onChange={(v) => update(v ? { p_assign_to: v } : { p_unassign: true }, "Assignment saved.")} />

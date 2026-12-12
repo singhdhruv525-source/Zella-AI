@@ -38,9 +38,9 @@ test("unread is a dot beside the time, named for screen readers, and names stay 
 // The reading pane (owner, 12 Dec 2026: "give icon of all the option call mail text then rest of the extra things in
 // three dots").
 test("the conversation header has Call, Text and Email icon buttons that respect opt outs", () => {
-  assert.match(src, /canCall = Boolean\(person\?\.phone\) && !person\.do_not_contact && !person\.do_not_call/);
-  assert.match(src, /canText = Boolean\(person\?\.phone\) && !person\.do_not_contact && !person\.do_not_sms/);
-  assert.match(src, /canEmail = Boolean\(person\?\.email\) && !person\.do_not_contact && !person\.do_not_email/);
+  assert.match(src, /canCall = fresh && Boolean\(person\?\.phone\) && !person\.do_not_contact && !person\.do_not_call/);
+  assert.match(src, /canText = fresh && Boolean\(person\?\.phone\) && !person\.do_not_contact && !person\.do_not_sms/);
+  assert.match(src, /canEmail = fresh && Boolean\(person\?\.email\) && !person\.do_not_contact && !person\.do_not_email/);
   assert.match(src, /href=\{`tel:\$\{person\.phone\}`\} aria-label=\{`Call \$\{name\}`\}/);
   assert.match(src, /href=\{`sms:\$\{person\.phone\}`\} aria-label=\{`Text \$\{name\}`\}/);
   assert.match(src, /href=\{`mailto:\$\{person\.email\}`\} aria-label=\{`Email \$\{name\}`\}/);
@@ -89,4 +89,15 @@ test("an assignee who left the team reads No longer available, never Unassigned"
 
 test("the contact icons and three dots stay 44px wherever the inbox shows one pane (up to 860px)", () => {
   assert.match(css, /@media \(max-width: 860px\) \{ \.ba-icon-btn \{ width: 44px; height: 44px; min-height: 44px; \} \.ba-inbox-actions \.bd-row-more \{ width: 44px; height: 44px; min-height: 44px; \} \}/);
+});
+
+test("contact buttons show only once this person's contact preferences have loaded", () => {
+  assert.match(src, /const fresh = personStatus === "ok";/);
+  assert.match(src, /canCall = fresh && Boolean\(person\?\.phone\)/);
+  assert.match(src, /canText = fresh && Boolean\(person\?\.phone\)/);
+  assert.match(src, /canEmail = fresh && Boolean\(person\?\.email\)/);
+});
+
+test("an assignee missing from the loaded team list reads Team member, true whether the list is loading or they left", () => {
+  assert.match(src, /<ChipSelect label="Assigned to"[^>]*missing="Team member"/);
 });
