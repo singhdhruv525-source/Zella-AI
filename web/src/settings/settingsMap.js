@@ -186,6 +186,14 @@ export function resolveSettings(section, page, tabKey, { tables = false } = {}) 
   return page ? { kind: "section", section, wrong: true } : { kind: "section", section };
 }
 
+// While the business's tables setting is still loading (null or not passed), an address to a page that needs it
+// resolves as if it were on, but the page list leaves it out: show the wait, not another page (CodeAnt on #748).
+export function waitingForTables(r, tables) {
+  if (tables != null || r?.kind !== "page") return false;
+  const p = SECTIONS.find((s) => s.key === r.section)?.pages.find((x) => x.key === r.page);
+  return p?.needs === "tables";
+}
+
 const plain = (x) => String(x ?? "").toLowerCase().replace(/-/g, " ").replace(/\s+/g, " ");
 
 /**

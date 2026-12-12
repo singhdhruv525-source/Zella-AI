@@ -65,7 +65,7 @@
 }
 
 /* Phone: one column of cards; a section shows its page list, then the page on its own screen with a back button */
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .zh-head { margin-bottom: var(--zella-space-4); }
   .zh-search { flex-basis: 100%; }
   /* The home as grouped lists (Asana): one white list per group, one 52 px row per section, labels on one line */
@@ -108,7 +108,7 @@ html[data-zella-theme="glass"]:has(.ba-root) .zh-head--industry .zh-head-title :
 html[data-zella-theme="glass"]:has(.ba-root) .zh-card--industry { padding-right: var(--zella-space-4); background: var(--zs-surface); border-color: var(--zs-border); color: var(--zs-text); }
 html[data-zella-theme="glass"]:has(.ba-root) .zh-card--industry :is(strong, small) { color: inherit; }
 html[data-zella-theme="glass"]:has(.ba-root) :is(.zh-head-art, .zh-card-art) { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   html:root:has(.ba-root) .zh-head--industry .zh-head-title { min-width: 0; width: 100%; box-sizing: border-box; padding: 14px 116px 14px 16px; }
   html:root:has(.ba-root) .zh-head--industry .zh-head-art { width: 110px; }
   /* a phone row keeps one line: the tint only; the picture stays in the title block */
