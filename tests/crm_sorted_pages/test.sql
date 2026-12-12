@@ -165,6 +165,8 @@ do $$ declare r jsonb; begin
   -- a long source (up to 1,000 characters) offered in the list can be filtered by
   if not (public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1') -> 'sources') ? repeat('s', 300) then raise exception 'long source missing from the list'; end if;
   if (public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_source => repeat('s', 300)) ->> 'total')::int <> 1 then raise exception 'long source filter'; end if;
+  begin perform public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_after => '{"t":null,"x":null,"id":"b3000000-0000-0000-0000-0000000001aa"}'); raise exception 'null position cursor accepted';
+  exception when sqlstate '22023' then null; end;
   begin perform public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_after => '[1]'); raise exception 'array cursor accepted';
   exception when sqlstate '22023' then null; end;
   begin perform public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_sort => 'email; drop table x'); raise exception 'bad sort accepted';
