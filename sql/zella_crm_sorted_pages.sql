@@ -124,7 +124,7 @@ end $$;
 
 ---------------------------------------------------------------------------------------------------------------------
 -- Clients: every customer of the business, on the server.
-create or replace function public.zella_clients_page(p_business_id uuid, p_query text default null, p_source text default 'all',
+create or replace function public.zella_clients_page(p_business_id uuid, p_query text default null, p_source text default null,
   p_sort text default 'added', p_dir text default 'desc', p_limit integer default 25, p_after jsonb default null)
 returns jsonb
 language plpgsql stable security invoker set search_path = public as $$
@@ -143,7 +143,7 @@ declare
 begin
   perform public.zella_b3_member(p_business_id);
   if coalesce(p_sort, '') not in ('added', 'name', 'last') or coalesce(p_dir, '') not in ('asc', 'desc')
-     or p_source is null or length(p_source) > 1000 then raise exception 'BAD_FILTER' using errcode = '22023'; end if;
+     or length(p_source) > 1000 then raise exception 'BAD_FILTER' using errcode = '22023'; end if;
   if length(coalesce(v_digits, '')) < 3 then v_digits := null; end if;
   v_national := case when length(v_digits) = 11 and v_digits like '1%' then substr(v_digits, 2) else v_digits end;
   select * into c from public.zella_sort_cursor(p_after);
@@ -164,7 +164,8 @@ begin
                                 coalesce(left(lower(v.txt), 300), '') x) k
      where p.business_id = p_business_id
   ), hits as (
-    select * from base where hit and (p_source = 'all' or src = p_source)
+    -- null is every source; any text is that exact source (a source named "all" too)
+    select * from base where hit and (p_source is null or src = p_source)
   ), page as (
     select id, n, t, x from hits
      where c.id is null or n > c.n or (n = c.n and case when v_desc then (t, x, id) < (c.t, c.x, c.id) else (t, x, id) > (c.t, c.x, c.id) end)
