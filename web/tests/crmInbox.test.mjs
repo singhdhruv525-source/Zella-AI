@@ -66,3 +66,7 @@ test("screen readers hear each row's channel, since the badge itself is decorati
 test("a failed first load shows one message with Try again, not two", () => {
   assert.match(src, /<Notice error=\{list\.status === "failed" \? null : listError\} onRetry=\{reload\} \/>/);
 });
+
+test("on a phone the three dots button is a full 44px target like the contact icons", () => {
+  assert.match(css, /\.ba-inbox-actions \.bd-row-more \{ width: 44px; height: 44px; min-height: 44px; \}/);
+});

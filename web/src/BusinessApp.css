@@ -1472,7 +1472,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-icon-btn { width: 32px; padding: 0; justify-content: center; }
 .ba-inbox-handling { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--ba-border); border-radius: var(--zella-radius-sm); background: var(--zella-alt); }
 .ba-inbox-props { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-@media (max-width: 760px) { .ba-icon-btn { width: 44px; height: 44px; min-height: 44px; } }
+@media (max-width: 760px) { .ba-icon-btn { width: 44px; height: 44px; min-height: 44px; } .ba-inbox-actions .bd-row-more { width: 44px; height: 44px; min-height: 44px; } }
 .ba-thread { display: flex; flex-direction: column; gap: 8px; max-height: 340px; padding: 4px 2px; overflow-y: auto; }
 .ba-msg { align-self: flex-start; max-width: 80%; padding: 8px 12px; border-radius: 12px; background: var(--ba-subtle); }
 .ba-msg.mine { align-self: flex-end; background: var(--ba-primary-soft); }
