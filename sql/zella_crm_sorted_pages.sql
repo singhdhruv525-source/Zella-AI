@@ -1,4 +1,4 @@
--- CRM sorted pages (Batch 1b, 12 Dec 2026). Safe to run twice. Adds two functions; changes nothing that exists.
+-- CRM sorted pages (Batch 1b, 12 Dec 2026). Safe to run twice. Adds three functions; changes nothing that exists.
 -- Rollback: sql/rollback/zella_crm_sorted_pages_rollback.sql (drops the two functions; no data is touched).
 -- Verify: tests/crm_sorted_pages/run.sh on an ISOLATED copy of production (tests/lib/build_live.sh). Never production.
 --
@@ -30,7 +30,8 @@ create or replace function public.zella_sort_cursor(p_after jsonb, out n boolean
 language plpgsql immutable set search_path = public as $$
 begin
   if p_after is null or p_after = 'null'::jsonb then return; end if;
-  if jsonb_typeof(p_after) <> 'object' then raise exception 'BAD_CURSOR' using errcode = '22023'; end if;
+  -- an object with a position: every cursor this file writes has n, t, x and id; a Batch 3 one has t and id
+  if jsonb_typeof(p_after) <> 'object' or not (p_after ?| array['t', 'x']) then raise exception 'BAD_CURSOR' using errcode = '22023'; end if;
   begin
     n := coalesce((p_after ->> 'n')::boolean, false);
     t := coalesce((p_after ->> 't')::timestamptz, '-infinity'::timestamptz);
@@ -142,7 +143,7 @@ declare
 begin
   perform public.zella_b3_member(p_business_id);
   if coalesce(p_sort, '') not in ('added', 'name', 'last') or coalesce(p_dir, '') not in ('asc', 'desc')
-     or p_source is null or length(p_source) > 100 then raise exception 'BAD_FILTER' using errcode = '22023'; end if;
+     or p_source is null or length(p_source) > 1000 then raise exception 'BAD_FILTER' using errcode = '22023'; end if;
   if length(coalesce(v_digits, '')) < 3 then v_digits := null; end if;
   v_national := case when length(v_digits) = 11 and v_digits like '1%' then substr(v_digits, 2) else v_digits end;
   select * into c from public.zella_sort_cursor(p_after);
@@ -181,7 +182,7 @@ begin
     'total', (select count(*) from hits),
     'all_total', (select count(*) from base),
     -- every source the business has (for the Source filter), not only this page's
-    'sources', (select coalesce(jsonb_agg(src order by src), '[]') from (select distinct src from base) q))
+    'sources', (select coalesce(jsonb_agg(src order by src), '[]') from (select distinct src from base where length(src) <= 1000) q))
   into v_out;
   return v_out;
 end $$;

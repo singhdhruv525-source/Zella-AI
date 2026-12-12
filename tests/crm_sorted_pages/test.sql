@@ -16,6 +16,8 @@ select 'b3000000-0000-0000-0000-0000000000a1', (array['Acme Supply', 'blue river
 insert into public.customers (business_id, phone, source, created_at)
 select 'b3000000-0000-0000-0000-0000000000a1', '+1555600' || lpad(i::text, 4, '0'), 'campaign_' || lpad(i::text, 3, '0'), now() - make_interval(days => 700 + i)
   from generate_series(1, 250) i;
+insert into public.customers (business_id, first_name, source, created_at)
+values ('b3000000-0000-0000-0000-0000000000a1', 'Longsource', repeat('s', 300), now() - interval '900 days');
 insert into public.customers (business_id, first_name, phone, created_at)
 values ('b3000000-0000-0000-0000-0000000000a1', 'Tendigit', '5557770042', now() - interval '800 days');
 insert into public.customers (business_id, phone, created_at)
@@ -151,6 +153,12 @@ do $$ declare r jsonb; begin
   -- refusals
   begin perform public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_after => '{"id":"nope"}'); raise exception 'bad cursor accepted';
   exception when sqlstate '22023' then null; end;
+  -- a cursor with an id but no position is refused, not read as "after the start"
+  begin perform public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_after => '{"id":"b3000000-0000-0000-0000-0000000001aa"}'); raise exception 'position-less cursor accepted';
+  exception when sqlstate '22023' then null; end;
+  -- a long source (up to 1,000 characters) offered in the list can be filtered by
+  if not (public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1') -> 'sources') ? repeat('s', 300) then raise exception 'long source missing from the list'; end if;
+  if (public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_source => repeat('s', 300)) ->> 'total')::int <> 1 then raise exception 'long source filter'; end if;
   begin perform public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_after => '[1]'); raise exception 'array cursor accepted';
   exception when sqlstate '22023' then null; end;
   begin perform public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1', p_sort => 'email; drop table x'); raise exception 'bad sort accepted';
