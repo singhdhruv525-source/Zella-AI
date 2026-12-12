@@ -106,6 +106,11 @@ export const LEAD_COLUMNS = [
 ];
 // The order before any header click (newest first), so Added reads as sorted for screen readers.
 const LEAD_DEFAULT_SORT = { key: "added", dir: "desc" };
+// The table's order in words, read by screen readers from its caption even when the sorted column is hidden.
+export function leadSortCaption({ key, dir }) {
+  const label = key === "name" ? "name" : (LEAD_COLUMNS.find((c) => c.sort === key)?.label ?? "Added").toLowerCase();
+  return `Leads, sorted by ${label}, ${key === "name" ? (dir === "asc" ? "A to Z" : "Z to A") : dir === "asc" ? "earliest first" : "latest first"}`;
+}
 // Stages a group of leads can move to at once; Lost asks for a reason, so it stays one lead at a time.
 const BULK_STAGES = [["new", "New"], ["contacted", "Contacted"], ["qualified", "Qualified"], ["won", "Converted"]];
 const browserStore = () => { try { return window.localStorage; } catch { return null; } };
@@ -247,6 +252,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
         <section className="ba-panel ba-lead-panel">
           <div className="ba-table-wrap" tabIndex={0}>
             <table className="ba-table ba-lead-table">
+              <caption className="zv-visually-hidden">{leadSortCaption(sort ?? LEAD_DEFAULT_SORT)}</caption>
               <thead><tr>
                 {canEdit && <th className="zv-col-select"><SelectAll disabled={bulkBusy} selected={selected} ids={leads.map((p) => p.id)} noun="leads" onToggleAll={() => setSelected(toggleAll(selected, leads.map((p) => p.id)))} /></th>}
                 {shownCols.map((c) => (c.sort && view === "list"
