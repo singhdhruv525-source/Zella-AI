@@ -106,6 +106,8 @@ export const LEAD_COLUMNS = [
 ];
 // The order before any header click (newest first), so Added reads as sorted for screen readers.
 const LEAD_DEFAULT_SORT = { key: "added", dir: "desc" };
+// On a phone the date columns are folded under the name, so their sorts are offered in a Sort by picker instead.
+export const LEAD_SORT_CHOICES = [["added:desc", "Newest first"], ["added:asc", "Oldest first"], ["name:asc", "Name A to Z"], ["name:desc", "Name Z to A"], ["last:desc", "Last contact, latest first"], ["last:asc", "Last contact, earliest first"], ["next:asc", "Next follow up, soonest first"], ["next:desc", "Next follow up, latest first"]];
 // The table's order in words, read by screen readers from its caption even when the sorted column is hidden.
 export function leadSortCaption({ key, dir }) {
   const label = key === "name" ? "name" : (LEAD_COLUMNS.find((c) => c.sort === key)?.label ?? "Added").toLowerCase();
@@ -213,6 +215,13 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
           options={[["all", "All"], ["follow", "Needs follow up"], ["overdue", `Overdue${overdueCount ? ` (${overdueCount})` : ""}`], ["mine", "Mine"]]} />
         <ChipSelect label="Source" value={source} onChange={setSource} lead={<Icon name="hub" size="sm" />}
           options={[["all", "All sources"], ...SOURCE_GROUPS]} />
+        {view === "list" && (
+          <span className="ba-lead-sortpick">
+            <ChipSelect label="Sort by" value={`${(sort ?? LEAD_DEFAULT_SORT).key}:${(sort ?? LEAD_DEFAULT_SORT).dir}`} lead={<Icon name="sort" size="sm" />}
+              onChange={(v) => { const [key, dir] = v.split(":"); setSort(key === "added" && dir === "desc" ? null : { key, dir }); }}
+              options={LEAD_SORT_CHOICES} />
+          </span>
+        )}
         {view === "list" && (
           <ColumnsMenu columns={LEAD_COLUMNS} shown={shownCols}
             onToggle={(key) => {
