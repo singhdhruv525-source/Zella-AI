@@ -91,7 +91,7 @@ test("a missing follow up time reads Not planned, since Not set is kept for sett
 });
 
 test("on a phone the folded line keeps the owner and last contact the hidden columns held", () => {
-  assert.match(src, /<small className="ba-phone-only">\{sourceName\(p\.source\)\}, \{roster\.nameOf\[p\.assigned_to\] \?\? "Unassigned"\}<\/small>/);
+  assert.match(src, /<small className="ba-phone-only">\{sourceName\(p\.source\)\}, \{p\.assigned_to \? roster\.nameOf\[p\.assigned_to\] \?\? "Team member" : "Unassigned"\}<\/small>/);
   assert.match(src, /<small className="ba-phone-only">\{isOverdue\(p\) \? "Overdue" : p\.next_follow_up_at \? `Next \$\{formatDay\(p\.next_follow_up_at, tz\)\}` : "No follow up planned"\}, \{p\.last_contacted_at \? `contacted \$\{timeAgo\(p\.last_contacted_at\)\}` : "never contacted"\}<\/small>/);
 });
 
@@ -114,4 +114,10 @@ test("a row's Call and Email respect the lead's opt outs, and a lead who opted o
   assert.match(src, /const canEmail = Boolean\(p\.email\) && !p\.do_not_contact && !p\.do_not_email;/);
   assert.match(src, /\{canCall\n\s+\? <a className="ba-btn sm" href=\{`tel:/);
   assert.match(src, /: p\.do_not_contact \|\| p\.do_not_call \|\| p\.do_not_email \? <span className="ba-muted">Opted out<\/span> : null\}/);
+});
+
+test("on a phone an assigned lead never reads Unassigned while the team list loads or fails", () => {
+  const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
+  assert.match(src, /\{sourceName\(p\.source\)\}, \{p\.assigned_to \? roster\.nameOf\[p\.assigned_to\] \?\? "Team member" : "Unassigned"\}/);
+  assert.doesNotMatch(src, /roster\.nameOf\[p\.assigned_to\] \?\? "Unassigned"/);
 });

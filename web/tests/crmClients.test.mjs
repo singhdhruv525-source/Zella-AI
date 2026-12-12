@@ -47,3 +47,8 @@ test("a thread without a last-message time says the time wasn't recorded, not th
   assert.match(pages, /: <span className="ba-muted">Time not recorded<\/span>/);
   assert.doesNotMatch(pages, /"No messages yet"/);
 });
+
+test("on a phone a conversation's status and time move under the name instead of squeezing it", () => {
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 600px\) \{ \.ba-threads li \{ flex-wrap: wrap; \} \.ba-threads \.ba-thread-meta \{ flex-basis: 100%; padding-left: 42px; \} \}/);
+});

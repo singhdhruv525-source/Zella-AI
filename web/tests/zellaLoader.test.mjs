@@ -134,6 +134,8 @@ test("the CRM Empty can announce a failure at once, and empty-state buttons are 
   assert.match(read("BusinessShared.jsx"), /<EmptyState compact=\{compact\} icon=\{icon\} title=\{title\} action=\{action\} alert=\{alert\}>/);
   assert.match(read("BusinessShared.jsx"), /alert = icon === "error", compact = true \}\)/, "compact by default inside panels");
   assert.match(read("styles/zella-loader.css"), /\.zv-empty-actions \.ba-btn, \.zv-empty \.ba-empty-actions \.ba-btn \{ min-height: 44px; \}/);
+  // the whole phone layout (under 768px), not only under 600px
+  assert.match(read("styles/zella-loader.css"), /@media \(max-width: 767px\) \{ \.zv-empty-actions \.ba-btn/);
 });
 
 test("the empty state itself turns a Loading title into the loader", () => {
