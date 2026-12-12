@@ -1689,6 +1689,8 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-lead-kpis { margin-bottom: 16px; }
 .ba-table td.col-actions, .ba-table th.col-actions { width: 1%; white-space: nowrap; text-align: right; }
 .ba-lead-table .ba-phone-only { display: none; }
+.ba-lead-table .ba-person > div { min-width: 0; }
+.ba-lead-table .ba-cell-truncate { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 760px) {   /* a phone folds source and follow up under the name, so the table never scrolls sideways */
   .ba-lead-table .ba-wide { display: none; }
   .ba-lead-table .ba-phone-only { display: block; }

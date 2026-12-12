@@ -75,3 +75,12 @@ test("no matches tells people to change the filters", () => {
 test("Enter on a row's Call or Email link does not also open the row", () => {
   assert.match(src, /e\.key === "Enter" && e\.target === e\.currentTarget && setOpenId\(p\.id\)/);
 });
+
+test("with filters on, the Overdue card says it counts every lead (the server's overdue_total is unfiltered)", () => {
+  assert.match(src, /filtered \? "Across all leads" : overdueCount \? "Follow up now" : "Nothing late"/);
+});
+
+test("a long email or phone line is cut with an ellipsis and its full value kept in a tip, so phones never scroll", () => {
+  assert.match(src, /<small className="ba-cell-truncate" title=\{p\.phone \? formatPhone\(p\.phone\) : p\.email \?\? ""\}>/);
+  assert.match(css, /\.ba-lead-table \.ba-cell-truncate \{[^}]*text-overflow: ellipsis/);
+});

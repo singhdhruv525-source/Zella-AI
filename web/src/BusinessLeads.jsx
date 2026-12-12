@@ -125,7 +125,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   const cards = data ? [
     { icon: "person_add", tone: "info", label: "New", value: columnCount("new"), note: "Not contacted yet" },
     { icon: "forum", tone: "warning", label: "In progress", value: columnCount("contacted") + columnCount("qualified"), note: "Contacted or qualified" },
-    { icon: "schedule", tone: "danger", label: "Overdue", value: overdueCount, note: overdueCount ? "Follow up now" : "Nothing late" },
+    { icon: "schedule", tone: "danger", label: "Overdue", value: overdueCount, note: filtered ? "Across all leads" : overdueCount ? "Follow up now" : "Nothing late" },
     { icon: "how_to_reg", tone: "success", label: "Converted", value: columnCount("converted"), note: `Now ${term("customers").toLowerCase()}` },
   ] : [];
 
@@ -203,7 +203,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                   const col = COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
                   return (
                     <tr key={p.id} tabIndex={0} onClick={() => setOpenId(p.id)} onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setOpenId(p.id)}>
-                      <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><strong>{name}</strong>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {isOverdue(p) ? "overdue" : p.next_follow_up_at ? `next ${formatDay(p.next_follow_up_at, tz)}` : "no follow up planned"}</small></div></div></td>
+                      <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><strong>{name}</strong>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small className="ba-cell-truncate" title={p.phone ? formatPhone(p.phone) : p.email ?? ""}>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {isOverdue(p) ? "overdue" : p.next_follow_up_at ? `next ${formatDay(p.next_follow_up_at, tz)}` : "no follow up planned"}</small></div></div></td>
                       <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : stage === "new" ? "info" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>
                       <td className="ba-wide">{sourceName(p.source)}</td>
                       <td className="ba-wide"><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>
