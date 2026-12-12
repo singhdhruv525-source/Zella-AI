@@ -11,7 +11,7 @@ DB=${ZT_DB:-zella_price}
 # the same guard as the builder, in this shell too: it clears libpq overrides (PGHOSTADDR...) so every psql below
 # reaches the server it checked
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+"$REPO/tests/lib/build_live.sh" $DB --until zella_pricing_v11 || exit 1   # applied 9 Dec (sql/MANIFEST): the state just before it
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }

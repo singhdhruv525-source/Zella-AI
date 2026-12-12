@@ -23,6 +23,8 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr169_numberassign_tpl_$ZSFX}
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 zella_after_build() { zclaim_record; }   # called by the fixtures right after build_live made the database
 zclaim_check   # the claim session still holds the names, right before the fixtures build
+# zella_admin_number_assign is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_admin_number_assign}
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_number_moves zella_phone_routing_identity zella_released_number_moves
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 loop_until() {   # SQL: loop until $1 holds, with no sleep (the snapshot cleared each time); up to 10 seconds

@@ -6,6 +6,8 @@
 # again, never changes an order and never approves it; the list says who may decide; the timed job starts off;
 # grants; the rollback refuses while a partner approved order is open, then restores the functions exactly.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_numorders}
+# zella_number_order_approvers is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_number_order_approvers}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_number_order_approvers.sql"; RB="$REPO/sql/rollback/zella_number_order_approvers_rollback.sql"
 SIX="'zella_number_order_decide','zella_number_order_claim','zella_number_order_finish','zella_number_order_resolve','zella_number_order_cancel','zella_number_orders_list'"

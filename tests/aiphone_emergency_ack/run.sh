@@ -5,6 +5,8 @@
 # minutes or not an emergency doesn't (a resolved one isn't late either); acknowledging closes the platform alert; alerts never carry caller details; the
 # Quality list (businesses.view) with minutes; grants; the job starts off; rollback keeps every row.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_emergency}
+# zella_emergency_ack is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_emergency_ack}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_emergency_ack.sql"; RB="$REPO/sql/rollback/zella_emergency_ack_rollback.sql"
 state() { q "select (select count(*) from pg_proc where proname in ('zella_emergency_ack_check','zella_aiphone_emergencies')) || '/' || (to_regclass('public.emergency_ack_alerts') is not null)"; }

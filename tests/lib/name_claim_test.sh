@@ -26,6 +26,8 @@
 #   0. (static) every run-unique name a suite builds from ZSFX fits zclaim_init's limit with a 7-digit process ID;
 #  10. a claim session matched by process ID only: build_live.sh also matches its run-unique application_name, so a
 #      reused process ID that holds the name for another session is refused.
+#  11. zclaim_absent (the suites' "no template was made" check, CodeAnt on #773): true only when the lookup worked and
+#      found no such database; an existing database, or a lookup that failed (no server answering), is never "absent".
 # Isolated server only (QA-1); made-up names unique to this run; it drops only databases under those names.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -221,5 +223,14 @@ out=$(ZELLA_NAME_CLAIMED="${N}_a" ZELLA_NAME_CLAIM_PID=${got#t|} ZELLA_NAME_CLAI
   && ok "10. the claim session's process ID with another application_name (a reused process ID) is refused by build_live.sh, making nothing" \
   || bad "10. process ID only (rc $rc, held '$got'): $(echo "$out" | head -2)"
 kill "${OTHER10_PID:-}" 2> /dev/null; unhold
+
+# 11. zclaim_absent: a failed lookup is never read as "no such database"
+out=$(bash -c '. "$1/tests/lib/name_claim.sh"
+zclaim_absent "$2" && echo ABSENT_MISSING=yes || echo ABSENT_MISSING=no
+zclaim_absent postgres && echo ABSENT_EXISTING=yes || echo ABSENT_EXISTING=no
+ZPG_HOST=/nonexistent_socket_dir_$2; zclaim_absent "$2" 2> /dev/null && echo ABSENT_FAILED=yes || echo ABSENT_FAILED=no' _ "$REPO" "${N}_a" 2>&1)
+[[ "$out" == *ABSENT_MISSING=yes* && "$out" == *ABSENT_EXISTING=no* && "$out" == *ABSENT_FAILED=no* ]] \
+  && ok "11. zclaim_absent: a missing database is absent; an existing one, or a lookup that failed, is not" \
+  || bad "11. zclaim_absent: $(echo "$out" | tr '\n' ' ')"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
