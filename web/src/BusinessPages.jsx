@@ -135,7 +135,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
           </div>
         ) : (
           <>
-            <div className="ba-table-wrap" tabIndex={0}>
+            <div className={`ba-table-wrap${loading ? " zv-table-busy" : ""}`} tabIndex={0} aria-busy={loading || undefined}>
               <table className="ba-table">
                 <thead>
                   <tr>

@@ -23,7 +23,7 @@ test("bulk actions use the same server functions as one lead, and report only wh
   assert.match(src, /supabase\.rpc\("zella_assign_lead", \{ p_customer_id: id, p_user_id: v === "none" \? null : v \}\)/);
   assert.match(src, /supabase\.rpc\("zella_set_lead_stage", \{ p_customer_id: id, p_stage: v \}\)/);
   assert.match(src, /r\.status === "fulfilled" && !r\.value\?\.error/);
-  assert.match(src, /onNotice\?\.\(bulkSummary\(done, ids\.length, ok, ids\.length - ok\)\)/);
+  assert.match(src, /bulkSummary\(done, ids\.length, ok, ids\.length - ok\)/);   // inside withUnchanged (below)
 });
 
 test("Lost is never a bulk move, since it asks for a reason", () => {
@@ -118,4 +118,27 @@ test("in Glass, the Columns panel and the bulk bar are nearly solid, like every 
   const rule = glass.match(/\/\* menus, dialogs and the notification panel sit over other content: nearly solid \*\/\n[^{]*\{\n  background: var\(--glass-solid\);/)[0];
   assert.match(rule, /\.zv-colmenu-panel/);
   assert.match(rule, /\.zv-bulkbar/);
+});
+
+test("bulk Assign skips leads that already have that owner, and says so", () => {
+  assert.match(src, /async function bulk\(done, call, unchanged = null, unchangedText = ""\) \{/);
+  assert.match(src, /const same = unchanged \? \[\.\.\.selected\]\.filter\(\(id\) => unchanged\(leads\.find\(\(p\) => p\.id === id\)\)\) : \[\];/);
+  assert.match(src, /\(p\) => \(p\?\.assigned_to \?\? "none"\) === v, "already had that owner"/);
+  assert.match(src, /onNotice\?\.\(withUnchanged\(ids\.length \? bulkSummary\(done, ids\.length, ok, ids\.length - ok\) : null, same\.length, unchangedText\)\);/);
+});
+
+test("while a bulk action runs, no lead opens, so its own actions can't race the bulk change", () => {
+  assert.match(src, /const setOpenId = \(id\) => \{ if \(id && bulkBusy\) return; setOpened\(id \? leads\.find\(\(p\) => p\.id === id\) \?\? null : null\); \};/);
+});
+
+test("on a phone the Columns menu hides: the detail columns fold under the name there, so choosing them would do nothing", () => {
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  const phone = css.match(/@media \(max-width: 767px\) \{   \/\* a phone folds source[\s\S]*?\n\}/)[0];
+  assert.match(phone, /\.ba-lead-tools \.zv-colmenu \{ display: none; \}/);
+});
+
+test("Clients: a new sort shows the table as busy (dimmed, aria-busy) until the new order arrives", () => {
+  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
+  assert.match(pages, /<div className=\{`ba-table-wrap\$\{loading \? " zv-table-busy" : ""\}`\} tabIndex=\{0\} aria-busy=\{loading \|\| undefined\}>/);
+  assert.match(kitCss, /\.zv-table-busy \{ opacity: 0\.6; \}/);
 });

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextSort, ariaSort, visibleColumns, toggleColumn, loadPrefs, savePrefs, selectionState, toggleRow, toggleAll, bulkSummary } from "../src/ui/table/tableView.js";
+import { nextSort, ariaSort, visibleColumns, toggleColumn, loadPrefs, savePrefs, selectionState, toggleRow, toggleAll, bulkSummary, withUnchanged } from "../src/ui/table/tableView.js";
 
 const COLS = [
   { key: "name", label: "Name", locked: true },
@@ -69,4 +69,10 @@ test("a bulk result says exactly what happened, never more", () => {
   assert.equal(bulkSummary("Owner changed", 4, 3, 1), "Owner changed for 3 of 4 leads. 1 couldn't be changed; try again.");
   assert.equal(bulkSummary("Stage changed", 1, 1, 0), "Stage changed for 1 lead.");
   assert.equal(bulkSummary("Stage changed", 2, 0, 2), "Nothing changed. 2 couldn't be changed; try again.");
+});
+
+test("a bulk change says how many already had the value, and never counts them as changed", () => {
+  assert.equal(withUnchanged("Owner changed for 2 leads.", 0, "already had that owner"), "Owner changed for 2 leads.");
+  assert.equal(withUnchanged("Owner changed for 2 leads.", 1, "already had that owner"), "Owner changed for 2 leads. 1 already had that owner.");
+  assert.equal(withUnchanged(null, 3, "already had that owner"), "Nothing to change. 3 already had that owner.");
 });

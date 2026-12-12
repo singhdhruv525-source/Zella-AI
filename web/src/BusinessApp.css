@@ -1695,7 +1695,8 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 @media (max-width: 767px) {   /* a phone folds source and follow up under the name, so the table never scrolls sideways */
   .ba-lead-table .ba-wide { display: none; }
   .ba-lead-table .zv-col-select { display: none; }   /* selecting many is a desk task; a phone acts on one lead */
-  .ba-lead-panel .zv-bulkbar { display: none; }   /* and a selection made at desk width can't be acted on unseen */
+  .ba-lead-panel .zv-bulkbar { display: none; }
+  .ba-lead-tools .zv-colmenu { display: none; }   /* the detail columns fold under the name here, whatever is chosen */   /* and a selection made at desk width can't be acted on unseen */
   .ba-lead-head .ba-segment button { min-height: 44px; }
   .ba-lead-table .ba-phone-only { display: block; }
   .ba-lead-kpis .td-trend { display: none; }

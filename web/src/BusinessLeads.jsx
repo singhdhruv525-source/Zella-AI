@@ -9,7 +9,7 @@ import { useServerPages, useSettled } from "./crm/paging";
 import { formatPhone } from "./lib/format";
 import { ZellaLoader } from "./ui/ZellaLoader.jsx";
 import { BulkBar, ColumnsMenu, SelectAll, SelectBox } from "./ui/table/TableKit.jsx";
-import { bulkSummary, loadPrefs, savePrefs, toggleAll, toggleColumn, toggleRow, visibleColumns } from "./ui/table/tableView.js";
+import { bulkSummary, withUnchanged, loadPrefs, savePrefs, toggleAll, toggleColumn, toggleRow, visibleColumns } from "./ui/table/tableView.js";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
@@ -144,7 +144,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   const overdueCount = Number(data?.overdue_total) || 0;
   const columnCount = (key) => Number(data?.columns?.[key]) || 0;
   const openId = opened?.id ?? null;
-  const setOpenId = (id) => setOpened(id ? leads.find((p) => p.id === id) ?? null : null);
+  // while a bulk action runs no lead opens, so the panel's own actions can't race it
+  const setOpenId = (id) => { if (id && bulkBusy) return; setOpened(id ? leads.find((p) => p.id === id) ?? null : null); };
   const changed = () => reload();
   // a selection belongs to the rows on screen: a new page, filter or view starts it again
   const pageIds = leads.map((p) => p.id).join(",");
@@ -156,13 +157,15 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   useEffect(() => { setSelected(new Set()); }, [selectionKey]);
   // Acts on each selected lead through the same server functions as the lead panel (the server checks every one),
   // then says exactly how many changed (bulkSummary): never a success it didn't confirm.
-  async function bulk(done, call) {
-    const ids = [...selected];
+  // unchanged(lead): true when the lead already has the value; it is not sent, and the notice says how many
+  async function bulk(done, call, unchanged = null, unchangedText = "") {
+    const same = unchanged ? [...selected].filter((id) => unchanged(leads.find((p) => p.id === id))) : [];
+    const ids = [...selected].filter((id) => !same.includes(id));
     setBulkBusy(true);
     const results = await Promise.allSettled(ids.map((id) => call(id)));
     const ok = results.filter((r) => r.status === "fulfilled" && !r.value?.error).length;
     setBulkBusy(false);
-    onNotice?.(bulkSummary(done, ids.length, ok, ids.length - ok));
+    onNotice?.(withUnchanged(ids.length ? bulkSummary(done, ids.length, ok, ids.length - ok) : null, same.length, unchangedText));
     setSelected(new Set());
     reload();
   }
@@ -281,7 +284,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
               {roster.list.length > 0 && (
                 <ChipSelect label="Assign to" value="" disabled={bulkBusy} lead={<Icon name="person" size="sm" />}
                   options={[["", "Choose"], ["none", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]}
-                  onChange={(v) => v && bulk("Owner changed", (id) => supabase.rpc("zella_assign_lead", { p_customer_id: id, p_user_id: v === "none" ? null : v }))} />
+                  onChange={(v) => v && bulk("Owner changed", (id) => supabase.rpc("zella_assign_lead", { p_customer_id: id, p_user_id: v === "none" ? null : v }),
+                    (p) => (p?.assigned_to ?? "none") === v, "already had that owner")} />
               )}
               <ChipSelect label="Move to" value="" disabled={bulkBusy} lead={<Icon name="swap_horiz" size="sm" />}
                 options={[["", "Choose"], ...BULK_STAGES]}
