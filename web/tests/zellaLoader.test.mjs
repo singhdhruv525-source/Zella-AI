@@ -126,3 +126,7 @@ test("the CRM Empty can announce a failure at once, and empty-state buttons are 
   assert.match(read("BusinessShared.jsx"), /<EmptyState icon=\{icon\} title=\{title\} action=\{action\} alert=\{alert\}>/);
   assert.match(read("styles/zella-loader.css"), /\.zv-empty-actions \.ba-btn, \.zv-empty \.ba-empty-actions \.ba-btn \{ min-height: 44px; \}/);
 });
+
+test("the empty state itself turns a Loading title into the loader", () => {
+  assert.match(read("ui/EmptyState.jsx"), /\/\^loading\\b\/i\.test\(title\)\) return <ZellaLoader/);
+});
