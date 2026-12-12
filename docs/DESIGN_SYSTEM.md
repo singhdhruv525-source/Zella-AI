@@ -487,7 +487,9 @@ Every CRM list moves to these shared parts (`web/src/ui/table/`): the rules in `
 - **Select many:** a select box per row and a select all for the page (with the mixed state). While rows are ticked,
   `BulkBar` shows how many and the actions. Each action calls the same server function as one record (the server checks
   every one), and the notice says only what the server confirmed (`bulkSummary`: "Owner changed for 3 of 4 leads.
-  1 couldn't be changed; try again."). Viewers get no select boxes. A new page, filter or view clears the selection.
+  1 couldn't be changed; try again."). Viewers get no select boxes. A new page, filter, search or view clears the selection at once, and
+  while a bulk action runs the select boxes and the pager are disabled. The Columns button is a disclosure
+  (`aria-expanded`, `aria-controls`), not an ARIA menu.
   On a phone the select column and the bulk bar hide; a phone acts on one record at a time. Each select box sits in a
   label at least 24 by 24 px, so the target meets WCAG 2.5.8 while the box stays small.
 

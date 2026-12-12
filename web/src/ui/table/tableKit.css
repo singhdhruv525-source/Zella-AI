@@ -33,6 +33,7 @@ td.zv-col-select, th.zv-col-select { width: 1%; padding-right: 0; }
 @media (max-width: 760px) {
   .zv-select { width: 22px; height: 22px; }
   .zv-colmenu-panel label { min-height: 44px; }
+  .zv-colmenu > .ba-btn, .zv-colmenu-panel .ba-link, .zv-sort { min-height: 44px; }
   .zv-bulkbar { bottom: calc(var(--zella-space-3) + 64px); }
 }
 /* a ticked row: a quiet surface, never the open-row tint (DESIGN_SYSTEM Tables) */
