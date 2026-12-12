@@ -30,3 +30,11 @@ test("Today's empty cards use the shared empty state and loader", () => {
   assert.doesNotMatch(src, /className="ba-empty"/);
   assert.match(src, /action=\{!loading && tab === "all" && canEdit[\s\S]{0,200}onBook\(\)/);
 });
+
+test("on phones the odd last number card spans the row, inside the one narrow-screen block", () => {
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  const i = css.indexOf("  .td-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }");
+  assert.ok(i > 0);
+  assert.match(css.slice(i, i + 300), /\.td-kpis > :last-child:nth-child\(odd\) \{ grid-column: 1 \/ -1; \}/);
+  assert.equal((css.match(/\.td-kpis \{ grid-template-columns: repeat\(2/g) ?? []).length, 1);
+});
