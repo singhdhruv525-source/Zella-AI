@@ -1,0 +1,64 @@
+// The shared loading and empty states (owner, 13 Dec 2026): one Zella Voice loader (the brand's two bars moving up and
+// down) that appears only when a wait is long enough to notice, one empty state that says what is missing and what to
+// do, and plain words for the setup stages so no internal code reaches a screen (UX-1, UX-10, UX-11, ARC-7).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { LOADER_DELAY_MS, loaderVisible } from "../src/ui/loaderLogic.js";
+import { setupStageWords } from "../src/copy/plainWords.js";
+import { STATUS_ORDER } from "../src/wizardProgress.js";
+
+const read = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
+
+test("a wait under 0.3 seconds shows nothing; a longer one shows the loader", () => {
+  assert.equal(LOADER_DELAY_MS, 300);
+  assert.equal(loaderVisible(0), false);
+  assert.equal(loaderVisible(299), false);
+  assert.equal(loaderVisible(300), true);
+  assert.equal(loaderVisible(5000), true);
+  assert.equal(loaderVisible(-5), false);
+  assert.equal(loaderVisible(Number.NaN), false);
+});
+
+test("the loader is announced to screen readers and holds still for people who turn motion off", () => {
+  const jsx = read("ui/ZellaLoader.jsx");
+  const css = read("styles/zella-loader.css");
+  assert.match(jsx, /role="status"/);
+  assert.match(jsx, /aria-live="polite"/);
+  assert.match(css, /prefers-reduced-motion: reduce/);
+  assert.match(css, /var\(--zella-bar-1\)/);
+  assert.match(css, /var\(--zella-bar-2\)/);
+  const tokens = read("styles/tokens.css");
+  assert.match(tokens, /--zella-bar-1: #FF4F2E;/);
+  assert.match(tokens, /--zella-bar-2: #FD9C88;/);
+  assert.match(read("main.jsx"), /import '\.\/styles\/zella-loader\.css'/);
+});
+
+test("every shared loading helper uses the Zella Voice loader instead of plain loading text", () => {
+  for (const file of ["BusinessApp.jsx", "settings/SettingsKit.jsx", "onboarding/kit.jsx"]) {
+    const src = read(file);
+    assert.match(src, /<ZellaLoader\b/, `${file} renders the shared loader`);
+    assert.doesNotMatch(src, /aria-busy="true">Loading…/, `${file} no longer prints bare loading text`);
+  }
+});
+
+test("every shared empty helper uses the one empty state", () => {
+  for (const file of ["BusinessShared.jsx", "settings/SettingsKit.jsx", "business/shared.jsx", "onboarding/kit.jsx"]) {
+    assert.match(read(file), /<EmptyState\b/, `${file} renders the shared empty state`);
+  }
+  const jsx = read("ui/EmptyState.jsx");
+  assert.match(jsx, /role="status"/);
+});
+
+test("every setup stage reads as words, and an unknown one never shows its code", () => {
+  for (const code of STATUS_ORDER) {
+    const words = setupStageWords(code);
+    assert.ok(words && !/_/.test(words), `${code} has words without underscores`);
+    assert.doesNotMatch(words, /[—–]/);
+  }
+  assert.equal(setupStageWords("business_info"), "Business details saved");
+  assert.equal(setupStageWords("active"), "Live");
+  assert.equal(setupStageWords("some_new_stage"), "Setup in progress");
+  assert.equal(setupStageWords(null), "Not started");
+  assert.equal(setupStageWords("toString"), "Setup in progress");
+});

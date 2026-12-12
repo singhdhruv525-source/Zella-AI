@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { Icon } from "./BusinessUI";
+import { EmptyState } from "./ui/EmptyState";
 import { humanize } from "./copy/labels";
 import { blockCovers } from "./schedulingLogic";
 import { countWord } from "./lib/format";
@@ -47,14 +47,8 @@ export function Segment({ value, onChange, options, label }) {
   );
 }
 
-export function Empty({ title, icon = "inbox", children }) {
-  return (
-    <div className="ba-empty">
-      {icon && <span className="ba-empty-icon"><Icon name={icon} /></span>}
-      {title && <strong>{title}</strong>}
-      {children}
-    </div>
-  );
+export function Empty({ title, icon = "inbox", children, action }) {
+  return <EmptyState icon={icon} title={title} action={action}>{children}</EmptyState>;
 }
 
 // `plain`: the error already says what didn't load ("Your receptionist's settings didn't load."), so it stands alone.

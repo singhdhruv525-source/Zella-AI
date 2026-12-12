@@ -1,5 +1,6 @@
 // Pieces every tab of one business's page uses (BusinessDetails.jsx and business/*Tab.jsx).
 import { Icon } from "../BusinessUI";
+import { EmptyState } from "../ui/EmptyState";
 export const TERM_ROWS = [
   ["customer", "customers", "Customers"],
   ["staff", "staff_plural", "Staff"],
@@ -82,8 +83,8 @@ export function Card({ title, description, action, children }) {
   );
 }
 
-export function Empty({ children }) {
-  return <div className="op-empty">{children}</div>;
+export function Empty({ children, title, icon = "inbox", action }) {
+  return <EmptyState compact icon={icon} title={title} action={action}>{children}</EmptyState>;
 }
 
 // notNeeded: passed without the thing happening (shown neutral, never as done)
