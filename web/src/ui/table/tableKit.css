@@ -18,6 +18,7 @@
 .zv-colmenu-panel label.locked { color: var(--zella-text-secondary); cursor: default; }
 .zv-colmenu-panel .ba-link { align-self: flex-start; margin-top: var(--zella-space-1); }
 
+.zv-select-hit { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; cursor: pointer; }
 .zv-select { width: 18px; height: 18px; margin: 0; accent-color: var(--zella-primary); cursor: pointer; }
 td.zv-col-select, th.zv-col-select { width: 1%; padding-right: 0; }
 

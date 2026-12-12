@@ -8,9 +8,11 @@ export function nextSort(sort, key) {
   return sort.dir === "asc" ? { key, dir: "desc" } : null;
 }
 
-export function ariaSort(sort, key) {
-  if (!sort || sort.key !== key) return "none";
-  return sort.dir === "asc" ? "ascending" : "descending";
+// fallback: the page's own order before any header click (for example newest first), so it is announced too.
+export function ariaSort(sort, key, fallback = null) {
+  const s = sort ?? fallback;
+  if (!s || s.key !== key) return "none";
+  return s.dir === "asc" ? "ascending" : "descending";
 }
 
 // columns: [{ key, label, locked?, hidden? }]; shown: the keys a person chose, or null for the page's defaults.

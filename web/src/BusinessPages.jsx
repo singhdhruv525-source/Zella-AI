@@ -35,6 +35,9 @@ import { formatPhone, formatTimeZone } from "./lib/format";
 // Clients: searched, filtered, sorted, counted and paged by the server across every customer of the business
 // (zella_clients_page, sql/zella_crm_sorted_pages.sql). It used to load the newest 1,000 and filter them here, so
 // anyone older was missing from the list and its search.
+// The order before any header click (newest first), so Added reads as sorted for screen readers.
+const CLIENT_DEFAULT_SORT = { key: "added", dir: "desc" };
+
 function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
   const term = makeTerm(workspace);
   const [source, setSource] = useState("all");
@@ -103,7 +106,7 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
                   <tr>
                     <SortHeader label="Name" col="name" sort={sort} onSort={setSort} />
                     <th scope="col">Phone</th><th scope="col">Source</th>
-                    <SortHeader label="Added" col="added" sort={sort} onSort={setSort} />
+                    <SortHeader label="Added" col="added" sort={sort} fallback={CLIENT_DEFAULT_SORT} onSort={setSort} />
                     <SortHeader label="Last contacted" col="last" sort={sort} onSort={setSort} />
                     <th />
                   </tr>

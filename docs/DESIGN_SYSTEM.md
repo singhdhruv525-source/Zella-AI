@@ -478,7 +478,8 @@ Every CRM list moves to these shared parts (`web/src/ui/table/`): the rules in `
 `web/tests/tableView.test.mjs`), the parts in `TableKit.jsx`, the look in `tableKit.css` (tokens only).
 
 - **Sort:** `SortHeader` is a button inside the `<th>`, which carries `aria-sort`. A click sorts ascending, then
-  descending, then back to the page's default. Sorting is always done by the server, so it covers every record, not
+  descending, then back to the page's default. Until a header is clicked, the default order's column (`fallback`)
+  reads as sorted, so a screen reader hears it. Sorting is always done by the server, so it covers every record, not
   just the page shown (Leads: `zella_leads_page_sorted`; Clients: `zella_clients_page`, which also searches and pages
   every client, with no 1,000 limit). Empty values (never contacted, no follow up) always sort last.
 - **Columns:** `ColumnsMenu` lists the columns as checkboxes. The record's name is locked on; some columns start
@@ -488,7 +489,8 @@ Every CRM list moves to these shared parts (`web/src/ui/table/`): the rules in `
   `BulkBar` shows how many and the actions. Each action calls the same server function as one record (the server checks
   every one), and the notice says only what the server confirmed (`bulkSummary`: "Owner changed for 3 of 4 leads.
   1 couldn't be changed; try again."). Viewers get no select boxes. A new page, filter or view clears the selection.
-  On a phone the select column hides; a phone acts on one record at a time.
+  On a phone the select column and the bulk bar hide; a phone acts on one record at a time. Each select box sits in a
+  label at least 24 by 24 px, so the target meets WCAG 2.5.8 while the box stays small.
 
 ## Shared components (every new admin page uses these)
 

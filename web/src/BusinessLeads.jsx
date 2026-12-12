@@ -104,6 +104,8 @@ export const LEAD_COLUMNS = [
   { key: "added", label: "Added", wide: true, hidden: true, sort: "added" },
   { key: "priority", label: "Priority", wide: true, hidden: true },
 ];
+// The order before any header click (newest first), so Added reads as sorted for screen readers.
+const LEAD_DEFAULT_SORT = { key: "added", dir: "desc" };
 // Stages a group of leads can move to at once; Lost asks for a reason, so it stays one lead at a time.
 const BULK_STAGES = [["new", "New"], ["contacted", "Contacted"], ["qualified", "Qualified"], ["won", "Converted"]];
 const browserStore = () => { try { return window.localStorage; } catch { return null; } };
@@ -234,13 +236,13 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
           })}
         </div>
       ) : (
-        <section className="ba-panel">
+        <section className="ba-panel ba-lead-panel">
           <div className="ba-table-wrap" tabIndex={0}>
             <table className="ba-table ba-lead-table">
               <thead><tr>
                 {canEdit && <th className="zv-col-select"><SelectAll selected={selected} ids={leads.map((p) => p.id)} noun="leads" onToggleAll={() => setSelected(toggleAll(selected, leads.map((p) => p.id)))} /></th>}
                 {shownCols.map((c) => (c.sort && view === "list"
-                  ? <SortHeader key={c.key} label={c.label} col={c.sort} sort={sort} onSort={setSort} className={c.wide ? "ba-wide" : undefined} />
+                  ? <SortHeader key={c.key} label={c.label} col={c.sort} sort={sort} fallback={LEAD_DEFAULT_SORT} onSort={setSort} className={c.wide ? "ba-wide" : undefined} />
                   : <th key={c.key} scope="col" className={c.wide ? "ba-wide" : undefined}>{c.label}</th>))}
                 <th className="col-actions"><span className="zv-visually-hidden">Actions</span></th>
               </tr></thead>

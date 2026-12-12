@@ -56,3 +56,24 @@ test("Clients sorts on the server by name, added or last contacted, and defaults
   assert.match(pages, /p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/);
   assert.match(pages, /<SortHeader label="Name" col="name" sort=\{sort\} onSort=\{setSort\} \/>/);
 });
+
+test("Clients: before any header click, Added reads as sorted newest first for screen readers", () => {
+  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
+  assert.match(pages, /<SortHeader label="Added" col="added" sort=\{sort\} fallback=\{CLIENT_DEFAULT_SORT\} onSort=\{setSort\} \/>/);
+  assert.match(pages, /const CLIENT_DEFAULT_SORT = \{ key: "added", dir: "desc" \};/);
+  assert.match(kit, /export function SortHeader\(\{ label, col, sort, fallback, onSort, align, className \}\)/);
+  assert.match(kit, /ariaSort\(sort, col, fallback\)/);
+});
+
+test("a select box has a target of at least 24 by 24 CSS pixels (WCAG 2.5.8)", () => {
+  assert.match(kit, /<label className="zv-select-hit" onClick=\{\(e\) => e\.stopPropagation\(\)\}>/);
+  assert.match(kitCss, /\.zv-select-hit \{[^}]*min-width: 24px;[^}]*min-height: 24px;/);
+});
+
+test("on a phone the bulk bar hides with the select column, so a desk selection can't be acted on unseen", () => {
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  const phone = css.match(/@media \(max-width: 760px\) \{   \/\* a phone folds source[\s\S]*?\n\}/)[0];
+  assert.match(phone, /\.ba-lead-panel \.zv-bulkbar \{ display: none; \}/);
+  const src2 = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
+  assert.match(src2, /<section className="ba-panel ba-lead-panel">/);
+});

@@ -19,8 +19,8 @@ test("the Lead, Last contact, Next follow up and Added columns sort; the others 
     assert.match(leads, new RegExp(`\\{ key: "${key}", [^}]*sort: "${sort}"`), key);
   }
   for (const key of ["stage", "source", "owner", "priority"]) assert.doesNotMatch(leads, new RegExp(`\\{ key: "${key}", [^}]*sort:`), key);
-  assert.match(leads, /c\.sort && view === "list"\s*\? <SortHeader key=\{c\.key\} label=\{c\.label\} col=\{c\.sort\} sort=\{sort\} onSort=\{setSort\} className=\{c\.wide \? "ba-wide" : undefined\} \/>/);
-  assert.match(kit, /export function SortHeader\(\{ label, col, sort, onSort, align, className \}\)/);
+  assert.match(leads, /c\.sort && view === "list"\s*\? <SortHeader key=\{c\.key\} label=\{c\.label\} col=\{c\.sort\} sort=\{sort\} fallback=\{LEAD_DEFAULT_SORT\} onSort=\{setSort\} className=\{c\.wide \? "ba-wide" : undefined\} \/>/);
+  assert.match(kit, /export function SortHeader\(\{ label, col, sort, fallback, onSort, align, className \}\)/);
 });
 
 test("Clients pages on the server: no 1,000 limit, no browser filtering, and no 'newest 1,000' notice", () => {
