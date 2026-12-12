@@ -88,3 +88,8 @@ test("a long email or phone line is cut with an ellipsis and its full value kept
 test("a missing follow up time reads Not planned, since Not set is kept for settings", () => {
   assert.match(src, /const when = \(value, tz\) => \(value \? `\$\{formatDay\(value, tz\)\}, \$\{formatTime\(value, tz\)\}` : "Not planned"\);/);
 });
+
+test("on a phone the folded line keeps the owner and last contact the hidden columns held", () => {
+  assert.match(src, /<small className="ba-phone-only">\{sourceName\(p\.source\)\}, \{roster\.nameOf\[p\.assigned_to\] \?\? "Unassigned"\}<\/small>/);
+  assert.match(src, /<small className="ba-phone-only">\{isOverdue\(p\) \? "Overdue" : p\.next_follow_up_at \? `Next \$\{formatDay\(p\.next_follow_up_at, tz\)\}` : "No follow up planned"\}, \{p\.last_contacted_at \? `contacted \$\{timeAgo\(p\.last_contacted_at\)\}` : "never contacted"\}<\/small>/);
+});
