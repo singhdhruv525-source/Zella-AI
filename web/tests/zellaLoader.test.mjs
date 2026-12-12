@@ -86,3 +86,9 @@ test("the loader takes space only once it shows, and whole settings pages wait w
   assert.match(css, /gap: var\(--zella-space-6\)/);
   assert.match(read("SettingsPage.jsx"), /<Loading page \/>/);
 });
+
+test("the empty state's spacing comes from the spacing tokens", () => {
+  const css = read("styles/zella-loader.css");
+  const empty = css.slice(css.indexOf(".zv-empty {"));
+  assert.doesNotMatch(empty, /(gap|margin-top): (8|12|16|24)px/);
+});
