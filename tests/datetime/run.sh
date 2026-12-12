@@ -13,7 +13,12 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
-DB=${ZTEST_DB:-zdt_datetime}
+# a run-unique database by default, dropped when the run ends; one named in ZTEST_DB is the caller's and is kept
+# (a fixed default name let two runs drop each other's database: CodeAnt on #776, the 7 Dec zella_fixc lesson)
+if [ -n "${ZTEST_DB:-}" ]; then DB=$ZTEST_DB; else
+  DB=zdt_datetime_$$_$RANDOM
+  trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
+fi
 # every psql here runs only against the isolated test server, and never with an inherited PGHOSTADDR or service
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGHOST PGPORT PGDATABASE

@@ -7,7 +7,12 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_price}
+# a run-unique database by default, dropped when the run ends; one named in ZT_DB is the caller's and is kept
+# (a fixed default name let two runs drop each other's database: CodeAnt on #776, the 7 Dec zella_fixc lesson)
+if [ -n "${ZT_DB:-}" ]; then DB=$ZT_DB; else
+  DB=zt_pricing_v11_$$_$RANDOM
+  trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
+fi
 # the same guard as the builder, in this shell too: it clears libpq overrides (PGHOSTADDR...) so every psql below
 # reaches the server it checked
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
