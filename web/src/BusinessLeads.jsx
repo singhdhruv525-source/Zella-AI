@@ -81,7 +81,7 @@ function LeadCard({ p, tz, nameOf, onOpen }) {
       <small>{sourceName(p.source)}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "not contacted"}</small>
       <span className="ba-lead-foot">
         {over
-          ? <span className="ba-flag"><Icon name="schedule" size="sm" />Overdue</span>
+          ? <span className="ba-flag danger"><Icon name="schedule" size="sm" />Overdue</span>
           : p.next_follow_up_at ? <span className="ba-muted"><Icon name="event" size="sm" />{formatDay(p.next_follow_up_at, tz)}</span> : <span className="ba-muted">Not planned</span>}
         <Assignee id={p.assigned_to} nameOf={nameOf} />
       </span>
@@ -211,7 +211,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                       <td className="ba-wide">{sourceName(p.source)}</td>
                       <td className="ba-wide"><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>
                       <td className="ba-wide">{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Never</span>}</td>
-                      <td className="ba-wide">{isOverdue(p) ? <span className="ba-flag"><Icon name="schedule" size="sm" />Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>
+                      <td className="ba-wide">{isOverdue(p) ? <span className="ba-flag danger"><Icon name="schedule" size="sm" />Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>
                       <td className="col-actions">
                         {canCall
                           ? <a className="ba-btn sm" href={`tel:${p.phone}`} onClick={(e) => e.stopPropagation()} aria-label={`Call ${name}`}><Icon name="call" size="sm" /><span className="ba-btn-label">Call</span></a>
@@ -330,7 +330,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
         {error && <p className="ba-error" role="alert">{error}</p>}
         <div className="ba-kn-head">
           <Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill>
-          {isOverdue(person) && <span className="ba-flag"><Icon name="schedule" size="sm" />Follow up overdue</span>}
+          {isOverdue(person) && <span className="ba-flag danger"><Icon name="schedule" size="sm" />Follow up overdue</span>}
           {person.phone && <a className="ba-btn sm" href={`tel:${person.phone}`}><Icon name="call" size="sm" />{formatPhone(person.phone)}</a>}
           <button type="button" className="ba-btn sm" onClick={() => onOpenProfile(person.id)}>Full profile</button>
         </div>
