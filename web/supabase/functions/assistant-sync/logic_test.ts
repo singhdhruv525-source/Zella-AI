@@ -55,6 +55,9 @@ Deno.test("echo hash: only the paths we sent count, so defaults Vapi fills in ar
 
 Deno.test("Retry-After: seconds or an HTTP date", () => {
   assertEquals(retryAfter("30"), 30); assertEquals(retryAfter(null), null); assertEquals(retryAfter("soon"), null);
+  // any whole number of seconds is seconds, however long; the database caps the wait (one hour), and the value always
+  // fits the SQL integer parameter
+  assertEquals(retryAfter("1000000"), 1000000); assertEquals(retryAfter("99999999999999"), 2147483647);
   assertEquals(retryAfter(new Date(Date.parse("2026-12-09T10:01:00Z")).toUTCString(), Date.parse("2026-12-09T10:00:00Z")), 60);
 });
 

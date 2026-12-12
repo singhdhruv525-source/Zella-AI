@@ -23,11 +23,12 @@ export function providerBase(value: string | undefined, fallback = DEFAULT_VAPI)
   return fallback;
 }
 
-// Retry-After: seconds, or an HTTP date; anything else is null (the database then waits 60 s)
+// Retry-After: seconds, or an HTTP date; anything else is null (the database then waits 60 s). Any whole number is
+// seconds, held to the SQL integer range; the database alone caps the wait (one hour).
 export function retryAfter(h: string | null, now = Date.now()): number | null {
   if (!h) return null;
   const t = h.trim();
-  if (/^\d{1,6}$/.test(t)) return Number(t);
+  if (/^\d+$/.test(t)) return Math.min(Number(t), 2147483647);
   const d = Date.parse(t);
   return Number.isFinite(d) ? Math.max(0, Math.ceil((d - now) / 1000)) : null;
 }
