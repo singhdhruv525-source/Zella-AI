@@ -10,7 +10,8 @@ test("the CRM number card icon is a tinted tile, not a bare grey icon", () => {
   const rule = css.slice(css.indexOf(".crm-kpi-glyph {"), css.indexOf("}", css.indexOf(".crm-kpi-glyph {")));
   assert.match(rule, /background: var\(--zella-primary-soft\)/);
   assert.match(rule, /color: var\(--zella-primary\)/);
-  assert.match(rule, /width: 28px; height: 28px/);
+  assert.match(rule, /width: 32px; height: 32px/);
+  assert.match(rule, /border-radius: var\(--zella-radius-sm\)/);
   assert.doesNotMatch(rule, /color: var\(--zella-text-faint\)/);
 });
 
