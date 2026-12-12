@@ -75,7 +75,15 @@ test("the setup list shows stage words, not codes", () => {
 });
 
 test("a loader whose delay drops to 0 shows at once instead of staying blank", () => {
-  assert.match(read("ui/ZellaLoader.jsx"), /const shown = delay <= 0 \|\| waitedFor === delay;/);
+  assert.match(read("ui/ZellaLoader.jsx"), /const shown = delay <= 0 \|\| done === wait;/);
+});
+
+test("each change of delay starts a fresh wait, even back to an earlier value", () => {
+  assert.match(read("ui/ZellaLoader.jsx"), /const wait = useMemo\(\(\) => \(\{ delay \}\), \[delay\]\);/);
+});
+
+test("a failed-load empty state (error icon) is announced at once", () => {
+  assert.match(read("BusinessShared.jsx"), /alert = icon === "error"/);
 });
 
 test("the loader takes space only once it shows, and whole settings pages wait with the page size", () => {
@@ -124,7 +132,7 @@ test("every setup stage the database allows has words", () => {
 
 test("the CRM Empty can announce a failure at once, and empty-state buttons are full touch size on phones", () => {
   assert.match(read("BusinessShared.jsx"), /<EmptyState compact=\{compact\} icon=\{icon\} title=\{title\} action=\{action\} alert=\{alert\}>/);
-  assert.match(read("BusinessShared.jsx"), /alert = false, compact = true \}\)/, "compact by default inside panels");
+  assert.match(read("BusinessShared.jsx"), /alert = icon === "error", compact = true \}\)/, "compact by default inside panels");
   assert.match(read("styles/zella-loader.css"), /\.zv-empty-actions \.ba-btn, \.zv-empty \.ba-empty-actions \.ba-btn \{ min-height: 44px; \}/);
 });
 
@@ -134,5 +142,5 @@ test("the empty state itself turns a Loading title into the loader", () => {
 
 test("the admin Empty can announce a failure at once; a loader that went to 0 waits again for a later delay", () => {
   assert.match(read("business/shared.jsx"), /alert=\{alert\}>\{children\}<\/EmptyState>/);
-  assert.match(read("ui/ZellaLoader.jsx"), /if \(delay <= 0\) \{\n\s+setWaitedFor\(null\);/);
+  assert.match(read("ui/ZellaLoader.jsx"), /if \(wait\.delay <= 0\) return undefined;[\s\S]*setDone\(wait\)/);
 });
