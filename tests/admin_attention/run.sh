@@ -5,22 +5,12 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-# a run-unique database, dropped when the run ends (a fixed name let two runs drop each other's database: CodeAnt on
-# #776, the 7 Dec zella_fixc lesson)
-DB=zt_admin_attention_$$_$RANDOM
-DROP_DB_AT_END=1
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-# dropped at the end only once the guard has confirmed the isolated test server, and only a name this run made up
-# ... and only the very database this run built: its OID is recorded after each build (DB_OID), and one that
-# no longer has it is left alone (CodeAnt on #776)
-zdb_oid() { psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select oid from pg_database where datname = '$DB'" 2> /dev/null; }
-zdrop_own() { local o; o=$(zdb_oid); { [ -n "$o" ] && [ "$o" = "${DB_OID:-}" ]; } || return 0
-  psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1 \
-    || { echo "FAIL cleanup: $DB could not be dropped; drop it by this exact name"; return 1; }; }
-DB_OID=""
-[ -n "${DROP_DB_AT_END:-}" ] && trap 'rc=$?; zdrop_own || rc=1; exit $rc' EXIT   # a failed drop fails the run
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
-DB_OID=$(zdb_oid)
+# run-unique names claimed for the whole run; only what this run made is dropped, by its OID, and a failed drop
+# fails the run (tests/lib/name_claim.sh: CodeAnt on #776 kept finding edge cases in a hand-written cleanup)
+DB=zt_admin_attention_$$_$RANDOM; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_admin_attention_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
+zclaim_build || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 code() { "${P[@]}" -c "$1" 2>&1 | sed -nE 's/^ERROR: +([A-Za-z_]+).*/\1/p' | head -1; }
@@ -80,4 +70,4 @@ OWNER=$(kinds 1)
 [ "$(kinds 2)" = "alert_urgent=1 incident_open=1 dead_letter=1 message_failed=1" ] && ok "billing admin doesn't see documents to review (needs businesses.manage)" || bad "billing admin: $(kinds 2)"
 [ "$(kinds 3)" = "alert_urgent=1 incident_open=1 dead_letter=1 message_failed=1" ] && ok "security admin sees only what its permissions allow" || bad "security admin: $(kinds 3)"
 [ "$(as 1 "select (public.zella_admin_attention()->0->>'oldest_at') is not null")" = t ] && ok "each item says how long it has waited (oldest_at)" || bad "oldest_at missing"
-echo "$((fails)) failed"; [ $fails -eq 0 ]
+echo "$((fails)) failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"

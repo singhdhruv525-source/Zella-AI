@@ -13,24 +13,11 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
-# a run-unique database by default, dropped when the run ends; one named in ZTEST_DB is the caller's and is kept
-# (a fixed default name let two runs drop each other's database: CodeAnt on #776, the 7 Dec zella_fixc lesson)
-DROP_DB_AT_END=""   # never inherited: only a name this run makes up is dropped (CodeAnt on #776)
-if [ -n "${ZTEST_DB:-}" ]; then DB=$ZTEST_DB; else
-  DB=zdt_datetime_$$_$RANDOM
-  DROP_DB_AT_END=1
-fi
-# every psql here runs only against the isolated test server, and never with an inherited PGHOSTADDR or service
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-# dropped at the end only once the guard has confirmed the isolated test server, and only a name this run made up
-# ... and only the very database this run built: its OID is recorded after each build (DB_OID), and one that
-# no longer has it is left alone (CodeAnt on #776)
-zdb_oid() { psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select oid from pg_database where datname = '$DB'" 2> /dev/null; }
-zdrop_own() { local o; o=$(zdb_oid); { [ -n "$o" ] && [ "$o" = "${DB_OID:-}" ]; } || return 0
-  psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1 \
-    || { echo "FAIL cleanup: $DB could not be dropped; drop it by this exact name"; return 1; }; }
-DB_OID=""
-[ -n "${DROP_DB_AT_END:-}" ] && trap 'rc=$?; zdrop_own || rc=1; exit $rc' EXIT   # a failed drop fails the run
+# run-unique names claimed for the whole run; only what this run made is dropped, by its OID, and a failed drop
+# fails the run (tests/lib/name_claim.sh: CodeAnt on #776 kept finding edge cases in a hand-written cleanup)
+DB=${ZTEST_DB:-zdt_datetime_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_datetime_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGHOST PGPORT PGDATABASE
 MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics zella_display_timezone zella_american_dates)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
@@ -41,8 +28,7 @@ t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$g
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
 fresh() {
   # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-  "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
-  DB_OID=$(zdb_oid)
+  zclaim_build --until zella_message_caller_match || exit 1
   for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
     run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }
   done
@@ -718,4 +704,4 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
 behavior UTC
 behavior Pacific/Honolulu
 echo "$passes passed, $fails failed"
-[ $fails -eq 0 ]
+[ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"
