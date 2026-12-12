@@ -17,5 +17,11 @@ test("the CRM number card icon is a tinted tile, not a bare grey icon", () => {
 
 test("an empty calendar offers New booking right in its empty state", () => {
   const src = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(src, /<Empty icon="event" title=\{`No \$\{term\("appointments"\)\.toLowerCase\(\)\} here`\}\s+action=\{<button[^>]*onClick=\{\(\) => setBooking/);
+  assert.match(src, /<Empty icon="event" title=\{`No \$\{term\("appointments"\)\.toLowerCase\(\)\} here`\}\s+action=\{<button[^>]*onClick=\{\(\) => \{ setStatusFilter\("all"\); setBooking/);
+});
+
+test("the empty calendar shows only when nothing is on the grid, and its New booking clears the status filter", () => {
+  const src = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
+  assert.match(src, /\{!loading && data && !appts\.length && !blocks\.length && view !== "agenda" && \(/);
+  assert.match(src, /onClick=\{\(\) => \{ setStatusFilter\("all"\); setBooking\(/);
 });
