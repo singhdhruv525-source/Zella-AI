@@ -11,11 +11,13 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # (a fixed default name let two runs drop each other's database: CodeAnt on #776, the 7 Dec zella_fixc lesson)
 if [ -n "${ZT_DB:-}" ]; then DB=$ZT_DB; else
   DB=zt_pricing_v11_$$_$RANDOM
-  trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
+  DROP_DB_AT_END=1
 fi
 # the same guard as the builder, in this shell too: it clears libpq overrides (PGHOSTADDR...) so every psql below
 # reaches the server it checked
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+# dropped at the end only once the guard has confirmed the isolated test server, and only a name this run made up
+[ -n "${DROP_DB_AT_END:-}" ] && trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
 "$REPO/tests/lib/build_live.sh" $DB --until zella_pricing_v11 || exit 1   # applied 9 Dec (sql/MANIFEST): the state just before it
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }

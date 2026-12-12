@@ -17,10 +17,12 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # (a fixed default name let two runs drop each other's database: CodeAnt on #776, the 7 Dec zella_fixc lesson)
 if [ -n "${ZTEST_DB:-}" ]; then DB=$ZTEST_DB; else
   DB=zdt_datetime_$$_$RANDOM
-  trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
+  DROP_DB_AT_END=1
 fi
 # every psql here runs only against the isolated test server, and never with an inherited PGHOSTADDR or service
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+# dropped at the end only once the guard has confirmed the isolated test server, and only a name this run made up
+[ -n "${DROP_DB_AT_END:-}" ] && trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGHOST PGPORT PGDATABASE
 MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics zella_display_timezone zella_american_dates)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
@@ -467,8 +469,8 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      select data::text from public.billing_email_intents where business_id = '${B}3' and code = 'F3' and dedupe_key like '%df000000-0000-0000-0000-000000000003%'; rollback")
   t "[$1] F3: a pack paid at 03:30 UTC on 1 Jan 2027 has the date Dec 31, 2026 (Los Angeles), not the UTC date" "select '$PACK'::jsonb ->> 'date'" "Dec 31, 2026"
   RECEIPT=$(cd "$REPO/web" && node --input-type=module -e "import { renderEmail } from './supabase/functions/_shared/businessEmails.js';
-    const d = JSON.parse(process.argv[1]); console.log(/Date: Dec 31, 2026/.test(renderEmail('F3', { ...d, card: '4242', role: 'owner' }, { strict: true }).text))" "$PACK" 2>&1)
-  [ "$RECEIPT" = true ] && ok "[$1] F3: the receipt rendered from that intent shows 'Date: Dec 31, 2026'" || bad "[$1] F3 receipt render: $RECEIPT"
+    const d = JSON.parse(process.argv[1]); console.log(/^Dec 31, 2026$/m.test(renderEmail('F3', { ...d, card: '4242', role: 'owner' }, { strict: true }).text))" "$PACK" 2>&1)
+  [ "$RECEIPT" = true ] && ok "[$1] F3: the receipt rendered from that intent shows the date line 'Dec 31, 2026'" || bad "[$1] F3 receipt render: $RECEIPT"
   # F3: a pack payment that succeeded at 23:58 PST on Nov 30 but is applied later (now) dates the receipt by the
   # payment's own time (the verified Stripe event's created time), not by when the worker applied it
   t "[$1] F3: a pack payment applied after it succeeded dates the receipt by the payment (Nov 30, 2026 in Los Angeles), not by now" \
