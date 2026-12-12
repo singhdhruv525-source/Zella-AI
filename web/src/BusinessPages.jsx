@@ -69,6 +69,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
   const noun = isLeads ? "lead" : term("customer").toLowerCase();
   const nounMany = isLeads ? "leads" : term("customers").toLowerCase();
 
+  const searching = Boolean((query ?? "").trim());   // a search of only spaces is no search
   return (
     <>
       <PageHead
@@ -117,11 +118,11 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
 
         {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : !rows.length ? (
           <div className="ba-panel-body">
-            <Empty icon={query || source !== "all" ? "search_off" : isLeads ? "filter_alt" : "group"}
-              title={query || source !== "all" ? "No matches" : isLeads ? "No leads to follow up" : `No ${term("customers").toLowerCase()} yet`}
-              action={!query && source === "all" && !isLeads && workspace.role !== "viewer"
+            <Empty icon={searching || source !== "all" ? "search_off" : isLeads ? "filter_alt" : "group"}
+              title={searching || source !== "all" ? "No matches" : isLeads ? "No leads to follow up" : `No ${term("customers").toLowerCase()} yet`}
+              action={!searching && source === "all" && !isLeads && workspace.role !== "viewer"
                 ? <button type="button" className="ba-btn primary sm" onClick={() => { setAdded(""); setAdding(true); }}><Icon name="person_add" size="sm" /><span>Add {term("customer").toLowerCase()}</span></button> : null}>
-              {query || source !== "all"
+              {searching || source !== "all"
                 ? "Try a different search or source."
                 : isLeads
                   ? "New leads from calls, your website and the team will appear here."
