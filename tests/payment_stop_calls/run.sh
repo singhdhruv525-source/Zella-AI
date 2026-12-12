@@ -27,6 +27,10 @@ DB=${DB:-zr12_paycalls_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr12_paycalls_t
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
 zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds it; its OIDs are recorded at once
+# the base is production just before card 10 (sql/zella_calls_at_same_time.sql, applied since 8 Dec 2026, 03ee44c3 ->
+# c53f11fc), the state the main checks were written for; the card 10 section below applies it and checks the file on
+# production's own version (c53f11fc -> 86d2f66d) and its rollback back to c53f11fc
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_calls_at_same_time}
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
 # a build --until an applied file makes no template, so there is none to record
