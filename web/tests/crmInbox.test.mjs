@@ -104,7 +104,7 @@ test("an assignee missing from the loaded team list reads Team member, true whet
 
 test("a mark read that lands after switching away still refreshes the list (a read only), but its error shows only while open", () => {
   assert.match(src, /let live = true;\n\s+if \(isUnread\(c\)\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(/);
-  assert.match(src, /\} else onChanged\(\); \}\)\.catch\(\(\) => \{ if \(live\) setError\([^\n]*\); \}\);\n\s+return \(\) => \{ live = false; \};/);
+  assert.match(src, /\} else if \(live\) onChanged\(\); else onListChanged\(\); \}\)\.catch\(\(\) => \{ if \(live\) setError\([^\n]*\); \}\);\n\s+return \(\) => \{ live = false; \};/);
 });
 
 test("a closed conversation says Closed, not who is handling it", () => {
@@ -127,7 +127,7 @@ test("the inbox icon button sizes stay inside the inbox and never change the Tab
 
 test("opening a conversation that fails to mark read says so, and a success refreshes the list even after moving on", () => {
   const s = readFileSync(new URL("../src/BusinessInbox.jsx", import.meta.url), "utf8");
-  assert.match(s, /\.then\(\(\{ error: readFailed \}\) => \{ if \(readFailed\) \{ if \(live\) setError\(`Couldn't mark this conversation read\. \$\{explain\(readFailed\)\}`\); \} else onChanged\(\); \}\)/);
+  assert.match(s, /\.then\(\(\{ error: readFailed \}\) => \{ if \(readFailed\) \{ if \(live\) setError\(`Couldn't mark this conversation read\. \$\{explain\(readFailed\)\}`\); \} else if \(live\) onChanged\(\); else onListChanged\(\); \}\)/);
 });
 
 test("handing a conversation to the AI receptionist the first time says handed to, not handed back", () => {
@@ -145,4 +145,15 @@ test("a network failure never leaves the reading pane's actions locked: the open
   const inbox = readFileSync(new URL("../src/BusinessInbox.jsx", import.meta.url), "utf8");
   assert.match(inbox, /else onChanged\(\); \}\)\.catch\(\(\) => \{ if \(live\) setError\("Couldn't mark this conversation read\. Check your connection, then try again\."\); \}\);/);
   assert.match(inbox, /let failure;\n    try \{ \(\{ error: failure \} = await work\(\)\); \} catch \(e\) \{ failure = e; \}/);
+});
+
+test("a late mark read after switching away refreshes only the list, never the old conversation's details", () => {
+  assert.match(src, /\} else if \(live\) onChanged\(\); else onListChanged\(\); \}\)/);
+  assert.match(src, /onChanged=\{refreshConversation\} onListChanged=\{reload\}/);
+  assert.match(src, /function ConversationPane\(\{ item, person, personStatus, workspace, roster, integrations, onChanged, onListChanged, onNotice,/);
+});
+
+test("pickers stay full touch size wherever the inbox is one pane (up to 860px)", () => {
+  const chipCss = readFileSync(new URL("../src/ui/chipSelect.css", import.meta.url), "utf8");
+  assert.match(chipCss, /@media \(max-width: 860px\) \{ \.zv-chip-face \{ min-height: var\(--zella-tap-min\); \} \}/);
 });

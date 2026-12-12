@@ -19,7 +19,7 @@ test("the chip uses tokens only, shows focus, and is a full touch target on phon
   assert.match(css, /border-radius: var\(--zella-radius-full\)/);
   assert.match(css, /\.zv-chip-select select \{[^}]*opacity: 0/);
   assert.match(css, /\.zv-chip-select:has\(select:focus-visible\) \.zv-chip-face \{[^}]*outline/);
-  assert.match(css, /@media \(max-width: 760px\) \{[^}]*\.zv-chip-face \{ min-height: 44px; \}/);
+  assert.match(css, /@media \(max-width: 860px\) \{[^}]*\.zv-chip-face \{ min-height: var\(--zella-tap-min\); \}/);
   for (const t of ["danger", "warning", "success", "info"]) assert.match(css, new RegExp(`\\.zv-chip-select\\.tone-${t} \\.zv-chip-lead \\{ color: var\\(--zella-${t}\\); \\}`));
 });
 
