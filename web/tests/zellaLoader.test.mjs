@@ -146,3 +146,10 @@ test("the admin Empty can announce a failure at once; a loader that went to 0 wa
   assert.match(read("business/shared.jsx"), /alert=\{alert\}>\{children\}<\/EmptyState>/);
   assert.match(read("ui/ZellaLoader.jsx"), /if \(wait\.delay <= 0\) return undefined;[\s\S]*setDone\(wait\)/);
 });
+
+test("a failed load inside an empty state is announced at once (role alert), not politely", () => {
+  const records = readFileSync(new URL("../src/BusinessRecords.jsx", import.meta.url), "utf8");
+  assert.match(records, /\{loadError \? <div className="ba-panel-body"><Empty icon="error" title=\{loadError\}>/);
+  const activity = readFileSync(new URL("../src/business/ActivityTab.jsx", import.meta.url), "utf8");
+  assert.match(activity, /\{supportUnavailable \? <Empty alert icon="error">Support access history didn't load\./);
+});

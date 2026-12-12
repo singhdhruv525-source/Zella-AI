@@ -72,14 +72,14 @@ test("a select box has a target of at least 24 by 24 CSS pixels (WCAG 2.5.8)", (
 
 test("on a phone the bulk bar hides with the select column, so a desk selection can't be acted on unseen", () => {
   const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
-  const phone = css.match(/@media \(max-width: 760px\) \{   \/\* a phone folds source[\s\S]*?\n\}/)[0];
+  const phone = css.match(/@media \(max-width: 767px\) \{   \/\* a phone folds source[\s\S]*?\n\}/)[0];
   assert.match(phone, /\.ba-lead-panel \.zv-bulkbar \{ display: none; \}/);
   const src2 = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
   assert.match(src2, /<section className="ba-panel ba-lead-panel">/);
 });
 
 test("a new page, filter, source, owner, search, sort or view clears the selection at once, before the new rows arrive", () => {
-  assert.match(src, /const selectionKey = \[view, filter, source, assignee, search, sort\?\.key, sort\?\.dir, list\.page\]\.join\("\|"\);/);
+  assert.match(src, /const selectionKey = \[view, filter, source, assignee, \(query \?\? ""\)\.trim\(\), sort\?\.key, sort\?\.dir, list\.page\]\.join\("\|"\);/);
   assert.match(src, /useEffect\(\(\) => \{ setSelected\(new Set\(\)\); \}, \[selectionKey\]\);/);
 });
 

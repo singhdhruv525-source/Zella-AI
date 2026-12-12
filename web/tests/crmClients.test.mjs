@@ -52,3 +52,9 @@ test("on a phone a conversation's status and time move under the name instead of
   const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
   assert.match(css, /@media \(max-width: 600px\) \{ \.ba-threads li \{ flex-wrap: wrap; \} \.ba-threads \.ba-thread-meta \{ flex-basis: 100%; padding-left: 42px; \} \}/);
 });
+
+test("Clients: a failed first read shows only the error and Try again, never the empty state with Add", () => {
+  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
+  // ClientsPage (server paging, #786): a failed read with nothing loaded is "failed"; the Notice above shows it
+  assert.match(pages, /<ZellaLoader \/><\/div> : list\.status === "failed" \? null : !rows\.length \? \(/);
+});

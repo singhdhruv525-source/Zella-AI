@@ -680,7 +680,7 @@ export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
       </PageHead>
       <Notice error={error} onRetry={reload} />
       <section className="ba-panel">
-        {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : !rows.length ? (
+        {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : error && !data ? null : !rows.length ? (
           <div className="ba-panel-body"><Empty title="No conversations yet">Texts and emails from your {makeTerm(workspace)("customers").toLowerCase()} will appear here.</Empty></div>
         ) : (
           <ul className="ba-threads">

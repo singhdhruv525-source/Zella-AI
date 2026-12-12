@@ -121,3 +121,9 @@ test("on a phone an assigned lead never reads Unassigned while the team list loa
   assert.match(src, /\{sourceName\(p\.source\)\}, \{p\.assigned_to \? roster\.nameOf\[p\.assigned_to\] \?\? "Team member" : "Unassigned"\}/);
   assert.doesNotMatch(src, /roster\.nameOf\[p\.assigned_to\] \?\? "Unassigned"/);
 });
+
+test("Leads switch to the phone layout at the same width as the phone navigation (767px, PHONE_MAX)", () => {
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 767px\) \{   \/\* a phone folds source and follow up under the name/);
+  assert.doesNotMatch(css, /@media \(max-width: 760px\) \{   \/\* a phone folds source/);
+});

@@ -144,3 +144,21 @@ test("Refresh and Try again read the table board again even when the main read f
   // keyed on the page's refresh round, not on the main read's data (which stays the same when that read fails)
   assert.match(src, /<TableLayoutCard workspace=\{workspace\} tz=\{tz\} refresh=\{`\$\{refresh\}:\$\{tableRound\}`\} onGo=\{onGo\} \/>/);
 });
+
+test("Spam card: a new day, refresh or business shows the loader, never the previous query's count as current", () => {
+  const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(today, /if \(!allowed\) return undefined;\n    let live = true;\n    setState\(\{ loading: true \}\);/);
+});
+
+test("a failed card names the page's own retry button", () => {
+  const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(today, /title="Couldn't load this card">Nothing was changed\. Use Try again at the top of the page\.<\/EmptyState>/);
+  assert.match(today, />Try again<\/button><\/div>\}/);
+});
+
+test("Tasks: while the last tasks wait for Undo, the card says they were marked done, not that nothing is left", () => {
+  const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(today, /const tasksWaitingUndo = \(data\?\.tasks \?\? \[\]\)\.length > todayTasks\.length;/);
+  assert.match(today, /tasksWaitingUndo \? "Marked done" : "Nothing to follow up"/);
+  assert.match(today, /tasksWaitingUndo \? "Use Undo in the message below to bring a task back\." : "Tasks from calls, leads and your team appear here\."/);
+});
