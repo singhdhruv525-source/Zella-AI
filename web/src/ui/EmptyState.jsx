@@ -1,10 +1,11 @@
 import { Icon } from "../BusinessUI";
 
 // The one empty state (owner, 13 Dec 2026; UX-11): what is missing, why it matters in one line, and the action that
-// fixes it. Never "Not available" or a blank box. compact: inside a card or a table cell.
-export function EmptyState({ icon = "inbox", title, children, action, secondary, compact = false }) {
+// fixes it. Never "Not available" or a blank box. compact: inside a card or a table cell. alert: a failed load, announced
+// at once to screen readers instead of politely after what they are reading.
+export function EmptyState({ icon = "inbox", title, children, action, secondary, compact = false, alert = false }) {
   return (
-    <div className={`zv-empty${compact ? " compact" : ""}`} role="status">
+    <div className={`zv-empty${compact ? " compact" : ""}`} role={alert ? "alert" : "status"}>
       {icon && <span className="zv-empty-icon" aria-hidden="true"><Icon name={icon} /></span>}
       <div className="zv-empty-body">
         {title && <strong className="zv-empty-title">{title}</strong>}

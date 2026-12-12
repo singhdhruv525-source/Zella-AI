@@ -98,3 +98,9 @@ test("a CRM empty state with a Loading title shows the loader, and the empty sta
   const css = read("styles/zella-loader.css");
   assert.doesNotMatch(css.slice(css.indexOf(".zv-empty {")), /border-radius: [0-9]+px/);
 });
+
+test("paused and failed setups read as words, and a failed load is announced at once", () => {
+  assert.equal(setupStageWords("paused"), "Paused");
+  assert.equal(setupStageWords("failed"), "Setup failed");
+  assert.match(read("ui/EmptyState.jsx"), /role=\{alert \? "alert" : "status"\}/);
+});
