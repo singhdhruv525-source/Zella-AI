@@ -3577,7 +3577,7 @@ A business's texting registration (10DLC), a record only; no row means not start
 
 ### `sms_range_counters`
 
-Live texts per number range per minute (sql/zella_texting_range_guard.sql): the guard holds a range that gets 20 in its window; server only.
+Live texts per number range per minute (sql/zella_texting_range_guard.sql): 20 texts to a range in its window go, and the next one holds the range; server only.
 
 | Column | Type | Required | Default |
 |---|---|---|---|
