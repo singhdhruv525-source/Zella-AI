@@ -475,7 +475,7 @@ export function RecordsPage({ workspace, type, query, refreshKey, canManage, onN
         <div className="ba-toolbar">
           <span className="ba-muted">Search in the top bar to find one.</span>
           <ChipSelect label="Show" value={filter} onChange={setFilter} lead={<Icon name="filter_list" size="sm" />}
-            options={[["open", "Open"], ["closed", "Finished"], ["all", "All"], ...type.statuses.map((s) => [s.key, `${s.label} only`])]} />
+            options={[["open", "Open"], ["closed", "Finished"], ["all", "All"], ...type.statuses.filter((s) => !["open", "closed", "all"].includes(s.key)).map((s) => [s.key, `${s.label} only`])]} />
         </div>
         {list.loading && !list.data ? <div className="ba-panel-body"><p className="ba-muted">Loading…</p></div> : list.status === "failed" ? null : !visible.length ? (
           <div className="ba-panel-body">
