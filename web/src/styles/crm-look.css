@@ -105,7 +105,7 @@ html:root:has(.ba-root) .td-head--industry .td-head-title {
 html:root:has(.ba-root) .td-head--industry .td-head-title :is(h1, p, p.td-head-biz) { position: relative; color: var(--ind-ink); }
 html:root:has(.ba-root) .td-head--industry .td-head-art { position: absolute; right: 0; top: 0; width: 160px; height: 100%; }
 html[data-zella-theme="glass"]:has(.ba-root) .td-head--industry .td-head-title { padding: 0; background: none; color: inherit; }
-html[data-zella-theme="glass"]:has(.ba-root) .td-head--industry .td-head-title :is(h1, p) { color: inherit; }
+html[data-zella-theme="glass"]:has(.ba-root) .td-head--industry .td-head-title :is(h1, p, p.td-head-biz) { color: inherit; }
 html[data-zella-theme="glass"]:has(.ba-root) .td-head--industry .td-head-art { display: none; }
 @media (max-width: 767px) {
   html:root:has(.ba-root) .td-head--industry .td-head-title { min-width: 0; width: 100%; padding: 14px 116px 14px 16px; }
