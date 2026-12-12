@@ -67,8 +67,8 @@ export function Empty({ title, children, icon = "inbox", action }) {
   return <EmptyState compact icon={icon} title={title} action={action}>{children}</EmptyState>;
 }
 
-export function Loading({ text }) {
-  return <ZellaLoader label={text} />;
+export function Loading({ text, page = false }) {
+  return <ZellaLoader size={page ? "page" : "inline"} label={text} />;
 }
 
 // Shown where a setting needs something that doesn't exist yet. Says exactly

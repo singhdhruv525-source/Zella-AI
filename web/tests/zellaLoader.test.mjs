@@ -77,3 +77,12 @@ test("the setup list shows stage words, not codes", () => {
 test("a loader whose delay drops to 0 shows at once instead of staying blank", () => {
   assert.match(read("ui/ZellaLoader.jsx"), /const shown = delay <= 0 \|\| waited;/);
 });
+
+test("the loader takes space only once it shows, and whole settings pages wait with the page size", () => {
+  const css = read("styles/zella-loader.css");
+  assert.match(css, /\.zv-loader\.page\.shown \{ min-height/);
+  assert.match(css, /\.zv-loader\.inline\.shown \{ min-height/);
+  assert.doesNotMatch(css, /\.zv-loader\.(page|inline) \{ min-height/);
+  assert.match(css, /gap: var\(--zella-space-6\)/);
+  assert.match(read("SettingsPage.jsx"), /<Loading page \/>/);
+});

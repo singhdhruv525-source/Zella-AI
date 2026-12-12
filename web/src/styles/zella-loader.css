@@ -1,9 +1,10 @@
 /* The Zella Voice loader and empty state (owner, 13 Dec 2026). Colours, type and spacing come from tokens.css.
    The loader: the logo's two bars (zella-two-bars.svg proportions, 18 x 99 and 18 x 66, 14 apart) moving up and down
    in turn. Still for people who turn motion off. */
-.zv-loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; color: var(--zella-text-faint); font-size: var(--zella-text-sm); }
-.zv-loader.page { min-height: min(60vh, 520px); padding: 32px 16px; }
-.zv-loader.inline { min-height: 72px; padding: 12px; }
+.zv-loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--zella-space-6); color: var(--zella-text-faint); font-size: var(--zella-text-sm); }
+/* space is taken only once the bars show, so a fast load leaves no blank block */
+.zv-loader.page.shown { min-height: min(60vh, 520px); padding: 32px 16px; }
+.zv-loader.inline.shown { min-height: 72px; padding: 12px; }
 .zv-loader-bars { display: inline-flex; align-items: flex-end; gap: 14px; height: 99px; }
 .zv-loader-bars i { display: block; width: 18px; border-radius: 9px; }
 .zv-loader-bars i:first-child { height: 99px; background: var(--zella-bar-1); }
@@ -37,5 +38,5 @@
 .zv-empty-text { margin-top: 4px; color: var(--zella-text-secondary); font-size: var(--zella-text-base); line-height: var(--zella-leading); }
 .zv-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 /* pages that pass their own add buttons in a .ba-empty-actions row keep that row's layout */
-.zv-empty .ba-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.zv-empty .ba-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; justify-content: flex-start; }
 @media (max-width: 600px) { .zv-empty { grid-template-columns: 1fr; padding: 18px; } }
