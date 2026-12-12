@@ -22,6 +22,14 @@ test("aria-sort names the sorted column for screen readers", () => {
   assert.equal(ariaSort({ key: "name", dir: "desc" }, "stage"), "none");
 });
 
+test("aria-sort reports the page's default order before any header click", () => {
+  const fallback = { key: "added", dir: "desc" };
+  assert.equal(ariaSort(null, "added", fallback), "descending");
+  assert.equal(ariaSort(null, "name", fallback), "none");
+  assert.equal(ariaSort({ key: "name", dir: "asc" }, "added", fallback), "none", "a chosen sort replaces the default");
+  assert.equal(ariaSort(null, "added"), "none");
+});
+
 test("columns: defaults hide what is marked hidden, a locked column can never be hidden", () => {
   assert.deepEqual(visibleColumns(COLS, null).map((c) => c.key), ["name", "stage", "source"]);
   const shown = toggleColumn(COLS, null, "owner");

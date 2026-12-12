@@ -7,8 +7,9 @@ import "./tableKit.css";
 // and the bar that acts on the selected rows. The rules are in tableView.js.
 
 // A column header that sorts. The button carries the click; the <th> carries aria-sort (WAI-ARIA sortable table).
-export function SortHeader({ label, col, sort, onSort, align }) {
-  const state = ariaSort(sort, col);
+// fallback is the page's default order, shown and announced until a header is clicked.
+export function SortHeader({ label, col, sort, fallback, onSort, align }) {
+  const state = ariaSort(sort, col, fallback);
   const icon = state === "ascending" ? "arrow_upward" : state === "descending" ? "arrow_downward" : "unfold_more";
   return (
     <th scope="col" aria-sort={state} className={align === "end" ? "zv-th-end" : undefined}>
@@ -59,9 +60,12 @@ export function ColumnsMenu({ columns, shown, onToggle, onReset }) {
 export function SelectBox({ checked, mixed = false, label, onChange }) {
   const ref = useRef(null);
   useEffect(() => { if (ref.current) ref.current.indeterminate = mixed; }, [mixed]);
+  // the label around the box makes the click target at least 24 by 24 px (WCAG 2.5.8) without a larger box
   return (
-    <input ref={ref} type="checkbox" className="zv-select" checked={checked} aria-checked={mixed ? "mixed" : checked}
-      aria-label={label} onClick={(e) => e.stopPropagation()} onChange={onChange} />
+    <label className="zv-select-hit" onClick={(e) => e.stopPropagation()}>
+      <input ref={ref} type="checkbox" className="zv-select" checked={checked} aria-checked={mixed ? "mixed" : checked}
+        aria-label={label} onClick={(e) => e.stopPropagation()} onChange={onChange} />
+    </label>
   );
 }
 

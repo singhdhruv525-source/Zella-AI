@@ -231,7 +231,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
           })}
         </div>
       ) : (
-        <section className="ba-panel">
+        <section className="ba-panel ba-lead-panel">
           <div className="ba-table-wrap" tabIndex={0}>
             <table className="ba-table ba-lead-table">
               <thead><tr>

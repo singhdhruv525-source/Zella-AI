@@ -32,7 +32,10 @@ import { formatPhone, formatTimeZone, phoneMatches } from "./lib/format";
 /* ------------------------------------------------------------------ */
 
 // Clients sort keys and the columns each orders by (server side).
-const CLIENT_SORT = { name: ["first_name", "last_name"], added: ["created_at"], last: ["last_contacted_at"] };
+// A client with only a company name sorts after the named ones, by company.
+const CLIENT_SORT = { name: ["first_name", "last_name", "company_name"], added: ["created_at"], last: ["last_contacted_at"] };
+// The order before any header click (newest first), so Added reads as sorted for screen readers.
+const CLIENT_DEFAULT_SORT = { key: "added", dir: "desc" };
 
 function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
   const term = makeTerm(workspace);
@@ -106,7 +109,9 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
 
       <Notice error={error} onRetry={reload} />
       {!isLeads && (data?.length ?? 0) >= 1000 && (
-        <div className="ba-banner" role="status">Showing the newest 1,000 {term("customers").toLowerCase()}. Older ones aren't in this list or its search yet; open them from a call, booking or record.</div>
+        <div className="ba-banner" role="status">{sort
+          ? `Showing the first 1,000 ${term("customers").toLowerCase()} in this order. The rest aren't in this list or its search yet; open them from a call, booking or record.`
+          : `Showing the newest 1,000 ${term("customers").toLowerCase()}. Older ones aren't in this list or its search yet; open them from a call, booking or record.`}</div>
       )}
       <section className="ba-panel">
         <div className="ba-toolbar">
@@ -136,7 +141,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
                   <tr>
                     <SortHeader label="Name" col="name" sort={sort} onSort={setSort} />
                     <th scope="col">Phone</th><th scope="col">Source</th>
-                    <SortHeader label="Added" col="added" sort={sort} onSort={setSort} />
+                    <SortHeader label="Added" col="added" sort={sort} fallback={CLIENT_DEFAULT_SORT} onSort={setSort} />
                     <SortHeader label="Last contacted" col="last" sort={sort} onSort={setSort} />
                     <th />
                   </tr>
