@@ -301,9 +301,11 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const data = loaded?.day === day ? loaded : null;
   // a new day counts as loading from its first render, before its load starts, so no card says Couldn't load
   const [loadingState, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  // ...until its load fails: then the failure shows instead of a loader that never ends
-  const loading = loadingState || (loaded !== null && loaded.day !== day && !error);
+  // the failure names its day too: an older day's failure never shows on a newly chosen day
+  const [failure, setFailure] = useState(null);
+  const error = failure?.day === day ? failure.text : "";
+  // ...until that day's load fails: then the failure shows instead of a loader that never ends
+  const loading = loadingState || (data === null && failure?.day !== day);
   const [actionError, setActionError] = useState("");
   const [working, setWorking] = useState(null);
   const [moving, setMoving] = useState(null);
@@ -320,7 +322,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
     const request = ++loadSeq.current;
     const settledBefore = store.settledSnapshot();   // acknowledged once this read's data is on screen
     setLoading(true);
-    setError("");
+    setFailure(null);
     const id = workspace.id;
     const cur = dayBounds(day, tz);
     const prev = dayBounds(addDays(day, -7), tz);
@@ -416,7 +418,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         }),
       });
     } catch (err) {
-      if (request === loadSeq.current) setError(friendly(err));
+      if (request === loadSeq.current) setFailure({ day, text: friendly(err) });
     } finally {
       if (request === loadSeq.current) setLoading(false);
     }
