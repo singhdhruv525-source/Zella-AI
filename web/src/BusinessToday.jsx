@@ -157,8 +157,8 @@ function TableLayoutCard({ workspace, tz, refresh, onGo }) {
           {secs.map((x) => <button key={x} type="button" role="tab" aria-selected={show === x} className={show === x ? "active" : ""} onClick={() => setSection(x)}>{x}</button>)}
         </div>
       ) : null}>
-      {state.error ? <Empty icon="error" title="Couldn't load the tables">{state.error}</Empty>
-        : !state.data ? <Empty title={LOADING} />
+      {state.error && !state.loading ? <Empty icon="error" title="Couldn't load the tables">{state.error}</Empty>
+        : !state.data || (state.error && state.loading) ? <Empty title={LOADING} />
         : !tables.length ? <Empty icon="table_restaurant" title="No tables yet">Add them in Settings → Tables and seating.</Empty>
         : <div className={state.loading ? "td-layout-busy" : undefined} aria-busy={state.loading || undefined}><FloorPlan compact tables={tables.filter((t) => t.section === show)} onSelect={() => onGo("tables")} label={`${show} floor plan`} tz={tz} formatTime={formatTime} /></div>}
     </Card>
