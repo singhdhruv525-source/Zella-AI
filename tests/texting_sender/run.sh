@@ -285,6 +285,10 @@ adm=$(q "select string_agg(p.proname, ',') from pg_proc p where p.pronamespace =
 rls=$(q "select string_agg(relname || ':' || relrowsecurity, ',' order by relname) from pg_class where oid in ('public.texting_registrations'::regclass, 'public.sms_range_counters'::regclass, 'public.sms_range_holds'::regclass)")
 tg=$(q "select count(*) from information_schema.role_table_grants where table_schema = 'public' and table_name in ('sms_range_counters', 'sms_range_holds') and grantee in ('anon', 'authenticated')") || pq=1
 [ "$pq" = 0 ] && [ -z "$srv" ] && [ -z "$adm" ] && [ "$rls" = "sms_range_counters:true,sms_range_holds:true,texting_registrations:true" ] && [ "$tg" = 0 ] && ok "server functions server only, admin functions for signed-in admins, row security on all three tables" || bad "grants: query failed=$pq srv=$srv adm=$adm rls=$rls tg=$tg"
+# the two step sign in rule on the range guard's new tables, as on every other table with row security (TEN-2, SEC-17)
+mfa=$(q "select string_agg(t, ',' order by t) from unnest(array['sms_range_counters', 'sms_range_holds']) t
+  where exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t and p.policyname = 'zella_mfa_required' and p.permissive = 'RESTRICTIVE')")
+[ "$mfa" = "sms_range_counters,sms_range_holds" ] && ok "the range guard's new tables carry the two step sign in rule" || bad "two step sign in rule on: ${mfa:-none}"
 
 # ---- rollbacks ----
 out=$(rb "$R2"); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$applied" ] && ok "the sender rollback refuses while the range guard is applied (order)" || bad "order: $out"

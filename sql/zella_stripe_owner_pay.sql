@@ -222,6 +222,20 @@ create table if not exists public.billing_checkout_addons (
   unique (checkout_id, pack_code)
 );
 alter table public.billing_checkout_addons enable row level security;   -- no policies: only the definer functions use it
+-- the two step sign in rule (sql/zella_mfa_enforcement.sql's restrictive zella_mfa_required, the form
+-- sql/zella_mfa_policy_gap.sql uses) on the new tables, as on every other table with row security (TEN-2, SEC-17).
+-- Restrictive: it grants nothing. Dropped with a table the rollback drops; kept on a table it keeps.
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'billing_owner_requests' and policyname = 'zella_mfa_required') then
+    execute 'create policy zella_mfa_required on public.billing_owner_requests as restrictive for all to authenticated using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()))';
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'billing_payment_consents' and policyname = 'zella_mfa_required') then
+    execute 'create policy zella_mfa_required on public.billing_payment_consents as restrictive for all to authenticated using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()))';
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'billing_checkout_addons' and policyname = 'zella_mfa_required') then
+    execute 'create policy zella_mfa_required on public.billing_checkout_addons as restrictive for all to authenticated using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()))';
+  end if;
+end $$;
 revoke all on public.billing_checkout_addons from anon, authenticated;
 alter table public.billing_checkouts add column if not exists selection_key text;
 alter table public.pack_purchases drop constraint if exists pack_purchases_source_check;
