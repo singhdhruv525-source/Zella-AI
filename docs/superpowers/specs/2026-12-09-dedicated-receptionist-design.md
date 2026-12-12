@@ -150,9 +150,9 @@ Vapi's `id`, `updatedAt` and the **echo hash** (§3.7) of its answer are recorde
   an older config); (2) the settings functions that save outside versions (hours, services and prices, greeting, voice,
   languages, transfer settings); (3) platform settings the assistant is built from (model, voice provider, server URL,
   credential id, silence timeout). A platform change marks every business, and is released in waves by the existing AI
-  change rollout (`ai_change_rollouts`, AA4: pilot, 5%, all), never all at once; (4) none for knowledge: with K2
-  decided (Q11, the topic titles sent per call), a knowledge item becoming `ready`, edited or archived never marks the
-  saved assistant dirty (it would only while the titles were in the stable prompt, §5.5); (5) a slow safety sweep
+  change rollout (`ai_change_rollouts`, AA4: pilot, 5%, all), never all at once; (4) a knowledge item becoming `ready`,
+  edited or archived, because the prompt lists the business's knowledge topic titles (§5.5; as built in #763: the
+  titles are still in the saved prompt, so this path stays until K2's per-call titles are built); (5) a slow safety sweep
   (hourly, batched, `SCL-2`) that recomputes the hash for in-scope businesses and catches any path (1) to (4) missed.
 - **Debounce.** A dirty mark sets `next_attempt_at = now() + 60 s` unless one is already pending sooner, so ten quick
   saves send one update. A publish uses 10 s.
