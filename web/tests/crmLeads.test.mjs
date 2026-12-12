@@ -84,3 +84,7 @@ test("a long email or phone line is cut with an ellipsis and its full value kept
   assert.match(src, /<small className="ba-cell-truncate" title=\{p\.phone \? formatPhone\(p\.phone\) : p\.email \?\? ""\}>/);
   assert.match(css, /\.ba-lead-table \.ba-cell-truncate \{[^}]*text-overflow: ellipsis/);
 });
+
+test("a missing follow up time reads Not planned, since Not set is kept for settings", () => {
+  assert.match(src, /const when = \(value, tz\) => \(value \? `\$\{formatDay\(value, tz\)\}, \$\{formatTime\(value, tz\)\}` : "Not planned"\);/);
+});
