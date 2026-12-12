@@ -289,7 +289,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
               )}
               <ChipSelect label="Move to" value="" disabled={bulkBusy} lead={<Icon name="swap_horiz" size="sm" />}
                 options={[["", "Choose"], ...BULK_STAGES]}
-                onChange={(v) => v && bulk("Stage changed", (id) => supabase.rpc("zella_set_lead_stage", { p_customer_id: id, p_stage: v }))} />
+                onChange={(v) => v && bulk("Stage changed", (id) => supabase.rpc("zella_set_lead_stage", { p_customer_id: id, p_stage: v }),
+                  (p) => p?.lead_stage === v, "already had that stage")} />
               {bulkBusy && <span className="ba-muted" role="status">Updating…</span>}
             </BulkBar>
           )}
