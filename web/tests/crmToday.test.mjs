@@ -75,3 +75,19 @@ test("the phone's sticky New booking books on the day Today shows", () => {
   assert.match(app, /onDayChange=\{setTodayDay\}/);
   assert.match(src, /useEffect\(\(\) => \{ onDayChange\?\.\(day\); \}, \[day, onDayChange\]\);/);
 });
+
+test("cards without an icon tile use the full width (Spam protection page)", () => {
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  assert.match(css, /\.td-kpi > \.td-kpi-body:first-child\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
+});
+
+test("the Spam card tells screen readers when it failed or is not set up", () => {
+  const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(src, /Spam: couldn't load/);
+  assert.match(src, /Spam: not set up yet/);
+});
+
+test("choosing another day clears the old day's data first", () => {
+  const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.match(src, /loadedDay\.current !== day\) setData\(null\)/);
+});
