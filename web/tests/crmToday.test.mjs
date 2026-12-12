@@ -123,3 +123,8 @@ test("a failed refresh says the figures shown are the last ones loaded", () => {
   const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
   assert.match(src, /Couldn't load everything: \{error\}\{data \? " Showing the last figures loaded\." : ""\}/);
 });
+
+test("loadingState is declared before loading reads it (a read before would crash Today)", () => {
+  const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
+  assert.ok(src.indexOf("const [loadingState, setLoading] = useState(true);") < src.indexOf("const loading = loadingState ||"));
+});
