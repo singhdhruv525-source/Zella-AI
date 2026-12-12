@@ -299,7 +299,9 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const [loaded, setData] = useState(null);
   // the data names its own day: on the first render after another day is chosen it is already hidden, before any load
   const data = loaded?.day === day ? loaded : null;
-  const [loading, setLoading] = useState(true);
+  // a new day counts as loading from its first render, before its load starts, so no card says Couldn't load
+  const loading = loadingState || (loaded !== null && loaded.day !== day);
+  const [loadingState, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [working, setWorking] = useState(null);
@@ -626,7 +628,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
           )}
         </Card>
 
-        {tablesOn && <TableLayoutCard workspace={workspace} tz={tz} refresh={data} onGo={onGo} />}
+        {tablesOn && <TodayFailed.Provider value={false}><TableLayoutCard workspace={workspace} tz={tz} refresh={data} onGo={onGo} /></TodayFailed.Provider>}
 
         <WeekChart week={data?.week} loading={loading && !data} selected={day} onOpen={() => onGo("calls")} />
 
