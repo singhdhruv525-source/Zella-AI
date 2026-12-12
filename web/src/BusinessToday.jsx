@@ -107,7 +107,9 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
   const change = d && state.prev && trend(d.total, state.prev.total, false);
   return (
     <button type="button" className="ba-kpi td-kpi td-kpi-link td-kpi-spam" onClick={onOpen}
-      aria-label={d ? `Spam: ${d.total} suspected, ${d.unreviewed} to review. Open Spam protection` : "Open Spam protection"}>
+      aria-label={d ? `Spam: ${d.total} suspected, ${d.unreviewed} to review. Open Spam protection`
+        : state.loading ? "Spam: loading. Open Spam protection"
+        : state.missing ? "Spam: not set up yet. Open Spam protection" : "Spam: couldn't load. Open Spam protection"}>
       <span className="td-kpi-icon"><Icon name="gpp_maybe" /></span>
       <div className="td-kpi-body">
         <span className="td-kpi-label">Spam</span>
@@ -309,11 +311,13 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const store = ui.pending ?? ownStore;
   // A newer load (another day, a refresh) wins: an older one that finishes later must not overwrite it.
   const loadSeq = useRef(0);
+  const loadedDay = useRef(null);   // the day `data` belongs to: another day never shows the last day's rows
   const load = useCallback(async () => {
     const request = ++loadSeq.current;
     const settledBefore = store.settledSnapshot();   // acknowledged once this read's data is on screen
     setLoading(true);
     setError("");
+    if (loadedDay.current !== day) setData(null);
     const id = workspace.id;
     const cur = dayBounds(day, tz);
     const prev = dayBounds(addDays(day, -7), tz);
@@ -379,6 +383,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
 
       if (request !== loadSeq.current) return;
       store.clearSettledSnapshot(settledBefore, "today");
+      loadedDay.current = day;
       setData({
         workFailed,
         appts: appts.map((a) => ({ ...withPerson(a), forTitle: forTitle[a.record_id] })),
