@@ -53,3 +53,9 @@ test("hiding the column the Leads table is sorted by goes back to the default or
 test("Clients' empty state follows the search the server answered (the settled one), not the box mid typing", () => {
   assert.match(pages, /const searching = Boolean\(search\);/);
 });
+
+test("the Leads table always tells a screen reader its order, even when the sorted column is hidden", () => {
+  assert.match(leads, /<table className="ba-table ba-lead-table">\n\s+<caption className="zv-visually-hidden">\{leadSortCaption\(sort \?\? LEAD_DEFAULT_SORT\)\}<\/caption>/);
+  assert.match(leads, /export function leadSortCaption\(\{ key, dir \}\)/);
+  assert.match(leads, /key === "name" \? \(dir === "asc" \? "A to Z" : "Z to A"\) : dir === "asc" \? "earliest first" : "latest first"/);
+});
