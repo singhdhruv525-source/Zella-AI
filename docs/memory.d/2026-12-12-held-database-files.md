@@ -1,0 +1,25 @@
+# 12 Dec 2026: the 12 held database files fixed and tested (branch `claude/held-db-fixes`)
+
+Not applied to production; each still needs the owner's approval of its own step (`NN-4`, `DEC-1`).
+
+- **Test copy now equals production exactly.** Production holds 11 functions with their comments removed (same
+  logic). The fingerprint ignores comments, so the isolated build matched it, but md5 version guards saw a different
+  version: 04c was held for that reason, and `zella_business_clock` would also have refused. `sql/live/production_text.sql`
+  (test builds only) fixes the copy: 1,711 functions, every md5 equal to production's.
+- **Files changed:** 04c (accepts production's version 13e7b4a7); MFA policy gap (130 tables, was 60); the suggestion
+  record (clearing a suggestion is allowed: the FOLLOWUPS blocker from #698); the texting range guard's rollback
+  (accepts production's logger e33b6272 on a repeat run).
+- **Tests changed, files not:** admin attention, Stripe embedded checkout (helper read errors from `\i`), erase customer
+  everything, payment stop calls, texting sender/range guard/inbound, datetime (role). All were written on bases from
+  before the 7 to 9 Dec deploys; they now start from production as it is. Extra-line money rules only needed Deno.
+- **Results on the exact copy:** every held file's own suite passes. The display time zone suite still has 2 failures,
+  in `zella_money_dates`'s checks, which wait on the `zella_business_clock` rebuild.
+- **The set (16 files) applies in order with no owner decision:** the 12, plus `zella_stripe_owner_pay`,
+  `zella_billing_email_autopay` and `zella_payment_stop_calls_validate`, which waited on them. Left out: owner
+  decisions (D1 to D6, #746, the industry launch gate, the shared tool policy), `zella_business_clock` and the ~10
+  date files behind it (needs a rebuild: production's `zella_brain_context` changed on 9 Dec), and files that are
+  their own steps (`zella_platform_emails_sending_index`, `zella_export_no_model`).
+- **Not on main:** #773's test harness fix (merged into `claude/deploy-record-9dec-max`, not main). This branch
+  carries it; it needs its own pull request to main.
+- Lesson: compare exact function md5s with production (`sql/live/README.md`), not only the fingerprint, before
+  rehearsing a set.
