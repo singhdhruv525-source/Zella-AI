@@ -88,7 +88,7 @@ test("an assignee who left the team reads No longer available, never Unassigned"
 });
 
 test("the contact icons and three dots stay 44px wherever the inbox shows one pane (up to 860px)", () => {
-  assert.match(css, /@media \(max-width: 860px\) \{ \.ba-icon-btn \{ width: 44px; height: 44px; min-height: 44px; \} \.ba-inbox-actions \.bd-row-more \{ width: 44px; height: 44px; min-height: 44px; \} \}/);
+  assert.match(css, /@media \(max-width: 860px\) \{ \.ba-inbox-actions \.ba-icon-btn \{ width: 44px; height: 44px; min-height: 44px; \} \.ba-inbox-actions \.bd-row-more \{ width: 44px; height: 44px; min-height: 44px; \} \}/);
 });
 
 test("contact buttons show only once this person's contact preferences have loaded", () => {
@@ -116,4 +116,10 @@ test("the hand over button says back only when the AI had it before", () => {
 
 test("Mark unread is offered only where it can work: a conversation with a message from the customer that is read", () => {
   assert.match(src, /\.\.\.\(c\.last_inbound_at && !isUnread\(c\) \? \[\{ key: "unread", label: "Mark unread"/);
+});
+
+test("the inbox icon button sizes stay inside the inbox and never change the Tables page's buttons", () => {
+  const all = (css.match(/\.ba-icon-btn \{ width/g) ?? []).length;
+  const inbox = (css.match(/\.ba-inbox-actions \.ba-icon-btn \{ width/g) ?? []).length;
+  assert.ok(all > 0 && all === inbox, "every icon button size rule is scoped to .ba-inbox-actions");
 });
