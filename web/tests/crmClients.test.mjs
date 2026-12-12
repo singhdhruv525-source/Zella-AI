@@ -1,0 +1,34 @@
+// CRM Clients (owner, 13 Dec 2026, page by page fix): a steady colour per person, calm words for what's missing, and an
+// empty list that offers Add client; Clients and Inbox wait with the Zella Voice loader.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const ui = readFileSync(new URL("../src/BusinessUI.jsx", import.meta.url), "utf8");
+const start = ui.indexOf("export function avatarHue(");
+const end = ui.indexOf("\n}\n", start) + 3;
+const ctx = vm.createContext({});
+vm.runInContext(`${ui.slice(start, end).replace("export ", "")}; this.avatarHue = avatarHue;`, ctx);
+const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
+
+test("the same name always gets the same of six tints", () => {
+  assert.equal(ctx.avatarHue("Jordan Lee"), ctx.avatarHue("Jordan Lee"));
+  assert.match(ctx.avatarHue("Jordan Lee"), /^hue-[0-5]$/);
+  assert.match(ctx.avatarHue(""), /^hue-[0-5]$/);
+  const seen = new Set(["Jordan Lee", "Avery Kim", "Sam Patel", "Riley Garcia", "Casey Nguyen", "Morgan Hale", "Alex Kim"].map(ctx.avatarHue));
+  assert.ok(seen.size >= 3, "names spread over several tints");
+});
+
+test("missing phone and never contacted read calmly, never None or a warning", () => {
+  assert.match(pages, /<span className="ba-muted">No phone<\/span>/);
+  assert.match(pages, /<span className="ba-muted">Not yet<\/span>/);
+  assert.doesNotMatch(pages, /: "None"\}/);
+  assert.doesNotMatch(pages, /<span className="ba-flag">Not yet<\/span>/);
+});
+
+test("an empty client list offers Add client; lists wait with the loader", () => {
+  assert.match(pages, /action=\{!query && source === "all" && !isLeads && workspace\.role !== "viewer"/);
+  assert.equal((pages.match(/<div className="ba-panel-body"><ZellaLoader \/><\/div>/g) ?? []).length, 2);
+  assert.doesNotMatch(pages, /<p className="ba-muted">Loading…<\/p>/);
+});
