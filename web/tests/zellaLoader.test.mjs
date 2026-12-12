@@ -123,7 +123,8 @@ test("every setup stage the database allows has words", () => {
 });
 
 test("the CRM Empty can announce a failure at once, and empty-state buttons are full touch size on phones", () => {
-  assert.match(read("BusinessShared.jsx"), /<EmptyState icon=\{icon\} title=\{title\} action=\{action\} alert=\{alert\}>/);
+  assert.match(read("BusinessShared.jsx"), /<EmptyState compact=\{compact\} icon=\{icon\} title=\{title\} action=\{action\} alert=\{alert\}>/);
+  assert.match(read("BusinessShared.jsx"), /alert = false, compact = true \}\)/, "compact by default inside panels");
   assert.match(read("styles/zella-loader.css"), /\.zv-empty-actions \.ba-btn, \.zv-empty \.ba-empty-actions \.ba-btn \{ min-height: 44px; \}/);
 });
 
