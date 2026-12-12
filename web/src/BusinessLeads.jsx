@@ -133,7 +133,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
     <>
       <PageHead crumb="CRM / Leads" title="Leads"
         sub={overdueCount ? `${overdueCount} ${overdueCount === 1 ? "lead is" : "leads are"} overdue for a follow up.` : "Everyone who reached out, by where they are and who is following up."}>
-        <Segment label="Lead view" value={view} onChange={setView} options={[["list", "List"], ["pipeline", "Board"]]} />
+        <span className="ba-lead-head"><Segment label="Lead view" value={view} onChange={setView} options={[["list", "List"], ["pipeline", "Board"]]} /></span>
       </PageHead>
 
       {cards.length > 0 && (
@@ -202,8 +202,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                   const stage = leadStage(p);
                   const col = COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
                   return (
-                    <tr key={p.id} tabIndex={0} onClick={() => setOpenId(p.id)} onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setOpenId(p.id)}>
-                      <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><strong className="ba-cell-truncate" title={name}>{name}</strong>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small className="ba-cell-truncate" title={p.phone ? formatPhone(p.phone) : p.email ?? ""}>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {roster.nameOf[p.assigned_to] ?? "Unassigned"}</small><small className="ba-phone-only">{isOverdue(p) ? "Overdue" : p.next_follow_up_at ? `Next ${formatDay(p.next_follow_up_at, tz)}` : "No follow up planned"}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "never contacted"}</small></div></div></td>
+                    <tr key={p.id} onClick={() => setOpenId(p.id)}>
+                      <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><button type="button" className="ba-namebtn strong ba-cell-truncate" title={name} onClick={(e) => { e.stopPropagation(); setOpenId(p.id); }}>{name}</button>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small className="ba-cell-truncate" title={p.phone ? formatPhone(p.phone) : p.email ?? ""}>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {roster.nameOf[p.assigned_to] ?? "Unassigned"}</small><small className="ba-phone-only">{isOverdue(p) ? "Overdue" : p.next_follow_up_at ? `Next ${formatDay(p.next_follow_up_at, tz)}` : "No follow up planned"}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "never contacted"}</small></div></div></td>
                       <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : stage === "new" ? "info" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>
                       <td className="ba-wide">{sourceName(p.source)}</td>
                       <td className="ba-wide"><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>
