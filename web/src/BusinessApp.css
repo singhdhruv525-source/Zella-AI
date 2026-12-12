@@ -1458,7 +1458,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-inbox-badge .ba-icon { font-size: 13px; }
 .ba-inbox-badge.bad { color: var(--zella-danger); }
 .ba-inbox-choose { display: grid; place-items: center; min-height: 320px; height: 100%; padding: 24px; }
-.ba-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ba-primary); }
+.ba-dot.ba-inbox-unread { width: 8px; height: 8px; border-radius: 50%; background: var(--ba-primary); }
 .ba-inbox-detail { min-width: 0; max-height: 72vh; overflow-y: auto; }
 .ba-inbox-pane { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .ba-inbox-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
