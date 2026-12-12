@@ -157,3 +157,10 @@ test("pickers stay full touch size wherever the inbox is one pane (up to 860px)"
   const chipCss = readFileSync(new URL("../src/ui/chipSelect.css", import.meta.url), "utf8");
   assert.match(chipCss, /@media \(max-width: 860px\) \{ \.zv-chip-face \{ min-height: var\(--zella-tap-min\); \} \}/);
 });
+
+test("a call row offers Call only once the caller's preferences loaded and they have not opted out of calls", () => {
+  assert.match(src, /function CallPane\(\{ item, person, personStatus, workspace,/);
+  assert.match(src, /const callerCanCall = Boolean\(phone\) && personStatus === "ok" && !person\?\.do_not_contact && !person\?\.do_not_call;/);
+  assert.match(src, /\{callerCanCall && <a className="ba-btn sm" href=\{`tel:\$\{phone\}`\}><Icon name="call" size="sm" \/>Call<\/a>\}/);
+  assert.match(src, /<CallPane key=\{current\.key\} item=\{current\} person=\{person\} personStatus=\{current\.customer_id \? personStatus : "ok"\}/);
+});
