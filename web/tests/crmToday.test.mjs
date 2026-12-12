@@ -50,7 +50,8 @@ test("a failed load never reads as an empty day, empty activity or empty work", 
   assert.match(src, /!data \? "Couldn't load activity" : "No activity yet"/);
   assert.match(src, /failed \? "Couldn't load open work" : work === null \? "Open work isn't available yet"/);
   assert.match(src, /const workFailed = !!ops\.error && !workMissing;/);
-  assert.doesNotMatch(src, /Removed table/);
+  // a table id that no longer exists reads the plain word "Table" (no claim about why it is missing)
+  assert.match(src, /a\.table_ids\.map\(\(id\) => tableNames\[id\] \?\? "Table"\)/);
 });
 
 test("New booking from Today books on the day being looked at; a missing spam table is not a failed load", () => {
