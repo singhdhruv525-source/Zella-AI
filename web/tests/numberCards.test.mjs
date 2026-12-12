@@ -24,7 +24,7 @@ test("the empty calendar shows only when nothing is on the grid, and its New boo
   const src = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
   // Month hides canceled bookings, so they don't count as something on the grid there
   assert.match(src, /const onGrid = view === "month" \? appts\.filter\(\(x\) => x\.status !== "cancelled"\) : appts;/);
-  assert.match(src, /\{!loading && data && !onGrid\.length && !blocks\.length && view !== "agenda" && \(/);
+  assert.match(src, /\{!loading && !error && data && !onGrid\.length && !blocks\.length && view !== "agenda" && \(/);
   // and clears the search too, so the booking just made can't be hidden by an old search
   assert.match(src, /onClick=\{\(\) => \{ setStatusFilter\("all"\); setQuery\(""\); setBooking\(/);
 });
@@ -32,4 +32,9 @@ test("the empty calendar shows only when nothing is on the grid, and its New boo
 test("the empty calendar's hint fits the view: month view says to choose a day, the time grids say to click a time", () => {
   const src = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
   assert.match(src, /\{view === "month"\s*\? "Choose a day to see its times and book one, or let your AI receptionist fill the calendar\."\s*: "Click an empty time to book one, or let your AI receptionist fill the calendar\."\}/);
+});
+
+test("the calendar never says No appointments here for dates whose read failed", () => {
+  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
+  assert.match(pages, /\{!loading && !error && data && !onGrid\.length && !blocks\.length && view !== "agenda" && \(/);
 });
