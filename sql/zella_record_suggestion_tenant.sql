@@ -33,10 +33,10 @@
 -- appointments is locked against writes until commit (reads go on), so no booking change lands between the mismatch
 -- check and the new trigger; after 10 s busy it stops with LOCK_BUSY and changes nothing. The trigger change then takes
 -- the lock no reader may hold, the same way: at most 10 s more, else LOCK_BUSY and nothing changes.
--- WHO CAN DO WHAT AFTER: unchanged, except that nobody can set a suggestion directly.
+-- WHO CAN DO WHAT AFTER: unchanged, except that nobody can set a suggestion directly (clearing one is allowed).
 -- VERIFY: select md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
---           -- 8c0e127268fba489c45c58d337893f17, 0b630e56097e73191fceffdd1cf86cf4
+--           -- 3c32f27d5b8122ba56e118e129fb7821, 0b630e56097e73191fceffdd1cf86cf4
 -- TESTS: tests/record_suggestion_tenant/run.sh and tests/tenant_isolation/suite.sh (isolated Postgres only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_record_suggestion_tenant_rollback.sql restores both functions and the
 -- trigger exactly; it changes no rows.
@@ -79,7 +79,7 @@ begin
   end if;
   h1 := md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure));
   h2 := md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
-  if h1 not in ('a460bac212eae3a416891bea9425171a', '8c0e127268fba489c45c58d337893f17') then
+  if h1 not in ('a460bac212eae3a416891bea9425171a', '3c32f27d5b8122ba56e118e129fb7821') then
     raise exception 'VERSION_MISMATCH: zella_appointment_record_trg is not the version this file was written for (%)', h1;
   end if;
   if h2 not in ('9d4945b4fc2e810fbf648e8f9f1e2224', '0b630e56097e73191fceffdd1cf86cf4') then
@@ -109,11 +109,12 @@ create or replace function public.zella_appointment_record_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare r record; v_only uuid; v_n int;
 begin
-  -- nobody sets a suggestion: an update keeps the stored one, an insert computes it below. The one exception is the
-  -- foreign key's own cleanup (on delete set null): once the suggested record is gone, the suggestion is cleared
+  -- nobody sets a suggestion: an update that writes a value keeps the stored one, an insert computes it below.
+  -- Clearing it is allowed (the foreign key's own cleanup once the suggested record is gone, and customer erasure,
+  -- which clears suggestions that point at the erased customer's records; FOLLOWUPS deploy blocker from #698):
+  -- an empty suggestion shows nobody anything
   if tg_op = 'UPDATE' then
-    if not (new.record_suggested_id is null and old.record_suggested_id is not null
-            and not exists (select 1 from public.crm_records x where x.id = old.record_suggested_id)) then
+    if new.record_suggested_id is not null then
       new.record_suggested_id := old.record_suggested_id;
     end if;
   else new.record_suggested_id := null; end if;
