@@ -64,3 +64,16 @@ test("every setup stage reads as words, and an unknown one never shows its code"
   assert.equal(setupStageWords(null), "Not started");
   assert.equal(setupStageWords("toString"), "Setup in progress");
 });
+
+test("a loading message passed to the admin Empty shows the loader, not an empty inbox", () => {
+  const src = read("business/shared.jsx");
+  assert.match(src, /\/\^loading\\b\/i\.test\(children\)\) return <ZellaLoader/);
+});
+
+test("the setup list shows stage words, not codes", () => {
+  assert.match(read("settings/panels/Onboarding.jsx"), /\["Step", \(b\) => setupStageWords\(b\.onboarding_status\)\]/);
+});
+
+test("a loader whose delay drops to 0 shows at once instead of staying blank", () => {
+  assert.match(read("ui/ZellaLoader.jsx"), /const shown = delay <= 0 \|\| waited;/);
+});

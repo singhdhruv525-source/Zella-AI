@@ -1,6 +1,7 @@
 // Pieces every tab of one business's page uses (BusinessDetails.jsx and business/*Tab.jsx).
 import { Icon } from "../BusinessUI";
 import { EmptyState } from "../ui/EmptyState";
+import { ZellaLoader } from "../ui/ZellaLoader";
 export const TERM_ROWS = [
   ["customer", "customers", "Customers"],
   ["staff", "staff_plural", "Staff"],
@@ -83,7 +84,9 @@ export function Card({ title, description, action, children }) {
   );
 }
 
+// A plain "Loading …" message is a wait, not an empty state: it shows the Zella Voice loader with those words.
 export function Empty({ children, title, icon = "inbox", action }) {
+  if (!title && !action && typeof children === "string" && /^loading\b/i.test(children)) return <ZellaLoader label={children.replace(/[.…]+$/, "")} />;
   return <EmptyState compact icon={icon} title={title} action={action}>{children}</EmptyState>;
 }
 
