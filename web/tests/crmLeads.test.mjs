@@ -60,7 +60,7 @@ test("on a phone the lead table folds its details under the name instead of scro
 });
 
 test("on a phone the row action is a 44px icon button with its name kept for screen readers", () => {
-  assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: 44px; min-height: 44px;/);
+  assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
   assert.match(src, /aria-label=\{`Call \$\{name\}`\}/);
 });
 
@@ -106,7 +106,7 @@ test("the lead's name is a real button that opens it; the row is not a fake cont
 });
 
 test("on a phone the List and Board switch is a 44px target", () => {
-  assert.match(css, /\.ba-lead-head \.ba-segment button \{ min-height: 44px; \}/);
+  assert.match(css, /\.ba-lead-head \.ba-segment button \{ min-height: var\(--zella-tap-min\); \}/);
 });
 
 test("a row's Call and Email respect the lead's opt outs, and a lead who opted out of both says so", () => {
@@ -126,4 +126,14 @@ test("Leads switch to the phone layout at the same width as the phone navigation
   const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
   assert.match(css, /@media \(max-width: 767px\) \{   \/\* a phone folds source and follow up under the name/);
   assert.doesNotMatch(css, /@media \(max-width: 760px\) \{   \/\* a phone folds source/);
+});
+
+test("overdue follow ups are flagged in the danger colour (red), and phone targets use the shared tap size token", () => {
+  const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  assert.equal((src.match(/<span className="ba-flag danger"><Icon name="schedule" size="sm" \/>/g) ?? []).length, 3);
+  assert.doesNotMatch(src, /<span className="ba-flag"><Icon name="schedule"/);
+  assert.match(css, /\.ba-flag\.danger \{ color: var\(--ba-danger\); \}/);
+  assert.match(css, /\.ba-lead-head \.ba-segment button \{ min-height: var\(--zella-tap-min\); \}/);
+  assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
 });

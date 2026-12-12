@@ -1029,6 +1029,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-lead-who strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ba-board-empty { border: 1px dashed var(--zella-border-strong); border-radius: var(--zella-radius-md); padding: var(--zella-space-3); text-align: center; font-size: var(--zella-text-sm); }
 .ba-flag { color: var(--ba-warning); font-weight: 600; }
+.ba-flag.danger { color: var(--ba-danger); }   /* overdue: late, not just a heads up */
 
 .ba-detail { display: flex; flex-direction: column; gap: 14px; padding: 4px 22px 18px; }
 .ba-detail h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
@@ -1697,10 +1698,10 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
   .ba-lead-table .zv-col-select { display: none; }   /* selecting many is a desk task; a phone acts on one lead */
   .ba-lead-panel .zv-bulkbar { display: none; }   /* and a selection made at desk width can't be acted on unseen */
   .ba-lead-tools .zv-colmenu { display: none; }   /* the detail columns fold under the name here, whatever is chosen */
-  .ba-lead-head .ba-segment button { min-height: 44px; }
+  .ba-lead-head .ba-segment button { min-height: var(--zella-tap-min); }
   .ba-lead-table .ba-phone-only { display: block; }
   .ba-lead-kpis .td-trend { display: none; }
-  .ba-lead-table .col-actions .ba-btn { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+  .ba-lead-table .col-actions .ba-btn { min-width: var(--zella-tap-min); min-height: var(--zella-tap-min); padding: 0; justify-content: center; }
   .ba-lead-table .col-actions .ba-btn-label { display: none; }
 }
 .td-kpi-body { min-width: 0; }
