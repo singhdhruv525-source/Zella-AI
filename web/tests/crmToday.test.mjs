@@ -28,7 +28,7 @@ test("Today's empty cards use the shared empty state and loader", () => {
   assert.match(src, /import \{ EmptyState \} from "\.\/ui\/EmptyState"/);
   assert.match(src, /if \(title === LOADING\) return <ZellaLoader \/>/);
   assert.doesNotMatch(src, /className="ba-empty"/);
-  assert.match(src, /action=\{!loading && tab === "all" && canEdit[\s\S]{0,200}onBook\(\)/);
+  assert.match(src, /action=\{!loading && data && tab === "all" && canEdit[\s\S]{0,200}onBook\(\)/);
 });
 
 test("on phones the odd last number card spans the row, inside the one narrow-screen block", () => {
@@ -42,4 +42,12 @@ test("on phones the odd last number card spans the row, inside the one narrow-sc
 test("spam protection that isn't set up reads Not set up yet, not a failed load", () => {
   assert.match(src, /state\.missing \? "Not set up yet" : "Couldn't load"/);
   assert.equal((src.match(/Not set up yet/g) ?? []).length, 1, "the spam card says it once");
+});
+
+test("a failed load never reads as an empty day, empty activity or empty work", () => {
+  assert.match(src, /!data \? `Couldn't load \$\{bookingWord\.toLowerCase\(\)\}`/);
+  assert.match(src, /!data \? "Couldn't load activity" : "No activity yet"/);
+  assert.match(src, /failed \? "Couldn't load open work" : work === null \? "Open work isn't available yet"/);
+  assert.match(src, /const workFailed = !!ops\.error && !workMissing;/);
+  assert.doesNotMatch(src, /Removed table/);
 });

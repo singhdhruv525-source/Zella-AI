@@ -196,7 +196,7 @@ function WeekChart({ week, loading, selected, onOpen }) {
 }
 
 // Open work across this business's own record types: open, overdue and due today, each opening its list.
-function WorkCard({ work, operations, loading, wide, onGo }) {
+function WorkCard({ work, operations, loading, failed, wide, onGo }) {
   const rows = work ?? [];
   return (
     <Card title="Open work" className={wide ? "td-span2" : ""}>
@@ -214,8 +214,8 @@ function WorkCard({ work, operations, loading, wide, onGo }) {
           ))}
         </ul>
       ) : (
-        <Empty icon="assignment" title={loading ? LOADING : work === null ? "Open work isn't available yet" : operations.some((t) => t.enabled) ? "Nothing open" : "No records set up yet"}>
-          {!loading && work !== null && !operations.some((t) => t.enabled) && "Your record types appear here once your industry setup is done."}
+        <Empty icon={failed ? "error" : "assignment"} title={loading ? LOADING : failed ? "Couldn't load open work" : work === null ? "Open work isn't available yet" : operations.some((t) => t.enabled) ? "Nothing open" : "No records set up yet"}>
+          {!loading && !failed && work !== null && !operations.some((t) => t.enabled) && "Your record types appear here once your industry setup is done."}
         </Empty>
       )}
     </Card>
@@ -347,7 +347,10 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       const prevLeadCount = results[3].count ?? 0;
       // Open work per enabled record type (zella_today_operations). Before that update is applied: none.
       const ops = await supabase.rpc("zella_today_operations", { p_business_id: id });
+      // not deployed yet (null, "isn't available yet") is told apart from a failed read ("Couldn't load")
+      const workMissing = !!ops.error && (ops.error.code === "PGRST202" || /could not find the function/i.test(ops.error.message ?? ""));
       const work = ops.error ? null : ops.data ?? [];
+      const workFailed = !!ops.error && !workMissing;
 
       const visitCount = {};
       for (const v of visits) visitCount[v.customer_id] = (visitCount[v.customer_id] ?? 0) + 1;
@@ -370,6 +373,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       if (request !== loadSeq.current) return;
       store.clearSettledSnapshot(settledBefore, "today");
       setData({
+        workFailed,
         appts: appts.map((a) => ({ ...withPerson(a), forTitle: forTitle[a.record_id] })),
         prev: {
           bookings: prevAppts.length, guests: prevAppts.reduce((n, a) => n + (a.party_size ?? 0), 0), leads: prevLeadCount,
@@ -512,7 +516,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       </div>
 
       <div className="td-grid">
-        {!scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} wide onGo={onGo} />}
+        {!scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} failed={!loading && (!data || data.workFailed)} wide onGo={onGo} />}
         {scheduling && <Card className="td-span2" title={isToday ? `Today's ${bookingWord.toLowerCase()}` : bookingWord}
           action={<button type="button" className="ba-btn sm" onClick={() => onGo("calendar")}>View calendar</button>}
           tabs={
@@ -538,7 +542,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                     const busy = working === `appt-${a.id}`;
                     const mins = minutes(a);
                     const note = a.description || a.internal_notes || a.location || "";
-                    const tableName = !(a.table_ids ?? []).length ? "Not set" : tableNames === null ? "…" : tableNames === "failed" ? "Couldn't load" : a.table_ids.map((id) => tableNames[id] ?? "Removed table").join(" + ");
+                    const tableName = !(a.table_ids ?? []).length ? "Not set" : tableNames === null ? "…" : tableNames === "failed" ? "Couldn't load" : a.table_ids.map((id) => tableNames[id] ?? "Table").join(" + ");
                     const staffName = showStaff ? data.staff[a.staff_id] ?? "Not set" : "";
                     // on a phone the folded columns read under the name instead
                     const folded = [showGuests ? (a.party_size ? `${a.party_size} ${term("customers").toLowerCase()}` : `${term("customers")}: None`) : "",
@@ -577,10 +581,10 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               </table>
             </div>
           ) : (
-            <Empty icon="event" title={loading && !data ? LOADING : `No ${bookingWord.toLowerCase()} ${tab === "all" ? dayLabel : "here"}`}
-              action={!loading && tab === "all" && canEdit
+            <Empty icon={!loading && !data ? "error" : "event"} title={loading && !data ? LOADING : !data ? `Couldn't load ${bookingWord.toLowerCase()}` : `No ${bookingWord.toLowerCase()} ${tab === "all" ? dayLabel : "here"}`}
+              action={!loading && data && tab === "all" && canEdit
                 ? <button type="button" className="ba-btn primary sm" onClick={() => onBook()}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</button> : null}>
-              {!loading && tab === "all" && canEdit && "Bookings your AI receptionist or your team make show up here."}
+              {!loading && data && tab === "all" && canEdit && "Bookings your AI receptionist or your team make show up here."}
             </Empty>
           )}
         </Card>}
@@ -605,7 +609,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               })}
             </ul>
           ) : (
-            <Empty icon="smart_toy" title={loading && !data ? LOADING : "No activity yet"}>{!loading && (agent.live ? "Calls and messages your AI receptionist handles appear here." : "Starts once your AI receptionist is live.")}</Empty>
+            <Empty icon={!loading && !data ? "error" : "smart_toy"} title={loading && !data ? LOADING : !data ? "Couldn't load activity" : "No activity yet"}>{!loading && data && (agent.live ? "Calls and messages your AI receptionist handles appear here." : "Starts once your AI receptionist is live.")}</Empty>
           )}
         </Card>
 
@@ -613,7 +617,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
 
         <WeekChart week={data?.week} loading={loading && !data} selected={day} onOpen={() => onGo("calls")} />
 
-        {scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} onGo={onGo} />}
+        {scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} failed={!loading && (!data || data.workFailed)} onGo={onGo} />}
         {scheduling && <NeedsRecordCard workspace={workspace} tz={tz} canEdit={canEdit} onGo={onGo} onNotice={onNotice} />}
 
         {opsTypes.map((t) => {
