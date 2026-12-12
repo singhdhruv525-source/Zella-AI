@@ -6,13 +6,14 @@ import { LOADER_DELAY_MS } from "./loaderLogic.js";
 // the screen's middle; "inline" sits in a card or a row. label is what screen readers hear, and is shown under the
 // bars only when it says more than "Loading" ("Checking your sign in").
 export function ZellaLoader({ size = "inline", label = "Loading", delay = LOADER_DELAY_MS }) {
-  const [waited, setWaited] = useState(false);
+  // the delay the timer has finished for: a new positive delay waits again; a delay of 0 shows at once
+  const [waitedFor, setWaitedFor] = useState(null);
   useEffect(() => {
     if (delay <= 0) return undefined;
-    const t = setTimeout(() => setWaited(true), delay);
+    const t = setTimeout(() => setWaitedFor(delay), delay);
     return () => clearTimeout(t);
   }, [delay]);
-  const shown = delay <= 0 || waited;   // a delay changed to 0 shows at once
+  const shown = delay <= 0 || waitedFor === delay;
   const caption = label && !/^loading[.…]*$/i.test(label.trim()) ? label : "";
   return (
     <div className={`zv-loader ${size === "page" ? "page" : "inline"}${shown ? " shown" : ""}`} role="status" aria-live="polite">

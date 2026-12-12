@@ -75,7 +75,7 @@ test("the setup list shows stage words, not codes", () => {
 });
 
 test("a loader whose delay drops to 0 shows at once instead of staying blank", () => {
-  assert.match(read("ui/ZellaLoader.jsx"), /const shown = delay <= 0 \|\| waited;/);
+  assert.match(read("ui/ZellaLoader.jsx"), /const shown = delay <= 0 \|\| waitedFor === delay;/);
 });
 
 test("the loader takes space only once it shows, and whole settings pages wait with the page size", () => {
@@ -103,4 +103,8 @@ test("paused and failed setups read as words, and a failed load is announced at 
   assert.equal(setupStageWords("paused"), "Paused");
   assert.equal(setupStageWords("failed"), "Setup failed");
   assert.match(read("ui/EmptyState.jsx"), /role=\{alert \? "alert" : "status"\}/);
+});
+
+test("a whole business page waits with the page-size loader", () => {
+  assert.match(read("BusinessDetails.jsx"), /<ZellaLoader size="page" label="Loading business" \/>/);
 });
