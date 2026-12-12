@@ -13,12 +13,14 @@
 -- WHO CAN DO WHAT AFTER: unchanged grants (authenticated, service_role); a signed-in person activates only their own
 -- seats, only through their own current owner invitation.
 -- NEEDS: zella_invitation_hardening.sql (production). No table, data or grant changes.
--- VERSION GUARD (DB-3): md5(pg_get_functiondef) must be production's (d7649fe0f057b69d8643c4f84ff8dbef) or this file's (c1b954726db8f5d894b93a8901b59f0c);
+-- VERSION GUARD (DB-3): md5(pg_get_functiondef) must be production's (13e7b4a7af6cadb5b897d7bb74ac297b: production holds
+-- zella_invitation_hardening.sql's text with its comments removed, checked read-only 12 Dec 2026; or that file's text
+-- with its comments, d7649fe0f057b69d8643c4f84ff8dbef) or this file's (c1b954726db8f5d894b93a8901b59f0c);
 -- anything else stops with VERSION_MISMATCH. The original is kept in zella_function_archive. Safe to run
 -- twice (DB-2). Run at read committed under the zella_schema_change lock.
 -- VERIFY: tests/owner_invitation_acceptance/run.sh on an isolated database; in production
 --   select md5(pg_get_functiondef('public.zella_accept_my_invitations()'::regprocedure));  -- this file's md5
--- ROLLBACK: sql/rollback/zella_owner_invitation_acceptance_rollback.sql (restores production's definition exactly).
+-- ROLLBACK: sql/rollback/zella_owner_invitation_acceptance_rollback.sql (restores the archived definition exactly).
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -47,7 +49,7 @@ begin
   end if;
   d := pg_get_functiondef(s::regprocedure);
   if md5(d) = 'c1b954726db8f5d894b93a8901b59f0c' then return; end if;   -- already applied: exactly this file's version
-  if md5(d) <> 'd7649fe0f057b69d8643c4f84ff8dbef' then
+  if md5(d) not in ('13e7b4a7af6cadb5b897d7bb74ac297b', 'd7649fe0f057b69d8643c4f84ff8dbef') then
     raise exception 'VERSION_MISMATCH: % is not the version this file was written for', s;
   end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
