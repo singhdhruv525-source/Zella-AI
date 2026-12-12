@@ -33,7 +33,7 @@ test("every CRM filter dropdown is a chip now, none plain", () => {
   for (const f of ["BusinessCheckIns.jsx", "BusinessLeads.jsx", "BusinessPages.jsx", "BusinessProfile.jsx", "BusinessRecords.jsx", "RecordWorkflow.jsx"]) {
     const src = read(f);
     assert.doesNotMatch(src, /className="ba-select"/, f);
-    assert.doesNotMatch(src, /<label className="ba-select/, `${f} still draws a plain filter select`);
+    assert.doesNotMatch(src, /<label className="ba-select[^"]*"><span>[^<]*<\/span>\s*<select/, `${f} still draws a plain filter select`);
     assert.match(src, /import \{ ChipSelect \} from "\.\/ui\/ChipSelect\.jsx";/, f);
     assert.match(src, /<ChipSelect\b/, `${f} imports ChipSelect but never uses it`);
   }

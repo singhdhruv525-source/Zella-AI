@@ -78,12 +78,11 @@ const Card = ({ a, column, data, working, nowMs, onOpenPerson, tz, staffName, st
       </div>
 
       {column !== "done" && staff.length > 0 && (
-        <label className="ba-select ba-item-staff"><span>Provider</span>
-          <select value={a.staff_id ?? ""} disabled={busy} onChange={(e) => e.target.value && act(a, "assign", "Provider assigned.", { staffId: e.target.value })}>
-            <option value="">Not assigned</option>
-            {staff.filter((m) => m.is_active || m.id === a.staff_id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-        </label>
+        <div className="ba-item-staff">
+          <ChipSelect label="Provider" value={a.staff_id ?? ""} disabled={busy} lead={<Icon name="badge" size="sm" />}
+            onChange={(v) => v && act(a, "assign", "Provider assigned.", { staffId: v })}
+            options={[["", "Not assigned"], ...staff.filter((m) => m.is_active || m.id === a.staff_id).map((m) => [m.id, m.name])]} />
+        </div>
       )}
 
       {reasonFor?.id === a.id ? (
