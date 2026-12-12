@@ -333,7 +333,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
     <>
       <PageHead crumb="Calls and messages / Inbox" title="Inbox"
         sub={unreadCount ? `${plural(unreadCount, "conversation")} unread.` : "Every call, text and email in one place."} />
-      <Notice error={listError} onRetry={reload} />
+      <Notice error={list.status === "failed" ? null : listError} onRetry={reload} />
       {problems && <div className="ba-banner" role="status" data-partial="inbox"><span>{problems}</span><button type="button" className="ba-btn sm" onClick={retrySupport}>Try again</button></div>}
       <div className="ba-inbox-filters">
         <Segment label="Inbox filter" value={filter} onChange={setFilter}
@@ -366,7 +366,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
                   <span className={`ba-inbox-badge ${missed ? "bad" : ""}`}><Icon name={missed ? "phone_missed" : (CHANNEL[ch] ?? CHANNEL.other)[0]} size="sm" /></span>
                 </span>
                 <span className="ba-inbox-text">
-                  <span className="ba-inbox-line"><strong>{label}</strong>{unread && <i className="ba-dot ba-inbox-unread" role="img" aria-label="Unread" />}<time title={`${formatDay(i.at, tz)} ${formatTime(i.at, tz)}`}>{timeAgoLabel(i.at)}</time></span>
+                  <span className="ba-inbox-line"><strong><span className="zv-visually-hidden">{missed ? "Missed call" : (CHANNEL[ch] ?? CHANNEL.other)[1]}, </span>{label}</strong>{unread && <i className="ba-dot ba-inbox-unread" role="img" aria-label="Unread" />}<time title={`${formatDay(i.at, tz)} ${formatTime(i.at, tz)}`}>{timeAgoLabel(i.at)}</time></span>
                   <small>{isCall ? (missed ? "Missed call" : i.call.summary || (isAnswered(i.call.status) ? `${i.call.ai_handled ? "AI receptionist answered" : "Team answered"}, ${clock(i.call.duration_seconds)}` : `Call ${callResult(i.call.status).label.toLowerCase()}`))
                     : snippet || (previews.error ? "Preview unavailable" : i.convo.subject || `${(CHANNEL[ch] ?? CHANNEL.other)[1]} conversation`)}</small>
                   <span className="ba-inbox-tags">

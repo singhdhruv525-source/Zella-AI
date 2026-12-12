@@ -58,3 +58,11 @@ test("assigned, priority and status are pill pickers, not plain selects", () => 
   assert.match(src, /className="ba-inbox-props"/);
   assert.match(src, /<ChipSelect label="Status"/);
 });
+
+test("screen readers hear each row's channel, since the badge itself is decorative", () => {
+  assert.match(src, /<span className="zv-visually-hidden">\{missed \? "Missed call" : \(CHANNEL\[ch\] \?\? CHANNEL\.other\)\[1\]\}, <\/span>/);
+});
+
+test("a failed first load shows one message with Try again, not two", () => {
+  assert.match(src, /<Notice error=\{list\.status === "failed" \? null : listError\} onRetry=\{reload\} \/>/);
+});
