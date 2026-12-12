@@ -144,8 +144,8 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
                 </tbody>
               </table>
             </div>
-            <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading}
-              onPage={(n) => (n > list.page ? list.next() : list.prev())} noun={noun} nounMany={nounMany} />
+            <Pager page={list.shownPage} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading}
+              onPage={(n) => (n > list.shownPage ? list.next() : list.prev())} noun={noun} nounMany={nounMany} />
           </>
         )}
       </section>

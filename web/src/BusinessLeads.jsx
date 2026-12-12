@@ -315,8 +315,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
               {bulkBusy && <span className="ba-muted" role="status">Updating…</span>}
             </BulkBar>
           )}
-          <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading || bulkBusy}
-            onPage={(n) => (n > list.page ? list.next() : list.prev())} noun="lead" />
+          <Pager page={list.shownPage} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading || bulkBusy}
+            onPage={(n) => (n > list.shownPage ? list.next() : list.prev())} noun="lead" />
         </section>
       )}
 
