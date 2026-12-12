@@ -21,7 +21,8 @@
 --
 -- PAGING: keyset (cursor) paging, as in Batch 3. Rows are ordered by (sort value is missing, sort value, id); a missing
 -- value (never contacted, no follow up, no name) always goes last, whichever the direction. The cursor carries those
--- values, not a row lookup, so a deleted row's cursor still works and no row repeats or is skipped. A malformed cursor
+-- values, not a row lookup, so a deleted row's cursor still works and, while nothing changes, no row repeats or is skipped (a row whose
+-- sort value changes between pages moves in the order for that pass; date added never changes). A malformed cursor
 -- is refused (BAD_CURSOR). Page sizes are 1 to 100. Counts cover everything that matches, not the loaded page.
 -- A Batch 3 cursor ({"t", "id"}) from zella_leads_page is read as the same position under the default sort.
 

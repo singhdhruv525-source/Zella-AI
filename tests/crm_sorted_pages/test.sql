@@ -179,6 +179,9 @@ do $$ declare r jsonb; begin
   -- a viewer and staff read the same list (row security applies as on the screens)
   perform pg_temp.as_user('b3000000-0000-0000-0000-00000000000c');
   if (public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1') ->> 'total')::int <> (select count(*) from want where sort = 'added' and dir = 'desc') then raise exception 'viewer total'; end if;
+  perform pg_temp.as_user('b3000000-0000-0000-0000-00000000000b');
+  if (public.zella_clients_page('b3000000-0000-0000-0000-0000000000a1') ->> 'total')::int <> (select count(*) from want where sort = 'added' and dir = 'desc') then raise exception 'staff total'; end if;
+  if (public.zella_leads_page_sorted('b3000000-0000-0000-0000-0000000000a1', p_sort => 'name') ->> 'total')::int <> (select count(*) from want where sort = 'added' and dir = 'desc' and is_lead) then raise exception 'staff leads total'; end if;
   -- Beta's owner, and a signed-in outsider, are refused for Alpha (not shown an empty page)
   foreach r in array array['"b3000000-0000-0000-0000-00000000000d"'::jsonb, '"b3000000-0000-0000-0000-00000000000e"'::jsonb] loop
     perform pg_temp.as_user(r #>> '{}');
@@ -197,7 +200,7 @@ do $$ declare r jsonb; begin
   if exists (select 1 from jsonb_array_elements(public.zella_clients_page('b3000000-0000-0000-0000-0000000000b1', p_limit => 100) -> 'rows') x
               where x ->> 'business_id' <> 'b3000000-0000-0000-0000-0000000000b1') then raise exception 'multi member saw the other business'; end if;
 end $$;
-select 'PASS tenancy: a viewer reads the list; another business''s owner and an outsider are refused (42501) for both functions; a search never reaches another business; a member of two businesses gets each one''s own rows';
+select 'PASS tenancy: a viewer and staff read the list; another business''s owner and an outsider are refused (42501) for both functions; a search never reaches another business; a member of two businesses gets each one''s own rows';
 
 reset role;
 do $$ begin

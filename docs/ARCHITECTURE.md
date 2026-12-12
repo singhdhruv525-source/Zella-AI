@@ -446,8 +446,9 @@ The table below lists each requirement and how it is checked. Composite keys are
   company, email or phone typed any way; source filter; sort by name, date added or last contacted), both in
   `sql/zella_crm_sorted_pages.sql`; inbox, records and calls use the Batch 3 functions (`sql/zella_batch3_pagination.sql`).
   All are security invoker (row security applies as it does to the screens), refuse a business the caller isn't a
-  member of, and page by keyset cursor: (value missing, value, id), missing values last whichever the direction, so a
-  row never repeats or is skipped. `zella_leads_page` stays until the web app no longer calls it (expand, then contract).
+  member of, and page by keyset cursor: (value missing, value, id), missing values last whichever the direction, so
+  while nothing changes a row never repeats or is skipped. A row whose sort value changes while someone is between
+  pages (last contacted, next follow up) moves in the order for that pass; the default order (date added) never moves. `zella_leads_page` stays until the web app no longer calls it (expand, then contract).
 
 ### 6.6 Communication isolation: calls, SMS, email
 

@@ -37,7 +37,7 @@ test("Clients pages on the server: no 1,000 limit, no browser filtering, and no 
 
 test("Clients' Source list is every source the business has, from the server, and the pager follows the server's pages", () => {
   assert.match(pages, /const sources = Array\.isArray\(list\.data\?\.sources\) \? list\.data\.sources : \[\];/);
-  assert.match(pages, /<Pager page=\{list\.page\} pages=\{list\.pages\} total=\{list\.total\} hasNext=\{list\.hasNext\} busy=\{list\.loading\}/);
+  assert.match(pages, /<Pager page=\{list\.shownPage\} pages=\{list\.pages\} total=\{list\.total\} hasNext=\{list\.hasNext\} busy=\{list\.loading\}/);
 });
 
 test("Clients keeps the truthful states: a failed refresh keeps the last list and says so; a failed first load never shows 'No clients yet'", () => {
@@ -95,4 +95,13 @@ test("Clients sorts by Name, Added and Last contacted from their headers", () =>
   assert.match(pages, /<SortHeader label="Name" col="name" sort=\{sort\} onSort=\{setSort\} \/>/);
   assert.match(pages, /<SortHeader label="Added" col="added" sort=\{sort\} fallback=\{CLIENT_DEFAULT_SORT\} onSort=\{setSort\} \/>/);
   assert.match(pages, /<SortHeader label="Last contacted" col="last" sort=\{sort\} onSort=\{setSort\} \/>/);
+});
+
+test("after a page fails to load, the pager names the page the rows on screen belong to, not the one that failed", () => {
+  const paging = readFileSync(new URL("../src/crm/paging.js", import.meta.url), "utf8");
+  assert.match(paging, /shownPage: state\.data \? state\.dataPage : state\.page,/);
+  for (const src of [leads, pages]) {
+    assert.match(src, /<Pager page=\{list\.shownPage\} pages=\{list\.pages\} total=\{list\.total\} hasNext=\{list\.hasNext\} busy=\{list\.loading( \|\| bulkBusy)?\}/);
+    assert.match(src, /onPage=\{\(n\) => \(n > list\.shownPage \? list\.next\(\) : list\.prev\(\)\)\}/);
+  }
 });
