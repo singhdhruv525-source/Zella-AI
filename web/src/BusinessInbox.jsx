@@ -110,8 +110,9 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const canText = fresh && Boolean(person?.phone) && !person.do_not_contact && !person.do_not_sms;
   const canEmail = fresh && Boolean(person?.email) && !person.do_not_contact && !person.do_not_email;
   const locked = Boolean(busy) || !conversationReady;
+  // unread means a customer message newer than the last read, so Mark unread only works where the customer wrote
   const more = [
-    { key: "unread", label: "Mark unread", detail: "Show it as new in the list again", run: () => run("unread", async () => { await opening.current; return supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }); }, "Marked unread.") },
+    ...(c.last_inbound_at && !isUnread(c) ? [{ key: "unread", label: "Mark unread", detail: "Show it as new in the list again", run: () => run("unread", async () => { await opening.current; return supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }); }, "Marked unread.") }] : []),
     ...(person ? [{ key: "profile", label: "Open profile", detail: `See everything about ${name}`, run: () => onOpenPerson(person.id) }] : []),
   ];
 
@@ -130,7 +131,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
           {canCall && <a className="ba-btn sm ba-icon-btn" href={`tel:${person.phone}`} aria-label={`Call ${name}`} title="Call"><Icon name="call" size="sm" /></a>}
           {canText && <a className="ba-btn sm ba-icon-btn" href={`sms:${person.phone}`} aria-label={`Text ${name}`} title="Text"><Icon name="sms" size="sm" /></a>}
           {canEmail && <a className="ba-btn sm ba-icon-btn" href={`mailto:${person.email}`} aria-label={`Email ${name}`} title="Email"><Icon name="mail" size="sm" /></a>}
-          <ManageMenu icon id={`convo-more-${c.id}`} label={`More actions for ${name}`} disabled={locked} items={more} />
+          {more.length > 0 && <ManageMenu icon id={`convo-more-${c.id}`} label={`More actions for ${name}`} disabled={locked} items={more} />}
         </div>
       </header>
       <div className="ba-inbox-handling">
