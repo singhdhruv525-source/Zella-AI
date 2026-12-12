@@ -66,7 +66,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const opening = useRef(null);
   useEffect(() => {
     let live = true;
-    if (isUnread(c)) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else onChanged(); });
+    if (isUnread(c)) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else onChanged(); }).catch(() => { if (live) setError("Couldn't mark this conversation read. Check your connection, then try again."); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.id]);
@@ -75,7 +75,9 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
     if (!conversationReady) return false;
     setBusy(key);
     setError("");
-    const { error: failure } = await work();
+    // a thrown failure (no network) is a failure too, so the actions never stay locked
+    let failure;
+    try { ({ error: failure } = await work()); } catch (e) { failure = e; }
     if (failure) setBusy("");
     if (failure) { setError(explain(failure)); return false; }
     if (message) onNotice(message);
