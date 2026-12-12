@@ -102,3 +102,10 @@ test("on a phone the Columns button, Reset and the sort headers are 44px targets
   const phone = kitCss.match(/@media \(max-width: 760px\) \{[\s\S]*?\n\}/)[0];
   assert.match(phone, /\.zv-colmenu > \.ba-btn, \.zv-colmenu-panel \.ba-link, \.zv-sort \{ min-height: 44px; \}/);
 });
+
+test("in Glass, the Columns panel and the bulk bar are nearly solid, like every other menu over content", () => {
+  const glass = readFileSync(new URL("../src/styles/glass.css", import.meta.url), "utf8");
+  const rule = glass.match(/\/\* menus, dialogs and the notification panel sit over other content: nearly solid \*\/\n[^{]*\{\n  background: var\(--glass-solid\);/)[0];
+  assert.match(rule, /\.zv-colmenu-panel/);
+  assert.match(rule, /\.zv-bulkbar/);
+});
