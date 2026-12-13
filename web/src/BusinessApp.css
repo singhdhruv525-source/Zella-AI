@@ -1956,7 +1956,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .sp-ai small { font-size: 12px; }
 
 /* Today: calls this week, drawn as the Zella voice bars. Past days a soft grey (the text colour at 50%), the chosen day
-   in the accent (copper in Glass and Classic, coral in the Zella Voice theme), solid, no shine and no glow (change 12).
+   in coral (the Zella Voice look's accent), solid, no shine and no glow (change 12).
    Each bar has its number printed above it, so the value never depends on the colour. */
 .td-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; height: 180px; margin: 4px 0 0; padding: 0; list-style: none; }
 .td-week li { display: grid; grid-template-rows: auto 1fr auto; justify-items: center; gap: 8px; min-width: 0; }
@@ -1964,11 +1964,10 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .td-week-bar { position: relative; width: min(28px, 100%); height: 100%; border-radius: 999px; background: var(--ba-subtle); overflow: hidden; }
 .td-week-bar::after { content: ""; position: absolute; inset: auto 0 0; height: var(--h, 0%); min-height: 6px; border-radius: inherit; background: color-mix(in srgb, var(--zella-text) 50%, transparent); transform-origin: 50% 100%; }
 .td-week li.on .td-week-bar::after { background: var(--zella-primary); }
-html[data-zella-theme="zella"] .td-week li.on .td-week-bar::after { background: #FF4F2E; }
+html:root .td-week li.on .td-week-bar::after { background: var(--zella-live); }
 .td-week li.on .td-week-n, .td-week li.on .td-week-day { color: var(--ba-text); font-weight: 500; }
 .td-week-day { color: var(--ba-muted); font-size: 12px; }
 .td-week-sum { margin: 12px 0 0; color: var(--ba-muted); font-size: 13px; }
-html[data-zella-theme="glass"] .td-week-bar { background: rgba(255, 255, 255, 0.06); }
 @media (prefers-reduced-motion: no-preference) {
   .td-week-bar::after { animation: td-bar-grow 400ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 }
@@ -2389,3 +2388,61 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
 /* Today's table layout while a refresh reads it again: the last plan, dimmed, marked busy (never shown as current) */
 .td-layout-busy { opacity: 0.6; }
 @media (prefers-reduced-motion: no-preference) { .td-layout-busy { transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1); } }
+
+/* ---------- Touch screens (UX-19): every button and link-button is at least 44px tall and wide ----------
+   The way the shadcn Button does it (pointer-coarse:min-h-[var(--zella-tap-min)]): only (pointer: coarse) changes, so
+   the desktop look stays as it is. html:root:has(.ba-root) keeps it to the CRM (pop-ups it opens outside its root
+   included, the admin dashboard never) and outweighs the smaller sizes it replaces (.ba-btn.sm's 32px, Today's 28px
+   row actions). The phone's sticky main action and the call sheet's primary button keep their 48px. */
+@media (pointer: coarse) {
+  html:root:has(.ba-root) :is(.ba-btn, .ba-icon-btn, .zs-btn, button.ba-link, a.ba-link, button.zs-link, .ba-namebtn, .ba-picklist button, .ba-nav-item, .ba-nav-group, .ba-segment button, .td-tabs button, .op-tabs button, .ba-panel-tabs button):not(.pn-action *, .ba-call-primary) {
+    min-height: var(--zella-tap-min);
+    min-width: var(--zella-tap-min);
+  }
+  /* inline ones need a box for the height to apply; the block name button keeps its block */
+  html:root:has(.ba-root) :is(a.ba-link, .ba-namebtn:not(.strong)) { display: inline-flex; align-items: center; }
+}
+
+/* ---------- Touch screens (UX-19): the CRM's other small controls get a 44px tap area without changing their look ----------
+   Owner, 13 Dec 2026: "dont leave anything for later". An invisible ::after box, centred on the control and at least
+   44px each way, takes the taps for switches, floor-plan tables and breadcrumb links; Today's date input grows into the
+   date box with padding and an equal negative margin. A month day's box stops 3px short of the bookings under it (31px
+   tall; 44px when the day has none), and is 44px wide from the cell's edge, so it never covers another control. A
+   native select can't carry an invisible box, so it is drawn 44px tall. */
+@media (pointer: coarse) {
+  html:root:has(.ba-root) .zs-crumbs a { position: relative; }
+  html:root:has(.ba-root) :is(.zs-switch, .ba-switch, .fp-table, .zs-crumbs a)::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, var(--zella-tap-min));
+    height: max(100%, var(--zella-tap-min));
+    transform: translate(-50%, -50%);
+  }
+  html:root:has(.ba-root) .td-date input { padding-block: 11px; margin-block: -11px; }
+  html:root:has(.ba-root) .ba-mg-day { position: relative; }
+  html:root:has(.ba-root) .ba-mg-day::after {
+    content: "";
+    position: absolute;
+    left: -4px;
+    top: -4px;
+    width: var(--zella-tap-min);
+    height: 31px;
+  }
+  html:root:has(.ba-root) .ba-mg-cell:not(:has(.ba-mg-chip, .ba-mg-more)) .ba-mg-day::after { height: var(--zella-tap-min); }
+  html:root:has(.ba-root) select { min-height: var(--zella-tap-min); }
+}
+
+/* ---------- Touch screens (UX-19), second pass: month bookings and menu items ----------
+   Never over another control. A month booking chip's hit area reaches the cell's edges (its 4px padding) and down over
+   the 3px gap to where the next booking starts (the last one to the cell's padding); the day's hit area above ends
+   where the chip starts. The chip clips its text, so it clips with a margin instead of hidden (7px: the hit area is placed from inside its 3px colour stripe) (where a browser
+   lacks overflow-clip-margin the chip simply keeps its own box). Menu items are rows that touch each other, so they
+   are drawn 44px tall. Calendar events keep their own box: the time column around them books on a tap. */
+@media (pointer: coarse) {
+  html:root:has(.ba-root) .ba-mg-chip { position: relative; overflow: clip; overflow-clip-margin: 7px; }
+  html:root:has(.ba-root) .ba-mg-chip::after { content: ""; position: absolute; left: -7px; right: -4px; top: 0; bottom: -3px; }
+  html:root:has(.ba-root) .ba-mg-chip:last-child::after { bottom: -4px; }
+  html:root:has(.ba-root) .ba-menu-item { min-height: var(--zella-tap-min); }
+}

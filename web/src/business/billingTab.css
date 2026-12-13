@@ -1,5 +1,5 @@
 /* The business Billing tab (owner decision MA5): the approved mock-up's house style, scoped to .bt. Every color is
-   a design token (UX-13), mapped the way the pop-up system maps them (ui/popup.css), so light, dark and Glass resolve. */
+   a design token (UX-13), mapped the way the pop-up system maps them (ui/popup.css), so every token resolves. */
 .bt {
   --bt-surf: var(--zella-card); --bt-alt: var(--zella-subtle); --bt-ink: var(--zella-text); --bt-mute: var(--zella-text-secondary);
   --bt-line: var(--zella-border); --bt-mid: var(--zella-primary); --bt-onmid: var(--zella-on-primary);

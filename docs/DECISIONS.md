@@ -1439,6 +1439,13 @@ industry ("no more colors for industries"); each keeps its icon, and the stored 
 were rewritten from scratch (`docs/DESIGN_SYSTEM.md`, "rewrite the design rule completely"); the writing rules moved
 unchanged to `docs/WRITING.md`. Classic and Glass are retired and removed next ("remove every design rule exist").
 
+*Done (13 Dec 2026, owner: finish the clean-up now):* Classic and Glass are removed, with the theme, background
+picture and picture colour choices in Settings > Appearance and the code that switched looks (`docs/DESIGN_SYSTEM.md`
+section 11). Settings > Appearance keeps the sidebar choice and the notification sound. A saved Classic or Glass look
+opens in the Zella Voice look; someone who had Glass without choosing a sidebar now gets the full list (Glass used to
+fold it into a dock by default). Sign-in and customer pages keep the standard tokens (D-282) until the owner decides
+otherwise. Pictures people uploaded as backgrounds stay in storage (deleting them is the owner's decision).
+
 ### D-284
 
 **The Businesses list is the kit's Users list** (owner, 13 Dec 2026: compared the first rebuild with the kit's Users
