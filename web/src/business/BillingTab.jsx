@@ -144,22 +144,23 @@ export default function BillingTab({ data, b, businessId, can, load, edit = () =
   const viewer = Boolean(can?.("billing.view"));
   const manager = Boolean(can?.("billing.manage"));
   if (!viewer) return <Section flush title="Billing"><EmptyBlock icon="lock" title="Billing is shown to admins who can see billing.">Ask a Zella Voice owner if you need it.</EmptyBlock></Section>;
-  return <BillingPage businessId={businessId} zone={zone} manager={manager} can={can} load={load} edit={edit} narrow={narrow}
+  return <BillingPage businessId={businessId} refresh={data} zone={zone} manager={manager} can={can} load={load} edit={edit} narrow={narrow}
     afterLive={wentLive(b ?? data?.business)}
     // before setup is finished the plan is chosen in the setup's plan step itself (as Verification's Upload opens its step)
     choosePlan={canManage && !isCancelled && !setupDone ? () => onOpenSetup?.(businessId, "plan") : null} />;
 }
 
-function BillingPage({ businessId, zone, manager, can, load, edit, narrow, afterLive, choosePlan }) {
+function BillingPage({ businessId, refresh, zone, manager, can, load, edit, narrow, afterLive, choosePlan }) {
+  // refresh: each business_detail answer, so the header's Refresh reads the bill again too
   // the first page of each extras list comes with the bill; Extras asks for the next pages by offset (SCL-1)
-  const bill = useLoad(() => rpc("zella_admin_business_billing", { p_business_id: businessId, p_limit: 20, p_offset: 0 }), [businessId]);
-  const ov = useLoad(() => rpc("zella_billing_overview", { p_business_id: businessId }), [businessId]);
-  const next = useLoad(() => rpc("zella_admin_billing_next_bill", { p_business_id: businessId }), [businessId]);
+  const bill = useLoad(() => rpc("zella_admin_business_billing", { p_business_id: businessId, p_limit: 20, p_offset: 0 }), [businessId, refresh]);
+  const ov = useLoad(() => rpc("zella_billing_overview", { p_business_id: businessId }), [businessId, refresh]);
+  const next = useLoad(() => rpc("zella_admin_billing_next_bill", { p_business_id: businessId }), [businessId, refresh]);
   const live = useLoad(() => rpc("zella_payments_live"), []);
-  const disputes = useLoad(() => rpc("zella_admin_disputes", { p_business_id: businessId, p_limit: 20 }), [businessId]);
+  const disputes = useLoad(() => rpc("zella_admin_disputes", { p_business_id: businessId, p_limit: 20 }), [businessId, refresh]);
   // unpaid bills for Needs attention: the server filters by business and state
-  const failed = useLoad(() => rpc("zella_admin_billing_payments", { p_business_id: businessId, p_state: "payment_failed", p_limit: 20, p_offset: 0 }), [businessId]);
-  const open = useLoad(() => rpc("zella_admin_billing_payments", { p_business_id: businessId, p_state: "open", p_limit: 20, p_offset: 0 }), [businessId]);
+  const failed = useLoad(() => rpc("zella_admin_billing_payments", { p_business_id: businessId, p_state: "payment_failed", p_limit: 20, p_offset: 0 }), [businessId, refresh]);
+  const open = useLoad(() => rpc("zella_admin_billing_payments", { p_business_id: businessId, p_state: "open", p_limit: 20, p_offset: 0 }), [businessId, refresh]);
   const [deciding, setDeciding] = useState(null);
   const paymentsOff = live.data === false || bill.data?.payments_live === false;
   // a decision also refreshes the timeline, where it is recorded
@@ -311,7 +312,7 @@ function Attention({ bill, failed, open, disputes, zone, paymentsOff, manager, b
           {bill.error && !bill.data && <Failed what="The plan, extras and card didn't load." onRetry={bill.reload} />}
           {((failed.error && !failed.data) || (open.error && !open.data)) && <Failed what="Unpaid bills didn't load." onRetry={() => { failed.reload(); open.reload(); }} />}
           {disputes.error && !disputes.data && <Failed what="Disputes didn't load." onRetry={disputes.reload} />}
-          {a.count === 0 && !bill.error && !failed.error && !disputes.error && (
+          {a.count === 0 && !bill.error && !failed.error && !open.error && !disputes.error && (
             <p className="tw:m-0 tw:inline-flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="check_circle" size="sm" className="tw:text-[var(--zella-success)]" />Nothing needs you.</p>
           )}
           {a.problems.length > 0 && <Sub>Problems</Sub>}

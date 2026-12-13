@@ -767,3 +767,38 @@ test("CodeAnt on #816: the Billing Details summary names the card only when the 
   const tab = readFileSync(new URL("../src/business/BillingTab.jsx", import.meta.url), "utf8");
   assert.match(tab, /const detailsNote = \[hasPlan && "Monthly bill, add ons and usage", Boolean\(bill\.data\) && "card", extrasAny && "extra locations and numbers"\]/);
 });
+
+test("CodeAnt on #816: People counts only a full read (business_detail sends at most 100 members)", () => {
+  assert.deepEqual(tabCounts({ members: Array.from({ length: 100 }, () => ({})) }), {});
+  assert.deepEqual(tabCounts({ members: Array.from({ length: 99 }, () => ({})) }), { people: 99 });
+});
+
+test("CodeAnt on #816: a past call never makes the voice line say it is answering now", () => {
+  const base = { business_state: "active", phone: true, phone_numbers: 1, vapi_linked: true, receptionist: "active", calendar: false, leads: false, lead_sources: [] };
+  const voice = (s) => connectionCards({ available: true, state: { ...base, ...s } }, { now: Date.parse("2026-12-13T20:00:00Z") }).find((c) => c.key === "voice").text;
+  assert.match(voice({ answering: false, last_served_at: "2026-12-10T20:00:00Z" }), /^Not answering now, last call /);
+  assert.match(voice({ answering: true, last_served_at: "2026-12-13T19:00:00Z" }), /^Answering calls, last call /);
+  assert.equal(voice({ answering: false, last_served_at: null }), "Linked, no call answered yet");
+});
+
+test("CodeAnt on #816: the Phone number card shows an active number before a newer paused one", () => {
+  const state = { business_state: "active", phone: true, phone_numbers: 1, vapi_linked: false, receptionist: "none", answering: false, calendar: false, leads: false, lead_sources: [] };
+  const numbers = [{ e164: "+15555550111", status: "paused" }, { e164: "+15555550100", status: "active" }];
+  const text = connectionCards({ available: true, state }, { numbers }).find((c) => c.key === "phone").text;
+  assert.match(text, /^\(555\) 555 0100|^\+?1? ?\(?555\)? ?555.?0100/);
+});
+
+test("CodeAnt on #816: small fixes on the Billing, automations, add ons and closing pages", () => {
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  // the bill reads follow the header's Refresh (a new business_detail answer)
+  assert.match(src("business/BillingTab.jsx"), /<BillingPage businessId=\{businessId\} refresh=\{data\} /);
+  assert.match(src("business/BillingTab.jsx"), /const bill = useLoad\(\(\) => rpc\("zella_admin_business_billing", [^)]*\), \[businessId, refresh\]\);/);
+  // "Nothing needs you" only when every read came back
+  assert.match(src("business/BillingTab.jsx"), /\{a\.count === 0 && !bill\.error && !failed\.error && !open\.error && !disputes\.error && \(/);
+  // only an active automation sends
+  assert.match(src("AutomationOverview.jsx"), /const on = row\?\.status === "active";/);
+  // Undo also drops the numbers picked for that change
+  assert.match(src("admin/BusinessAddons.jsx"), /onClick=\{\(\) => \{ setWant\(\{\}\); setKeep\(\[\]\); setReason\(""\); setNumbers\(\[\]\); \}\}/);
+  // moving callbacks needs businesses.manage, like every other step of closing
+  assert.match(src("business/LocationClose.jsx"), /disabled=\{busy \|\| !canManage \|\| moveReason\.trim\(\)\.length < 3\} onClick=\{\(\) => moveItems\(false\)\}/);
+});

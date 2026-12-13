@@ -149,11 +149,13 @@ export function pagerView(total, offset = 0, pageSize = 25) {
 // open support tickets. Tickets come as the newest 10, so a full list gives no count (it could be more). A count
 // that wasn't sent is left out, never shown as 0.
 export const SHOWN_TICKETS = 10;
+// business_detail sends at most 100 members (DETAIL_LIMITS.members): a full list may be more, so it gets no count
+export const SHOWN_MEMBERS = 100;
 const OPEN_TICKET = new Set(["open", "in_progress"]);
 export function tabCounts(data) {
   const out = {};
   if (typeof data?.callCount === "number" && Number.isFinite(data.callCount)) out.calls = data.callCount;
-  if (Array.isArray(data?.members) && data.members.length) out.people = data.members.length;
+  if (Array.isArray(data?.members) && data.members.length && data.members.length < SHOWN_MEMBERS) out.people = data.members.length;
   if (Array.isArray(data?.tickets) && data.tickets.length < SHOWN_TICKETS) {
     const open = data.tickets.filter((t) => OPEN_TICKET.has(t?.status)).length;
     if (open) out.support = open;
@@ -178,7 +180,8 @@ export function connectionCards(connections, more = {}) {
   if (!c) return null;
   const sources = (Array.isArray(c.lead_sources) ? c.lead_sources : []).map((k) => SOURCE_WORDS[k] ?? humanize(k));
   const nums = Array.isArray(more.numbers) ? more.numbers : [];
-  const first = nums[0];
+  // the server sends numbers newest first, paused ones too: an active number leads, as in the header (header.js)
+  const first = nums.find((n) => n?.status === "active") ?? nums[0];
   const card = (key, icon, name, ok, needed, text, okWord = "Connected", offWord, offTone) => ({
     key, icon, name, ok: Boolean(ok), needed, text,
     word: ok ? okWord : offWord ?? (needed ? "Not set up" : "Not connected"),
@@ -187,7 +190,7 @@ export function connectionCards(connections, more = {}) {
   const phoneText = first ? `${formatPhone(first.e164) || first.e164}${first.label ? `, ${first.label}` : ""}${nums.length > 1 ? `, and ${nums.length - 1} more` : ""}`
     : c.phone ? (formatCount(c.phone_numbers) ? `${formatCount(c.phone_numbers)} active` : "Active") : "Choose a new Zella Voice number or forward the business's own number";
   const last = c.last_served_at ? formatRelative(c.last_served_at, more.now ?? Date.now()).toLowerCase() : "";
-  const voiceText = c.vapi_linked ? (c.answering || last ? `Answering calls${last ? `, last call ${last}` : ""}` : "Linked, no call answered yet")
+  const voiceText = c.vapi_linked ? (c.answering ? `Answering calls${last ? `, last call ${last}` : ""}` : last ? `Not answering now, last call ${last}` : "Linked, no call answered yet")
     : c.phone ? "No number is linked to the AI receptionist yet" : "Connects once the phone number is set up";
   const cal = CALENDAR[more.calendar] ?? "";
   return [

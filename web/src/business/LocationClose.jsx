@@ -221,7 +221,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       {preview && tiles.callbacks > 0 && <>
         <p className="tw:m-0">They move to {toName} with the {terms.appointments} on step 2{bookings.length ? "" : ", or here"}.</p>
         {!bookings.length && <>{destSelect}<Reason value={moveReason} onChange={setMoveReason} />
-          <div><Button type="button" variant="outline" disabled={busy || moveReason.trim().length < 3} onClick={() => moveItems(false)}>Move them to {toName}</Button></div></>}
+          <div><Button type="button" variant="outline" disabled={busy || !canManage || moveReason.trim().length < 3} onClick={() => moveItems(false)}>Move them to {toName}</Button></div></>}
       </>}</Box>
   </>;
   if (n === 5) body = <>

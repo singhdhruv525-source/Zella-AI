@@ -31,7 +31,8 @@ export default function AutomationOverview({ rows, industryName, appointmentWord
   const line = ({ key, type, row }) => {
     const entry = catalogEntry(type);
     const name = row?.name || (entry ? entry[1](appointmentWord) : type);
-    const on = row && row.status !== "disabled";
+    // only an active automation sends; a paused one is said by its pill
+    const on = row?.status === "active";
     const cfg = row?.trigger_config ?? {};
     const pill = row ? automationStatusPill(row.status) : null;
     const what = entry ? entry[2](appointmentWord) : row?.description;

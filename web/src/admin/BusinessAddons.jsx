@@ -171,7 +171,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
                     <NumberPicker need={need} chosen={numbers.slice(0, need)} onChange={setNumbers} disabled={busy} />
                     <label className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">What the business asked for</span><input value={reason} className={FIELD} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={busy} /></label>
                     <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
-                      <Button type="button" variant="ghost" onClick={() => { setWant({}); setKeep([]); setReason(""); }} disabled={busy}>Undo</Button>
+                      <Button type="button" variant="ghost" onClick={() => { setWant({}); setKeep([]); setReason(""); setNumbers([]); }} disabled={busy}>Undo</Button>
                       <Button type="button" variant="outline" onClick={save} disabled={busy || reason.trim().length < 5 || numbers.length < need}>{busy ? "Saving…" : "Save changes"}</Button>
                     </div>
                   </Confirm>
