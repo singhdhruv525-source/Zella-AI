@@ -39,13 +39,20 @@ export function sectionTodo(checks, section) {
   const note = BEFORE_LIVE[section] ?? "";
   const rows = Array.isArray(checks?.rows) ? checks.rows.filter((r) => keys.includes(r.key)) : [];
   if (!rows.length) return { open: null, title: "", text: note, rows: [] };
+  // a partial list (checksOf partial: only the readiness ladder answered) is said as shown, never as the whole
+  const part = checks?.partial === true;
+  const shown = part ? "shown " : "";
+  const more = part ? " Some checks aren't shown here." : "";
   const open = rows.filter((r) => !r.ok);
-  if (!open.length) return { open: 0, title: `${rows.length === 1 ? "Its go live check is" : `All ${rows.length} of its go live checks are`} done.`, text: note, rows };
+  if (!open.length) {
+    const title = rows.length === 1 ? `Its ${shown}go live check is done.` : `All ${rows.length} of its ${shown}go live checks are done.`;
+    return { open: 0, title, text: `${note}${more}`.trim(), rows };
+  }
   const titles = open.map((r) => r.title).join(", ");
   return {
     open: open.length,
-    title: `${open.length} of ${rows.length} go live ${rows.length === 1 ? "check" : "checks"} left:`,
-    text: `${titles}. ${note}`.trim(),
+    title: `${open.length} of ${rows.length} ${shown}go live ${rows.length === 1 ? "check" : "checks"} left:`,
+    text: `${titles}. ${note}${more}`.trim(),
     rows,
   };
 }

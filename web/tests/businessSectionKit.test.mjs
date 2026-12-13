@@ -409,3 +409,13 @@ test("One location: kit cards for its page, the same Manage items, next step, se
   assert.match(history, /The history couldn't load\./);
   assert.doesNotMatch(detail + history, /className="lc-|className=\{`lc-/);
 });
+
+test("a partial go live list (checksOf partial) is said as shown, never as the whole, in a section's strip", () => {
+  const rows = [{ key: "phone", title: "Phone line", ok: true }, { key: "voice", title: "Voice connection", ok: false }];
+  const open = sectionTodo({ rows, partial: true }, "phone");
+  assert.equal(open.title, "1 of 2 shown go live checks left:");
+  assert.match(open.text, /Some checks aren't shown here\./);
+  const done = sectionTodo({ rows: [rows[0]], partial: true }, "phone");
+  assert.equal(done.title, "Its shown go live check is done.");
+  assert.match(done.text, /Some checks aren't shown here\./);
+});
