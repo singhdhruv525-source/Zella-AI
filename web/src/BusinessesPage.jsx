@@ -24,7 +24,7 @@ import LiveLight from "./admin/spaces/LiveLight.jsx";
 import { displayIdentity } from "./admin/spaces/identity.js";
 import { useSettled } from "./crm/paging";
 import {
-  EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
+  EMPTY_FILTERS, PAGE_SIZE, filterIndustries, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
   legacyIgnores, legacyList, listRequest, listSummary, ownerCell, planCell, problemSummary, readList, rowActions, stageCell, unavailableNote, withResume, markResume,
 } from "./businessList";
 import { formatDate, setupDone } from "./ownerFormat.js";
@@ -217,8 +217,8 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   const summary = listSummary(stats);
   // how many filters are on, said on the Filters button
   const on = [filters.stage, filters.industryId, filters.plan, filters.problem, filters.sort && filters.sort !== "newest"].filter(Boolean).length;
-  // every industry with businesses (canceled ones counted, the count the filter returns), and the chosen one always
-  const industries = (list?.industries ?? []).filter((i) => i.businesses > 0 || i.id === filters.industryId)
+  // every industry with businesses and the chosen one always; all of them when the older list sends no counts
+  const industries = filterIndustries(list?.industries, filters.industryId)
     .map((i) => [i.id, isCount(i.businesses) ? `${i.name} (${num(i.businesses)})` : i.name]);
   const notices = stale || pilotLocs.unknown || legacy || (!legacy && missing.size > 0);
   // Up and Down move between the rows' names; Enter opens the one with focus
@@ -340,7 +340,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
               {filtered ? (
                 <Button type="button" variant="outline" className="tw:mt-2" onClick={clearAll}>Clear filters</Button>
               ) : canManage && (
-                <Button type="button" className="tw:mt-2" data-pn-page-action onClick={onCreate}><Icon name="add" size="sm" /> Create your first business</Button>
+                <Button type="button" variant="outline" className="tw:mt-2" data-pn-page-action onClick={onCreate}><Icon name="add" size="sm" /> Create your first business</Button>
               )}
             </div>
           )}

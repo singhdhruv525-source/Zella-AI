@@ -200,3 +200,14 @@ test("the list is one kit Card with a kit Table, still paged on the server", () 
   // a failed first load is the error state, never the empty one (UX-1)
   assert.match(p, /error && !loadedAt \? \(\s*<StateView state="error" title="Businesses didn't load" detail=\{error\} onRetry=\{refresh\} retrying=\{loading\} \/>/);
 });
+
+test("CodeAnt on #803: the Industry filter keeps industries whose count wasn't sent (the older list)", async () => {
+  const { filterIndustries } = await import("../src/businessList.js");
+  const ids = (list, chosen) => filterIndustries(list, chosen).map((i) => i.id);
+  // the server-paged list sends a count: industries with none are left out, the chosen one always stays
+  assert.deepEqual(ids([{ id: "a", businesses: 3 }, { id: "b", businesses: 0 }, { id: "c", businesses: 0 }], "c"), ["a", "c"]);
+  // the older list (dashboard_data) sends no count: every industry stays, as the old chips did
+  assert.deepEqual(ids([{ id: "a" }, { id: "b", businesses: null }], ""), ["a", "b"]);
+  assert.deepEqual(filterIndustries(undefined, ""), []);
+  assert.match(src("BusinessesPage.jsx"), /filterIndustries\(list\?\.industries, filters\.industryId\)/);
+});
