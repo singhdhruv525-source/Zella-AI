@@ -20,6 +20,7 @@ import BusinessAddons from "../admin/BusinessAddons";
 import { Decide } from "./BillingExtras";
 import { rpc, useLoad } from "../admin/adminOps";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
+import { PlanChangeAction } from "./PlanChangeDialog";
 import { PAYMENTS_OFF, usdCents } from "../lib/extraLines.js";
 import {
   PAYMENT_FILTERS, SECTION_ERROR, attentionView, autoReloadText, billView, costRows, extrasPageArgs, extrasPaging, extrasRows, invoiceRow, nextBillView, packRows,
@@ -43,7 +44,7 @@ function PlanAction({ businessId, edit }) {
   if (view.kind === "unavailable") {
     return <span className="bt-muted">Plan details didn&apos;t load. <button type="button" className="bt-link" onClick={() => { setInfo(null); setAttempt((n) => n + 1); }}>Try again</button></span>;
   }
-  if (view.kind === "stripe") return <span className="bt-muted">Managed through Stripe</span>;
+  if (view.kind === "stripe") return <PlanChangeAction businessId={businessId} />;
   return view.kind === "edit" ? edit("plan", "Change plan") : null;
 }
 
