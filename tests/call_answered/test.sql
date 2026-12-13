@@ -269,6 +269,58 @@ begin
 end $$;
 select 'PASS AI and phone Today counts 7 answered in the last 24 hours, and the call search carries the flag';
 
+-- the business page's Calls tabs: zella_admin_calls(..., p_filter) answered, transferred or missed; the earlier
+-- argument list still works unchanged (BE-8)
+set local role authenticated;
+select pg_temp.as_user('c4000000-0000-0000-0000-000000000001');
+create temp table zz_tabs on commit drop as select
+  public.zella_admin_calls(now() - interval '1 day', null, 'aaaaaaaa-0000-4000-8000-0000000000a1', null, null, null, false, null, 100, 0, 'answered') answered,
+  public.zella_admin_calls(now() - interval '1 day', null, 'aaaaaaaa-0000-4000-8000-0000000000a1', null, null, null, false, null, 100, 0, 'transferred') transferred,
+  public.zella_admin_calls(now() - interval '1 day', null, 'aaaaaaaa-0000-4000-8000-0000000000a1', null, null, null, false, null, 100, 0, 'missed') missed,
+  public.zella_admin_calls(now() - interval '1 day', null, 'bbbbbbbb-0000-4000-8000-0000000000b2', null, null, null, false, null, 100, 0, 'answered') b_answered,
+  public.zella_admin_calls(now() - interval '1 day', null, null, null, null, null, false, null, 100, 0, 'answered') all_answered,
+  public.zella_admin_calls(now() - interval '1 day', null, 'aaaaaaaa-0000-4000-8000-0000000000a1', 'outbound', null, null, false, null, 100, 0, 'answered') outbound_answered,
+  public.zella_admin_calls(now() - interval '1 day', null, 'aaaaaaaa-0000-4000-8000-0000000000a1', null, null, null, false, null, 100, 0) ten_args,
+  public.zella_admin_calls(p_from => now() - interval '1 day', p_business => 'aaaaaaaa-0000-4000-8000-0000000000a1') named;
+do $$ begin
+  perform public.zella_admin_calls(null, null, null, null, null, null, false, null, 25, 0, 'everything');
+  raise exception 'an unknown filter was accepted';
+exception when others then if sqlerrm !~ 'BAD_FILTER' then raise; end if;
+end $$;
+reset role;
+do $$
+declare z record; ids_ans uuid[]; ids_mis uuid[];
+begin
+  select * into z from zz_tabs;
+  ids_ans := array(select (e ->> 'id')::uuid from jsonb_array_elements(z.answered -> 'rows') e);
+  ids_mis := array(select (e ->> 'id')::uuid from jsonb_array_elements(z.missed -> 'rows') e);
+  if (z.answered ->> 'total')::int <> 6 or exists (select 1 from jsonb_array_elements(z.answered -> 'rows') e where (e ->> 'answered')::boolean is not true) then
+    raise exception 'Answered tab: %', z.answered ->> 'total';
+  end if;
+  if (z.transferred ->> 'total')::int <> (select count(*) from public.calls where business_id = 'aaaaaaaa-0000-4000-8000-0000000000a1' and transfer_status = 'connected')
+     or (z.transferred ->> 'total')::int <> 2 or exists (select 1 from jsonb_array_elements(z.transferred -> 'rows') e where e ->> 'transfer_status' <> 'connected') then
+    raise exception 'Transferred tab: %', z.transferred ->> 'total';
+  end if;
+  if (z.missed ->> 'total')::int <> (select count(*) from public.calls where business_id = 'aaaaaaaa-0000-4000-8000-0000000000a1' and status = 'missed' and created_at >= now() - interval '1 day')
+     or (z.missed ->> 'total')::int < 1 or exists (select 1 from jsonb_array_elements(z.missed -> 'rows') e where e ->> 'status' <> 'missed') then
+    raise exception 'Missed tab: %', z.missed ->> 'total';
+  end if;
+  if ids_ans && ids_mis then raise exception 'a call is both Answered and Missed'; end if;
+  if (z.b_answered ->> 'total')::int <> 1 or exists (select 1 from jsonb_array_elements(z.b_answered -> 'rows') e where (e ->> 'business_id')::uuid <> 'bbbbbbbb-0000-4000-8000-0000000000b2') then
+    raise exception 'B''s Answered tab shows another business''s calls';
+  end if;
+  if (z.all_answered ->> 'total')::int <> 7 or (z.outbound_answered ->> 'total')::int <> 0 then raise exception 'filters combined: % and %', z.all_answered ->> 'total', z.outbound_answered ->> 'total'; end if;
+  if (z.ten_args ->> 'total')::int <> (select count(*) from public.calls where business_id = 'aaaaaaaa-0000-4000-8000-0000000000a1' and created_at >= now() - interval '1 day')
+     or z.named ->> 'total' <> z.ten_args ->> 'total' then raise exception 'the earlier argument list: % and %', z.ten_args ->> 'total', z.named ->> 'total'; end if;
+  if (select count(*) from pg_proc where proname = 'zella_admin_calls' and pronamespace = 'public'::regnamespace) <> 1 then raise exception 'two zella_admin_calls'; end if;
+  if has_function_privilege('anon', 'public.zella_admin_calls(timestamptz,timestamptz,uuid,text,text,text,boolean,text,integer,integer,text)', 'execute')
+     or not has_function_privilege('authenticated', 'public.zella_admin_calls(timestamptz,timestamptz,uuid,text,text,text,boolean,text,integer,integer,text)', 'execute') then
+    raise exception 'zella_admin_calls grants';
+  end if;
+end $$;
+select 'PASS the Calls tabs: Answered 6 (each answered), Transferred 2 (each put through), Missed only missed-status calls and never one also Answered; B''s tab shows only B''s calls (TEN-7)';
+select 'PASS the filter combines with the other arguments; the earlier ten argument and named calls return the same as before; an unknown filter is refused (BAD_FILTER); one zella_admin_calls, with its grants';
+
 -- health and KPIs: missed is the missed status, "handled by AI" and milestones count answered calls
 select set_config('request.jwt.claims', '', true);   -- the server from here on, as the scheduled jobs run
 do $$

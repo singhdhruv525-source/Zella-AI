@@ -15,18 +15,33 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $w$ begin
   if to_regclass('public.zella_call_answered_readers_record') is null then return; end if;
   execute $u$do $unpatch$
-declare r public.zella_call_answered_readers_record; f regprocedure; d text; x jsonb; m text;
+declare r public.zella_call_answered_readers_record; f regprocedure; g regprocedure; d text; x jsonb; m text; acl aclitem[]; a record;
 begin
   for r in select * from public.zella_call_answered_readers_record where kind = 'function' order by seq desc loop
-    f := to_regprocedure(r.name);
+    f := to_regprocedure(coalesce(r.saved ->> 'new_fn', r.name));
     if f is null then raise exception 'ROLLBACK_DRIFT: % is missing; nothing was changed', r.name; end if;
     d := pg_get_functiondef(f); m := md5(d);
     if m <> r.after_md5 then raise exception 'ROLLBACK_DRIFT: % has changed since this migration (%); nothing was changed', r.name, m; end if;
     for x in select v from jsonb_array_elements(r.edits) with ordinality as a(v, i) order by i desc loop
       d := replace(d, x ->> 1, x ->> 0);
     end loop;
-    execute d;
-    if md5(pg_get_functiondef(f)) <> r.before_md5 then raise exception 'ROLLBACK_DRIFT: % did not come back exactly', r.name; end if;
+    if r.saved ? 'new_fn' then   -- the earlier signature comes back with the grants the new one had
+      select proacl into acl from pg_proc where oid = f;
+      execute format('drop function %s', f);
+      execute d;
+      g := to_regprocedure(r.name);
+      if g is null then raise exception 'ROLLBACK_DRIFT: % was not made again', r.name; end if;
+      -- the earlier signature: its grants exactly as they were (a new function may get default grants first, so all are revoked)
+      execute format('revoke all on function %s from public, anon, authenticated, service_role', g);
+      for a in select (aclexplode(acl)).* loop
+        if a.grantee <> (select proowner from pg_proc where oid = g) then
+          execute format('grant %s on function %s to %s', a.privilege_type, g, case when a.grantee = 0 then 'public' else quote_ident(a.grantee::regrole::text) end);
+        end if;
+      end loop;
+    else
+      execute d; g := f;
+    end if;
+    if md5(pg_get_functiondef(g)) <> r.before_md5 then raise exception 'ROLLBACK_DRIFT: % did not come back exactly', r.name; end if;
     delete from public.zella_call_answered_readers_record where seq = r.seq;
   end loop;
 end $unpatch$;

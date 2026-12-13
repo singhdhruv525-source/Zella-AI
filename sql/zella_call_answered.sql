@@ -196,20 +196,24 @@ declare
   ]
  }
 ]$j$;
-  e jsonb; x jsonb; f regprocedure; d text; m text; r public.zella_call_answered_record; ok boolean; n int;
+  e jsonb; x jsonb; f regprocedure; g regprocedure; d text; m text; r public.zella_call_answered_record; ok boolean; n int; acl aclitem[]; a record;
 begin
   for e in select * from jsonb_array_elements(patches) loop
+    select * into r from public.zella_call_answered_record where name = e ->> 'fn';
+    if found then   -- this file's version already: a second run changes nothing
+      g := to_regprocedure(coalesce(e ->> 'new_fn', e ->> 'fn'));
+      if g is not null and md5(pg_get_functiondef(g)) = r.after_md5 then continue; end if;
+      raise exception 'VERSION_MISMATCH: % changed after this file was applied; nothing was changed', coalesce(e ->> 'new_fn', e ->> 'fn');
+    end if;
     f := to_regprocedure(e ->> 'fn');
     if f is null then
       if (e ->> 'optional')::boolean then continue; end if;
       raise exception 'VERSION_MISMATCH: % is missing; nothing was changed', e ->> 'fn';
     end if;
-    d := pg_get_functiondef(f); m := md5(d);
-    select * into r from public.zella_call_answered_record where name = e ->> 'fn';
-    if found then
-      if m = r.after_md5 then continue; end if;   -- this file's version already: a second run changes nothing
-      raise exception 'VERSION_MISMATCH: % changed after this file was applied; nothing was changed', e ->> 'fn';
+    if e ? 'new_fn' and to_regprocedure(e ->> 'new_fn') is not null then
+      raise exception 'VERSION_MISMATCH: % already exists; nothing was changed', e ->> 'new_fn';
     end if;
+    d := pg_get_functiondef(f); m := md5(d);
     ok := m in (select jsonb_array_elements_text(e -> 'known'));
     -- an optional target that does not hold the code (another version of the chain) is left alone
     if not ok and (e ->> 'optional')::boolean then continue; end if;
@@ -222,8 +226,26 @@ begin
         raise exception 'VERSION_MISMATCH: % would hold the new code more than once; nothing was changed', e ->> 'fn';
       end if;
     end loop;
-    execute d;
-    insert into public.zella_call_answered_record (kind, name, before_md5, after_md5, edits) values ('function', e ->> 'fn', m, md5(pg_get_functiondef(f)), e -> 'edits');
+    if e ? 'new_fn' then
+      -- a new argument (with a default) changes the signature: the old function goes, the new one takes its grants,
+      -- so a caller never meets two candidates
+      select proacl into acl from pg_proc where oid = f;
+      execute format('drop function %s', f);
+      execute d;
+      g := to_regprocedure(e ->> 'new_fn');
+      if g is null then raise exception 'VERSION_MISMATCH: % was not made; nothing was changed', e ->> 'new_fn'; end if;
+    -- the new signature: its grants exactly as they were (a new function may get default grants first, so all are revoked)
+    execute format('revoke all on function %s from public, anon, authenticated, service_role', g);
+    for a in select (aclexplode(acl)).* loop
+      if a.grantee <> (select proowner from pg_proc where oid = g) then
+        execute format('grant %s on function %s to %s', a.privilege_type, g, case when a.grantee = 0 then 'public' else quote_ident(a.grantee::regrole::text) end);
+      end if;
+    end loop;
+    else
+      execute d; g := f;
+    end if;
+    insert into public.zella_call_answered_record (kind, name, before_md5, after_md5, edits, saved)
+    values ('function', e ->> 'fn', m, md5(pg_get_functiondef(g)), e -> 'edits', jsonb_strip_nulls(jsonb_build_object('new_fn', e ->> 'new_fn')));
   end loop;
 end $patch$;
 

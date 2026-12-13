@@ -6,6 +6,11 @@
 --   CRM: zella_calls_page's "answered" filter reads it (zella_call_row passes the column on to each row).
 --   Admin AI and phone: zella_admin_calls, zella_admin_call_detail and zella_aiphone_call_search return "answered", and
 --     zella_admin_calls also "started_at" (when the call started, beside created_at; fields added, none renamed, BE-8);
+--     zella_admin_calls gets a last argument p_filter text default null (the business page's Calls tabs): 'answered'
+--     (the definition), 'transferred' (transfer_status 'connected') or 'missed' (status 'missed', the missed-call rule's,
+--     which needs status other than 'completed', so never also answered); anything else is BAD_FILTER. The signature
+--     changes, so the earlier function is dropped and the new one takes its grants: every earlier call, positional or
+--     named, works unchanged (BE-8);
 --     the answer rate (zella_admin_voice_overview "answered" and "answer_rate", zella_aiphone_today) counts with it.
 --   Health and KPIs: zella_business_metrics "missed" is status 'missed' (it was answered_at null and not ai_handled,
 --     never true) and "handled_by_ai" is ai_handled and answered; zella_check_kpis's missed calls are status 'missed';
@@ -89,11 +94,24 @@ declare
  },
  {
   "fn": "public.zella_admin_calls(timestamp with time zone,timestamp with time zone,uuid,text,text,text,boolean,text,integer,integer)",
+  "new_fn": "public.zella_admin_calls(timestamp with time zone,timestamp with time zone,uuid,text,text,text,boolean,text,integer,integer,text)",
   "known": [
    "d182a3dbf2112c0e6f8b64c2c82e9f8c"
   ],
   "optional": false,
   "edits": [
+   [
+    "p_limit integer DEFAULT 25, p_offset integer DEFAULT 0)\n RETURNS jsonb",
+    "p_limit integer DEFAULT 25, p_offset integer DEFAULT 0, p_filter text DEFAULT NULL::text)\n RETURNS jsonb"
+   ],
+   [
+    "  perform public.zella_admin_require('businesses.view');\n  return (with f as (",
+    "  perform public.zella_admin_require('businesses.view');\n  if p_filter is not null and p_filter not in ('answered', 'transferred', 'missed') then raise exception 'BAD_FILTER' using errcode = '22023'; end if;\n  return (with f as ("
+   ],
+   [
+    "         and (p_outcome is null or c.outcome = p_outcome)\n",
+    "         and (p_outcome is null or c.outcome = p_outcome)\n         and (p_filter is null or (p_filter = 'answered' and public.zella_call_answered(c.direction, c.status, c.ended_at, c.duration_seconds, c.transfer_status, c.ai_handled, c.metadata ->> 'ended_reason', c.caller_spoke, (select public.zella_call_answered_min_seconds())))\n              or (p_filter = 'transferred' and c.transfer_status = 'connected') or (p_filter = 'missed' and c.status = 'missed'))\n"
+   ],
    [
     "'id', f.id, 'created_at', f.created_at, 'business_id'",
     "'id', f.id, 'created_at', f.created_at, 'started_at', f.started_at, 'business_id'"
@@ -239,20 +257,24 @@ declare
   ]
  }
 ]$j$;
-  e jsonb; x jsonb; f regprocedure; d text; m text; r public.zella_call_answered_readers_record; ok boolean; n int;
+  e jsonb; x jsonb; f regprocedure; g regprocedure; d text; m text; r public.zella_call_answered_readers_record; ok boolean; n int; acl aclitem[]; a record;
 begin
   for e in select * from jsonb_array_elements(patches) loop
+    select * into r from public.zella_call_answered_readers_record where name = e ->> 'fn';
+    if found then   -- this file's version already: a second run changes nothing
+      g := to_regprocedure(coalesce(e ->> 'new_fn', e ->> 'fn'));
+      if g is not null and md5(pg_get_functiondef(g)) = r.after_md5 then continue; end if;
+      raise exception 'VERSION_MISMATCH: % changed after this file was applied; nothing was changed', coalesce(e ->> 'new_fn', e ->> 'fn');
+    end if;
     f := to_regprocedure(e ->> 'fn');
     if f is null then
       if (e ->> 'optional')::boolean then continue; end if;
       raise exception 'VERSION_MISMATCH: % is missing; nothing was changed', e ->> 'fn';
     end if;
-    d := pg_get_functiondef(f); m := md5(d);
-    select * into r from public.zella_call_answered_readers_record where name = e ->> 'fn';
-    if found then
-      if m = r.after_md5 then continue; end if;   -- this file's version already: a second run changes nothing
-      raise exception 'VERSION_MISMATCH: % changed after this file was applied; nothing was changed', e ->> 'fn';
+    if e ? 'new_fn' and to_regprocedure(e ->> 'new_fn') is not null then
+      raise exception 'VERSION_MISMATCH: % already exists; nothing was changed', e ->> 'new_fn';
     end if;
+    d := pg_get_functiondef(f); m := md5(d);
     ok := m in (select jsonb_array_elements_text(e -> 'known'));
     -- an optional target that does not hold the code (another version of the chain) is left alone
     if not ok and (e ->> 'optional')::boolean then continue; end if;
@@ -265,8 +287,26 @@ begin
         raise exception 'VERSION_MISMATCH: % would hold the new code more than once; nothing was changed', e ->> 'fn';
       end if;
     end loop;
-    execute d;
-    insert into public.zella_call_answered_readers_record (kind, name, before_md5, after_md5, edits) values ('function', e ->> 'fn', m, md5(pg_get_functiondef(f)), e -> 'edits');
+    if e ? 'new_fn' then
+      -- a new argument (with a default) changes the signature: the old function goes, the new one takes its grants,
+      -- so a caller never meets two candidates
+      select proacl into acl from pg_proc where oid = f;
+      execute format('drop function %s', f);
+      execute d;
+      g := to_regprocedure(e ->> 'new_fn');
+      if g is null then raise exception 'VERSION_MISMATCH: % was not made; nothing was changed', e ->> 'new_fn'; end if;
+    -- the new signature: its grants exactly as they were (a new function may get default grants first, so all are revoked)
+    execute format('revoke all on function %s from public, anon, authenticated, service_role', g);
+    for a in select (aclexplode(acl)).* loop
+      if a.grantee <> (select proowner from pg_proc where oid = g) then
+        execute format('grant %s on function %s to %s', a.privilege_type, g, case when a.grantee = 0 then 'public' else quote_ident(a.grantee::regrole::text) end);
+      end if;
+    end loop;
+    else
+      execute d; g := f;
+    end if;
+    insert into public.zella_call_answered_readers_record (kind, name, before_md5, after_md5, edits, saved)
+    values ('function', e ->> 'fn', m, md5(pg_get_functiondef(g)), e -> 'edits', jsonb_strip_nulls(jsonb_build_object('new_fn', e ->> 'new_fn')));
   end loop;
   if not exists (select 1 from public.zella_call_answered_readers_record rr where rr.name in (select jsonb_array_elements_text('["public.zella_performance_review(uuid,integer)", "public.zella_performance_review_range(uuid,timestamp with time zone,timestamp with time zone,integer)"]'::jsonb))) then
     raise exception 'VERSION_MISMATCH: none of % had the code this file changes; nothing was changed', '["public.zella_performance_review(uuid,integer)", "public.zella_performance_review_range(uuid,timestamp with time zone,timestamp with time zone,integer)"]';

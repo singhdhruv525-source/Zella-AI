@@ -64,4 +64,12 @@ for r in "${READS[@]}"; do
   if [ -n "$a" ] && [ -n "$b" ] && { [ "$a" -le $((b + 30)) ] || [ $((a * 100)) -le $((b * 150)) ]; }; then echo "PASS $name: $b ms before, $a ms after (${pct}%)"
   else echo "FAIL $name: ${b:-error} ms before, ${a:-error} ms after (${pct}%)"; fails=$((fails + 1)); fi
 done
+# the Calls tabs (p_filter, new in part 2): each against the unfiltered list before
+b=${BEFORE["admin call list, 30 days"]}
+for f in answered transferred missed; do
+  a=$(time_ms "public.zella_admin_calls(now() - interval '30 days', null, null, null, null, null, false, null, 25, 0, '$f')")
+  pct=$(( b > 0 ? (a - b) * 100 / b : 0 ))
+  if [ -n "$a" ] && { [ "$a" -le $((b + 30)) ] || [ $((a * 100)) -le $((b * 150)) ]; }; then echo "PASS admin call list, 30 days, $f tab: $b ms before (unfiltered), $a ms after (${pct}%)"
+  else echo "FAIL admin call list, 30 days, $f tab: $b ms before (unfiltered), ${a:-error} ms after (${pct}%)"; fails=$((fails + 1)); fi
+done
 echo "$fails failed"; [ $fails -eq 0 ]

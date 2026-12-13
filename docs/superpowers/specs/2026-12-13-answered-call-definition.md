@@ -159,6 +159,7 @@ the database files.
 | Web `labels.js` `callResult`, `isAnswered` and the five screens (BookingPanel, BusinessProfile, BusinessToday, BusinessLeads, BusinessInbox), BusinessCalls, BusinessMore | status `answered` or `completed` = "Answered" | only `answered === true` is "Answered"; a completed call the definition doesn't count is "Not answered"; a missing flag is "Ended"; status `answered` is "In progress" |
 | Admin `zella_admin_calls`, `zella_admin_call_detail`, `zella_aiphone_call_search` | no flag | `answered` on each call |
 | Admin `zella_admin_calls` | `created_at` only (when the call was recorded) | also `started_at` (when it started); fields added, none renamed (`BE-8`); the web will prefer it (another branch) |
+| Admin `zella_admin_calls` filters | none for answered | new last argument `p_filter` (default null, so every earlier call works unchanged): `answered` (the definition), `transferred` (`transfer_status = 'connected'`), `missed` (`status = 'missed'`); anything else is `BAD_FILTER`. For the business page's Calls tabs (All, Answered, Transferred, Missed) |
 | Admin `aiPhone.js` `callResult` | completed = "Answered" | the flag; the "completed" chip says "Completed" |
 | `zella_admin_voice_overview` `answered`, `answer_rate` | `answered_at is not null or status = 'completed'` | the definition; the rate reuses the count (one scan instead of two) |
 | `zella_aiphone_today` answer rate | status `answered` or `completed` | the definition |
@@ -209,9 +210,23 @@ This leaves the rest of each function byte for byte, and lets `zella_check_kpis`
 `calls_view` can't lose a column in place. Its rollback makes it again from its earlier text, with its options, grants
 and comment, and makes `zella_call_row` (whose argument is the view's row) again exactly.
 
+## The Calls tabs: why Missed is the missed status
+
+"Missed" is `status = 'missed'`, the missed-call rule's own classification (`zella_call_integrity_trg`, the report's
+no-answer, the sweep): a call nobody picked up, or one that ended within the missed-call line with nothing said. It is
+what starts the missed-call callback (`COM-13`) and what every other "missed" count reads. "Inbound, ended and not
+answered" would also take in a conversation dropped by a system error (already handed to a person with an urgent
+callback), a silent caller, voicemail and a greeting hang-up that the rule left `completed`: calling all of those
+"missed" would disagree with the callbacks the system actually starts. Missed and Answered can never overlap: answered
+needs status `completed`, missed is status `missed`. Transferred overlaps Answered by design (a transfer put through is
+an answered call); a call that is neither answered nor missed shows only under All.
+
 ## Owner questions
 
 1. `sql/zella_business_clock.sql` (pending) refuses `zella_check_kpis` and `zella_performance_review` once part 2 has
    changed them. Apply it first (the deploy order says so), or have it accept part 2's versions when it is rebuilt.
 2. The answer rate's denominator still includes calls in progress (all inbound calls in the window). Keep that, or
    count only finished calls?
+3. A greeting hang-up or a silent caller is neither Answered nor Missed (it shows only under All). Should the
+   missed-call rule treat "the caller never spoke" as missed? That would start missed-call callbacks for them
+   (`COM-13`), a contact decision, so it is not in this change.

@@ -22,10 +22,14 @@ do steps 5 and 6 right after step 2.
    - `select kind, name from public.zella_call_answered_readers_record order by seq;` lists calls_view and the edited
      functions;
    - `select reloptions, relacl from pg_class where oid = 'public.calls_view'::regclass;` is unchanged from step 1;
+   - `select count(*) from pg_proc where proname = 'zella_admin_calls';` is 1 (the new signature with `p_filter`;
+     the earlier one is gone and its grants moved), and the admin's AI and phone Calls list still loads (it calls
+     without `p_filter`);
    - a harmless read: the admin Overview and AI and phone load, and a row of
      `select public.zella_admin_calls(now() - interval '1 day', null, null, null, null, null, false, null, 1, 0);` (as a platform
      admin) carries `started_at` and `answered` beside its earlier fields. The web's switch to `started_at` for Recent
-     calls and the Calls tab is another branch's, deployed after this step.
+     calls and the Calls tab, and its filter tabs (All, Answered, Transferred, Missed, through `p_filter`), are another
+     branch's, deployed after this step.
 5. With its own approval, deploy the `voice-rules` edge function from this pull request. Its report now sends
    `p_caller_spoke`. Then make one test call that speaks and one that stays silent, and check
    `select caller_spoke from public.calls order by created_at desc limit 2;` shows true and false (never null for
