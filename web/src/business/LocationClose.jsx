@@ -5,12 +5,16 @@
 // The database still refuses the close while the location is main or anything is left (zella_location_close).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../BusinessUI";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { cn } from "@/lib/utils";
+import { Notice, StatCard } from "./kit";
 import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { BeforeAfter, CheckRow, Field, TypedConfirm, What } from "../ui/PopupParts";
 import "../ui/popup.css";
 import { clashIds, clashWord, closeBilling, closeMoveWords, closeTiles, closedAfterUnknown, errorWords, outcomeUnknown, stateOf, termsOf } from "./locations.js";
-import "./locations.css";
 
 // the reason the server requires and audits, in the pop-up system's field
 function Reason({ value, onChange, placeholder = "Who asked, and why", bad = false }) {
@@ -19,6 +23,21 @@ function Reason({ value, onChange, placeholder = "Who asked, and why", bad = fal
       <textarea rows={2} maxLength={300} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
     </Field>
   );
+}
+
+// the flow's small parts in the kit's look: a box inside the step's card, a quiet line, a select field
+function Box({ title, tag, children }) {
+  return (
+    <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-2 tw:rounded-[var(--zella-radius-control)] tw:border tw:p-4 tw:text-sm">
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2"><h3 className="tw:m-0 tw:text-sm tw:font-semibold">{title}</h3>{tag}</div>
+      {children}
+    </div>
+  );
+}
+const Muted = ({ children, role }) => <p role={role} className="tw:m-0 tw:text-sm tw:text-muted-foreground">{children}</p>;
+const SELECT = "tw:h-[var(--zella-tap-min)] tw:w-full tw:rounded-[var(--zella-radius-control)] tw:border tw:border-input tw:bg-background tw:px-3 tw:text-sm tw:text-foreground tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:disabled:opacity-50";
+function Pick({ label, note, children }) {
+  return <label className="tw:flex tw:min-w-0 tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">{label}</span>{children}{note && <span className="tw:text-muted-foreground">{note}</span>}</label>;
 }
 
 const STEPS = ["What is affected", "Appointments", "Number", "People and callbacks", "Confirm"];
@@ -77,7 +96,8 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const steps = STEPS.map((s, i) => (i === 1 ? terms.appointments[0].toUpperCase() + terms.appointments.slice(1) : s));
 
   if (!l) {
-    return <section className="owner-page"><div className="lc-errline" role="alert">{locs.status === "loading" ? "Loading the location…" : "This location isn't open, or you can't see it. Nothing was changed."} <button type="button" className="lc-link" onClick={onBack}>Back</button></div></section>;
+    return <section className="owner-page zv"><Notice tone={locs.status === "loading" ? "info" : "danger"} alert={locs.status !== "loading"}
+      action={<Button type="button" variant="outline" size="sm" onClick={onBack}>Back</Button>}>{locs.status === "loading" ? "Loading the location…" : "This location isn't open, or you can't see it. Nothing was changed."}</Notice></section>;
   }
   const word = l.name;
   // text: words for the toast, or a function of what the server answered
@@ -104,7 +124,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const billing = closeBilling(l, l.name, locs.allowance);
   const nums = l.numbers ?? [];
   const tiles = closeTiles(preview, card?.staff, nums.length);
-  const tile = (v, bad) => (v === null ? (bad ? "?" : "…") : v);
+  const tile = (v, bad) => (v === null ? (bad ? "Not available" : "…") : v);
   const bookings = preview?.bookings ?? [];
   const clashes = bookings.filter((x) => !x.fits);
   const regulated = preview?.regulated === true;
@@ -130,82 +150,79 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
 
   let body = null;
   if (n === 1) body = <>
-    <div className="lc-warnline">You're closing this for the business. Only the business's owner can ask for it. Say who asked, in the reason on the last step.</div>
-    <div className="lc-bigtiles">
-      <div className="lc-num"><span>Future {terms.appointments}</span><b>{tile(tiles.future, preview === null)}</b>{preview === null && <small>{to ? "Couldn't load" : "No live location to compare"}</small>}</div>
-      <div className="lc-num"><span>Numbers</span><b>{nums.length}</b></div>
-      <div className="lc-num"><span>People only here</span><b>{tile(tiles.peopleOnly, card === null)}</b>{card === null && <small>Couldn't load</small>}</div>
-      <div className="lc-num"><span>Open callbacks</span><b>{tile(tiles.callbacks, preview === null)}</b></div>
+    <Notice tone="warning" icon="person">You're closing this for the business. Only the business's owner can ask for it. Say who asked, in the reason on the last step.</Notice>
+    <div className="tw:grid tw:grid-cols-2 tw:gap-3 tw:xl:grid-cols-4">
+      <StatCard label={`Future ${terms.appointments}`} value={tile(tiles.future, preview === null)} note={preview === null ? (to ? "Couldn't load" : "No live location to compare") : undefined} />
+      <StatCard label="Numbers" value={nums.length} />
+      <StatCard label="People only here" value={tile(tiles.peopleOnly, card === null)} note={card === null ? "Couldn't load" : undefined} />
+      <StatCard label="Open callbacks" value={tile(tiles.callbacks, preview === null)} />
     </div>
     {l.is_main && open.length > 1 && <>
-      <label className="lc-field"><span>Choose the new main location first</span>
-        <select value={newMain} onChange={(e) => setNewMain(e.target.value)}><option value="">Choose a location</option>
-          {others.filter((o) => stateOf(o) === "live").map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+      <Pick label="Choose the new main location first">
+        <select className={SELECT} value={newMain} onChange={(e) => setNewMain(e.target.value)}><option value="">Choose a location</option>
+          {others.filter((o) => stateOf(o) === "live").map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Pick>
       {newMain && <><Reason value={reason} onChange={setReason} />
-        <div><button type="button" className="owner-secondary-button" disabled={busy || !canManage || reason.trim().length < 3}
-          onClick={() => act(() => api.makeMain(newMain, reason.trim()), `${others.find((o) => o.id === newMain)?.name} is now the main location.`)}>Make it main</button></div></>}
+        <div><Button type="button" variant="outline" disabled={busy || !canManage || reason.trim().length < 3}
+          onClick={() => act(() => api.makeMain(newMain, reason.trim()), `${others.find((o) => o.id === newMain)?.name} is now the main location.`)}>Make it main</Button></div></>}
     </>}
-    {open.length === 1 && <div className="lc-errline">A business always has one location. To stop the business, use Manage on the business.</div>}
+    {open.length === 1 && <Notice tone="danger" icon="block">A business always has one location. To stop the business, use Manage on the business.</Notice>}
   </>;
   const destSelect = (
-    <label className="lc-field"><span>Move them to</span>
-      <select value={to} disabled={busy} onChange={(e) => { setTarget(e.target.value); setCancelOn(null); }}>{liveOthers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
-      <small>Same time, same staff where they also work there. Only a live location of this business.</small></label>
+    <Pick label="Move them to" note="Same time, same staff where they also work there. Only a live location of this business.">
+      <select className={SELECT} value={to} disabled={busy} onChange={(e) => { setTarget(e.target.value); setCancelOn(null); }}>{liveOthers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+    </Pick>
   );
   // after a change of destination the choice stays on screen while that destination's preview loads
-  if (n === 2) body = preview === undefined ? <>{pv.value?.bookings?.length > 0 && destSelect}<p className="lc-muted" role="status">{pv.value ? `Checking what fits at ${toName}` : `Loading the ${terms.appointments}`}</p></>
-    : preview === null ? (to ? <>{destSelect}<div className="lc-errline" role="alert">The {terms.appointments} at {toName} couldn't load, so nothing can move yet. Nothing has changed.{" "}
-      <button type="button" className="lc-link" disabled={busy} onClick={() => setPvTry((t) => t + 1)}>Try again</button></div></>
-      : <div className="lc-errline" role="alert">No other live location to move them to. Nothing has changed.</div>)
-    : !bookings.length ? <p className="lc-muted">No future {terms.appointments} at {word}. Nothing to move.</p> : <>
-    <p className="lc-p">{bookings.length} future {terms.appointments} at {word}. Nothing is canceled without a choice here.</p>
+  if (n === 2) body = preview === undefined ? <>{pv.value?.bookings?.length > 0 && destSelect}<Muted role="status">{pv.value ? `Checking what fits at ${toName}` : `Loading the ${terms.appointments}`}</Muted></>
+    : preview === null ? (to ? <>{destSelect}<Notice tone="danger" alert action={<Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setPvTry((t) => t + 1)}>Try again</Button>}>The {terms.appointments} at {toName} couldn't load, so nothing can move yet. Nothing has changed.</Notice></>
+      : <Notice tone="danger" alert>No other live location to move them to. Nothing has changed.</Notice>)
+    : !bookings.length ? <Muted>No future {terms.appointments} at {word}. Nothing to move.</Muted> : <>
+    <p className="tw:m-0 tw:text-sm">{bookings.length} future {terms.appointments} at {word}. Nothing is canceled without a choice here.</p>
     {destSelect}
-    <div className="lc-scard"><div className="lc-scard-h"><h3>{tiles.fits} that fit at {toName}</h3></div><p>They move to {toName}. {told}</p></div>
-    {clashes.length > 0 && <div className="lc-scard"><div className="lc-scard-h"><h3>{clashes.length} that clash</h3><span className="lc-tag is-warning">Can't move</span></div>
-      <ul className="lc-ol is-plain">{clashes.map((c) => <li key={c.appointment_id}>{when(c.start_time)}: {clashWord(c.clash, toName)}.</li>)}</ul>
+    <Box title={`${tiles.fits} that fit at ${toName}`}><p className="tw:m-0">They move to {toName}. {told}</p></Box>
+    {clashes.length > 0 && <Box title={`${clashes.length} that clash`} tag={<StatusBadge tone="warning">Can't move</StatusBadge>}>
+      <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-1 tw:p-0">{clashes.map((c) => <li key={c.appointment_id}>{when(c.start_time)}: {clashWord(c.clash, toName)}.</li>)}</ul>
       <CheckRow checked={cancelClashes} onChange={setCancelClashes} disabled={busy}>Cancel these {clashes.length} and tell the {terms.customers}</CheckRow>
-      {!cancelClashes && <p className="lc-muted">Left as they are, they stay at {word}, and closing is refused until they're moved or canceled.</p>}</div>}
-    {regulated && <div className="lc-field"><span>Drafts for you to approve</span><p className="lc-note">This industry is sensitive, so nothing is sent: each message becomes a draft. A person approves it, within the contact hours and only where the {terms.customers} can be reached.</p></div>}
+      {!cancelClashes && <Muted>Left as they are, they stay at {word}, and closing is refused until they're moved or canceled.</Muted>}</Box>}
+    {regulated && <Box title="Drafts for you to approve"><p className="tw:m-0">This industry is sensitive, so nothing is sent: each message becomes a draft. A person approves it, within the contact hours and only where the {terms.customers} can be reached.</p></Box>}
     <Reason value={moveReason} onChange={setMoveReason} placeholder="Who asked, and how" />
-    <div><button type="button" className="owner-secondary-button" disabled={busy || !canManage || !preview || moveReason.trim().length < 3}
+    <div><Button type="button" variant="outline" disabled={busy || !canManage || !preview || moveReason.trim().length < 3}
       onClick={() => moveItems(true)}>
-      {cancelClashes && clashes.length ? `Move ${tiles.fits} and cancel ${clashes.length}` : `Move ${tiles.fits} to ${toName}`}</button></div>
+      {cancelClashes && clashes.length ? `Move ${tiles.fits} and cancel ${clashes.length}` : `Move ${tiles.fits} to ${toName}`}</Button></div>
   </>;
   if (n === 3) body = <>
     {nums.length ? nums.map((x) => (
-      <div key={x.id} className="lc-scard"><div className="lc-scard-h"><h3>{formatPhone(x.e164)}</h3><span className="lc-tag is-plain-mute">Held 30 days</span></div>
-        <p>The number is held for 30 days. Callers hear that {word} has closed and which location is open nearest.</p>
-        <p>After 30 days the business owner chooses: keep it as an extra number, move it to another location or release it. That choice shows as a task on the Locations list.</p></div>
-    )) : <p className="lc-muted">{word} has no number to hold.</p>}
-    <p className="lc-muted">There's nothing to choose here today.</p>
+      <Box key={x.id} title={formatPhone(x.e164)} tag={<StatusBadge tone="neutral">Held 30 days</StatusBadge>}>
+        <p className="tw:m-0">The number is held for 30 days. Callers hear that {word} has closed and which location is open nearest.</p>
+        <p className="tw:m-0">After 30 days the business owner chooses: keep it as an extra number, move it to another location or release it. That choice shows as a task on the Locations list.</p></Box>
+    )) : <Muted>{word} has no number to hold.</Muted>}
+    <Muted>There's nothing to choose here today.</Muted>
   </>;
   if (n === 4) body = <>
-    <div className="lc-scard"><div className="lc-scard-h"><h3>{!members ? "People" : `${onlyHere.length} ${onlyHere.length === 1 ? "person works" : "people work"} only at ${word}`}</h3></div>
-      {members === undefined && <p className="lc-muted" role="status">Loading team members</p>}
-      {members === null && <p className="lc-errline">Team members couldn't load. Nothing has changed.</p>}
-      {members && onlyHere.length === 0 && <p className="lc-muted">No one works only here.</p>}
+    <Box title={!members ? "People" : `${onlyHere.length} ${onlyHere.length === 1 ? "person works" : "people work"} only at ${word}`}>
+      {members === undefined && <Muted role="status">Loading team members</Muted>}
+      {members === null && <p role="alert" className="tw:m-0 tw:text-[var(--zella-danger)]">Team members couldn't load. Nothing has changed.</p>}
+      {members && onlyHere.length === 0 && <Muted>No one works only here.</Muted>}
       {onlyHere.map((m, i) => (
-        <div key={m.member_id} className="lc-fgrid">
-          <label className="lc-field"><span>Team member {i + 1}, {m.role}</span>
-            <select value={moveTo[m.member_id] ?? others[0]?.id ?? ""} onChange={(e) => setMoveTo({ ...moveTo, [m.member_id]: e.target.value })}>
-              {others.map((o) => <option key={o.id} value={o.id}>Works at {o.name}</option>)}<option value="all">Works at every location</option></select></label>
-        </div>
+        <Pick key={m.member_id} label={`Team member ${i + 1}, ${m.role}`}>
+          <select className={SELECT} value={moveTo[m.member_id] ?? others[0]?.id ?? ""} onChange={(e) => setMoveTo({ ...moveTo, [m.member_id]: e.target.value })}>
+            {others.map((o) => <option key={o.id} value={o.id}>Works at {o.name}</option>)}<option value="all">Works at every location</option></select></Pick>
       ))}
       {onlyHere.length > 0 && <><Reason value={reason} onChange={setReason} />
-        <div><button type="button" className="owner-secondary-button" disabled={busy || !canManage || reason.trim().length < 3}
-          onClick={saveMembers}>Save where they work</button></div></>}
-    </div>
-    {card?.staff && Number(card.staff.staff_only_here) > 0 && <div className="lc-scard"><div className="lc-scard-h"><h3>{card.staff.staff_only_here} staff work only at {word}</h3></div>
-      <p className="lc-muted">Their {terms.appointments} move with step 2. Change where they work on another location's page: Change who works here.</p></div>}
-    <div className="lc-scard"><div className="lc-scard-h"><h3>{preview ? `${tiles.callbacks} open callback${tiles.callbacks === 1 ? "" : "s"}` : "Open callbacks"}</h3></div>
-      {preview === undefined && <p className="lc-muted" role="status">Loading</p>}
-      {preview === null && <p className="lc-muted">Couldn't load. Nothing has changed.{to && <> <button type="button" className="lc-link" disabled={busy} onClick={() => setPvTry((t) => t + 1)}>Try again</button></>}</p>}
-      {preview && tiles.callbacks === 0 && <p className="lc-muted">None.</p>}
+        <div><Button type="button" variant="outline" disabled={busy || !canManage || reason.trim().length < 3}
+          onClick={saveMembers}>Save where they work</Button></div></>}
+    </Box>
+    {card?.staff && Number(card.staff.staff_only_here) > 0 && <Box title={`${card.staff.staff_only_here} staff work only at ${word}`}>
+      <Muted>Their {terms.appointments} move with step 2. Change where they work on another location's page: Change who works here.</Muted></Box>}
+    <Box title={preview ? `${tiles.callbacks} open callback${tiles.callbacks === 1 ? "" : "s"}` : "Open callbacks"}>
+      {preview === undefined && <Muted role="status">Loading</Muted>}
+      {preview === null && <Muted>Couldn't load. Nothing has changed.{to && <> <Button type="button" variant="link" size="sm" className="tw:h-auto tw:px-0" disabled={busy} onClick={() => setPvTry((t) => t + 1)}>Try again</Button></>}</Muted>}
+      {preview && tiles.callbacks === 0 && <Muted>None.</Muted>}
       {preview && tiles.callbacks > 0 && <>
-        <p>They move to {toName} with the {terms.appointments} on step 2{bookings.length ? "" : ", or here"}.</p>
+        <p className="tw:m-0">They move to {toName} with the {terms.appointments} on step 2{bookings.length ? "" : ", or here"}.</p>
         {!bookings.length && <>{destSelect}<Reason value={moveReason} onChange={setMoveReason} />
-          <div><button type="button" className="owner-secondary-button" disabled={busy || moveReason.trim().length < 3} onClick={() => moveItems(false)}>Move them to {toName}</button></div></>}
-      </>}</div>
+          <div><Button type="button" variant="outline" disabled={busy || moveReason.trim().length < 3} onClick={() => moveItems(false)}>Move them to {toName}</Button></div></>}
+      </>}</Box>
   </>;
   if (n === 5) body = <>
     <What danger items={[["event_busy", `${word} stops taking ${terms.appointments} and moves to Closed locations.`],
@@ -217,35 +234,46 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   </>;
 
   return (
-    <section className="owner-page lc-close zp-parts">
-      <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />{word}</button>
-      <div className="lc-flow">
-        <ol className="lc-srail" aria-label="Close steps">
-          <li className="lc-srail-cnt" aria-hidden="true">Close {word}</li>
-          {steps.map((s, i) => <li key={s} className={i + 1 < n ? "is-done" : i + 1 === n ? "is-now" : ""} aria-current={i + 1 === n ? "step" : undefined}><i aria-hidden="true">{i + 1 < n ? "✓" : ""}</i><span>{s}</span></li>)}
-        </ol>
-        <div className="lc-fbody">
-          <span className="lc-stepword">Step {n} of 5: {steps[n - 1]}</span>
-          {said && <div className="lc-toast" role="status"><span>{said}</span><button type="button" onClick={() => setSaid("")}>Dismiss</button></div>}
-          <section className="lc-fcard" aria-labelledby="lc-close-h"><h2 id="lc-close-h">{steps[n - 1]}</h2>{body}
-            {err && <div className="owner-form-error" role="alert">{err}</div>}</section>
-          <div className="lc-ffoot">
-            {n > 1 ? <button type="button" className="owner-secondary-button" onClick={() => { setErr(""); setN(n - 1); }} disabled={busy}>Back</button>
-              : <button type="button" className="owner-secondary-button" onClick={onBack} disabled={busy}>Cancel</button>}
-            {n < 5 ? <button type="button" className="owner-primary-button" onClick={() => { setErr(""); setN(n + 1); }} disabled={busy || (n === 1 && blocked1)}
-              aria-describedby={n === 1 && blocked1 ? "lc-close-why" : undefined}>Continue</button>
-              : <button type="button" className="bd-danger-button" onClick={closeIt} disabled={busy || !canManage}>{busy ? "Closing…" : `Close ${word}`}</button>}
-          </div>
-          {n === 1 && blocked1 && <p id="lc-close-why" className="lc-muted">{l.is_main ? "Make another location main first." : "A business always has one location."}</p>}
+    <section className="owner-page zv zp-parts tw:flex tw:flex-col tw:gap-4">
+      <div><Button type="button" variant="ghost" size="sm" className="tw:-ms-2 tw:text-muted-foreground" onClick={onBack}><Icon name="arrow_back" size="sm" />{word}</Button></div>
+      <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-[220px_minmax(0,1fr)] tw:xl:grid-cols-[220px_minmax(0,1fr)_280px] tw:[&>*]:min-w-0">
+        <Card className="tw:gap-2 tw:px-4 tw:py-4">
+          <span className="tw:px-2 tw:text-xs tw:text-muted-foreground" aria-hidden="true">Close {word}</span>
+          <ol className="tw:m-0 tw:flex tw:list-none tw:gap-1 tw:overflow-x-auto tw:p-0 tw:lg:flex-col" aria-label="Close steps">
+            {steps.map((s, i) => (
+              <li key={s} aria-current={i + 1 === n ? "step" : undefined}
+                className={cn("tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:rounded-[var(--zella-radius-control)] tw:px-2 tw:py-2 tw:text-sm tw:whitespace-nowrap", i + 1 === n ? "tw:bg-[var(--zella-subtle)] tw:font-semibold tw:text-foreground" : "tw:text-muted-foreground")}>
+                <span className={cn("tw:flex tw:size-6 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:border tw:text-xs", i + 1 < n && "tw:border-primary tw:bg-primary tw:text-primary-foreground")} aria-hidden="true">{i + 1 < n ? "✓" : i + 1}</span>
+                <span>{i + 1 < n && <span className="tw:sr-only">Done: </span>}{s}</span>
+              </li>
+            ))}
+          </ol>
+        </Card>
+        <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
+          {said && <Notice tone="success" action={<Button type="button" variant="ghost" size="sm" onClick={() => setSaid("")}>Dismiss</Button>}>{said}</Notice>}
+          <Card className="tw:gap-4 tw:px-6" aria-labelledby="lc-close-h">
+            <div><span className="tw:text-sm tw:text-muted-foreground">Step {n} of 5: {steps[n - 1]}</span>
+              <h2 id="lc-close-h" className="tw:m-0 tw:text-xl tw:font-semibold">{steps[n - 1]}</h2></div>
+            {body}
+            {err && <p className="tw:m-0 tw:text-sm tw:text-[var(--zella-danger)]" role="alert">{err}</p>}
+            <div className="tw:flex tw:flex-wrap tw:justify-between tw:gap-2 tw:border-t tw:pt-4">
+              {n > 1 ? <Button type="button" variant="outline" onClick={() => { setErr(""); setN(n - 1); }} disabled={busy}>Back</Button>
+                : <Button type="button" variant="outline" onClick={onBack} disabled={busy}>Cancel</Button>}
+              {n < 5 ? <Button type="button" onClick={() => { setErr(""); setN(n + 1); }} disabled={busy || (n === 1 && blocked1)}
+                aria-describedby={n === 1 && blocked1 ? "lc-close-why" : undefined}>Continue</Button>
+                : <Button type="button" variant="destructive" onClick={closeIt} disabled={busy || !canManage}>{busy ? "Closing…" : `Close ${word}`}</Button>}
+            </div>
+            {n === 1 && blocked1 && <p id="lc-close-why" className="tw:m-0 tw:text-sm tw:text-muted-foreground">{l.is_main ? "Make another location main first." : "A business always has one location."}</p>}
+          </Card>
         </div>
-        <aside className="lc-scard" aria-label="What happens">
-          <h3>What happens</h3>
+        <Card className="tw:gap-3 tw:px-6 tw:lg:col-span-2 tw:xl:col-span-1" role="complementary" aria-label="What happens">
+          <h2 className="tw:m-0 tw:text-base tw:font-semibold">What happens</h2>
           <What items={[["event_busy", `${word} stops taking ${terms.appointments} and moves to Closed locations.`],
             preview && bookings.length > 0 && ["swap_horiz", `${tiles.fits} ${terms.appointments} move to ${toName}${clashes.length ? `, ${clashes.length} ${cancelClashes ? "canceled" : "clash"}` : ""}`],
             preview && tiles.callbacks > 0 && ["phone_callback", `${tiles.callbacks} callback${tiles.callbacks === 1 ? "" : "s"} move${tiles.callbacks === 1 ? "s" : ""}`],
             ["call", "Number held 30 days"], ["receipt_long", billing]]} />
-          <p className="lc-muted">{terms.customers[0].toUpperCase() + terms.customers.slice(1)} and their consent stay with the business.</p>
-        </aside>
+          <Muted>{terms.customers[0].toUpperCase() + terms.customers.slice(1)} and their consent stay with the business.</Muted>
+        </Card>
       </div>
     </section>
   );

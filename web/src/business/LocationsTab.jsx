@@ -17,7 +17,6 @@ import {
   sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
   holdTarget,
 } from "./locations.js";
-import "./locations.css";
 import { screenZone } from "../lib/time";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -263,7 +262,7 @@ function HoldDialog({ h, open, terms, onClose, onDone, onUnknown }) {
       button="Save the choice" terms={terms} onClose={onClose} onUnknown={onUnknown} ready={choice !== "move" || Boolean(target)}
       onRun={(r) => api.decideNumber(h.id, choice, choice === "move" ? target : null, r)}
       onDone={() => onDone(`${formatPhone(h.e164)} ${words[choice]}.`)}>
-      <fieldset className="lc-plain">
+      <fieldset className="tw:m-0 tw:grid tw:min-w-0 tw:gap-2.5 tw:border-0 tw:p-0">
         <legend className="zs-sr-only">What happens to the number</legend>
         <div className="zp-opts">
           {[["keep", "Keep it as an extra number", "store"], ["move", "Move it to another location", "swap_horiz"], ["release", "Release it", "call_end"]].map(([k, t, ic]) => (
@@ -300,7 +299,7 @@ function SettingDialog({ l, kind, value, terms, onClose, onDone, onUnknown }) {
       </>}
       {kind === "knowledge" && <>
         {qa.map((x, i) => (
-          <div key={i} className="lc-qa">
+          <div key={i} className="tw:grid tw:gap-2 tw:border-b tw:pb-2">
             <Field label={`Question ${i + 1}`}><input value={x.question} maxLength={200} onChange={(e) => setQa(qa.map((y, j) => (j === i ? { ...y, question: e.target.value } : y)))} /></Field>
             <Field label={`Answer ${i + 1}`}><textarea rows={2} maxLength={1000} value={x.answer} onChange={(e) => setQa(qa.map((y, j) => (j === i ? { ...y, answer: e.target.value } : y)))} /></Field>
           </div>
@@ -584,8 +583,8 @@ function StaffDialog({ l, businessId, terms, onClose, onDone }) {
       onDone={(n) => { if (n !== null) onDone(`Saved where ${n} ${n === 1 ? "person works" : "people work"}.`); }}>
       <p className="zp-muted">Someone who works at every location can be booked at any of them, never at two at once.</p>
       {err && <Alert tone="d" title="The team couldn't load">{err}</Alert>}
-      {!staff && !err && <p className="lc-muted" role="status">Loading the team</p>}
-      {staff?.length === 0 && <p className="lc-muted">No staff yet. Add them on the setup's Team step.</p>}
+      {!staff && !err && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground" role="status">Loading the team</p>}
+      {staff?.length === 0 && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No staff yet. Add them on the setup's Team step.</p>}
       {staff?.map((s) => (
         <Field key={s.id} label={s.name} icon="person">
           <select value={pick[s.id] ?? "keep"} onChange={(e) => setPick({ ...pick, [s.id]: e.target.value })}>
@@ -604,7 +603,7 @@ function ChooseNumberDialog({ l, terms, onClose, onDone, onUnknown }) {
     <LocConfirm title={`How ${l.name} gets its number`} button="Save the choice" terms={terms} onClose={onClose} onUnknown={onUnknown} ready={mode === "new" || Boolean(fwd.trim())}
       onRun={(r) => api.numberChoose(l.id, mode, mode === "forward" ? fwd.trim() : null, r)}
       onDone={() => onDone(mode === "new" ? `${l.name} gets a new Zella Voice number. It's waiting to be ordered.` : `${l.name} forwards its own number. A setup test call verifies it.`)}>
-      <fieldset className="lc-plain">
+      <fieldset className="tw:m-0 tw:grid tw:min-w-0 tw:gap-2.5 tw:border-0 tw:p-0">
         <legend className="zs-sr-only">The number</legend>
         <div className="zp-opts">
           <label className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name="bolt" /></span><b>A new Zella Voice number</b>
@@ -656,7 +655,7 @@ export default function LocationsTab({ businessId, b, term, canManage, locations
       onTab={setTab} onCloseFlow={onCloseFlow} notice={notice} setNotice={setNotice} />;
   }
   if (locationId && locs.status === "ready") {
-    return <div className="lc-stack"><div className="lc-errline" role="alert">This location isn't one of this business's locations, or you can't see it. <button type="button" className="lc-link" onClick={() => onLocation(null)}>Open Locations</button></div></div>;
+    return <Notice tone="danger" alert action={<Button type="button" variant="outline" size="sm" onClick={() => onLocation(null)}>Open Locations</Button>}>This location isn't one of this business's locations, or you can't see it.</Notice>;
   }
   return <LocationsList businessId={businessId} b={b} locs={locs} terms={terms} canManage={canManage} onOpen={(id) => { setNotice(""); onLocation(id); }} notice={notice} setNotice={setNotice} />;
 }

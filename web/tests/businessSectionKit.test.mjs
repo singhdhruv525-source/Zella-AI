@@ -463,3 +463,27 @@ test("Add ons is a kit card with the same saves, keys, reasons and confirm boxes
   assert.match(a, /^function Confirm\(\{ id, title, children \}\) \{/m);
   assert.doesNotMatch(a, /className="po-card"|owner-secondary-button|className="bd-confirm"/);
 });
+
+// ---------------------------------------------------------------- the leftovers: the close flow and the location pop-ups
+test("Closing a location is a kit page flow with the same steps, gates, typed confirmation and refusals", () => {
+  const c = src("business/LocationClose.jsx");
+  assert.match(c, /<ol className="[^"]*" aria-label="Close steps">/);
+  assert.match(c, /aria-current=\{i \+ 1 === n \? "step" : undefined\}/);
+  assert.match(c, /<TypedConfirm word=\{l\.name\} value=\{typed\} onChange=\{setTyped\} verb="close it" disabled=\{busy\} \/>/);
+  assert.match(c, /<Button type="button" variant="destructive" onClick=\{closeIt\} disabled=\{busy \|\| !canManage\}>/);
+  assert.match(c, /disabled=\{busy \|\| \(n === 1 && blocked1\)\}/);
+  // a figure that didn't load says so, never "?"
+  assert.match(c, /const tile = \(v, bad\) => \(v === null \? \(bad \? "Not available" : "…"\) : v\);/);
+  assert.match(c, /role="complementary" aria-label="What happens"/);
+  assert.doesNotMatch(c, /className="lc-|owner-primary-button|owner-secondary-button|bd-danger-button/);
+});
+
+test("The location pop-ups keep the shared pop-up system and its parts; their Locations only pieces are kit classes", () => {
+  const p = src("business/LocationPopups.jsx");
+  assert.match(p, /import \{ Popup, FootNote, Saving \} from "\.\.\/ui\/Popup";/);
+  assert.match(p, /<Card className="[^"]*" aria-label=\{`Preview of \$\{Nm\}`\} role="group">/);
+  assert.match(p, /<StatusBadge tone="neutral">\{sent \? "Setting up" : "Preview, not added yet"\}<\/StatusBadge>/);
+  const tab = src("business/LocationsTab.jsx");
+  for (const f of [p, tab]) assert.doesNotMatch(f, /className="lc-|className=\{`lc-/);
+  assert.doesNotMatch(tab, /import "\.\/locations\.css";/);
+});

@@ -12,6 +12,9 @@ import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { addGate, addGuardText, addResultOf, addUnknownWords, errorWords, failTitle, hoursText, locConfirmError, locConfirmTitle, outcomeUnknown, pauseLines, planName, slotNote, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
 import { screenZone } from "../lib/time";
+import { Card } from "@/components/ui/card";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { cn } from "@/lib/utils";
 
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 const price = (al) => moneyText(al?.extra_price_cents, al?.currency ?? "USD").replace(/\.00$/, "");
@@ -64,7 +67,7 @@ export function PausePopup({ l, b, al, terms, onClose, onDone, onUnknown }) {
       </>}>
       <div className="zp-fg">
         <What items={[["call", lines.yes[0]], ["event", lines.yes[1]], ["event_busy", lines.no[0]], ["store", lines.counts]]} />
-        <fieldset className="lc-plain"><legend className="zp-h3">Until when?</legend>
+        <fieldset className="tw:m-0 tw:grid tw:min-w-0 tw:gap-2.5 tw:border-0 tw:p-0"><legend className="zp-h3">Until when?</legend>
           <div className="zp-opts">
             <label className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name="pause" /></span><b>Until someone resumes it</b>
               <input type="radio" name="until" checked={until === "open"} onChange={() => setUntil("open")} /></label>
@@ -164,25 +167,27 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
   const preview = (
     <>
       <div className="zp-cap"><Icon name="view_agenda" />On the Locations list</div>
-      <article className="lc-card is-setup lc-ghost" aria-label={`Preview of ${Nm}`}>
-        <div className="lc-card-top">
-          <div className="lc-card-chips"><span className="lc-chips">{sent?.requested ? <span className="lc-tag is-warning">Sent for approval</span> : <span className="lc-tag is-plain-mute">{sent ? "Setting up" : "Preview, not added yet"}</span>}</span>
-            {f.city.trim() && <span className="lc-tag is-plain">{zoneWord(f.zone)}</span>}</div>
-          {name ? <div className="lc-ghost-name">{name}</div> : <div className="lc-ghost-name is-ph">Its name shows up here as you type</div>}
-          {i >= 2 && <div className="lc-card-num"><span>{f.num === "new" ? "New Zella Voice number" : `Forwards ${formatPhone(f.fwd.trim()) || "its own number"}`}</span></div>}
+      <Card className="tw:gap-0 tw:overflow-hidden tw:border-dashed tw:py-0" aria-label={`Preview of ${Nm}`} role="group">
+        <div className="tw:flex tw:flex-col tw:gap-1.5 tw:bg-[var(--zella-warning-bg)] tw:px-4 tw:py-3">
+          <div className="tw:flex tw:flex-wrap tw:justify-between tw:gap-1.5">
+            {sent?.requested ? <StatusBadge tone="warning">Sent for approval</StatusBadge> : <StatusBadge tone="neutral">{sent ? "Setting up" : "Preview, not added yet"}</StatusBadge>}
+            {f.city.trim() && <StatusBadge tone="neutral">{zoneWord(f.zone)}</StatusBadge>}
+          </div>
+          {name ? <div className="tw:text-xl tw:font-semibold tw:break-words">{name}</div> : <div className="tw:text-sm tw:text-muted-foreground">Its name shows up here as you type</div>}
+          {i >= 2 && <div className="tw:text-sm">{f.num === "new" ? "New Zella Voice number" : `Forwards ${formatPhone(f.fwd.trim()) || "its own number"}`}</div>}
         </div>
-        <dl className="lc-rows">
-          {f.line1.trim() && f.city.trim() && <div className="lc-row"><dt>Address</dt><dd>{f.line1.trim()}, {f.city.trim()}</dd></div>}
-          <div className="lc-row"><dt>Today</dt><dd>{todayText ? (todayText === "Closed" ? "Closed today" : `${todayText}${abbr ? ` ${abbr}` : ""}`) : srcState === "loading" ? "Loading" : srcState === "unavailable" ? "Couldn't load the hours" : mainOwn("hours") ? "The business's hours, not shown here" : "The business's hours"}</dd></div>
-          <div className="lc-row"><dt>Go live</dt><dd><span className="lc-gob" aria-hidden="true">{Array.from({ length: 10 }, (_, k) => <i key={k} className={k === 0 ? "is-next" : ""} />)}</span>0 of 10 done, next: number</dd></div>
+        <dl className="tw:m-0 tw:grid tw:grid-cols-[auto_minmax(0,1fr)] tw:gap-x-3 tw:gap-y-2 tw:px-4 tw:py-3 tw:text-sm">
+          {f.line1.trim() && f.city.trim() && <><dt className="tw:text-muted-foreground">Address</dt><dd className="tw:m-0">{f.line1.trim()}, {f.city.trim()}</dd></>}
+          <dt className="tw:text-muted-foreground">Today</dt><dd className="tw:m-0">{todayText ? (todayText === "Closed" ? "Closed today" : `${todayText}${abbr ? ` ${abbr}` : ""}`) : srcState === "loading" ? "Loading" : srcState === "unavailable" ? "Couldn't load the hours" : mainOwn("hours") ? "The business's hours, not shown here" : "The business's hours"}</dd>
+          <dt className="tw:text-muted-foreground">Go live</dt><dd className="tw:m-0"><span className="tw:mb-1 tw:flex tw:gap-0.5" aria-hidden="true">{Array.from({ length: 10 }, (_, k) => <i key={k} className={cn("tw:h-1.5 tw:flex-1 tw:rounded-full", k === 0 ? "tw:bg-[var(--zella-danger)]" : "tw:bg-border")} />)}</span>0 of 10 done, next: number</dd>
         </dl>
-      </article>
+      </Card>
       <div className="zp-cap"><Icon name="graphic_eq" />How a call will sound</div>
-      {!name ? <p className="lc-bubble is-ph">Add a name and you'll see how the receptionist answers.</p>
+      {!name ? <p className="tw:m-0 tw:rounded-[var(--zella-radius-control)] tw:border tw:bg-[var(--zella-subtle)] tw:px-3 tw:py-2 tw:text-sm tw:break-words tw:text-muted-foreground">Add a name and you'll see how the receptionist answers.</p>
         : srcState === "loading" ? <p className="zp-muted" role="status">Loading the greeting</p>
         : srcState === "unavailable" ? <p className="zp-muted">{source?.name ? `${source.name}'s` : "The"} greeting couldn't load, so it can't be shown here.</p>
         : mainOwn("greeting") ? <p className="zp-muted">It uses the business's greeting. {main?.name ?? "Main"} has its own, so the business's can't be shown here.</p>
-        : srcValue("greeting") ? <><p className="lc-bubble">"{srcValue("greeting")}"</p><p className="zp-muted">{f.copy ? `${source.name}'s greeting, copied.` : "The business's greeting, the same until it's changed here."}</p></>
+        : srcValue("greeting") ? <><p className="tw:m-0 tw:rounded-[var(--zella-radius-control)] tw:border tw:bg-[var(--zella-subtle)] tw:px-3 tw:py-2 tw:text-sm tw:break-words">"{srcValue("greeting")}"</p><p className="zp-muted">{f.copy ? `${source.name}'s greeting, copied.` : "The business's greeting, the same until it's changed here."}</p></>
           : <p className="zp-muted">The business has no greeting yet.</p>}
     </>
   );
@@ -211,7 +216,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
         <input value={f.name} onChange={set("name")} maxLength={80} autoComplete="off" placeholder="Like Riverside or Downtown" />
       </Field>
       <Field label="Street address" icon="location_on"><input value={f.line1} onChange={set("line1")} maxLength={200} autoComplete="off" placeholder="Street and number" /></Field>
-      <div className="lc-f3">
+      <div className="tw:grid tw:gap-3 tw:sm:grid-cols-[2fr_1fr_1fr]">
         <Field label="City"><input value={f.city} onChange={set("city")} maxLength={200} /></Field>
         <Field label="State"><input value={f.state} onChange={set("state")} maxLength={40} /></Field>
         <Field label="ZIP code"><input value={f.postal} onChange={set("postal")} maxLength={20} inputMode="numeric" /></Field>
@@ -222,7 +227,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
     </div>
   );
   else if (i === 1) body = (
-    <fieldset className="lc-plain"><legend className="zp-h3">Where should its settings start?</legend>
+    <fieldset className="tw:m-0 tw:grid tw:min-w-0 tw:gap-2.5 tw:border-0 tw:p-0"><legend className="zp-h3">Where should its settings start?</legend>
       <div className="zp-opts">
         <label className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name="store" /></span><b>The business's settings</b>
           <input type="radio" name="copy" checked={!f.copy} onChange={() => setF((x) => ({ ...x, copy: "" }))} />
@@ -239,7 +244,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
   else if (i === 2) body = (
     <div className="zp-fg">
       <Alert tone="n" icon="call" title="Every location answers on its own number">Its number is included with the location.</Alert>
-      <fieldset className="lc-plain"><legend className="zp-h3">How {Nm} gets its number</legend>
+      <fieldset className="tw:m-0 tw:grid tw:min-w-0 tw:gap-2.5 tw:border-0 tw:p-0"><legend className="zp-h3">How {Nm} gets its number</legend>
         <div className="zp-opts">
           <label className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name="bolt" /></span><b>A new Zella Voice number</b>
             <input type="radio" name="num" checked={f.num === "new"} onChange={() => setF((x) => ({ ...x, num: "new" }))} />
@@ -256,7 +261,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
     body = (
       <div className="zp-fg">
         {err.text && err.field !== "reason" && <Alert tone="d" title={err.unknown ? "Not confirmed" : "Not sent"}>{err.text}{err.field === "name" ? " Change the name on step 1." : ""}</Alert>}
-        <div className="lc-sum"><Minis>
+        <div><Minis>
           <Mini tint="biz" label="Name" value={Nm} />
           <Mini tint="biz" label="Address" value={`${f.line1.trim() || "Not entered"}${f.city.trim() ? `, ${f.city.trim()}` : ""}`} />
           <Mini label="Settings" value={f.copy ? `Copied from ${source?.name}` : "The business's"} />
@@ -266,7 +271,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
           items={[...open.map((l) => ({ name: l.name, note: slotNote(l, price(al)) })),
             ...Array.from({ length: Math.max(0, inc - used - 1) }, () => ({ name: "Free", note: "Included", icon: "add" })),
             { name: Nm, note: paid ? `Paid, ${price(al)} a month` : "Included", icon: "location_on", paid }]} />
-        <div className="lc-rv">
+        <div className="tw:grid tw:items-start tw:gap-3">
           {paid ? (
             <Receipt label="Cost" head="Extra location" big={price(al)} unit="a month" chip={<span className="zp-chip">{plan}</span>} stamp="Nothing is charged yet: payments are off."
               lines={[{ icon: "store", label: `${plan} includes ${inc} locations`, value: "All used" }, { icon: "location_on", label: `${Nm}, 1 extra location`, value: `${price(al)} a month` },
