@@ -377,3 +377,12 @@ test("CodeAnt on #804: the readiness card shows no progress bar for a partial li
   const cards = src("business/OverviewCards.jsx");
   assert.match(cards, /\{!partial && \(\n\s+<div className="bd-progress" role="progressbar"/);
 });
+
+test("Recent calls and the Calls tab say when a call started, and fall back to when it was recorded (zella_admin_calls sends started_at once #805 is applied)", async () => {
+  const { recentCallRows } = await import("../src/business/recentCalls.js");
+  const [started] = recentCallRows([{ id: "c1", started_at: "2026-12-01T10:00:00Z", created_at: "2026-12-01T10:05:00Z", status: "completed", duration_seconds: 60 }]);
+  assert.equal(started.whenIso, "2026-12-01T10:00:00.000Z");
+  const [recorded] = recentCallRows([{ id: "c2", created_at: "2026-12-01T10:05:00Z", status: "completed", duration_seconds: 60 }]);
+  assert.equal(recorded.whenIso, "2026-12-01T10:05:00.000Z");
+  assert.match(src("business/CallsTab.jsx"), /\["When", \(r\) => formatDateTime\(r\.started_at \?\? r\.created_at\)\]/);
+});
