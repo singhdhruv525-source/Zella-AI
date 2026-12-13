@@ -953,3 +953,8 @@ test("Close a location: only active numbers are held (the server holds status ac
   assert.match(c, /\{held\.length \? held\.map\(\(x\) => \(/);
   assert.match(c, /held\.length > 0 && \["call", `\$\{held\.map/);
 });
+
+test("Activity tab: only hidden system records says so and points at the switch (CodeAnt on #816)", () => {
+  const t = src("business/ActivityTab.jsx");
+  assert.match(t, /: hidden > 0 \? <EmptyBlock icon="history" title="Only system records so far">Include system records above to see them\.<\/EmptyBlock>/);
+});

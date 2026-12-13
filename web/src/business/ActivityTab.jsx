@@ -46,6 +46,7 @@ export default function ActivityTab({ data }) {
         </>}>
         {list.length
           ? <Timeline items={shown.map(item)} />
+          : hidden > 0 ? <EmptyBlock icon="history" title="Only system records so far">Include system records above to see them.</EmptyBlock>
           : <EmptyBlock icon="history" title="No activity recorded yet">Changes made by Zella Voice admins and the system show here, with what they were before and after.</EmptyBlock>}
       </Section>
       {(Array.isArray(data.supportAccess) || supportUnavailable) && (
