@@ -1,29 +1,61 @@
-// One business's page, AI receptionist tab. Moved from BusinessDetails.jsx unchanged (BIZ-30); the page shell passes
-// what it worked out from business_detail. Languages are set here by the Zella Voice team (LanguagesCard); the voice
-// list follows them, so it reloads after a language save.
+// One business's page, AI receptionist tab, in the kit's Settings layout (owner-approved mock-ups KitBusinessTabs2.jsx
+// and KitBusinessSetupTabs.jsx): a section menu on the left, then what the AI receptionist says and does, read here and
+// changed in setup (Edit in setup opens the step; a live business confirms first). Before live a strip says what the
+// server's go live checks still want here, and a missing value is a "Not set" badge. Languages are set here by the
+// Zella Voice team (LanguagesCard); the voice list follows them, so it reloads after a language save. The page shell
+// passes what it worked out from business_detail.
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { Icon } from "@/Icon";
 import { VoicePanel } from "../settings/VoicePanel";
 import { LanguagesCard } from "./LanguagesCard";
 import { CallersGetCard, RoutingCard } from "./ReceptionistCards";
-import { Card, Facts, Empty, label, DAYS, POLICY_LABELS } from "./shared";
+import { label, DAYS, POLICY_LABELS } from "./shared";
+import { Facts, Missing, Section, SettingsLayout, Tags, ToDo } from "./kit";
+import { sectionTodo, wentLive } from "./sectionKit.js";
 
-export default function ReceptionistTab({ data, r, kb, esc, voice, term, businessId, edit = () => null }) {
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
+
+export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, businessId, checks, canManage, isCancelled, setupDone, onOpenSetup, edit = () => null }) {
   const [languagesSaved, setLanguagesSaved] = useState(0);
+  const before = !wentLive(b);
+  const services = term("services");
+  const sections = [
+    { id: "bd-rc-identity", icon: "record_voice_over", label: "Identity and voice" },
+    { id: "bd-rc-about", icon: "schedule", label: "About and hours" },
+    { id: "bd-rc-services", icon: "design_services", label: services },
+    { id: "bd-rc-faqs", icon: "quiz", label: "FAQs" },
+    { id: "bd-rc-policies", icon: "policy", label: "Policies" },
+    { id: "bd-rc-rules", icon: "rule", label: "Rules" },
+    ...(data?.routing ? [{ id: "bd-rc-routing", icon: "phone_forwarded", label: "Call routing" }] : []),
+    ...(data?.deliveries ? [{ id: "bd-rc-callers", icon: "fact_check", label: "What callers get" }] : []),
+    { id: "bd-rc-languages", icon: "translate", label: "Languages" },
+    { id: "bd-rc-voice", icon: "graphic_eq", label: "Voice" },
+  ];
+  const faqs = kb.faqs ?? [];
+  const policies = Object.entries(kb.policies || {});
   return (
-    <div className="op-stack">
-      <div className="op-grid">
-        <Card title="Identity and voice" action={edit("receptionist")}>
-          <Facts items={[
-            ["Status", r.status === "active" ? "Live" : "Off (not connected)"],
+    <div className="tw:flex tw:flex-col tw:gap-4">
+      {before && (
+        <ToDo todo={sectionTodo(checks, "receptionist")}
+          action={canManage && !isCancelled && !setupDone && <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id)}>Continue setup</Button>} />
+      )}
+      <SettingsLayout sections={sections} label="AI receptionist sections" note="Changes are made in setup and reach the next call.">
+        <Section id="bd-rc-identity" title="Identity and voice" description="How the AI receptionist introduces itself." action={edit("receptionist", "Edit in setup", true)}>
+          <Facts missingBadge={before} rows={[
+            ["Status", <StatusBadge key="status" tone={r.status === "active" ? "success" : "neutral"}>{r.status === "active" ? "Live" : "Off, not connected"}</StatusBadge>],
             ["Name", r.name],
-            ["Personality", r.personality ? r.personality[0].toUpperCase() + r.personality.slice(1) : ""],
+            ["Personality", cap(r.personality)],
             ["Language at setup", voice.language ? label(voice.language) : ""],
             ["Greeting", voice.greeting],
             ["Extra instructions", r.tone],
           ]} />
-        </Card>
-        <Card title="About & hours" action={edit("operations")}>
-          <Facts items={[
+        </Section>
+
+        <Section id="bd-rc-about" title="About and hours" description="What the AI receptionist may say about the business." action={edit("operations", "Edit in setup", true)}>
+          <Facts missingBadge={before} rows={[
             ["Description", kb.about],
             ["Service area", kb.service_area],
             ...DAYS.map(([day, name]) => {
@@ -31,77 +63,77 @@ export default function ReceptionistTab({ data, r, kb, esc, voice, term, busines
               return [name, h?.closed ? "Closed" : h?.open ? `${h.open} to ${h.close}` : ""];
             }),
           ]} />
-        </Card>
-      </div>
+        </Section>
 
-      <div className="op-grid">
+        <Section id="bd-rc-services" flush={Boolean(kb.services?.length)} title={services} description={`${kb.services?.length || 0} added`} action={edit("operations", "Edit in setup", true)}>
+          {kb.services?.length ? (
+            <Table>
+              <TableHeader><TableRow><TableHead className="tw:ps-6">Name</TableHead><TableHead>Price</TableHead><TableHead>Duration</TableHead><TableHead className="tw:pe-6">Description</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {kb.services.map((s, i) => (
+                  <TableRow key={i}>
+                    <TableCell className="tw:ps-6 tw:font-medium">{s.name}</TableCell>
+                    <TableCell>{s.price || <Missing />}</TableCell>
+                    <TableCell>{s.duration || <Missing />}</TableCell>
+                    <TableCell className="tw:pe-6 tw:min-w-56 tw:whitespace-normal">{s.description || <Missing>No description</Missing>}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No {services.toLowerCase()} added yet.</p>}
+        </Section>
+
+        <Section id="bd-rc-faqs" title="FAQs" description={faqs.length ? `${faqs.length} added` : "No approved answers yet"} action={edit("receptionist", "Edit in setup", true)}>
+          {faqs.length ? (
+            <div className="tw:flex tw:flex-col tw:divide-y tw:text-sm">
+              {faqs.map((f, i) => (
+                <details key={i} className="tw:group tw:py-1 tw:first:pt-0">
+                  <summary className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:list-none tw:items-center tw:justify-between tw:gap-3 tw:rounded-[var(--zella-radius-control)] tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:[&::-webkit-details-marker]:hidden">
+                    <span className="tw:min-w-0 tw:break-words">{f.question}</span>
+                    <Icon name="expand_more" size="sm" className="tw:shrink-0 tw:motion-safe:transition-transform tw:group-open:rotate-180" />
+                  </summary>
+                  <p className="tw:m-0 tw:pb-3 tw:break-words tw:text-muted-foreground">{f.answer}</p>
+                </details>
+              ))}
+            </div>
+          ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Until FAQs are added, the AI receptionist takes a message for every question it can't answer.</p>}
+        </Section>
+
+        <Section id="bd-rc-policies" title="Policies" action={edit("receptionist", "Edit in setup", true)}>
+          {policies.length
+            ? <Facts rows={policies.map(([k, v]) => [POLICY_LABELS[k] ?? k, v])} />
+            : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No policies added yet.</p>}
+        </Section>
+
+        <Section id="bd-rc-rules" title="Rules" description="What it may do, when it hands over, and what it must never do." action={edit("receptionist", "Edit in setup", true)}>
+          <div className="tw:flex tw:flex-col tw:gap-4 tw:text-sm">
+            <div>
+              <h3 className="tw:m-0 tw:mb-2 tw:text-sm tw:font-medium">Can do</h3>
+              {r.capabilities?.length ? <Tags tone="success" items={r.capabilities.map(label)} /> : <Missing badge={before}>Nothing selected</Missing>}
+            </div>
+            <div>
+              <h3 className="tw:m-0 tw:mb-2 tw:text-sm tw:font-medium">Hands over to a person when</h3>
+              {esc.triggers?.length ? <Tags items={esc.triggers.map(label)} /> : <Missing badge={before}>Nothing selected</Missing>}
+              <p className="tw:m-0 tw:mt-2 tw:text-muted-foreground">
+                Transfers to {label(esc.transfer_to?.type || "owner")}
+                {esc.transfer_to?.name ? ` (${esc.transfer_to.name})` : ""}
+                {esc.transfer_to?.phone ? ` at ${esc.transfer_to.phone}` : ""}
+              </p>
+            </div>
+            <div>
+              <h3 className="tw:m-0 tw:mb-2 tw:text-sm tw:font-medium">Must never</h3>
+              {kb.restrictions?.length ? <Tags tone="danger" items={kb.restrictions} /> : <Missing>No restrictions added</Missing>}
+            </div>
+          </div>
+        </Section>
+
         <RoutingCard routing={data?.routing} />
         <CallersGetCard deliveries={data?.deliveries} />
-      </div>
 
-      <div className="zs ao-embed"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>
-      <div className="zs ao-embed"><VoicePanel key={languagesSaved} businessId={businessId} /></div>
-
-      <Card title={term("services")} description={`${kb.services?.length || 0} added`} action={edit("operations")}>
-        {kb.services?.length ? (
-          <div className="owner-table-wrap" tabIndex={0}>
-            <table className="owner-table">
-              <thead><tr><th>Name</th><th>Price</th><th>Duration</th><th>Description</th></tr></thead>
-              <tbody>
-                {kb.services.map((s, i) => (
-                  <tr key={i}><td><strong className="op-strong">{s.name}</strong></td><td>{s.price || <span className="op-muted">Not set</span>}</td><td>{s.duration || <span className="op-muted">Not set</span>}</td><td>{s.description || <span className="op-muted">No description</span>}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <Empty>No {term("services").toLowerCase()} added yet.</Empty>}
-      </Card>
-
-      <Card title="FAQs" description={`${kb.faqs?.length || 0} added`} action={edit("receptionist")}>
-        {kb.faqs?.length ? (
-          <div className="op-faqs">
-            {kb.faqs.map((f, i) => (
-              <details key={i}>
-                <summary>{f.question}</summary>
-                <p>{f.answer}</p>
-              </details>
-            ))}
-          </div>
-        ) : <Empty>No FAQs added yet.</Empty>}
-      </Card>
-
-      <div className="op-grid">
-        <Card title="Policies" action={edit("receptionist")}>
-          {Object.keys(kb.policies || {}).length ? (
-            <Facts items={Object.entries(kb.policies).map(([k, v]) => [POLICY_LABELS[k] ?? k, v])} />
-          ) : <Empty>No policies added yet.</Empty>}
-        </Card>
-        <Card title="Rules">
-          <div className="op-rule-block">
-            <h4>Can do</h4>
-            {r.capabilities?.length ? (
-              <ul className="op-tag-list">{r.capabilities.map((c) => <li key={c} className="on">{label(c)}</li>)}</ul>
-            ) : <p className="op-muted">Nothing selected</p>}
-          </div>
-          <div className="op-rule-block">
-            <h4>Hands over to a person when</h4>
-            {esc.triggers?.length ? (
-              <ul className="op-tag-list">{esc.triggers.map((t) => <li key={t}>{label(t)}</li>)}</ul>
-            ) : <p className="op-muted">Nothing selected</p>}
-            <p className="op-muted">
-              Transfers to {label(esc.transfer_to?.type || "owner")}
-              {esc.transfer_to?.name ? ` (${esc.transfer_to.name})` : ""}
-              {esc.transfer_to?.phone ? ` at ${esc.transfer_to.phone}` : ""}
-            </p>
-          </div>
-          <div className="op-rule-block">
-            <h4>Must never</h4>
-            {kb.restrictions?.length ? (
-              <ul className="op-bullets">{kb.restrictions.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            ) : <p className="op-muted">No restrictions added</p>}
-          </div>
-        </Card>
-      </div>
+        {/* the Settings panels the business's own Settings use too (ARC-7); each keeps its own card */}
+        <div id="bd-rc-languages" tabIndex={-1} className="zs ao-embed tw:mt-0 tw:scroll-mt-4 tw:outline-none"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>
+        <div id="bd-rc-voice" tabIndex={-1} className="zs ao-embed tw:mt-0 tw:scroll-mt-4 tw:outline-none"><VoicePanel key={languagesSaved} businessId={businessId} /></div>
+      </SettingsLayout>
     </div>
   );
 }

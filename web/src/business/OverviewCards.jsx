@@ -4,18 +4,20 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { navigate } from "../router";
-import { formatDate, formatDateTime } from "../ownerFormat";
+import { formatDateTime } from "../ownerFormat";
 import { humanize } from "../copy/labels";
-import { Card, Check, Empty } from "./shared";
+import { Check, Empty } from "./shared";
 import { RUNG_LABELS } from "./readiness";
 import { GROUPS, goLiveRows, goLiveSummary } from "./goLiveReadiness";
 import { ActionConfirm } from "../ui/ConfirmPopup";
 import { Button } from "@/components/ui/button";
-import { Card as KitCard, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card as KitCard, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { BodyState, H2, Section } from "./kit";
+import { formatPhone } from "../lib/format.js";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 
-// a kit card's title as the section's heading (the Overview's kit cards)
-export const H2 = ({ children, id }) => <CardTitle><h2 id={id} className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
+// a kit card's title as the section's heading: one H2 for every section (business/kit.jsx, ARC-7)
+export { H2 };
 
 const NOT_AVAILABLE = "This didn't load. Reload the page to try again. If it keeps happening, check Platform operations.";
 
@@ -68,72 +70,41 @@ export function GoLiveReadinessCard({ readiness, activation }) {
 
 const money = (cents) => (typeof cents === "number" ? `$${(cents / 100).toFixed(2)}` : null);
 
-// action: Change plan on the Billing tab (the setup wizard's Plan & pricing step), when this admin may edit setup.
-export function PlanCard({ plan, action }) {
-  if (!plan) return null;
-  if (!plan.available) return <Card title="Plan"><Empty>{NOT_AVAILABLE}</Empty></Card>;
-  const p = plan.plan;
-  return (
-    <Card title="Plan" description="This business's own plan, saved in Plan & pricing." action={action}>
-      {p ? (
-        <dl className="op-facts">
-          <div><dt>Plan</dt><dd>{humanize(p.tier)}, {humanize(p.billing_interval)}, version {p.version}</dd></div>
-          {plan.pricesShown && <div><dt>Price</dt><dd>{money(p.price_cents) ?? "Not set"}</dd></div>}
-          <div><dt>Included each month</dt><dd>{p.minutes} minutes, {p.texts} texts, {p.emails} emails</dd></div>
-          <div><dt>Seats and numbers</dt><dd>{p.team_seats} seats, {p.phone_numbers} numbers</dd></div>
-          {!plan.pricesShown && <div><dt>Price</dt><dd className="op-muted">Shown to admins who can see billing</dd></div>}
-        </dl>
-      ) : <Empty>No plan saved yet. A billing admin saves one in Plan & pricing.</Empty>}
-    </Card>
-  );
-}
-
-export function UsageCard({ usage, action }) {
-  if (!usage) return null;
-  if (!usage.available) return <Card title="Usage this period"><Empty>{NOT_AVAILABLE}</Empty></Card>;
-  const rows = Object.entries(usage.totals ?? {});
-  return (
-    <Card title="Usage this period" action={action} description={usage.period ? `${formatDate(usage.period.from)} to ${formatDate(usage.period.to)}${usage.period.trial ? " (trial)" : ""}.` : "No current billing period."}>
-      {rows.length ? (
-        <dl className="op-facts">
-          {rows.map(([resource, t]) => (
-            <div key={resource}>
-              <dt>{humanize(resource)}</dt>
-              <dd>{t.used} used of {t.granted}, {t.remaining} left{t.reserve ? `, reserve ${t.reserveRemaining} of ${t.reserve}` : ""}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : <Empty>No balances yet. They start with the first billing period or trial.</Empty>}
-    </Card>
-  );
-}
-
-// fallback: on the Phone & integrations tab, the fallback number ("Not set" when empty) is the card's last row.
+// The business's own Zella Voice numbers, in the kit's section card (Overview and Phone & integrations). fallback: on the
+// Phone & integrations tab, the fallback number ("Not set" when empty) is the card's last row. A read that failed says
+// so, never "no number" (UX-1).
 export function NumbersCard({ numbers, title = "Phone numbers", canAssign, businessId, fallback }) {
   if (!numbers) return null;
   const fallbackRow = fallback !== undefined && (
-    <li className="op-fallback-row"><div><strong>Fallback number: {fallback || "Not set"}</strong><span>Where calls go when the AI receptionist can't take them</span></div></li>
+    <li className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:py-3 tw:first:pt-0 tw:last:pb-0">
+      <span className="tw:min-w-0"><span className="tw:block tw:font-medium tw:text-foreground">Fallback number</span>
+        <span className="tw:block tw:text-sm tw:text-muted-foreground">Where calls go when the AI receptionist can't take them</span></span>
+      <span className={fallback ? "tw:tabular-nums" : "tw:text-muted-foreground"}>{fallback ? formatPhone(fallback) || fallback : "Not set"}</span>
+    </li>
   );
   if (!numbers.available) {
-    return <Card title={title}><Empty>{NOT_AVAILABLE}</Empty>{fallbackRow && <ul className="op-list">{fallbackRow}</ul>}</Card>;
+    return (
+      <Section flush title={title}>
+        <BodyState state="error" title="Phone numbers didn't load" detail={NOT_AVAILABLE} />
+        {fallbackRow && <ul className="tw:m-0 tw:list-none tw:border-t tw:px-6 tw:py-3">{fallbackRow}</ul>}
+      </Section>
+    );
   }
   return (
-    <Card title={title} description="Numbers Zella Voice assigned to this business."
-      action={canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}>Assign a number</button>}>
-      {numbers.rows.length ? (
-        <ul className="op-list">
-          {numbers.rows.map((n) => (
-            <li key={n.id}><div><strong>{n.e164}</strong><span>{n.label || "No label"}, {humanize(n.status)}</span></div></li>
-          ))}
-          {fallbackRow}
-        </ul>
-      ) : (
-        <>
-          <Empty>No number assigned yet.</Empty>
-          {fallbackRow && <ul className="op-list">{fallbackRow}</ul>}
-        </>
-      )}
-    </Card>
+    <Section title={title} description="Numbers Zella Voice assigned to this business."
+      action={canAssign && <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}>Assign a number</Button>}>
+      <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:divide-y tw:p-0 tw:text-sm">
+        {numbers.rows.map((n) => (
+          <li key={n.id} className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:py-3 tw:first:pt-0 tw:last:pb-0">
+            <span className="tw:min-w-0"><span className="tw:block tw:font-medium tw:tabular-nums tw:text-foreground">{formatPhone(n.e164) || n.e164}</span>
+              <span className="tw:block tw:text-muted-foreground">{n.label || "No label"}</span></span>
+            <StatusBadge tone={n.status === "active" ? "success" : "neutral"}>{humanize(n.status) || "Not known"}</StatusBadge>
+          </li>
+        ))}
+        {!numbers.rows.length && <li className="tw:py-3 tw:text-muted-foreground tw:first:pt-0">No number assigned yet.</li>}
+        {fallbackRow}
+      </ul>
+    </Section>
   );
 }
 

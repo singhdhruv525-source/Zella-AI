@@ -244,3 +244,52 @@ test("Configuration tab: the kit's Settings layout with Modules, Industry record
   assert.match(controls, /<StateView state="loading"/);
   assert.doesNotMatch(controls, /owner-primary-button|owner-secondary-button|bac-switch/);
 });
+
+// ---------------------------------------------------------------- AI receptionist tab
+test("AI receptionist tab: the kit's Settings layout, Edit in setup on each card, missing values said, the strip before live", () => {
+  const tab = src("business/ReceptionistTab.jsx");
+  assert.match(tab, /<SettingsLayout /);
+  for (const id of ["bd-rc-identity", "bd-rc-about", "bd-rc-services", "bd-rc-faqs", "bd-rc-policies", "bd-rc-rules", "bd-rc-routing", "bd-rc-callers", "bd-rc-languages", "bd-rc-voice"]) {
+    assert.match(tab, new RegExp(`"${id}"`), id);
+  }
+  // the same setup steps as before: receptionist and operations
+  const steps = [...tab.matchAll(/edit\("([a-z]+)", "Edit in setup", true\)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(steps)].sort(), ["operations", "receptionist"]);
+  // before live: the server's checks and the one step that fixes them (setup resumes in order; never past the header's
+  // primary action, UX-7); missing values are badges that say Not set
+  assert.match(tab, /const before = !wentLive\(b\);/);
+  assert.match(tab, /<ToDo todo=\{sectionTodo\(checks, "receptionist"\)\}/);
+  assert.match(tab, /canManage && !isCancelled && !setupDone && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => onOpenSetup\(b\.id\)\}>Continue setup<\/Button>/);
+  assert.match(tab, /<Facts missingBadge=\{before\}/);
+  assert.match(tab, /<StatusBadge key="status" tone=\{r\.status === "active" \? "success" : "neutral"\}>\{r\.status === "active" \? "Live" : "Off, not connected"\}<\/StatusBadge>/);
+  // the language and voice panels stay the Settings panels they are (shared with the business's Settings)
+  assert.match(tab, /<LanguagesCard businessId=\{businessId\} onSaved=\{\(\) => setLanguagesSaved\(\(n\) => n \+ 1\)\} \/>/);
+  assert.match(tab, /<VoicePanel key=\{languagesSaved\} businessId=\{businessId\} \/>/);
+  const cards = src("business/ReceptionistCards.jsx");
+  assert.match(cards, /<Section id="bd-rc-routing"/);
+  assert.match(cards, /<Section id="bd-rc-callers"/);
+  assert.match(cards, /navigate\("\/ai-phone\/receptionists"\)/);
+  assert.doesNotMatch(cards + tab, /owner-secondary-button|owner-table|className="op-/);
+});
+
+// ---------------------------------------------------------------- Phone & integrations tab
+test("Phone tab: connection cards from the one definition, the strip before live, attention after, same actions and gates", () => {
+  const tab = src("business/PhoneTab.jsx");
+  assert.match(tab, /const cards = connectionCards\(connections\);/);
+  assert.match(tab, /\{!wentLive\(b\) && \(\s*<ToDo todo=\{sectionTodo\(checks, "phone"\)\}/);
+  assert.match(tab, /canManage && !isCancelled && !setupDone && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => onOpenSetup\(b\.id\)\}>Continue setup<\/Button>/);
+  // after live: connections the server counts as disconnected or in error lead the tab
+  assert.match(tab, /wentLive\(b\) && problems > 0 && \(/);
+  // a card's action opens the setup step that changes it (Phone & integrations), only where edit allows it
+  assert.match(tab, /edit\("integrations", c\.ok \? "Manage" : c\.key === "phone" \? "Set up" : "Connect", true\)/);
+  assert.match(tab, /<StatusBadge tone=\{c\.tone\}>\{c\.word\}<\/StatusBadge>/);
+  assert.match(tab, /edit\("integrations", "Edit in setup", true\)/);
+  assert.match(tab, /<NumbersCard numbers=\{data\.numbers\} canAssign=\{can\?\.\("telephony\.manage"\)\} businessId=\{businessId\} fallback=\{esc \? esc\.fallback_number \?\? "" : undefined\} \/>/);
+  assert.doesNotMatch(tab, /owner-table|className="op-|<Check /);
+  const cards = src("business/OverviewCards.jsx");
+  const numbers = cards.slice(cards.indexOf("export function NumbersCard"), cards.indexOf("export function AlertsCard"));
+  assert.match(numbers, /<Section /);
+  assert.match(numbers, /canAssign && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => navigate\(`\/ai-phone\/numbers\?assign=\$\{businessId\}`\)\}>Assign a number<\/Button>/);
+  assert.match(numbers, /Fallback number/);
+  assert.match(numbers, /<BodyState state="error"/);
+});
