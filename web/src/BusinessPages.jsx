@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChipSelect } from "./ui/ChipSelect.jsx";
 import { SortHeader } from "./ui/table/TableKit.jsx";
 import { ZellaLoader } from "./ui/ZellaLoader";
+import { useServerPages, useSettled } from "./crm/paging";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, avatarHue, initials, personName } from "./BusinessUI";
 import { makeTerm, receptionistState } from "./businessWorkspace";
@@ -19,7 +20,7 @@ import { ReceptionistEditor } from "./BusinessReceptionist";
 import { BookingPanel } from "./BookingPanel";
 import { todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
-import { formatPhone, formatTimeZone, phoneMatches } from "./lib/format";
+import { formatPhone, formatTimeZone } from "./lib/format";
 
 // The rest of the business app: Leads, People (Patients / Customers / Clients…),
 // Calendar, Calls, Messages, AI Receptionist, Automations, Team and Settings.
@@ -31,65 +32,42 @@ import { formatPhone, formatTimeZone, phoneMatches } from "./lib/format";
 /* Leads and people                                                    */
 /* ------------------------------------------------------------------ */
 
-// Clients sort keys and the columns each orders by (server side).
-// A client with only a company name sorts after the named ones, by company.
-const CLIENT_SORT = { name: ["first_name", "last_name", "company_name"], added: ["created_at"], last: ["last_contacted_at"] };
+// Clients: searched, filtered, sorted, counted and paged by the server across every customer of the business
+// (zella_clients_page, sql/zella_crm_sorted_pages.sql). It used to load the newest 1,000 and filter them here, so
+// anyone older was missing from the list and its search.
+// The Source filter's "every source" choice: sent as no filter, so it can't clash with a source named "all".
+const ALL_SOURCES = "all";
+// a real source is sent as "s:<source>", so no stored source (even one named "all") can look like All sources
+const sourceKey = (s) => `s:${s}`;
 // The order before any header click (newest first), so Added reads as sorted for screen readers.
 const CLIENT_DEFAULT_SORT = { key: "added", dir: "desc" };
 
-function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
+function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
   const term = makeTerm(workspace);
-  const isLeads = mode === "leads";
-  const [filter, setFilter] = useState(isLeads ? "new" : "all");
-  const [source, setSource] = useState("all");
-  const [page, setPage] = useState(0);
+  const [source, setSource] = useState(ALL_SOURCES);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState("");
-  // A header click sorts on the server, so the order covers every client loaded, not just this page.
+  // A header click sorts on the server, across every client (null: the default, newest first).
   const [sort, setSort] = useState(null);
-  const { data, error, loading, reload } = useLoad(async () => {
-    let req = supabase.from("customers").select("*").eq("business_id", workspace.id);
-    (sort ? CLIENT_SORT[sort.key] : ["created_at"]).forEach((col) => { req = req.order(col, { ascending: sort ? sort.dir === "asc" : false, nullsFirst: false }); });
-    return orThrow(await req.limit(1000));
-  }, [workspace.id, refreshKey, sort?.key, sort?.dir]);
+  const search = useSettled((query ?? "").trim());
+  const list = useServerPages("zella_clients_page", {
+    p_business_id: workspace.id, p_query: search || null, p_source: source === ALL_SOURCES ? null : source.slice(2), p_sort: sort?.key ?? "added", p_dir: sort?.dir ?? "desc",
+  }, PAGE_SIZE);
+  const { reload } = list;
+  useEffect(() => { if (refreshKey) reload(); }, [refreshKey, reload]);
+  const rows = list.rows;
+  // every source the business has (not only this page's), for the Source filter
+  const sources = Array.isArray(list.data?.sources) ? list.data.sources : [];
+  const noun = term("customer").toLowerCase();
+  const nounMany = term("customers").toLowerCase();
+  const searching = Boolean(search);   // the search the server answered (settled; only spaces is no search)
+  const filtered = searching || source !== ALL_SOURCES;
 
-  const rows = useMemo(() => {
-    const q = (query ?? "").trim().toLowerCase();
-    const cutoff = Date.now() - 30 * 86400000;
-    return (data ?? []).filter((p) => {
-      if (isLeads) {
-        if (new Date(p.created_at).getTime() < cutoff) return false;
-        if (filter === "new" && p.last_contacted_at) return false;
-        if (filter === "contacted" && !p.last_contacted_at) return false;
-      }
-      if (source !== "all" && (p.source || "other") !== source) return false;
-      if (!q) return true;
-      if ([personName(p), p.phone, p.email, p.company_name].some((v) => v && v.toLowerCase().includes(q))) return true;
-      return phoneMatches(p.phone, q);
-    });
-  }, [data, filter, source, query, isLeads]);
-
-  useEffect(() => setPage(0), [filter, source, query, mode, sort?.key, sort?.dir]);
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const visible = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const sources = [...new Set((data ?? []).map((p) => p.source || "other"))].sort();
-  const noun = isLeads ? "lead" : term("customer").toLowerCase();
-  const nounMany = isLeads ? "leads" : term("customers").toLowerCase();
-
-  const searching = Boolean((query ?? "").trim());   // a search of only spaces is no search
   return (
     <>
-      <PageHead
-        crumb={`CRM / ${isLeads ? "Leads" : term("customers")}`}
-        title={isLeads ? "Leads" : term("customers")}
-        sub={isLeads
-          ? "People who reached out in the last 30 days. Follow up with anyone you haven't contacted yet."
-          : `Everyone your business has spoken with, with their ${term("appointments").toLowerCase()} and calls.`}
-      >
-        {isLeads && (
-          <Segment label="Lead filter" value={filter} onChange={setFilter} options={[["new", "Needs follow up"], ["contacted", "Contacted"], ["all", "All"]]} />
-        )}
-        {!isLeads && workspace.role !== "viewer" && (
+      <PageHead crumb={`CRM / ${term("customers")}`} title={term("customers")}
+        sub={`Everyone your business has spoken with, with their ${term("appointments").toLowerCase()} and calls.`}>
+        {workspace.role !== "viewer" && (
           <button type="button" className="ba-btn primary" onClick={() => { setAdded(""); setAdding(true); }}>
             <Icon name="person_add" /><span>Add {term("customer").toLowerCase()}</span>
           </button>
@@ -107,35 +85,33 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
         }} />
       )}
 
-      <Notice error={error} onRetry={reload} />
-      {!isLeads && (data?.length ?? 0) >= 1000 && (
-        <div className="ba-banner" role="status">{sort
-          ? `Showing the first 1,000 ${term("customers").toLowerCase()} in this order. The rest aren't in this list or its search yet; open them from a call, booking or record.`
-          : `Showing the newest 1,000 ${term("customers").toLowerCase()}. Older ones aren't in this list or its search yet; open them from a call, booking or record.`}</div>
-      )}
+      <Notice error={list.status === "stale" ? `${list.error} Showing the last list loaded.` : list.error} onRetry={list.reload} />
       <section className="ba-panel">
         <div className="ba-toolbar">
           <span className="ba-muted">Search by name, phone or email in the top bar.</span>
           <ChipSelect label="Source" value={source} onChange={setSource} lead={<Icon name="hub" size="sm" />}
-            options={[["all", "All sources"], ...sources.map((s) => [s, sourceLabel(s)])]} />
+            options={[[ALL_SOURCES, "All sources"], ...sources.map((s) => [sourceKey(s), sourceLabel(s)])]} />
         </div>
 
-        {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : error && !data ? null : !rows.length ? (
+        {list.status === "loading" || (list.loading && !list.data) ? <div className="ba-panel-body"><ZellaLoader /></div> : list.status === "failed" ? null : !rows.length && list.page > 0 ? (
           <div className="ba-panel-body">
-            <Empty icon={searching || source !== "all" ? "search_off" : isLeads ? "filter_alt" : "group"}
-              title={searching || source !== "all" ? "No matches" : isLeads ? "No leads to follow up" : `No ${term("customers").toLowerCase()} yet`}
-              action={!searching && source === "all" && !isLeads && workspace.role !== "viewer"
+            <Empty icon="group" title="Nothing more on this page"
+              action={<button type="button" className="ba-btn sm" onClick={list.first}>Back to the first page</button>}>
+              {`Some ${nounMany} were removed or changed since this list loaded.`}
+            </Empty>
+          </div>
+        ) : !rows.length ? (
+          <div className="ba-panel-body">
+            <Empty icon={filtered ? "search_off" : "group"}
+              title={filtered ? "No matches" : `No ${nounMany} yet`}
+              action={!filtered && workspace.role !== "viewer"
                 ? <button type="button" className="ba-btn sm" onClick={() => { setAdded(""); setAdding(true); }}><Icon name="person_add" size="sm" /><span>Add {term("customer").toLowerCase()}</span></button> : null}>
-              {searching || source !== "all"
-                ? "Try a different search or source."
-                : isLeads
-                  ? "New leads from calls, your website and the team will appear here."
-                  : `${term("customers")} appear when someone calls, books or is added by your team.`}
+              {filtered ? "Try a different search or source." : `${term("customers")} appear when someone calls, books or is added by your team.`}
             </Empty>
           </div>
         ) : (
           <>
-            <div className={`ba-table-wrap${loading ? " zv-table-busy" : ""}`} tabIndex={0} aria-busy={loading || undefined}>
+            <div className={`ba-table-wrap${list.loading ? " zv-table-busy" : ""}`} tabIndex={0} aria-busy={list.loading || undefined}>
               <table className="ba-table">
                 <thead>
                   <tr>
@@ -147,7 +123,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((p) => {
+                  {rows.map((p) => {
                     const name = personName(p) ?? "Unnamed";
                     return (
                       <tr key={p.id} onClick={() => onOpenPerson(p.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpenPerson(p.id)}>
@@ -170,17 +146,17 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
                 </tbody>
               </table>
             </div>
-            <Pager page={page} pages={pages} total={rows.length} onPage={setPage} noun={noun} nounMany={nounMany} />
+            <Pager page={list.shownPage} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading}
+              onPage={(n) => (n > list.shownPage ? (list.page > list.shownPage ? list.reload() : list.next()) : list.prev())} noun={noun} nounMany={nounMany} />
           </>
         )}
       </section>
-
     </>
   );
 }
 
 export { LeadsPage } from "./BusinessLeads";
-export const CustomersPage = (props) => <PeoplePage mode="customers" {...props} />;
+export const CustomersPage = ClientsPage;
 
 /* ------------------------------------------------------------------ */
 /* Calendar                                                            */

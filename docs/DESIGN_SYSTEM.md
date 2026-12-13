@@ -461,7 +461,7 @@ Leads is the first (`web/src/BusinessLeads.jsx`, tested in `web/tests/crmLeads.t
 
 - **Order:** page heading with the List and Board switch, then a row of number cards, then the quick tabs and filters,
   then the table. The table is the default view; the board is one click away.
-- **Number cards:** the server's own counts only (for Leads, `zella_leads_page`: `columns` and `overdue_total`),
+- **Number cards:** the server's own counts only (for Leads, `zella_leads_page_sorted`: `columns` and `overdue_total`),
   each with a tinted tile whose tone says what it means (`.td-kpi-icon.tone-info`, `-warning`, `-danger`,
   `-success`) and one short note. A note that names people uses the business's own word (`term("customers")`),
   never an industry branch in code (BIZ-10).
@@ -480,8 +480,8 @@ Every CRM list moves to these shared parts (`web/src/ui/table/`): the rules in `
 - **Sort:** `SortHeader` is a button inside the `<th>`, which carries `aria-sort`. A click sorts ascending, then
   descending, then back to the page's default. Until a header is clicked, the default order's column (`fallback`)
   reads as sorted, so a screen reader hears it. Sorting is always done by the server, so it covers every record, not
-  just the page shown (Clients today: the server sorts every client and the page loads the first 1,000 in that order,
-  with a notice saying so, until server paging in #786; Leads once its server function takes a sort).
+  just the page shown (Leads: `zella_leads_page_sorted`; Clients: `zella_clients_page`, which also searches and pages
+  every client, with no 1,000 limit). Empty values (never contacted, no follow up) always sort last.
 - **Columns:** `ColumnsMenu` lists the columns as checkboxes. The record's name is locked on; some columns start
   hidden. A person's choice is kept in their own browser, per business and page (`loadPrefs`/`savePrefs`): a
   convenience that never breaks the page if storage is blocked.
@@ -492,7 +492,7 @@ Every CRM list moves to these shared parts (`web/src/ui/table/`): the rules in `
   while a bulk action runs the select boxes and the pager are disabled. The Columns button is a disclosure
   (`aria-expanded`, `aria-controls`), not an ARIA menu. On a phone the Columns menu hides (the detail columns fold under the name
   there). A bulk change skips rows that already have the value and says how many ("1 already had that owner."), and
-  while it runs no row opens. A list reading a new sort or page dims its rows and marks them busy (`.zv-table-busy`).
+  while it runs no row opens. A list reading a new sort or page keeps its rows at full contrast, shows a bar along the top edge and marks them busy (`.zv-table-busy`).
   On a phone the select column and the bulk bar hide; a phone acts on one record at a time. Each select box sits in a
   label at least 24 by 24 px, so the target meets WCAG 2.5.8 while the box stays small.
 

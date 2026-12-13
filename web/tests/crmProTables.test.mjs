@@ -7,8 +7,8 @@ const kit = readFileSync(new URL("../src/ui/table/TableKit.jsx", import.meta.url
 const kitCss = readFileSync(new URL("../src/ui/table/tableKit.css", import.meta.url), "utf8");
 
 test("Leads: a Columns menu, with the lead's name always shown and Added and Priority hidden at first", () => {
-  assert.match(src, /\{ key: "lead", label: "Lead", locked: true \}/);
-  assert.match(src, /\{ key: "added", label: "Added", wide: true, hidden: true \}/);
+  assert.match(src, /\{ key: "lead", label: "Lead", locked: true, sort: "name" \}/);
+  assert.match(src, /\{ key: "added", label: "Added", wide: true, hidden: true, sort: "added" \}/);
   assert.match(src, /<ColumnsMenu columns=\{LEAD_COLUMNS\} shown=\{shownCols\}/);
   assert.match(src, /const prefsKey = `\$\{workspace\.id\}:leads`;/);
 });
@@ -52,26 +52,16 @@ test("on a phone the select column hides, so the table never scrolls sideways", 
 
 test("Clients sorts on the server by name, added or last contacted, and defaults to newest first", () => {
   const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  // a client with only a company name (no first or last name) is still ordered, after the named ones, by company
-  assert.match(pages, /const CLIENT_SORT = \{ name: \["first_name", "last_name", "company_name"\], added: \["created_at"\], last: \["last_contacted_at"\] \};/);
-  assert.match(pages, /\(sort \? CLIENT_SORT\[sort\.key\] : \["created_at"\]\)\.forEach\(\(col\) => \{ req = req\.order\(col, \{ ascending: sort \? sort\.dir === "asc" : false, nullsFirst: false \}\); \}\);/);
+  // the sort now runs over every client in zella_clients_page (tests/crmPaging.test.mjs, tests/crm_sorted_pages)
+  assert.match(pages, /p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/);
   assert.match(pages, /<SortHeader label="Name" col="name" sort=\{sort\} onSort=\{setSort\} \/>/);
-  assert.match(pages, /\[workspace\.id, refreshKey, sort\?\.key, sort\?\.dir\]/);
-});
-
-test("Clients: the 1,000 notice says which 1,000 are shown, newest by default or the first in the chosen order", () => {
-  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  const notice = pages.match(/\(data\?\.length \?\? 0\) >= 1000 && \([\s\S]*?\n      \)\}/)[0];
-  assert.match(notice, /sort\s*\?/, "the words depend on whether a sort is chosen");
-  assert.match(notice, /Showing the first 1,000 \$\{term\("customers"\)\.toLowerCase\(\)\} in this order\./);
-  assert.match(notice, /Showing the newest 1,000 \$\{term\("customers"\)\.toLowerCase\(\)\}\./);
 });
 
 test("Clients: before any header click, Added reads as sorted newest first for screen readers", () => {
   const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
   assert.match(pages, /<SortHeader label="Added" col="added" sort=\{sort\} fallback=\{CLIENT_DEFAULT_SORT\} onSort=\{setSort\} \/>/);
   assert.match(pages, /const CLIENT_DEFAULT_SORT = \{ key: "added", dir: "desc" \};/);
-  assert.match(kit, /export function SortHeader\(\{ label, col, sort, fallback, onSort, align \}\)/);
+  assert.match(kit, /export function SortHeader\(\{ label, col, sort, fallback, onSort, align, className \}\)/);
   assert.match(kit, /ariaSort\(sort, col, fallback\)/);
 });
 
@@ -88,8 +78,8 @@ test("on a phone the bulk bar hides with the select column, so a desk selection 
   assert.match(src2, /<section className="ba-panel ba-lead-panel">/);
 });
 
-test("a new page, filter, source, owner, search or view clears the selection at once, before the new rows arrive", () => {
-  assert.match(src, /const selectionKey = \[view, filter, source, assignee, \(query \?\? ""\)\.trim\(\), list\.page\]\.join\("\|"\);/);
+test("a new page, filter, source, owner, search, sort or view clears the selection at once, before the new rows arrive", () => {
+  assert.match(src, /const selectionKey = \[view, filter, source, assignee, \(query \?\? ""\)\.trim\(\), sort\?\.key, sort\?\.dir, list\.page\]\.join\("\|"\);/);
   assert.match(src, /useEffect\(\(\) => \{ setSelected\(new Set\(\)\); \}, \[selectionKey\]\);/);
 });
 
@@ -137,10 +127,11 @@ test("on a phone the Columns menu hides: the detail columns fold under the name 
   assert.match(phone, /\.ba-lead-tools \.zv-colmenu \{ display: none; \}/);
 });
 
-test("Clients: a new sort shows the table as busy (dimmed, aria-busy) until the new order arrives", () => {
+test("Clients: a new sort shows the table as busy (top bar, aria-busy) until the new order arrives", () => {
   const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(pages, /<div className=\{`ba-table-wrap\$\{loading \? " zv-table-busy" : ""\}`\} tabIndex=\{0\} aria-busy=\{loading \|\| undefined\}>/);
-  assert.match(kitCss, /\.zv-table-busy \{ opacity: 0\.6; \}/);
+  // ClientsPage (#786): the server pages' own loading flag
+  assert.match(pages, /<div className=\{`ba-table-wrap\$\{list\.loading \? " zv-table-busy" : ""\}`\} tabIndex=\{0\} aria-busy=\{list\.loading \|\| undefined\}>/);
+  assert.match(kitCss, /\.zv-table-busy \{ position: relative; pointer-events: none; cursor: progress; \}/);
 });
 
 test("bulk Move to skips leads already in that stage, so converting twice never re-runs on the server (even before #788 is live)", () => {
@@ -155,7 +146,10 @@ test("bulk Move to compares the stage the lead shows (contacted by history count
 
 test("Clients goes back to page 1 when the sort changes, so a new order never opens on an empty later page", () => {
   const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(pages, /useEffect\(\(\) => setPage\(0\), \[filter, source, query, mode, sort\?\.key, sort\?\.dir\]\);/);
+  // browser paging resets its page on a new sort; server paging (useServerPages, #786) starts again at page 1 whenever
+  // its arguments change, and the sort is one of them
+  assert.ok(/useEffect\(\(\) => setPage\(0\), \[filter, source, query, mode, sort\?\.key, sort\?\.dir\]\);/.test(pages)
+    || /useServerPages\("zella_clients_page", \{[^}]*p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/.test(pages));
 });
 
 test("Leads marks its table busy while a new page loads, like Clients", () => {

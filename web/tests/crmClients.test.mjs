@@ -28,15 +28,15 @@ test("missing phone and never contacted read calmly, never None or a warning", (
 });
 
 test("an empty client list offers Add client; lists wait with the loader", () => {
-  assert.match(pages, /action=\{!searching && source === "all" && !isLeads && workspace\.role !== "viewer"/);
-  assert.match(pages, /const searching = Boolean\(\(query \?\? ""\)\.trim\(\)\);/);
+  assert.match(pages, /action=\{!filtered && workspace\.role !== "viewer"/);
+  assert.match(pages, /const searching = Boolean\(search\);/);
   assert.equal((pages.match(/<div className="ba-panel-body"><ZellaLoader \/><\/div>/g) ?? []).length, 2);
   assert.doesNotMatch(pages, /<p className="ba-muted">Loading…<\/p>/);
 });
 
 test("empty-state actions are secondary buttons, so each page keeps one primary action (UX-7)", () => {
   const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
-  for (const [src, needle] of [[pages, 'action={!searching && source === "all"'], [pages, '<Empty icon="event" title={`No ${term("appointments")'], [today, 'action={!loading && data && tab === "all" && canEdit']]) {
+  for (const [src, needle] of [[pages, 'action={!filtered && workspace.role'], [pages, '<Empty icon="event" title={`No ${term("appointments")'], [today, 'action={!loading && data && tab === "all" && canEdit']]) {
     const i = src.indexOf(needle);
     const seg = src.slice(i, src.indexOf("</button>", i));
     assert.ok(i > 0 && seg.includes('className="ba-btn sm"') && !seg.includes("primary"), needle);
@@ -55,7 +55,8 @@ test("on a phone a conversation's status and time move under the name instead of
 
 test("Clients: a failed first read shows only the error and Try again, never the empty state with Add", () => {
   const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(pages, /\{loading && !data \? <div className="ba-panel-body"><ZellaLoader \/><\/div> : error && !data \? null : !rows\.length \? \(/);
+  // ClientsPage (server paging, #786): a failed read with nothing loaded is "failed"; the Notice above shows it
+  assert.match(pages, /<ZellaLoader \/><\/div> : list\.status === "failed" \? null : !rows\.length && list\.page > 0 \? \(/);
 });
 
 test("Messages: the phone wrap under 600px applies to the Messages list only, not every .ba-threads list", () => {

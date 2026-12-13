@@ -8,11 +8,11 @@ import "./tableKit.css";
 
 // A column header that sorts. The button carries the click; the <th> carries aria-sort (WAI-ARIA sortable table).
 // fallback is the page's default order, shown and announced until a header is clicked.
-export function SortHeader({ label, col, sort, fallback, onSort, align }) {
+export function SortHeader({ label, col, sort, fallback, onSort, align, className }) {
   const state = ariaSort(sort, col, fallback);
   const icon = state === "ascending" ? "arrow_upward" : state === "descending" ? "arrow_downward" : "unfold_more";
   return (
-    <th scope="col" aria-sort={state} className={align === "end" ? "zv-th-end" : undefined}>
+    <th scope="col" aria-sort={state} className={[align === "end" ? "zv-th-end" : "", className ?? ""].filter(Boolean).join(" ") || undefined}>
       <button type="button" className={`zv-sort${state !== "none" ? " on" : ""}`} onClick={() => onSort(nextSort(sort, col))}>
         {label}<Icon name={icon} size="sm" />
       </button>

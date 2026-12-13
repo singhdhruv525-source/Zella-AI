@@ -8,7 +8,7 @@ import { Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, clock, explain, use
 import { useServerPages, useSettled } from "./crm/paging";
 import { formatPhone } from "./lib/format";
 import { ZellaLoader } from "./ui/ZellaLoader.jsx";
-import { BulkBar, ColumnsMenu, SelectAll, SelectBox } from "./ui/table/TableKit.jsx";
+import { BulkBar, ColumnsMenu, SelectAll, SelectBox, SortHeader } from "./ui/table/TableKit.jsx";
 import { bulkSummary, withUnchanged, loadPrefs, savePrefs, toggleAll, toggleColumn, toggleRow, visibleColumns } from "./ui/table/tableView.js";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
@@ -41,7 +41,7 @@ export function sourceGroup(source) {
 const sourceName = (source) => SOURCE_GROUPS.find(([k]) => k === sourceGroup(source))[1];
 
 // A lead is anyone with a lead status, plus recent people who were never given one. The same rules decide the list,
-// its filters and its counts on the server (zella_leads_page, sql/zella_batch3_pagination.sql).
+// its filters, its sort and its counts on the server (zella_leads_page_sorted, sql/zella_crm_sorted_pages.sql).
 export function leadStage(p) {
   if (p.lead_stage) return p.lead_stage;
   return p.last_contacted_at ? "contacted" : "new";
@@ -95,15 +95,24 @@ function LeadCard({ p, tz, nameOf, onOpen }) {
 // The list view's columns: the lead's name is always shown; a person can show or hide the rest (Columns menu), and
 // "Added" and "Priority" start hidden. Kept per person, per business, in their own browser (tableView.js).
 export const LEAD_COLUMNS = [
-  { key: "lead", label: "Lead", locked: true },
+  { key: "lead", label: "Lead", locked: true, sort: "name" },
   { key: "stage", label: "Stage" },
   { key: "source", label: "Source", wide: true },
   { key: "owner", label: "Owner", wide: true },
-  { key: "last", label: "Last contact", wide: true },
-  { key: "next", label: "Next follow up", wide: true },
-  { key: "added", label: "Added", wide: true, hidden: true },
+  { key: "last", label: "Last contact", wide: true, sort: "last" },
+  { key: "next", label: "Next follow up", wide: true, sort: "next" },
+  { key: "added", label: "Added", wide: true, hidden: true, sort: "added" },
   { key: "priority", label: "Priority", wide: true, hidden: true },
 ];
+// The order before any header click (newest first), so Added reads as sorted for screen readers.
+const LEAD_DEFAULT_SORT = { key: "added", dir: "desc" };
+// On a phone the date columns are folded under the name, so their sorts are offered in a Sort by picker instead.
+export const LEAD_SORT_CHOICES = [["added:desc", "Newest first"], ["added:asc", "Oldest first"], ["name:asc", "Name A to Z"], ["name:desc", "Name Z to A"], ["last:desc", "Last contact, latest first"], ["last:asc", "Last contact, earliest first"], ["next:asc", "Next follow up, soonest first"], ["next:desc", "Next follow up, latest first"]];
+// The table's order in words, read by screen readers from its caption even when the sorted column is hidden.
+export function leadSortCaption({ key, dir }) {
+  const label = key === "name" ? "name" : (LEAD_COLUMNS.find((c) => c.sort === key)?.label ?? "Added").toLowerCase();
+  return `Leads, sorted by ${label}, ${key === "name" ? (dir === "asc" ? "A to Z" : "Z to A") : dir === "asc" ? "earliest first" : "latest first"}`;
+}
 // Stages a group of leads can move to at once; Lost asks for a reason, so it stays one lead at a time.
 const BULK_STAGES = [["new", "New"], ["contacted", "Contacted"], ["qualified", "Qualified"], ["won", "Converted"]];
 const browserStore = () => { try { return window.localStorage; } catch { return null; } };
@@ -133,8 +142,11 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   // B3-03: filtered, counted and paged by the server across every lead this person may see. The board shows the
   // newest of each column; the list pages through all of them.
   const search = useSettled((query ?? "").trim());
-  const list = useServerPages("zella_leads_page", {
+  // A header click sorts on the server, across every lead that matches (null: the default, newest first).
+  const [sort, setSort] = useState(null);
+  const list = useServerPages("zella_leads_page_sorted", {
     p_business_id: workspace.id, p_filter: filter, p_source: source, p_assignee: assignee, p_query: search || null, p_view: view,
+    p_sort: sort?.key ?? "added", p_dir: sort?.dir ?? "desc",
   }, view === "pipeline" ? BOARD_SIZE : PAGE_SIZE);
   const { reload } = list;
   useEffect(() => { if (refreshKey) reload(); }, [refreshKey, reload]);
@@ -150,10 +162,10 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   // a selection belongs to the rows on screen: a new page, filter or view starts it again
   const pageIds = leads.map((p) => p.id).join(",");
   useEffect(() => { setSelected(new Set()); }, [pageIds, view]);
-  // and a new page, filter or search clears it at once, while the old rows may still be on screen, so a bulk action
+  // and a new page, filter, search or sort clears it at once, while the old rows may still be on screen, so a bulk action
   // can never reach rows of the page being left
   // the raw search, not the settled one, so typing clears the selection before the new results arrive
-  const selectionKey = [view, filter, source, assignee, (query ?? "").trim(), list.page].join("|");
+  const selectionKey = [view, filter, source, assignee, (query ?? "").trim(), sort?.key, sort?.dir, list.page].join("|");
   useEffect(() => { setSelected(new Set()); }, [selectionKey]);
   // Acts on each selected lead through the same server functions as the lead panel (the server checks every one),
   // then says exactly how many changed (bulkSummary): never a success it didn't confirm.
@@ -171,7 +183,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   }
   const term = makeTerm(workspace);
   const filtered = Boolean(search) || filter !== "all" || source !== "all" || assignee !== "all";
-  // Number cards: the server's own counts for this list (zella_leads_page), never made up.
+  // Number cards: the server's own counts for this list (zella_leads_page_sorted), never made up.
   const cards = data ? [
     { icon: "person_add", tone: "info", label: "New", value: columnCount("new"), note: "Still in the New stage" },
     { icon: "forum", tone: "warning", label: "In progress", value: columnCount("contacted") + columnCount("qualified"), note: "Contacted or qualified" },
@@ -207,9 +219,20 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
         <ChipSelect label="Source" value={source} onChange={setSource} lead={<Icon name="hub" size="sm" />}
           options={[["all", "All sources"], ...SOURCE_GROUPS]} />
         {view === "list" && (
+          <span className="ba-lead-sortpick">
+            <ChipSelect label="Sort by" value={`${(sort ?? LEAD_DEFAULT_SORT).key}:${(sort ?? LEAD_DEFAULT_SORT).dir}`} lead={<Icon name="sort" size="sm" />}
+              onChange={(v) => { const [key, dir] = v.split(":"); setSort(key === "added" && dir === "desc" ? null : { key, dir }); }}
+              options={LEAD_SORT_CHOICES} />
+          </span>
+        )}
+        {view === "list" && (
           <ColumnsMenu columns={LEAD_COLUMNS} shown={shownCols}
-            onToggle={(key) => updatePrefs({ ...prefs, columns: toggleColumn(LEAD_COLUMNS, prefs.columns, key) })}
-            onReset={() => updatePrefs({ ...prefs, columns: null })} />
+            onToggle={(key) => {
+              const next = toggleColumn(LEAD_COLUMNS, prefs.columns, key);
+              if (sort && !visibleColumns(LEAD_COLUMNS, next).some((c) => c.sort === sort.key)) setSort(null);
+              updatePrefs({ ...prefs, columns: next });
+            }}
+            onReset={() => { if (sort && !visibleColumns(LEAD_COLUMNS, null).some((c) => c.sort === sort.key)) setSort(null); updatePrefs({ ...prefs, columns: null }); }} />
         )}
         {roster.list.length > 0 && (
           <ChipSelect label="Assigned to" value={assignee} onChange={setAssignee} lead={<Icon name="person" size="sm" />}
@@ -217,7 +240,12 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
         )}
       </div>
 
-      {list.status === "loading" || (list.loading && !data) ? <ZellaLoader /> : list.status === "failed" ? null : !leads.length ? (
+      {list.status === "loading" || (list.loading && !data) ? <ZellaLoader /> : list.status === "failed" ? null : !leads.length && list.page > 0 ? (
+        <Empty icon="person_add" title="Nothing more on this page"
+          action={<button type="button" className="ba-btn sm" onClick={list.first}>Back to the first page</button>}>
+          Some leads were moved or removed since this list loaded.
+        </Empty>
+      ) : !leads.length ? (
         <Empty icon={filtered ? "search_off" : "person_add"} title={filtered ? "No matches" : "No leads yet"}>
           {filtered ? "Try a different search, or clear the filters." : "New leads from calls, your website and the team will appear here."}
         </Empty>
@@ -242,9 +270,12 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
         <section className="ba-panel ba-lead-panel">
           <div className={`ba-table-wrap${list.loading ? " zv-table-busy" : ""}`} tabIndex={0} aria-busy={list.loading || undefined}>
             <table className="ba-table ba-lead-table">
+              <caption className="zv-visually-hidden">{leadSortCaption(sort ?? LEAD_DEFAULT_SORT)}</caption>
               <thead><tr>
                 {canEdit && <th className="zv-col-select"><SelectAll disabled={bulkBusy} selected={selected} ids={leads.map((p) => p.id)} noun="leads" onToggleAll={() => setSelected(toggleAll(selected, leads.map((p) => p.id)))} /></th>}
-                {shownCols.map((c) => <th key={c.key} className={c.wide ? "ba-wide" : undefined}>{c.label}</th>)}
+                {shownCols.map((c) => (c.sort && view === "list"
+                  ? <SortHeader key={c.key} label={c.label} col={c.sort} sort={sort} fallback={LEAD_DEFAULT_SORT} onSort={setSort} className={c.wide ? "ba-wide" : undefined} />
+                  : <th key={c.key} scope="col" className={c.wide ? "ba-wide" : undefined}>{c.label}</th>))}
                 <th className="col-actions"><span className="zv-visually-hidden">Actions</span></th>
               </tr></thead>
               <tbody>
@@ -294,8 +325,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
               {bulkBusy && <span className="ba-muted" role="status">Updating…</span>}
             </BulkBar>
           )}
-          <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading || bulkBusy}
-            onPage={(n) => (n > list.page ? list.next() : list.prev())} noun="lead" />
+          <Pager page={list.shownPage} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading || bulkBusy}
+            onPage={(n) => (n > list.shownPage ? (list.page > list.shownPage ? list.reload() : list.next()) : list.prev())} noun="lead" />
         </section>
       )}
 
