@@ -1041,3 +1041,9 @@ test("Latest activity: the system records note speaks of the latest records only
   const ov = src("business/OverviewTab.jsx");
   assert.match(ov, /all\.length \? "The latest records are all automatic system records\. All activity lists them\." : "No activity recorded yet\."/);
 });
+
+test("Billing and Overview: no setup shortcut for a suspended business that isn't set up (CodeAnt on #816)", () => {
+  const bill = src("business/BillingTab.jsx"), ov = src("business/OverviewTab.jsx");
+  assert.match(bill, /choosePlan=\{canManage && !isCancelled && !\(b \?\? data\?\.business\)\?\.suspended_at && !setupDone \?/);
+  assert.match(ov, /\?\? \(canManage && !isCancelled && !b\?\.suspended_at && !isSetupDone\(b\.onboarding_status\)\n/);
+});

@@ -147,7 +147,7 @@ export default function BillingTab({ data, b, businessId, can, load, edit = () =
   return <BillingPage businessId={businessId} refresh={data} zone={zone} manager={manager} can={can} load={load} edit={edit} narrow={narrow}
     afterLive={wentLive(b ?? data?.business)}
     // before setup is finished the plan is chosen in the setup's plan step itself (as Verification's Upload opens its step)
-    choosePlan={canManage && !isCancelled && !setupDone ? () => onOpenSetup?.(businessId, "plan") : null} />;
+    choosePlan={canManage && !isCancelled && !(b ?? data?.business)?.suspended_at && !setupDone ? () => onOpenSetup?.(businessId, "plan") : null} />;
 }
 
 function BillingPage({ businessId, refresh, zone, manager, can, load, edit, narrow, afterLive, choosePlan }) {

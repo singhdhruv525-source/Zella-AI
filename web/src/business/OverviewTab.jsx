@@ -209,7 +209,7 @@ function BusinessInfoCard({ data, b, address, edit, canManage, isCancelled, onOp
     ["Business phone", b.phone ? formatPhone(b.phone) || b.phone : ""], ["Website", b.website], ["Address", address],
   ];
   // once setup is finished, the page's Edit (a live business confirms first); before, the business step itself
-  const action = edit("business", "Edit", true) ?? (canManage && !isCancelled && !isSetupDone(b.onboarding_status)
+  const action = edit("business", "Edit", true) ?? (canManage && !isCancelled && !b?.suspended_at && !isSetupDone(b.onboarding_status)
     ? <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id, "business")}>Edit</Button> : null);
   return (
     <KitCard>
