@@ -1,4 +1,4 @@
-// Development only (/dev/components): every Zella Voice building block in every state, in the look set on <html>.
+// Development only (/dev/components): every Zella Voice building block in every state, in the Zella Voice look.
 // Never in a production bundle: App.jsx imports it only when import.meta.env.DEV. All data here is example data.
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,6 @@ import { PageHeader } from "@/components/zv/PageHeader.jsx";
 import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { ADMIN_SECTIONS, SECTION_GROUPS } from "@/navigation/adminSections.js";
-import { updateAppearance } from "@/appearance.js";
 import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
 import { Icon } from "@/Icon";
 
@@ -37,8 +36,6 @@ const ROWS = [
   { id: 4, name: "Example Bistro", industry: "Restaurant", status: "Suspended", tone: "danger", calls: 12 },
 ];
 
-const LOOKS = [["zella", "Zella Voice"], ["classic", "Classic"], ["glass", "Glass"]];
-
 function Block({ id, title, children }) {
   return (
     <section data-block={id} aria-labelledby={`${id}-title`} className="zv tw:flex tw:flex-col tw:gap-4 tw:border-t tw:border-border tw:py-8">
@@ -49,12 +46,10 @@ function Block({ id, title, children }) {
 }
 
 export default function ComponentsPage() {
-  const [look, setLook] = useState(() => document.documentElement.dataset.zellaTheme || "zella");
   const [sort, setSort] = useState({ column: "name", dir: "asc" });
   const [page, setPage] = useState(1);
   const [email, setEmail] = useState("owner@example");
   const [notes, setNotes] = useState("");
-  const pick = (v) => { updateAppearance({ theme: v }); setLook(v); };
 
   return (
     <div className="owner-app">
@@ -95,13 +90,6 @@ export default function ComponentsPage() {
                 <input aria-label="Search businesses" placeholder="Search businesses" className="tw:min-w-0 tw:flex-1 tw:bg-transparent tw:text-base tw:text-foreground tw:outline-none" />
               </label>
               <Button variant="outline" size="icon" aria-label="Alerts (example)"><Icon name="notifications" size="sm" /></Button>
-              <div role="group" aria-label="Look" className="tw:flex tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-card tw:p-1">
-                {LOOKS.map(([v, label]) => (
-                  <Button key={v} size="sm" variant={look === v ? "secondary" : "ghost"} aria-pressed={look === v} className="tw:min-h-[var(--zella-tap-min)] tw:aria-pressed:bg-[var(--zella-nav-active)]" onClick={() => pick(v)}>
-                    {label}
-                  </Button>
-                ))}
-              </div>
             </div>
           </div>
         }

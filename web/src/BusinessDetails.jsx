@@ -1,17 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ZellaLoader } from "./ui/ZellaLoader";
 import "./OwnerPages.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Icon } from "./BusinessUI";
-import { Pill } from "./OwnerOverview";
-import { vitalTiles } from "./business/vitals";
-import IndustryArt from "./admin/spaces/IndustryArt.jsx";
-import LiveLight from "./admin/spaces/LiveLight.jsx";
-import { identityOf } from "./admin/spaces/identity.js";
-import { JourneyBar, NextStep } from "./admin/spaces/BusinessPreview.jsx";
-import { checksOf, journeyOf, nextStepOf, statusOf } from "./business/journey.js";
-import { billingHint, groupedTabs, sectionHints } from "./business/sections.js";
-import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { displayIdentity, industryIcon } from "./admin/spaces/identity.js";
+import { checksOf } from "./business/journey.js";
+import { billingHint, sectionHints } from "./business/sections.js";
+import { headerView, tabRow } from "./business/header.js";
+import BusinessHeader from "./business/BusinessHeader.jsx";
+import { formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError, rpc, useLoad } from "./admin/adminOps";
 import { DAYS } from "./business/shared";
 import { DEFAULT_TAB, DETAIL_TABS } from "./business/tabs";
@@ -32,13 +31,31 @@ import { railHint, showLocations } from "./business/locations.js";
 import "./business/businessDetail.css";
 import { CloseButton, Popup, Saving } from "./ui/Popup";
 import { Alert, BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
-import TopTabs from "./ui/TopTabs";
 import { inviteEmailsLive as switchOf, ownerResendBody, ownerResendNext } from "./copy/inviteOutcome";
 
 const TAB_COMPONENTS = {
   overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
   phone: PhoneTab, automations: AutomationsTab, calls: CallsTab, activity: ActivityTab, locations: LocationsTab,
 };
+
+// The page's notices under the header card, kit styled: what happened (role status) or what went wrong (role alert),
+// always in words; the tone only supports them (UX-14).
+const BANNER_TONES = {
+  success: "tw:border-[var(--zella-success-border)] tw:bg-[var(--zella-success-bg)]",
+  warning: "tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)]",
+  danger: "tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]",
+  info: "tw:border-border tw:bg-[var(--zella-alt)]",
+};
+const BANNER_ICONS = { success: "check_circle", warning: "warning", danger: "error", info: "info" };
+function Banner({ tone = "info", alert = false, children, action }) {
+  return (
+    <div role={alert ? "alert" : "status"} className={cn("zv tw:flex tw:flex-wrap tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-control)] tw:border tw:px-4 tw:py-3 tw:text-sm tw:text-foreground", BANNER_TONES[tone])}>
+      <Icon name={BANNER_ICONS[tone]} size="sm" />
+      <div className="tw:min-w-0 tw:flex-[1_1_240px]">{children}</div>
+      {action}
+    </div>
+  );
+}
 
 
 // can(permission): what the signed in admin may do (hasPermission in adminPermissions.js). Write buttons show only with
@@ -85,15 +102,22 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const locAction = onLocation ? locationAction : ownLocation.action;
   const goLocation = onLocation ?? ((id, action = null) => setOwnLocation({ id, action }));
 
+  // only the newest read lands: a Refresh started before a save can't finish after it and put back the old answer
+  // (CodeAnt on #804: a stale size would then make the next size save fail its expectedSize check)
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++loadSeq.current;
     setLoading(true);
     setError("");
     try {
-      setData(await callOwnerFunction("business_detail", { businessId }));
+      const answer = await callOwnerFunction("business_detail", { businessId });
+      if (mine === loadSeq.current) setData(answer);
     } catch (err) {
-      setError(friendlyError(err));
+      // the page keeps its last answer under the error; a fresh copy of it still makes the cards with their own
+      // reads (Recent calls, staff notes: reloadWith) read again, as a Refresh asks (CodeAnt on #804)
+      if (mine === loadSeq.current) { setError(friendlyError(err)); setData((d) => (d ? { ...d } : d)); }
     } finally {
-      setLoading(false);
+      if (mine === loadSeq.current) setLoading(false);
     }
   }, [businessId]);
 
@@ -147,8 +171,6 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const enabledModules = data.modules.filter((m) => m.enabled);
   const enabledAutomations = data.automations.filter((a) => a.status !== "disabled");
   const setupDone = isSetupDone(b.onboarding_status);   // the same rule as the Businesses list (BIZ-24)
-  const state = businessState(b);
-  const heroId = identityOf({ identity: data.industryIdentity });
   const isCancelled = Boolean(b.cancelled_at);
   const isSuspended = Boolean(b.suspended_at);
   const isLive = b.onboarding_status === "active" && !isSuspended && !isCancelled;
@@ -238,21 +260,26 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   if (billHint) hints.billing = billHint.text;
   const shown = tabs.some((t) => t.slug === tab) ? tab : DEFAULT_TAB;
   const Panel = TAB_COMPONENTS[shown] ?? OverviewTab;
+  // the server's go live checks (journey.js, the same as the Businesses list and preview) and the header card's words:
+  // one honest status (statusOf: Live only when every check is done and the AI receptionist answers), the line, the
+  // facts and Edit setup (business/header.js)
+  const checks = checksOf(data);
+  const view = headerView(data, { canManage, canLifecycle });
+  // the section tabs in one row; a hint is in the tab's name ("People, No owner") and shows as a dot
+  const tabItems = tabRow(tabs, hints, { locations: locHint?.tone, billing: billHint?.tone });
   // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
   // step: the wizard step to open (wizardProgress.js), or none for where setup resumes
-  // the same journey and next step as the Businesses desk's preview (journey.js, from the server's checks)
-  const checks = checksOf(data);
-  const nextStep = nextStepOf(checks.rows, checks.live, checks);
-  // one honest status: coral Live only when every check is done and the AI receptionist answers
-  const status = statusOf(checks, r?.status);
   const openSetup = (id = b.id, step = null) => {
     setSetupStep(step);
     if (isLive) setPending("editLive"); else onOpenSetup(id, step);
   };
   // An Edit button for a card: it opens that card's setup step. Only once setup is finished (before that, Continue setup
   // in the header walks through the steps in order), never on a canceled business, and only with businesses.manage.
-  const edit = (step, text = "Edit") => (canManage && !isCancelled && setupDone
-    ? <button type="button" className="owner-secondary-button op-small" onClick={() => openSetup(b.id, step)}>{text}</button>
+  // kit: the kit's small outline button, for the Overview's kit cards; the other tabs keep theirs.
+  const edit = (step, text = "Edit", kit = false) => (canManage && !isCancelled && setupDone
+    ? (kit
+      ? <Button type="button" variant="outline" size="sm" onClick={() => openSetup(b.id, step)}>{text}</Button>
+      : <button type="button" className="owner-secondary-button op-small" onClick={() => openSetup(b.id, step)}>{text}</button>)
     : null);
   // The header's Manage menu (businesses.lifecycle): the same confirm dialogs as before, now at the top of the page.
   const manageItems = !isCancelled && canLifecycle ? [
@@ -268,8 +295,13 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup: openSetup, businessId, load, telnyx, hoursSet, address, setupDone, can, edit,
     locations: locs, locationId: locId, onLocation: (id) => goLocation(id), setTab, onCloseFlow: (id) => goLocation(id, "close"),
     locNotice, setLocNotice, inviteEmailsLive, switchOwner: switchRead.data?.approver === true,
-    emailsOffOpen, setEmailsOffOpen,
+    emailsOffOpen, setEmailsOffOpen, checks, phase: view.phase,
+    // Latest activity on the Overview shows exactly when the Activity tab does (BIZ-04)
+    activityShown: tabs.some((t) => t.slug === "activity"),
   };
+  const refresh = () => { load(); locs.reload(); billRead.reload(); switchRead.reload?.(); };
+  // the header's "more" menu: Refresh, then the Manage items (businesses.lifecycle), each through its confirm dialog
+  const menu = [{ key: "refresh", label: loading ? "Loading…" : "Refresh", detail: "Loads this business again.", disabled: loading, run: refresh }, ...manageItems];
   // closing a location is a full page flow (SEC-18, UX-6), in place of the business page
   if (shown === "locations" && locId && locAction === "close") {
     // keyed by the location: a new location starts the flow afresh, so no preview, clash choice or step from another
@@ -279,138 +311,42 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   }
 
   return (
-    <section className="owner-page bd-page">
-      {/* The business page (owner decision MA6, the approved top tabs mock-up): a header band in the industry's colors
-          with the business, its status and the page's actions, then one pinned row of the sections grouped as Run it,
-          Set up, Money and support; the open section gets the full width. Compact on scroll or on a phone, Edit setup
-          and Refresh move into Manage. */}
-      <TopTabs
-        tint="ind"
-        tintStyle={{ "--zt-t": heroId.tint, "--zt-k": heroId.ink, "--zt-d": heroId.deep }}
-        label={b.name}
-        back={{ label: "Businesses", onClick: onBack }}
-        mark={<IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="zt-art" />}
-        eyebrow={`${data.industryName ?? ""}${b.city ? `, ${b.city}` : ""}`}
-        title={b.name}
-        chips={[
-          status?.tone === "live" ? <LiveLight key="status" live label={status.label} /> : status ? <Pill key="status" tone={status.tone}>{status.label}</Pill> : <Pill key="status" tone={state.tone}>{state.label}</Pill>,
-          <Pill key="workspace" tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>,
-          <Pill key="receptionist" tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>,
-        ]}
-        actions={[
-          // BIZ-06: setup can't be finished while suspended (the server refuses too). COM-04 option B: on a live
-          // business, changes reach the next call, so the admin confirms first.
-          // secondary: the screen's one primary action is the next step card (design review, UX-7)
-          !isCancelled && canManage && {
-            key: "setup", fold: "compact",
-            menu: isSuspended && !setupDone ? null : { label: setupDone ? "Edit setup" : "Continue setup", detail: "Opens this business's setup.", run: () => openSetup() },
-            node: (
-              <button type="button" className="owner-secondary-button" disabled={isSuspended && !setupDone}
-                title={isSuspended && !setupDone ? "Reactivate the business before finishing setup" : undefined}
-                onClick={() => openSetup()}>
-                {setupDone ? "Edit setup" : "Continue setup"}
-              </button>
-            ),
-          },
-          {
-            key: "refresh", fold: "phone",
-            menu: loading ? null : { label: "Refresh", detail: "Loads this business again.", run: () => { load(); locs.reload(); billRead.reload(); } },
-            node: (
-              <button type="button" className="owner-secondary-button" onClick={() => { load(); locs.reload(); billRead.reload(); }} disabled={loading}>
-                {loading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}
-              </button>
-            ),
-          },
-        ].filter(Boolean)}
-        menu={{ items: manageItems, disabled: busy }}
-        // Sections (WAI-ARIA tabs): Left, Right, Home and End move between them, one tab stop, each panel labelled by
-        // its tab. The group names are only visual; each tab's name carries what's missing ("People, No owner").
-        tabs={{
-          label: "Business sections", idPrefix: "bd", current: shown, onSelect: (slug) => setTab(slug), controls: (slug) => `bd-panel-${slug}`,
-          groups: groupedTabs(tabs).map((g) => ({
-            key: g.key, label: g.label,
-            tabs: g.tabs.map((t) => ({ key: t.slug, label: t.label, hint: hints[t.slug], quiet: (t.slug === "locations" && locHint?.tone === "quiet") || (t.slug === "billing" && billHint?.tone === "quiet"),
-              tone: t.slug === "billing" ? billHint?.tone : undefined })),
-          })),
-        }}
-      />
+    <section className="owner-page zv tw:flex tw:flex-col tw:gap-4 tw:[&>*]:min-w-0 bd-page">
+      {/* The business page (owner-approved mock-up, the kit's User Profile page): a header card with the business, its
+          honest status, its facts and actions, and the row of section tabs along its bottom edge; then the page's
+          notices; then the open section. */}
+      <BusinessHeader name={b.name} view={view} icon={industryIcon(displayIdentity({ identity: data.industryIdentity }).art)}
+        onBack={onBack} onEdit={() => openSetup()} menu={menu} busy={busy}
+        tabs={tabItems} current={shown} onSelect={(slug) => setTab(slug)} />
 
-      <div className="sp-bmain">
-      {/* Locations starts with its own header card (approved mock-up) */}
-      {shown !== "locations" && <div className="sp-bpage-head">
-        <h2 className="sp-bpage-title">{tabs.find((t) => t.slug === shown)?.label}</h2>
-        {/* the Billing tab is about money only; its setup progress moved to the business Overview (owner decision AA37) */}
-        {shown !== "billing" && <JourneyBar steps={journeyOf(checks.rows, checks.live)} />}
-      </div>}
-      {shown === "overview" && (
-        <>
-          {!isCancelled && (
-            <NextStep step={nextStep} canManage={canManage} noOpen
-              onDo={() => (nextStep.action.tab ? setTab(nextStep.action.tab) : nextStep.action.setup ? openSetup() : null)} />
-          )}
-      <dl className="bd-vitals">
-        {vitalTiles(data).map((t) => (
-          <div key={t.label} className={`bd-vital${t.tone ? ` bd-vital--${t.tone}` : ""}`}>
-            <dt>{t.label}</dt>
-            <dd>
-              <strong>{t.value}</strong>
-              {typeof t.progress === "number" && (
-                <span className="bd-vital-bar" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(t.progress * 100)}>
-                  <span style={{ width: `${Math.round(t.progress * 100)}%` }} />
-                </span>
-              )}
-              {t.note && <span className="bd-vital-note">{t.note}</span>}
-            </dd>
-          </div>
-        ))}
-      </dl>
-        </>
-      )}
-      {shown !== "overview" && shown !== "locations" && shown !== "billing" && !isCancelled && nextStep.action.tab !== shown && (
-        <p className="sp-bpage-next">Next for this business: <b>{nextStep.title}</b>. {nextStep.note}.</p>
-      )}
       {!isCancelled && canManage && isSuspended && !setupDone && (
-        <p className="op-muted bd-hint">Continue setup is off while this business is suspended. Reactivate it first.</p>
+        <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Continue setup is off while this business is suspended. Reactivate it first.</p>
       )}
-
-      {notice && <div className="ic-notice" role="status">{notice}</div>}
-      {error && <div className="owner-form-error op-gap">{error}</div>}
+      {notice && <Banner tone="success">{notice}</Banner>}
+      {error && <Banner tone="danger" alert>{error}</Banner>}
 
       {isSuspended && !isCancelled && (
-        <div className="ic-warning op-gap">
-          <span>
-            Suspended {formatDateTime(b.suspended_at)}{b.suspension_reason ? `: ${b.suspension_reason}` : ""}.
-            The workspace, AI receptionist and automations are stopped.
-          </span>
-          {canLifecycle && (
-            <div>
-              <button type="button" className="owner-primary-button op-small" onClick={() => setPending("reactivate")} disabled={busy}>
-                Reactivate
-              </button>
-            </div>
-          )}
-        </div>
+        <Banner tone="danger" action={canLifecycle && (
+          // while suspended, reactivating is the page's one main action (Edit setup steps back, UX-7)
+          <Button type="button" size="sm" onClick={() => setPending("reactivate")} disabled={busy}>Reactivate</Button>
+        )}>
+          Suspended {formatDateTime(b.suspended_at)}{b.suspension_reason ? `: ${b.suspension_reason}` : ""}.
+          The workspace, AI receptionist and automations are stopped.
+        </Banner>
       )}
       {b.cancel_at && !isCancelled && (
-        <div className="ic-warning op-gap">
-          <span>
-            Cancels on {formatDate(b.cancel_at)}{b.cancellation_reason ? `: ${b.cancellation_reason}` : ""}.
-            Everything keeps working until then.
-          </span>
-          {canLifecycle && (
-            <div>
-              <button type="button" className="owner-secondary-button op-small" onClick={() => setPending("undo")} disabled={busy}>
-                Undo cancellation
-              </button>
-            </div>
-          )}
-        </div>
+        <Banner tone="warning" action={canLifecycle && (
+          <Button type="button" variant="outline" size="sm" onClick={() => setPending("undo")} disabled={busy}>Undo cancellation</Button>
+        )}>
+          Cancels on {formatDate(b.cancel_at)}{b.cancellation_reason ? `: ${b.cancellation_reason}` : ""}.
+          Everything keeps working until then.
+        </Banner>
       )}
       {isCancelled && (
-        <div className="wiz-note op-gap">
+        <Banner tone="info">
           Canceled on {formatDate(b.cancelled_at)}{b.cancellation_reason ? `: ${b.cancellation_reason}` : ""}.
           Its workspace, AI receptionist and automations are off. Under the retention policy, its data is deleted 30 days after cancellation.
-        </div>
+        </Banner>
       )}
 
       {/* a business action in a side panel (the pop-up system, owner decision MA3): what happens, an optional reason, then the
@@ -443,7 +379,6 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           {t.slug === shown && <Panel {...panelProps} />}
         </div>
       ))}
-      </div>
     </section>
   );
 }
