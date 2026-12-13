@@ -30,15 +30,17 @@ export function GoLiveReadinessCard({ readiness, activation }) {
     return <section className="owner-panel op-card op-wide"><div className="owner-panel-heading"><div><h2>Go live readiness</h2></div></div><div className="op-card-body"><Empty>{NOT_AVAILABLE}</Empty></div></section>;
   }
   const pct = g.total ? Math.round((100 * g.done) / g.total) : 0;
+  // no checklist (no businesses.manage, or an older server): the ladder alone is only part of the list (CodeAnt on #804)
+  const partial = !list;
   return (
     <section className="owner-panel op-card op-wide bd-golive" aria-labelledby="bd-golive-title">
       <div className="owner-panel-heading">
         <div>
           <h2 id="bd-golive-title">Go live readiness</h2>
-          <p>{goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p>
+          <p>{partial ? "Some go live checks aren't shown to you, so this isn't the full list." : goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p>
         </div>
         <div className="bd-golive-progress">
-          <strong>{g.done} of {g.total} done</strong>
+          <strong>{partial ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong>
           <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
             <div style={{ width: `${pct}%` }} />
           </div>

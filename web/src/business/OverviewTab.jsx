@@ -123,7 +123,7 @@ function ReadyCard({ data, checks }) {
           </DialogTrigger>
           <DialogContent className="tw:max-h-[90vh] tw:overflow-y-auto tw:sm:max-w-3xl">
             <DialogTitle className="tw:sr-only">Go live readiness</DialogTitle>
-            <DialogDescription className="tw:sr-only">Every go live check for this business, as the server reported it.</DialogDescription>
+            <DialogDescription className="tw:sr-only">{partial ? "Only the go live checks shown to you, as the server reported them. Some aren't shown to you." : "Every go live check for this business, as the server reported it."}</DialogDescription>
             <GoLiveReadinessCard readiness={data.readiness} activation={data.activation} />
           </DialogContent>
         </Dialog>
