@@ -225,7 +225,7 @@ test("Support tab: the newest tickets in a kit table with the Support page's wor
   assert.match(tab, /<StatusBadge tone=\{STATUS_TONE\[t\.status\] \?\? "neutral"\}>\{text\(STATUSES, t\.status\)\}<\/StatusBadge>/);
   for (const head of ["Ticket", "Opened", "Priority", "Status"]) assert.match(tab, new RegExp(`<TableHead[^>]*>${head}</TableHead>`), head);
   // a full list of 10 says it is the latest 10; none is an empty block that says what will appear
-  assert.match(tab, /The latest \$\{SHOWN_TICKETS\} are shown\./);
+  assert.match(tab, /of the latest \$\{SHOWN_TICKETS\} are open or in progress\./);
   assert.match(tab, /<EmptyBlock icon="support_agent" title="No support tickets yet">/);
   assert.match(tab, /import \{ SHOWN_TICKETS, wentLive \} from "\.\/sectionKit\.js";/);
 });
@@ -823,4 +823,9 @@ test("CodeAnt on #816: a failed read is said as not loaded, and a receptionist n
   // business_detail can't tell a failed connections read from one not switched on: the words cover both
   assert.match(src("business/PhoneTab.jsx"), /Connection checks didn't load, or aren't switched on yet\. Refresh to try again, or ask the Zella Voice team\./);
   assert.match(src("business/ReceptionistTab.jsx"), /r\.status === "active" \? "Live" : r\.status === "missing" \? "Not set up" : "Off, not connected"/);
+});
+
+test("CodeAnt on #816: with a full page of tickets, the open count is said of the latest ten, never as the total", () => {
+  const tab = readFileSync(new URL("../src/business/SupportTab.jsx", import.meta.url), "utf8");
+  assert.match(tab, /tickets\.length >= SHOWN_TICKETS \? `\$\{open\} of the latest \$\{SHOWN_TICKETS\} are open or in progress\. ` : `\$\{open\} open or in progress\. `/);
 });

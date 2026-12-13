@@ -80,7 +80,7 @@ export default function SupportTab({ data, b, can, businessId }) {
   return (
     <Section flush title="Support tickets"
       description={tickets.length
-        ? `${open} open or in progress. ${tickets.length >= SHOWN_TICKETS ? `The latest ${SHOWN_TICKETS} are shown. ` : ""}Answering, assigning and notes happen in Support.`
+        ? `${tickets.length >= SHOWN_TICKETS ? `${open} of the latest ${SHOWN_TICKETS} are open or in progress. ` : `${open} open or in progress. `}Answering, assigning and notes happen in Support.`
         : "Requests this business sends to Zella Voice."}
       action={can?.("support.manage") && <Button type="button" variant="outline" size="sm" onClick={() => navigate("/support")}>Open Support</Button>}>
       {tickets.length ? (
