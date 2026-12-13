@@ -70,7 +70,8 @@ html[data-zella-theme="glass"]:has(.ba-root, .owner-app) {
   --zella-lift: 0 24px 60px rgba(0, 0, 0, 0.5);
 
   --glass-blur: blur(20px) saturate(150%);
-  --glass-solid: rgba(28, 24, 22, 0.94);   /* menus and dialogs: almost opaque, so text over text stays readable */
+  --glass-solid: rgba(28, 24, 22, 0.94);
+  --zella-surface-solid: var(--glass-solid);   /* menus and dialogs: almost opaque, so text over text stays readable */
   --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
