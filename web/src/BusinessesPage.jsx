@@ -345,7 +345,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
             </div>
           )}
 
-          <div className="tw:mt-auto tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:px-5 tw:py-3">
+          <div data-list-footer className="tw:mt-auto tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:px-5 tw:py-3">
             <span className="tw:text-sm tw:text-muted-foreground tw:tabular-nums">{footerText({ list, loading, loadedAt, filtered, stats, stale })}</span>
             {loadedAt && list.total > PAGE_SIZE && (
               <div className="tw:flex tw:items-center tw:gap-1">

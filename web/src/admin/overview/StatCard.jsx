@@ -12,7 +12,7 @@ export function StatCard({ label, value, note, href, onClick }) {
         {href || onClick ? <CardAction><Icon name="chevron_right" size="sm" className="tw:text-muted-foreground" /></CardAction> : null}
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-1 tw:px-5">
-        <span className="tw:font-[family-name:var(--zella-display,var(--zella-font))] tw:text-[28px] tw:font-semibold tw:leading-none tw:tracking-[-0.02em] tw:tabular-nums">{value}</span>
+        <span data-stat-value className="tw:font-[family-name:var(--zella-display,var(--zella-font))] tw:text-[28px] tw:font-semibold tw:leading-none tw:tracking-[-0.02em] tw:tabular-nums">{value}</span>
         {note ? <span className="tw:text-sm tw:text-muted-foreground">{note}</span> : null}
       </CardContent>
     </Card>
