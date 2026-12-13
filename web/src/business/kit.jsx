@@ -246,3 +246,19 @@ export function CheckRow({ ok, later, notNeeded, pending, title, detail }) {
     </li>
   );
 }
+
+// "Details": a fold for what a section keeps but doesn't lead with (diagnostics, admin settings, full lists), closed
+// until opened (owner-approved density, compare/differences.md 13 Dec 2026). The summary is a 44px target (UX-19).
+export function Details({ title = "Details", note, children, defaultOpen = false }) {
+  return (
+    <Card className="tw:min-w-0 tw:gap-0 tw:py-0">
+      <details className="tw:group" open={defaultOpen || undefined}>
+        <summary className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:list-none tw:items-center tw:justify-between tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:px-6 tw:py-3 tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:[&::-webkit-details-marker]:hidden">
+          <span className="tw:min-w-0"><span className="tw:block tw:text-sm tw:font-semibold tw:text-foreground">{title}</span>{note && <span className="tw:block tw:text-sm tw:text-muted-foreground">{note}</span>}</span>
+          <Icon name="expand_more" size="sm" className="tw:shrink-0 tw:motion-safe:transition-transform tw:group-open:rotate-180" />
+        </summary>
+        <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4 tw:border-t tw:p-4 tw:sm:p-6">{children}</div>
+      </details>
+    </Card>
+  );
+}

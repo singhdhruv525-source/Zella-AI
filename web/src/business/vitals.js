@@ -56,9 +56,10 @@ export const initials = (name) => String(name ?? "").trim().split(/\s+/).slice(0
 // The page's four stat cards (owner-approved mock-up). Before live: owner, plan, phone number and calls.
 export const setupTiles = (data) => [ownerTile(data), planTile(data), numberTile(data), callsTile(data)];
 
-// After live: calls (all time), open support tickets, open alerts and plan, each from what business_detail sent. The
-// server sends the newest 10 tickets, so a full list says its count is of those. No figure is made up: there is no
-// "last 30 days" or "answered by the AI" count in the data.
+// After live (owner-approved density, 13 Dec 2026): calls in the last 30 days and how many the AI answered, from a real
+// read of those calls (calls30: the Overview's zella_admin_calls read, last 30 days, up to 100 rows), then open support
+// tickets and open alerts from business_detail. The server sends the newest 10 tickets, so a full list says its count is
+// of those. No figure is made up: a read that failed, or more calls than it holds, is Not available.
 const TICKETS_SENT = 10;
 const OPEN_TICKETS = new Set(["open", "in_progress"]);
 export function ticketsTile(data) {
@@ -76,4 +77,21 @@ export function alertsTile(data) {
   const capped = Array.isArray(a.rows) && a.rows.length >= ALERTS_SENT && a.count === a.rows.length;
   return { label: "Open alerts", value: a.count.toLocaleString("en-US") + (capped ? "+" : ""), note: a.count ? "Not resolved" : "Nothing needs attention", tone: a.count ? "warning" : undefined };
 }
-export const liveTiles = (data) => [callsTile(data), ticketsTile(data), alertsTile(data), planTile(data)];
+export function calls30Tile(data, read) {
+  const label = "Calls, last 30 days";
+  if (!read) return { label, value: "Not available", note: "" };
+  if (read.loading && !read.data) return { label, value: "Loading…", note: "" };
+  const total = Number(read.data?.total);
+  if (read.error || !Number.isFinite(total)) return { label, value: "Not available", note: "Couldn't be read" };
+  const all = typeof data?.callCount === "number" ? `${data.callCount.toLocaleString("en-US")} all time` : "";
+  return { label, value: total.toLocaleString("en-US"), note: total ? all : "No calls in the last 30 days" };
+}
+export function answeredTile(read) {
+  const label = "Answered by the AI";
+  const rows = read?.data?.rows, total = Number(read?.data?.total);
+  if (!read || read.error || !Array.isArray(rows) || !Number.isFinite(total)) return { label, value: read?.loading ? "Loading…" : "Not available", note: "" };
+  if (rows.length < total) return { label, value: "Not available", note: "Over 100 calls, see AI and phone" };
+  const n = rows.filter((r) => r?.ai_handled === true).length;
+  return { label, value: n.toLocaleString("en-US"), note: total ? `${Math.round((100 * n) / total)}% of calls` : "No calls in the last 30 days" };
+}
+export const liveTiles = (data, calls30) => [calls30Tile(data, calls30), answeredTile(calls30), ticketsTile(data), alertsTile(data)];

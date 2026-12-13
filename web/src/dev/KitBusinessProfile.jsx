@@ -28,9 +28,9 @@ const LIVE = {
   tabs: [["Overview"], ["Calls", "128"], ["Automations"], ["Activity"], ["AI receptionist"], ["Phone & integrations"],
     ["People", "3"], ["Configuration"], ["Locations"], ["Billing"], ["Support", "1"]],
   // the four cards the real page draws (business/vitals.js liveTiles): there is no 30 day or answered by the AI count
-  stats: [["Calls", "1,284", "All time"], ["Open support tickets", "1", "Open or in progress"],
-    ["Open alerts", "0", "Nothing needs attention"], ["Plan", "Growth", "Monthly, version 2"]],
-  activity: [["Owner changed opening hours", "Saturday now 9 AM to 1 PM", "2 hours ago"], ["Plan renewed", "Growth plan, monthly", "Dec 1, 2026"],
+  stats: [["Calls, last 30 days", "128", "1,284 all time"], ["Answered by the AI", "119", "93% of calls"],
+    ["Open support tickets", "1", "Open or in progress"], ["Open alerts", "0", "Nothing needs attention"]],
+  activity: [["Owner changed opening hours", "Saturday now 9 AM to 1 PM", "2 hours ago"], ["Plan renewed", "Nova plan, monthly", "Dec 1, 2026"],
     ["Staff member added", "Second technician", "Nov 28, 2026"]],
 };
 const CHECKS = [
@@ -104,7 +104,7 @@ function PlanUsage() {
     <Card>
       <CardHeader>
         <H2>Plan and usage</H2>
-        <CardDescription>Growth plan, monthly. This period Dec 1 to Dec 31.</CardDescription>
+        <CardDescription>Nova plan, monthly. This period Dec 1 to Dec 31.</CardDescription>
         <CardAction><Button variant="ghost" size="sm">Billing</Button></CardAction>
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-2 tw:text-sm">

@@ -5,7 +5,9 @@
 // already sent; nothing here decides a rule (NN-6), and a read that failed or wasn't sent is never shown as empty or 0
 // (UX-1). Pure: web/tests/businessSectionKit.test.mjs.
 import { humanize } from "../copy/labels.js";
-import { formatCount, formatDateTime, formatDuration } from "../lib/format.js";
+import { formatCount, formatDateTime } from "../lib/format.js";
+import { actionLabel } from "../copy/auditActions.js";
+import { usdCents } from "../lib/extraLines.js";
 
 // After live: the server marked the business live (onboarding active), also while suspended or canceled. The Overview
 // uses the same rule for its layout (OverviewTab.jsx), so every section follows the page.
@@ -21,58 +23,103 @@ export const SECTION_CHECKS = Object.freeze({
   billing: ["payment"],
 });
 
-// What the section is for before live, said after its checks (never a promise the server didn't make).
+// What the section is for before live, said after its count (never a promise the server didn't make).
 const BEFORE_LIVE = {
   receptionist: "It answers calls only after this business goes live.",
   phone: "Calls reach the AI receptionist only after this business goes live.",
   people: "The owner gets an email to join and can then invite their team.",
-  automations: "Nothing is sent before go live. Paused automations start when this business goes live.",
+  automations: "Automations that are set up start when this business goes live.",
   configuration: "Modules and record types can be changed at any time.",
   billing: "Nothing is charged until the business goes live and payments are switched on.",
 };
+// the strip's lead while a section's checks are open (owner-approved mock-ups: one short sentence, then the count)
+const LEAD = {
+  receptionist: "The AI receptionist isn't set up yet.",
+  phone: "Connections are needed before go live.",
+  people: "The owner hasn't joined yet.",
+  automations: "Nothing is sent before go live.",
+  configuration: "Configuration isn't finished yet.",
+  billing: "No first payment yet.",
+};
 
-// The section's to do strip before live, from the server's checks only. checks: checksOf(data). Returns null when the
-// server sent no checks for this section (they aren't shown to this admin, or an older server): the strip then says
-// only what the section is for, never that something is done.
+// The section's to do strip before live, from the server's checks only. checks: checksOf(data). The strip is short: a
+// lead and a count; the checks themselves are on the Overview's Ready to go live card. With no checks sent for this
+// section (not shown to this admin, or an older server) it says only what the section is for, never that something is
+// done. A partial list (checksOf partial) is counted as shown.
 export function sectionTodo(checks, section) {
   const keys = SECTION_CHECKS[section] ?? [];
   const note = BEFORE_LIVE[section] ?? "";
   const rows = Array.isArray(checks?.rows) ? checks.rows.filter((r) => keys.includes(r.key)) : [];
-  if (!rows.length) return { open: null, title: "", text: note, rows: [] };
-  // a partial list (checksOf partial: only the readiness ladder answered) is said as shown, never as the whole
   const part = checks?.partial === true;
-  const shown = part ? "shown " : "";
   const more = part ? " Some checks aren't shown here." : "";
+  if (!rows.length) return { open: null, title: section === "automations" ? LEAD.automations : "", text: note, rows: [] };
   const open = rows.filter((r) => !r.ok);
-  if (!open.length) {
-    const title = rows.length === 1 ? `Its ${shown}go live check is done.` : `All ${rows.length} of its ${shown}go live checks are done.`;
-    return { open: 0, title, text: `${note}${more}`.trim(), rows };
-  }
-  const titles = open.map((r) => r.title).join(", ");
-  return {
-    open: open.length,
-    title: `${open.length} of ${rows.length} ${shown}go live ${rows.length === 1 ? "check" : "checks"} left:`,
-    text: `${titles}. ${note}${more}`.trim(),
-    rows,
-  };
+  const done = rows.length - open.length;
+  const count = `${done} of ${rows.length} ${part ? "shown " : ""}go live ${rows.length === 1 ? "check" : "checks"} done.`;
+  if (!open.length) return { open: 0, title: section === "automations" ? LEAD.automations : count, text: `${note}${more}`.trim(), rows };
+  return { open: open.length, title: LEAD[section] ?? count, text: `${count} ${note}${more}`.trim(), rows };
 }
 
 // ---------------------------------------------------------------- Calls
 // The Calls tab's rows: when (with direction), what happened, status and length. The read (zella_admin_calls) also sends
 // a masked caller and the business's number; neither is copied here, so no caller number, masked or not, reaches the
 // screen (owner, 13 Dec 2026; PRV-7, BIZ-22).
-const CALL_TONE = { completed: "success", answered: "success", missed: "danger", failed: "danger" };
-export function callRows(rows) {
+// The words of a call, as the mock-ups write them: the day said relative to today on the business's own clock (DB-10),
+// what happened as a sentence, the status as Answered, Transferred, Missed or No answer, the length in whole minutes.
+const dayKey = (ms, tz) => new Date(ms).toLocaleDateString("en-CA", { timeZone: tz });
+const clockText = (ms, tz) => new Date(ms).toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+const zoneOf = (tz) => { try { new Date().toLocaleString("en-US", { timeZone: tz }); return tz; } catch { return "America/New_York"; } };
+export function callWhen(at, tz = "America/New_York", now = Date.now()) {
+  const t = at ? new Date(at).getTime() : NaN;
+  if (!Number.isFinite(t)) return "Not recorded";
+  const z = zoneOf(tz || "America/New_York");
+  const day = dayKey(t, z);
+  if (day === dayKey(now, z)) return `Today, ${clockText(t, z)}`;
+  if (day === dayKey(now - 864e5, z)) return `Yesterday, ${clockText(t, z)}`;
+  const sameYear = day.slice(0, 4) === dayKey(now, z).slice(0, 4);
+  const date = new Date(t).toLocaleDateString("en-US", { timeZone: z, month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
+  return `${date}, ${clockText(t, z)}`;
+}
+// the one transfer state that reached a person (calls_transfer_status_chk)
+const TRANSFERRED = new Set(["connected"]);
+const OUTCOME_WORDS = { booked: "Booked an appointment", left_message: "Took a message", resolved: "Answered a question", callback_needed: "Needs a callback",
+  wrong_number: "Wrong number", spam: "Spam" };
+export function callWhat(r) {
+  if (TRANSFERRED.has(r?.transfer_status)) return "Transferred to a person";
+  if (r?.status === "missed" || r?.status === "failed") return r?.direction === "outbound" ? "Callback not reached" : "Missed call";
+  if (r?.outcome && OUTCOME_WORDS[r.outcome]) return OUTCOME_WORDS[r.outcome];
+  if (r?.outcome) return humanize(r.outcome);
+  return "No outcome recorded";
+}
+export function callStatusOf(r) {
+  if (!r?.status) return { word: "Not recorded", tone: "neutral" };
+  if ((r.status === "completed" || r.status === "answered") && TRANSFERRED.has(r.transfer_status)) return { word: "Transferred", tone: "neutral" };
+  if (r.status === "completed" || r.status === "answered") return { word: "Answered", tone: "success" };
+  if (r.status === "missed") return { word: r.direction === "outbound" ? "No answer" : "Missed", tone: "danger" };
+  if (r.status === "failed") return { word: "Failed", tone: "danger" };
+  return { word: "In progress", tone: "neutral" };
+}
+export function callLength(sec) {
+  if (sec === null || sec === undefined || sec === "") return "Not recorded";
+  const v = Math.max(0, Math.round(Number(sec)));
+  if (!Number.isFinite(v)) return "Not recorded";
+  if (v === 0) return "0 min";
+  if (v < 60) return "Under 1 min";
+  const m = Math.round(v / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+}
+export function callRows(rows, tz = "America/New_York", now = Date.now()) {
   return (Array.isArray(rows) ? rows : []).map((r, i) => {
     const at = r?.started_at ?? r?.created_at ?? null;
     return {
       id: String(r?.id ?? `${at}-${i}`),
-      when: at ? formatDateTime(at) : "Not recorded",
+      when: callWhen(at, tz, now),
+      exact: at ? formatDateTime(at, zoneOf(tz || "America/New_York")) : "",
       whenIso: at && !Number.isNaN(new Date(at).getTime()) ? new Date(at).toISOString() : null,
-      direction: r?.direction ? humanize(r.direction) : "Direction not recorded",
-      what: r?.outcome ? humanize(r.outcome) : "No outcome recorded",
-      status: r?.status ? { word: humanize(r.status), tone: CALL_TONE[r.status] ?? "neutral" } : { word: "Not recorded", tone: "neutral" },
-      length: formatDuration(r?.duration_seconds) || "Not recorded",
+      direction: r?.direction === "outbound" ? "Outbound" : r?.direction === "inbound" ? "Inbound" : "Direction not recorded",
+      what: callWhat(r),
+      status: callStatusOf(r),
+      length: callLength(r?.duration_seconds),
     };
   });
 }
@@ -177,10 +224,10 @@ export function filterUnsupported(e) {
 
 // One call's panel from zella_admin_call_detail: what the Calls row says, and the AI's summary only once an admin who
 // may opened it (p_with_content, audited by the server). The read's masked from and to are never copied (PRV-7).
-export function callDetailView(d) {
+export function callDetailView(d, tz = "America/New_York") {
   const c = d?.call;
   if (!c) return null;
-  const [row] = callRows([c]);
+  const [row] = callRows([c], tz);
   const opened = d.content && typeof d.content === "object";
   return {
     ...row,
@@ -190,4 +237,85 @@ export function callDetailView(d) {
     canOpenSummary: !opened && d.content_allowed === true && c.has_transcript === true,
     opened: Boolean(opened),
   };
+}
+
+// ---------------------------------------------------------------- hours, activity, the Ready list, last sign in
+const DAY_NAMES = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
+const twelve = (hhmm) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm ?? ""));
+  if (!m) return String(hhmm ?? "");
+  const h = Number(m[1]), min = m[2], ap = h >= 12 ? "PM" : "AM", h12 = h % 12 || 12;
+  return min === "00" ? `${h12} ${ap}` : `${h12}:${min} ${ap}`;
+};
+// The opening hours the setup saved, in one sentence: days with the same hours run together ("Monday to Friday 8 AM to
+// 6 PM, Saturday 9 AM to 1 PM, Sunday closed"). Days with nothing saved are left out; nothing saved at all is "".
+export function hoursSentence(hours) {
+  if (!hours || typeof hours !== "object") return "";
+  const day = DAY_NAMES.map(([k, name]) => {
+    const h = hours[k];
+    const text = h?.closed ? "closed" : h?.open ? `${twelve(h.open)} to ${twelve(h.close)}` : null;
+    return { name, text };
+  });
+  const parts = [];
+  for (let i = 0; i < day.length; i += 1) {
+    if (!day[i].text) continue;
+    let j = i;
+    while (j + 1 < day.length && day[j + 1].text === day[i].text) j += 1;
+    parts.push(`${j > i ? `${day[i].name} to ${day[j].name}` : day[i].name} ${day[i].text}`);
+    i = j;
+  }
+  return parts.join(", ");
+}
+
+// What an audit row changed, for the Activity tab, in plain words: ids, JSON and internal settings are left out, money
+// in minor units is said as money, stored words as words and true or false as Yes or No (the Audit logs page keeps the
+// full record, business/changes.js).
+const UUIDISH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const INTERNAL = new Set(["dedupe_minutes", "checks", "config_hash", "idempotency_key", "request_id"]);
+const said = (k, v) => {
+  if (v === null || v === undefined || v === "") return "not set";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (/_(cents|minor)$/.test(k) && Number.isFinite(Number(v))) return usdCents(Number(v));
+  if (typeof v === "string" && /^[a-z]+(_[a-z]+)+$|^[a-z]+$/.test(v)) return humanize(v);
+  const t = String(v);
+  return t.length > 60 ? `${t.slice(0, 57)}…` : t;
+};
+export function activityLines(oldData, newData) {
+  const before = oldData && typeof oldData === "object" && !Array.isArray(oldData) ? oldData : null;
+  const after = newData && typeof newData === "object" && !Array.isArray(newData) ? newData : {};
+  const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after)])];
+  const out = [];
+  for (const k of keys) {
+    const a = after[k], b = before?.[k];
+    if (INTERNAL.has(k) || /(^|_)id$|_ids?$/.test(k)) continue;
+    if ([a, b].some((v) => (v && typeof v === "object") || (typeof v === "string" && (UUIDISH.test(v) || /^[[{]/.test(v.trim()))))) continue;
+    if (before && JSON.stringify(a ?? null) === JSON.stringify(b ?? null)) continue;
+    const label = humanize(k.replace(/_(cents|minor)$/, ""));
+    out.push(before && Object.hasOwn(before, k) && b !== null && b !== undefined && b !== "" ? `${label}: ${said(k, b)} → ${said(k, a)}` : `${label}: ${said(k, a)}`);
+  }
+  return out.slice(0, 4);
+}
+// a change the database recorded on its own (a trigger's "(system record)"): it repeats the person's change beside it
+export const isSystemRecord = (log) => /\(system record\)$/.test(actionLabel(log?.action, log?.entity_type));
+
+// The Ready to go live list, led by what a person does first (owner-approved mock-up), each check worded as its step
+const READY_ORDER = ["owner", "hours", "phone", "receptionist", "test_call", "steps", "identity", "voice", "transfer", "knowledge", "records", "capabilities", "automations", "payment"];
+const READY_WORDS = { owner: "Invite the owner", hours: "Add opening hours", phone: "Assign a phone number", receptionist: "Set up the AI receptionist",
+  test_call: "Pass a test call", steps: "Finish the setup steps", identity: "Verify the owner's identity", voice: "Connect the voice line",
+  transfer: "Add a way to reach a person", knowledge: "Add an approved answer", records: "Add the industry's records", capabilities: "Switch on the features it needs",
+  automations: "Switch on an automation", payment: "Take the first payment" };
+export function readyChecks(rows) {
+  const rank = (k) => { const i = READY_ORDER.indexOf(k); return i === -1 ? 99 : i; };
+  return (Array.isArray(rows) ? rows : []).map((r, i) => ({ ...r, i, title: READY_WORDS[r.key] ?? r.title }))
+    .sort((a, b) => rank(a.key) - rank(b.key) || a.i - b.i).map(({ i, ...r }) => r);
+}
+
+// a last sign in as Today, Yesterday or its date, on the business's clock
+export function lastSeen(at, tz = "America/New_York", now = Date.now()) {
+  const t = at ? new Date(at).getTime() : NaN;
+  if (!Number.isFinite(t)) return "Never";
+  const z = zoneOf(tz || "America/New_York");
+  if (dayKey(t, z) === dayKey(now, z)) return "Today";
+  if (dayKey(t, z) === dayKey(now - 864e5, z)) return "Yesterday";
+  return new Date(t).toLocaleDateString("en-US", { timeZone: z, month: "short", day: "numeric", year: "numeric" });
 }

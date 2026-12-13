@@ -31,14 +31,13 @@ test("a section's to do strip comes only from the server's checks; none sent is 
   ];
   const phone = sectionTodo({ rows }, "phone");
   assert.equal(phone.open, 2);
-  assert.equal(phone.title, "2 of 2 go live checks left:");
-  assert.match(phone.text, /^Phone line, Voice connection\. Calls reach the AI receptionist only after this business goes live\.$/);
+  assert.equal(phone.title, "Connections are needed before go live.");
+  assert.equal(phone.text, "0 of 2 go live checks done. Calls reach the AI receptionist only after this business goes live.");
   const people = sectionTodo({ rows }, "people");
-  assert.equal(people.title, "1 of 2 go live checks left:");
-  assert.match(people.text, /^Owner identity verified\./);
-  const done = sectionTodo({ rows: [{ key: "automations", title: "At least one automation switched on", ok: true }] }, "automations");
+  assert.match(people.text, /^1 of 2 go live checks done\./);
+  const done = sectionTodo({ rows: [{ key: "phone", title: "Phone line", ok: true }] }, "phone");
   assert.equal(done.open, 0);
-  assert.equal(done.title, "Its go live check is done.");
+  assert.equal(done.title, "1 of 1 go live check done.");
   // no rows for the section, or none sent: no count, no "done", only what the section is for
   for (const checks of [{ rows: null }, { rows }, null]) {
     const t = sectionTodo(checks, "billing");
@@ -51,21 +50,23 @@ test("a section's to do strip comes only from the server's checks; none sent is 
 
 // ---------------------------------------------------------------- Calls
 test("Calls rows: when, direction, what happened, status and length; never a caller's number, masked or not", () => {
+  const now = Date.parse("2026-12-13T20:00:00Z");
   const rows = callRows([{ id: "c1", created_at: "2026-12-13T15:42:00Z", direction: "inbound", status: "completed", outcome: "booked", duration_seconds: 185,
-    caller: "+1 *** *** 0100", number: "+15555550100", from_number: "+15555550101" }]);
+    caller: "+1 *** *** 0100", number: "+15555550100", from_number: "+15555550101" }], "America/New_York", now);
   assert.equal(rows.length, 1);
   const r = rows[0];
-  assert.deepEqual(Object.keys(r).sort(), ["direction", "id", "length", "status", "what", "when", "whenIso"]);
-  assert.equal(r.direction, "Incoming");   // the one label list (copy/labels.js)
-  assert.equal(r.what, "Booked");
-  assert.deepEqual(r.status, { word: "Completed", tone: "success" });
-  assert.equal(r.length, "3 min 5 s");
+  assert.deepEqual(Object.keys(r).sort(), ["direction", "exact", "id", "length", "status", "what", "when", "whenIso"]);
+  assert.equal(r.when, "Today, 10:42 AM");
+  assert.equal(r.direction, "Inbound");
+  assert.equal(r.what, "Booked an appointment");
+  assert.deepEqual(r.status, { word: "Answered", tone: "success" });
+  assert.equal(r.length, "3 min");
   assert.equal(r.whenIso, "2026-12-13T15:42:00.000Z");
   assert.doesNotMatch(JSON.stringify(rows), /0100|0101|\*\*\*/);
   const bare = callRows([{ id: "c2", status: "missed" }])[0];
   assert.deepEqual(bare.status, { word: "Missed", tone: "danger" });
   assert.equal(bare.when, "Not recorded");
-  assert.equal(bare.what, "No outcome recorded");
+  assert.equal(bare.what, "Missed call");
   assert.equal(bare.length, "Not recorded");
   assert.deepEqual(callRows(null), []);
 });
@@ -111,10 +112,12 @@ test("the tab row carries a count only where one was sent, in the tab's accessib
   assert.deepEqual(row.find((t) => t.slug === "people"), { slug: "people", label: "People", hint: "No owner", name: "People, 3 members, No owner", dot: "warning", count: "3" });
   assert.equal(row.find((t) => t.slug === "support").name, "Support, 1 open");
   assert.ok(!("count" in row.find((t) => t.slug === "billing")));
-  // the page passes the counts from business_detail, and the header draws them as a count badge (D-285: midnight, white)
+  // the page passes the counts from business_detail, and the header draws them as a plain small number (the
+  // owner-approved mock-up; compare/differences.md 13 Dec 2026)
   assert.match(src("BusinessDetails.jsx"), /tabRow\(tabs, hints, \{ locations: locHint\?\.tone, billing: billHint\?\.tone \}, tabCounts\(data\)\)/);
   const header = src("business/BusinessHeader.jsx");
-  assert.match(header, /\{t\.count !== undefined && <span aria-hidden="true" className="[^"]*tw:bg-primary tw:text-primary-foreground[^"]*">\{t\.count\}<\/span>\}/);
+  assert.match(header, /\{t\.count !== undefined && <span aria-hidden="true" className="[^"]*tw:text-muted-foreground[^"]*">\{t\.count\}<\/span>\}/);
+  assert.doesNotMatch(header, /tw:bg-primary tw:text-primary-foreground/);
 });
 
 // ---------------------------------------------------------------- Phone & integrations
@@ -415,12 +418,13 @@ test("One location: kit cards for its page, the same Manage items, next step, se
 test("a partial go live list (checksOf partial) is said as shown, never as the whole, in a section's strip", () => {
   const rows = [{ key: "phone", title: "Phone line", ok: true }, { key: "voice", title: "Voice connection", ok: false }];
   const open = sectionTodo({ rows, partial: true }, "phone");
-  assert.equal(open.title, "1 of 2 shown go live checks left:");
+  assert.match(open.text, /^1 of 2 shown go live checks done\./);
   assert.match(open.text, /Some checks aren't shown here\./);
   const done = sectionTodo({ rows: [rows[0]], partial: true }, "phone");
-  assert.equal(done.title, "Its shown go live check is done.");
+  assert.equal(done.title, "1 of 1 shown go live check done.");
   assert.match(done.text, /Some checks aren't shown here\./);
 });
+
 
 // ---------------------------------------------------------------- the leftovers: Go live readiness
 test("Go live readiness (the Overview's See all dialog) is a kit card: check rows with words, partial lists said as shown", () => {
@@ -529,10 +533,10 @@ test("Call detail view: when, direction, what happened, status, length and an op
     created_at: "2026-12-13T15:01:00Z", from: "+1 *** *** 0101", to: "+1 *** *** 0100", number: "+15555550100", ai_handled: true, transfer_status: "completed" },
   content_allowed: true, content: { summary: "Booked a drain cleaning for Friday.", transcript: "..." } };
   const v = callDetailView(d);
-  assert.equal(v.direction, "Incoming");
-  assert.equal(v.what, "Booked");
-  assert.deepEqual(v.status, { word: "Completed", tone: "success" });
-  assert.equal(v.length, "2 min 5 s");
+  assert.equal(v.direction, "Inbound");
+  assert.equal(v.what, "Booked an appointment");
+  assert.deepEqual(v.status, { word: "Answered", tone: "success" });
+  assert.equal(v.length, "2 min");
   assert.equal(v.whenIso, "2026-12-13T15:00:00.000Z");
   assert.equal(v.summary, "Booked a drain cleaning for Friday.");
   assert.equal(v.canOpenSummary, false, "already opened");
@@ -562,4 +566,72 @@ test("Calls and Support rows open a kit Sheet with focus trap, Escape, loading, 
   assert.match(sup, /<BodyState state="error" title="The conversation didn't load"/);
   assert.match(sup, /No replies yet\./);
   assert.match(sup, /Open in Support/);
+});
+
+// ---------------------------------------------------------------- density pass (compare/differences.md, 13 Dec 2026)
+import { activityLines, callLength, callStatusOf, callWhat, callWhen, hoursSentence, isSystemRecord, lastSeen, readyChecks } from "../src/business/sectionKit.js";
+
+test("call words like the mock-up: relative day in the business's zone, sentences, rounded length, Transferred", () => {
+  const now = Date.parse("2026-12-13T20:00:00Z");   // 3 PM in New York
+  assert.equal(callWhen("2026-12-13T15:42:00Z", "America/New_York", now), "Today, 10:42 AM");
+  assert.equal(callWhen("2026-12-12T21:58:00Z", "America/New_York", now), "Yesterday, 4:58 PM");
+  assert.equal(callWhen("2026-12-09T19:03:00Z", "America/New_York", now), "Dec 9, 2:03 PM");
+  assert.equal(callWhen("2025-12-09T19:03:00Z", "America/New_York", now), "Dec 9, 2025, 2:03 PM");
+  assert.equal(callWhen(null, "America/New_York", now), "Not recorded");
+  assert.equal(callWhat({ outcome: "booked" }), "Booked an appointment");
+  assert.equal(callWhat({ outcome: "left_message" }), "Took a message");
+  assert.equal(callWhat({ outcome: "resolved", transfer_status: "connected" }), "Transferred to a person");
+  assert.equal(callWhat({ outcome: "other", status: "missed" }), "Missed call");
+  assert.equal(callWhat({ outcome: null, status: "completed" }), "No outcome recorded");
+  assert.deepEqual(callStatusOf({ status: "completed" }), { word: "Answered", tone: "success" });
+  assert.deepEqual(callStatusOf({ status: "completed", transfer_status: "connected" }), { word: "Transferred", tone: "neutral" });
+  assert.deepEqual(callStatusOf({ status: "missed" }), { word: "Missed", tone: "danger" });
+  assert.deepEqual(callStatusOf({ status: "missed", direction: "outbound" }), { word: "No answer", tone: "danger" });
+  assert.equal(callLength(174), "3 min");
+  assert.equal(callLength(0), "0 min");
+  assert.equal(callLength(25), "Under 1 min");
+  assert.equal(callLength(3900), "1 h 5 min");
+  assert.equal(callLength(null), "Not recorded");
+});
+
+test("hours in one sentence, 12 hour times, closed days said; nothing saved is empty (Not set)", () => {
+  const h = { mon: { open: "08:00", close: "18:00" }, tue: { open: "08:00", close: "18:00" }, wed: { open: "08:00", close: "18:00" },
+    thu: { open: "08:00", close: "18:00" }, fri: { open: "08:00", close: "18:00" }, sat: { open: "09:00", close: "13:00" }, sun: { closed: true } };
+  assert.equal(hoursSentence(h), "Monday to Friday 8 AM to 6 PM, Saturday 9 AM to 1 PM, Sunday closed");
+  assert.equal(hoursSentence({ mon: { open: "08:30", close: "17:15" } }), "Monday 8:30 AM to 5:15 PM");
+  assert.equal(hoursSentence({}), "");
+  assert.equal(hoursSentence(null), "");
+});
+
+test("activity lines: no ids, JSON or internal settings; money and stored words said plainly", () => {
+  const lines = activityLines({ status: "pending_review", user_id: null, checks: null },
+    { status: "verified", user_id: "a1a1a1a1-0000-4000-8000-000000000002", checks: { current: true }, price_cents: 49900, dedupe_minutes: 30, is_active: true });
+  assert.deepEqual(lines, ["Status: Awaiting review → Verified", "Price: $499.00", "Is active: Yes"]);
+  assert.doesNotMatch(JSON.stringify(activityLines(null, { dedupe_minutes: 30 })), /Dedupe/);
+  assert.equal(isSystemRecord({ action: "privileged_insert", entity_type: "automations" }), true);
+  assert.equal(isSystemRecord({ action: "automation.paused", entity_type: "automation" }), false);
+});
+
+test("the Ready card's list leads with the owner, hours and phone, worded as the step to take", () => {
+  const rows = [{ key: "steps", title: "Setup steps", ok: false }, { key: "phone", title: "Phone line", ok: false }, { key: "owner", title: "Owner", ok: false },
+    { key: "hours", title: "Opening hours", ok: true }, { key: "mystery", title: "Something new", ok: false }];
+  assert.deepEqual(readyChecks(rows).map((r) => r.title), ["Invite the owner", "Add opening hours", "Assign a phone number", "Finish the setup steps", "Something new"]);
+});
+
+test("last sign in reads Today, Yesterday or the date, in the business's zone", () => {
+  const now = Date.parse("2026-12-13T20:00:00Z");
+  assert.equal(lastSeen("2026-12-13T17:56:00Z", "America/New_York", now), "Today");
+  assert.equal(lastSeen("2026-12-12T17:56:00Z", "America/New_York", now), "Yesterday");
+  assert.equal(lastSeen("2026-12-09T17:56:00Z", "America/New_York", now), "Dec 9, 2026");
+  assert.equal(lastSeen(null, "America/New_York", now), "Never");
+});
+
+test("a section's strip is short: a lead and a count, never a run on list of every check", () => {
+  const rows = [{ key: "receptionist", title: "AI receptionist and its instructions", ok: false }, { key: "hours", title: "Opening hours", ok: true },
+    { key: "knowledge", title: "At least one approved answer", ok: false }];
+  const t = sectionTodo({ rows }, "receptionist");
+  assert.equal(t.title, "The AI receptionist isn't set up yet.");
+  assert.equal(t.text, "1 of 3 go live checks done. It answers calls only after this business goes live.");
+  const a = sectionTodo({ rows: [{ key: "automations", title: "x", ok: false }] }, "automations");
+  assert.equal(a.title, "Nothing is sent before go live.");
 });

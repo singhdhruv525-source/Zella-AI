@@ -120,9 +120,9 @@ export function AlertsCard({ alerts }) {
       <CardHeader>
         <H2>Open alerts</H2>
         <CardDescription>{!alerts.available ? "Not available" : alerts.count ? `${alerts.count} not resolved.` : "Nothing needs attention."}</CardDescription>
-        <CardAction><Button type="button" variant="outline" size="sm" onClick={() => navigate("/operations")}>Platform operations</Button></CardAction>
+        <CardAction><Button type="button" variant="ghost" size="sm" onClick={() => navigate("/operations")}>Platform operations</Button></CardAction>
       </CardHeader>
-      <CardContent className="tw:text-sm">
+      {(!alerts.available || alerts.rows.length > 0) && <CardContent className="tw:text-sm">
         {!alerts.available ? <p role="alert" className="tw:m-0 tw:text-muted-foreground">{NOT_AVAILABLE}</p>
           : alerts.rows.length ? (
             <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">
@@ -136,8 +136,8 @@ export function AlertsCard({ alerts }) {
                 </li>
               ))}
             </ul>
-          ) : <p className="tw:m-0 tw:text-muted-foreground">No open alerts for this business.</p>}
-      </CardContent>
+          ) : null}
+      </CardContent>}
     </KitCard>
   );
 }

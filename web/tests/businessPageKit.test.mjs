@@ -166,27 +166,28 @@ test("the compact checklist: the first open checks in the journey's order, done 
 });
 
 // ---------------------------------------------------------------- Recent calls
-test("Recent calls: the same read as the Calls tab, five rows, and only time, what happened and length", () => {
+test("Recent calls: the same read as the Calls tab, four rows, and only time, what happened and length", () => {
+  // four rows and the Calls tab's words (owner-approved mock-up density, compare/differences.md 13 Dec 2026)
   const args = recentCallsArgs("b1", new Date("2026-12-13T00:00:00Z"));
-  assert.equal(RECENT_CALLS, 5);
+  assert.equal(RECENT_CALLS, 4);
   assert.deepEqual(Object.keys(args).sort(), ["p_business", "p_direction", "p_failed_only", "p_from", "p_limit", "p_offset", "p_outcome", "p_q", "p_status", "p_to"].sort());
   assert.equal(args.p_business, "b1");
-  assert.equal(args.p_limit, 5);
+  assert.equal(args.p_limit, 4);
   assert.equal(args.p_offset, 0);
   assert.equal(args.p_q, null);
   const rows = recentCallRows([
-    { id: "c1", started_at: "2026-12-12T15:00:00Z", caller: "(555) 555 0199", number: "+15555550100", from_number: "+15555550199", status: "completed", outcome: "booked_appointment", duration_seconds: 185 },
+    { id: "c1", started_at: "2026-12-12T15:00:00Z", caller: "(555) 555 0199", number: "+15555550100", from_number: "+15555550199", status: "completed", outcome: "booked", duration_seconds: 185 },
     { id: "c2", created_at: "2026-12-12T14:00:00Z", caller: "***0199", status: "missed", outcome: null, duration_seconds: null },
     { id: "c3", started_at: "2026-12-12T13:00:00Z", status: "completed", duration_seconds: 60 },
     { id: "c4", started_at: "2026-12-12T12:00:00Z", status: "completed" }, { id: "c5", started_at: "2026-12-12T11:00:00Z", status: "completed" },
-    { id: "c6", started_at: "2026-12-12T10:00:00Z", status: "completed" },
-  ]);
-  assert.equal(rows.length, 5, "never more than five");
+  ], "America/New_York", Date.parse("2026-12-13T20:00:00Z"));
+  assert.equal(rows.length, 4, "never more than four");
   for (const r of rows) assert.deepEqual(Object.keys(r).sort(), ["id", "length", "what", "when", "whenIso"]);
-  assert.equal(rows[0].what, "Booked appointment");
-  assert.equal(rows[1].what, "Missed", "no outcome: the call's status");
+  assert.equal(rows[0].what, "Booked an appointment");
+  assert.equal(rows[0].when, "Yesterday, 10:00 AM");
+  assert.equal(rows[1].what, "Missed call", "a missed call says so");
   assert.equal(rows[1].length, "Not recorded");
-  assert.equal(rows[0].length, "3 min 5 s");
+  assert.equal(rows[0].length, "3 min");
   // no caller's number anywhere in what the card shows
   assert.doesNotMatch(JSON.stringify(rows), /555|0199|\*\*\*/);
 });
@@ -201,23 +202,30 @@ test("Recent calls: loading, error, empty and ready look different; an answer wi
 });
 
 // ---------------------------------------------------------------- stat cards
-test("stat cards: before live owner, plan, number and calls; after live calls, open tickets, open alerts and plan", () => {
+test("stat cards: before live owner, plan, number and calls; after live calls in the last 30 days, answered by the AI, tickets and alerts", () => {
   assert.deepEqual(setupTiles({}).map((t) => t.label), ["Owner", "Plan", "Phone number", "Calls"]);
-  const live = liveTiles({ callCount: 128, tickets: [{ status: "open" }, { status: "in_progress" }, { status: "resolved" }], alerts: { available: true, count: 0, rows: [] }, plan: { available: true, plan: null } });
-  assert.deepEqual(live.map((t) => [t.label, t.value]), [["Calls", "128"], ["Open support tickets", "2"], ["Open alerts", "0"], ["Plan", "No plan"]]);
-  assert.equal(live[0].note, "All time");
-  assert.equal(live[2].note, "Nothing needs attention");
-  // nothing invented: no 30 day or answered by the AI numbers
-  assert.ok(!live.some((t) => /30 days|Answered by/.test(`${t.label} ${t.note}`)));
-  // not sent or not read: Not available, never 0
+  // the owner-approved density (compare/differences.md, 13 Dec 2026): the 30 day figures come from a real read of the
+  // calls (zella_admin_calls, last 30 days, up to 100 rows); the plan card is dropped (Plan and usage says it)
+  const calls30 = { loading: false, data: { total: 4, rows: [{ ai_handled: true }, { ai_handled: true }, { ai_handled: false }, { ai_handled: true }] } };
+  const data = { callCount: 128, tickets: [{ status: "open" }, { status: "in_progress" }, { status: "resolved" }], alerts: { available: true, count: 0, rows: [] }, plan: { available: true, plan: null } };
+  const live = liveTiles(data, calls30);
+  assert.deepEqual(live.map((t) => [t.label, t.value]), [["Calls, last 30 days", "4"], ["Answered by the AI", "3"], ["Open support tickets", "2"], ["Open alerts", "0"]]);
+  assert.equal(live[0].note, "128 all time");
+  assert.equal(live[1].note, "75% of calls");
+  assert.equal(live[3].note, "Nothing needs attention");
+  // nothing invented: more calls than the read holds, a failed read or no read is Not available, never a guess or 0
+  assert.equal(liveTiles(data, { loading: false, data: { total: 140, rows: Array(100).fill({ ai_handled: true }) } })[1].value, "Not available");
+  assert.equal(liveTiles(data, { loading: false, error: "x", data: null })[0].value, "Not available");
+  assert.equal(liveTiles(data)[1].value, "Not available");
+  assert.equal(liveTiles(data, { loading: true, data: null })[0].value, "Loading…");
   const missing = liveTiles({});
   assert.deepEqual(missing.map((t) => t.value), ["Not available", "Not available", "Not available", "Not available"]);
-  assert.equal(liveTiles({ alerts: { available: false } })[2].value, "Not available");
+  assert.equal(liveTiles({ alerts: { available: false } })[3].value, "Not available");
   // the server sends the newest 10 tickets; a full list says the count is of those
-  const ten = liveTiles({ tickets: Array.from({ length: 10 }, () => ({ status: "open" })) })[1];
+  const ten = liveTiles({ tickets: Array.from({ length: 10 }, () => ({ status: "open" })) })[2];
   assert.deepEqual([ten.value, ten.note], ["10", "Of the newest 10 tickets"]);
-  assert.equal(liveTiles({ tickets: [] })[1].note, "None open");
-  assert.equal(liveTiles({ alerts: { available: true, count: 3 } })[2].tone, "warning");
+  assert.equal(liveTiles({ tickets: [] })[2].note, "None open");
+  assert.equal(liveTiles({ alerts: { available: true, count: 3 } })[3].tone, "warning");
 });
 
 // ---------------------------------------------------------------- the wiring
@@ -265,15 +273,15 @@ test("Recent calls: the Calls tab's read, its own loading, empty and error state
   assert.match(card, /state === "loading" && /);
   assert.match(card, /state === "error" && [\s\S]*<StateView state="error" title="Recent calls didn't load"[^>]*onRetry=\{read\.reload\}/);
   assert.match(card, /state === "empty" && [\s\S]*<StateView state="empty" title="No calls yet"/);
-  assert.match(card, /recentCallRows\(read\.data\.rows\)/);
+  assert.match(card, /recentCallRows\(read\.data\.rows, tz\)/);
   assert.doesNotMatch(card, /\.caller|\.number|from_number|to_number/, "only the mapped rows are drawn");
 });
 
 test("CodeAnt on #804: the mock-up shows only what the real page can: liveTiles' cards and the Added date", () => {
   const m = src("dev/KitBusinessProfile.jsx");
   const live = m.slice(m.indexOf("const LIVE = {"), m.indexOf("const CHECKS"));
-  const labels = [...live.matchAll(/\["([^"]+)", "[^"]*", "[^"]*"\]/g)].map((x) => x[1]).filter((l) => ["Calls", "Open support tickets", "Open alerts", "Plan"].includes(l) || /last 30 days|Answered by the AI/.test(l));
-  assert.deepEqual(labels, ["Calls", "Open support tickets", "Open alerts", "Plan"]);
+  const labels = [...live.matchAll(/\["([^"]+)", "[^"]*", "[^"]*"\]/g)].map((x) => x[1]).filter((l) => ["Calls, last 30 days", "Answered by the AI", "Open support tickets", "Open alerts", "Plan"].includes(l));
+  assert.deepEqual(labels, ["Calls, last 30 days", "Answered by the AI", "Open support tickets", "Open alerts"]);
   assert.doesNotMatch(m, /Live since/);
   // one business, one date it was added, in both states (CodeAnt on #804)
   assert.match(m, /<Meta icon="calendar_today">Added Dec 2, 2026<\/Meta>/);
@@ -397,7 +405,7 @@ test("Recent calls and the Calls tab say when a call started, and fall back to w
 });
 
 test("CodeAnt on #804: an alerts count that equals the 10 rows sent says 10+, never a capped total as exact", () => {
-  const tiles = (count, rows) => liveTiles({ alerts: { available: true, count, rows: [...Array(rows)].map((_, i) => ({ id: `a${i}` })) } })[2];
+  const tiles = (count, rows) => liveTiles({ alerts: { available: true, count, rows: [...Array(rows)].map((_, i) => ({ id: `a${i}` })) } })[3];   // alerts are the fourth card since the density pass
   assert.equal(tiles(10, 10).value, "10+");
   assert.equal(tiles(14, 10).value, "14");
   assert.equal(tiles(3, 3).value, "3");

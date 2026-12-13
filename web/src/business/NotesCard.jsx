@@ -49,8 +49,8 @@ export default function NotesCard({ businessId, reloadWith }) {
           <div className="tw:flex tw:flex-col tw:gap-4">
             {data?.canAdd && (
               <div className="tw:flex tw:flex-col tw:gap-2">
-                <label htmlFor={fieldId} className="tw:text-sm tw:font-medium">New note</label>
-                <Textarea id={fieldId} rows={3} maxLength={MAX} value={draft} disabled={busy}
+                <label htmlFor={fieldId} className="tw:sr-only">New note</label>
+                <Textarea id={fieldId} rows={2} maxLength={MAX} value={draft} disabled={busy}
                   placeholder="For example: the owner prefers email to calls" onChange={(e) => setDraft(e.target.value)} />
                 <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
                   <span className="tw:text-sm tw:text-muted-foreground">{draft.length} of {MAX}</span>
@@ -75,7 +75,7 @@ export default function NotesCard({ businessId, reloadWith }) {
                   </li>
                 ))}
               </ul>
-            ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No notes yet. A note added here is kept for the next person who opens this business.</p>}
+            ) : null}
             {data && data.total > rows.length && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">The newest {rows.length} of {data.total} are shown.</p>}
           </div>
         )}

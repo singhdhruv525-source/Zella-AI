@@ -65,7 +65,7 @@ test("the page: a header card and one row of the sections in their order, the Ov
   assert.match(src("business/header.js"), /groupedTabs\(tabs\)\.flatMap\(\(g\) => g\.tabs\)/);
   assert.match(d, /sectionHints\(data\)/);
   // the stat cards, the go live list and the rest of the summary are the Overview tab's own
-  assert.match(src("business/OverviewTab.jsx"), /<StatCards tiles=\{live \? liveTiles\(data\) : setupTiles\(data\)\} \/>/);
+  assert.match(src("business/OverviewTab.jsx"), /<StatCards tiles=\{live \? liveTiles\(data, calls30\) : setupTiles\(data\)\} \/>/);
   // one tab stop and every panel labelled by its tab, as before (WAI-ARIA tabs)
   assert.match(d, /role="tabpanel" id=\{`bd-panel-\$\{t\.slug\}`\} aria-labelledby=\{`bd-tab-\$\{t\.slug\}`\}/);
 });
