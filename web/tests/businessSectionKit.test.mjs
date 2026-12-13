@@ -267,7 +267,7 @@ test("AI receptionist tab: the kit's Settings layout, Edit in setup on each card
   // primary action, UX-7); missing values are badges that say Not set
   assert.match(tab, /const before = !wentLive\(b\);/);
   assert.match(tab, /<ToDo todo=\{sectionTodo\(checks, "receptionist"\)\}/);
-  assert.match(tab, /canManage && !isCancelled && !setupDone && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => onOpenSetup\(b\.id\)\}>Continue setup<\/Button>/);
+  assert.match(tab, /canManage && !isCancelled && !b\?\.suspended_at && !setupDone && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => onOpenSetup\(b\.id\)\}>Continue setup<\/Button>/);
   assert.match(tab, /<Facts missingBadge=\{before\}/);
   assert.match(tab, /<StatusBadge key="status" tone=\{r\.status === "active" \? "success" : "neutral"\}>\{r\.status === "active" \? "Live" : r\.status === "missing" \? "Not set up" : "Off, not connected"\}<\/StatusBadge>/);
   // the language and voice panels stay the Settings panels they are (shared with the business's Settings)
@@ -285,7 +285,7 @@ test("Phone tab: connection cards from the one definition, the strip before live
   const tab = src("business/PhoneTab.jsx");
   assert.match(tab, /const cards = connectionCards\(connections, \{ numbers: numbers\?\.available \? numbers\.rows : \[\], calendar \}\);/);
   assert.match(tab, /\{!wentLive\(b\) && \(\s*<ToDo todo=\{sectionTodo\(checks, "phone"\)\}/);
-  assert.match(tab, /canManage && !isCancelled && !setupDone && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => onOpenSetup\(b\.id\)\}>Continue setup<\/Button>/);
+  assert.match(tab, /canManage && !isCancelled && !b\?\.suspended_at && !setupDone && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => onOpenSetup\(b\.id\)\}>Continue setup<\/Button>/);
   // after live: connections the server counts as disconnected or in error lead the tab
   assert.match(tab, /wentLive\(b\) && problems > 0 && \(/);
   // a card's action opens the setup step that changes it (Phone & integrations), only where edit allows it
@@ -995,4 +995,13 @@ test("Locations: the Waiting total is Not available when any location's count wa
   const t = src("business/LocationsTab.jsx");
   assert.match(t, /const waitsKnown = Object\.values\(cardsById\)\.every\(\(c\) => waitingView\(c\.waiting\)\);/);
   assert.match(t, /: cardFailed \|\| !waitsKnown \? <StatCard label="Waiting" value="Not available" note=\{cardFailed \? "Couldn't load" : "Not sent for every location"\} \/>/);
+});
+
+test("A suspended business that isn't set up offers no setup button on any tab, as the page says (CodeAnt on #816)", () => {
+  const people = src("business/PeopleTab.jsx"), phone = src("business/PhoneTab.jsx"), rc = src("business/ReceptionistTab.jsx"), auto = src("business/AutomationsTab.jsx");
+  assert.match(people, /const addOwner = !invitation && canManage && !isCancelled && !b\?\.suspended_at\n/);
+  assert.match(phone, /: canManage && !isCancelled && !b\?\.suspended_at && c\.key !== "voice" \?/);
+  assert.match(phone, /action=\{canManage && !isCancelled && !b\?\.suspended_at && !setupDone && /);
+  assert.match(rc, /action=\{canManage && !isCancelled && !b\?\.suspended_at && !setupDone && /);
+  assert.match(auto, /if \(!row\) return canManage && !isCancelled && \(setupDone \|\| !b\?\.suspended_at\) \?/);
 });

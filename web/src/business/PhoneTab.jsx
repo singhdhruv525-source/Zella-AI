@@ -63,7 +63,7 @@ export default function PhoneTab({ data, b, setupData, phone, esc, can, business
   const action = (c) => {
     if (!["phone", "calendar", "leads", "voice"].includes(c.key)) return null;
     const step = setupDone ? edit("integrations", c.ok ? "Manage" : c.key === "phone" ? "Set up" : "Connect", true)
-      : canManage && !isCancelled && c.key !== "voice" ? <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id)}>{c.key === "phone" ? "Set up" : "Connect"}</Button> : null;
+      : canManage && !isCancelled && !b?.suspended_at && c.key !== "voice" ? <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id)}>{c.key === "phone" ? "Set up" : "Connect"}</Button> : null;
     return <>
       {canAssign && c.key === "phone" && <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}>Assign a number</Button>}
       {c.key === "voice" && !c.ok ? null : step}
@@ -73,7 +73,7 @@ export default function PhoneTab({ data, b, setupData, phone, esc, can, business
     <div className="tw:flex tw:flex-col tw:gap-4">
       {!wentLive(b) && (
         <ToDo todo={sectionTodo(checks, "phone")}
-          action={canManage && !isCancelled && !setupDone && <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id)}>Continue setup</Button>} />
+          action={canManage && !isCancelled && !b?.suspended_at && !setupDone && <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id)}>Continue setup</Button>} />
       )}
       {wentLive(b) && problems > 0 && (
         <Notice tone="warning" icon="error" title={`${problems} ${problems === 1 ? "connection needs" : "connections need"} attention.`}>

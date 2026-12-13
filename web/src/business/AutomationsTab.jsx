@@ -25,7 +25,7 @@ export default function AutomationsTab({ data, b, term, can, canManage, onOpenSe
   const on = (data.automations ?? []).filter((a) => a.status === "active").length;
   // Set up opens the Automations step once setup is finished; before that, setup resumes in order (no skipping)
   const action = (row) => {
-    if (!row) return canManage && !isCancelled ? <Button type="button" variant="outline" size="sm" onClick={() => (setupDone ? onOpenSetup(b.id, "automations") : onOpenSetup(b.id))}>Set up</Button> : null;
+    if (!row) return canManage && !isCancelled && (setupDone || !b?.suspended_at) ? <Button type="button" variant="outline" size="sm" onClick={() => (setupDone ? onOpenSetup(b.id, "automations") : onOpenSetup(b.id))}>Set up</Button> : null;
     if (!canPause || !row.id) return null;
     if (row.status === "active") return <Button type="button" variant="outline" size="sm" onClick={() => setDialog({ row, to: "paused" })}>Pause</Button>;
     if (row.status === "paused" && live) return <Button type="button" variant="outline" size="sm" onClick={() => setDialog({ row, to: "active" })}>Resume</Button>;

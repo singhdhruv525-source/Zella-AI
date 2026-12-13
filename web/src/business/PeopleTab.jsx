@@ -101,7 +101,8 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
   // before live with no owner: the one step that adds one (setup resumes in order until it is finished)
   // the owner is invited from the setup's owner step (only the business owner invites staff); outline, as the header's
   // Continue setup is the page's one primary action before live (UX-7)
-  const addOwner = !invitation && canManage && !isCancelled
+  // a suspended business can't continue setup until it is reactivated (the page says so)
+  const addOwner = !invitation && canManage && !isCancelled && !b?.suspended_at
     ? <Button type="button" variant="outline" onClick={() => onOpenSetup(b.id, "owner")}><Icon name="person_add" size="sm" />Invite the owner</Button>
     : null;
   const tz = b?.timezone ?? "America/New_York";
