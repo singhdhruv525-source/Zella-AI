@@ -65,9 +65,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { PRIORITIES, PRIORITY_TONE, STATUSES, STATUS_TONE, categoryText, label as text } from "../supportLabels";
 import { BodyState, EmptyBlock, Facts, Section } from "./kit";
-import { SHOWN_TICKETS } from "./sectionKit.js";
+import { SHOWN_TICKETS, wentLive } from "./sectionKit.js";
+import { Icon } from "@/Icon";
 
-export default function SupportTab({ data, can, businessId }) {
+export default function SupportTab({ data, b, can, businessId }) {
   const tickets = data.tickets ?? [];
   const [picked, setPicked] = useState(null);
   const ticket = tickets.find((t) => t.id === picked) ?? null;
@@ -89,7 +90,8 @@ export default function SupportTab({ data, can, businessId }) {
               <TableHead className="tw:ps-6">Ticket</TableHead>
               <TableHead className="tw:hidden tw:md:table-cell">Opened</TableHead>
               <TableHead className="tw:hidden tw:sm:table-cell">Priority</TableHead>
-              <TableHead className="tw:pe-6">Status</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="tw:w-12 tw:pe-6"><span className="tw:sr-only">Open</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -107,14 +109,16 @@ export default function SupportTab({ data, can, businessId }) {
                 </TableCell>
                 <TableCell className="tw:hidden tw:md:table-cell tw:text-muted-foreground">{formatDate(t.created_at)}</TableCell>
                 <TableCell className="tw:hidden tw:sm:table-cell"><StatusBadge tone={PRIORITY_TONE[t.priority] ?? "neutral"}>{text(PRIORITIES, t.priority)}</StatusBadge></TableCell>
-                <TableCell className="tw:pe-6"><StatusBadge tone={STATUS_TONE[t.status] ?? "neutral"}>{text(STATUSES, t.status)}</StatusBadge></TableCell>
+                <TableCell><StatusBadge tone={STATUS_TONE[t.status] ?? "neutral"}>{text(STATUSES, t.status)}</StatusBadge></TableCell>
+                <TableCell className="tw:pe-6"><Icon name="chevron_right" size="sm" className="tw:text-muted-foreground" /></TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       ) : (
         <EmptyBlock icon="support_agent" title="No support tickets yet">
-          Requests this business sends to Zella Voice appear here, with their priority and status.
+          {wentLive(b) ? "Requests this business sends to Zella Voice appear here, with their priority and status."
+            : "Once the owner joins, they can ask Zella Voice for help from their CRM."}
         </EmptyBlock>
       )}
       <Sheet open={Boolean(picked)} onOpenChange={(o) => { if (!o) close(); }}>

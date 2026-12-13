@@ -227,7 +227,7 @@ test("Support tab: the newest tickets in a kit table with the Support page's wor
   // a full list of 10 says it is the latest 10; none is an empty block that says what will appear
   assert.match(tab, /The latest \$\{SHOWN_TICKETS\} are shown\./);
   assert.match(tab, /<EmptyBlock icon="support_agent" title="No support tickets yet">/);
-  assert.match(tab, /import \{ SHOWN_TICKETS \} from "\.\/sectionKit\.js";/);
+  assert.match(tab, /import \{ SHOWN_TICKETS, wentLive \} from "\.\/sectionKit\.js";/);
 });
 
 // ---------------------------------------------------------------- Configuration tab
@@ -754,4 +754,11 @@ test("Billing density: one band, three number cards, attention only when needed,
   assert.match(tab, /<Details title="Details" note=\{detailsNote\}>/);
   assert.match(tab, /\{hasPlan && <MonthlyBill /);
   assert.match(tab, /\{hasPlan && <BusinessAddons /);
+});
+
+test("Support density: rows show they open (a chevron), and before live the empty card says where requests come from", () => {
+  const tab = src("business/SupportTab.jsx");
+  assert.match(tab, /<Icon name="chevron_right" size="sm" className="tw:text-muted-foreground" \/>/);
+  assert.match(tab, /Once the owner joins, they can ask Zella Voice for help from their CRM\./);
+  assert.match(tab, /wentLive\(b\)/);
 });
