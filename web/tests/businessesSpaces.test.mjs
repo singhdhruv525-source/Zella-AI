@@ -28,7 +28,8 @@ test("pageNeeds: drafts, problems and waiting invitations, each with its filter;
 
 test("the page: one primary action, the summary, Needs you chips, industry chips, no number cards", () => {
   const p = src("BusinessesPage.jsx");
-  assert.equal((p.match(/owner-primary-button/g) ?? []).filter(Boolean).length >= 1, true);
+  // the kit's primary button (D-283): Create business, a Button with no variant
+  assert.match(p, /<Button type="button" onClick=\{onCreate\}>\s*<Icon name="add" size="sm" \/> Create business/);
   assert.match(p, /listSummary\(stats\)/);
   // Needs you became the stage chips' "Need you" (owner decision, Desk with preview)
   assert.match(p, /stageChips\(stats\)/);
@@ -134,7 +135,8 @@ test("chosenStage: which chip is on for the filters", async () => {
 test("the desk: stage radio group, a list of rows, the preview on wide screens, a page on narrow ones", () => {
   const p = src("BusinessesPage.jsx");
   assert.match(p, /role="radiogroup" aria-label="Stage"/);
-  assert.match(p, /role="list"/);
+  // the rows are the kit table (D-283); Up and Down still move through them
+  assert.match(p, /<TableBody ref=\{listBox\} onKeyDown=\{move\}>/);
   assert.match(p, /aria-current=\{/);
   assert.match(p, /const WIDE = "\(min-width: 1100px\)";/);
   assert.doesNotMatch(p, /matchMedia\("\(min-width/, "no comment standing in for the code");
@@ -145,13 +147,14 @@ test("the desk: stage radio group, a list of rows, the preview on wide screens, 
   assert.match(p, /Choose a business to see its journey, next step and latest activity\./);
   assert.match(p, /ArrowDown/);
   assert.match(p, /ArrowUp/);
-  assert.match(p, /<details className="sp-more-filters"/);
+  // More filters is the kit popover (D-283)
+  assert.match(p, /<PopoverTrigger asChild>\s*<Button[^>]*>\s*<Icon name="filter_list" size="sm" \/> More filters\{more \? ` \(\$\{more\}\)` : ""\}/);
 });
 
 // Final review fixes (1 Dec 2026)
 test("one status announces the choice, outside the preview that remounts", () => {
   const p = src("BusinessesPage.jsx");
-  assert.match(p, /<p className="bl-sr" role="status" aria-live="polite">\{announce\}<\/p>/);
+  assert.match(p, /<p className="tw:sr-only" role="status" aria-live="polite">\{announce\}<\/p>/);
 });
 
 test("Up and Down move from the row that has focus", () => {
@@ -163,4 +166,24 @@ test("stageChipsNote: says so when a stage chip's count wasn't read", async () =
   assert.equal(stageChipsNote({ totalBusinesses: 1, drafts: 0, complete: 0, live: 1, withProblems: 0 }), null);
   assert.equal(stageChipsNote({ totalBusinesses: 1, drafts: 0, live: 1, withProblems: 0 }), "Some counts aren't available right now.");
   assert.match(src("BusinessesPage.jsx"), /stageChipsNote\(stats\)/);
+});
+
+// The kit's Users list look (D-283): one Card holds the list, the rows are the kit Table, and the list stays paged on
+// the server (SCL-1): no client-side table model, the pager asks for the next page.
+test("the list is one kit Card with a kit Table, still paged on the server", () => {
+  const p = src("BusinessesPage.jsx");
+  assert.match(p, /from "@\/components\/ui\/card"/);
+  assert.match(p, /from "@\/components\/ui\/table"/);
+  assert.equal((p.match(/<Card[ >]/g) ?? []).length, 1, "one card holds the list");
+  assert.match(p, /<Table className=/);
+  assert.match(p, /<DeskRow key=\{b\.id\}/);
+  assert.match(p, /<TableRow data-state=\{chosen \? "selected" : undefined\} onClick=\{onChoose\}/);
+  assert.match(p, /data-id=\{b\.id\} aria-current=\{chosen \? "true" : undefined\}/);
+  assert.doesNotMatch(p, /@tanstack\/react-table|getPaginationRowModel|useReactTable/, "no client-side table");
+  assert.match(p, /rpc\("zella_admin_businesses_page", \{ p: listRequest\(q, f, p\) \}\)/);
+  assert.match(p, /onClick=\{\(\) => setPage\(list\.page - 1\)\} aria-label="Previous page"/);
+  assert.match(p, /onClick=\{\(\) => setPage\(list\.page \+ 1\)\} aria-label="Next page"/);
+  assert.match(p, /list\.total > PAGE_SIZE/);
+  // a failed first load is the error state, never the empty one (UX-1)
+  assert.match(p, /error && !loadedAt \? \(\s*<StateView state="error" title="Businesses didn't load" detail=\{error\} onRetry=\{refresh\} retrying=\{loading\} \/>/);
 });

@@ -4,8 +4,18 @@
 // buttons show only to roles with businesses.manage; the server checks the permission again on every save.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { callOwnerFunction } from "./CreateBusinessWizard";
-import { Icon } from "./BusinessUI";
-import { Pill } from "./OwnerOverview";
+import { Icon } from "@/Icon";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PageHeader } from "@/components/zv/PageHeader.jsx";
+import { StateView } from "@/components/zv/StateView.jsx";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { cn } from "@/lib/utils";
+import { humanize } from "./copy/labels";
 import { friendlyError, Select, num, rpc } from "./admin/adminOps";
 import { isCount } from "./admin/loadStatus";
 import BusinessPreview from "./admin/spaces/BusinessPreview.jsx";
@@ -19,6 +29,7 @@ import {
   legacyIgnores, legacyList, listRequest, listSummary, problemSummary, readList, stageChips, stageChipsNote, stageCell, unavailableNote, withResume, markResume,
 } from "./businessList";
 import { setupDone } from "./ownerFormat.js";
+// The page is styled with the kit's classes; this stylesheet keeps only the pager rule other admin pages still use.
 import "./BusinessesPage.css";
 import { formatInstant, viewerZone } from "./lib/time";
 import { usePilotLocations } from "./business/locationsApi";
@@ -146,9 +157,10 @@ export function useBusinessList({ active, authorized, search }) {
   return { list, loading, error, loadedAt, filters, setFilters, clearFilters, page: list?.page ?? page, setPage, pageable, reload: load };
 }
 
-// The desk (owner decision 1 Dec 2026, "Desk with preview"): stage chips and a compact list on the left; on a wide
-// screen the chosen business comes alive on the right (BusinessPreview), on a narrower one choosing it opens its page.
-const WIDE = "(min-width: 1100px)";   // the split; the stylesheet uses the same width
+// The desk (owner decision 1 Dec 2026, "Desk with preview"), drawn as the shadcn UI Kit's Users list (D-283): one card
+// with the summary and actions, search and filters, stage tabs and a paged table; on a wide screen the chosen business
+// comes alive beside the table (BusinessPreview), on a narrower one choosing it opens its page.
+const WIDE = "(min-width: 1100px)";   // the split
 const wideNow = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(WIDE).matches : false);
 const onWideChange = (cb) => {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
@@ -157,6 +169,24 @@ const onWideChange = (cb) => {
   return () => m.removeEventListener("change", cb);
 };
 const useWide = () => useSyncExternalStore(onWideChange, wideNow, () => false);
+
+// a kit-styled notice inside the card: stale data, locations that couldn't be checked, the older list, missing details
+const NOTICE_TONES = {
+  warning: "tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)]",
+  info: "tw:border-border tw:bg-[var(--zella-alt)]",
+};
+function Notice({ tone = "info", icon, title, children, action, ...rest }) {
+  return (
+    <div role="status" {...rest} className={cn("zv tw:flex tw:flex-wrap tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-control)] tw:border tw:px-4 tw:py-3 tw:text-sm", NOTICE_TONES[tone])}>
+      <Icon name={icon} size="sm" className={tone === "warning" ? "tw:text-[var(--zella-warning)]" : "tw:text-muted-foreground"} />
+      <div className="tw:min-w-0 tw:flex-1 tw:basis-48">
+        {title && <strong className="tw:block tw:font-semibold tw:text-foreground">{title}</strong>}
+        {children}
+      </div>
+      {action}
+    </div>
+  );
+}
 
 export default function BusinessesPage({ state, search, onSearch, canManage, onCreate, onOpen, onSetup }) {
   // a business with 2 or more locations (only the Locations pilot can have them, LO14) says so on its row and preview
@@ -192,6 +222,8 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   // one status that changes, outside the preview (which remounts for each business): read out by screen readers
   const announce = wide && shown ? `${shown.name} chosen` : "";
   const choose = (b) => (wide ? setChosenId(b.id) : onOpen(b.id));
+  // the preview column shows on a wide screen once there is a business to choose (never beside a load or an error)
+  const previewing = wide && Boolean(shown || (loadedAt && list.rows.length > 0));
   // Up and Down move the choice through the list (on a wide screen), and focus follows it
   const move = (e) => {
     if (!wide || (e.key !== "ArrowDown" && e.key !== "ArrowUp") || !list?.rows?.length) return;
@@ -214,147 +246,181 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   };
 
   return (
-    <section className="owner-page bl-page sp-desk-page">
-      <div className="owner-page-heading">
-        <div>
-          <h1>Businesses</h1>
-          <p className="sp-page-summary" aria-live="polite">{summary || "Find a business, see how it's doing and open it."}</p>
-        </div>
-        <div className="op-heading-actions bl-heading-actions">
-          {loadedAt && <span className="op-muted op-updated" data-load-updated>{stale ? "Last updated" : "Updated"} {clock(loadedAt)}</span>}
-          <button className="owner-secondary-button sm bl-btn-sm" type="button" onClick={refresh} disabled={loading}>
-            <Icon name="refresh" size="sm" /> {loading ? "Loading…" : "Refresh"}
-          </button>
-          {canManage && (
-            <button className="owner-primary-button" type="button" onClick={onCreate}>
-              <Icon name="add" size="sm" /> Create business
-            </button>
-          )}
-        </div>
-      </div>
+    <section className="owner-page zv tw:flex tw:flex-col">
+      <PageHeader title="Businesses" summary="Find a business, see how it's doing and open it." />
 
-      {stale && (
-        <div className="ic-warning op-gap" role="status" data-load="stale">
-          <span>The latest refresh failed ({error}). Showing businesses from {clock(loadedAt)}; they may be out of date.</span>
-          <div><button type="button" className="owner-secondary-button op-small" onClick={refresh} disabled={loading}>{loading ? "Trying again…" : "Try again"}</button></div>
-        </div>
-      )}
+      <Card className="zv tw:gap-0 tw:overflow-clip tw:py-0 tw:shadow-[var(--zella-shadow-md)]">
+        <CardHeader className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3 tw:px-5 tw:pt-5 tw:pb-4">
+          <div className="tw:flex tw:min-w-0 tw:flex-[1_1_220px] tw:flex-col tw:gap-1">
+            <CardTitle>
+              <h2 className="tw:m-0 tw:text-lg tw:font-semibold tw:tabular-nums" aria-live="polite">{summary || "All businesses"}</h2>
+            </CardTitle>
+            <CardDescription className="tw:min-h-5">
+              {loadedAt && <span data-load-updated>{stale ? "Last updated" : "Updated"} {clock(loadedAt)}</span>}
+            </CardDescription>
+          </div>
+          <CardAction className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+            <Button variant="outline" type="button" onClick={refresh} disabled={loading}>
+              <Icon name="refresh" size="sm" /> {loading ? "Loading…" : "Refresh"}
+            </Button>
+            {canManage && (
+              <Button type="button" onClick={onCreate}>
+                <Icon name="add" size="sm" /> Create business
+              </Button>
+            )}
+          </CardAction>
+        </CardHeader>
 
-      {pilotLocs.unknown && (
-        <div className="ic-warning op-gap" role="status" data-load="locations-unknown">
-          <span>Couldn't check which business has more than one location, so location counts aren't shown.</span>
-          <div><button type="button" className="owner-secondary-button op-small" onClick={() => pilotLocs.reload()}>Try again</button></div>
-        </div>
-      )}
-
-      {!legacy && (
-        <div className="sp-stages" role="radiogroup" aria-label="Stage" onKeyDown={stageKey}>
-          {stageChips(stats).map((c) => {
-            const on = c.key === stageNow;
-            return (
-              <button key={c.key} type="button" role="radio" aria-checked={on} tabIndex={on || (stageNow === null && c.key === "all") ? 0 : -1} data-stage={c.key}
-                className={`sp-stage${on ? " is-on" : ""}${c.key === "need" && c.count ? " is-need" : ""}`} onClick={() => setFilters(c.filter)}>
-                <span>{c.label}</span>{c.count !== null && <b>{num(c.count)}</b>}
-              </button>
-            );
-          })}
-          {countsNote && <span className="op-muted sp-stages-note" role="status">{countsNote}</span>}
-        </div>
-      )}
-
-      <IndustryFilterChips industries={list?.industries} value={filters.industryId} onChange={(v) => setFilters({ industryId: v ?? "" })}
-        total={isCount(stats?.totalBusinesses) ? stats.totalBusinesses : undefined} />
-
-      <div className="sp-desk" data-wide={wide ? "true" : "false"}>
-        <section className="sp-desk-list" aria-label="Businesses">
-          <div className="sp-desk-tools">
-            <label className="sp-desk-search">
-              <span className="bl-sr">Search</span>
-              <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search name, owner, email or phone" />
+        <CardContent className="tw:flex tw:flex-col tw:gap-3 tw:border-t tw:px-5 tw:py-4">
+          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+            <label className="tw:relative tw:min-w-0 tw:flex-[1_1_240px] tw:sm:max-w-sm">
+              <span className="tw:sr-only">Search</span>
+              <Icon name="search" size="sm" className="tw:pointer-events-none tw:absolute tw:top-1/2 tw:left-3 tw:-translate-y-1/2 tw:text-muted-foreground" />
+              <Input type="search" className="tw:ps-9" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search name, owner, email or phone" />
             </label>
-            <details className="sp-more-filters">
-              <summary>More filters{more ? ` (${more})` : ""}</summary>
-              <div className="sp-more-body">
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" type="button" data-filter="more">
+                  <Icon name="filter_list" size="sm" /> More filters{more ? ` (${more})` : ""}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="zv tw:grid tw:w-72 tw:gap-3 tw:rounded-[var(--zella-radius-control)] tw:shadow-[var(--zella-shadow-pop)]">
                 <Select label="Stage" value={filters.stage} onChange={(v) => setFilters({ stage: v ?? "" })} any="All stages" options={STAGE_OPTIONS} />
                 {!legacy && <Select label="Plan" value={filters.plan} onChange={(v) => setFilters({ plan: v ?? "" })} any="All plans" options={PLAN_OPTIONS} />}
                 <Select label="Sort" value={filters.sort} onChange={(v) => setFilters({ sort: v ?? "newest" })} any={null}
                   options={legacy ? SORT_OPTIONS.filter(([v]) => v !== "problems") : SORT_OPTIONS} />
                 {!legacy && (
-                  <button type="button" className="bl-chip" aria-pressed={Boolean(filters.problem)} data-filter="problem" onClick={() => setFilters({ problem: !filters.problem })}>
+                  <Button type="button" variant="outline" className="tw:justify-start tw:aria-pressed:border-[var(--zella-primary-border)] tw:aria-pressed:bg-[var(--zella-nav-active)]"
+                    aria-pressed={Boolean(filters.problem)} data-filter="problem" onClick={() => setFilters({ problem: !filters.problem })}>
                     {filters.problem && <Icon name="check" size="sm" />} With a problem
-                  </button>
+                  </Button>
                 )}
-              </div>
-            </details>
-            {filtering && <button type="button" className="bl-text-button bl-clear" onClick={clearAll}>Clear filters</button>}
+              </PopoverContent>
+            </Popover>
+            {filtering && <Button type="button" variant="ghost" onClick={clearAll}>Clear filters</Button>}
           </div>
-          {legacy && (
-            <div className="ao-unavailable" role="status" data-list-mode="legacy">
-              <Icon name="info" />
-              <div>
-                <strong>Showing the older list</strong>
-                <p>Plans, problems and last calls aren't switched on for this list yet, and it holds at most 1,000 businesses. Search and filters work on what was loaded.</p>
+
+          {!legacy && (
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-3 tw:gap-y-2">
+              <div className="tw:max-w-full tw:overflow-x-auto">
+                <div className="tw:inline-flex tw:w-max tw:items-center tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-card tw:p-1"
+                  role="radiogroup" aria-label="Stage" onKeyDown={stageKey}>
+                  {stageChips(stats).map((c) => {
+                    const on = c.key === stageNow;
+                    return (
+                      <button key={c.key} type="button" role="radio" aria-checked={on} tabIndex={on || (stageNow === null && c.key === "all") ? 0 : -1} data-stage={c.key}
+                        className="tw:inline-flex tw:h-9 tw:items-center tw:gap-1.5 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-transparent tw:px-3 tw:text-sm tw:font-medium tw:whitespace-nowrap tw:text-foreground/70 tw:outline-none tw:motion-safe:transition-colors tw:hover:text-foreground tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:pointer-coarse:min-h-[var(--zella-tap-min)] tw:aria-checked:bg-[var(--zella-nav-active)] tw:aria-checked:font-semibold tw:aria-checked:text-foreground"
+                        onClick={() => setFilters(c.filter)}>
+                        <span>{c.label}</span>
+                        {c.count !== null && (
+                          <span className={cn("tw:rounded-full tw:bg-muted tw:px-1.5 tw:text-xs tw:font-semibold tw:tabular-nums",
+                            c.key === "need" && c.count && !on ? "tw:text-[var(--zella-danger)]" : "tw:text-muted-foreground", on && "tw:bg-card tw:text-foreground")}>{num(c.count)}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
-          {!legacy && missing.size > 0 && (
-            <div className="ao-unavailable" role="status">
-              <Icon name="info" />
-              <div><strong>Some details couldn't be loaded</strong><p>{unavailableNote(missing)}</p></div>
+              {countsNote && <span className="tw:text-sm tw:text-muted-foreground" role="status">{countsNote}</span>}
             </div>
           )}
 
-          {error && !loadedAt ? (
-            <div className="owner-empty-state" role="alert">
-              <strong>Businesses didn't load</strong>
-              <p>{error}</p>
-              <button type="button" className="owner-primary-button" onClick={refresh} disabled={loading}>Try again</button>
+          <IndustryFilterChips industries={list?.industries} value={filters.industryId} onChange={(v) => setFilters({ industryId: v ?? "" })}
+            total={isCount(stats?.totalBusinesses) ? stats.totalBusinesses : undefined} />
+
+          {stale && (
+            <Notice tone="warning" icon="history" data-load="stale"
+              action={<Button type="button" variant="outline" size="sm" onClick={refresh} disabled={loading}>{loading ? "Trying again…" : "Try again"}</Button>}>
+              <span>The latest refresh failed ({error}). Showing businesses from {clock(loadedAt)}; they may be out of date.</span>
+            </Notice>
+          )}
+          {pilotLocs.unknown && (
+            <Notice tone="warning" icon="info" data-load="locations-unknown"
+              action={<Button type="button" variant="outline" size="sm" onClick={() => pilotLocs.reload()}>Try again</Button>}>
+              <span>Couldn't check which business has more than one location, so location counts aren't shown.</span>
+            </Notice>
+          )}
+          {legacy && (
+            <Notice icon="info" title="Showing the older list" data-list-mode="legacy">
+              <p className="tw:m-0 tw:text-muted-foreground">Plans, problems and last calls aren't switched on for this list yet, and it holds at most 1,000 businesses. Search and filters work on what was loaded.</p>
+            </Notice>
+          )}
+          {!legacy && missing.size > 0 && (
+            <Notice icon="info" title="Some details couldn't be loaded">
+              <p className="tw:m-0 tw:text-muted-foreground">{unavailableNote(missing)}</p>
+            </Notice>
+          )}
+        </CardContent>
+
+        <div className={cn("tw:grid tw:border-t tw:border-border", previewing && "tw:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")} data-wide={wide ? "true" : "false"}>
+          <section className="tw:flex tw:min-w-0 tw:flex-col" aria-label="Businesses">
+            {error && !loadedAt ? (
+              <StateView state="error" title="Businesses didn't load" detail={error} onRetry={refresh} retrying={loading} />
+            ) : !loadedAt ? (
+              <div className="tw:flex tw:flex-col tw:gap-3 tw:px-5 tw:py-6" role="status" aria-busy="true">
+                <div>
+                  <strong className="tw:block tw:font-semibold">Loading businesses…</strong>
+                  <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">This takes a moment.</p>
+                </div>
+                {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="tw:h-[var(--zella-tap-min)] tw:w-full" aria-hidden="true" />)}
+              </div>
+            ) : list.rows.length ? (
+              <Table className="tw:table-fixed tw:text-base">
+                <TableHeader className="tw:bg-[var(--zella-alt)] tw:[&_th]:h-9 tw:[&_th]:text-xs tw:[&_th]:font-medium tw:[&_th]:text-muted-foreground">
+                  <TableRow className="tw:hover:bg-transparent">
+                    <TableHead className="tw:ps-5">Business</TableHead>
+                    <TableHead className="tw:w-[104px] tw:sm:w-[132px]">Stage</TableHead>
+                    <TableHead className="tw:hidden tw:w-14 tw:pe-5 tw:sm:table-cell"><span className="tw:sr-only">Open</span></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody ref={listBox} onKeyDown={move}>
+                  {list.rows.map((b) => <DeskRow key={b.id} b={b} loc={deskLocs(b.id)} chosen={wide && b.id === shownId} onChoose={() => choose(b)} onOpen={() => onOpen(b.id)} />)}
+                </TableBody>
+              </Table>
+            ) : (
+              <div className="tw:flex tw:flex-col tw:items-center tw:gap-2 tw:px-5 tw:py-10 tw:text-center" role="status">
+                <span className="tw:grid tw:size-12 tw:place-items-center tw:rounded-full tw:bg-muted tw:text-muted-foreground"><Icon name="storefront" /></span>
+                <strong className="tw:text-lg tw:font-semibold">{filtered ? "No matching businesses found" : "No businesses yet"}</strong>
+                <p className="tw:m-0 tw:max-w-prose tw:text-muted-foreground">{filtered ? "Try a different search or filter." : canManage ? "Each business you create shows here with its stage, plan and last call." : "Businesses appear here once a Zella Voice admin creates one."}</p>
+                {filtered ? (
+                  <Button type="button" variant="outline" className="tw:mt-2" onClick={clearAll}>Clear filters</Button>
+                ) : canManage && (
+                  <Button type="button" className="tw:mt-2" onClick={onCreate}><Icon name="add" size="sm" /> Create your first business</Button>
+                )}
+              </div>
+            )}
+
+            <div className="tw:mt-auto tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:px-5 tw:py-3">
+              <span className="tw:text-sm tw:text-muted-foreground tw:tabular-nums">{footerText({ list, loading, loadedAt, filtered, stats, stale })}</span>
+              {loadedAt && list.total > PAGE_SIZE && (
+                <div className="tw:flex tw:items-center tw:gap-1">
+                  <Button type="button" variant="outline" size="icon" disabled={!pageable || list.page === 0} onClick={() => setPage(list.page - 1)} aria-label="Previous page">
+                    <Icon name="chevron_left" size="sm" />
+                  </Button>
+                  <Button type="button" variant="outline" size="icon" disabled={!pageable || (list.page + 1) * PAGE_SIZE >= list.total} onClick={() => setPage(list.page + 1)} aria-label="Next page">
+                    <Icon name="chevron_right" size="sm" />
+                  </Button>
+                </div>
+              )}
             </div>
-          ) : !loadedAt ? (
-            <div className="owner-empty-state" role="status" aria-busy="true"><strong>Loading businesses…</strong><p>This takes a moment.</p></div>
-          ) : list.rows.length ? (
-            <ul className="sp-blist" role="list" ref={listBox} onKeyDown={move}>
-              {list.rows.map((b) => <DeskRow key={b.id} b={b} loc={deskLocs(b.id)} chosen={wide && b.id === shownId} onChoose={() => choose(b)} />)}
-            </ul>
-          ) : (
-            <div className="owner-empty-state">
-              <div className="owner-empty-icon"><Icon name="storefront" /></div>
-              <strong>{filtered ? "No matching businesses found" : "No businesses yet"}</strong>
-              <p>{filtered ? "Try a different search or filter." : canManage ? "Each business you create shows here with its stage, plan and last call." : "Businesses appear here once a Zella Voice admin creates one."}</p>
-              {filtered ? (
-                <button type="button" className="owner-secondary-button" onClick={clearAll}>Clear filters</button>
-              ) : canManage && (
-                <button type="button" className="owner-primary-button" onClick={onCreate}><Icon name="add" size="sm" /> Create your first business</button>
+          </section>
+
+          {previewing && (
+            <div className="tw:min-w-0 tw:border-l tw:border-border tw:bg-[var(--zella-alt)] tw:p-4">
+              {shown ? (
+                <BusinessPreview businessId={shown.id} key={shown.id} name={shown.name} canManage={canManage} onOpen={onOpen} onSetup={onSetup}
+                  locations={previewLocations(locsOf(shown.id)).list} locationsState={previewLocations(locsOf(shown.id)).state}
+                  locationsError={previewLocations(locsOf(shown.id)).state ? pilotLocs.reload : null} onOpenLocations={(id) => navigate(`/businesses/${id}/locations`)} />
+              ) : (
+                <section className="tw:grid tw:min-h-48 tw:place-items-center tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-border tw:bg-card tw:p-6" aria-label="Business preview">
+                  <p className="tw:m-0 tw:max-w-xs tw:text-center tw:text-muted-foreground">Choose a business to see its journey, next step and latest activity.</p>
+                </section>
               )}
             </div>
           )}
-
-          <div className="sp-desk-foot">
-            <span className="bl-foot-text">{footerText({ list, loading, loadedAt, filtered, stats, stale })}</span>
-            {loadedAt && list.total > PAGE_SIZE && (
-              <div className="bl-pager">
-                <button type="button" className="owner-secondary-button sm bl-btn-sm" disabled={!pageable || list.page === 0} onClick={() => setPage(list.page - 1)} aria-label="Previous page">
-                  <Icon name="chevron_left" size="sm" /><span className="bl-pager-word">Previous</span>
-                </button>
-                <button type="button" className="owner-secondary-button sm bl-btn-sm" disabled={!pageable || (list.page + 1) * PAGE_SIZE >= list.total} onClick={() => setPage(list.page + 1)} aria-label="Next page">
-                  <span className="bl-pager-word">Next</span><Icon name="chevron_right" size="sm" />
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {wide && (shown ? (
-          <BusinessPreview businessId={shown.id} key={shown.id} name={shown.name} canManage={canManage} onOpen={onOpen} onSetup={onSetup}
-            locations={previewLocations(locsOf(shown.id)).list} locationsState={previewLocations(locsOf(shown.id)).state}
-            locationsError={previewLocations(locsOf(shown.id)).state ? pilotLocs.reload : null} onOpenLocations={(id) => navigate(`/businesses/${id}/locations`)} />
-        ) : loadedAt && list.rows.length > 0 && (
-          <section className="sp-preview sp-preview-empty" aria-label="Business preview">
-            <p className="sp-preview-msg">Choose a business to see its journey, next step and latest activity.</p>
-          </section>
-        ))}
-        <p className="bl-sr" role="status" aria-live="polite">{announce}</p>
-      </div>
+        </div>
+      </Card>
+      <p className="tw:sr-only" role="status" aria-live="polite">{announce}</p>
     </section>
   );
 }
@@ -376,25 +442,38 @@ function footerText({ list, loading, loadedAt, filtered, stats, stale }) {
   return `Showing ${num(first)} to ${num(last)} of ${num(total)}${filtered ? " matches" : ""}${all}${earlier}`;
 }
 
-// One business in the desk's list: its industry badge, name, industry, its top problem, and its stage. chosen: shown in
-// the preview (aria-current); on a narrower screen choosing it opens the business.
-function DeskRow({ b, loc, chosen, onChoose }) {
+// One business in the table: its initials on a mist circle, name, industry, next step and top problem, its stage, and
+// Open. chosen: shown in the preview (aria-current); on a narrower screen choosing it opens the business. The name
+// button is the row's focus stop (data-id, for Up and Down); a click anywhere else on the row chooses it too.
+function DeskRow({ b, loc, chosen, onChoose, onOpen }) {
   const stage = stageCell(b, b.resume);
   const problems = problemSummary(b.problems);
   const top = problems.count ? (b.problems?.items?.[0]?.title ?? problems.label) : null;
+  const own = (fn) => (e) => { e.stopPropagation(); fn(); };
   return (
-    <li>
-      <button type="button" className="sp-brow" data-id={b.id} aria-current={chosen ? "true" : undefined} onClick={onChoose}>
-        <IndustryBadge identity={displayIdentity(b)} name={b.name} />
-        <span className="sp-brow-text">
-          <b>{b.name}</b>
-          <small>{b.industry_name ?? "No industry"}{loc ? `, ${loc.countText}` : ""}{b.lastCallAt !== undefined ? `, ${lastCallLabel(b.lastCallAt)}` : ""}</small>
-          {stage.note && <small className="sp-brow-next">{stage.note}</small>}
-          {top && <small className="sp-brow-problem">{top}</small>}
-        </span>
-        {b.stage === "live" && !b.cancelling && loc?.notLive ? <Pill tone="warning">{loc.statusText}</Pill>
-          : b.stage === "live" && !b.cancelling ? <LiveLight live label={stage.label} /> : <Pill tone={stage.tone}>{stage.label}</Pill>}
-      </button>
-    </li>
+    <TableRow data-state={chosen ? "selected" : undefined} onClick={onChoose}
+      className="tw:cursor-pointer tw:data-[state=selected]:bg-[var(--zella-nav-active)] tw:[&[data-state=selected]>td:first-child]:shadow-[inset_3px_0_0_var(--zella-nav-marker)]">
+      <TableCell className="tw:py-2 tw:ps-5 tw:whitespace-normal">
+        <button type="button" data-id={b.id} aria-current={chosen ? "true" : undefined} onClick={own(onChoose)}
+          className="tw:flex tw:w-full tw:min-w-0 tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-control)] tw:py-1 tw:text-left tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:[&>.sp-badge]:size-8 tw:[&>.sp-badge]:text-xs">
+          <IndustryBadge identity={displayIdentity(b)} name={b.name} />
+          <span className="tw:flex tw:min-w-0 tw:flex-col">
+            <span className="tw:truncate tw:font-semibold tw:text-foreground">{b.name}</span>
+            <small className="tw:truncate tw:text-sm tw:text-muted-foreground">{b.industry_name ?? "No industry"}{loc ? `, ${loc.countText}` : ""}{b.lastCallAt !== undefined ? `, ${lastCallLabel(b.lastCallAt)}` : ""}</small>
+            {stage.note && <small className="tw:truncate tw:text-sm tw:text-muted-foreground">{stage.note}</small>}
+            {top && <small className="tw:truncate tw:text-sm tw:text-[var(--zella-danger)]">{top}</small>}
+          </span>
+        </button>
+      </TableCell>
+      <TableCell className="tw:py-2">
+        {b.stage === "live" && !b.cancelling && loc?.notLive ? <StatusBadge tone="warning">{humanize(loc.statusText)}</StatusBadge>
+          : b.stage === "live" && !b.cancelling ? <LiveLight live label={stage.label} /> : <StatusBadge tone={stage.tone}>{humanize(stage.label)}</StatusBadge>}
+      </TableCell>
+      <TableCell className="tw:hidden tw:py-2 tw:pe-5 tw:text-end tw:sm:table-cell">
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Open ${b.name}`} onClick={own(onOpen)}>
+          <Icon name="chevron_right" size="sm" />
+        </Button>
+      </TableCell>
+    </TableRow>
   );
 }
