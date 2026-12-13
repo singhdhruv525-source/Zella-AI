@@ -105,8 +105,10 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
     ? <Button type="button" variant="outline" onClick={() => onOpenSetup(b.id, "owner")}><Icon name="person_add" size="sm" />Invite the owner</Button>
     : null;
   const tz = b?.timezone ?? "America/New_York";
-  const waiting = invitations.filter((i) => i.status !== "accepted");
+  // a canceled (revoked) invitation isn't waiting: it is listed with the closed ones
+  const waiting = invitations.filter((i) => i.status !== "accepted" && i.status !== "revoked");
   const accepted = invitations.filter((i) => i.status === "accepted");
+  const revoked = invitations.filter((i) => i.status === "revoked");
   const canResend = canManage && invitation && invitation.status !== "accepted" && !isCancelled;
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
@@ -230,6 +232,16 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
         <Details title={`Accepted invitations (${accepted.length})`} note="They are members now">
           <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0 tw:text-sm">
             {accepted.map((i) => (
+              <li key={i.id}><span className="tw:font-medium">{emailOf("invitations", i.id, i.email) || i.owner_name || "Email not known"}</span>
+                <span className="tw:text-muted-foreground">, {i.role === "owner" || !i.role ? "Owner" : i.role[0].toUpperCase() + i.role.slice(1)}, sent {formatDate(i.invited_at)}</span></li>
+            ))}
+          </ul>
+        </Details>
+      )}
+      {revoked.length > 0 && (
+        <Details title={`Canceled invitations (${revoked.length})`} note="Canceled before they were accepted">
+          <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0 tw:text-sm">
+            {revoked.map((i) => (
               <li key={i.id}><span className="tw:font-medium">{emailOf("invitations", i.id, i.email) || i.owner_name || "Email not known"}</span>
                 <span className="tw:text-muted-foreground">, {i.role === "owner" || !i.role ? "Owner" : i.role[0].toUpperCase() + i.role.slice(1)}, sent {formatDate(i.invited_at)}</span></li>
             ))}

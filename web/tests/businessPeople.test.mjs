@@ -105,6 +105,8 @@ test("Members rows: every action in the row's more_horiz menu, everyday action f
   assert.match(t, /\.\.\.\(roleChoices\(m\)\.length > 0 \? \[\{ key: "role", label: "Change role"[^\n]*run: \(\) => openRole\(m\) \}\] : \[\]\)/);
   assert.match(t, /<RowMenu label=\{`More for \$\{m\.name \|\| "this member"\}`\} items=\{memberMenu\(m\)\} \/>/);
   assert.match(t, /Only owner/);
+  // the only owner's menu never offers Deactivate (CodeAnt on #816: the label alone didn't prove it)
+  assert.match(t, /\.\.\.\(\["active", "suspended"\]\.includes\(m\.status\) && !onlyActiveOwner\(data\.members, m\) \? \[\{ key: "status", label: m\.status === "active" \? "Deactivate"/);
   const kit = src("business/kit.jsx");
   assert.match(kit, /<Icon name="more_horiz" size="sm" \/>/);
   assert.match(kit, /variant=\{it\.danger \? "destructive" : "default"\}/);

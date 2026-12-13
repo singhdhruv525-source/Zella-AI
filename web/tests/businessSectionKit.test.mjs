@@ -701,7 +701,7 @@ test("People density: last sign in as Today or the date, waiting invitations as 
   const tab = src("business/PeopleTab.jsx");
   assert.match(tab, /lastSeen\(m\.last_sign_in_at, tz\)/);
   assert.doesNotMatch(tab, />Added<\/TableHead>/);
-  assert.match(tab, /const waiting = invitations\.filter\(\(i\) => i\.status !== "accepted"\);/);
+  assert.match(tab, /const waiting = invitations\.filter\(\(i\) => i\.status !== "accepted" && i\.status !== "revoked"\);/);
   assert.match(tab, /<Details title=\{`Accepted invitations \(\$\{accepted\.length\}\)`\}/);
   assert.match(tab, /i\.id === invitation\?\.id && canResend/);
   assert.match(tab, /\{i\.last_error && <span/);
@@ -841,4 +841,29 @@ test("CodeAnt on #816: a long email wraps in the People table instead of pushing
   const tab = readFileSync(new URL("../src/business/PeopleTab.jsx", import.meta.url), "utf8");
   // TableCell sets whitespace-nowrap; the email line opts out
   assert.match(tab, /<div className="tw:text-sm tw:text-muted-foreground tw:whitespace-normal tw:break-all">\{emailOf\("members", m\.user_id, m\.email\)/);
+});
+
+test("CodeAnt on #816: a call that failed to connect is said as such, never as missed", () => {
+  // the same contract as callResult (copy/labels.js): failed is Didn't connect, only missed is Missed
+  assert.equal(callWhat({ status: "failed", direction: "inbound" }), "Call didn't connect");
+  assert.equal(callWhat({ status: "missed", direction: "inbound" }), "Missed call");
+  assert.equal(callWhat({ status: "failed", direction: "outbound" }), "Callback didn't connect");
+  assert.equal(callWhat({ status: "missed", direction: "outbound" }), "Callback not reached");
+});
+
+test("CodeAnt on #816: Terminology shows the saved word, even when only the singular was changed", () => {
+  const tab = readFileSync(new URL("../src/business/ConfigurationTab.jsx", import.meta.url), "utf8");
+  assert.match(tab, /const used = terms\.overrides\?\.\[plural\] \|\| !terms\.overrides\?\.\[singular\] \? term\(plural\) : term\(singular\);/);
+});
+
+test("CodeAnt on #816: a revoked invitation isn't waiting; it is listed with the closed ones", () => {
+  const tab = readFileSync(new URL("../src/business/PeopleTab.jsx", import.meta.url), "utf8");
+  assert.match(tab, /const waiting = invitations\.filter\(\(i\) => i\.status !== "accepted" && i\.status !== "revoked"\);/);
+  assert.match(tab, /const revoked = invitations\.filter\(\(i\) => i\.status === "revoked"\);/);
+  assert.match(tab, /<Details title=\{`Canceled invitations \(\$\{revoked\.length\}\)`\} note="Canceled before they were accepted">/);
+});
+
+test("CodeAnt on #816: the mock-ups show Example Pipe Pros the same way in the list and on its page", () => {
+  const list = readFileSync(new URL("../src/dev/KitBusinesses.jsx", import.meta.url), "utf8");
+  assert.match(list, /\["Example Pipe Pros", "owner@pipepros\.example\.com", "Plumbing", "Nova", "Live", "128 calls, last 30 days", "Dec 13, 2026"\]/);
 });

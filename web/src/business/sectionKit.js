@@ -88,7 +88,9 @@ const OUTCOME_WORDS = { booked: "Booked an appointment", left_message: "Took a m
   wrong_number: "Wrong number", spam: "Spam" };
 export function callWhat(r) {
   if (TRANSFERRED.has(r?.transfer_status)) return "Transferred to a person";
-  if (r?.status === "missed" || r?.status === "failed") return r?.direction === "outbound" ? "Callback not reached" : "Missed call";
+  // failed is a call that didn't connect, only missed is missed (the callResult contract in copy/labels.js)
+  if (r?.status === "failed") return r?.direction === "outbound" ? "Callback didn't connect" : "Call didn't connect";
+  if (r?.status === "missed") return r?.direction === "outbound" ? "Callback not reached" : "Missed call";
   if (r?.outcome && OUTCOME_WORDS[r.outcome]) return OUTCOME_WORDS[r.outcome];
   if (r?.outcome) return humanize(r.outcome);
   return "No outcome recorded";

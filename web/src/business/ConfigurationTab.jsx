@@ -31,7 +31,8 @@ export default function ConfigurationTab({ data, terms, term, enabledModules, ca
         <Section id="bd-config-terms" title="Terminology" description="How this business's CRM names things." action={edit("crm", "Edit in setup", true)}>
           <Facts rows={TERMS.map(([singular, plural, name]) => {
             const custom = terms.overrides?.[singular] || terms.overrides?.[plural];
-            const used = term(plural);
+            // the saved word: the plural when it was changed, else the singular when only that was
+            const used = terms.overrides?.[plural] || !terms.overrides?.[singular] ? term(plural) : term(singular);
             const def = terms.industry?.[plural] || "not set";
             // the industry's own word only where this business changed it
             return [name, custom ? `${used}, industry default ${def}` : used];
