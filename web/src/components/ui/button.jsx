@@ -4,13 +4,13 @@ import { cn } from "@/lib/utils"
 import { Slot } from "radix-ui"
 
 const buttonVariants = cva(
-  "tw:inline-flex tw:shrink-0 tw:items-center tw:justify-center tw:gap-2 tw:rounded-[var(--zella-radius-control)] tw:text-sm tw:font-semibold tw:whitespace-nowrap tw:motion-safe:transition-all tw:outline-none tw:focus-visible:border-ring tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:aria-invalid:border-destructive tw:aria-invalid:ring-destructive/20 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4",
+  "tw:inline-flex tw:shrink-0 tw:items-center tw:justify-center tw:gap-2 tw:rounded-[var(--zella-radius-control)] tw:text-sm tw:font-semibold tw:whitespace-nowrap tw:motion-safe:transition-all tw:outline-none tw:focus-visible:border-ring tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:aria-invalid:border-destructive tw:aria-invalid:ring-destructive tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4",
   {
     variants: {
       variant: {
         default: "tw:bg-primary tw:text-primary-foreground tw:hover:bg-primary/90",
         destructive:
-          "tw:bg-destructive tw:text-destructive-foreground tw:hover:bg-destructive/90 tw:focus-visible:ring-destructive/20",
+          "tw:bg-destructive tw:text-destructive-foreground tw:hover:bg-destructive/90 tw:focus-visible:ring-destructive",
         outline:
           "tw:border tw:bg-background tw:shadow-xs tw:hover:bg-accent tw:hover:text-accent-foreground",
         secondary:

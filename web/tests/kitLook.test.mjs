@@ -31,7 +31,7 @@ test("the kit's colours pass the rulebook's contrast minimums", () => {
   const t = (n) => token(n);
   for (const bg of ["--zella-card", "--zella-bg", "--zella-subtle"]) {
     assert.ok(ratio(t("--zella-text"), t(bg)) >= 4.5, `text on ${bg}`);
-    assert.ok(ratio(t("--zella-text-secondary"), t(bg)) >= 4.5, `secondary text on ${bg}`);
+    for (const tx of ["--zella-text-2", "--zella-text-secondary", "--zella-text-faint"]) assert.ok(ratio(t(tx), t(bg)) >= 4.5, `${tx} on ${bg}`);
     assert.ok(ratio(t("--zella-border-strong"), t(bg)) >= 3, `control lines on ${bg} (WCAG 1.4.11)`);
     assert.ok(ratio(t("--zella-primary"), t(bg)) >= 3, `focus ring on ${bg} (WCAG 2.4.13)`);
     assert.ok(ratio(t("--zella-danger"), t(bg)) >= 4.5, `danger text on ${bg}`);

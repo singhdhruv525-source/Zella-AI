@@ -5,7 +5,7 @@ three looks, chosen in Settings, Appearance (`appearance.js`), and all three re-
 
 | Look | File | What it is |
 | --- | --- | --- |
-| **Zella Voice** (the default) | `web/src/styles/zella-theme.css` | Paper pages (#FAFAF7), white cards and sidebar, midnight (#0B0F1A) for the things you act on, coral only for what is selected or live (the selected nav mark, soft coral tints). Pill shaped buttons. Inter Tight for page headings only; everything else is Inter. |
+| **Zella Voice** (the default) | `web/src/styles/zella-theme.css` | Since 13 Dec 2026 (D-282) the owner's shadcn UI Kit look: white pages and cards, a #FAFAFA sidebar, near black (#171717) for the things you act on, grey hairlines, Geist type, 10px corners, a quiet grey selected item. See "The Zella Voice look is the shadcn UI Kit look" below. |
 | Classic | `web/src/styles/tokens.css` | Warm and light: ivory pages, a cream sidebar, white cards, and mocha for the things you act on. 8px buttons. |
 | Glass | `web/src/styles/glass.css` | Dark frosted surfaces over a wallpaper; the sidebar and top bar float as rounded cards. |
 
@@ -31,7 +31,8 @@ Change a value in `tokens.css` and every app follows. Don't add hex colours to a
 The owner chose "fully the kit's look". The default look (Appearance: Zella Voice, `web/src/styles/zella-theme.css`)
 takes the owner's shadcn UI Kit theme, measured from its live CRM dashboard. This supersedes the earlier Zella Voice look
 (paper, midnight, coral, Inter Tight, pill buttons) wherever a section below describes it. Classic and Glass stay as
-other looks a person can pick. The Zella Voice name, logo and industry colours stay; everything else follows the kit.
+other looks a person can pick. The look applies inside the admin dashboard and the CRM; sign-in and public link pages
+keep the standard (Classic) tokens. The Zella Voice name, logo and industry colours stay; everything else follows the kit.
 
 | Token | Value | Kit |
 | --- | --- | --- |
@@ -49,8 +50,8 @@ other looks a person can pick. The Zella Voice name, logo and industry colours s
 | Type (`--zella-font`, `--zella-display`) | Geist; page titles 24px semibold, tracked -0.025em | same face |
 | Selected menu item | quiet grey background, no coloured side bar (`--zella-nav-marker: transparent`) | same |
 
-`web/tests/kitLook.test.mjs` pins these values and checks every text, control line and focus ring against the
-rulebook's contrast minimums. The browser check `tests/browser/foundation.cjs` checks the 10px corner, the display face
+`web/tests/kitLook.test.mjs` pins these values and checks every text colour (`--zella-text`, `-text-2`,
+`-text-secondary`, `-text-faint`), control line, focus ring and danger text against the rulebook's contrast minimums. The browser check `tests/browser/foundation.cjs` checks the 10px corner, the display face
 and the selected item in the running app.
 
 ## shadcn and the owner's shadcn UI Kit (owner, 13 Dec 2026)
