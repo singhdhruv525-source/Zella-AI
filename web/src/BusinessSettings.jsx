@@ -595,7 +595,7 @@ function Cancellation({ w }) {
   if (w.cancelled_at) return <Card title="Your plan has ended" sub="Contact Zella Voice support to start again." />;
   return (
     <>
-      <Card title="Cancel your plan" sub="Your workspace and AI receptionist keep working until the end of the paid period. Your records are kept for 90 days afterwards so you can export them or come back.">
+      <Card title="Cancel your plan" sub="Your workspace and AI receptionist keep working until the end of the paid period. Your records are kept for 30 days afterwards so you can export them or come back.">
         <Banner tone="success">{done}</Banner>
         {w.cancel_at ? <Facts rows={[["Scheduled to end", when(w.cancel_at)]]} /> : w.role === "owner"
           ? <button type="button" className="zs-btn danger-outline" onClick={() => setOpen(true)}>Request cancellation</button>
@@ -918,8 +918,9 @@ function Privacy({ w, onOpenPerson, onNotice }) {
     <>
       <Card title="Your data">
         <Facts rows={[["Recordings and transcripts", "Managers and above"], ["Customer data requests", "Logged and handled below, within 30 days"], ["Erasing a customer", "Needs a second owner or admin when you have two"],
-          ["Call recordings and transcripts", "Kept 90 days after the call, then deleted automatically once Zella Voice switches automatic deletion on (after legal review)"],
-          ["If you cancel", "Records kept 90 days, then the Zella Voice team removes them"],
+          ["Call recordings", "Kept 30 days after the call, then deleted automatically once Zella Voice switches automatic deletion on (after legal review)"],
+          ["Call transcripts", "Kept 90 days after the call, then deleted automatically once Zella Voice switches automatic deletion on (after legal review)"],
+          ["If you cancel", "Records kept 30 days, then the Zella Voice team removes them"],
           ["If you delete your account", "Frozen at once, then deleted 30 days after Zella Voice confirms, unless you cancel"]]} />
       </Card>
       {roleIn(w, DATA_RIGHTS_ROLES) ? <DataRightsList workspace={w} onOpenPerson={onOpenPerson} onNotice={onNotice} /> : <p className="zs-muted">Managers and above handle customer data requests.</p>}

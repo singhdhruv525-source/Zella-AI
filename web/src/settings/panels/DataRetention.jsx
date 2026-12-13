@@ -88,7 +88,7 @@ export default function DataRetention({ me }) {
           <Confirm title={dialog.switchOn ? "Switch purges on?" : "Switch purges off?"} reason danger={dialog.switchOn} word={dialog.switchOn ? "ENABLE PURGES" : undefined}
             confirmLabel={dialog.switchOn ? "Switch on" : "Switch off"} onClose={() => setDialog(null)}
             onConfirm={async (reason) => { await call("retention_switch_set", { on: dialog.switchOn, reason, confirm: "ENABLE PURGES" }); state.reload(); }}>
-            <p>{dialog.switchOn ? "Manual purge runs still need legal approval of the period and one Zella Voice owner who didn't ask for it to approve each run. The daily job will also remove recordings and transcripts past 90 days and purge confirmed account deletions past their 30 days, for kinds that are legally approved." : "No purge can run until it is switched on again."}</p>
+            <p>{dialog.switchOn ? "Manual purge runs still need legal approval of the period and one Zella Voice owner who didn't ask for it to approve each run. The daily job will also remove recordings past 30 days and transcripts past 90 days and purge confirmed account deletions past their 30 days, for kinds that are legally approved." : "No purge can run until it is switched on again."}</p>
           </Confirm>
         )}
         {dialog && "hold" in dialog && (
