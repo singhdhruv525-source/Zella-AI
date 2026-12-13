@@ -3,7 +3,7 @@
 // Answering, assigning and notes happen on the Support page. Before and after go live it is the same list; with no
 // tickets it says what will appear here (UX-11). A row opens the ticket in a side panel (the kit's Sheet; owner, 13 Dec
 // 2026): its facts from business_detail, and the conversation the business sees from the Support page's own read
-// (tickets_list for this business; support.manage, as the Support page), with Open in Support to reply.
+// (tickets_list for this business; support.manage, as the Support page), with Go to Support to reply there.
 
 // The conversation of one ticket, from the Support page's read, only for admins who can manage support
 function Conversation({ businessId, ticketId }) {
@@ -52,8 +52,9 @@ function TicketPanel({ t, businessId, canSupport, onClose }) {
         </div>
         <div className="tw:flex tw:flex-wrap tw:gap-2 tw:border-t tw:pt-4">
           <Button type="button" variant="outline" onClick={onClose}>Back to tickets</Button>
-          {canSupport && <Button type="button" onClick={() => navigate("/support")}>Open in Support</Button>}
+          {canSupport && <Button type="button" onClick={() => navigate("/support")}>Go to Support</Button>}
         </div>
+        {canSupport && !["open", "in_progress"].includes(t.status) && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">In Support, choose All to find this ticket.</p>}
       </div>
     </SheetContent>
   );

@@ -576,7 +576,11 @@ test("Calls and Support rows open a kit Sheet with focus trap, Escape, loading, 
   assert.match(sup, /can\?\.\("support\.manage"\)/);
   assert.match(sup, /<BodyState state="error" title="The conversation didn't load"/);
   assert.match(sup, /No replies yet\./);
-  assert.match(sup, /Open in Support/);
+  // Support opens on its open and in progress list with nothing chosen, so the button says where it goes, and a ticket not
+  // in that list says where to find it (CodeAnt on #816)
+  assert.match(sup, /\{canSupport && <Button type="button" onClick=\{\(\) => navigate\("\/support"\)\}>Go to Support<\/Button>\}/);
+  assert.match(sup, /\{canSupport && !\["open", "in_progress"\]\.includes\(t\.status\) && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">In Support, choose All to find this ticket\.<\/p>\}/);
+  assert.doesNotMatch(sup, /Open in Support/);
 });
 
 // ---------------------------------------------------------------- density pass (compare/differences.md, 13 Dec 2026)
