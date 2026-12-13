@@ -35,7 +35,9 @@ export function headerView(data, can = {}) {
     const rows = Array.isArray(checks.rows) ? checks.rows : [];
     const open = rows.filter((r) => !r.ok).length;
     // paused: setup finished, the business is held, not being set up (CodeAnt on #804)
-    badges = [b.onboarding_status === "paused" ? { tone: "warning", label: "Paused" } : { tone: "warning", label: "Setting up" },
+    // failed: setup stopped with an error, said as such (the Businesses list's Failed stage)
+    badges = [b.onboarding_status === "paused" ? { tone: "warning", label: "Paused" }
+      : b.onboarding_status === "failed" ? { tone: "danger", label: "Setup failed" } : { tone: "warning", label: "Setting up" },
       // partial (no businesses.manage): only some checks came back, so they are said as shown, never as the whole
       !rows.length ? { tone: "neutral", label: "Checks not shown" }
         : checks.partial ? { tone: "neutral", label: `${open} of the ${rows.length} ${rows.length === 1 ? "check" : "checks"} shown open` }

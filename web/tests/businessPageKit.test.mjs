@@ -432,3 +432,9 @@ test("#810's activation.lastTestAvailable: false says the last test call isn't a
   const cards = src("business/OverviewCards.jsx");
   assert.match(cards, /Last test call: \{partial \? "not shown to you" : activation\?\.lastTestAvailable === false \? "not available" : activation\?\.lastTest \? /);
 });
+
+test("CodeAnt on #804: a business whose setup failed says Setup failed, never Setting up", () => {
+  const h = headerView(detail({ status: "failed" }), can);
+  assert.deepEqual(h.badges[0], { tone: "danger", label: "Setup failed" });
+  assert.ok(!h.badges.some((x) => x.label === "Setting up"));
+});
