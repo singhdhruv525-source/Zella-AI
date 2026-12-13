@@ -4,8 +4,8 @@
 # 200,000 texts, 300,000 audit rows and 20,000 documents, then times each read the Overview makes and fails above its
 # budget. Budgets (milliseconds, best of 5): attention 50, industry summary 120, happening now 30 (measured 1 Dec 2026: 8, 52, 6).
 # The summary is timed with sql/zella_call_answered.sql applied (the shared answered definition, D-286; built, not
-# applied: 54 to 69 ms in three runs on 13 Dec 2026, against 73 ms without it), and every call has an end time and a duration, so the
-# whole definition is evaluated for each of today's calls.
+# applied), and every call has an end time, a duration, an end reason and the caller-spoke fact, so the whole definition
+# is evaluated for each of today's calls. tests/call_answered/scale.sh times it before and after.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -32,8 +32,9 @@ setup "insert into public.businesses (name, industry_id, onboarding_status, time
           (array['America/New_York','America/Chicago','America/Denver','America/Los_Angeles',null])[1 + g % 5], now() - (g || ' hours')::interval
      from generate_series(1, 1000) g"
 setup "create temp table b as select id, row_number() over () r from public.businesses;
-   insert into public.calls (business_id, direction, status, created_at, answered_at, ai_handled, ended_at, duration_seconds)
-   select (select id from public.businesses offset (g % 1000) limit 1), 'inbound', 'completed', now() - (g % 43200 || ' minutes')::interval, now(), g % 3 > 0, now(), g % 40
+   insert into public.calls (business_id, direction, status, created_at, answered_at, ai_handled, ended_at, duration_seconds, caller_spoke, metadata)
+   select (select id from public.businesses offset (g % 1000) limit 1), 'inbound', 'completed', now() - (g % 43200 || ' minutes')::interval, now(), g % 3 > 0, now(), g % 40,
+          g % 4 > 0, jsonb_build_object('ended_reason', 'customer-ended-call')
      from generate_series(1, 300000) g"
 setup "insert into public.sms_messages (business_id, direction, status, created_at)
    select (select id from public.businesses offset (g % 1000) limit 1), 'outbound', case when g % 50 = 0 then 'failed' else 'delivered' end, now() - (g % 43200 || ' minutes')::interval

@@ -1,5 +1,5 @@
-# One shared definition of an answered call (D-286; owner, 13 Dec 2026): zella_call_answered and its line, and the
-# admin Overview's "Answered today" (zella_admin_industry_summary) counting with it. Depends only on applied files
-# (zella_admin_industry_reads, applied 9 Dec 2026); no pending file changes zella_admin_industry_summary, so its place
-# in the order is free. Last, by date.
+# One shared definition of an answered call, part 1 (D-286; owner, 13 Dec 2026): the fact calls.caller_spoke and its
+# writer, zella_call_answered and its line, the reconcile path, and the admin Overview's "Answered today". Depends only
+# on applied files. Its rollback keeps calls.caller_spoke on purpose (DB-4).
 sql: sql/zella_call_answered.sql
+keeps: public.calls.caller_spoke; recorded facts are never deleted by a rollback (DB-4); unread, the column changes nothing
