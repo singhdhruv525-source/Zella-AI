@@ -10,6 +10,18 @@
     "supabase": {
       "type": "http",
       "url": "https://mcp.supabase.com/mcp"
+    },
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "@playwright/mcp@latest",
+        "--headless",
+        "--executable-path",
+        "/opt/pw-browsers/chromium",
+        "--no-sandbox"
+      ],
+      "env": {}
     }
   }
 }
