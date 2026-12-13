@@ -470,7 +470,7 @@ test("Add ons is a kit card with the same saves, keys, reasons and confirm boxes
   const a = src("admin/BusinessAddons.jsx");
   assert.match(a, /<Card className="tw:min-w-0" aria-labelledby="po-bao-title">/);
   assert.match(a, /<StateView state="error" title="Add ons didn't load" detail=\{`\$\{error\} Nothing was changed\.`\} onRetry=\{load\} retrying=\{retrying\} \/>/);
-  assert.match(a, /disabled=\{busy \|\| reason\.trim\(\)\.length < 5 \|\| numbers\.length < need\}/);
+  assert.match(a, /disabled=\{busy \|\| retrying \|\| reason\.trim\(\)\.length < 5 \|\| numbers\.length < need\}/);
   assert.match(a, /<Confirm id="po-bao-confirm"/);
   // the confirm box is declared once at the top (an inline one would lose the reason's focus on every key)
   assert.match(a, /^function Confirm\(\{ id, title, children \}\) \{/m);

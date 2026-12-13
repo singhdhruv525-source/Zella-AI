@@ -318,3 +318,11 @@ test("Add ons: Try again is off while a read runs, and only the newest read land
   assert.match(c, /if \(mine !== asked\.current\) return;/);
   assert.match(c, /onRetry=\{load\} retrying=\{retrying\}/);
 });
+
+test("Add ons: no save while the quote is being read again, so a save never uses a quantity that is being replaced (CodeAnt on #816)", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /onClick=\{askReplacement\} disabled=\{busy \|\| retrying \|\| replace\.picked\.length !== 1/);
+  assert.match(c, /onClick=\{save\} disabled=\{busy \|\| retrying \|\| reason\.trim\(\)\.length < 5/);
+  assert.match(c, /async function save\(\) \{\n    if \(retrying\) return;/);
+  assert.match(c, /async function askReplacement\(\) \{\n    if \(retrying \|\| /);
+});

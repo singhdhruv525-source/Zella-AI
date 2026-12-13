@@ -83,6 +83,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
   const changesKey = JSON.stringify(body);
 
   async function save() {
+    if (retrying) return;   // a quote read is on its way: never save from the quantity it replaces
     if (!key.current || key.current.changes !== changesKey || key.current.reason !== reason.trim()) key.current = { changes: changesKey, reason: reason.trim(), key: newKey() };
     setBusy(true); setSaid({ lines: [], bad: "" });
     try {
@@ -104,7 +105,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
   const extra = lines.find((l) => l.code === "extra_phone_number");
   const extraFinal = extra ? (extra.stop_at ? extra.quantity_after_stop : extra.quantity) : 0;
   async function askReplacement() {
-    if (!replace || replace.picked.length !== 1 || replace.reason.trim().length < 5) return;
+    if (retrying || !replace || replace.picked.length !== 1 || replace.reason.trim().length < 5) return;
     setBusy(true); setSaid({ lines: [], bad: "" });
     try {
       const a = await callOwnerFunction("business_addons_set", { businessId, changes: replacementChange(extraFinal, replace.picked[0]),
@@ -173,7 +174,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
                     <label className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">What the business asked for</span><input className={FIELD} value={replace.reason} maxLength={300} onChange={(e) => setReplace((r) => ({ ...r, reason: e.target.value, key: newKey() }))} disabled={busy} /></label>
                     <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
                       <Button type="button" variant="ghost" onClick={() => setReplace(null)} disabled={busy}>Go back</Button>
-                      <Button type="button" variant="outline" onClick={askReplacement} disabled={busy || replace.picked.length !== 1 || replace.reason.trim().length < 5}>{busy ? "Asking…" : "Ask for this number"}</Button>
+                      <Button type="button" variant="outline" onClick={askReplacement} disabled={busy || retrying || replace.picked.length !== 1 || replace.reason.trim().length < 5}>{busy ? "Asking…" : "Ask for this number"}</Button>
                     </div>
                   </Confirm>
                 )}
@@ -183,7 +184,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
                     <label className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">What the business asked for</span><input value={reason} className={FIELD} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={busy} /></label>
                     <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
                       <Button type="button" variant="ghost" onClick={() => { setWant({}); setKeep([]); setReason(""); setNumbers([]); }} disabled={busy}>Undo</Button>
-                      <Button type="button" variant="outline" onClick={save} disabled={busy || reason.trim().length < 5 || numbers.length < need}>{busy ? "Saving…" : "Save changes"}</Button>
+                      <Button type="button" variant="outline" onClick={save} disabled={busy || retrying || reason.trim().length < 5 || numbers.length < need}>{busy ? "Saving…" : "Save changes"}</Button>
                     </div>
                   </Confirm>
                 )}
