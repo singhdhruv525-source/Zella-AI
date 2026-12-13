@@ -35,7 +35,10 @@ export function headerView(data, can = {}) {
     const rows = Array.isArray(checks.rows) ? checks.rows : [];
     const open = rows.filter((r) => !r.ok).length;
     badges = [{ tone: "warning", label: "Setting up" },
-      rows.length ? { tone: "neutral", label: `${open} of ${rows.length} ${rows.length === 1 ? "check" : "checks"} open` } : { tone: "neutral", label: "Checks not shown" },
+      // partial (no businesses.manage): only some checks came back, so they are said as shown, never as the whole
+      !rows.length ? { tone: "neutral", label: "Checks not shown" }
+        : checks.partial ? { tone: "neutral", label: `${open} of the ${rows.length} ${rows.length === 1 ? "check" : "checks"} shown open` }
+        : { tone: "neutral", label: `${open} of ${rows.length} ${rows.length === 1 ? "check" : "checks"} open` },
       ...(b.cancel_at ? [cancels(b.cancel_at)] : [])];
   }
 

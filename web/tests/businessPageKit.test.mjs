@@ -40,6 +40,10 @@ test("badges: Setting up with the open checks before live; checks it can't see a
   assert.deepEqual(h.badges, [{ tone: "warning", label: "Setting up" }, { tone: "neutral", label: "12 of 14 checks open" }]);
   assert.deepEqual(headerView(detail({ report: false }), can).badges, [{ tone: "warning", label: "Setting up" }, { tone: "neutral", label: "Checks not shown" }]);
   assert.deepEqual(headerView(detail({ open: 1, done: 0 }), can).badges[1], { tone: "neutral", label: "1 of 1 check open" });
+  // CodeAnt on #804: without businesses.manage only the ladder comes back (checks.partial): never "N of M" as the whole
+  const part = detail({ report: false });
+  part.readiness = { available: true, report: { checks: [{ key: "owner", ok: false, detail: "Not yet" }, { key: "phone", ok: true, detail: "Done" }] } };
+  assert.deepEqual(headerView(part, can).badges[1], { tone: "neutral", label: "1 of the 2 checks shown open" });
 });
 
 test("badges: Live only when the honest status says so (statusOf); open checks and an AI receptionist that is off are said", () => {
