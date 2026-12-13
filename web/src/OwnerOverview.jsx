@@ -257,7 +257,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
               {emptyText(r, list("inProgress") ? "No setups in progress." : "Not reported.", "the overview")}
               {/* only after an answer that really counts no businesses at all */}
               {onCreateBusiness && s?.totalBusinesses === 0 && (
-                <Button className="tw:mt-3" onClick={onCreateBusiness}>
+                <Button className="tw:mt-3" data-pn-page-action onClick={onCreateBusiness}>
                   <Icon name="add" size="sm" />Create your first business
                 </Button>
               )}

@@ -340,7 +340,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
               {filtered ? (
                 <Button type="button" variant="outline" className="tw:mt-2" onClick={clearAll}>Clear filters</Button>
               ) : canManage && (
-                <Button type="button" className="tw:mt-2" onClick={onCreate}><Icon name="add" size="sm" /> Create your first business</Button>
+                <Button type="button" className="tw:mt-2" data-pn-page-action onClick={onCreate}><Icon name="add" size="sm" /> Create your first business</Button>
               )}
             </div>
           )}

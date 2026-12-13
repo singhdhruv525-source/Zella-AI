@@ -12,3 +12,13 @@ test("the page's Create business hides on a phone when the bottom bar holds it",
   assert.match(src("BusinessesPage.jsx"), /phoneBar: true/);
   assert.match(src("components/zv/PageHeader.jsx"), /data-pn-page-action=\{action\.phoneBar \? "" : undefined\}/);
 });
+
+// CodeAnt on #803: an empty list also offers "Create your first business"; on a phone the bottom bar already holds it
+test("every Create business button on these pages is marked for the phone bar, the empty state's too", () => {
+  for (const f of ["BusinessesPage.jsx", "OwnerOverview.jsx"]) {
+    const p = src(f);
+    const buttons = p.match(/<Button[^>]*>\s*<Icon name="add" size="sm" \/>\s*Create (?:your first )?business/g) ?? [];
+    assert.ok(buttons.length > 0, f);
+    for (const b of buttons) assert.match(b, /data-pn-page-action/, `${f}: ${b}`);
+  }
+});
