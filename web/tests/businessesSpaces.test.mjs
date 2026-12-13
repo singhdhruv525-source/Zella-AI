@@ -115,7 +115,7 @@ test("the list (D-284): kit columns, a row opens its business, Up and Down move 
   for (const h of ["Business", "Industry", "Plan", "Stage", "Last call", "Added"]) assert.match(p, new RegExp(`>${h}<|label="${h}"`), h);
   assert.doesNotMatch(p, /useSyncExternalStore|const WIDE|chosenId/, "no preview, nothing to choose");
   assert.match(p, /<TableRow onClick=\{\(\) => onOpen\(b\.id\)\}/);
-  assert.match(p, /<TableBody ref=\{listBox\} onKeyDown=\{move\}>/);
+  assert.match(p, /<TableBody ref=\{listBox\} onKeyDown=\{move\}[ >]/);
   assert.match(p, /ArrowDown/);
   assert.match(p, /ArrowUp/);
   // Filters is the kit popover, with how many are on
@@ -217,4 +217,12 @@ test("CodeAnt on #803: on a phone a long stage badge wraps inside its 92px colum
   const badges = cell.match(/<StatusBadge [^>]*>/g) ?? [];
   assert.equal(badges.length, 2);
   for (const b of badges) assert.match(b, /className="tw:max-w-full tw:whitespace-normal"/, b);
+});
+
+test("CodeAnt on #803: rows from an earlier search can't be opened while the new one loads", () => {
+  // pageable is false while the rows on screen belong to an earlier search or filter; they stay visible, dimmed,
+  // and can't be clicked or reached, as the pager is already off for them
+  const p = src("BusinessesPage.jsx");
+  assert.match(p, /<TableBody ref=\{listBox\} onKeyDown=\{move\} inert=\{pageable \? undefined : true\} aria-busy=\{!pageable\}/);
+  assert.match(p, /className=\{pageable \? undefined : "tw:opacity-60"\}/);
 });

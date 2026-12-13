@@ -328,7 +328,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
                   <TableHead className="tw:w-12 tw:pe-1 tw:md:w-16 tw:md:pe-3"><span className="tw:sr-only">Actions</span></TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody ref={listBox} onKeyDown={move}>
+              <TableBody ref={listBox} onKeyDown={move} inert={pageable ? undefined : true} aria-busy={!pageable} className={pageable ? undefined : "tw:opacity-60"}>
                 {list.rows.map((b) => <BusinessRow key={b.id} b={b} loc={deskLocs(b.id)} canManage={canManage} onOpen={onOpen} onSetup={onSetup} />)}
               </TableBody>
             </Table>

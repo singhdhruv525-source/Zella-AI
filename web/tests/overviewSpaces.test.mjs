@@ -180,3 +180,11 @@ test("an industry summary that isn't an answer is a failed read, never a crash (
   assert.match(fn, /Array\.isArray\(\w+\?\.industries\)/);
   assert.match(fn, /throw new Error\("Industry spaces could not be read\."\)/);
 });
+
+test("CodeAnt on #802: a number card shows a change only when the server sends something to compare with (UX-1)", () => {
+  const doc = readFileSync(new URL("../../docs/DESIGN_SYSTEM.md", import.meta.url), "utf8");
+  const row = doc.split("\n").find((l) => l.startsWith("| Number card |")) ?? "";
+  assert.match(row, /only when the server sends a figure to compare with/);
+  // the Overview's answer has no earlier period, so its cards show none
+  assert.doesNotMatch(src("admin/overview/StatCard.jsx"), /change|delta|trend/i);
+});
