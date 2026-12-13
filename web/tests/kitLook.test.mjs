@@ -12,7 +12,7 @@ const token = (n) => (block.match(new RegExp(`${n}:\\s*([^;]+);`)) ?? [])[1]?.tr
 const KIT = {
   "--zella-bg": "#FFFFFF", "--zella-sidebar": "#FAFAFA", "--zella-card": "#FFFFFF", "--zella-subtle": "#F5F5F5",
   "--zella-primary": "#171717", "--zella-on-primary": "#FAFAFA", "--zella-text": "#0A0A0A", "--zella-border": "#E5E5E5",
-  "--zella-nav-active": "#F5F5F5", "--zella-danger": "#B91C1C", "--zella-radius-control": "10px", "--zella-radius-md": "10px",
+  "--zella-nav-active": "#F5F5F5", "--zella-danger": "#B91C1C", "--zella-radius-control": "10px", "--zella-radius-sm": "10px", "--zella-radius-md": "10px",
   "--zella-radius-lg": "14px", "--zella-radius-card": "14px", "--zella-nav-marker": "transparent",
 };
 
@@ -55,4 +55,12 @@ test("focus ring and search field edges are visible in the kit look", () => {
   const blend = "#" + [r, g, b].map((c) => Math.round(c * a + 255 * (1 - a)).toString(16).padStart(2, "0")).join("");
   assert.ok(ratio(blend, "#FFFFFF") >= 3, `focus ring ${blend} on white`);
   assert.match(css, /:is\(\.owner-search, \.ba-search\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);/);
+});
+
+// CodeAnt nitpicks on pull request 801: menu hover is the quiet hover, not the selected fill; older buttons take the
+// control corner too.
+test("menu hover and older buttons follow the kit look", () => {
+  const side = readFileSync(new URL("../src/components/ui/sidebar.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(side, /default:\s*"tw:hover:bg-sidebar-accent/);
+  assert.match(css, /:is\(\.ba-btn, \.ba-btn\.sm, \.owner-button, \.owner-icon-button,/);
 });

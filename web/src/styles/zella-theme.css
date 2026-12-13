@@ -57,7 +57,7 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) {
   --zella-on-danger: #FFFFFF;
 
   /* Shape: the kit's 10px radius, cards 14px, flat shadows */
-  --zella-radius-sm: 8px;
+  --zella-radius-sm: 10px;   /* fields and small controls: the kit's 10px */
   --zella-radius-md: 10px;
   --zella-radius-control: 10px;
   --zella-radius-lg: 14px;
@@ -89,7 +89,7 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.ba-root, .owner-ap
 }
 
 /* Buttons take the look's control corner (the kit's 10px) */
-html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.ba-btn, .ba-btn.sm, .owner-primary-button, .owner-secondary-button, .owner-secondary-button.sm, .owner-link-button, .zs-btn, .zs-btn.sm, .bd-danger-button, .zella-dock-toggle) {
+html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.ba-btn, .ba-btn.sm, .owner-button, .owner-icon-button, .owner-primary-button, .owner-secondary-button, .owner-secondary-button.sm, .owner-link-button, .zs-btn, .zs-btn.sm, .bd-danger-button, .zella-dock-toggle) {
   border-radius: var(--zella-radius-control);
 }
 
