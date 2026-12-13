@@ -4,7 +4,8 @@
 --     one source; its options, grants and comment are kept. Signed-in users get execute on zella_call_answered and
 --     zella_call_answered_min_seconds (no data: a boolean of the values passed in, and one platform number).
 --   CRM: zella_calls_page's "answered" filter reads it (zella_call_row passes the column on to each row).
---   Admin AI and phone: zella_admin_calls, zella_admin_call_detail and zella_aiphone_call_search return "answered";
+--   Admin AI and phone: zella_admin_calls, zella_admin_call_detail and zella_aiphone_call_search return "answered", and
+--     zella_admin_calls also "started_at" (when the call started, beside created_at; fields added, none renamed, BE-8);
 --     the answer rate (zella_admin_voice_overview "answered" and "answer_rate", zella_aiphone_today) counts with it.
 --   Health and KPIs: zella_business_metrics "missed" is status 'missed' (it was answered_at null and not ai_handled,
 --     never true) and "handled_by_ai" is ai_handled and answered; zella_check_kpis's missed calls are status 'missed';
@@ -93,6 +94,10 @@ declare
   ],
   "optional": false,
   "edits": [
+   [
+    "'id', f.id, 'created_at', f.created_at, 'business_id'",
+    "'id', f.id, 'created_at', f.created_at, 'started_at', f.started_at, 'business_id'"
+   ],
    [
     "'needs_human', f.needs_human) order by",
     "'needs_human', f.needs_human, 'answered', public.zella_call_answered(f.direction, f.status, f.ended_at, f.duration_seconds, f.transfer_status, f.ai_handled, f.metadata ->> 'ended_reason', f.caller_spoke, (select public.zella_call_answered_min_seconds()))) order by"

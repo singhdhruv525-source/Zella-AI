@@ -247,9 +247,16 @@ begin
   if exists (select 1 from jsonb_array_elements(z.calls -> 'rows') e where (e ->> 'answered')::boolean is distinct from pg_temp.answered((select external_call_id from public.calls where id = (e ->> 'id')::uuid))) then
     raise exception 'zella_admin_calls answered flag wrong';
   end if;
+  -- the list says when each call started (beside when it was recorded), and keeps every earlier field (BE-8)
+  if exists (select 1 from jsonb_array_elements(z.calls -> 'rows') e
+              where (e ->> 'started_at')::timestamptz is distinct from (select started_at from public.calls where id = (e ->> 'id')::uuid)
+                 or not (e ? 'created_at' and e ? 'status' and e ? 'caller' and e ? 'duration_seconds' and e ? 'outcome' and e ? 'needs_human'))
+     or not exists (select 1 from jsonb_array_elements(z.calls -> 'rows') e where e ->> 'started_at' is not null and e ->> 'started_at' <> e ->> 'created_at') then
+    raise exception 'zella_admin_calls started_at';
+  end if;
   if (z.detail8 #>> '{call,answered}')::boolean is not false or (z.detail2 #>> '{call,answered}')::boolean is not true then raise exception 'call detail answered flag'; end if;
 end $$;
-select 'PASS admin: Overview answered today A 6, B 1, C 0; AI and phone answered 7 and the answer rate from it; the call list and detail carry the definition''s answered flag';
+select 'PASS admin: Overview answered today A 6, B 1, C 0; AI and phone answered 7 and the answer rate from it; the call list and detail carry the definition''s answered flag; the list also says when each call started';
 do $$
 declare s jsonb; h jsonb;
 begin

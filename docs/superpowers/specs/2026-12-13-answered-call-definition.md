@@ -158,6 +158,7 @@ the database files.
 | CRM inbox rows (`zella_inbox_page`) | — | carry `answered` (through `zella_call_row`) |
 | Web `labels.js` `callResult`, `isAnswered` and the five screens (BookingPanel, BusinessProfile, BusinessToday, BusinessLeads, BusinessInbox), BusinessCalls, BusinessMore | status `answered` or `completed` = "Answered" | only `answered === true` is "Answered"; a completed call the definition doesn't count is "Not answered"; a missing flag is "Ended"; status `answered` is "In progress" |
 | Admin `zella_admin_calls`, `zella_admin_call_detail`, `zella_aiphone_call_search` | no flag | `answered` on each call |
+| Admin `zella_admin_calls` | `created_at` only (when the call was recorded) | also `started_at` (when it started); fields added, none renamed (`BE-8`); the web will prefer it (another branch) |
 | Admin `aiPhone.js` `callResult` | completed = "Answered" | the flag; the "completed" chip says "Completed" |
 | `zella_admin_voice_overview` `answered`, `answer_rate` | `answered_at is not null or status = 'completed'` | the definition; the rate reuses the count (one scan instead of two) |
 | `zella_aiphone_today` answer rate | status `answered` or `completed` | the definition |
@@ -194,7 +195,8 @@ means. Reading the extra columns (`caller_spoke`, the end reason in `metadata`) 
 | KPI checks, every business | 79 | 62 |
 
 The test fails a read that gets more than 50% and more than 30 ms slower. Single runs vary by about 30% on this
-machine.
+machine: a later run (with `started_at` added to the call list) gave 141/130, 10/12, 38/45, 228/201, 1/1, 382/305 and
+112/45 for the same reads.
 
 ## How the files change functions
 
