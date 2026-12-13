@@ -43,7 +43,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
         <ToDo todo={sectionTodo(checks, "receptionist")}
           action={canManage && !isCancelled && !setupDone && <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id)}>Continue setup</Button>} />
       )}
-      <SettingsLayout sections={sections} label="AI receptionist sections" note="Changes are made in setup and reach the next call.">
+      <SettingsLayout sections={sections} label="AI receptionist sections" note="Languages and voice are saved here; the rest is changed in setup. Changes reach the next call.">
         <Section id="bd-rc-identity" title="Identity and voice" description="How the AI receptionist introduces itself." action={edit("receptionist", "Edit in setup", true)}>
           <Facts missingBadge={before} rows={[
             ["Status", <StatusBadge key="status" tone={r.status === "active" ? "success" : "neutral"}>{r.status === "active" ? "Live" : r.status === "missing" ? "Not set up" : "Off, not connected"}</StatusBadge>],

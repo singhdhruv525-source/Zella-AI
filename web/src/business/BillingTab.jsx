@@ -306,7 +306,7 @@ function Attention({ bill, failed, open, disputes, zone, paymentsOff, manager, b
   if (!loading && a.count === 0 && !anyError) return null;
   const row = (d) => ({ kind: d.kind === "extra_location" && !d.raw.line_id ? "location" : "number", raw: d.raw, view: { what: d.raw.what } });
   return (
-    <Section title="Needs attention" description={loading ? "Loading…" : `${a.count} ${a.count === 1 ? "item" : "items"}`}>
+    <Section title="Needs attention" description={loading ? "Loading…" : anyError ? `${a.count} found, and some of it didn't load` : `${a.count} ${a.count === 1 ? "item" : "items"}`}>
       {loading ? <Loading rows={2} /> : (
         <div className="tw:flex tw:flex-col tw:gap-3">
           {bill.error && !bill.data && <Failed what="The plan, extras and card didn't load." onRetry={bill.reload} />}

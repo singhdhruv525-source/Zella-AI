@@ -866,7 +866,8 @@ test("CodeAnt on #816: a revoked invitation isn't waiting; it is listed with the
 
 test("CodeAnt on #816: the mock-ups show Example Pipe Pros the same way in the list and on its page", () => {
   const list = readFileSync(new URL("../src/dev/KitBusinesses.jsx", import.meta.url), "utf8");
-  assert.match(list, /\["Example Pipe Pros", "owner@pipepros\.example\.com", "Plumbing", "Nova", "Live", "128 calls, last 30 days", "Dec 13, 2026"\]/);
+  assert.match(list, /\["Example Pipe Pros", "owner@pipepros\.example\.com", "Plumbing", "Nova", "Live", "3 hours ago", "Dec 13, 2026"\]/);
+  // the Last call column says when, as lastCallLabel does on the real page, never a count (CodeAnt on #816)
 });
 
 test("CodeAnt on #816: with more than 500 bookings, the closing page offers no cancel for a clash list it couldn't show in full", () => {
@@ -957,4 +958,14 @@ test("Close a location: only active numbers are held (the server holds status ac
 test("Activity tab: only hidden system records says so and points at the switch (CodeAnt on #816)", () => {
   const t = src("business/ActivityTab.jsx");
   assert.match(t, /: hidden > 0 \? <EmptyBlock icon="history" title="Only system records so far">Include system records above to see them\.<\/EmptyBlock>/);
+});
+
+test("Needs attention: when a read failed, the heading never says the items are all there (CodeAnt on #816)", () => {
+  const t = src("business/BillingTab.jsx");
+  assert.match(t, /description=\{loading \? "Loading…" : anyError \? `\$\{a\.count\} found, and some of it didn't load` : `\$\{a\.count\} \$\{a\.count === 1 \? "item" : "items"\}`\}/);
+});
+
+test("AI receptionist: the note says languages and voice are saved here, the rest in setup (CodeAnt on #816)", () => {
+  const t = src("business/ReceptionistTab.jsx");
+  assert.match(t, /note="Languages and voice are saved here; the rest is changed in setup\. Changes reach the next call\."/);
 });

@@ -8,7 +8,7 @@ import { Icon } from "@/Icon";
 
 const ROWS = [
   ["Example Law Office", "owner@lawoffice.example.com", "Legal", "No plan", "Draft", "No calls yet", "Dec 13, 2026"],
-  ["Example Pipe Pros", "owner@pipepros.example.com", "Plumbing", "Nova", "Live", "128 calls, last 30 days", "Dec 13, 2026"],
+  ["Example Pipe Pros", "owner@pipepros.example.com", "Plumbing", "Nova", "Live", "3 hours ago", "Dec 13, 2026"],
   ["Example Bistro", "owner@bistro.example.com", "Restaurant", "No plan", "Draft", "No calls yet", "Dec 13, 2026"],
   ["Example Smile Dental", "owner@smile.example.com", "Dental", "Nova", "Live", "No calls yet", "Dec 12, 2026"],
   ["Example Dental Studio", "owner@studio.example.com", "Dental", "Core", "Live", "No calls yet", "Dec 12, 2026"],
