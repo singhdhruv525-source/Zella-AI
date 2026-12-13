@@ -59,3 +59,16 @@ test("built: index.html's stylesheets hold no Tailwind; the kit is its own style
     for (const [k, v] of Object.entries(manifest)) if (v.isEntry) assert.ok(!(v.css ?? []).includes(kit), `${k} does not link the kit`);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
+
+test("a failed kit stylesheet load is tried again on the next render, not kept by React.lazy", () => {
+  // React.lazy keeps a rejected load for good, so KitStyles makes a new lazy component when the load fails
+  const kit = read("KitStyles.jsx");
+  assert.match(kit, /let Ready = ready\(\);/);
+  assert.match(kit, /\.catch\(\(error\) => \{ Ready = ready\(\); throw error; \}\)/);
+});
+
+test("admin filter selects are 44px tall on touch screens", () => {
+  // native selects can't carry an invisible tap box, so on a coarse pointer they are drawn at the tap minimum
+  const css = read("styles/components.css");
+  assert.match(css, /@media \(pointer: coarse\) \{\n  \.ao-filter select,\n  \.op-filters select \{ height: auto; min-height: var\(--zella-tap-min\); \}\n\}/);
+});

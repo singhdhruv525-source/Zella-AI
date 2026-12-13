@@ -93,7 +93,7 @@ one of those two apps (or a `/dev/` page).
 | `FormField` | Label, hint, an error that is announced and tied to the control (`UX-18`) |
 | Number card | Label, figure, and a change that says what it compares with, only when the server sends a figure to compare with (never a made up one, `UX-1`); a number that didn't load says so, never 0 |
 | Charts (`recharts` via `ui/chart`) | Midnight leads, greys support, coral only for "now"; numbers also shown as text. Supporting bars are the control line grey (`--zella-border-strong`), at least 3:1 on the card (WCAG 1.4.11), never mist (owner, 13 Dec 2026) |
-| Buttons | Primary (midnight), outline, ghost, destructive. 44px on touch screens (`UX-19`): shadcn buttons 44px tall at every size (`tw:pointer-coarse:min-h-[var(--zella-tap-min)]`) and the icon sizes 44px wide too (`tw:pointer-coarse:min-w-[var(--zella-tap-min)]`; a text button is wider than that from its words); the CRM's own buttons 44px tall and wide with one `@media (pointer: coarse)` rule at the end of `BusinessApp.css` |
+| Buttons | Primary (midnight), outline, ghost, destructive. 44px on touch screens (`UX-19`): shadcn buttons 44px tall at every size (`tw:pointer-coarse:min-h-[var(--zella-tap-min)]`) and the icon sizes 44px wide too (`tw:pointer-coarse:min-w-[var(--zella-tap-min)]`; a text button is wider than that from its words); the CRM's own buttons 44px tall and wide with one `@media (pointer: coarse)` rule at the end of `BusinessApp.css`; the admin filter selects (`.ao-filter select`, `.op-filters select`) 44px tall on touch screens in `styles/components.css` |
 
 ## 7. Industries
 
