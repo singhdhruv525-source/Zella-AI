@@ -136,9 +136,9 @@ export default function SettingsPage({ section, sub, ...handlers }) {
   const moved = movedTo(section, sub);
   useEffect(() => { if (moved) navigate(moved, { replace: true }); }, [moved]);
   const { me, error, context } = useSettingsContext(handlers);
-  if (moved) return <section className="owner-page"><Loading /></section>;
+  if (moved) return <section className="owner-page"><Loading page /></section>;
   if (error) return <section className="owner-page"><Banner tone="error">Couldn't load Settings: {error}</Banner></section>;
-  if (!me) return <section className="owner-page"><Loading /></section>;
+  if (!me) return <section className="owner-page"><Loading page /></section>;
   return (
     <SettingsWorkspace
       description={`Signed in as ${adminRoleLabel(me)}${me.mfa ? ", with two step sign in" : ""}`}

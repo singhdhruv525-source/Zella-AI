@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { setupStageWords } from "../../copy/plainWords";
 import { Icon } from "../../BusinessUI";
 import { createPortal } from "react-dom";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
@@ -67,7 +68,7 @@ export default function Onboarding({ me, openSetup, openBusiness }) {
         <LoadState state={state}>{(d) => (
           <Table rows={d.rows} empty="Every business has finished setup." columns={[
             ["Business", (b) => <button type="button" className="zs-link" onClick={() => openBusiness(b.id)}>{b.name}</button>],
-            ["Step", (b) => words(b.onboarding_status)],
+            ["Step", (b) => setupStageWords(b.onboarding_status)],
             ["Last change", (b) => <>{since(b.last_activity_at)}{b.abandoned && <> <Pill tone="danger">Abandoned</Pill></>}</>],
             // R6 (D-145): an owner invitation saved while invitation emails are off is not "Missing" (UX-1)
             ...CHECKS.map(([key, label]) => [label, (b) => (b.checks[key] ? <Pill tone="success"><Icon name="check" size="sm" /><span className="zs-sr-only">Done</span></Pill>

@@ -428,6 +428,24 @@ colors, no industry branch). Approved mock-up: the email and PDF mock-up of 2 De
 - **Documents** (receipts and confirmations): one US Letter page in the same palette
   (`_shared/businessDocuments.js`), printed or saved as PDF from the `/documents` page; amounts from stored cents.
 
+## Loading and empty states (owner, 13 Dec 2026)
+
+One loader and one empty state for the admin dashboard, the CRM, settings and setup. New and fixed pages use only
+these; pages still on their own pieces (for example `LoadState` in `BusinessScheduling.jsx` and the phone `Skeleton` in
+`navigation/PhoneNav.jsx`) move over as the page by page fix reaches them.
+
+- **`ZellaLoader`** (`web/src/ui/ZellaLoader.jsx`, styles in `web/src/styles/zella-loader.css`): the logo's two bars
+  (`--zella-bar-1` #FF4F2E, `--zella-bar-2` #FD9C88, the proportions of `public/brand/zella-two-bars.svg`) moving up
+  and down in turn. It shows only after 300 ms (`LOADER_DELAY_MS`, `web/src/ui/loaderLogic.js`), so a fast load shows
+  nothing. `size="page"` for a whole page, `inline` (default) in a card. `label` is read by screen readers and shown
+  under the bars only when it says more than "Loading" ("Checking your sign in"). Still for people who turn motion off.
+- **`EmptyState`** (`web/src/ui/EmptyState.jsx`): an icon tile, what is missing, one line on why it matters, and the
+  action that fixes it (`action`, `secondary`). `compact` inside a card. Never "Not available" or a blank box.
+- The older helpers (`Loading` and `Empty` in `BusinessApp.jsx`, `BusinessShared.jsx`, `business/shared.jsx`,
+  `settings/SettingsKit.jsx`, `onboarding/kit.jsx`) now render these two, so every page that used them changed at once.
+- **Plain words for codes** (`web/src/copy/plainWords.js`): `setupStageWords` turns `businesses.onboarding_status`
+  into words ("Business details saved"); an unknown code reads "Setup in progress", never the code.
+
 ## Shared components (every new admin page uses these)
 
 All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styles/components.css`.

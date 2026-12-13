@@ -15,6 +15,8 @@
   --zella-alt: #FAF8F4;           /* alternate rows, read-only fields */
 
   /* Brand */
+  --zella-bar-1: #FF4F2E;          /* the logo's tall bar: the loader (the same in every look) */
+  --zella-bar-2: #FD9C88;          /* the logo's short bar */
   --zella-primary: #70452F;
   --zella-primary-hover: #543321;
   --zella-primary-soft: #F1E7DE;  /* tinted backgrounds: selected rows, chips */

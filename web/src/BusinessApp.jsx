@@ -1,4 +1,5 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
+import { ZellaLoader } from "./ui/ZellaLoader";
 import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
@@ -650,7 +651,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
 function Loading({ text }) {
   return (
     <main className="ba-auth">
-      <p className="ba-muted">{text}</p>
+      <ZellaLoader size="page" label={text} />
     </main>
   );
 }
