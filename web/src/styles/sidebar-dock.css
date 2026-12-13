@@ -1,0 +1,51 @@
+/* =========================================================
+   Sidebar dock (Settings > Appearance, and the arrow beside the logo):
+   icons only, labels on hover (title). Off unless <html data-zella-sidebar="compact">
+   (set by src/appearance.js). Moved unchanged from the retired glass.css (D-283).
+   ========================================================= */
+.zella-dock-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  margin-top: 8px;
+  border: 1px dashed var(--zella-border-strong);
+  border-radius: var(--zella-radius-md);
+  background: transparent;
+  color: var(--zella-text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.zella-dock-toggle:hover { color: var(--zella-text); border-style: solid; }
+.zella-dock-toggle:focus-visible { outline: none; box-shadow: var(--zella-focus); }
+
+@media (min-width: 761px) {
+  html[data-zella-sidebar="compact"] .ba-sidebar { width: 72px; padding: 14px 10px; }
+  html[data-zella-sidebar="compact"] :is(
+    .ba-sidebar .ba-brand > div:last-child, .ba-nav-group, .ba-nav-item > span:nth-child(2), .ba-nav-item .ba-count,
+    .ba-soon, .ba-agent-card, .ba-user-card > div, .ba-user-card > button, .ba-nav-notice, .zella-dock-label
+  ) { display: none; }
+  html[data-zella-sidebar="compact"] .ba-nav-item { justify-content: center; padding: 10px; }
+  html[data-zella-sidebar="compact"] .ba-sidebar .ba-brand { justify-content: center; padding: 4px 0 14px; }
+  html[data-zella-sidebar="compact"] .ba-nav-section.folded .ba-nav { display: flex; }
+  html[data-zella-sidebar="compact"] .ba-nav-section + .ba-nav-section { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--zella-border); }
+  html[data-zella-sidebar="compact"] .ba-nav-item.active { box-shadow: none; }
+}
+@media (min-width: 601px) {
+  html[data-zella-sidebar="compact"] .owner-sidebar { width: 76px; min-width: 76px; padding: 18px 10px; }
+  html[data-zella-sidebar="compact"] .owner-brand { justify-content: center; padding: 0 0 22px; }
+  html[data-zella-sidebar="compact"] :is(
+    .owner-brand > div:last-child, .owner-workspace-copy, .owner-nav-label, .owner-nav-item > span:last-child,
+    .owner-sidebar-bottom > div:last-child, .zella-dock-label
+  ) { display: none; }
+  html[data-zella-sidebar="compact"] .owner-workspace { display: none; }   /* the logo above already says Zella Voice */
+  html[data-zella-sidebar="compact"] .owner-nav-item { justify-content: center; padding: 11px 5px; }
+  html[data-zella-sidebar="compact"] .owner-nav-group + .owner-nav-group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--zella-border); }
+  html[data-zella-sidebar="compact"] .owner-sidebar-bottom { justify-content: center; }
+}
+/* the toggle only makes sense where the sidebar is shown beside the page */
+@media (max-width: 760px) { .ba-sidebar .zella-dock-toggle { display: none; } }
+@media (max-width: 600px) { .owner-sidebar .zella-dock-toggle { display: none; } }

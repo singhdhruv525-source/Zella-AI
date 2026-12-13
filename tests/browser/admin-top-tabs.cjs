@@ -330,11 +330,9 @@ const views = [];   // [file, path-or-fn] for screenshots
     let count = 0;
     for (const [w, h] of [[1440, 900], [375, 812]]) {
       const { ctx, p } = await open(b, w, h);
-      for (const theme of ["light", "dark"]) {
-        if (theme === "dark") await p.evaluate(() => { document.documentElement.dataset.zellaTheme = "glass"; });
+      for (const theme of ["light"]) {   // the Zella Voice look only (the Glass "dark" look was removed, D-283)
         for (const [name, path, sel, scrolled, then] of screens) {
           await go(p, path, sel);
-          if (theme === "dark") { await p.evaluate(() => { document.documentElement.dataset.zellaTheme = "glass"; }); await p.waitForTimeout(300); }
           if (then) await then(p);
           if (name !== "11-billing-records") await scrollTo(p, 0);
           await p.screenshot({ path: `${SHOTS}/${name}-${w}-top-${theme}.png` }); count++;

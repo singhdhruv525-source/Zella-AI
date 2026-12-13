@@ -126,10 +126,27 @@ colours stored per industry (`sql/zella_industry_identity.sql`) are kept as data
 | `web/tests/oneIconSet.test.mjs` | One icon set; animations behind motion-safe |
 | `web/tests/twPrefix.test.mjs` | Every Tailwind class carries `tw:` |
 | `web/tests/industryOnePalette.test.mjs` | Industries drawn in the shared palette |
-| `tests/browser/foundation.cjs` | The parts rendered: axe, contrast, focus, states, 360px, reduced motion |
+| `web/tests/oneLook.test.mjs` | One look: no theme attribute, Glass token or Glass stylesheet; every `--zella-*` token read is defined |
+| `tests/browser/foundation.cjs` | The parts rendered: axe, contrast, focus, states, 360px, reduced motion, an old saved look opening in the Zella Voice look |
 
 ## 11. One look
 
-The Zella Voice look above is the product's look. The older Classic and Glass looks (`tokens.css` defaults,
-`glass.css`) are retired by this rewrite and removed in the next pull request, with the Appearance setting that
-chose them.
+The Zella Voice look above is the product's only look (D-283). The older Classic and Glass looks are removed: the
+Glass stylesheet (`glass.css`), every rule for another look, the theme, background picture and picture colour choices
+in Settings, and the code that switched looks. There is no theme attribute on `<html>` any more; the look's rules in
+`zella-theme.css` start with `html:root:has(.ba-root, .owner-app)`, which weighs the same as the attribute they
+replaced, so the look renders exactly as before.
+
+- **Where it applies.** Inside the signed-in admin dashboard (`.owner-app`) and CRM (`.ba-root`). Sign-in and
+  customer pages keep the standard tokens of `tokens.css` (D-282); moving them to the Zella Voice palette is a separate
+  owner decision.
+- **Old saved choices.** A person who saved Classic or Glass gets the Zella Voice look. `appearance.js` keeps only the
+  sidebar choice: an old theme, picture, dimming or palette is ignored, dropped from the browser's copy at start-up and
+  from the account at the next save.
+- **What Appearance still holds.** The sidebar (full list or slim dock, `data-zella-sidebar`,
+  `styles/sidebar-dock.css`, also switched by the arrow beside the logo) and the notification sound.
+- **Light only.** There is no dark mode: the product is light only (`index.css`, `color-scheme: light`). Glass was
+  the only dark look.
+- **Guards.** `web/tests/oneLook.test.mjs` fails if a look attribute, a Glass token or the Glass stylesheet comes back,
+  if Appearance offers a look again, or if a stylesheet reads a `--zella-*` token that nothing defines (`UX-16`);
+  `web/tests/appearanceLoad.test.mjs` checks an old saved look gives the Zella Voice look.

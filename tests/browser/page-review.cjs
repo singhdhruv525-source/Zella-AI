@@ -8,8 +8,7 @@
 // accessibility problems found by axe-core (contrast, names, labels, ARIA), horizontal overflow, raw icon words, and a
 // screenshot.
 //
-// Usage: node tests/browser/page-review.cjs <persona|all> [--mobile] [--glass] [--only=substring]
-//   --glass only names the output folder: set the theme on the test accounts first (user metadata zella_appearance).
+// Usage: node tests/browser/page-review.cjs <persona|all> [--mobile] [--only=substring]
 //   env APP_URL (default http://localhost:5199), OUT (results/screenshots folder), AXE (path to axe.min.js)
 const { chromium } = require("playwright");
 const fs = require("fs");
@@ -25,7 +24,6 @@ const PASSWORD = "Test-pass-1";
 const B1 = "b0000000-0000-0000-0000-000000000001";
 const args = process.argv.slice(2);
 const MOBILE = args.includes("--mobile");
-const GLASS = args.includes("--glass");
 const ONLY = (args.find((a) => a.startsWith("--only=")) ?? "").slice(7);
 
 const ADMIN_PAGES = ["/", "/businesses", "/verification", "/industries", "/modules", "/plans", "/offers", "/agents", "/voice", "/messaging",
@@ -98,7 +96,7 @@ async function review(browser, name) {
     await page.waitForTimeout(2500);
   }
   const results = [];
-  const dir = path.join(OUT, `${name}${process.env.BUSINESS ? "-" + process.env.BUSINESS.slice(-1) : ""}${MOBILE ? "-mobile" : ""}${GLASS ? "-glass" : ""}`);
+  const dir = path.join(OUT, `${name}${process.env.BUSINESS ? "-" + process.env.BUSINESS.slice(-1) : ""}${MOBILE ? "-mobile" : ""}`);
   fs.mkdirSync(dir, { recursive: true });
   for (const route of persona.routes()) {
     if (ONLY && !route.includes(ONLY)) continue;

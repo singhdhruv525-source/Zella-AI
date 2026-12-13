@@ -1,6 +1,6 @@
 /* =========================================================
    Admin pages polish (owner approved 25 Nov 2026, "yes to all A and C"; docs/DESIGN_SYSTEM.md "Admin pages
-   polish"). Polish only: features, sections and their order stay; Glass, the dock, the picture palette, Classic and
+   polish"). Polish only: features, sections and their order stay; the dock and
    the Zella Voice look stay. Admin only: every rule is scoped to .owner-app, or to html:has(.owner-app) for dialogs
    that open in a portal outside it, so the CRM (.ba-root) never changes. Loaded last (main.jsx), so it wins ties.
    Item numbers (A6, A7, ...) are the owner's approved list.
@@ -174,7 +174,7 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
   color: var(--zella-danger);
 }
 .owner-app .bd-row-actions { display: flex; align-items: center; gap: var(--zella-space-2); }
-html[data-zella-theme="zella"] .owner-app :is(.wiz-link-danger.bd-inline, .bd-row-actions .wiz-link-danger) { border-radius: 999px; }
+html:root .owner-app :is(.wiz-link-danger.bd-inline, .bd-row-actions .wiz-link-danger) { border-radius: 999px; }
 
 /* ---------- A13: the confirm box for a dangerous action keeps its normal border; only its button is red ---------- */
 html:has(.owner-app) .bd-confirm.danger { border-color: var(--zella-border); }
@@ -226,11 +226,7 @@ html:has(.owner-app) .owner-modal.of-modal .owner-modal-footer {
   position: sticky;
   bottom: 0;
   z-index: 2;
-  background: var(--glass-solid, var(--zella-alt));
-}
-/* Glass: the footer is solid (the glass colour over the picture's base), so the fields never show through the buttons */
-html[data-zella-theme="glass"]:has(.owner-app) .owner-modal.of-modal .owner-modal-footer {
-  background: linear-gradient(var(--glass-solid), var(--glass-solid)), var(--zella-glass-base, #1b1613);
+  background: var(--zella-alt);
 }
 
 /* ---------- A45 and A46: the AI receptionists table fits at 1440 ---------- */

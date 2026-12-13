@@ -8,7 +8,7 @@
 //     VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_local_test_only npx vite build --outDir /tmp/zella-onb
 //   npx vite preview --outDir /tmp/zella-onb --port 5180 --strictPort
 // Then: APP_URL=http://localhost:5180 SHOTS=<folder> node tests/browser/owner-onboarding-journey.cjs
-// Screenshots: each screen at 390 wide and at 1440x900, in the Classic look and the Glass (dark) look.
+// Screenshots: each screen at 390 wide and at 1440x900, in the Zella Voice look.
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
@@ -19,11 +19,10 @@ fs.mkdirSync(SHOTS, { recursive: true });
 
 let fails = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " - " + detail : ""}`); if (!ok) fails++; };
+// The Zella Voice look only (the one look since D-283; the Glass "dark" variants were removed with that look)
 const VARIANTS = [
-  { name: "phone-light", viewport: { width: 390, height: 844 }, glass: false },
-  { name: "phone-dark", viewport: { width: 390, height: 844 }, glass: true },
-  { name: "desktop-light", viewport: { width: 1440, height: 900 }, glass: false },
-  { name: "desktop-dark", viewport: { width: 1440, height: 900 }, glass: true },
+  { name: "phone-light", viewport: { width: 390, height: 844 } },
+  { name: "desktop-light", viewport: { width: 1440, height: 900 } },
 ];
 const PDF = { name: "document.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% test file\n") };
 
@@ -35,11 +34,6 @@ async function newPage(browser, variant, supabaseHits) {
     if (url.hostname.endsWith("supabase.co")) supabaseHits.push(`${route.request().method()} ${url.pathname}`);
     return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
   });
-  if (variant.glass) {
-    await ctx.addInitScript(() => {
-      try { localStorage.setItem("zella.appearance.crm", JSON.stringify({ user: null, pref: { theme: "glass", background: "plain", dim: 35, matchPicture: false } })); } catch { /* none */ }
-    });
-  }
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -76,7 +70,6 @@ async function journey(browser, variant) {
     check("1 Welcome: the steps ahead are listed", await page.isVisible("text=The steps ahead") && await page.isVisible(".zob-ahead >> text=Verify your identity"));
     check("1 Welcome: Finish later is offered", await page.isVisible("button:has-text('Finish later')"));
   }
-  if (variant.glass) check(`${v}: the Glass look is on`, await page.evaluate(() => document.documentElement.dataset.zellaTheme === "glass"));
   await shot("welcome");
   await page.click("button:has-text('Get started')");
 

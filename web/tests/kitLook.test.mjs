@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const css = readFileSync(new URL("../src/styles/zella-theme.css", import.meta.url), "utf8");
-const block = css.slice(css.indexOf('html[data-zella-theme="zella"]'), css.indexOf("}", css.indexOf('html[data-zella-theme="zella"]')));
+// the token block: the one look, on the signed-in admin and CRM only (sign-in and public pages keep tokens.css)
+const OPEN = "html:root:has(.ba-root, .owner-app) {";
+const block = css.slice(css.indexOf(OPEN), css.indexOf("}", css.indexOf(OPEN)));
 const token = (n) => (block.match(new RegExp(`${n}:\\s*([^;]+);`)) ?? [])[1]?.trim();
 
 const KIT = {
@@ -43,8 +45,8 @@ test("the kit's colours pass the rulebook's contrast minimums", () => {
 // CodeAnt on pull request 801: the phone menu had its own coral marker for this look.
 test("the phone menu's marker follows the look's marker token", () => {
   const phone = readFileSync(new URL("../src/styles/phone-nav.css", import.meta.url), "utf8");
-  assert.doesNotMatch(phone, /data-zella-theme="zella"\][^{]*\{[^}]*--pn-mark:\s*#/i, "no fixed colour");
-  assert.match(phone, /html\.pn-phone\[data-zella-theme="zella"\] \{ --pn-mark: var\(--zella-nav-marker\); \}/);
+  assert.doesNotMatch(phone, /--pn-mark:\s*#/i, "no fixed colour");
+  assert.match(phone, /html\.pn-phone:root \{ --pn-mark: var\(--zella-nav-marker\); \}/);
 });
 
 // CodeAnt on pull request 801: old buttons draw keyboard focus with --zella-primary-ring (motion.css), and the old
@@ -73,7 +75,7 @@ test("coral is a mark, never text", () => {
   assert.notEqual(token("--zella-primary")?.toUpperCase(), "#FF4F2E");
 });
 
-test("D-285: a tab's count badge is midnight with white text, readable in every look", () => {
+test("D-285: a tab's count badge is midnight with white text, readable", () => {
   // the count badge is small text (12px), so it needs 4.5:1; coral (--zella-live) behind white gave about 3.3:1
   const tabs = readFileSync(new URL("../src/ui/topTabs.css", import.meta.url), "utf8");
   const rule = (tabs.match(/\.zt-badge\.is-count\s*\{([^}]*)\}/) ?? [])[1] ?? "";
@@ -82,12 +84,10 @@ test("D-285: a tab's count badge is midnight with white text, readable in every 
   assert.equal(bg, "--zella-primary", "the midnight action token");
   assert.equal(fg, "--zella-on-primary", "the text on primary token");
   assert.ok(ratio(token(fg), token(bg)) >= 4.5, "the Zella Voice look");
-  // Classic (tokens.css) and Glass (glass.css) set the same two tokens
-  for (const f of ["tokens.css", "glass.css"]) {
-    const s = readFileSync(new URL(`../src/styles/${f}`, import.meta.url), "utf8");
-    const v = (n) => (s.match(new RegExp(`${n}:\\s*(#[0-9A-Fa-f]{6})`)) ?? [])[1];
-    assert.ok(ratio(v(fg), v(bg)) >= 4.5, f);
-  }
+  // the standard tokens (tokens.css, outside the signed-in apps) set the same two tokens
+  const s = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
+  const v = (n) => (s.match(new RegExp(`${n}:\\s*(#[0-9A-Fa-f]{6})`)) ?? [])[1];
+  assert.ok(ratio(v(fg), v(bg)) >= 4.5, "tokens.css");
 });
 
 test("CodeAnt on #801: every search field's edge is the control line, Settings' too", () => {
