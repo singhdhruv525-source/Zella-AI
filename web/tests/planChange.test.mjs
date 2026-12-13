@@ -118,3 +118,9 @@ test("CodeAnt on #811: the plan options show the subscription's own interval, an
   assert.match(lib, /const zone = zoneIn \?\? viewerZone\(\);/);
   assert.doesNotMatch(lib, /Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)/);
 });
+
+test("CodeAnt on #811: reopening with a pending code shows the owner that code was sent to, not always the first owner", async () => {
+  const { readFileSync } = await import("node:fs");
+  const dialog = readFileSync(new URL("../src/business/PlanChangeDialog.jsx", import.meta.url), "utf8");
+  assert.match(dialog, /setOwner\(c\?\.owners\?\.find\(\(o\) => o\.user_id === c\?\.verification\?\.owner_user_id\) \?\? c\?\.owners\?\.\[0\] \?\? null\)/);
+});

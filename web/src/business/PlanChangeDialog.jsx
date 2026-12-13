@@ -51,7 +51,8 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
     let live = true;
     call("zella_admin_plan_change_caller", { p_business_id: businessId }).then((c) => {
       if (!live) return;
-      setCaller(c); setOwner(c?.owners?.[0] ?? null);
+      // a code already sent belongs to one owner: show that owner, whom the check and the start act for
+      setCaller(c); setOwner(c?.owners?.find((o) => o.user_id === c?.verification?.owner_user_id) ?? c?.owners?.[0] ?? null);
       if (c?.verification?.status === "sent") setSent({ verification_id: c.verification.id, channel: c.verification.channel, destination: c.verification.destination });
     }, (e) => live && setLoadError(e.message));
     // the plans and prices from the price list, as the plan step's own read prices them (never typed)
