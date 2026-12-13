@@ -13,9 +13,10 @@ import { BodyState, Section } from "./kit";
 const MAX = 2000;
 const notSetUp = (e) => /needs the latest Zella Voice update/i.test(String(e ?? ""));
 
-export default function NotesCard({ businessId }) {
+// reloadWith: the page's business_detail answer; each reload of the page (Refresh included) reads the notes again
+export default function NotesCard({ businessId, reloadWith }) {
   const fieldId = useId();
-  const list = useLoad(() => rpc("zella_admin_business_notes", { p_business_id: businessId, p_limit: 50 }), [businessId]);
+  const list = useLoad(() => rpc("zella_admin_business_notes", { p_business_id: businessId, p_limit: 50 }), [businessId, reloadWith]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

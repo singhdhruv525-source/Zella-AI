@@ -32,18 +32,24 @@ export function GoLiveReadinessCard({ readiness, activation }) {
     return <section className="owner-panel op-card op-wide"><div className="owner-panel-heading"><div><h2>Go live readiness</h2></div></div><div className="op-card-body"><Empty>{NOT_AVAILABLE}</Empty></div></section>;
   }
   const pct = g.total ? Math.round((100 * g.done) / g.total) : 0;
+  // no checklist (no businesses.manage, or an older server): the ladder alone is only part of the list (CodeAnt on #804)
+  const partial = !list;
+  // an activation read that failed (not withheld): said as not loaded, never as checks hidden from this admin
+  const failed = Boolean(activation) && activation.available === false && activation.notAllowed !== true;
   return (
     <section className="owner-panel op-card op-wide bd-golive" aria-labelledby="bd-golive-title">
       <div className="owner-panel-heading">
         <div>
           <h2 id="bd-golive-title">Go live readiness</h2>
-          <p>{goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p>
+          <p>{failed ? "The rest of the go live checks didn't load. Refresh to try again." : partial ? "Some go live checks aren't shown to you, so this isn't the full list." : goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p>
         </div>
         <div className="bd-golive-progress">
-          <strong>{g.done} of {g.total} done</strong>
-          <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
-            <div style={{ width: `${pct}%` }} />
-          </div>
+          <strong>{partial ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong>
+          {!partial && (
+            <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
+              <div style={{ width: `${pct}%` }} />
+            </div>
+          )}
         </div>
       </div>
       <div className="op-card-body bd-golive-groups">
@@ -61,7 +67,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
         })}
       </div>
       <p className="op-muted bd-hint bd-golive-foot">
-        Last test call: {activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
+        Last test call: {partial ? "not shown to you" : activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
         {" "}The voice connection is ticked once the first call connection is recorded.
       </p>
     </section>
@@ -108,6 +114,9 @@ export function NumbersCard({ numbers, title = "Phone numbers", canAssign, busin
   );
 }
 
+// a saved alert severity as its badge tone: info is never shown as a warning (CodeAnt on #804)
+const ALERT_TONE = { urgent: "danger", warning: "warning", info: "neutral" };
+
 // Open alerts on the Overview, in the kit's card (owner-approved mock-up): the same rows and words as before.
 export function AlertsCard({ alerts }) {
   if (!alerts) return null;
@@ -126,7 +135,7 @@ export function AlertsCard({ alerts }) {
                 <li key={a.id} className="tw:flex tw:flex-col tw:gap-1">
                   <strong className="tw:font-medium tw:text-foreground">{a.title}</strong>
                   <span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-muted-foreground">
-                    <StatusBadge tone={a.severity === "urgent" ? "danger" : "warning"}>{humanize(a.severity)}</StatusBadge>
+                    <StatusBadge tone={ALERT_TONE[a.severity] ?? "neutral"}>{humanize(a.severity)}</StatusBadge>
                     {formatDateTime(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}
                   </span>
                 </li>

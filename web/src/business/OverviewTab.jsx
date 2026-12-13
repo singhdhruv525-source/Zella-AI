@@ -8,7 +8,7 @@ import { useEffect, useId, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { friendlyError, rpc, useLoad } from "../admin/adminOps";
 import { navigate } from "../router";
-import { formatDateTime, formatTimeZone, timeAgo } from "../ownerFormat";
+import { formatDateTime, formatTimeZone, setupDone as isSetupDone, timeAgo } from "../ownerFormat";
 import { actionLabel } from "../copy/auditActions";
 import { Button } from "@/components/ui/button";
 import { Card as KitCard, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
@@ -84,7 +84,8 @@ function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
 // See all opens the full list in a dialog.
 function ReadyCard({ data, checks }) {
   const [open, setOpen] = useState(false);
-  const rows = Array.isArray(checks?.rows) ? checks.rows : null;
+  // no checks at all is unknown, never "0 of 0 checks done" (UX-1)
+  const rows = Array.isArray(checks?.rows) && checks.rows.length ? checks.rows : null;
   if (!rows) {
     return (
       <KitCard>
@@ -95,15 +96,18 @@ function ReadyCard({ data, checks }) {
   }
   const done = rows.filter((x) => x.ok).length;
   const pct = rows.length ? Math.round((100 * done) / rows.length) : 0;
+  // partial: this role sees only some of the checks, so no percent or bar that would read as the whole
+  const partial = checks.partial === true;
   return (
     <KitCard>
       <CardHeader>
         <H2 id="bd-ready-title">Ready to go live</H2>
-        <CardDescription>{done} of {rows.length} checks done</CardDescription>
-        <CardAction className="tw:font-semibold tw:tabular-nums" aria-hidden="true">{pct}%</CardAction>
+        <CardDescription>{partial ? `${done} of the ${rows.length} checks shown to you are done` : `${done} of ${rows.length} checks done`}</CardDescription>
+        {!partial && <CardAction className="tw:font-semibold tw:tabular-nums" aria-hidden="true">{pct}%</CardAction>}
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-3">
-        <Progress value={pct} aria-labelledby="bd-ready-title" aria-valuetext={`${done} of ${rows.length} checks done`} />
+        {!partial && <Progress value={pct} aria-labelledby="bd-ready-title" aria-valuetext={`${done} of ${rows.length} checks done`} />}
+        {partial && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Some go live checks aren't shown to you, so this isn't the full list.</p>}
         <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0 tw:text-sm">
           {firstChecks(rows).map((c) => (
             <li key={c.key} className="tw:flex tw:items-start tw:gap-2">
@@ -117,11 +121,11 @@ function ReadyCard({ data, checks }) {
         {/* the dialog's own trigger, so closing it puts focus back on this button (UX-17) */}
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
-            <Button type="button" variant="outline" className="tw:self-start">See all {rows.length} checks</Button>
+            <Button type="button" variant="outline" className="tw:self-start">{partial ? `See the ${rows.length} checks shown` : `See all ${rows.length} checks`}</Button>
           </DialogTrigger>
           <DialogContent className="tw:max-h-[90vh] tw:overflow-y-auto tw:sm:max-w-3xl">
             <DialogTitle className="tw:sr-only">Go live readiness</DialogTitle>
-            <DialogDescription className="tw:sr-only">Every go live check for this business, as the server reported it.</DialogDescription>
+            <DialogDescription className="tw:sr-only">{partial ? "Only the go live checks shown to you, as the server reported them. Some aren't shown to you." : "Every go live check for this business, as the server reported it."}</DialogDescription>
             <GoLiveReadinessCard readiness={data.readiness} activation={data.activation} />
           </DialogContent>
         </Dialog>
@@ -136,14 +140,22 @@ const TONE_ICON = {
 };
 
 // After live: one row per fact, each with an icon and words (health.js)
-function HealthCard({ data }) {
+// a suspended or canceled business runs nothing now: its facts are said as from before (CodeAnt on #804, UX-1)
+const STOPPED = {
+  suspended: "Suspended: the AI receptionist, automations and workspace are stopped. What follows is from before.",
+  cancelled: "Canceled: nothing runs for this business now. What follows is from before.",
+};
+
+function HealthCard({ data, phase }) {
+  const stopped = STOPPED[phase] ?? null;
   return (
     <KitCard>
       <CardHeader>
-        <H2>How it's running</H2>
+        <H2>{stopped ? "How it was running" : "How it's running"}</H2>
         <CardDescription>{data.readAt ? `Read ${formatDateTime(data.readAt)}` : "From this page's last load"}</CardDescription>
       </CardHeader>
       <CardContent>
+        {stopped && <p className="tw:m-0 tw:mb-3 tw:text-sm tw:text-foreground" role="note">{stopped}</p>}
         <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">
           {healthRows(data).map((h) => (
             <li key={h.key} className="tw:flex tw:items-start tw:gap-2" data-tone={h.tone}>
@@ -215,18 +227,21 @@ function docState(doc) {
   if (doc.status === "rejected") return ["danger", `Rejected: ${doc.review_note ?? "no reason given"}`];
   return ["info", "Waiting for review"];
 }
-function VerificationCard({ data, businessId, canManage, isCancelled, onOpenSetup }) {
+function VerificationCard({ data, b, businessId, canManage, isCancelled, onOpenSetup }) {
+  // BIZ-06: setup can't be finished while suspended (the server refuses), so Upload, which opens setup, isn't offered
+  const blocked = Boolean(b?.suspended_at) && !isSetupDone(b?.onboarding_status);
   return (
     <KitCard>
       <CardHeader>
         <H2>Verification</H2>
         <CardDescription>The business's registration and the owner's photo ID.</CardDescription>
-        {canManage && !isCancelled && (
+        {/* with no document storage the wizard can't take an upload, so it isn't offered (the card says why) */}
+        {canManage && !isCancelled && data.documentsAvailable !== false && (
           <CardAction>
             {data.documents?.length
               // BIZ-31: Review opens the verification queue for this business; Upload keeps the wizard's step
               ? <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/verification?business=${businessId}`)}>Review</Button>
-              : <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(businessId, "owner")}>Upload</Button>}
+              : blocked ? null : <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(businessId, "owner")}>Upload</Button>}
           </CardAction>
         )}
       </CardHeader>
@@ -270,8 +285,9 @@ function StatCards({ tiles }) {
 
 // The newest five calls from the Calls tab's read (zella_admin_calls): time, what happened and length, never a caller's
 // number. Loading, empty and a failed read each look different (UX-1).
-function RecentCallsCard({ businessId, onAll }) {
-  const read = useLoad(() => rpc("zella_admin_calls", recentCallsArgs(businessId)), [businessId]);
+function RecentCallsCard({ businessId, onAll, reloadWith }) {
+  // reloadWith: the page's business_detail answer; each reload of the page (Refresh included) reads the calls again
+  const read = useLoad(() => rpc("zella_admin_calls", recentCallsArgs(businessId)), [businessId, reloadWith]);
   const state = recentCallsState(read);
   const rows = state === "ready" ? recentCallRows(read.data.rows) : [];
   return (
@@ -346,17 +362,17 @@ export default function OverviewTab({ data, b, isCancelled, onOpenSetup, busines
   return (
     <div className="bd-overview tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" data-layout={live ? "live" : "setup"} data-phase={phase}>
       <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
-        {live ? <><HealthCard data={data} /><PlanUsageCard data={data} onBilling={() => setTab("billing")} /></> : <ReadyCard data={data} checks={checks} />}
+        {live ? <><HealthCard data={data} phase={phase} /><PlanUsageCard data={data} onBilling={() => setTab("billing")} /></> : <ReadyCard data={data} checks={checks} />}
         <BusinessInfoCard data={data} b={b} address={address} edit={edit} />
-        <VerificationCard data={data} businessId={businessId} canManage={canManage} isCancelled={isCancelled} onOpenSetup={onOpenSetup} />
+        <VerificationCard data={data} b={b} businessId={businessId} canManage={canManage} isCancelled={isCancelled} onOpenSetup={onOpenSetup} />
       </div>
       <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
         <StatCards tiles={live ? liveTiles(data) : setupTiles(data)} />
-        {live && <RecentCallsCard businessId={businessId} onAll={() => setTab("calls")} />}
+        {live && <RecentCallsCard businessId={businessId} reloadWith={data} onAll={() => setTab("calls")} />}
         {activityShown && <ActivityCard rows={data.activity} onAll={() => setTab("activity")} />}
         <div className="tw:grid tw:items-start tw:gap-4 tw:xl:grid-cols-2 tw:[&>*]:min-w-0">
           <AlertsCard alerts={data.alerts} />
-          <NotesCard businessId={businessId} />
+          <NotesCard businessId={businessId} reloadWith={data} />
         </div>
         <NumbersCard numbers={data.numbers} />
         <BusinessSizeCard businessId={businessId} size={b.business_size} onSaved={load} canEdit={canManage} />

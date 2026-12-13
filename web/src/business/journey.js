@@ -4,6 +4,7 @@
 // next step never says "every check is done" or "all set" while a step wasn't checked (UX-1, BIZ-5, NN-11). The bar's
 // Next and the card always name the same step: both come from firstOpen. Pure: web/tests/businessJourney.test.mjs.
 import { goLiveRows } from "./goLiveReadiness.js";
+import { viewerZone } from "../lib/time.js";
 
 // each step and the go live check keys it is made of; a check the journey doesn't list (payment, or one the server
 // adds later) belongs to the last step before going live. Live comes from the server's live flag.
@@ -40,10 +41,14 @@ export function checksOf(data) {
   const state = b.cancelled_at ? "cancelled" : b.suspended_at ? "suspended" : null;
   const ladder = data?.readiness?.available ? data.readiness.report : null;
   const list = data?.activation?.available && !data.activation.notAllowed ? data.activation.report : null;
+  // an activation read that failed (not withheld): the checklist is unknown, never a partial list "not shown to you"
+  const failed = Boolean(data?.activation) && data.activation.available === false && data.activation.notAllowed !== true;
   const g = goLiveRows(ladder, list);
   const marked = b.onboarding_status === "active" && !state;   // the server's own word: marked live
   const live = (g ? g.live : marked) && !state;
-  return { rows: g ? g.rows : null, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status), marked, cancelAt: !state && b.cancel_at ? b.cancel_at : null };
+  // without businesses.manage (or from an older server) only the ladder's checks come back: those rows are partial,
+  // never the full checklist (CodeAnt on #804, UX-1)
+  return { rows: g && !failed ? g.rows : null, partial: Boolean(g) && !list && !failed, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status), marked, cancelAt: !state && b.cancel_at ? b.cancel_at : null };
 }
 
 // One honest status for a business marked live (design review and screen 1 review, 1 Dec 2026): the coral Live only
@@ -59,6 +64,8 @@ export function statusOf(checks, receptionist) {
   if (checks?.live === true) {
     const open = rows.filter((r) => !r.ok).length;
     if (!rows.length) s = { label: "Marked live, checks not shown", tone: "neutral" };
+    // partial (no businesses.manage): only the checks shown are counted, never said as the whole (CodeAnt on #804)
+    else if (open && checks.partial) s = { label: `Live, ${open} of the checks shown open`, tone: "warning" };
     else if (open) s = { label: `Live, ${open} ${open === 1 ? "check" : "checks"} open`, tone: "warning" };
     else if ([...stepStates(rows).values()].includes("unknown")) s = { label: "Live, some checks not shown", tone: "neutral" };
     else if (receptionist !== "active") s = { label: "Live, AI receptionist off", tone: "warning" };
@@ -67,7 +74,8 @@ export function statusOf(checks, receptionist) {
     s = rows.length ? { label: "Marked live, not answering", tone: "warning" } : { label: "Marked live, checks not shown", tone: "neutral" };
   } else return null;
   if (!checks.cancelAt) return s;
-  const day = new Date(checks.cancelAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  // in the viewer's own day, as the page's banner says it (formatDate), never UTC's
+  const day = new Date(checks.cancelAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: viewerZone() });
   return { label: `${s.label}, cancels ${day}`, tone: "warning" };
 }
 

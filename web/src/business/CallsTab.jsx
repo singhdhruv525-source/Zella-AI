@@ -19,12 +19,12 @@ import { callRows, listState, pagerView, wentLive } from "./sectionKit.js";
 const CALL_DAYS = 365;   // the tab's window; older calls are on AI and phone, Calls
 const since = (days) => new Date(Date.now() - days * 864e5).toISOString();
 
-export default function CallsTab({ b, businessId, setTab }) {
+export default function CallsTab({ data, b, businessId, setTab }) {
   const [offset, setOffset] = useState(0);
   const list = useLoad(() => rpc("zella_admin_calls", {
     p_from: since(CALL_DAYS), p_to: null, p_business: businessId, p_direction: null, p_status: null, p_outcome: null,
     p_failed_only: false, p_q: null, p_limit: PAGE, p_offset: offset,
-  }), [businessId, offset]);
+  }), [businessId, offset, data]);   // data: each reload of the page (Refresh included) reads the calls again
   const state = listState(list);
   const rows = state === "ready" ? callRows(list.data?.rows) : [];
   const total = Number(list.data?.total);

@@ -63,8 +63,13 @@ function transfers(data) {
   if (!r || typeof r.transfer_enabled !== "boolean") return unknown("transfers", title);
   if (!r.transfer_enabled) return { key: "transfers", title, tone: "warning", text: "Off. Callers can't be put through to a person" };
   if (!r.transfer_number) return { key: "transfers", title, tone: "warning", text: "On, but no transfer number is saved" };
-  return { key: "transfers", title, tone: "ok", text: r.transfer_open_hours_only === false ? "On, at any time" : "On, during opening hours" };
+  if (r.transfer_open_hours_only === false) return { key: "transfers", title, tone: "ok", text: "On, at any time" };
+  // during opening hours with none saved: no time a call can be put through (CodeAnt on #804)
+  if (r.has_hours === false) return { key: "transfers", title, tone: "warning", text: "On during opening hours, but no opening hours are saved" };
+  return { key: "transfers", title, tone: "ok", text: "On, during opening hours" };
 }
+
+const NUMBERS_SENT = 20;
 
 function numbers(data) {
   const title = "Phone numbers";
@@ -72,8 +77,10 @@ function numbers(data) {
   if (!n?.available || !Array.isArray(n.rows)) return unknown("numbers", title);
   if (!n.rows.length) return { key: "numbers", title, tone: "danger", text: "No number assigned" };
   const active = n.rows.filter((x) => x?.status === "active").length;
-  if (active === n.rows.length) return { key: "numbers", title, tone: "ok", text: `${formatCount(active)} active` };
-  return { key: "numbers", title, tone: active ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(n.rows.length)} active` };
+  // business_detail sends the newest 20 at most (DETAIL_LIMITS.numbers): a full list is said as that, never the whole
+  const capped = n.rows.length >= NUMBERS_SENT ? ` of the newest ${NUMBERS_SENT}` : "";
+  if (active === n.rows.length) return { key: "numbers", title, tone: "ok", text: `${formatCount(active)} active${capped}` };
+  return { key: "numbers", title, tone: active ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(n.rows.length)} active${capped}` };
 }
 
 // the provider records on the Phone & integrations tab; their error text never shows here (SEC-14)

@@ -64,7 +64,10 @@ test("Manage menu: lifecycle actions in the header, only with businesses.lifecyc
   assert.match(page, /const menu = \[\{ key: "refresh", [^\n]*run: refresh \}, \.\.\.manageItems\];/);
   assert.match(page, /<BusinessHeader [\s\S]*?menu=\{menu\} busy=\{busy\}/);
   const header = src("business/BusinessHeader.jsx");
-  assert.match(header, /aria-label="Manage this business"/);
+  // the more menu always holds Refresh and holds Manage only with businesses.lifecycle, so its name is neutral
+  // (CodeAnt on #804): a read only admin is never told it manages the business
+  assert.match(header, /aria-label="More actions"/);
+  assert.doesNotMatch(header, /Manage this business/);
   assert.match(header, /<DropdownMenuItem variant=\{it\.danger \? "destructive" : "default"\} disabled=\{busy \|\| it\.disabled\} onSelect=\{it\.run\}/);
   assert.doesNotMatch(src("business/OverviewTab.jsx"), /Manage business/);
   const menu = src("business/ManageMenu.jsx");

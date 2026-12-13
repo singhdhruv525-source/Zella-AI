@@ -83,7 +83,7 @@ test("one honest status on the page; coral only when Zella Voice answers", () =>
 
 test("one primary button per screen: setup is the primary only while setting up, outline once live (kit mock-up)", () => {
   // the next step card is gone (the Ready to go live card replaces it); the gates stay in header.js
-  assert.match(src("business/header.js"), /primary: phase === "setup",/);
+  assert.match(src("business/header.js"), /primary: phase === "setup" && b\.onboarding_status !== "paused",/);
   assert.match(src("business/header.js"), /const off = suspended && !setupDone;/);
   assert.match(src("business/BusinessHeader.jsx"), /<Button type="button" variant=\{edit\.primary \? "default" : "outline"\} disabled=\{edit\.disabled\} title=\{edit\.title\} onClick=\{onEdit\}>/);
 });

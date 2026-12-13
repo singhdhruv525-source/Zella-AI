@@ -68,7 +68,7 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
               )}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" size="icon" aria-label="Manage this business"><Icon name="more_horiz" size="sm" /></Button>
+                  <Button type="button" variant="outline" size="icon" aria-label="More actions"><Icon name="more_horiz" size="sm" /></Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="tw:w-72 tw:max-w-[calc(100vw-32px)]">
                   {menu.map((it, i) => (

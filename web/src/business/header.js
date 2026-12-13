@@ -35,8 +35,12 @@ export function headerView(data, can = {}) {
   } else {
     const rows = Array.isArray(checks.rows) ? checks.rows : [];
     const open = rows.filter((r) => !r.ok).length;
-    badges = [{ tone: "warning", label: "Setting up" },
-      rows.length ? { tone: "neutral", label: `${open} of ${rows.length} ${rows.length === 1 ? "check" : "checks"} open` } : { tone: "neutral", label: "Checks not shown" },
+    // paused: setup finished, the business is held, not being set up (CodeAnt on #804)
+    badges = [b.onboarding_status === "paused" ? { tone: "warning", label: "Paused" } : { tone: "warning", label: "Setting up" },
+      // partial (no businesses.manage): only some checks came back, so they are said as shown, never as the whole
+      !rows.length ? { tone: "neutral", label: "Checks not shown" }
+        : checks.partial ? { tone: "neutral", label: `${open} of the ${rows.length} ${rows.length === 1 ? "check" : "checks"} shown open` }
+        : { tone: "neutral", label: `${open} of ${rows.length} ${rows.length === 1 ? "check" : "checks"} open` },
       ...(b.cancel_at ? [cancels(b.cancel_at)] : [])];
   }
 
@@ -45,10 +49,13 @@ export function headerView(data, can = {}) {
 
   // the business's own Zella Voice number (never a caller's), where it is, its time zone and when it was added. There is
   // no go live date in business_detail, so a live business says Added too, never a guessed "Live since".
-  const number = data?.numbers?.available && Array.isArray(data.numbers.rows) ? data.numbers.rows[0]?.e164 : null;
+  // numbers come newest first and include paused ones: an active number first, else the newest with its status
+  const rows = data?.numbers?.available && Array.isArray(data.numbers.rows) ? data.numbers.rows.filter((n) => n?.e164) : [];
+  const shown = rows.find((n) => n.status === "active") ?? rows[0] ?? null;
+  const number = shown ? formatPhone(shown.e164) + (shown.status === "active" ? "" : `, ${String(shown.status ?? "status not known").replace(/_/g, " ")}`) : null;
   const place = [b.city, b.country].filter(Boolean).join(", ");
   const meta = [
-    number && { key: "phone", icon: "call", text: formatPhone(number) },
+    number && { key: "phone", icon: "call", text: number },
     place && { key: "place", icon: "location_on", text: place },
     b.timezone && { key: "zone", icon: "schedule", text: formatTimeZone(b.timezone) },
     b.created_at && { key: "date", icon: "calendar_today", text: `Added ${formatDate(b.created_at)}` },
@@ -58,7 +65,7 @@ export function headerView(data, can = {}) {
   const off = suspended && !setupDone;
   const edit = cancelled || !can.canManage ? null : {
     label: setupDone ? "Edit setup" : "Continue setup",
-    primary: phase === "setup",
+    primary: phase === "setup" && b.onboarding_status !== "paused",
     disabled: off,
     title: off ? "Reactivate the business before finishing setup" : undefined,
   };

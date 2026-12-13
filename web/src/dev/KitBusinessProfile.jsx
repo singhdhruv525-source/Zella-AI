@@ -15,8 +15,8 @@ import { Icon } from "@/Icon";
 const SETUP = {
   badges: [["warning", "Setting up"], ["neutral", "12 of 14 checks open"]],
   line: "Plumbing · Workspace active · AI receptionist off",
-  tabs: [["Overview"], ["Calls", "0"], ["Automations"], ["Activity"], ["AI receptionist", "!"], ["Phone & integrations", "!"],
-    ["People", "!"], ["Configuration"], ["Locations"], ["Billing"], ["Support"]],
+  tabs: [["Overview"], ["Calls", "0"], ["Automations"], ["Activity"], ["AI receptionist", "!", "Not set up"], ["Phone & integrations", "!", "No number"],
+    ["People", "!", "No owner"], ["Configuration"], ["Locations"], ["Billing"], ["Support"]],
   stats: [["Owner", "No owner yet", "Invite one from People"], ["Plan", "No plan", "Set it on Billing"],
     ["Phone number", "None yet", "Assign on Phone & integrations"], ["Calls", "0", "No calls yet"]],
   activity: [["Saved the setup steps", "Business and owner details", "49 minutes ago"], ["Chose the industry", "Plumbing", "1 hour ago"],
@@ -201,7 +201,7 @@ export function KitBusinessProfile({ live = false }) {
                 {live && <Meta icon="call">+1 555 555 0100</Meta>}
                 <Meta icon="location_on">US</Meta>
                 <Meta icon="schedule">America/New_York</Meta>
-                <Meta icon="calendar_today">{live ? "Added Dec 2, 2026" : "Added Dec 13, 2026"}</Meta>
+                <Meta icon="calendar_today">Added Dec 2, 2026</Meta>
               </div>
             </div>
             <div className="tw:flex tw:gap-2">
@@ -213,11 +213,11 @@ export function KitBusinessProfile({ live = false }) {
         </div>
         <nav aria-label="Business sections" className="tw:overflow-x-auto tw:border-t tw:px-3 tw:md:px-4">
           <div className="tw:flex tw:w-max tw:gap-1">
-            {v.tabs.map(([t, n], i) => (
-              <button key={t} type="button" aria-current={i === 0 ? "page" : undefined}
+            {v.tabs.map(([t, n, hint], i) => (
+              <button key={t} type="button" aria-current={i === 0 ? "page" : undefined} aria-label={n === "!" ? `${t}, ${hint}` : undefined}
                 className={`tw:inline-flex tw:h-12 tw:items-center tw:gap-1.5 tw:border-b-2 tw:px-3 tw:text-sm tw:whitespace-nowrap ${i === 0 ? "tw:border-foreground tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
                 {t}
-                {n === "!" ? <span className="tw:size-1.5 tw:rounded-full tw:bg-[var(--zella-warning)]" aria-label="needs action" /> : n ? <span className="tw:text-xs">{n}</span> : null}
+                {n === "!" ? <span className="tw:size-1.5 tw:rounded-full tw:bg-[var(--zella-warning)]" aria-hidden="true" /> : n ? <span className="tw:text-xs">{n}</span> : null}
               </button>
             ))}
           </div>

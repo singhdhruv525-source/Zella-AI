@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ZellaLoader } from "./ui/ZellaLoader";
 import "./OwnerPages.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
@@ -103,15 +103,22 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const locAction = onLocation ? locationAction : ownLocation.action;
   const goLocation = onLocation ?? ((id, action = null) => setOwnLocation({ id, action }));
 
+  // only the newest read lands: a Refresh started before a save can't finish after it and put back the old answer
+  // (CodeAnt on #804: a stale size would then make the next size save fail its expectedSize check)
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++loadSeq.current;
     setLoading(true);
     setError("");
     try {
-      setData(await callOwnerFunction("business_detail", { businessId }));
+      const answer = await callOwnerFunction("business_detail", { businessId });
+      if (mine === loadSeq.current) setData(answer);
     } catch (err) {
-      setError(friendlyError(err));
+      // the page keeps its last answer under the error; a fresh copy of it still makes the cards with their own
+      // reads (Recent calls, staff notes: reloadWith) read again, as a Refresh asks (CodeAnt on #804)
+      if (mine === loadSeq.current) { setError(friendlyError(err)); setData((d) => (d ? { ...d } : d)); }
     } finally {
-      setLoading(false);
+      if (mine === loadSeq.current) setLoading(false);
     }
   }, [businessId]);
 
