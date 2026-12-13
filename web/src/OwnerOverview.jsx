@@ -18,6 +18,7 @@ import { StatCard, StatRow } from "./admin/overview/StatCard.jsx";
 import CallsTodayCard from "./admin/overview/CallsTodayCard.jsx";
 import AiShareCard from "./admin/overview/AiShareCard.jsx";
 import { callsByIndustry } from "./admin/overview/callsByIndustry.js";
+import { aiSharePct } from "./admin/overview/aiShare.js";
 import { Icon } from "./BusinessUI";
 import NeedsChips from "./admin/spaces/NeedsChips.jsx";
 import IndustrySpaceCard from "./admin/spaces/IndustrySpaceCard.jsx";
@@ -101,7 +102,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
     return () => refreshRef?.(undefined);
   }, [refreshRef, reloadOverview, reloadAttention, reloadIndustries, reloadHappening, reloadLocations]);
   const load = () => { reloadAttention(); reloadIndustries(); reloadHappening(); reloadLocations(); return reloadOverview(); };
-  const anyLoading = loading || att.loading || ind.loading || now.loading;
+  const anyLoading = loading || att.loading || ind.loading || now.loading || pilotLocs.loading;
 
   // the next step of each setup in progress: the same read and words as the Setups page (zella_admin_setup_resume,
   // savedResume; owner decision 4 Dec 2026). Checking until it answers; a failed read says so (UX-1)
@@ -138,7 +139,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   // the share of calls the AI receptionists handled, from the same two server counts
   const calls = s?.callsLast30Days, aiCalls = s?.aiCallsLast30Days;
   const aiShare = typeof calls === "number" && typeof aiCalls === "number"
-    ? `${count(aiCalls)} handled by AI receptionists${calls > 0 ? ` (${Math.round((100 * aiCalls) / calls)}%)` : ""}` : `${show(aiCalls)} handled by AI receptionists`;
+    ? `${count(aiCalls)} handled by AI receptionists${aiSharePct(calls, aiCalls) !== null ? ` (${aiSharePct(calls, aiCalls)}%)` : ""}` : `${show(aiCalls)} handled by AI receptionists`;
 
   const industries = Array.isArray(ind.data?.industries) ? ind.data.industries : null;
   const others = Number.isInteger(ind.data?.others) ? ind.data.others : 0;
@@ -257,7 +258,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
               {emptyText(r, list("inProgress") ? "No setups in progress." : "Not reported.", "the overview")}
               {/* only after an answer that really counts no businesses at all */}
               {onCreateBusiness && s?.totalBusinesses === 0 && (
-                <Button className="tw:mt-3" data-pn-page-action onClick={onCreateBusiness}>
+                <Button variant="outline" className="tw:mt-3" data-pn-page-action onClick={onCreateBusiness}>
                   <Icon name="add" size="sm" />Create your first business
                 </Button>
               )}

@@ -1,5 +1,5 @@
 // "Calls today by industry", laid out like the shadcn UI Kit's Earning Reports card (D-283): the busiest industry in
-// midnight, the others in mist, and a strip of four figures under the chart. data: callsByIndustry() or null when the
+// midnight, the others in medium grey, and a strip of four figures under the chart. data: callsByIndustry() or null when the
 // industry read isn't current; status: the section's words while it loads or after a failed read. A failed read never
 // shows as "no calls" (UX-1). strip: [{ label, value, note }] with values already in words when unknown.
 import { Bar, BarChart, CartesianGrid, Cell, XAxis } from "recharts";
@@ -7,7 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 
 const CONFIG = { calls: { label: "Calls", color: "var(--primary)" } };
-const QUIET = "color-mix(in oklab, var(--primary) 14%, transparent)";
+// the other industries: a medium grey of at least 3:1 on the card (WCAG 1.4.11; owner, 13 Dec 2026)
+const QUIET = "var(--zella-border-strong)";
 
 export default function CallsTodayCard({ data, status, strip = [] }) {
   const busiest = data?.slices?.[0] ?? null;

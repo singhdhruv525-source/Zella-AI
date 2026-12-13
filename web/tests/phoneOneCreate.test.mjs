@@ -22,3 +22,13 @@ test("every Create business button on these pages is marked for the phone bar, t
     for (const b of buttons) assert.match(b, /data-pn-page-action/, `${f}: ${b}`);
   }
 });
+
+// CodeAnt on #803: on a computer the header's Create business is already the one primary action (UX-7), so the empty
+// state's "Create your first business" is an outline button
+test("the empty state's Create button is outline, so each page keeps one primary action", () => {
+  for (const f of ["BusinessesPage.jsx", "OwnerOverview.jsx"]) {
+    const buttons = src(f).match(/<Button[^>]*>\s*<Icon name="add" size="sm" \/>\s*Create your first business/g) ?? [];
+    assert.ok(buttons.length > 0, f);
+    for (const b of buttons) assert.match(b, /variant="outline"/, `${f}: ${b}`);
+  }
+});

@@ -55,7 +55,7 @@ test("focus ring and search field edges are visible in the kit look", () => {
   const [r, g, b, a] = m.slice(1).map(Number);
   const blend = "#" + [r, g, b].map((c) => Math.round(c * a + 255 * (1 - a)).toString(16).padStart(2, "0")).join("");
   assert.ok(ratio(blend, "#FFFFFF") >= 3, `focus ring ${blend} on white`);
-  assert.match(css, /:is\(\.owner-search, \.ba-search\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);/);
+  assert.match(css, /:is\(\.owner-search, \.ba-search, \.zs-search\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);/);
 });
 
 // CodeAnt nitpicks on pull request 801: menu hover is the quiet hover, not the selected fill; older buttons take the
@@ -71,4 +71,43 @@ test("coral is a mark, never text", () => {
   assert.ok(ratio(token("--zella-live"), token("--zella-card")) >= 3, "coral as a mark (3:1)");
   assert.notEqual(token("--zella-text-secondary")?.toUpperCase(), "#FF4F2E");
   assert.notEqual(token("--zella-primary")?.toUpperCase(), "#FF4F2E");
+});
+
+test("D-285: a tab's count badge is midnight with white text, readable in every look", () => {
+  // the count badge is small text (12px), so it needs 4.5:1; coral (--zella-live) behind white gave about 3.3:1
+  const tabs = readFileSync(new URL("../src/ui/topTabs.css", import.meta.url), "utf8");
+  const rule = (tabs.match(/\.zt-badge\.is-count\s*\{([^}]*)\}/) ?? [])[1] ?? "";
+  const bg = (rule.match(/background:\s*var\((--[\w-]+)\)/) ?? [])[1];
+  const fg = (rule.match(/(?:^|;)\s*color:\s*var\((--[\w-]+)\)/) ?? [])[1];
+  assert.equal(bg, "--zella-primary", "the midnight action token");
+  assert.equal(fg, "--zella-on-primary", "the text on primary token");
+  assert.ok(ratio(token(fg), token(bg)) >= 4.5, "the Zella Voice look");
+  // Classic (tokens.css) and Glass (glass.css) set the same two tokens
+  for (const f of ["tokens.css", "glass.css"]) {
+    const s = readFileSync(new URL(`../src/styles/${f}`, import.meta.url), "utf8");
+    const v = (n) => (s.match(new RegExp(`${n}:\\s*(#[0-9A-Fa-f]{6})`)) ?? [])[1];
+    assert.ok(ratio(v(fg), v(bg)) >= 4.5, f);
+  }
+});
+
+test("CodeAnt on #801: every search field's edge is the control line, Settings' too", () => {
+  // .zs-search (Settings, alert rules) kept the #D9DCE1 hairline, under the 3:1 a control's edge needs (WCAG 1.4.11)
+  const rule = css.match(/:is\(([^)]*)\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);\s*\}/);
+  assert.ok(rule, "the search edge rule");
+  for (const c of [".owner-search", ".ba-search", ".zs-search"]) assert.ok(rule[1].split(",").map((s) => s.trim()).includes(c), c);
+});
+
+test("CodeAnt on #801: the phone's round Quick actions button stays a circle in the kit look", () => {
+  // the control corner rule names .ba-btn with a heavier selector than phone-nav.css's .pn-action .pn-round
+  const rule = css.match(/:is\(([^)]*\.ba-btn[^)]*)\)([^{]*)\{\s*border-radius:\s*var\(--zella-radius-control\);/);
+  assert.ok(rule, "the control corner rule");
+  assert.match(rule[2], /:not\(\.pn-round\)/);
+  assert.match(readFileSync(new URL("../src/styles/phone-nav.css", import.meta.url), "utf8"), /\.pn-action \.pn-round \{[^}]*border-radius: 999px/);
+});
+
+test("the Admin home row names five number cards (owner, 13 Dec 2026: Open support tickets stays)", () => {
+  const doc = readFileSync(new URL("../../docs/DESIGN_SYSTEM.md", import.meta.url), "utf8");
+  const row = doc.split("\n").find((l) => l.startsWith("| Admin home |")) ?? "";
+  assert.match(row, /a row of 5 number cards/);
+  assert.match(row, /Open support tickets/);
 });

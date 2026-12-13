@@ -66,7 +66,7 @@ From the kit's dashboard shell (`components/zv/AppShell.jsx` on the shadcn sideb
 
 | Pattern | Kit source | Shape |
 | --- | --- | --- |
-| Admin home | Website Analytics | Title, date range and one primary action; a row of 4 number cards with their change; a wide chart card beside a ring card; lists below |
+| Admin home | Website Analytics | Title, date range and one primary action; a row of 5 number cards with their change (Live businesses, Setups in progress, Calls in the last 30 days, AI receptionists live, Open support tickets); a wide chart card beside a ring card; lists below |
 | CRM home | CRM Dashboard | Title, date range; a performance strip; tasks, pipeline and sources cards; the leads table |
 | List page | Users list, Orders | Status tabs with counts, search and filters, a paged table, row actions |
 | Detail page | User profile, Project detail | A header card with the record's name and status, tabs for its sections |
@@ -83,11 +83,12 @@ Pages import Zella Voice blocks from `web/src/components/zv/` and shadcn and kit
 | --- | --- |
 | `PageHeader` | Title, a one line summary, at most one primary action |
 | `StatusBadge` | Always a word; colour only supports it (`UX-14`) |
+| Count badge (a tab's number) | Midnight behind white text (`--zella-primary`, `--zella-on-primary`), never coral (D-285) |
 | `StateView` | Loading (skeletons in the real layout), empty (what will appear and how), error (what happened, was anything saved, Try again), stale, denied. An unknown state is an error, never empty (`UX-1`) |
 | `DataTable` | Paged on the server, sortable, scrolls inside itself, shows a state instead of rows until loaded |
 | `FormField` | Label, hint, an error that is announced and tied to the control (`UX-18`) |
 | Number card | Label, figure, a change that says what it compares with; a number that didn't load says so, never 0 |
-| Charts (`recharts` via `ui/chart`) | Midnight leads, greys support, coral only for "now"; numbers also shown as text |
+| Charts (`recharts` via `ui/chart`) | Midnight leads, greys support, coral only for "now"; numbers also shown as text. Supporting bars are the control line grey (`--zella-border-strong`), at least 3:1 on the card (WCAG 1.4.11), never mist (owner, 13 Dec 2026) |
 | Buttons | Primary (midnight), outline, ghost, destructive. 44px on touch screens (`UX-19`) |
 
 ## 7. Industries

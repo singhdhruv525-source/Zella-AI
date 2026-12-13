@@ -65,6 +65,12 @@ export function readList(data) {
   };
 }
 
+// The Industry filter's choices: every industry with businesses (canceled ones counted, the count the filter returns)
+// and the chosen one always. The older list (dashboard_data) sends no count, so an industry without one always stays.
+export function filterIndustries(industries, chosen) {
+  return (industries ?? []).filter((i) => i.id === chosen || !Number.isInteger(i.businesses) || i.businesses > 0);
+}
+
 // The fallback: dashboard_data's unpaged list, shaped like businesses_list rows and filtered, sorted and paged here.
 // Plans, problems and last calls are unknown (undefined), so they read "Not available", never "none".
 export function legacyList(data, search, f, page) {

@@ -46,16 +46,6 @@ test("rows carry the industry badge and, for a live business, the live light", (
   assert.match(p, /rowActions\(b, canManage\)/);
 });
 
-test("IndustryFilterChips is a keyboard radio group that scrolls in its own row", () => {
-  const c = src("admin/spaces/IndustryFilterChips.jsx");
-  assert.match(c, /role="radiogroup"/);
-  assert.match(c, /role="radio"/);
-  assert.match(c, /aria-checked=/);
-  assert.match(c, /ArrowRight/);
-  assert.match(c, /ArrowLeft/);
-  assert.match(src("admin/spaces/spaces.css"), /\.sp-ind-chips \{[^}]*overflow-x: auto/);
-});
-
 test("NeedsChips: a chip can set a filter (button) or only say a count (no link)", () => {
   const n = src("admin/spaces/NeedsChips.jsx");
   assert.match(n, /row\.onSelect/);
@@ -99,15 +89,6 @@ test("Needs you says when a count isn't available, never 'nothing is waiting'", 
   assert.equal(pageNeedsStatus({ drafts: 0, withProblems: 0, pendingInvitations: 0 }), null);
   assert.equal(pageNeedsStatus({ withProblems: 0, pendingInvitations: 0 }), "Some counts aren't available right now.");
   assert.equal(pageNeedsStatus(null), "Some counts aren't available right now.");
-});
-
-test("industry chips: always one tab stop, and up and down move too", () => {
-  const c = src("admin/spaces/IndustryFilterChips.jsx");
-  assert.match(c, /tabIndex=\{checked \|\| \(!anyChecked && i === 0\) \? 0 : -1\}/);
-  assert.match(c, /ArrowDown/);
-  assert.match(c, /ArrowUp/);
-  // every industry with businesses shows, canceled ones counted (the count the filter returns)
-  assert.match(c, /i\.businesses > 0/);
 });
 
 // Desk with preview (owner decision 1 Dec 2026), Task 4
@@ -199,4 +180,23 @@ test("the list is one kit Card with a kit Table, still paged on the server", () 
   assert.match(p, /list\.total > PAGE_SIZE/);
   // a failed first load is the error state, never the empty one (UX-1)
   assert.match(p, /error && !loadedAt \? \(\s*<StateView state="error" title="Businesses didn't load" detail=\{error\} onRetry=\{refresh\} retrying=\{loading\} \/>/);
+});
+
+test("CodeAnt on #803: the Industry filter keeps industries whose count wasn't sent (the older list)", async () => {
+  const { filterIndustries } = await import("../src/businessList.js");
+  const ids = (list, chosen) => filterIndustries(list, chosen).map((i) => i.id);
+  // the server-paged list sends a count: industries with none are left out, the chosen one always stays
+  assert.deepEqual(ids([{ id: "a", businesses: 3 }, { id: "b", businesses: 0 }, { id: "c", businesses: 0 }], "c"), ["a", "c"]);
+  // the older list (dashboard_data) sends no count: every industry stays, as the old chips did
+  assert.deepEqual(ids([{ id: "a" }, { id: "b", businesses: null }], ""), ["a", "b"]);
+  assert.deepEqual(filterIndustries(undefined, ""), []);
+  assert.match(src("BusinessesPage.jsx"), /filterIndustries\(list\?\.industries, filters\.industryId\)/);
+});
+
+test("owner, 13 Dec 2026: the industry chips left with the Businesses rebuild (D-284), and their styles with them", async () => {
+  const { existsSync } = await import("node:fs");
+  assert.equal(existsSync(new URL("../src/admin/spaces/IndustryFilterChips.jsx", import.meta.url)), false);
+  assert.doesNotMatch(src("admin/spaces/spaces.css"), /\.sp-ind-/);
+  // BusinessPreview stays: BusinessDetails uses its JourneyBar and NextStep
+  assert.match(src("BusinessDetails.jsx"), /import \{ JourneyBar, NextStep \} from "\.\/admin\/spaces\/BusinessPreview\.jsx"/);
 });

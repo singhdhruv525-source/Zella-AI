@@ -135,3 +135,40 @@ test("CodeAnt on #802: the Canceling number is the full count, not the eight nam
   assert.match(ov, /label: "Canceling", value: show\(s\?\.cancelling\)/);
   assert.doesNotMatch(ov, /count\(list\("upcomingCancellations"\)\.length\)/);
 });
+
+test("CodeAnt on #802: the space under the Overview heading comes from the page gap alone", () => {
+  // the page stacks its parts with a 16px gap; the shared heading also has a 26px bottom margin, so on Overview the two
+  // added up to 42px under the heading and 16px everywhere else
+  assert.match(src("OwnerOverview.jsx"), /<section className="owner-page sp-overview [^"]*tw:gap-4/);
+  const css = src("admin/spaces/spaces.css");
+  assert.match(css, /\.sp-overview\s*>\s*\.owner-page-heading\s*\{\s*margin-bottom:\s*0;?\s*\}/);
+});
+
+test("CodeAnt on #802: the industry grid and the Needs you chips add no space of their own on Overview", () => {
+  // the industry grid (24px) ends its section and the Needs you chips (20px) sit inside a padded card, so their bottom
+  // margins stacked on the page gap and the card padding; other pages keep them
+  const css = src("admin/spaces/spaces.css");
+  assert.match(css, /\.sp-overview \.sp-spaces-grid,\s*\.sp-overview \.sp-needs\s*\{\s*margin-bottom:\s*0;?\s*\}/);
+  assert.match(css, /\.sp-spaces-grid \{[^}]*margin-bottom: 24px/, "other pages keep the grid's margin");
+});
+
+test("owner, 13 Dec 2026: Refresh stays off until the Locations read finishes", () => {
+  // usePilotLocations says when its read is running; the newest read clears it, an older or unmounted one never does
+  const api = src("business/locationsApi.js");
+  const hook = api.slice(api.indexOf("export function usePilotLocations"));
+  assert.match(hook, /const \[loading, setLoading\] = useState\(true\)/);
+  assert.match(hook, /setLoading\(true\);/);
+  assert.match(hook, /finally \{ if \(current\(\)\) setLoading\(false\); \}/);
+  assert.match(hook, /return \{[^}]*\bloading\b[^}]*reload \}/);
+  assert.match(src("OwnerOverview.jsx"), /const anyLoading = [^;]*pilotLocs\.loading/);
+});
+
+test("owner, 13 Dec 2026: Overview's empty state Create button is outline, so the header keeps the one primary (UX-7)", () => {
+  const b = src("OwnerOverview.jsx").match(/<Button[^>]*>\s*<Icon name="add" size="sm" \/>\s*Create your first business/);
+  assert.ok(b, "the empty state's Create button");
+  assert.match(b[0], /variant="outline"/);
+});
+
+test("the Overview shows the five number cards DESIGN_SYSTEM.md names", () => {
+  assert.equal((src("OwnerOverview.jsx").match(/<StatCard label=/g) ?? []).length, 5);
+});

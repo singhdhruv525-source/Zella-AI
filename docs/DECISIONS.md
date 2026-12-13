@@ -1450,6 +1450,13 @@ problem). Sort arrows sit only on the columns the server can sort (Business by n
 phone and tablet the narrower columns fold under the business name, so nothing scrolls sideways (UX-21). The reads are
 unchanged: one server-paged read, `zella_admin_businesses_page`.
 
+### D-285
+
+**Tab count badges are midnight with white text; coral only for selected and live** (owner, 13 Dec 2026, chosen over
+midnight text on coral). A tab's count badge (`.zt-badge.is-count`) is small text, and white on coral read only about
+3.3:1, under the 4.5:1 it needs. It now uses the midnight action token behind the text on primary token, in every look.
+Coral (`--zella-live`) stays for what is selected or live.
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

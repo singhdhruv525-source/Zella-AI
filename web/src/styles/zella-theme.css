@@ -88,8 +88,8 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.ba-root, .owner-ap
   letter-spacing: 0;
 }
 
-/* Buttons take the look's control corner (the kit's 10px) */
-html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.ba-btn, .ba-btn.sm, .owner-button, .owner-icon-button, .owner-primary-button, .owner-secondary-button, .owner-secondary-button.sm, .owner-link-button, .zs-btn, .zs-btn.sm, .bd-danger-button, .zella-dock-toggle) {
+/* Buttons take the look's control corner (the kit's 10px); the phone's round Quick actions button stays a circle */
+html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.ba-btn, .ba-btn.sm, .owner-button, .owner-icon-button, .owner-primary-button, .owner-secondary-button, .owner-secondary-button.sm, .owner-link-button, .zs-btn, .zs-btn.sm, .bd-danger-button, .zella-dock-toggle):not(.pn-round) {
   border-radius: var(--zella-radius-control);
 }
 
@@ -106,4 +106,4 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-topbar, .ba-
 
 
 /* Search fields are controls: their edge uses the strong line (3:1, WCAG 1.4.11), not the hairline */
-html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-search, .ba-search) { border-color: var(--zella-border-strong); }
+html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-search, .ba-search, .zs-search) { border-color: var(--zella-border-strong); }

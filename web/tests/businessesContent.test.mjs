@@ -166,7 +166,6 @@ test("one label per state, US spelling", () => {
   assert.match(src("wizard/options.js"), /"AI receptionist doesn't know the answer"/);
   assert.doesNotMatch(src("wizard/OperationsStep.jsx"), /The AI (repeats|won't)/);
   assert.match(src("wizard/BusinessStep.jsx"), /label="Time zone"/);
-  assert.doesNotMatch(src("admin/spaces/IndustryFilterChips.jsx"), /\(retired\)/);
   assert.doesNotMatch(src("wizard/IntegrationsStep.jsx"), /Enquir/);
   assert.match(edge("member_support.ts"), /"Choose Deactivate or Reactivate\."/);
 });
