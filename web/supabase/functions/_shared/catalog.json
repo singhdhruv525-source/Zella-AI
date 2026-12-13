@@ -103,7 +103,7 @@
     "billing.pack_owner_action": "Owner finished a pack payment with their bank or another card",
     "billing.paused_nonpayment": "Paused service for nonpayment",
     "billing.payments_switch": "Changed live payments switch",
-    "billing.plan_change_by_phone": "Changed the plan for the owner by phone",
+    "billing.plan_change_by_phone": "Started a plan change for the owner by phone",
     "billing.plan_change_cancelled": "Cancelled a plan change",
     "billing.plan_change_code_locked": "Plan change code locked after 3 wrong tries",
     "billing.plan_change_code_sent": "Sent the owner a plan change code",

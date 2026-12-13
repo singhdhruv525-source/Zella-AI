@@ -160,7 +160,13 @@ pc=$(echo "$r" | python3 -c "import json,sys; print(json.load(sys.stdin)['change
 [ "$(as_user_e "$za" aal2 "select public.zella_admin_phone_plan_change_start('$ver3', 'core')")" = "VERIFICATION_REQUIRED" ] && ok "one verification, one change" || bad "reuse"
 [ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_send_link('$pc')")" = "APP_URL_MISSING" ] && ok "no link without the app's address" || bad "app url"
 q "insert into public.platform_settings (key, value) values ('app_base_url', '\"https://app.example.test\"') on conflict (key) do update set value = excluded.value" > /dev/null
-[ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_send_link('$pc') ->> 'links_sent'")" = "1" ] && ok "the link is sent" || bad "link"
+lk=$(as_user "$za" aal2 "select public.zella_admin_plan_change_send_link('$pc')")
+[ "$(echo "$lk" | python3 -c "import json,sys; print(json.load(sys.stdin)['links_sent'])")" = "1" ] && ok "the link is sent" || bad "link: $lk"
+# CodeAnt on #811 (NN-11): with email and texts switched off, nothing is said as sent: the answer and the audit list the
+# channels queued for sending (none) apart from those recorded as a dry run
+[ "$(echo "$lk" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['by'], sorted(d['not_sent']))")" = "[] ['email', 'text']" ] \
+  && [ "$(q "select (new_data -> 'by')::text || ' ' || (new_data -> 'not_sent')::text from public.audit_logs where action = 'billing.plan_change_link_sent' and entity_id = '$pc'")" = '[] ["email", "text"]' ] \
+  && ok "switched off: no channel is said to be sent; email and text are recorded as not sent" || bad "honest channels: $lk"
 [ "$(q "select to_email = '$e3' and text_body like '%https://app.example.test/app/settings/billing/changes?change=$pc%' and position('$code3' in text_body || html) = 0 from public.platform_emails where dedupe_key = 'email:V3:$pc:1'")" = "t" ] \
   && ok "it goes to the owner's own confirm page, with no code" || bad "link email"
 [ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_send_link('$pc')")" = "TOO_SOON" ] && ok "send again waits a minute" || bad "link soon"
@@ -199,6 +205,56 @@ k5=$(q "select substring(text_body from '([0-9]{6})') from public.platform_email
 as_user "$za" aal2 "select public.zella_admin_plan_change_code_check('$v5c', '$k5')" > /dev/null
 [ "$(as_user "$za" aal2 "select public.zella_admin_phone_plan_change_start('$v5c', 'core') ->> 'status'")" = "dry_run" ] && [ "$(q "select count(*) from public.billing_plan_changes where business_id = '$b5'")" = "0" ] \
   && ok "payments off: the phone change is a dry run" || bad "phone dry"
+# CodeAnt on #811: a downgrade still being set up can be cancelled, and Stripe's schedule is never left switching plans
+q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null   # the test above switched it off
+read -r b8 v8 <<< "$(opc_biz "Cancel Down" CD)"; u8=$(owner_of "$b8")
+d1=$(as_user "$u8" aal2 "select public.zella_owner_plan_change_start('$b8', 'core') ->> 'change_id'")
+zf_sent "$b8" price_CDC "{\"unit_amount\":$(opc_price core)}" > /dev/null
+[ "$(q "select status from public.billing_outbox where idempotency_key = 'downgrade:$d1'")" = "pending" ] || bad "setup: schedule not queued"
+[ "$(as_user "$u8" aal2 "select public.zella_owner_plan_change_cancel('$b8', '$d1') ->> 'status'")" = "cancelled" ] \
+  && [ "$(q "select status from public.billing_outbox where idempotency_key = 'downgrade:$d1'")" = "cancelled" ] \
+  && ok "its schedule request still queued: the change is cancelled and the request never goes to Stripe" || bad "cancel queued downgrade: $(as_user_e "$u8" aal2 "select 1")"
+d2=$(as_user "$u8" aal2 "select public.zella_owner_plan_change_start('$b8', 'core') ->> 'change_id'")
+zf_sent "$b8" price_CDC2 "{\"unit_amount\":$(opc_price core)}" > /dev/null
+zf_sent "$b8" sub_sched_CD2 > /dev/null   # Stripe made the schedule; its phases are queued
+[ "$(as_user "$u8" aal2 "select public.zella_owner_plan_change_cancel('$b8', '$d2') ->> 'status'")" = "cancelled" ] \
+  && [ "$(q "select status from public.billing_outbox where idempotency_key = 'downgrade:$d2:phases'")" = "cancelled" ] \
+  && [ "$(q "select path from public.billing_outbox where idempotency_key = 'release:$d2'")" = "/v1/subscription_schedules/sub_sched_CD2/release" ] \
+  && ok "the schedule already made: its phases are dropped and Stripe is asked to release it" || bad "cancel made schedule: $(q "select idempotency_key, status from public.billing_outbox where local_id = '$d2'")"
+zf_sent "$b8" sub_sched_CD2 '{"status":"released","object":"subscription_schedule"}' > /dev/null   # Stripe releases it
+[ "$(q "select status from public.billing_plan_changes where id = '$d2'")" = "cancelled" ] && [ "$(q "select count(*) from public.business_plans where business_id = '$b8'")" = "1" ] \
+  && ok "released: the change stays cancelled, no plan version" || bad "after release"
+d3=$(as_user "$u8" aal2 "select public.zella_owner_plan_change_start('$b8', 'core') ->> 'change_id'")
+zf_sent "$b8" price_CDC3 "{\"unit_amount\":$(opc_price core)}" > /dev/null
+r3=$(q "select id from public.billing_outbox where idempotency_key = 'downgrade:$d3'"); q "select id from public.zella_billing_outbox_claim(1, '$r3')" > /dev/null   # in flight to Stripe
+[ "$(as_user "$u8" aal2 "select public.zella_owner_plan_change_cancel('$b8', '$d3') ->> 'status'")" = "cancelled" ] || bad "cancel in flight"
+q "select public.zella_billing_outbox_result('$r3', true, 'sub_sched_CD3', '{\"id\":\"sub_sched_CD3\",\"object\":\"subscription_schedule\",\"livemode\":false}', null, false, false, 1)" > /dev/null
+[ -z "$(q "select id from public.billing_outbox where idempotency_key = 'downgrade:$d3:phases'")" ] \
+  && [ "$(q "select path from public.billing_outbox where idempotency_key = 'release:$d3'")" = "/v1/subscription_schedules/sub_sched_CD3/release" ] \
+  && [ "$(q "select status from public.billing_plan_changes where id = '$d3'")" = "cancelled" ] && [ "$(q "select count(*) from public.business_plans where business_id = '$b8'")" = "1" ] \
+  && ok "cancelled while Stripe made the schedule: no phases are set, the schedule is released, no plan version written" || bad "in flight: $(q "select idempotency_key, status from public.billing_outbox where local_id = '$d3'")"
+# CodeAnt on #811: the per-admin limit (20 codes an hour) holds across businesses at the same moment
+read -r b9 v9 <<< "$(opc_biz "Limit Nine" L9)"; u9=$(owner_of "$b9"); read -r b10 v10 <<< "$(opc_biz "Limit Ten" L10)"; u10=$(owner_of "$b10")
+za3=f7000000-0000-0000-0000-000000000014; zf_person "$za3" za3@example.test; q "insert into public.platform_admins (user_id, role) values ('$za3', 'zella_owner')" > /dev/null
+q "insert into public.plan_change_verifications (business_id, owner_user_id, admin_user_id, channel, destination_masked, name_confirmed, code_hash, expires_at, status, created_at)
+   select '$b4', '$u4', '$za3', 'email', 'x…@y', true, repeat('0', 64), now(), 'expired', now() - interval '50 minutes' from generate_series(1, 19)" > /dev/null
+( as_user_e "$za3" aal2 "begin; select public.zella_admin_plan_change_code_send('$b9', '$u9', 'email', true); select pg_sleep(2); commit;" > /dev/null ) &
+sleep 0.5
+lim=$(as_user_e "$za3" aal2 "select public.zella_admin_plan_change_code_send('$b10', '$u10', 'email', true)"); wait
+[ "$lim" = "TOO_MANY_CODES" ] && [ "$(q "select count(*) from public.plan_change_verifications where admin_user_id = '$za3' and created_at > now() - interval '1 hour'")" = "20" ] \
+  && ok "two codes at the same moment for two businesses: the 21st is refused" || bad "admin limit race: '$lim', $(q "select count(*) from public.plan_change_verifications where admin_user_id = '$za3' and created_at > now() - interval '1 hour'")"
+# CodeAnt on #811 (D-290, only the owner changes the plan): an owner-started change is the owner's to cancel. Admins see
+# no Cancel for it and are refused (NOT_ALLOWED); the business's own admin is refused; the owner still cancels
+read -r b11 v11 <<< "$(opc_biz "Owner Eleven" O11)"; u11=$(owner_of "$b11")
+ba=f7000000-0000-0000-0000-000000000021; opc_member "$b11" admin "$ba" bizadmin@owner11.test
+oc=$(as_user "$u11" aal2 "select public.zella_owner_plan_change_start('$b11', 'apex') ->> 'change_id'")
+[ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_waiting('$b11') ->> 'can_cancel'")" = "false" ] && ok "an owner's change: no Cancel for Zella Voice admins" || bad "can_cancel owner change"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_phone_plan_change_cancel('$oc', 'Admin wants to cancel it')")" = "NOT_ALLOWED" ] \
+  && [ "$(q "select status from public.billing_plan_changes where id = '$oc'")" = "preparing" ] && ok "and an admin's cancel is refused (NOT_ALLOWED), nothing changed" || bad "admin cancels owner change"
+[ "$(as_user_e "$ba" aal2 "select public.zella_admin_phone_plan_change_cancel('$oc', 'Business admin tries it')")" = "NOT_ALLOWED" ] \
+  && [ "$(as_user_e "$ba" aal2 "select public.zella_owner_plan_change_cancel('$b11', '$oc')")" = "NOT_ALLOWED" ] && ok "the business's own admin is refused both ways" || bad "business admin cancel"
+[ "$(as_user_e "$u2" aal2 "select public.zella_owner_plan_change_cancel('$b11', '$oc')")" = "NOT_ALLOWED" ] && ok "another business's owner is refused" || bad "other owner cancel"
+[ "$(as_user "$u11" aal2 "select public.zella_owner_plan_change_cancel('$b11', '$oc') ->> 'status'")" = "cancelled" ] && ok "the owner still cancels it" || bad "owner cancel own"
 # with the pending texting dry run applied (sql/zella_staff_sms_dry_run.sql): a code text while texts are off is a dry
 # run at once, and its stored words are masked at once
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
@@ -222,6 +278,19 @@ qrb "update public.platform_settings set value = 'true' where key = 'payments_li
 SAVEDB=$DB; DB=$RB; read -r b7 v7 <<< "$(opc_biz "Rollback Seven" R7)"; u7=$(owner_of "$b7"); DB=$SAVEDB
 [ -n "$(qrb "select public.zella_plan_change_begin('$b7', 'apex', 'owner', 'Owner chose it in Settings', '$u7') ->> 'change_id'")" ] || bad "rollback setup"
 fp7() { qrb "select md5(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text)) || ':' || (select count(*) from information_schema.columns where table_schema = 'public') || ':' || (to_regclass('public.plan_change_verifications') is not null) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'"; }
+before7=$(fp7)
+# CodeAnt on #811: an archived definition that isn't production's exact text is never run (each half of the check)
+qrb "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_owner_plan_change'" > /dev/null
+qrb "delete from public.billing_plan_changes; delete from public.audit_logs where entity_type = 'billing_plan_change'" > /dev/null 2>&1
+out=$("${P[@]}" -d "$RB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollback.sql" 2>&1)
+[[ "$out" == *ROLLBACK_ARCHIVE_MISMATCH* ]] && [ "$(fp7)" = "$before7" ] && ok "an archived text that doesn't match its md5: the rollback refuses, nothing changed" || bad "archive md5: $(echo "$out" | grep -m1 ERROR)"
+qrb "update public.zella_function_archive set definition = rtrim(definition), definition_md5 = md5(rtrim(definition)) || '' where migration = 'zella_owner_plan_change';
+     update public.zella_function_archive set definition = definition || ' -- edited', definition_md5 = md5(definition || ' -- edited') where migration = 'zella_owner_plan_change'" > /dev/null
+out=$("${P[@]}" -d "$RB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollback.sql" 2>&1)
+[[ "$out" == *ROLLBACK_ARCHIVE_MISMATCH* ]] && [ "$(fp7)" = "$before7" ] && ok "an archived text with a matching md5 that isn't production's version: refused too" || bad "archive version: $(echo "$out" | grep -m1 ERROR)"
+qrb "update public.zella_function_archive set definition = left(definition, length(definition) - length(' -- edited')) where migration = 'zella_owner_plan_change';
+     update public.zella_function_archive set definition_md5 = md5(definition) where migration = 'zella_owner_plan_change'" > /dev/null
+SAVEDB=$DB; DB=$RB; c7=$(q "select public.zella_plan_change_begin('$b7', 'apex', 'owner', 'Owner chose it in Settings', '$u7') ->> 'change_id'"); DB=$SAVEDB
 before7=$(fp7)
 out=$("${P[@]}" -d "$RB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollback.sql" 2>&1)
 [[ "$out" == *ROLLBACK_HAS_DATA* ]] && [ "$(fp7)" = "$before7" ] \

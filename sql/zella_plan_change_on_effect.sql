@@ -62,7 +62,7 @@ declare s text; d text;
     "public.zella_owner_plan_change(uuid)": ["dda2436517e55a9f269d49d45609ff67", "0f2e6adb87e272b6b08d692d0a5a9230"],
     "public.zella_owner_plan_change_confirm(uuid,uuid)": ["c48b353eb0ceff16706d2a0560eb2bc0", "d42877cb47dc7d92d678690128501918"],
     "public.zella_stripe_grant_plan_change_paid(jsonb,jsonb)": ["530d6d5e482dad424605ddd0c4eb1dab", "cf56504c05ab69677dc3d174228e8880"],
-    "public.zella_stripe_after_schedule(billing_outbox)": ["7d2aa47f22bcdcac52cb4f524782d9fd", "8c10d80e467b22447c9eb3bbd9d72ac2"],
+    "public.zella_stripe_after_schedule(billing_outbox)": ["7d2aa47f22bcdcac52cb4f524782d9fd", "39cce7f21d0fed2ad34d8d7274434845"],
     "public.zella_extra_schedule_phases(billing_plan_changes)": ["bc72e3c0db99da7539faef3717897249", "0a2f0c0b7bb2086fe045c29ed04cb60a"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["e64306267ea6a37c57961973e2575d95", "f3cc69be3959cba672e57684a2108ff6"],
     "public.zella_admin_plan_change_cancel(uuid,text)": ["39dcd2be8df1710e6d6f3a2e8097b041", "d6c7c8c0ee8d818ee6efa6fa88446a7b"],
@@ -75,6 +75,7 @@ declare s text; d text;
     "public.zella_plan_change_restore(uuid)": "9c5bdc3a89c305ca8d6504aa913befac",
     "public.zella_plan_change_tell_team(uuid,text)": "70e16d34d7bbe26afe655d37a6b5fc48",
     "public.zella_plan_change_release(uuid,text,uuid)": "8241a58ea2b8519e49b97d9636581bce",
+    "public.zella_plan_change_cancel_preparing(uuid,uuid,text,text)": "f25ba757cc199d7fa53f5d02d394df8e",
     "public.zella_plan_change_subscription_ok(uuid)": "4156fcbd6f742f2d16f8519dd457b18b"
   }';
 begin
@@ -323,6 +324,35 @@ begin
     'info', c.business_id, 'plan_change:' || c.id || ':' || p_what, jsonb_build_object('change_id', c.id, 'origin', c.origin));
 end $$;
 
+-- Cancels a change still being set up (preparing, or an upgrade waiting for the owner), for the owner's and the admin's
+-- cancel (CodeAnt on #811: a downgrade whose schedule request is queued can be cancelled). Commands never sent to Stripe
+-- are dropped; a schedule Stripe already made is released, and one being made is released when Stripe answers
+-- (zella_stripe_after_schedule). A confirmed upgrade is refused (PAYMENT_IN_PROGRESS); a scheduled downgrade uses
+-- zella_plan_change_release. Server only.
+create or replace function public.zella_plan_change_cancel_preparing(p_change_id uuid, p_actor uuid, p_by text, p_reason text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare c public.billing_plan_changes; v_dropped int;
+begin
+  select * into c from public.billing_plan_changes where id = p_change_id for update;
+  if c.id is null then raise exception 'NOT_FOUND'; end if;
+  if c.status = 'cancelled' then return jsonb_build_object('change_id', c.id, 'status', c.status, 'changed', false); end if;
+  if c.status = 'confirmed' then raise exception 'PAYMENT_IN_PROGRESS'; end if;
+  if c.status not in ('preparing', 'previewed', 'expired') then raise exception 'INVALID_INPUT'; end if;
+  update public.billing_outbox set status = 'cancelled', error = 'the plan change was cancelled before this was sent', updated_at = now()
+   where local_kind = 'plan_change' and local_id = c.id and status in ('pending', 'retry_wait') and attempts = 0;
+  get diagnostics v_dropped = row_count;
+  if c.stripe_schedule_id is not null then
+    perform public.zella_billing_outbox_add(c.business_id, 'schedule_release', 'release:' || c.id, 'POST',
+      '/v1/subscription_schedules/' || c.stripe_schedule_id || '/release', '{}'::jsonb, 'plan_change', c.id);
+  end if;
+  update public.billing_plan_changes set status = 'cancelled', updated_at = now() where id = c.id;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (c.business_id, p_actor, 'billing.plan_change_cancelled', 'billing_plan_change', c.id, jsonb_strip_nulls(jsonb_build_object('by', p_by,
+    'was', c.status, 'origin', c.origin, 'direction', c.direction, 'reason', left(trim(p_reason), 500), 'commands_dropped', v_dropped,
+    'schedule_released', c.stripe_schedule_id is not null)));
+  return jsonb_build_object('change_id', c.id, 'status', 'cancelled', 'changed', true);
+end $$;
+
 -- A scheduled downgrade is released at Stripe first (key release:<change id>); the change is cancelled, and the old
 -- plan restored, only once Stripe confirms (zella_stripe_after_schedule_release). One rule for admins and owners.
 create or replace function public.zella_plan_change_release(p_change_id uuid, p_reason text, p_actor uuid) returns jsonb
@@ -509,6 +539,19 @@ language plpgsql security definer set search_path = public as $$
 declare c public.billing_plan_changes; s public.subscriptions;
 begin
   select * into c from public.billing_plan_changes where id = r.local_id for update;
+  -- CodeAnt on #811: cancelled while Stripe was making the schedule or setting its phases: no phases, no plan version;
+  -- the schedule Stripe made is released (key release:<change id>), so it never switches the plan
+  if c.status = 'cancelled' then
+    if r.path = '/v1/subscription_schedules' then
+      perform public.zella_stripe_link_add(r.stripe_id, 'schedule', r.business_id, (r.response ->> 'livemode')::boolean, 'plan_change', c.id, null);
+      update public.billing_plan_changes set stripe_schedule_id = r.stripe_id, updated_at = now() where id = c.id returning * into c;
+    end if;
+    if c.stripe_schedule_id is not null then
+      perform public.zella_billing_outbox_add(c.business_id, 'schedule_release', 'release:' || c.id, 'POST',
+        '/v1/subscription_schedules/' || c.stripe_schedule_id || '/release', '{}'::jsonb, 'plan_change', c.id);
+    end if;
+    return;
+  end if;
   if r.path = '/v1/subscription_schedules' then
     perform public.zella_stripe_link_add(r.stripe_id, 'schedule', r.business_id, (r.response ->> 'livemode')::boolean, 'plan_change', c.id, null);
     update public.billing_plan_changes set stripe_schedule_id = r.stripe_id, updated_at = now() where id = c.id returning * into c;
@@ -618,7 +661,7 @@ end $$;
 do $$ declare f text; begin
   foreach f in array array['zella_plan_change_target(uuid,text,business_plans)', 'zella_plan_change_begin(uuid,text,text,text,uuid)',
     'zella_plan_change_write_version(uuid,timestamp with time zone)', 'zella_plan_change_restore(uuid)', 'zella_plan_change_tell_team(uuid,text)',
-    'zella_plan_change_release(uuid,text,uuid)', 'zella_plan_change_subscription_ok(uuid)'] loop
+    'zella_plan_change_release(uuid,text,uuid)', 'zella_plan_change_subscription_ok(uuid)', 'zella_plan_change_cancel_preparing(uuid,uuid,text,text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
@@ -635,7 +678,7 @@ declare s text;
     "public.zella_owner_plan_change(uuid)": "0f2e6adb87e272b6b08d692d0a5a9230",
     "public.zella_owner_plan_change_confirm(uuid,uuid)": "d42877cb47dc7d92d678690128501918",
     "public.zella_stripe_grant_plan_change_paid(jsonb,jsonb)": "cf56504c05ab69677dc3d174228e8880",
-    "public.zella_stripe_after_schedule(billing_outbox)": "8c10d80e467b22447c9eb3bbd9d72ac2",
+    "public.zella_stripe_after_schedule(billing_outbox)": "39cce7f21d0fed2ad34d8d7274434845",
     "public.zella_extra_schedule_phases(billing_plan_changes)": "0a2f0c0b7bb2086fe045c29ed04cb60a",
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": "f3cc69be3959cba672e57684a2108ff6",
     "public.zella_admin_plan_change_cancel(uuid,text)": "d6c7c8c0ee8d818ee6efa6fa88446a7b",
@@ -646,6 +689,7 @@ declare s text;
     "public.zella_plan_change_restore(uuid)": "9c5bdc3a89c305ca8d6504aa913befac",
     "public.zella_plan_change_tell_team(uuid,text)": "70e16d34d7bbe26afe655d37a6b5fc48",
     "public.zella_plan_change_release(uuid,text,uuid)": "8241a58ea2b8519e49b97d9636581bce",
+    "public.zella_plan_change_cancel_preparing(uuid,uuid,text,text)": "f25ba757cc199d7fa53f5d02d394df8e",
     "public.zella_plan_change_subscription_ok(uuid)": "4156fcbd6f742f2d16f8519dd457b18b"
   }';
 begin

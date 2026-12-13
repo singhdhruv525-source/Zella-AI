@@ -6,7 +6,7 @@ Nothing calls Stripe, charges anyone or sends a message while `payments_live`, `
 with them off, every owner or phone change is a recorded dry run (`billing.plan_change_dry_run`).
 
 1. **`sql/zella_plan_change_on_effect.sql`** (deploy order `202612131600`). Replaces 12 production functions (each
-   archived first in `zella_function_archive`, migration `zella_plan_change_on_effect`) and adds 7 server-only ones and
+   archived first in `zella_function_archive`, migration `zella_plan_change_on_effect`) and adds 8 server-only ones and
    columns on `billing_plan_changes`. Before: `select count(*) from public.billing_plan_changes where status in
    ('preparing', 'previewed', 'confirmed', 'scheduled');` is 0 (payments have never been on, so it should be; a change
    in flight would keep running on the new functions, but check first). Apply at read committed (the file refuses
@@ -21,7 +21,7 @@ with them off, every owner or phone change is a recorded dry run (`billing.plan_
    notifications) and one restrictive row rule on `platform_emails` (code emails V1 hidden from business members), and
    replaces `zella_admin_platform_email_detail` (archived first). Verify:
    `select md5(pg_get_functiondef('public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)'::regprocedure));`
-   is `0d14fd639b1f7424cd3dfe2f1da11244` and
+   is `d891abdcc0487c96f1371c2e31c3ca7d` and
    `select md5(pg_get_functiondef('public.zella_admin_platform_email_detail(uuid)'::regprocedure));` is
    `39eeef47063fc7ebc41e11457d794dc8`. Record as in step 1.
 3. **The web app** (Cloudflare), only after step 2: the CRM's Settings, Billing, Plan changes page calls the owner's new

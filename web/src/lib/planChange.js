@@ -144,3 +144,13 @@ export function waitingView(w, zoneIn) {
   return { tone: "warn", title: `Plan change waiting for payment: ${from} to ${to}`, text: `${sent}${amount ? ` ${amount} due now.` : ""}`,
     canSend: Boolean(w.can_send_again), canCancel: Boolean(w.can_cancel), sendLabel: w.link_sent_at ? "Send link again" : "Send payment link" };
 }
+
+// The phone link's answer (zella_admin_plan_change_send_link): only channels queued for sending are "on its way"; a
+// channel switched off is said as not sent (NN-11, CodeAnt on #811).
+export function linkSentWords(r) {
+  const by = r?.by ?? [], not = r?.not_sent ?? [];
+  const list = (a) => a.join(" and ");
+  if (!by.length && !not.length) return "No link was sent: the owner has no email or phone on file.";
+  if (!by.length) return `Link not sent: ${list(not)} ${not.length > 1 ? "are" : "is"} switched off, so it was recorded as a test.`;
+  return `Link on its way by ${list(by)}.${not.length ? ` Not sent by ${list(not)}: switched off.` : ""}`;
+}

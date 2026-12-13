@@ -74,18 +74,19 @@ declare s text; d text;
     "public.zella_owner_plan_change_start(uuid,text)": "14cef55f189e5783c06fb55d5e578da1",
     "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "a65b0378f587d04bf71ad29c2a668f3b",
     "public.zella_owner_plan_change_refresh(uuid,uuid)": "d6acd44568c5a38333e292a87491d7c6",
-    "public.zella_owner_plan_change_cancel(uuid,uuid)": "fb95b0d115ebd185e99bad58f07cbcd8",
+    "public.zella_owner_plan_change_cancel(uuid,uuid)": "58ee1718d6a8bbb0a6a396f81505284b",
     "public.zella_admin_plan_change_caller(uuid)": "d7c39e1dc34f169ac11eb0e47ee07726",
-    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "0d14fd639b1f7424cd3dfe2f1da11244",
+    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "d891abdcc0487c96f1371c2e31c3ca7d",
     "public.zella_admin_plan_change_code_check(uuid,text)": "4991baf798ad3fe3e4a09832a2509367",
     "public.zella_admin_phone_plan_change_start(uuid,text)": "d4f346b1122fd1af4c7b0d44372dc513",
-    "public.zella_admin_plan_change_send_link(uuid)": "a92f4f93ac1384cba295f2b5ed68a698",
-    "public.zella_admin_plan_change_waiting(uuid)": "de1b057871bc6d991523a5706942b5d1",
+    "public.zella_admin_plan_change_send_link(uuid)": "db5f6311fd29472ac626d57b392df367",
+    "public.zella_admin_plan_change_waiting(uuid)": "921d4c7c2322682eb03cdb4fa6252290",
     "public.zella_plan_change_link_refusal(billing_plan_changes)": "4cfee53f6ab387f06b39a575406b737f",
-    "public.zella_admin_phone_plan_change_cancel(uuid,text)": "efe750e6d860d0e6b3d7133f975d9a80"
+    "public.zella_admin_phone_plan_change_cancel(uuid,text)": "8644872987dcda43b47975a2d66b4be7"
   }';
 begin
   if to_regprocedure('public.zella_plan_change_begin(uuid,text,text,text,uuid)') is null
+     or to_regprocedure('public.zella_plan_change_cancel_preparing(uuid,uuid,text,text)') is null
      or to_regprocedure('public.zella_plan_change_subscription_ok(uuid)') is null
      or to_regprocedure('public.zella_queue_platform_email(uuid,text,text,text,text,text,text,boolean,uuid,text[])') is null
      or to_regprocedure('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)') is null
@@ -391,13 +392,8 @@ begin
     if not public.zella_payments_live() then raise exception 'PAYMENTS_NOT_LIVE'; end if;
     return public.zella_plan_change_release(c.id, 'Owner cancelled it in Settings', auth.uid());
   end if;
-  if c.status not in ('preparing', 'previewed', 'expired') then raise exception 'INVALID_INPUT'; end if;
-  -- a downgrade whose schedule was already asked of Stripe can't be dropped here: it is cancelled once scheduled
-  if c.direction = 'down' and exists (select 1 from public.billing_outbox where idempotency_key = 'downgrade:' || c.id) then raise exception 'CHANGE_IN_PROGRESS'; end if;
-  update public.billing_plan_changes set status = 'cancelled', updated_at = now() where id = c.id;
-  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
-  values (c.business_id, auth.uid(), 'billing.plan_change_cancelled', 'billing_plan_change', c.id, jsonb_build_object('by', 'owner', 'was', c.status, 'origin', c.origin));
-  return jsonb_build_object('change_id', c.id, 'status', 'cancelled', 'changed', true);
+  -- CodeAnt on #811: one cancel for a change still being set up (a downgrade's queued schedule request included)
+  return public.zella_plan_change_cancel_preparing(c.id, auth.uid(), 'owner', null);
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -439,6 +435,9 @@ begin
   if p_channel = 'text' and not (c ->> 'texts_allowed')::boolean then raise exception 'TEXT_NOT_ALLOWED'; end if;
   if p_channel = 'email' and c ->> 'email_masked' is null then raise exception 'NO_EMAIL'; end if;
   perform public.zella_plan_change_codes_sweep(p_business_id);
+  -- CodeAnt on #811: the per-admin hourly limit is counted under a lock per admin (after the business lock, always in
+  -- that order), so codes for two businesses at the same moment can't both pass it
+  perform pg_advisory_xact_lock(hashtextextended('zella_plan_code_admin:' || auth.uid()::text, 0));
   if exists (select 1 from public.plan_change_verifications where business_id = p_business_id and created_at > now() - interval '1 minute') then raise exception 'TOO_SOON'; end if;
   if (select count(*) from public.plan_change_verifications where business_id = p_business_id and created_at > now() - interval '1 hour') >= 5
      or (select count(*) from public.plan_change_verifications where admin_user_id = auth.uid() and created_at > now() - interval '1 hour') >= 20 then
@@ -551,7 +550,7 @@ $$;
 -- The owner's own confirm page, by email (always) and text (only with texts allowed). No amount and no code in it.
 create or replace function public.zella_admin_plan_change_send_link(p_change_id uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare c public.billing_plan_changes; ver public.plan_change_verifications; v_app text; v_link text; v_by text[] := '{}'; v_refusal text;
+declare c public.billing_plan_changes; ver public.plan_change_verifications; v_app text; v_link text; v_by text[] := '{}'; v_refusal text; v_not text[] := '{}'; v_note uuid;
 begin
   perform public.zella_admin_require('billing.manage');
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
@@ -563,19 +562,25 @@ begin
   v_app := nullif(trim(public.zella_setting('app_base_url', '""'::jsonb) #>> '{}'), '');
   if v_app is null or v_app !~ '^https://[^/?#]+' then raise exception 'APP_URL_MISSING'; end if;
   v_link := rtrim(v_app, '/') || '/app/settings/billing/changes?change=' || c.id;
+  -- CodeAnt on #811 (NN-11): a channel counts as on its way only when its switch is on; switched off, it is recorded
+  -- as not sent (a dry run), never as sent
   if public.zella_plan_change_email(c.business_id, ver.owner_user_id, 'V3', c.id || ':' || (c.links_sent + 1), 'Confirm your new Zella Voice plan',
        'You asked Zella Voice to change your plan to ' || initcap(c.to_tier) || '.' || E'\nSign in to see the amount due now and pay it with your saved card. Nothing changes until you do.', v_link) is not null then
-    v_by := v_by || 'email'::text;
+    if coalesce((select value::text = 'true' from public.platform_settings where key = 'email_live'), false) then v_by := v_by || 'email'::text;
+    else v_not := v_not || 'email'::text; end if;
   end if;
-  if public.zella_plan_change_text(c.business_id, ver.owner_user_id, c.id, 'plan_change_link',
-       'To finish your plan change to ' || initcap(c.to_tier) || ', sign in and pay here: ' || v_link) is not null then
-    v_by := v_by || 'text'::text;
+  v_note := public.zella_plan_change_text(c.business_id, ver.owner_user_id, c.id, 'plan_change_link',
+       'To finish your plan change to ' || initcap(c.to_tier) || ', sign in and pay here: ' || v_link);
+  if v_note is not null then
+    if (select sms_status from public.staff_notifications where id = v_note) in ('pending', 'sending')
+       and coalesce(public.zella_setting('sms_live', 'false'::jsonb) = 'true'::jsonb, false) then v_by := v_by || 'text'::text;
+    else v_not := v_not || 'text'::text; end if;
   end if;
   perform public.zella_notify(c.business_id, 'plan_upgrade', 'Your plan change is ready to pay', 'Open Settings, Billing, Plan changes to see the amount and pay.', 'info', 'settings', c.id, ver.owner_user_id);
   update public.billing_plan_changes set link_sent_at = now(), link_sent_by = auth.uid(), links_sent = links_sent + 1, updated_at = now() where id = c.id returning * into c;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
-  values (c.business_id, auth.uid(), 'billing.plan_change_link_sent', 'billing_plan_change', c.id, jsonb_build_object('by', to_jsonb(v_by), 'links_sent', c.links_sent));
-  return jsonb_build_object('change_id', c.id, 'sent_at', c.link_sent_at, 'links_sent', c.links_sent, 'by', to_jsonb(v_by));
+  values (c.business_id, auth.uid(), 'billing.plan_change_link_sent', 'billing_plan_change', c.id, jsonb_build_object('by', to_jsonb(v_by), 'not_sent', to_jsonb(v_not), 'links_sent', c.links_sent));
+  return jsonb_build_object('change_id', c.id, 'sent_at', c.link_sent_at, 'links_sent', c.links_sent, 'by', to_jsonb(v_by), 'not_sent', to_jsonb(v_not));
 end $$;
 
 create or replace function public.zella_admin_plan_change_waiting(p_business_id uuid) returns jsonb
@@ -596,7 +601,8 @@ begin
     'link_sent_by', (select coalesce(nullif(trim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')), ''), u.email)
                        from auth.users u left join public.profiles p on p.id = u.id where u.id = c.link_sent_by),
     'can_send_again', v_manage and public.zella_plan_change_link_refusal(c) is null,
-    'can_cancel', v_manage and c.status in ('preparing', 'previewed'),
+    -- D-290 (CodeAnt on #811): an owner-started change is the owner's to cancel, never an admin's
+    'can_cancel', v_manage and c.origin <> 'owner' and c.status in ('preparing', 'previewed'),
     'payment_taking', c.status = 'confirmed');
 end $$;
 
@@ -609,14 +615,12 @@ begin
   if p_reason is null or length(trim(p_reason)) < 5 then raise exception 'REASON_REQUIRED'; end if;
   select * into c from public.billing_plan_changes where id = p_change_id for update;
   if c.id is null then raise exception 'NOT_FOUND'; end if;
+  -- D-290 (CodeAnt on #811): only the owner cancels a change the owner started; checked under the change's lock
+  if c.origin = 'owner' then raise exception 'NOT_ALLOWED'; end if;
   if c.status = 'cancelled' then return jsonb_build_object('change_id', c.id, 'status', c.status, 'changed', false); end if;
   if c.status = 'confirmed' then raise exception 'PAYMENT_IN_PROGRESS'; end if;
   if c.status not in ('preparing', 'previewed') then raise exception 'INVALID_INPUT'; end if;
-  if c.direction = 'down' and exists (select 1 from public.billing_outbox where idempotency_key = 'downgrade:' || c.id) then raise exception 'CHANGE_IN_PROGRESS'; end if;
-  update public.billing_plan_changes set status = 'cancelled', updated_at = now() where id = c.id;
-  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
-  values (c.business_id, auth.uid(), 'billing.plan_change_cancelled', 'billing_plan_change', c.id, jsonb_build_object('by', 'admin', 'was', c.status,
-    'origin', c.origin, 'reason', left(trim(p_reason), 500)));
+  perform public.zella_plan_change_cancel_preparing(c.id, auth.uid(), 'admin', p_reason);   -- CodeAnt on #811: one cancel
   if c.verification_id is not null then
     perform public.zella_notify(c.business_id, 'plan_upgrade', 'Your plan change was cancelled', 'Nothing was charged and your plan stays as it is.', 'info', 'settings', c.id,
       (select owner_user_id from public.plan_change_verifications where id = c.verification_id));
@@ -662,15 +666,15 @@ declare s text;
     "public.zella_owner_plan_change_start(uuid,text)": "14cef55f189e5783c06fb55d5e578da1",
     "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "a65b0378f587d04bf71ad29c2a668f3b",
     "public.zella_owner_plan_change_refresh(uuid,uuid)": "d6acd44568c5a38333e292a87491d7c6",
-    "public.zella_owner_plan_change_cancel(uuid,uuid)": "fb95b0d115ebd185e99bad58f07cbcd8",
+    "public.zella_owner_plan_change_cancel(uuid,uuid)": "58ee1718d6a8bbb0a6a396f81505284b",
     "public.zella_admin_plan_change_caller(uuid)": "d7c39e1dc34f169ac11eb0e47ee07726",
-    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "0d14fd639b1f7424cd3dfe2f1da11244",
+    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "d891abdcc0487c96f1371c2e31c3ca7d",
     "public.zella_admin_plan_change_code_check(uuid,text)": "4991baf798ad3fe3e4a09832a2509367",
     "public.zella_admin_phone_plan_change_start(uuid,text)": "d4f346b1122fd1af4c7b0d44372dc513",
-    "public.zella_admin_plan_change_send_link(uuid)": "a92f4f93ac1384cba295f2b5ed68a698",
-    "public.zella_admin_plan_change_waiting(uuid)": "de1b057871bc6d991523a5706942b5d1",
+    "public.zella_admin_plan_change_send_link(uuid)": "db5f6311fd29472ac626d57b392df367",
+    "public.zella_admin_plan_change_waiting(uuid)": "921d4c7c2322682eb03cdb4fa6252290",
     "public.zella_plan_change_link_refusal(billing_plan_changes)": "4cfee53f6ab387f06b39a575406b737f",
-    "public.zella_admin_phone_plan_change_cancel(uuid,text)": "efe750e6d860d0e6b3d7133f975d9a80"
+    "public.zella_admin_phone_plan_change_cancel(uuid,text)": "8644872987dcda43b47975a2d66b4be7"
   }';
 begin
   for s in select jsonb_object_keys(mine) loop

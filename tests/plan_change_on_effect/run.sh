@@ -28,6 +28,21 @@ q "update public.billing_plan_changes set status = 'cancelled' where business_id
 zf_cycle zella_plan_change_on_effect zella_plan_change_on_effect_rollback 'public.zella_plan_change_begin(uuid,text,text,text,uuid)'
 out=$("${P[@]}" -d "$DB" -c "begin isolation level repeatable read" -f "$ZF_REPO/sql/zella_plan_change_on_effect.sql" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refuses to run outside read committed" || bad "isolation"
 
+# CodeAnt on #811: the rollback runs an archived definition only when it is production's exact text (its md5 matches the
+# archive row AND production's known version); otherwise it refuses and nothing changes
+"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists ${OPC_DB}_arc" -c "create database ${OPC_DB}_arc template $OPC_TEMPLATE" > /dev/null
+ARC=${OPC_DB}_arc; qa() { "${P[@]}" -d "$ARC" -c "$1"; }
+"${P[@]}" -d "$ARC" -f "$ZF_REPO/sql/zella_plan_change_on_effect.sql" > /dev/null 2>&1
+fpa() { qa "select md5(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text)) || ':' || (select count(*) from information_schema.columns where table_name = 'billing_plan_changes') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'"; }
+pre=$(fpa); sig='public.zella_plan_change_next(uuid)'
+qa "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_plan_change_on_effect' and signature = '$sig'" > /dev/null
+out=$("${P[@]}" -d "$ARC" -f "$ZF_REPO/sql/rollback/zella_plan_change_on_effect_rollback.sql" 2>&1)
+[[ "$out" == *ROLLBACK_ARCHIVE_MISMATCH* ]] && [ "$(fpa)" = "$pre" ] && ok "rollback: an archived text that doesn't match its md5 is refused, nothing changed" || bad "archive md5: $(echo "$out" | grep -m1 ERROR)"
+qa "update public.zella_function_archive set definition_md5 = md5(definition) where migration = 'zella_plan_change_on_effect' and signature = '$sig'" > /dev/null
+out=$("${P[@]}" -d "$ARC" -f "$ZF_REPO/sql/rollback/zella_plan_change_on_effect_rollback.sql" 2>&1)
+[[ "$out" == *ROLLBACK_ARCHIVE_MISMATCH* ]] && [ "$(fpa)" = "$pre" ] && ok "rollback: a consistent archive row that isn't production's version is refused too" || bad "archive version: $(echo "$out" | grep -m1 ERROR)"
+"${P[@]}" -d postgres -c "drop database $ARC" > /dev/null
+
 # ---- the c1 case, fixed ----------------------------------------------------------------------------------------
 read -r b1 v1 <<< "$(opc_biz "Effect One" E1)"; u1=$(owner_of "$b1")
 c1=$(q "select public.zella_plan_change_begin('$b1', 'apex', 'owner', 'Owner chose it in Settings', '$u1') ->> 'change_id'")

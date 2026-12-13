@@ -14,7 +14,7 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
-declare s text; v_has boolean;
+declare s text; v_has boolean; a public.zella_function_archive;
   mine constant jsonb := '{
     "public.zella_admin_platform_email_detail(uuid)": "39eeef47063fc7ebc41e11457d794dc8",
     "public.zella_plan_code_mask(text)": "b9d7f1de80a1554b70cae469344c0ba2",
@@ -30,15 +30,15 @@ declare s text; v_has boolean;
     "public.zella_owner_plan_change_start(uuid,text)": "14cef55f189e5783c06fb55d5e578da1",
     "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "a65b0378f587d04bf71ad29c2a668f3b",
     "public.zella_owner_plan_change_refresh(uuid,uuid)": "d6acd44568c5a38333e292a87491d7c6",
-    "public.zella_owner_plan_change_cancel(uuid,uuid)": "fb95b0d115ebd185e99bad58f07cbcd8",
+    "public.zella_owner_plan_change_cancel(uuid,uuid)": "58ee1718d6a8bbb0a6a396f81505284b",
     "public.zella_admin_plan_change_caller(uuid)": "d7c39e1dc34f169ac11eb0e47ee07726",
-    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "0d14fd639b1f7424cd3dfe2f1da11244",
+    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "d891abdcc0487c96f1371c2e31c3ca7d",
     "public.zella_admin_plan_change_code_check(uuid,text)": "4991baf798ad3fe3e4a09832a2509367",
     "public.zella_admin_phone_plan_change_start(uuid,text)": "d4f346b1122fd1af4c7b0d44372dc513",
-    "public.zella_admin_plan_change_send_link(uuid)": "a92f4f93ac1384cba295f2b5ed68a698",
-    "public.zella_admin_plan_change_waiting(uuid)": "de1b057871bc6d991523a5706942b5d1",
+    "public.zella_admin_plan_change_send_link(uuid)": "db5f6311fd29472ac626d57b392df367",
+    "public.zella_admin_plan_change_waiting(uuid)": "921d4c7c2322682eb03cdb4fa6252290",
     "public.zella_plan_change_link_refusal(billing_plan_changes)": "4cfee53f6ab387f06b39a575406b737f",
-    "public.zella_admin_phone_plan_change_cancel(uuid,text)": "efe750e6d860d0e6b3d7133f975d9a80"
+    "public.zella_admin_phone_plan_change_cancel(uuid,text)": "8644872987dcda43b47975a2d66b4be7"
   }';
 begin
   if to_regclass('public.plan_change_verifications') is null then return; end if;   -- already rolled back
@@ -61,7 +61,12 @@ begin
       or exists (select 1 from public.billing_stripe_links where local_kind = 'plan_change_price')
     into v_has;
   if v_has then raise exception 'ROLLBACK_HAS_DATA: plan changes made by tier exist (the next rollback would refuse); a person decides what to keep'; end if;
-  execute (select definition from public.zella_function_archive where migration = 'zella_owner_plan_change' and signature = 'public.zella_admin_platform_email_detail(uuid)');
+  -- CodeAnt on #811: the archived text runs only when it hashes to its own md5 and is production's version
+  select * into a from public.zella_function_archive where migration = 'zella_owner_plan_change' and signature = 'public.zella_admin_platform_email_detail(uuid)';
+  if a.signature is null or md5(a.definition) <> a.definition_md5 or a.definition_md5 <> '94b421aa140fc4c0642d6366b02b3c5d' then
+    raise exception 'ROLLBACK_ARCHIVE_MISMATCH: the archived zella_admin_platform_email_detail is not production''s version';
+  end if;
+  execute a.definition;
   drop trigger if exists zella_plan_code_email on public.platform_emails;
   drop trigger if exists zella_plan_code_sms on public.sms_messages;
   drop trigger if exists zella_plan_code_note on public.staff_notifications;

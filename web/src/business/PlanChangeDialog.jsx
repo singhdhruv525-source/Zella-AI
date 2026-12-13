@@ -13,7 +13,7 @@ import { Icon } from "../BusinessUI";
 import { CloseButton, FootNote, Popup, Saving } from "../ui/Popup";
 import { Alert, CheckRow, Field, IconRow, IconRows, Tag, What } from "../ui/PopupParts";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
-import { NO_SUBSCRIPTION, codeResultWords, deliveryWords, refusedWords, tierName, validCode, waitingView } from "../lib/planChange.js";
+import { NO_SUBSCRIPTION, codeResultWords, linkSentWords, deliveryWords, refusedWords, tierName, validCode, waitingView } from "../lib/planChange.js";
 import { usdCents } from "../lib/extraLines.js";
 
 async function call(name, args) {
@@ -94,7 +94,7 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
   }, [step, started, refresh]);
   const sendLink = () => run(async () => {
     const r = await call("zella_admin_plan_change_send_link", { p_change_id: started.change_id });
-    setNote(`Link sent by ${r.by.length ? r.by.join(" and ") : "no channel (the owner has no email or phone on file)"}.`);
+    setNote(linkSentWords(r));
     onDone?.(); refresh();
   });
 
