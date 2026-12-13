@@ -12,6 +12,7 @@
 import { withCors } from "../_shared/cors.ts";
 import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { createClient } from "@supabase/supabase-js";
+import { fetchWithTimeout } from "../_shared/timeout_fetch.ts";
 import { clientIp } from "../_shared/client_ip.ts";
 import { checkLimits, idKey, type Limit, TOO_MANY_ATTEMPTS } from "../_shared/rate_limit.ts";
 
@@ -108,6 +109,7 @@ export async function handler(req: Request): Promise<Response> {
 
   const admin = createClient(supabaseUrl, serverSecretKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: fetchWithTimeout() },
   });
 
   const { data: business, error } = await admin

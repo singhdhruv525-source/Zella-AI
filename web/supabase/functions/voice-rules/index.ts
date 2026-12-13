@@ -11,7 +11,9 @@
 //
 // Authentication: Vapi's HMAC credential (or Bearer). The database checks the exact request bytes, the signature, the
 // timestamp (5 minutes) and that the request was not seen before (zella_vapi_authenticate); the secret lives only in
-// Vault. Nothing is read from or written to the database for a request that fails the check.
+// Vault. A request that fails the check reads nothing and writes only its refusal count (zella_vapi_refusal_record).
+// Junk filter first (gate.ts, SEC-12): a request with no credential, or from an address that keeps failing this minute,
+// is refused with no database call at all, so a flood can't load the database that answers calls (REL-1).
 // Public function (deploy with --no-verify-jwt: Vapi has no Supabase sign-in); the check above is the gate.
 // Timing: Vapi waits up to the server timeout (20 s by default). Every database call here gives up after RPC_MS and the
 // whole request after BUDGET_MS, answering with a safe failure (assistant takes no action; transfer refused).
@@ -20,6 +22,7 @@ import { createClient } from "@supabase/supabase-js";
 import { lookupOrder } from "./orders.ts";
 import { assistantReply, AUTH_OK, authHeaders, brainInvalidReply, brainToolReply, plan, recordRefusal, refusalArgs, type ToolCall, toolResult, transferReply, unsupported } from "./logic.ts";
 import { readBodyLimited } from "../_shared/body.ts";
+import { callerAddress, createRefusalGate, hasCredential } from "./gate.ts";
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const MAX_BODY = 256 * 1024;
@@ -28,6 +31,8 @@ const BUDGET_MS = Number(Deno.env.get("ZELLA_VOICE_BUDGET_MS") ?? 12000);
 // deno-lint-ignore no-explicit-any
 type Db = any;
 type RpcOut = { data: unknown; error: { code?: string; message?: string } | null };
+// one per function instance: failures per address this minute (only failures count; see gate.ts)
+const gate = createRefusalGate();
 
 // one database call with a time limit; a timeout or network failure is an error, never an answer
 async function call(db: Db, fn: string, args: Record<string, unknown>, ms = RPC_MS): Promise<RpcOut> {
@@ -60,6 +65,9 @@ Deno.serve(async (req: Request) => {
   const t: Timing = {};
   const left = () => Math.min(RPC_MS, BUDGET_MS - (Date.now() - started));
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const ip = callerAddress(req.headers);
+  if (!gate.allow(ip, Date.now())) return respond({ error: "Too many requests" }, 429, t, started, "refused_limited");
+  const headers = authHeaders(req.headers);
   const url = Deno.env.get("SUPABASE_URL");
   const key = Deno.env.get("ZELLA_SERVER_SECRET_KEY");
   if (!url || !key) {
@@ -72,15 +80,22 @@ Deno.serve(async (req: Request) => {
   try { raw = await readBodyLimited(req, MAX_BODY); } catch { return json({ error: "Bad request" }, 400); }
   if (raw === null) return json({ error: "Too large" }, 413);
 
+  if (!hasCredential(headers)) {
+    // no Vapi credential at all: refused without a database call, counted for the address
+    gate.failed(ip, Date.now());
+    return respond({ error: "Unauthorized" }, 401, t, started, "refused_no_credential");
+  }
+
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-  const auth = await timed(t, "auth", () => call(db, "zella_vapi_authenticate", { p_raw: raw, p_headers: authHeaders(req.headers) }));
+  const auth = await timed(t, "auth", () => call(db, "zella_vapi_authenticate", { p_raw: raw, p_headers: headers }));
   if (auth.error) return respond({ error: "Unavailable" }, 503, t, started, "auth_unavailable");   // can't check: refuse, never guess
   if (auth.data !== AUTH_OK) {
     // which kind of message was refused and which auth header names it carried (names only, never values or content)
     let type = "unknown";
     try { const m = JSON.parse(raw)?.message; if (typeof m?.type === "string") type = m.type.slice(0, 40); } catch { /* not JSON */ }
-    console.log(JSON.stringify({ voice_refused: type, headers: Object.keys(authHeaders(req.headers)) }));
-    recordRefusal((a) => call(db, "zella_vapi_refusal_record", a, 1500), refusalArgs(type, Object.keys(authHeaders(req.headers)), auth.data));
+    console.log(JSON.stringify({ voice_refused: type, headers: Object.keys(headers) }));
+    // recorded once per address a minute (gate.ts), so junk can't turn into a stream of database writes
+    if (gate.failed(ip, Date.now())) recordRefusal((a) => call(db, "zella_vapi_refusal_record", a, 1500), refusalArgs(type, Object.keys(headers), auth.data));
     return respond({ error: "Unauthorized" }, 401, t, started, "refused_" + String(auth.data).slice(0, 20));
   }
 
