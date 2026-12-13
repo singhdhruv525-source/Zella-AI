@@ -7,7 +7,7 @@ import { Pill } from "./OwnerOverview";
 import { vitalTiles } from "./business/vitals";
 import IndustryArt from "./admin/spaces/IndustryArt.jsx";
 import LiveLight from "./admin/spaces/LiveLight.jsx";
-import { identityOf } from "./admin/spaces/identity.js";
+import { displayIdentity } from "./admin/spaces/identity.js";
 import { JourneyBar, NextStep } from "./admin/spaces/BusinessPreview.jsx";
 import { checksOf, journeyOf, nextStepOf, statusOf } from "./business/journey.js";
 import { billingHint, groupedTabs, sectionHints } from "./business/sections.js";
@@ -148,7 +148,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const enabledAutomations = data.automations.filter((a) => a.status !== "disabled");
   const setupDone = isSetupDone(b.onboarding_status);   // the same rule as the Businesses list (BIZ-24)
   const state = businessState(b);
-  const heroId = identityOf({ identity: data.industryIdentity });
+  const heroId = displayIdentity({ identity: data.industryIdentity });
   const isCancelled = Boolean(b.cancelled_at);
   const isSuspended = Boolean(b.suspended_at);
   const isLive = b.onboarding_status === "active" && !isSuspended && !isCancelled;
@@ -289,7 +289,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
         tintStyle={{ "--zt-t": heroId.tint, "--zt-k": heroId.ink, "--zt-d": heroId.deep }}
         label={b.name}
         back={{ label: "Businesses", onClick: onBack }}
-        mark={<IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="zt-art" />}
+        mark={<IndustryArt identity={displayIdentity({ identity: data.industryIdentity })} className="zt-art" />}
         eyebrow={`${data.industryName ?? ""}${b.city ? `, ${b.city}` : ""}`}
         title={b.name}
         chips={[

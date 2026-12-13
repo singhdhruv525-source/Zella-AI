@@ -12,7 +12,7 @@ import BusinessPreview from "./admin/spaces/BusinessPreview.jsx";
 import IndustryFilterChips from "./admin/spaces/IndustryFilterChips.jsx";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
 import LiveLight from "./admin/spaces/LiveLight.jsx";
-import { identityOf } from "./admin/spaces/identity.js";
+import { displayIdentity } from "./admin/spaces/identity.js";
 import { useSettled } from "./crm/paging";
 import {
   EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, chosenStage, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
@@ -385,7 +385,7 @@ function DeskRow({ b, loc, chosen, onChoose }) {
   return (
     <li>
       <button type="button" className="sp-brow" data-id={b.id} aria-current={chosen ? "true" : undefined} onClick={onChoose}>
-        <IndustryBadge identity={identityOf(b)} name={b.name} />
+        <IndustryBadge identity={displayIdentity(b)} name={b.name} />
         <span className="sp-brow-text">
           <b>{b.name}</b>
           <small>{b.industry_name ?? "No industry"}{loc ? `, ${loc.countText}` : ""}{b.lastCallAt !== undefined ? `, ${lastCallLabel(b.lastCallAt)}` : ""}</small>
