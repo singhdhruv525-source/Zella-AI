@@ -132,6 +132,8 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const clashes = bookings.filter((x) => !x.fits);
   // past 500 bookings the preview is partial (complete: false) and the move refuses to cancel any (TOO_MANY_TO_PREVIEW)
   const partial = preview?.complete === false;
+  // the preview lists 500 at most; the server moves every one that fits, so a cut list never states an exact count
+  const fitsText = partial ? `${tiles.fits} or more` : String(tiles.fits);
   const regulated = preview?.regulated === true;
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: l.time_zone || "America/New_York" });
   // the toast says what the server moved and canceled, never the preview's counts; cancel is sent only from the
@@ -184,7 +186,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     : !bookings.length ? <Muted>No future {terms.appointments} at {word}. Nothing to move.</Muted> : <>
     <p className="tw:m-0 tw:text-sm">{tiles.future} future {terms.appointments} at {word}. Nothing is canceled without a choice here.</p>
     {destSelect}
-    <Box title={`${tiles.fits} that fit at ${toName}`}><p className="tw:m-0">They move to {toName}. {told}</p></Box>
+    <Box title={`${fitsText} that fit at ${toName}`}><p className="tw:m-0">They move to {toName}. {told}</p></Box>
     {clashes.length > 0 && <Box title={`${clashes.length} that clash`} tag={<StatusBadge tone="warning">Can't move</StatusBadge>}>
       <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-1 tw:p-0">{clashes.map((c) => <li key={c.appointment_id}>{when(c.start_time)}: {clashWord(c.clash, toName)}.</li>)}</ul>
       <CheckRow checked={cancelClashes && !partial} onChange={setCancelClashes} disabled={busy || partial}>Cancel these {clashes.length} and tell the {terms.customers}</CheckRow>
@@ -194,7 +196,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     <Reason value={moveReason} onChange={setMoveReason} placeholder="Who asked, and how" />
     <div><Button type="button" variant="outline" disabled={busy || !canManage || !preview || moveReason.trim().length < 3}
       onClick={() => moveItems(!partial)}>
-      {cancelClashes && !partial && clashes.length ? `Move ${tiles.fits} and cancel ${clashes.length}` : `Move ${tiles.fits} to ${toName}`}</Button></div>
+      {cancelClashes && !partial && clashes.length ? `Move ${tiles.fits} and cancel ${clashes.length}` : partial ? `Move all that fit to ${toName}` : `Move ${tiles.fits} to ${toName}`}</Button></div>
   </>;
   if (n === 3) body = <>
     {held.length ? held.map((x) => (
@@ -275,7 +277,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
         <Card className="tw:gap-3 tw:px-6 tw:lg:col-span-2 tw:xl:col-span-1" role="complementary" aria-label="What happens">
           <h2 className="tw:m-0 tw:text-base tw:font-semibold">What happens</h2>
           <What items={[["event_busy", `${word} stops taking ${terms.appointments} and moves to Closed locations.`],
-            preview && bookings.length > 0 && ["swap_horiz", `${tiles.fits} ${terms.appointments} move to ${toName}${clashes.length ? `, ${clashes.length} ${cancelClashes ? "canceled" : "clash"}` : ""}`],
+            preview && bookings.length > 0 && ["swap_horiz", `${fitsText} ${terms.appointments} move to ${toName}${clashes.length ? `, ${clashes.length} ${cancelClashes ? "canceled" : "clash"}` : ""}`],
             preview && tiles.callbacks > 0 && ["phone_callback", `${tiles.callbacks} callback${tiles.callbacks === 1 ? "" : "s"} move${tiles.callbacks === 1 ? "s" : ""}`],
             held.length > 0 && ["call", held.length === 1 ? "Number held 30 days" : `${held.length} numbers held 30 days`], ["receipt_long", billing]]} />
           <Muted>{terms.customers[0].toUpperCase() + terms.customers.slice(1)} and their consent stay with the business.</Muted>

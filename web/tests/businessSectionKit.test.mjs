@@ -1058,3 +1058,11 @@ test("Billing: a page refresh reads the add ons quote again, so a save never sta
   assert.match(addons, /export default function BusinessAddons\(\{ businessId, canManage, canTelephony = false, refresh = null \}\)/);
   assert.match(addons, /\}, \[businessId, refresh\]\);\n  useEffect\(\(\) => \{ Promise\.resolve\(\)\.then\(load\); \}, \[load\]\);/);
 });
+
+test("Close a location: with more than 500 waiting, the fit count says or more and the button moves all that fit (CodeAnt on #816)", () => {
+  const c = src("business/LocationClose.jsx");
+  assert.match(c, /const fitsText = partial \? `\$\{tiles\.fits\} or more` : String\(tiles\.fits\);/);
+  assert.match(c, /<Box title=\{`\$\{fitsText\} that fit at \$\{toName\}`\}>/);
+  assert.match(c, /: partial \? `Move all that fit to \$\{toName\}` : `Move \$\{tiles\.fits\} to \$\{toName\}`/);
+  assert.match(c, /\["swap_horiz", `\$\{fitsText\} \$\{terms\.appointments\} move to/);
+});
