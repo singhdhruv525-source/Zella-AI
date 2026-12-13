@@ -1439,6 +1439,17 @@ industry ("no more colors for industries"); each keeps its icon, and the stored 
 were rewritten from scratch (`docs/DESIGN_SYSTEM.md`, "rewrite the design rule completely"); the writing rules moved
 unchanged to `docs/WRITING.md`. Classic and Glass are retired and removed next ("remove every design rule exist").
 
+### D-284
+
+**The Businesses list is the kit's Users list** (owner, 13 Dec 2026: compared the first rebuild with the kit's Users
+page, then "ohk" to the mock-up at `/dev/mockups/businesses-kit`). Replaces the desk with a preview (owner decision
+1 Dec 2026). One full-width table with a column for each fact: Business (name and owner email), Industry, Plan, Stage,
+Last call, Added, and an actions menu (Open; Continue or Edit setup for people who can manage). Choosing a row opens the
+business. The stage tabs, industry chips and the "Need you" tab moved into Filters (Stage, Industry, Plan, Sort, With a
+problem). Sort arrows sit only on the columns the server can sort (Business by name, Added newest or oldest). On a
+phone and tablet the narrower columns fold under the business name, so nothing scrolls sideways (UX-21). The reads are
+unchanged: one server-paged read, `zella_admin_businesses_page`.
+
 ### D-285
 
 **Tab count badges are midnight with white text; coral only for selected and live** (owner, 13 Dec 2026, chosen over

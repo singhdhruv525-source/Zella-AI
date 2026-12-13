@@ -23,6 +23,7 @@ html.pn-phone[data-zella-theme="zella"] { --pn-mark: var(--zella-nav-marker); } 
 html.pn-phone[data-zella-theme="glass"] { --pn-bar-bg: rgba(26, 21, 19, 0.8); --pn-sheet-bg: var(--glass-solid); }
 html.pn-phone.pn-has-strip { --pn-strip-h: 52px; }
 html.pn-phone.pn-has-action { --pn-action-h: 60px; }
+html.pn-phone.pn-has-action [data-pn-page-action] { display: none; }
 
 /* ---------- The shell: no desktop sidebar or header; the document scrolls ---------- */
 html.pn-phone .ba-root, html.pn-phone .owner-app { display: block; min-height: 100dvh; }
