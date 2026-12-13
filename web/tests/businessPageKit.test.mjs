@@ -375,7 +375,7 @@ test("CodeAnt on #804: a paused business (setup finished, not live) says Paused,
 
 test("CodeAnt on #804: the readiness card shows no progress bar for a partial list", () => {
   const cards = src("business/OverviewCards.jsx");
-  assert.match(cards, /\{!partial && \(\n\s+<div className="bd-progress" role="progressbar"/);
+  assert.match(cards, /\{!\(partial \|\| failed\) && \(\n\s+<div className="bd-progress" role="progressbar"/);
 });
 
 test("Recent calls and the Calls tab say when a call started, and fall back to when it was recorded (zella_admin_calls sends started_at once #805 is applied)", async () => {
@@ -405,6 +405,11 @@ test("CodeAnt on #804: a suspended business whose setup isn't finished gets no U
 
 test("CodeAnt on #804: the readiness card says a failed checklist read as not loaded, never as checks hidden from you", () => {
   const cards = src("business/OverviewCards.jsx");
-  assert.match(cards, /const failed = Boolean\(activation\) && activation\.available === false && activation\.notAllowed !== true;/);
+  assert.match(cards, /const failed = \(Boolean\(activation\) && activation\.available === false && activation\.notAllowed !== true\)/);
   assert.match(cards, /\{failed \? "The rest of the go live checks didn't load\. Refresh to try again\." : partial \? "Some go live checks aren't shown to you, so this isn't the full list\." : goLiveSummary\(g\)\}/);
+});
+
+test("CodeAnt on #804: the readiness card also says a failed readiness read as not loaded", () => {
+  const cards = src("business/OverviewCards.jsx");
+  assert.match(cards, /const failed = \(Boolean\(activation\) && activation\.available === false && activation\.notAllowed !== true\) \|\| \(Boolean\(readiness\) && readiness\.available === false\);/);
 });
