@@ -19,16 +19,16 @@ const NEEDS = { "ai-receptionist": ["calls"], "ai-appointments": ["calendar"], "
 
 // One switch row: the whole row is the switch's label, so it is at least 44px to touch (UX-19); the line under the name
 // describes the switch.
-function SwitchRow({ id, icon, name, line, on, disabled, onChange, badge }) {
+function SwitchRow({ id, icon, name, line, tip, on, disabled, onChange, badge }) {
   return (
-    <div className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:py-3 tw:first:pt-0 tw:last:pb-0">
+    <div className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:py-2 tw:first:pt-0 tw:last:pb-0" title={tip || undefined}>
       {icon && <span className="tw:flex tw:size-9 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-[var(--zella-radius-control)] tw:bg-[var(--zella-subtle)]" aria-hidden="true"><Icon name={icon} size="sm" /></span>}
       <label htmlFor={id} className={cn("tw:min-w-0 tw:flex-1", !disabled && "tw:cursor-pointer")}>
         <span className="tw:block tw:font-medium tw:text-foreground">{name}</span>
-        <span id={`${id}-line`} className="tw:block tw:text-sm tw:text-muted-foreground">{line}</span>
+        {line && <span id={`${id}-line`} className="tw:block tw:text-sm tw:text-muted-foreground">{line}</span>}
       </label>
       {badge}
-      <Switch id={id} checked={on} disabled={disabled} onCheckedChange={onChange} aria-describedby={`${id}-line`} />
+      <Switch id={id} checked={on} disabled={disabled} onCheckedChange={onChange} aria-describedby={line ? `${id}-line` : undefined} />
     </div>
   );
 }
@@ -41,7 +41,7 @@ function SaveBar({ dirty, saving, onDiscard, onSave, label, error, notice }) {
       {notice && <p role="status" className="tw:m-0 tw:mt-3 tw:text-sm tw:text-[var(--zella-success)]">{notice}</p>}
       {onSave && (
         <div className="tw:mt-3 tw:flex tw:flex-wrap tw:justify-end tw:gap-2 tw:border-t tw:pt-3">
-          <Button type="button" variant="outline" size="sm" disabled={!dirty || saving} onClick={onDiscard}>Discard</Button>
+          {dirty && <Button type="button" variant="outline" size="sm" disabled={saving} onClick={onDiscard}>Discard</Button>}
           <Button type="button" size="sm" disabled={!dirty || saving} onClick={onSave}>{saving ? "Saving…" : label}</Button>
         </div>
       )}
@@ -101,7 +101,8 @@ export function BusinessModulesCard({ businessId, modules, onSaved, canEdit = fa
             <SwitchRow key={m.id} id={`${base}-${m.id}`} name={m.name} on={Boolean(draft[m.id])}
               line={needed.length && draft[m.id] ? `Needed by ${needed.map((n) => n.name).join(", ")}`
                 : lacking.length && !draft[m.id] ? `Needs ${lacking.map(nameOf).join(" and ")}, which this industry doesn't offer`
-                : m.description || m.slug}
+                : ""}
+              tip={m.description || ""}
               disabled={!canEdit || saving || (draft[m.id] && needed.length > 0) || (!draft[m.id] && lacking.length > 0)} onChange={(on) => toggle(m, on)} />
           );
         })}

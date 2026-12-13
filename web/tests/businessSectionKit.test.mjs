@@ -238,7 +238,8 @@ test("Configuration tab: the kit's Settings layout with Modules, Industry record
   assert.match(tab, /<BusinessModulesCard key=\{data\.modules\.map\(\(m\) => `\$\{m\.id\}\$\{m\.enabled\}`\)\.join\(\)\} businessId=\{businessId\} modules=\{data\.modules\} onSaved=\{load\} canEdit=\{canManage\} \/>/);
   assert.match(tab, /<BusinessRecordsCard businessId=\{businessId\} canEdit=\{canManage\} \/>/);
   assert.match(tab, /edit\("crm", "Edit in setup", true\)/);
-  assert.match(tab, /\{!wentLive\(b\) && <ToDo todo=\{sectionTodo\(checks, "configuration"\)\}/);
+  // no strip on Configuration (owner-approved density, 13 Dec 2026): the mock-up has none
+  assert.doesNotMatch(tab, /sectionTodo\(checks, "configuration"\)/);
   const controls = src("BusinessAdminControls.jsx");
   // the kit's switch, still read only without businesses.manage, with the same saves and words
   assert.match(controls, /from "@\/components\/ui\/switch"/);
@@ -705,4 +706,16 @@ test("People density: last sign in as Today or the date, waiting invitations as 
   assert.match(tab, /\{i\.last_error && <span/);
   // Show contact details only when there is someone to show
   assert.match(tab, /canManage && data\.contactsMasked && members\.length > 0 && \(revealed/);
+});
+
+test("Configuration density: one line module rows, Discard only with changes, terms as facts, no strip", () => {
+  const c = src("BusinessAdminControls.jsx");
+  // the dependency note is the only second line; the description is the row's hover tip
+  assert.match(c, /line=\{needed\.length && draft\[m\.id\] \? `Needed by \$\{needed\.map\(\(n\) => n\.name\)\.join\(", "\)\}`\s*: lacking\.length && !draft\[m\.id\] \? `Needs \$\{lacking\.map\(nameOf\)\.join\(" and "\)\}, which this industry doesn't offer`\s*: ""\}/);
+  assert.match(c, /\{dirty && <Button type="button" variant="outline" size="sm" disabled=\{saving\} onClick=\{onDiscard\}>Discard<\/Button>\}/);
+  const tab = src("business/ConfigurationTab.jsx");
+  assert.doesNotMatch(tab, /<ToDo /);
+  assert.doesNotMatch(tab, /<Table/);
+  assert.match(tab, /const TERMS = TERM_ROWS\.filter\(\(\[singular\]\) => singular !== "visit"\);/);
+  assert.match(tab, /custom \? `\$\{used\}, industry default \$\{def\}` : used/);
 });
