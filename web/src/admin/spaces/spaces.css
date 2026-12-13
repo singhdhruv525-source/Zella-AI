@@ -40,6 +40,9 @@
 .sp-chip.is-urgent { background: var(--status-danger-bg); color: var(--status-danger); border-color: transparent; }
 .sp-chip:focus-visible, .sp-card-head:focus-visible, .sp-biz:focus-visible, .sp-now-item:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 
+/* Overview stacks its parts with one gap, so the shared heading's bottom margin would double it */
+.sp-overview > .owner-page-heading { margin-bottom: 0; }
+
 /* industry spaces */
 .sp-spaces-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; }
 .sp-spaces-head h2 { margin: 0; white-space: nowrap; font-size: 20px; font-weight: 600; color: var(--text-primary); }
