@@ -40,7 +40,7 @@ export default function App() {
   if (import.meta.env.DEV && DevComponents && window.location.pathname === "/dev/components") {
     return <Suspense fallback={null}><DevComponents /></Suspense>;
   }
-  if (import.meta.env.DEV && DevMockups && window.location.pathname.startsWith("/dev/mockups")) {
+  if (import.meta.env.DEV && DevMockups && /^\/dev\/mockups(\/[\w-]*)?\/?$/.test(window.location.pathname)) {
     return <Suspense fallback={null}><DevMockups /></Suspense>;
   }
   // Which page the address opens: publicRoute.js (tested in publicRoute.test.mjs).

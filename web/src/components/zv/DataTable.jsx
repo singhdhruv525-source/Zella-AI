@@ -4,6 +4,7 @@ import { Icon } from "@/Icon";
 import { cn } from "@/lib/utils";
 import { StateView } from "./StateView.jsx";
 import { nextSort, pageCount, pageWindow } from "./paging.js";
+import { rowsState } from "./states.js";
 
 const ARIA_SORT = { asc: "ascending", desc: "descending" };
 
@@ -11,13 +12,17 @@ const ARIA_SORT = { asc: "ascending", desc: "descending" };
 // "ready" or "stale" the rows are replaced by StateView. Paged on the server (SCL-1, UX-23); scrolls inside itself
 // on small screens (UX-21).
 // columns: [{ key, label, sortable?, align?: "start"|"end", render?(row) }]
+// state: "loading" | "ready" | "stale" | "error" | "denied", or the app's own "ok" / "failed" (rowsState).
+// page is 1-based; onPage(n) gets the page to show. sort is { column, dir } and onSort gets the next one (or null):
+// a page whose list reads zero-based pages or { key } sorts converts at its own edge.
 export function DataTable({
   columns, rows = [], state = "ready", total = 0, page = 1, pageSize = 25, onPage, sort = null, onSort,
   rowActions, empty = {}, onRetry, label,
 }) {
+  state = rowsState(state);
   const showRows = state === "ready" || state === "stale";
   const count = pageCount(total, pageSize);
-  const first = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const first = total === 0 ? 0 : Math.min((page - 1) * pageSize + 1, total);
   const last = Math.min(page * pageSize, total);
 
   return (
