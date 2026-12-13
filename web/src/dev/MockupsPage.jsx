@@ -28,6 +28,8 @@ import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitVerification } from "./KitVerification.jsx";
 import { KitBusinessActivity, KitBusinessAutomations, KitBusinessCalls } from "./KitBusinessTabs.jsx";
+import { KitBusinessConfiguration, KitBusinessLocations, KitBusinessPeople, KitBusinessPhone, KitBusinessReceptionist } from "./KitBusinessTabs2.jsx";
+import { SetupActivity, SetupAutomations, SetupCalls, SetupConfiguration, SetupLocations, SetupPeople, SetupPhone, SetupReceptionist } from "./KitBusinessSetupTabs.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -333,6 +335,19 @@ const PAGES = {
   "business-calls": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessCalls },
   "business-automations": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessAutomations },
   "business-activity": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessActivity },
+  "business-receptionist": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessReceptionist },
+  "business-receptionist-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupReceptionist },
+  "business-phone": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessPhone },
+  "business-phone-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupPhone },
+  "business-people": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessPeople },
+  "business-people-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupPeople },
+  "business-configuration": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessConfiguration },
+  "business-configuration-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupConfiguration },
+  "business-locations": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessLocations },
+  "business-locations-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupLocations },
+  "business-calls-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupCalls },
+  "business-automations-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupAutomations },
+  "business-activity-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupActivity },
   "verification-kit": { crumbs: ["Platform", "Verification"], body: KitVerification, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
