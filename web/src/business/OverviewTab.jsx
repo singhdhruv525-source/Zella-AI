@@ -12,7 +12,7 @@ import { formatDateTime, formatTimeZone, timeAgo } from "../ownerFormat";
 import { actionLabel } from "../copy/auditActions";
 import { Button } from "@/components/ui/button";
 import { Card as KitCard, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StateView } from "@/components/zv/StateView.jsx";
@@ -112,15 +112,18 @@ function ReadyCard({ data, checks }) {
             </li>
           ))}
         </ul>
-        <Button type="button" variant="outline" className="tw:self-start" onClick={() => setOpen(true)}>See all {rows.length} checks</Button>
+        {/* the dialog's own trigger, so closing it puts focus back on this button (UX-17) */}
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Button type="button" variant="outline" className="tw:self-start">See all {rows.length} checks</Button>
+          </DialogTrigger>
+          <DialogContent className="tw:max-h-[90vh] tw:overflow-y-auto tw:sm:max-w-3xl">
+            <DialogTitle className="tw:sr-only">Go live readiness</DialogTitle>
+            <DialogDescription className="tw:sr-only">Every go live check for this business, as the server reported it.</DialogDescription>
+            <GoLiveReadinessCard readiness={data.readiness} activation={data.activation} />
+          </DialogContent>
+        </Dialog>
       </CardContent>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="tw:max-h-[90vh] tw:overflow-y-auto tw:sm:max-w-3xl">
-          <DialogTitle className="tw:sr-only">Go live readiness</DialogTitle>
-          <DialogDescription className="tw:sr-only">Every go live check for this business, as the server reported it.</DialogDescription>
-          <GoLiveReadinessCard readiness={data.readiness} activation={data.activation} />
-        </DialogContent>
-      </Dialog>
     </KitCard>
   );
 }
