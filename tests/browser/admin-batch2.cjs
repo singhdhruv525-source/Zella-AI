@@ -392,8 +392,9 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await bizProblem(p); await p.waitForSelector("text=Problem Biz"); await p.keyboard.press("Escape");
     check(asked.at(-1)?.problem === true && asked.at(-1)?.page === 0, `B2-08 the problem filter starts again at page 0 (${JSON.stringify(asked.at(-1))})`);
     await p.fill(BIZ_SEARCH, "sam"); await p.waitForFunction(() => document.querySelector("[data-list-footer] button[aria-label='Next page']")?.disabled);
-    check(await p.isVisible("text=Problem Biz") && await p.isDisabled(`${BIZ_FOOT} button[aria-label='Next page']`),
-      "B2-08 while a new search loads, the pager is off for the earlier result");
+    check(await p.isVisible("text=Problem Biz") && await p.isDisabled(`${BIZ_FOOT} button[aria-label='Next page']`)
+      && await p.evaluate(() => document.querySelector("section[aria-label=Businesses] tbody")?.inert === true),
+      "B2-08 while a new search loads, the pager and the earlier rows are off");
     await p.waitForSelector("text=Searched Biz");
     check(asked.at(-1)?.q === "sam" && asked.at(-1)?.page === 0 && !asked.some((x) => x.q && x.page !== 0), `B2-08 the search asks the server from page 0 (${JSON.stringify(asked.at(-1))})`);
     check(!(await p.isDisabled(`${BIZ_FOOT} button[aria-label='Next page']`)), "B2-08 the pager is back once the search's own result is shown");
