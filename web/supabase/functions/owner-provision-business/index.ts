@@ -5,6 +5,7 @@ import { withCors } from "../_shared/cors.ts";
 import { readJsonLimited } from "../_shared/body.ts";
 import { clientIp } from "../_shared/client_ip.ts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { fetchWithTimeout } from "../_shared/timeout_fetch.ts";
 import { PERMISSIONS, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
 import { resolveUsers } from "./users.ts";
 import { codeEnteredAt, FRESH_CODE_MAX_AGE_SECONDS, freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
@@ -289,7 +290,7 @@ async function sendOwnerEmail(admin: SupabaseClient, email: string, name: string
   const existing = await findUserByEmail(admin, email.toLowerCase());
   if (!existing) return { error: "This email has a Zella Voice account, but the account couldn't be looked up. Try again." };
   const publicClient = createClient(Deno.env.get("SUPABASE_URL") ?? "",
-    Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "", { auth: { persistSession: false } });
+    Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "", { auth: { persistSession: false }, global: { fetch: fetchWithTimeout() } });
   const { error: linkError } = await publicClient.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: ownerWelcomeUrl(appUrl) } });
   if (linkError) {
     console.error("Owner sign in link failed", linkError.name ?? "unknown", linkError.status ?? "");
@@ -3098,6 +3099,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       {
         global: {
           headers: { Authorization: authorization },
+          fetch: fetchWithTimeout(),
         },
         auth: {
           persistSession: false,
@@ -3118,6 +3120,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     // Server-side client, used only after the caller's role is known.
     const adminClient = createClient(supabaseUrl, serverSecretKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: fetchWithTimeout() },
     });
 
     // The caller's platform role (any of the seven), read with the server key: the caller's own database session can't

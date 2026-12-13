@@ -558,6 +558,17 @@ number check in `zella_call_gate` asks with the number alone (unchanged). Outbou
 A Vapi number that still has a fixed assistant set at Vapi (instead of the server URL) is outside this path: the
 caller hears that assistant's greeting, though every tool and record is still refused.
 
+**Junk in front of the voice endpoint (`SEC-12`, `REL-1`, backend check 13 Dec 2026).** voice-rules is public, and its
+signature check runs in the database that answers calls. So before that check (`voice-rules/gate.ts`, in the function's
+memory, no database): a request with no Vapi credential is refused; an address, as Cloudflare reports it, whose requests
+keep failing the check (30 a minute) is refused for the rest of its minute; a refusal is recorded at most once per
+address a minute. Only failures count, so Vapi's real calls are never limited, and with no Cloudflare address nothing is
+blocked (that address could be shared with Vapi's own requests).
+
+**Time limits on server function database calls (`BE-3`).** Every database client an edge function makes gives up
+after 20 seconds (`_shared/timeout_fetch.ts`, passed to supabase-js as its fetch), answered as a failure, instead of
+waiting until the platform stops the function. voice-rules and document-link keep their own shorter limits.
+
 ### 6.8 Appointment isolation and double-booking protection
 
 ```mermaid

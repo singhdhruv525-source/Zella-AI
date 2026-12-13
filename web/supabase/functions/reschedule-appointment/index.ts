@@ -18,6 +18,7 @@
 
 import { withCors } from "../_shared/cors.ts";
 import { createClient } from "@supabase/supabase-js";
+import { fetchWithTimeout } from "../_shared/timeout_fetch.ts";
 import { readBodyLimited } from "../_shared/body.ts";
 import { clientIp } from "../_shared/client_ip.ts";
 
@@ -54,6 +55,7 @@ export const handler = withCors(async (req: Request) => {
 
   const admin = createClient(supabaseUrl, serverSecretKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: fetchWithTimeout() },
   });
 
   // Rate limits (the shared, concurrency-safe database counter): per visitor address and per link, so a script
