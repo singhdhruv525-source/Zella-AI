@@ -3,7 +3,7 @@
 // the rulebook's contrast minimums (UX-16 to UX-19).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 
 const css = readFileSync(new URL("../src/styles/zella-theme.css", import.meta.url), "utf8");
 // the token block: one palette for every page, defined once on :root in tokens.css (owner, 13 Dec 2026: sign-in and
@@ -204,4 +204,13 @@ test("public pages' tokens: status, links, buttons and field edges meet the cont
     assert.ok(ratio(token("--zella-text-secondary"), token(bg)) >= 4.5, `secondary text on ${bg}`);
   }
   assert.ok(ratio(token("--zella-border-strong"), token("--zella-alt")) >= 3, "field edges on the alternate surface");
+});
+
+test("CodeAnt on #815: no focus outline uses the pale coral border (about 1.7:1 on white, under the 3:1 a focus ring needs)", () => {
+  const root = new URL("../src/", import.meta.url).pathname;
+  const walk = (d) => readdirSync(d).flatMap((f) => { const p = d + f; return statSync(p).isDirectory() ? walk(p + "/") : p.endsWith(".css") ? [p] : []; });
+  for (const f of walk(root)) {
+    const css = readFileSync(f, "utf8");
+    assert.doesNotMatch(css, /:focus(-visible)?[^{]*\{[^}]*outline:[^;}]*var\(--zella-primary-border\)/, f);
+  }
 });
