@@ -157,7 +157,7 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
                       <span className="tw:flex tw:size-9 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:border tw:text-xs tw:text-muted-foreground" aria-hidden="true">{initials(m.name || "?")}</span>
                       <div className="tw:min-w-0">
                         <div className="tw:font-medium">{m.name || <span className="tw:text-muted-foreground">No name yet</span>}</div>
-                        <div className="tw:text-sm tw:text-muted-foreground">{emailOf("members", m.user_id, m.email) || "Email not known"}</div>
+                        <div className="tw:text-sm tw:text-muted-foreground tw:whitespace-normal tw:break-all">{emailOf("members", m.user_id, m.email) || "Email not known"}</div>
                         {/* on a phone the status folds under the email, still as a word (UX-21) */}
                         <div className="tw:mt-1 tw:md:hidden"><StatusBadge tone={m.status === "active" ? "success" : "neutral"}>{humanize(m.status) || "Not known"}</StatusBadge></div>
                       </div>

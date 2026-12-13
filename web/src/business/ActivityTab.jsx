@@ -29,6 +29,8 @@ export default function ActivityTab({ data }) {
   const total = typeof data.activityCount === "number" ? data.activityCount : null;
   const list = data.activity.filter((log) => system || !isSystemRecord(log));
   const hidden = data.activity.length - list.length;
+  // business_detail sends the newest records only; when the business has more, the button never says it shows them all
+  const more = total !== null && total > data.activity.length;
   const shown = all ? list : list.slice(0, SHOWN);
   // null from the server: the list couldn't be read (never shown as "nobody opened it")
   const support = Array.isArray(data.supportAccess) ? data.supportAccess : [];
@@ -40,7 +42,7 @@ export default function ActivityTab({ data }) {
         action={data.activity.length > 0 && <>
           {(hidden > 0 || system) && <Button type="button" variant="ghost" size="sm" aria-pressed={system} onClick={() => setSystem(!system)}>
             {system ? "Hide system records" : `Include system records (${hidden})`}</Button>}
-          {list.length > SHOWN && <Button type="button" variant="outline" size="sm" onClick={() => setAll(!all)}>{all ? "Show the newest 4" : `All activity (${list.length})`}</Button>}
+          {list.length > SHOWN && <Button type="button" variant="outline" size="sm" onClick={() => setAll(!all)}>{all ? "Show the newest 4" : more ? `Show the ${list.length} loaded` : `All activity (${list.length})`}</Button>}
         </>}>
         {list.length
           ? <Timeline items={shown.map(item)} />

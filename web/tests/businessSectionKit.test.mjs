@@ -676,7 +676,7 @@ test("Activity density: the newest four, the rest behind All activity, system re
   assert.doesNotMatch(tab, /changeLines/);
   assert.match(tab, /isSystemRecord\(log\)/);
   assert.match(tab, /aria-pressed=\{system\}/);
-  assert.match(tab, /\{all \? "Show the newest 4" : `All activity \(\$\{list\.length\}\)`\}/);
+  assert.match(tab, /\{all \? "Show the newest 4" : more \? `Show the \$\{list\.length\} loaded` : `All activity \(\$\{list\.length\}\)`\}/);
   assert.match(tab, /title=\{formatDateTime\(log\.created_at\)\}/);
 });
 
@@ -828,4 +828,17 @@ test("CodeAnt on #816: a failed read is said as not loaded, and a receptionist n
 test("CodeAnt on #816: with a full page of tickets, the open count is said of the latest ten, never as the total", () => {
   const tab = readFileSync(new URL("../src/business/SupportTab.jsx", import.meta.url), "utf8");
   assert.match(tab, /tickets\.length >= SHOWN_TICKETS \? `\$\{open\} of the latest \$\{SHOWN_TICKETS\} are open or in progress\. ` : `\$\{open\} open or in progress\. `/);
+});
+
+test("CodeAnt on #816: when the business has more activity than was read, the button says it shows the ones loaded", () => {
+  const tab = readFileSync(new URL("../src/business/ActivityTab.jsx", import.meta.url), "utf8");
+  // business_detail sends the newest records only; activityCount is the business's total
+  assert.match(tab, /const more = total !== null && total > data\.activity\.length;/);
+  assert.match(tab, /\{all \? "Show the newest 4" : more \? `Show the \$\{list\.length\} loaded` : `All activity \(\$\{list\.length\}\)`\}/);
+});
+
+test("CodeAnt on #816: a long email wraps in the People table instead of pushing the page sideways on a phone", () => {
+  const tab = readFileSync(new URL("../src/business/PeopleTab.jsx", import.meta.url), "utf8");
+  // TableCell sets whitespace-nowrap; the email line opts out
+  assert.match(tab, /<div className="tw:text-sm tw:text-muted-foreground tw:whitespace-normal tw:break-all">\{emailOf\("members", m\.user_id, m\.email\)/);
 });
