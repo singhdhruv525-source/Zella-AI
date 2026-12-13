@@ -76,7 +76,8 @@ test("the phone dialog's code words", () => {
   assert.equal(codeResultWords({ result: "wrong", tries_left: 2 }), "That code is wrong. 2 tries left.");
   assert.match(codeResultWords({ result: "locked" }), /owner has been told/);
   assert.match(deliveryWords("dry_run", "text"), /texts are switched off/);
-  assert.equal(deliveryWords("queued", "email"), "Code sent by email. It works for 10 minutes.");
+  // queued is handed to the outbox, not yet confirmed sent (CodeAnt on #811)
+  assert.equal(deliveryWords("queued", "email"), "The code is on its way by email. It works for 10 minutes.");
   assert.equal(validCode("012345"), true);
   assert.equal(validCode("12345"), false);
   assert.equal(validCode("12a456"), false);
@@ -123,4 +124,9 @@ test("CodeAnt on #811: reopening with a pending code shows the owner that code w
   const { readFileSync } = await import("node:fs");
   const dialog = readFileSync(new URL("../src/business/PlanChangeDialog.jsx", import.meta.url), "utf8");
   assert.match(dialog, /setOwner\(c\?\.owners\?\.find\(\(o\) => o\.user_id === c\?\.verification\?\.owner_user_id\) \?\? c\?\.owners\?\.\[0\] \?\? null\)/);
+});
+
+test("CodeAnt on #811: the upgrade's amounts say Plus applicable sales tax (REQ-BIL-36)", () => {
+  const v = openChangeView({ status: "previewed", direction: "up", to_tier: "nova", amount_today_minor: 2500, plan: { price_cents: 49900, billing_interval: "monthly" } });
+  assert.match(v.note, /Plus applicable sales tax\.$/);
 });

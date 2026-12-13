@@ -97,7 +97,7 @@ export function openChangeView(c, zone) {
   return { tone: "info", title: `Upgrade to ${to}?`, text: "You pay the difference for the rest of this billing period now.", canCancel: true, cancelLabel: "Cancel the change",
     payLabel: amount ? `Pay ${amount} and upgrade` : null, amountMinor: c.amount_today_minor ?? null, amount,
     rows: [["Due now, for the rest of this billing period", amount ?? "Not available"], [`Then ${to}`, c.plan?.price_cents != null ? `${usdCents(c.plan.price_cents)} ${c.plan?.billing_interval === "yearly" ? "a year" : "a month"}` : "Not available"]],
-    note: CARD_WORDS };
+    note: `${CARD_WORDS} Plus applicable sales tax.` };   // every total shown says so (REQ-BIL-36)
 }
 
 // A downgrade's confirm, before it starts: nothing is due, it starts at the period end.
@@ -124,7 +124,7 @@ export function codeResultWords(r) {
 }
 export function deliveryWords(d, channel) {
   const how = channel === "text" ? "text" : "email";
-  return d === "dry_run" ? `No ${how} was sent: ${how === "text" ? "texts are" : "email is"} switched off (recorded as a test).` : `Code sent by ${how}. It works for 10 minutes.`;
+  return d === "dry_run" ? `No ${how} was sent: ${how === "text" ? "texts are" : "email is"} switched off (recorded as a test).` : `The code is on its way by ${how}. It works for 10 minutes.`;   // queued: handed over, not yet confirmed sent
 }
 export const validCode = (s) => /^\d{6}$/.test(String(s ?? "").trim());
 
