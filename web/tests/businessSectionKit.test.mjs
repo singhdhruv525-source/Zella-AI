@@ -895,7 +895,7 @@ test("CodeAnt on #816: a service's length shows from duration_minutes too, and a
   const rc = readFileSync(new URL("../src/business/ReceptionistTab.jsx", import.meta.url), "utf8");
   assert.match(rc, /<TableCell>\{s\.duration \|\| \(s\.duration_minutes \? `\$\{s\.duration_minutes\} min` : ""\) \|\| <Missing \/>\}<\/TableCell>/);
   const vp = readFileSync(new URL("../src/settings/VoicePanel.jsx", import.meta.url), "utf8");
-  assert.match(vp, /\{chosen \? voiceLabel\(chosen\) : form\.values\.voice \? "The saved voice isn't offered any more\. Choose one to replace it\." : defaultName/);
+  assert.match(vp, /\{chosen \? voiceLabel\(chosen\) : form\.values\.voice \? "The saved voice isn't offered any more\. Choose one to replace it\."\s*: data\.unfit_voice_id && !form\.values\.voice \? `[^`]*\$\{defaultName \? `, \$\{defaultName\}` : ""\}[^`]*` : defaultName/);
 });
 
 test("CodeAnt on #816: Details can wait to draw its contents until it is opened (the Billing add ons card reads nothing on a plain visit)", () => {
@@ -1004,4 +1004,27 @@ test("A suspended business that isn't set up offers no setup button on any tab, 
   assert.match(phone, /action=\{canManage && !isCancelled && !b\?\.suspended_at && !setupDone && /);
   assert.match(rc, /action=\{canManage && !isCancelled && !b\?\.suspended_at && !setupDone && /);
   assert.match(auto, /if \(!row\) return canManage && !isCancelled && \(setupDone \|\| !b\?\.suspended_at\) \?/);
+});
+
+test("Close a location: What happens names held numbers only when there are some (CodeAnt on #816)", () => {
+  const c = src("business/LocationClose.jsx");
+  assert.match(c, /held\.length > 0 && \["call", held\.length === 1 \? "Number held 30 days" : `\$\{held\.length\} numbers held 30 days`\]/);
+  assert.doesNotMatch(c, /\["call", "Number held 30 days"\], \["receipt_long"/);
+});
+
+test("Location history: Try again after an older page fails reads that page again, keeping the loaded ones (CodeAnt on #816)", () => {
+  const t = src("business/LocationsTab.jsx");
+  assert.match(t, /\{ \.\.\.x, status: "error", error: readErrorWords\(e\.code\), retry: before \}/);
+  assert.match(t, /onClick=\{\(\) => load\(state\.retry \?\? null\)\}>Try again<\/Button>/);
+});
+
+test("People: the heading never counts suspended members as having access (CodeAnt on #816)", () => {
+  const p = src("business/PeopleTab.jsx");
+  assert.match(p, /const suspendedN = members\.filter\(\(m\) => m\.status === "suspended"\)\.length;/);
+  assert.match(p, /\$\{suspendedN \? `in this business's workspace, \$\{suspendedN\} suspended` : "with access to this business's workspace"\}\./);
+});
+
+test("Voice: a saved voice that no longer fits the languages is said, with the default calls use now (CodeAnt on #816)", () => {
+  const v = src("settings/VoicePanel.jsx");
+  assert.match(v, /: data\.unfit_voice_id && !form\.values\.voice \? `The saved voice doesn't speak this business's languages, so calls use Zella Voice's default\$\{defaultName \? `, \$\{defaultName\}` : ""\}\. Choose one to replace it\.`/);
 });

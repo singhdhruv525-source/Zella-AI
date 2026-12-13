@@ -536,7 +536,7 @@ function History({ l, abbr, gen }) {
     const mine = ++asked.current, g = gen;
     setState((x) => ({ ...x, status: "loading" }));
     api.history(l.id, before).then((r) => { if (mine === asked.current) setState((x) => (x.gen !== g ? x : { ...x, items: before ? [...x.items, ...(r?.items ?? [])] : (r?.items ?? []), next: historyCursor(r), status: "ready", error: "" })); },
-      (e) => { if (mine === asked.current) setState((x) => (x.gen !== g ? x : { ...x, status: "error", error: readErrorWords(e.code) })); });
+      (e) => { if (mine === asked.current) setState((x) => (x.gen !== g ? x : { ...x, status: "error", error: readErrorWords(e.code), retry: before })); });
   };
   if (state.gen !== gen) setState({ items: [], next: null, status: "idle", error: "", gen });
   useEffect(() => {
@@ -551,7 +551,7 @@ function History({ l, abbr, gen }) {
         </summary>
         <div className="tw:flex tw:flex-col tw:gap-2 tw:border-t tw:px-6 tw:py-3 tw:text-sm">
           {state.status === "loading" && !state.items.length && <p className="tw:m-0 tw:text-muted-foreground" role="status">Loading the history</p>}
-          {state.status === "error" && <p className="tw:m-0 tw:text-[var(--zella-danger)]" role="alert">The history couldn't load. {state.error} <Button type="button" variant="outline" size="sm" onClick={() => load(null)}>Try again</Button></p>}
+          {state.status === "error" && <p className="tw:m-0 tw:text-[var(--zella-danger)]" role="alert">The history couldn't load. {state.error} <Button type="button" variant="outline" size="sm" onClick={() => load(state.retry ?? null)}>Try again</Button></p>}
           {state.status === "ready" && !state.items.length && <p className="tw:m-0 tw:text-muted-foreground">No changes recorded for {l.name} yet.</p>}
           {state.items.length > 0 && <Timeline items={state.items.map((h, i) => { const r = historyRow(h, l.time_zone, abbr); return { key: `${h.at}${i}`, title: r.title, meta: r.meta }; })} />}
           {state.next && <div><Button type="button" variant="outline" size="sm" disabled={state.status === "loading"} onClick={() => load(state.next)}>{state.status === "loading" ? "Loading…" : "Show older changes"}</Button></div>}

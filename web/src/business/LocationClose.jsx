@@ -277,7 +277,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
           <What items={[["event_busy", `${word} stops taking ${terms.appointments} and moves to Closed locations.`],
             preview && bookings.length > 0 && ["swap_horiz", `${tiles.fits} ${terms.appointments} move to ${toName}${clashes.length ? `, ${clashes.length} ${cancelClashes ? "canceled" : "clash"}` : ""}`],
             preview && tiles.callbacks > 0 && ["phone_callback", `${tiles.callbacks} callback${tiles.callbacks === 1 ? "" : "s"} move${tiles.callbacks === 1 ? "s" : ""}`],
-            ["call", "Number held 30 days"], ["receipt_long", billing]]} />
+            held.length > 0 && ["call", held.length === 1 ? "Number held 30 days" : `${held.length} numbers held 30 days`], ["receipt_long", billing]]} />
           <Muted>{terms.customers[0].toUpperCase() + terms.customers.slice(1)} and their consent stay with the business.</Muted>
         </Card>
       </div>

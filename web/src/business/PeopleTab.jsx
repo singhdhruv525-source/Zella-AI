@@ -97,6 +97,8 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
   // the page holds it, so a held answer from the server can open it too (D-187)
   const offPopup = emailsOffOpen, setOffPopup = setEmailsOffOpen;
   const members = data.members ?? [];
+  // a suspended member has no access until reactivated, so the heading never counts them as having it
+  const suspendedN = members.filter((m) => m.status === "suspended").length;
   const invitations = data.invitations ?? [];
   // before live with no owner: the one step that adds one (setup resumes in order until it is finished)
   // the owner is invited from the setup's owner step (only the business owner invites staff); outline, as the header's
@@ -136,7 +138,7 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
       )}
       <Section flush title="Members"
         description={members.length
-          ? `${members.length >= SHOWN_MEMBERS ? `${SHOWN_MEMBERS} or more people` : `${members.length} ${members.length === 1 ? "person" : "people"}`} with access to this business's workspace.${data.contactsMasked && !revealed ? " Emails are partly hidden." : ""}`
+          ? `${members.length >= SHOWN_MEMBERS ? `${SHOWN_MEMBERS} or more people` : `${members.length} ${members.length === 1 ? "person" : "people"}`} ${suspendedN ? `in this business's workspace, ${suspendedN} suspended` : "with access to this business's workspace"}.${data.contactsMasked && !revealed ? " Emails are partly hidden." : ""}`
           : "No one has joined yet."}
         action={canManage && data.contactsMasked && members.length > 0 && (revealed
           ? <span className="tw:text-sm tw:text-muted-foreground">Contact details shown for this visit. Leaving the page hides them again.</span>
