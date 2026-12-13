@@ -24,6 +24,23 @@ for i in 1 2; do out=$($P -d "$DB" -f "$REPO/sql/rollback/zella_same_business_li
 after=$($P -d "$DB" -c "$q")
 [ "$before" = "$after" ] && [ -z "$($P -d "$DB" -c "select to_regclass('public.zella_same_business_links')")" ] && echo "PASS the rollback runs twice and leaves every foreign key and index exactly as before" \
   || { echo "FAIL rollback left a difference"; fails=$((fails + 1)); }
+# an invalid unique index on the parent (left by a failed concurrent build) is not counted: a usable one is still added
+$P -d "$DB" -c "create unique index zz_invalid_biz_id on public.conversations (business_id, id); update pg_index set indisvalid = false where indexrelid = 'public.zz_invalid_biz_id'::regclass;" > /dev/null
+out=$($P -d "$DB" -f "$REPO/sql/zella_same_business_links.sql" 2>&1)
+if [ $? = 0 ] && [ "$($P -d "$DB" -c "select count(*) from pg_constraint where conname = 'conversation_notes_conversation_id_fkey_same_biz' and convalidated")" = 1 ]; then
+  echo "PASS an invalid parent index is ignored and a usable one is added"
+else echo "FAIL an invalid parent index was counted: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
+$P -d "$DB" -f "$REPO/sql/rollback/zella_same_business_links_rollback.sql" > /dev/null; $P -d "$DB" -c "drop index public.zz_invalid_biz_id" > /dev/null
+# a long transaction writing to a linked table: the migration gives up quickly (lock_timeout) instead of queueing
+# behind it while holding locks that block every other write, and changes nothing
+$P -d "$DB" -c "begin; lock table public.conversations in row exclusive mode; select pg_sleep(20); commit;" > /dev/null 2>&1 &
+holder=$!; sleep 1
+s0=$(date +%s); out=$($P -d "$DB" -f "$REPO/sql/zella_same_business_links.sql" 2>&1); code=$?; took=$(( $(date +%s) - s0 ))
+kill $holder 2>/dev/null; wait $holder 2>/dev/null
+$P -d "$DB" -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and query like '%pg_sleep(20)%'" > /dev/null
+if [ $code != 0 ] && [ $took -lt 10 ] && echo "$out" | grep -q "lock timeout" && [ -z "$($P -d "$DB" -c "select to_regclass('public.zella_same_business_links')")" ]; then
+  echo "PASS a blocking transaction makes the migration stop within the lock timeout (${took}s), with nothing changed"
+else echo "FAIL the migration waited ${took}s behind a blocking transaction: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
 # an existing cross-business row: refused, nothing changed
 $P -d "$DB" -f "$REPO/tests/batch3/fixture.sql" > /dev/null
 $P -d "$DB" -c "insert into public.conversations (id, business_id, channel) values ('b3000000-0000-0000-0000-00000000c0a2', 'b3000000-0000-0000-0000-0000000000a1', 'sms'); insert into public.conversation_notes (business_id, conversation_id, body) values ('b3000000-0000-0000-0000-0000000000b1', 'b3000000-0000-0000-0000-00000000c0a2', 'old cross');" > /dev/null

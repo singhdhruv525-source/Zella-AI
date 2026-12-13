@@ -30,6 +30,9 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+-- every key added below locks its two tables against writes until commit (the whole file takes well under a second on
+-- production's data); never wait in a queue for a lock while holding those: if a table is busy, stop and change nothing
+set local lock_timeout = '3s';
 
 create table if not exists public.zella_same_business_links (
   kind text not null check (kind in ('index', 'constraint')),
@@ -71,7 +74,8 @@ begin
     -- 1. the parent's (business_id, referenced column) unique index
     if not exists (
       select 1 from pg_index x
-       where x.indrelid = ('public.' || l.parent)::regclass and x.indisunique and x.indpred is null and x.indexprs is null
+       where x.indrelid = ('public.' || l.parent)::regclass and x.indisunique and x.indisvalid and x.indisready
+         and x.indpred is null and x.indexprs is null
          and x.indnkeyatts = 2
          and (select array_agg(attname order by attname) from pg_attribute where attrelid = x.indrelid and attnum = any(x.indkey))
              = (select array_agg(v order by v) from unnest(array['business_id', l.pcol]) v)) then
