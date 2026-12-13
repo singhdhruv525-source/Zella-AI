@@ -357,7 +357,7 @@ test("CodeAnt on #804: a failed Refresh still reads Recent calls and the staff n
 
 test("CodeAnt on #804: the readiness card never says no test call when the activation report isn't shown", () => {
   const cards = src("business/OverviewCards.jsx");
-  assert.match(cards, /Last test call: \{partial \? "not shown to you" : activation\?\.lastTestAvailable === false \? "not available" : activation\?\.lastTest \? /);
+  assert.match(cards, /Last test call: \{activationFailed \? "not available" : partial \? "not shown to you" : activation\?\.lastTestAvailable === false \? "not available" : activation\?\.lastTest \? /);
 });
 
 test("CodeAnt on #804: Refresh reads the Calls tab's own list again (each page reload, as Recent calls)", () => {
@@ -405,13 +405,14 @@ test("CodeAnt on #804: a suspended business whose setup isn't finished gets no U
 
 test("CodeAnt on #804: the readiness card says a failed checklist read as not loaded, never as checks hidden from you", () => {
   const cards = src("business/OverviewCards.jsx");
-  assert.match(cards, /const failed = \(Boolean\(activation\) && activation\.available === false && activation\.notAllowed !== true\)/);
+  assert.match(cards, /const activationFailed = Boolean\(activation\) && activation\.available === false && activation\.notAllowed !== true;/);
+  assert.match(cards, /const failed = activationFailed \|\| /);
   assert.match(cards, /\{failed \? "The rest of the go live checks didn't load\. Refresh to try again\." : partial \? "Some go live checks aren't shown to you, so this isn't the full list\." : goLiveSummary\(g\)\}/);
 });
 
 test("CodeAnt on #804: the readiness card also says a failed readiness read as not loaded", () => {
   const cards = src("business/OverviewCards.jsx");
-  assert.match(cards, /const failed = \(Boolean\(activation\) && activation\.available === false && activation\.notAllowed !== true\) \|\| \(Boolean\(readiness\) && readiness\.available === false\);/);
+  assert.match(cards, /const failed = activationFailed \|\| \(Boolean\(readiness\) && readiness\.available === false\);/);
 });
 
 test("CodeAnt on #804: Refresh also reads the invitation email switch again", () => {
@@ -430,11 +431,17 @@ test("#810's alerts.countExact: true shows the exact count even at 10, false sho
 
 test("#810's activation.lastTestAvailable: false says the last test call isn't available, never none yet", () => {
   const cards = src("business/OverviewCards.jsx");
-  assert.match(cards, /Last test call: \{partial \? "not shown to you" : activation\?\.lastTestAvailable === false \? "not available" : activation\?\.lastTest \? /);
+  assert.match(cards, /Last test call: \{activationFailed \? "not available" : partial \? "not shown to you" : activation\?\.lastTestAvailable === false \? "not available" : activation\?\.lastTest \? /);
 });
 
 test("CodeAnt on #804: a business whose setup failed says Setup failed, never Setting up", () => {
   const h = headerView(detail({ status: "failed" }), can);
   assert.deepEqual(h.badges[0], { tone: "danger", label: "Setup failed" });
   assert.ok(!h.badges.some((x) => x.label === "Setting up"));
+});
+
+test("CodeAnt on #812: an activation read that failed says the last test call is not available, not hidden", () => {
+  const cards = src("business/OverviewCards.jsx");
+  assert.match(cards, /const activationFailed = Boolean\(activation\) && activation\.available === false && activation\.notAllowed !== true;/);
+  assert.match(cards, /const failed = activationFailed \|\| \(Boolean\(readiness\) && readiness\.available === false\);/);
 });

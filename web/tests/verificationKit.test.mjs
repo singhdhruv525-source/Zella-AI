@@ -36,10 +36,6 @@ test("the four numbers: real counts, and a count that couldn't be read is null (
   assert.equal(statCells({ totals: { pending_review: 2 }, oldestPendingAt: "not a time", now: NOW })[0].note, "Documents to check");
 });
 
-test("the older server (documents_queue) counts three statuses: All is their sum, Missing documents isn't counted", () => {
-  // one count that isn't a number: no sum, never a partial one
-});
-
 test("the tabs in the mock-up's order, each with its server key", () => {
   assert.deepEqual(DOCUMENT_TABS.map(([k, l]) => `${k}:${l}`), ["pending_review:Waiting", "rejected:Rejected", "verified:Verified", "all:All", "missing:Missing documents"]);
 });

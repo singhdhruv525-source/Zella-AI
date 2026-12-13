@@ -223,3 +223,9 @@ test("feedback for an open document stays inside its pop-up; the page notice sho
 test("CodeAnt on #807: the tab panel is a tab stop, so an empty list's words can be reached by keyboard (WAI-ARIA tabs)", () => {
   assert.match(src("admin/VerificationDesk.jsx"), /<div id="verif-panel" role="tabpanel" tabIndex=\{0\} aria-labelledby=/);
 });
+
+test("Notice keeps a caller's className next to its own classes", () => {
+  const n = src("components/zv/Notice.jsx");
+  assert.match(n, /export function Notice\(\{ tone = "info", icon, title, children, action, className, \.\.\.rest \}\)/);
+  assert.match(n, /NOTICE_TONES\[tone\], className\)\}>/);
+});

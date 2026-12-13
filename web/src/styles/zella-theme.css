@@ -26,7 +26,7 @@ html:root:has(.ba-root, .owner-app) {
   --zella-primary-soft: #FFE9E3;
   --zella-live: #FF4F2E;
   --zella-primary-border: #F7B6A6;
-  --zella-primary-ring: rgba(11, 15, 26, 0.55);   /* the focus ring on older buttons: over 4.5:1 on white */
+  --zella-primary-ring: rgba(11, 15, 26, 0.55);   /* the focus ring on older buttons: about 4.2:1 on white, over the 3:1 a focus ring needs */
   --zella-nav-active: #FFE9E3;
   --zella-nav-hover: rgba(11, 15, 26, 0.05);
   --zella-nav-marker: #FF4F2E;

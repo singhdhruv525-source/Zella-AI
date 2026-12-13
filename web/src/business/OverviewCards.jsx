@@ -33,7 +33,8 @@ export function GoLiveReadinessCard({ readiness, activation }) {
   // no checklist (no businesses.manage, or an older server): the ladder alone is only part of the list (CodeAnt on #804)
   const partial = !list;
   // an activation read that failed (not withheld): said as not loaded, never as checks hidden from this admin
-  const failed = (Boolean(activation) && activation.available === false && activation.notAllowed !== true) || (Boolean(readiness) && readiness.available === false);
+  const activationFailed = Boolean(activation) && activation.available === false && activation.notAllowed !== true;
+  const failed = activationFailed || (Boolean(readiness) && readiness.available === false);
   return (
     <section className="owner-panel op-card op-wide bd-golive" aria-labelledby="bd-golive-title">
       <div className="owner-panel-heading">
@@ -65,7 +66,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
         })}
       </div>
       <p className="op-muted bd-hint bd-golive-foot">
-        Last test call: {partial ? "not shown to you" : activation?.lastTestAvailable === false ? "not available" : activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
+        Last test call: {activationFailed ? "not available" : partial ? "not shown to you" : activation?.lastTestAvailable === false ? "not available" : activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
         {" "}The voice connection is ticked once the first call connection is recorded.
       </p>
     </section>

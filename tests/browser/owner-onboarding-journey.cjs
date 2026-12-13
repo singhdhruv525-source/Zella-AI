@@ -16,6 +16,8 @@ const APP = process.env.APP_URL ?? "http://localhost:5180";
 const SHOTS = process.env.SHOTS ?? path.join(process.cwd(), "onb-shots");
 if (!["localhost", "127.0.0.1"].includes(new URL(APP).hostname)) { console.error("APP_URL must be a local preview"); process.exit(2); }
 fs.mkdirSync(SHOTS, { recursive: true });
+// captures of the retired Glass look (*-dark.png) from earlier runs are removed, so the folder shows only this look
+for (const f of fs.readdirSync(SHOTS)) if (f.endsWith("-dark.png")) fs.unlinkSync(path.join(SHOTS, f));
 
 let fails = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " - " + detail : ""}`); if (!ok) fails++; };
