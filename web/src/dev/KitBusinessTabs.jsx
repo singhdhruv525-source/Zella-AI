@@ -101,7 +101,7 @@ function Automations() {
 const ACTIVITY = [
   ["Opening hours changed", "Owner, today at 9:02 AM", ["Saturday: Closed → 9 AM to 1 PM"]],
   ["Automation paused: Review request", "Zella Voice owner, yesterday at 3:15 PM", ["Reason: owner asked to wait until January"]],
-  ["Plan renewed", "Zella Voice system, Dec 1, 2026", ["Growth plan, monthly"]],
+  ["Plan renewed", "Zella Voice system, Dec 1, 2026", ["Nova plan, monthly"]],
   ["Staff member added", "Owner, Nov 28, 2026", ["Second technician, role Staff"]],
 ];
 const ACCESS = [["Opened the business for support", "Zella Voice owner, Dec 10, 2026", "Reason: owner asked about missed calls"]];

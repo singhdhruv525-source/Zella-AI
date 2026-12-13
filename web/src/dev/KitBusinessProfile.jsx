@@ -29,7 +29,7 @@ const LIVE = {
     ["People", "3"], ["Configuration"], ["Locations"], ["Billing"], ["Support", "1"]],
   stats: [["Calls, last 30 days", "128", "12 more than the 30 before"], ["Answered by the AI", "118", "92% of calls"],
     ["Open support tickets", "1", "Waiting on the business"], ["Open alerts", "0", "Nothing needs attention"]],
-  activity: [["Owner changed opening hours", "Saturday now 9 AM to 1 PM", "2 hours ago"], ["Plan renewed", "Growth plan, monthly", "Dec 1, 2026"],
+  activity: [["Owner changed opening hours", "Saturday now 9 AM to 1 PM", "2 hours ago"], ["Plan renewed", "Nova plan, monthly", "Dec 1, 2026"],
     ["Staff member added", "Second technician", "Nov 28, 2026"]],
 };
 const CHECKS = [
@@ -103,14 +103,14 @@ function PlanUsage() {
     <Card>
       <CardHeader>
         <H2>Plan and usage</H2>
-        <CardDescription>Growth plan, monthly. This period Dec 1 to Dec 31.</CardDescription>
+        <CardDescription>Nova plan, monthly. This period Dec 1 to Dec 31.</CardDescription>
         <CardAction><Button variant="ghost" size="sm">Billing</Button></CardAction>
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-2 tw:text-sm">
-        <div className="tw:flex tw:justify-between"><span>AI minutes</span><span className="tw:tabular-nums">312 of 1,000</span></div>
-        <Progress value={31} aria-label="AI minutes used" />
-        <div className="tw:mt-2 tw:flex tw:justify-between"><span>Texts</span><span className="tw:tabular-nums">86 of 500</span></div>
-        <Progress value={17} aria-label="Texts used" />
+        <div className="tw:flex tw:justify-between"><span>AI minutes</span><span className="tw:tabular-nums">312 of 600</span></div>
+        <Progress value={52} aria-label="AI minutes used" />
+        <div className="tw:mt-2 tw:flex tw:justify-between"><span>Texts</span><span className="tw:tabular-nums">86 of 800</span></div>
+        <Progress value={11} aria-label="Texts used" />
       </CardContent>
     </Card>
   );

@@ -72,24 +72,25 @@ export function KitPlanChangeAdmin() {
         <Panel step="Step 2 of 3" title="Choose the new plan" sub={<><StatusBadge tone="success">Owner verified</StatusBadge> Maria Rossi, by text code</>}
           footer={<><Button variant="outline">Back</Button><Button>Continue</Button></>}>
           <div className="tw:flex tw:flex-col tw:gap-2">
-            <PlanOption name="Starter" price="$79 a month" minutes="500 AI minutes" />
-            <PlanOption name="Growth" price="$149 a month" minutes="1,000 AI minutes" current />
-            <PlanOption name="Pro" price="$249 a month" minutes="2,500 AI minutes" chosen />
+            <PlanOption name="Core" price="$239 a month" minutes="200 AI minutes" />
+            <PlanOption name="Nova" price="$499 a month" minutes="600 AI minutes" current />
+            <PlanOption name="Apex" price="$1,099 a month" minutes="1,750 AI minutes" chosen />
+            <p className="tw:m-0 tw:text-muted-foreground">Custom is quoted per business, so it isn't offered here.</p>
           </div>
           <div className="tw:flex tw:flex-col tw:gap-1.5 tw:rounded-[var(--zella-radius-control)] tw:border tw:px-4 tw:py-3">
             <span className="tw:font-medium">Upgrade, starts as soon as it's paid</span>
-            <Line k="Due now, for the rest of December" v="$58.06" strong />
-            <Line k="From Jan 1, 2027" v="$249 a month" />
+            <Line k="Due now, for the rest of December" v="$367.74" strong />
+            <Line k="From Jan 1, 2027" v="$1,099 a month" />
             <span className="tw:text-xs tw:text-muted-foreground">The amount is the payment provider's own calculation.</span>
           </div>
           <p className="tw:m-0 tw:text-muted-foreground">A smaller plan would start on Jan 1, 2027, with nothing to pay now.</p>
         </Panel>
 
-        <Panel step="Step 3 of 3" title="Send the payment link?" sub="Growth to Pro for Example Pipe Pros"
+        <Panel step="Step 3 of 3" title="Send the payment link?" sub="Nova to Apex for Example Pipe Pros"
           footer={<><Button variant="outline">Back</Button><Button><Icon name="send" size="sm" /> Send payment link</Button></>}>
           <div className="tw:flex tw:flex-col tw:gap-1.5">
-            <Line k="Due now" v="$58.06" strong />
-            <Line k="Then" v="$249 a month from Jan 1, 2027" />
+            <Line k="Due now" v="$367.74" strong />
+            <Line k="Then" v="$1,099 a month from Jan 1, 2027" />
             <Line k="Link goes to" v="••• 0177 by text, and m…@pipepros.example.com" />
           </div>
           <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0">
@@ -106,8 +107,8 @@ export function KitPlanChangeAdmin() {
         <div className="tw:text-xs tw:font-semibold tw:text-muted-foreground">Then, on the Billing tab until it's paid</div>
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3">
           <Icon name="hourglass_top" className="tw:text-[var(--zella-warning)]" />
-          <div className="tw:min-w-0 tw:flex-[1_1_260px]"><div className="tw:font-medium">Plan change waiting for payment: Growth to Pro</div>
-            <div className="tw:text-muted-foreground tw:text-sm">Link sent to the owner today at 6:44 PM by you. $58.06 due now.</div></div>
+          <div className="tw:min-w-0 tw:flex-[1_1_260px]"><div className="tw:font-medium">Plan change waiting for payment: Nova to Apex</div>
+            <div className="tw:text-muted-foreground tw:text-sm">Link sent to the owner today at 6:44 PM by you. $367.74 due now.</div></div>
           <div className="tw:flex tw:gap-2"><Button variant="outline" size="sm">Send link again</Button><Button variant="outline" size="sm">Cancel change</Button></div>
         </div>
       </Card>
@@ -124,39 +125,45 @@ export function KitPlanChangeCrm() {
         <h1 className="tw:m-0 tw:text-2xl tw:font-semibold">Plan</h1>
         <p className="tw:m-0 tw:mt-1 tw:text-muted-foreground">What the business owner sees. Others on the team see the plans, with "Only the owner can change the plan".</p>
       </div>
-      <div className="tw:grid tw:gap-4 tw:lg:grid-cols-3">
-        {[["Starter", "$79", "500 AI minutes, 1 location", false], ["Growth", "$149", "1,000 AI minutes, 2 locations", true], ["Pro", "$249", "2,500 AI minutes, 5 locations", false]].map(([n, p, f, cur]) => (
+      <div className="tw:grid tw:gap-4 tw:md:grid-cols-2 tw:xl:grid-cols-4">
+        {[["Core", "$239", "200 AI minutes, 1 location", false], ["Nova", "$499", "600 AI minutes, 1 location", true], ["Apex", "$1,099", "1,750 AI minutes, 3 locations", false]].map(([n, p, f, cur]) => (
           <Card key={n} className={`tw:gap-3 tw:px-6 ${cur ? "tw:border-[var(--zella-primary)]" : ""}`}>
             <div className="tw:flex tw:items-center tw:justify-between"><span className="tw:text-lg tw:font-semibold">{n}</span>{cur && <StatusBadge tone="neutral">Your plan</StatusBadge>}</div>
             <div><span className="tw:text-3xl tw:font-semibold tw:tabular-nums">{p}</span><span className="tw:text-muted-foreground"> a month</span></div>
             <span className="tw:text-sm tw:text-muted-foreground">{f}</span>
-            {cur ? <Button variant="outline" disabled>Current plan</Button> : <Button variant={n === "Pro" ? "default" : "outline"}>{n === "Pro" ? "Upgrade to Pro" : "Switch to Starter"}</Button>}
+            {cur ? <Button variant="outline" disabled>Current plan</Button> : <Button variant={n === "Apex" ? "default" : "outline"}>{n === "Apex" ? "Upgrade to Apex" : "Switch to Core"}</Button>}
           </Card>
         ))}
+        <Card className="tw:gap-3 tw:px-6">
+          <span className="tw:text-lg tw:font-semibold">Custom</span>
+          <div><span className="tw:text-muted-foreground">From </span><span className="tw:text-3xl tw:font-semibold tw:tabular-nums">$2,499</span><span className="tw:text-muted-foreground"> a month</span></div>
+          <span className="tw:text-sm tw:text-muted-foreground">Quoted for larger businesses</span>
+          <Button variant="outline">Talk to Zella Voice</Button>
+        </Card>
       </div>
       <div className="tw:grid tw:gap-4 tw:lg:grid-cols-2">
-        <Panel step="After Upgrade to Pro" title="Upgrade to Pro?" sub="You pay the difference for the rest of this month now."
-          footer={<><Button variant="outline">Cancel</Button><Button><Icon name="lock" size="sm" /> Pay $58.06 and upgrade</Button></>}>
+        <Panel step="After Upgrade to Apex" title="Upgrade to Apex?" sub="You pay the difference for the rest of this month now."
+          footer={<><Button variant="outline">Cancel</Button><Button><Icon name="lock" size="sm" /> Pay $367.74 and upgrade</Button></>}>
           <div className="tw:flex tw:flex-col tw:gap-1.5">
-            <Line k="Due now, for the rest of December" v="$58.06" strong />
-            <Line k="From Jan 1, 2027" v="$249 a month" />
-            <Line k="AI minutes this month" v="1,000 rising to 1,750 today" />
+            <Line k="Due now, for the rest of December" v="$367.74" strong />
+            <Line k="From Jan 1, 2027" v="$1,099 a month" />
+            <Line k="AI minutes this month" v="600 rising to 1,304 today" />
           </div>
           <p className="tw:m-0 tw:text-muted-foreground">You pay on our payment provider's secure page. Your plan changes as soon as the payment goes through.</p>
         </Panel>
-        <Panel step="After Switch to Starter" title="Switch to Starter?" sub="Smaller plans start at the end of your billing month."
+        <Panel step="After Switch to Core" title="Switch to Core?" sub="Smaller plans start at the end of your billing month."
           footer={<><Button variant="outline">Cancel</Button><Button>Switch on Jan 1</Button></>}>
           <div className="tw:flex tw:flex-col tw:gap-1.5">
             <Line k="Due now" v="Nothing" strong />
-            <Line k="You keep Growth until" v="Dec 31, 2026" />
-            <Line k="From Jan 1, 2027" v="$79 a month, 500 AI minutes" />
+            <Line k="You keep Nova until" v="Dec 31, 2026" />
+            <Line k="From Jan 1, 2027" v="$239 a month, 200 AI minutes" />
           </div>
           <p className="tw:m-0 tw:text-muted-foreground">You can cancel this switch any time before Jan 1.</p>
         </Panel>
       </div>
       <Card className="tw:flex-row tw:flex-wrap tw:items-center tw:gap-3 tw:px-6 tw:py-4">
         <Icon name="notifications" className="tw:text-muted-foreground" />
-        <div className="tw:min-w-0 tw:flex-1 tw:text-sm"><b>Zella Voice is told automatically:</b> the admin Billing timeline shows "Owner upgraded Growth to Pro, paid $58.06", and a notification is sent to the Zella Voice team.</div>
+        <div className="tw:min-w-0 tw:flex-1 tw:text-sm"><b>Zella Voice is told automatically:</b> the admin Billing timeline shows "Owner upgraded Nova to Apex, paid $367.74", and a notification is sent to the Zella Voice team.</div>
       </Card>
       <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">All amounts here are examples. Real prices come from the plans you set.</p>
     </div>

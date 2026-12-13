@@ -30,22 +30,22 @@ const Stat = ({ label, value, note, children }) => (
   </Card>
 );
 
-const INVOICES = [["Dec 1, 2026", "Growth plan, December", "$149.00", "Paid", "success"], ["Nov 1, 2026", "Growth plan, November", "$149.00", "Paid", "success"],
-  ["Oct 18, 2026", "Extra phone number", "$5.00", "Paid", "success"]];
-const TIMELINE = [["Paid December's bill", "Dec 1, 2026"], ["Renewed the Growth plan", "Dec 1, 2026"], ["Added an extra phone number", "Oct 18, 2026"]];
+const INVOICES = [["Dec 1, 2026", "Nova plan, December", "$499.00", "Paid", "success"], ["Nov 1, 2026", "Nova plan, November", "$499.00", "Paid", "success"],
+  ["Oct 18, 2026", "Extra phone number", "$15.00", "Paid", "success"]];
+const TIMELINE = [["Paid December's bill", "Dec 1, 2026"], ["Renewed the Nova plan", "Dec 1, 2026"], ["Added an extra phone number", "Oct 18, 2026"]];
 
 function BillingLive() {
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
-      <Band icon="check_circle" tone="success" title="Paid up" text="Growth plan, monthly. Next bill on Jan 1, 2027."
+      <Band icon="check_circle" tone="success" title="Paid up" text="Nova plan, monthly. Next bill on Jan 1, 2027."
         action={<Button variant="outline" size="sm"><Icon name="swap_horiz" size="sm" /> Change plan</Button>} />
       <div className="tw:grid tw:gap-4 tw:md:grid-cols-3">
-        <Stat label="Next bill" value="$154.00" note="Jan 1, 2027: plan $149.00, extra number $5.00" />
-        <Stat label="AI minutes this period" value="312 of 1,000">
-          <Progress value={31} aria-label="AI minutes used" />
+        <Stat label="Next bill" value="$514.00" note="Jan 1, 2027: Nova $499.00, extra number $15.00" />
+        <Stat label="AI minutes this period" value="312 of 600">
+          <Progress value={52} aria-label="AI minutes used" />
           <span className="tw:text-xs tw:text-muted-foreground">The owner is alerted at 80%</span>
         </Stat>
-        <Stat label="Texts this period" value="86 of 500"><Progress value={17} aria-label="Texts used" /></Stat>
+        <Stat label="Texts this period" value="86 of 800"><Progress value={11} aria-label="Texts used" /></Stat>
       </div>
       <Card className="tw:gap-0 tw:py-0">
         <CardHeader className="tw:py-4"><H2>Invoices and payments</H2><CardDescription>Paid through the payment provider. No card details are kept here.</CardDescription></CardHeader>
@@ -76,7 +76,7 @@ function BillingLive() {
         <Card>
           <CardHeader><H2>Cost and margin</H2><CardDescription>Zella Voice owners only. The business never sees this.</CardDescription></CardHeader>
           <CardContent className="tw:flex tw:flex-col tw:gap-2 tw:text-sm">
-            {[["Voice and AI this period", "$41.20"], ["Texts", "$2.15"], ["Phone numbers", "$2.00"], ["Margin so far", "$103.65"]].map(([k, v]) => (
+            {[["Voice and AI this period", "$41.20"], ["Texts", "$2.15"], ["Phone numbers", "$2.00"], ["Margin so far", "$468.65"]].map(([k, v]) => (
               <div key={k} className="tw:flex tw:justify-between"><span className="tw:text-muted-foreground">{k}</span><span className="tw:tabular-nums">{v}</span></div>
             ))}
           </CardContent>
