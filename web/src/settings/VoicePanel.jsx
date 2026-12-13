@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { supabase } from "../supabase";
-import { Banner, Card, LoadState, SaveBar, useAsync, useForm } from "./SettingsKit";
+import { useAsync, useForm } from "./SettingsKit";
+import { PanelCard, PanelLoad, PanelNote, PanelSaveBar } from "@/components/zv/SettingsParts.jsx";
 import { VoiceSelect } from "./VoiceSelect";
 import { loadVoice } from "./voiceApi";
 import { defaultVoiceName, unusedVoiceNote, voiceError, voiceLabel } from "./voiceChoices";
@@ -29,21 +30,22 @@ function Editor({ businessId, data }) {
   }
 
   return (
-    <Card title="Voice" sub="How the AI receptionist sounds on calls. Choose from the voices Zella Voice has approved, and press play to hear one.">
-      <div className="zs-field zs-voice-field">
-        <span id={labelId}>Voice</span>
+    <PanelCard title="Voice" sub="How the AI receptionist sounds on calls. Choose from the voices Zella Voice has approved, and press play to hear one.">
+      {/* the carousel keeps its own look, which reads the settings tokens (zs) */}
+      <div className="zs tw:flex tw:min-w-0 tw:flex-col tw:gap-2">
+        <span id={labelId} className="tw:text-sm tw:font-medium tw:text-foreground">Voice</span>
         <VoiceSelect value={form.values.voice} disabled={!data.can_edit} onChange={form.set("voice")} choices={choices} defaultName={defaultName}
           defaultId={data.default_voice_id} labelledBy={labelId} />
-        <small>{chosen ? voiceLabel(chosen) : defaultName ? `Zella Voice's default is ${defaultName}.` : "Zella Voice's default voice isn't chosen yet."}</small>
+        <span className="tw:text-sm tw:text-muted-foreground">{chosen ? voiceLabel(chosen) : defaultName ? `Zella Voice's default is ${defaultName}.` : "Zella Voice's default voice isn't chosen yet."}</span>
       </div>
-      {note && <Banner tone="warn">{note}</Banner>}
-      <p className="zs-muted zs-voice-note">Samples say one short line in the voice. A saved voice is used once the phone line's settings are updated with it; to hear it on a call, call the business's Zella Voice number.</p>
-      {data.can_edit ? <SaveBar form={form} onSave={save} /> : <Banner>You can see the voice but not change it. In the business app owners, admins and managers can change it; Zella Voice admins need permission to set up AI.</Banner>}
-    </Card>
+      {note && <PanelNote tone="warn">{note}</PanelNote>}
+      <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Samples say one short line in the voice. A saved voice is used once the phone line's settings are updated with it; to hear it on a call, call the business's Zella Voice number.</p>
+      {data.can_edit ? <PanelSaveBar form={form} onSave={save} /> : <PanelNote>You can see the voice but not change it. In the business app owners, admins and managers can change it; Zella Voice admins need permission to set up AI.</PanelNote>}
+    </PanelCard>
   );
 }
 
 export function VoicePanel({ businessId }) {
   const state = useAsync(() => loadVoice(businessId), [businessId]);
-  return <LoadState state={state}>{(data) => <Editor key={data.voice_id ?? "default"} businessId={businessId} data={data} />}</LoadState>;
+  return <PanelLoad state={state} title="Voice" what="The voice">{(data) => <Editor key={data.voice_id ?? "default"} businessId={businessId} data={data} />}</PanelLoad>;
 }

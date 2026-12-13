@@ -130,9 +130,9 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
         <RoutingCard routing={data?.routing} />
         <CallersGetCard deliveries={data?.deliveries} />
 
-        {/* the Settings panels the business's own Settings use too (ARC-7); each keeps its own card */}
-        <div id="bd-rc-languages" tabIndex={-1} className="zs ao-embed tw:mt-0 tw:scroll-mt-4 tw:outline-none"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>
-        <div id="bd-rc-voice" tabIndex={-1} className="zs ao-embed tw:mt-0 tw:scroll-mt-4 tw:outline-none"><VoicePanel key={languagesSaved} businessId={businessId} /></div>
+        {/* the panels the business's own Settings use too (ARC-7), in kit cards (components/zv/SettingsParts.jsx) */}
+        <div id="bd-rc-languages" tabIndex={-1} className="tw:min-w-0 tw:scroll-mt-4 tw:outline-none"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>
+        <div id="bd-rc-voice" tabIndex={-1} className="tw:min-w-0 tw:scroll-mt-4 tw:outline-none"><VoicePanel key={languagesSaved} businessId={businessId} /></div>
       </SettingsLayout>
     </div>
   );

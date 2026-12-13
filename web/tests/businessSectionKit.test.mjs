@@ -429,3 +429,25 @@ test("Go live readiness (the Overview's See all dialog) is a kit card: check row
   assert.doesNotMatch(card, /className="[^"]*(owner-panel|op-card|op-checks|bd-golive)/);
   assert.doesNotMatch(src("business/shared.jsx"), /export function Check\(/);
 });
+
+// ---------------------------------------------------------------- the leftovers: Languages and Voice (shared panels)
+test("Languages and Voice are kit cards with the same reads, saves, plan rules, leave guard and a failed read that hides server text", () => {
+  const parts = src("components/zv/SettingsParts.jsx");
+  // a failed read says what didn't load, with Try again, never the server's own text (the old LoadState printed it)
+  assert.match(parts, /<StateView state="error" title=\{`\$\{what\} didn't load`\} detail="Nothing was changed\. Try again\." onRetry=\{state\.reload\}/);
+  assert.doesNotMatch(parts, /state\.error\}/);
+  assert.match(parts, /<Button type="button" variant="outline" onClick=\{form\.cancel\} disabled=\{!form\.dirty \|\| form\.busy\}>Cancel<\/Button>/);
+  const voice = src("settings/VoicePanel.jsx");
+  assert.match(voice, /import \{ useAsync, useForm \} from "\.\/SettingsKit";/);   // useForm keeps the leave guard (UX-5)
+  assert.match(voice, /supabase\.rpc\("zella_business_voice_save", \{ p_business_id: businessId, p_voice_id: values\.voice \|\| null \}\)/);
+  assert.match(voice, /\{data\.can_edit \? <PanelSaveBar /);
+  assert.match(voice, /<div className="zs /);   // the carousel keeps the settings tokens it reads
+  const langs = src("business/LanguagesCard.jsx");
+  assert.match(langs, /supabase\.rpc\("zella_business_language_save", \{/);
+  assert.match(langs, /disabled=\{!canEdit \|\| \(!on && \(v\.extras\.length >= 3 \|\| Boolean\(why\)\)\)\}/);
+  assert.match(langs, /<PanelSaveBar form=\{form\} onSave=\{save\} disabled=\{Boolean\(refusal\)\} \/>/);
+  assert.match(langs, /<label htmlFor=\{ids\.main\}/);
+  for (const f of [voice, langs]) assert.doesNotMatch(f, /<Card |<Banner|LoadState|zs-chip|zs-field/);
+  // the business's own Settings still uses the same panel
+  assert.match(src("BusinessSettings.jsx"), /<VoicePanel businessId=\{w\.id\} \/>/);
+});
