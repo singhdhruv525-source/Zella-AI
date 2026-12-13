@@ -1,0 +1,135 @@
+// The business page's "How it's running" card and its "Plan and usage" card (src/business/health.js), built only from
+// what business_detail (detail.ts detailExtras) already sends. A fact that wasn't sent or couldn't be read says
+// "Not available", never a reassuring guess (UX-1); every row has words, never colour alone (UX-14).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { HEALTH_TONES, healthRows, planUsageView } from "../src/business/health.js";
+
+const row = (data, key) => healthRows(data).find((r) => r.key === key);
+const NOT = "Not available";
+
+test("every row: a title, a word and a known tone; nothing sent gives Not available for every row", () => {
+  const rows = healthRows({});
+  assert.deepEqual(rows.map((r) => r.key), ["receptionist", "answering", "unserved", "transfers", "numbers", "integrations", "test_call"]);
+  for (const r of rows) {
+    assert.equal(r.tone, "unknown", r.key);
+    assert.equal(r.text, NOT, r.key);
+    assert.ok(r.title, r.key);
+  }
+  for (const r of healthRows(null)) assert.equal(r.text, NOT);
+  // each tone has an icon and a word for screen readers (UX-14)
+  for (const t of ["ok", "warning", "danger", "neutral", "unknown"]) {
+    assert.ok(HEALTH_TONES[t].icon, t);
+    assert.ok(HEALTH_TONES[t].word, t);
+  }
+});
+
+test("AI receptionist: On, Not set up or its own status word", () => {
+  assert.deepEqual([row({ receptionist: { status: "active" } }, "receptionist").tone, row({ receptionist: { status: "active" } }, "receptionist").text], ["ok", "On"]);
+  assert.deepEqual([row({ receptionist: { status: "missing" } }, "receptionist").tone, row({ receptionist: { status: "missing" } }, "receptionist").text], ["danger", "Not set up"]);
+  assert.deepEqual([row({ receptionist: { status: "paused" } }, "receptionist").tone, row({ receptionist: { status: "paused" } }, "receptionist").text], ["warning", "Paused"]);
+  assert.equal(row({ receptionist: {} }, "receptionist").text, NOT);
+});
+
+test("answering: from the connection state (a call served in the last 7 days); unreadable is Not available", () => {
+  const at = "2026-12-10T15:00:00Z";
+  const yes = row({ connections: { available: true, state: { answering: true, last_served_at: at } } }, "answering");
+  assert.equal(yes.tone, "ok");
+  assert.match(yes.text, /^Yes, last call /);
+  const quiet = row({ connections: { available: true, state: { answering: false, last_served_at: at } } }, "answering");
+  assert.equal(quiet.tone, "warning");
+  assert.match(quiet.text, /^No call in the last 7 days\. Last call /);
+  assert.deepEqual(row({ connections: { available: true, state: { answering: false, last_served_at: null } } }, "answering"),
+    { key: "answering", title: "Answering calls", tone: "warning", text: "No call answered yet" });
+  for (const c of [undefined, { available: false }, { available: true, state: null }]) assert.equal(row({ connections: c }, "answering").text, NOT);
+});
+
+test("calls that couldn't be served: the database's counts for the window, or Not available", () => {
+  const d = (counts, extra = {}) => ({ deliveries: { available: true, lastDays: 7, counts, ...extra } });
+  const none = row(d({ not_ready: 0, unknown_number: 0 }), "unserved");
+  assert.deepEqual([none.title, none.tone, none.text], ["Calls that couldn't be served, last 7 days", "ok", "None"]);
+  const some = row(d({ not_ready: 2, unknown_number: 1 }), "unserved");
+  assert.deepEqual([some.tone, some.text], ["danger", "3 calls: 2 not ready, 1 to a number not linked"]);
+  assert.equal(row(d({ not_ready: 1, unknown_number: 0 }), "unserved").text, "1 call: 1 not ready");
+  assert.equal(row(d(null), "unserved").text, NOT, "counts the server couldn't read");
+  assert.equal(row({ deliveries: { available: false } }, "unserved").text, NOT);
+  assert.equal(row(d({ not_ready: "x", unknown_number: 0 }), "unserved").text, NOT, "a count that isn't a number");
+});
+
+test("transfers: on with a number, on without one, off, or Not available; the number itself is never shown", () => {
+  const r = (routing) => row({ routing }, "transfers");
+  assert.deepEqual([r({ transfer_enabled: true, transfer_number: "+15555550100", transfer_open_hours_only: true }).tone, r({ transfer_enabled: true, transfer_number: "+15555550100", transfer_open_hours_only: true }).text],
+    ["ok", "On, during opening hours"]);
+  assert.equal(r({ transfer_enabled: true, transfer_number: "+15555550100", transfer_open_hours_only: false }).text, "On, at any time");
+  assert.deepEqual([r({ transfer_enabled: true, transfer_number: null }).tone, r({ transfer_enabled: true, transfer_number: null }).text], ["warning", "On, but no transfer number is saved"]);
+  assert.deepEqual([r({ transfer_enabled: false }).tone, r({ transfer_enabled: false }).text], ["warning", "Off. Callers can't be put through to a person"]);
+  assert.equal(r(null).text, NOT);
+  assert.equal(r({}).text, NOT, "no transfer_enabled flag");
+  for (const x of healthRows({ routing: { transfer_enabled: true, transfer_number: "+15555550100" } })) assert.doesNotMatch(x.text, /555/);
+});
+
+test("phone numbers: none, all active, some not active, or Not available", () => {
+  const r = (numbers) => row({ numbers }, "numbers");
+  assert.deepEqual([r({ available: true, rows: [] }).tone, r({ available: true, rows: [] }).text], ["danger", "No number assigned"]);
+  assert.deepEqual([r({ available: true, rows: [{ status: "active" }] }).tone, r({ available: true, rows: [{ status: "active" }] }).text], ["ok", "1 active"]);
+  assert.deepEqual([r({ available: true, rows: [{ status: "active" }, { status: "pending" }] }).tone, r({ available: true, rows: [{ status: "active" }, { status: "pending" }] }).text],
+    ["warning", "1 of 2 active"]);
+  assert.equal(r({ available: false }).text, NOT);
+  assert.equal(r(undefined).text, NOT);
+});
+
+test("integrations: none connected, connected, needing attention, or Not available", () => {
+  const r = (integrations) => row({ integrations }, "integrations");
+  assert.deepEqual([r([]).tone, r([]).text], ["neutral", "None connected"]);
+  assert.deepEqual([r([{ status: "active" }, { status: "active" }]).tone, r([{ status: "active" }, { status: "active" }]).text], ["ok", "2 connected"]);
+  const bad = r([{ status: "active" }, { status: "error", error_message: "raw provider text" }, { status: "disconnected" }]);
+  assert.deepEqual([bad.tone, bad.text], ["danger", "2 of 3 need attention"]);
+  assert.doesNotMatch(bad.text, /raw provider text/, "provider text stays off screen (SEC-14)");
+  assert.equal(r(undefined).text, NOT);
+});
+
+test("last test call: passed or failed with its date; none only when the checklist says so; otherwise Not available", () => {
+  const at = "2026-12-02T15:00:00Z";
+  const passed = row({ activation: { available: true, lastTest: { ok: true, created_at: at } } }, "test_call");
+  assert.equal(passed.tone, "ok");
+  assert.match(passed.text, /^Passed /);
+  const failed = row({ activation: { available: true, lastTest: { ok: false, created_at: at } } }, "test_call");
+  assert.equal(failed.tone, "danger");
+  assert.match(failed.text, /^Failed /);
+  // the server sends null for "no test" and for "couldn't read"; only the checklist's own open check says none passed
+  const none = row({ activation: { available: true, lastTest: null, report: { checks: [{ key: "test_call", ok: false }] } } }, "test_call");
+  assert.deepEqual([none.tone, none.text], ["warning", "No test call has passed yet"]);
+  assert.equal(row({ activation: { available: true, lastTest: null, report: { checks: [{ key: "test_call", ok: true }] } } }, "test_call").text, NOT);
+  assert.equal(row({ activation: { available: true, lastTest: null, report: { checks: [] } } }, "test_call").text, NOT);
+  assert.equal(row({ activation: { available: false, notAllowed: true, lastTest: null } }, "test_call").text, NOT);
+});
+
+test("plan: Not available, no plan, or the plan in words; the price only when the server shows prices", () => {
+  assert.deepEqual(planUsageView({}).plan, { state: "unknown", title: NOT, detail: "" });
+  assert.equal(planUsageView({ plan: { available: false } }).plan.state, "unknown");
+  assert.deepEqual(planUsageView({ plan: { available: true, plan: null } }).plan, { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan & pricing." });
+  const p = { tier: "growth", billing_interval: "monthly", version: 3, price_cents: 9900 };
+  assert.deepEqual(planUsageView({ plan: { available: true, plan: p, pricesShown: true } }).plan, { state: "ready", title: "Growth plan, monthly", detail: "Version 3, $99.00" });
+  const hidden = planUsageView({ plan: { available: true, plan: { tier: "growth", billing_interval: "monthly", version: 3 }, pricesShown: false } }).plan;
+  assert.equal(hidden.detail, "Version 3");
+  // a price the server left in while saying prices are hidden is still not shown
+  assert.equal(planUsageView({ plan: { available: true, plan: p, pricesShown: false } }).plan.detail, "Version 3");
+});
+
+test("usage: Not available, no period, no balances, or each allowance used of granted", () => {
+  assert.equal(planUsageView({}).usage.state, "unknown");
+  assert.equal(planUsageView({ usage: { available: false } }).usage.state, "unknown");
+  assert.deepEqual(planUsageView({ usage: { available: true, period: null, totals: {} } }).usage, { state: "none", period: "", text: "No current billing period", rows: [] });
+  const empty = planUsageView({ usage: { available: true, period: { from: "2026-12-01T00:00:00Z", to: "2026-12-31T00:00:00Z" }, totals: {} } }).usage;
+  assert.equal(empty.state, "none");
+  assert.equal(empty.text, "No balances yet");
+  const u = planUsageView({ usage: { available: true, period: { from: "2026-12-01T00:00:00Z", to: "2026-12-31T00:00:00Z", trial: true },
+    totals: { ai_minutes: { used: 312, granted: 1000, remaining: 688 }, texts: { used: 600, granted: 500, remaining: 0 }, emails: { used: 0, granted: 0, remaining: 0 } } } }).usage;
+  assert.equal(u.state, "ready");
+  assert.match(u.period, / to .*\(trial\)$/);
+  assert.deepEqual(u.rows.map((r) => [r.key, r.label, r.text, r.percent]), [
+    ["ai_minutes", "AI minutes", "312 of 1,000", 31],
+    ["texts", "Texts", "600 of 500", 100],
+    ["emails", "Emails", "0 of 0", null],
+  ]);
+});
