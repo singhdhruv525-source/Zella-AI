@@ -575,7 +575,7 @@ scrolls (BIZ-30, UI-34).
 The page is laid out as the shadcn UI Kit's User Profile page (owner-approved mock-up, 13 Dec 2026,
 `web/src/dev/KitBusinessProfile.jsx`): a header card, then the page's notices, then the open section at the full width.
 The header card has a quiet cover band, the industry's icon in a circle, the business's name with honest status
-badges ("Setting up", or "Paused" for a paused business, and a checks badge, "N of M checks open", before live, "N of the M checks shown open" when only some checks are
+badges ("Setting up", "Paused" for a paused business or "Setup failed" for one whose setup failed, and a checks badge, "N of M checks open", before live, "N of the M checks shown open" when only some checks are
 shown to the admin, or "Checks not shown" when none are; "Live" only when every go live check is done and the AI
 receptionist is on, otherwise "Live, 2 checks open" ("Live, 1 of the checks shown open" when only some are shown) or "Live, AI
 receptionist off"; "Suspended", "Canceled" and a
