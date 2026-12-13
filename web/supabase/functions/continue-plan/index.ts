@@ -112,69 +112,20 @@ export async function handler(req: Request): Promise<Response> {
     global: { fetch: fetchWithTimeout() },
   });
 
-  const { data: business, error } = await admin
-    .from("businesses")
-    .select("id, name, cancel_at, cancelled_at, timezone")
-    .eq("id", claims.businessId)
-    .maybeSingle();
-
-  if (error) {
-    console.error("continue-plan lookup failed", error);
-    return respond({ error: "Something went wrong. Please try again." }, 500);
-  }
-  if (!business) return respond({ status: "invalid" });
-
-  if (business.cancelled_at) {
-    return respond({ status: "ended", businessName: business.name });
-  }
-
-  // No cancellation scheduled any more, or a different (newer) one.
-  if (!business.cancel_at) {
-    return respond({ status: "already_continued", businessName: business.name });
-  }
-  if (new Date(business.cancel_at).getTime() !== new Date(claims.cancelAt).getTime()) {
-    return respond({ status: "outdated", businessName: business.name });
-  }
-
-  if (action === "preview") {
-    // the business's zone, so the page says the end on the business's clock and names it (F10, AA27)
-    return respond({ status: "scheduled", businessName: business.name, cancelAt: business.cancel_at, timeZone: business.timezone ?? null });
-  }
-
-  // Only clears the cancellation if it is still the one this link was for.
-  const { data: updated, error: updateError } = await admin
-    .from("businesses")
-    .update({
-      cancel_at: null,
-      cancel_requested_at: null,
-      cancellation_reason: null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", business.id)
-    .eq("cancel_at", business.cancel_at)
-    .is("cancelled_at", null)
-    .select("id");
-
-  if (updateError) {
-    console.error("continue-plan update failed", updateError);
-    return respond({ error: "Something went wrong. Please try again." }, 500);
-  }
-  if (!updated?.length) {
-    return respond({ status: "already_continued", businessName: business.name });
-  }
-
-  const { error: auditError } = await admin.from("audit_logs").insert({
-    action: "business.continued_by_owner",
-    business_id: business.id,
-    entity_type: "business",
-    entity_id: business.id,
-    old_data: { cancel_at: business.cancel_at },
-    new_data: { via: "continue-plan email link" },
-    user_agent: req.headers.get("user-agent")?.slice(0, 300) ?? null,
+  // The database decides (ARC-2, NN-6): one server-only function reads the business, checks that the cancellation is
+  // still the one this link was for, and on "continue" clears it and writes the audit row in the same transaction
+  // (sql/zella_continue_plan_link.sql). Its answer is passed on as is: status, and the name, end and zone it read.
+  const { data, error } = await admin.rpc("zella_continue_plan_link", {
+    p_business_id: claims.businessId,
+    p_cancel_at: claims.cancelAt,
+    p_continue: action === "continue",
+    p_user_agent: req.headers.get("user-agent")?.slice(0, 300) ?? null,
   });
-  if (auditError) console.error("continue-plan audit failed", auditError);
-
-  return respond({ status: "continued", businessName: business.name });
+  if (error || !data || typeof (data as { status?: unknown }).status !== "string") {
+    console.error("continue-plan failed", error?.code ?? "no answer");
+    return respond({ error: "Something went wrong. Please try again." }, 500);
+  }
+  return respond(data);
 }
 
 if (import.meta.main) Deno.serve(withCors(handler));
