@@ -62,9 +62,13 @@ function transfers(data) {
   const r = data?.routing;
   if (!r || typeof r.transfer_enabled !== "boolean") return unknown("transfers", title);
   if (!r.transfer_enabled) return { key: "transfers", title, tone: "warning", text: "Off. Callers can't be put through to a person" };
-  if (!r.transfer_number) return { key: "transfers", title, tone: "warning", text: "On, but no transfer number is saved" };
+  // the route picks the number calls go to (primary: the transfer number; fallback: the fallback number)
+  const fallback = r.transfer_route === "fallback";
+  if (!(fallback ? r.fallback_number : r.transfer_number)) return { key: "transfers", title, tone: "warning", text: fallback ? "On, but no fallback number is saved" : "On, but no transfer number is saved" };
   if (r.transfer_open_hours_only === false) return { key: "transfers", title, tone: "ok", text: "On, at any time" };
   // during opening hours with none saved: no time a call can be put through (CodeAnt on #804)
+  // hours that couldn't be read (null, #810) are unknown; an older server without the field keeps the earlier answer
+  if (r.has_hours === null) return unknown("transfers", title);
   if (r.has_hours === false) return { key: "transfers", title, tone: "warning", text: "On during opening hours, but no opening hours are saved" };
   return { key: "transfers", title, tone: "ok", text: "On, during opening hours" };
 }
@@ -106,12 +110,15 @@ function testCall(data) {
   const title = "Last test call";
   const a = data?.activation;
   if (!a?.available || a.notAllowed) return unknown("test_call", title);
+  // lastTestAvailable false (business_detail since #810): the latest test couldn't be read, so its state is unknown
+  if (a.lastTestAvailable === false) return unknown("test_call", title);
   const t = a.lastTest;
   if (t && t.created_at) return t.ok === true
     ? { key: "test_call", title, tone: "ok", text: `Passed ${formatDateTime(t.created_at)}` }
     : { key: "test_call", title, tone: "danger", text: `Failed ${formatDateTime(t.created_at)}` };
   const check = (Array.isArray(a.report?.checks) ? a.report.checks : []).find((c) => c?.key === "test_call");
-  if (check && check.ok !== true) return { key: "test_call", title, tone: "warning", text: "No test call has passed yet" };
+  // the check reads the latest test only, so it never says no test has ever passed
+  if (check && check.ok !== true) return { key: "test_call", title, tone: "warning", text: "The go live test call check isn't done" };
   return unknown("test_call", title);
 }
 

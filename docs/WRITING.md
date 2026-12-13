@@ -29,7 +29,8 @@ rulebook's word rules (`BRD-1` to `BRD-5`, `UX-9`, `UX-10`) still bind; `npm run
     didn't load and offers "Try again" (one name for that action); an empty list offers the page's own add button
     (`.ba-empty-actions` in the CRM); a figure that didn't load is a small note (`.ba-kpi-missing`), never a big
     "Not available"; a line joining facts reads as a sentence with commas, not middle dots. The CRM writes "and", not
-    "&". Admin screens never show file names or database talk: a missing setup note says what isn't switched on, with
+    "&". Admin screens never show code or setup file names or database talk (an uploaded document's own name, as in
+    Verification, is content and is shown): a missing setup note says what isn't switched on, with
     any file name in the note's hover tip.
 - `npm run lint` runs `web/scripts/check-dashes.mjs`, which fails on any dash or hyphen in the app's text
   (`npm run check:writing` lists them): a hyphen after a letter or a number ("follow-up", "8-digit"), in JSX text

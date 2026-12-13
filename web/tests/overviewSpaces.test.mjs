@@ -188,3 +188,14 @@ test("CodeAnt on #802: a number card shows a change only when the server sends s
   // the Overview's answer has no earlier period, so its cards show none
   assert.doesNotMatch(src("admin/overview/StatCard.jsx"), /change|delta|trend/i);
 });
+
+test("an industry card's business rows are off when nothing opens them (the identity editor's preview)", () => {
+  const card = readFileSync(new URL("../src/admin/spaces/IndustrySpaceCard.jsx", import.meta.url), "utf8");
+  assert.match(card, /<button type="button" onClick=\{\(\) => onOpenBusiness\?\.\(b\.id\)\} disabled=\{!onOpenBusiness\}/);
+});
+
+test("owner, 13 Dec 2026 (CodeAnt on #812): with the Locations pilot switched off, no locations show, the pilot's included", () => {
+  // zella_location_pilot_state keeps the named business while switch_on is false; off means off
+  const hook = src("business/locationsApi.js").slice(src("business/locationsApi.js").indexOf("export function usePilotLocations"));
+  assert.match(hook, /if \(!p\?\.business_id \|\| p\.switch_on === false\) \{ if \(current\(\)\) setS\(null\); return; \}/);
+});

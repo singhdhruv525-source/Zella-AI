@@ -19,6 +19,7 @@ import BusinessAddons from "../admin/BusinessAddons";
 import { Decide } from "./BillingExtras";
 import { rpc, useLoad } from "../admin/adminOps";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
+import { PlanChangeAction } from "./PlanChangeDialog";
 import { usdCents } from "../lib/extraLines.js";
 import { tierLabel } from "../lib/tiers.js";
 import { Button } from "@/components/ui/button";
@@ -39,8 +40,8 @@ import {
 const TONES = new Set(["success", "warning", "danger", "info", "neutral"]);
 const badge = (t) => (TONES.has(t) ? t : t === "good" ? "success" : t === "bad" ? "danger" : "neutral");
 
-// Change plan opens the setup wizard's Plan & pricing step, as before; a separate project adds the owner only plan change
-function PlanAction({ businessId, edit, hasPlan, choose = null }) {
+// Change plan opens the setup wizard's Plan & pricing step; a business on Stripe gets the owner verified phone change (D-290)
+function PlanAction({ businessId, edit, hasPlan, zone, choose = null }) {
   const [info, setInfo] = useState(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -57,7 +58,7 @@ function PlanAction({ businessId, edit, hasPlan, choose = null }) {
   if (view.kind === "unavailable") {
     return <span className="tw:text-sm tw:text-muted-foreground">Plan details didn&apos;t load. <Button type="button" variant="link" size="sm" className="tw:h-auto tw:px-0" onClick={() => { setInfo(null); setAttempt((n) => n + 1); }}>Try again</Button></span>;
   }
-  if (view.kind === "stripe") return <span className="tw:text-sm tw:text-muted-foreground">Managed through Stripe</span>;
+  if (view.kind === "stripe") return <PlanChangeAction businessId={businessId} zone={zone} />;
   if (view.kind !== "edit") return null;
   // before setup is finished, edit() offers nothing (setup resumes in order); the plan step opens itself
   return edit("plan", hasPlan ? "Change plan" : "Choose a plan", true)
@@ -172,7 +173,7 @@ function BillingPage({ businessId, zone, manager, can, load, edit, narrow, after
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
       <Standing bill={bill} next={next} ov={ov} zone={zone} businessId={businessId} paymentsOff={paymentsOff}
-        action={manager && <PlanAction key={businessId} businessId={businessId} edit={edit} hasPlan={hasPlan} choose={choosePlan} />} />
+        action={manager && <PlanAction key={businessId} businessId={businessId} edit={edit} hasPlan={hasPlan} zone={zone} choose={choosePlan} />} />
       <Attention bill={bill} failed={failed} open={open} disputes={disputes} zone={zone} paymentsOff={paymentsOff} manager={manager} businessId={businessId} onDecide={setDeciding} afterLive={afterLive} />
       <Payments businessId={businessId} zone={zone} narrow={narrow} />
       <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-2 tw:[&>*]:min-w-0">

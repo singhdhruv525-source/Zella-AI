@@ -16,8 +16,3 @@ test("the business tab row uses the shared row: reveal on resize and the edge fa
   const css = src("business/businessDetail.css");
   assert.match(css, /\.bd-tabrow\.has-start::before, \.bd-tabrow\.has-end::after \{ opacity: 1; \}/);
 });
-
-test("CodeAnt on #804: the business tab row's fades are off in the Glass theme, as the shared top tabs", () => {
-  const css = readFileSync(new URL("../src/business/businessDetail.css", import.meta.url), "utf8");
-  assert.match(css, /html\[data-zella-theme="glass"\] \.bd-tabrow::before, html\[data-zella-theme="glass"\] \.bd-tabrow::after \{ display: none; \}/);
-});

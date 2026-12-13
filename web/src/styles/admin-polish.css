@@ -1,6 +1,6 @@
 /* =========================================================
    Admin pages polish (owner approved 25 Nov 2026, "yes to all A and C"; docs/DESIGN_SYSTEM.md "Admin pages
-   polish"). Polish only: features, sections and their order stay; Glass, the dock, the picture palette, Classic and
+   polish"). Polish only: features, sections and their order stay; the dock and
    the Zella Voice look stay. Admin only: every rule is scoped to .owner-app, or to html:has(.owner-app) for dialogs
    that open in a portal outside it, so the CRM (.ba-root) never changes. Loaded last (main.jsx), so it wins ties.
    Item numbers (A6, A7, ...) are the owner's approved list.
@@ -138,15 +138,9 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
 }
 .owner-app .vq-stat-icon .ba-icon { font-size: 22px; }
 
-/* ---------- A39: the selected count card is quiet, like the selected tab ---------- */
+/* ---------- A39: count cards are quiet ---------- */
 .owner-app .vq-stat { border-color: var(--zella-border); box-shadow: var(--zella-shadow-sm); }
 .owner-app .vq-stat:not(.sa-stat):hover { border-color: var(--zella-border-strong); box-shadow: var(--zella-shadow-sm); }
-.owner-app .vq-stat.active,
-.owner-app .vq-stat.active:hover {
-  border-color: var(--zella-primary-border);
-  background: var(--zella-primary-soft);
-  box-shadow: inset 0 0 0 1px var(--zella-primary-border);
-}
 .owner-app .vq-stat strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 
 /* ---------- A12: danger actions on a row are quiet buttons with red text; full red only on the confirm button ---------- */
@@ -171,7 +165,7 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
   background: var(--zella-danger-bg);
   color: var(--zella-danger);
 }
-html[data-zella-theme="zella"] .owner-app :is(.wiz-link-danger.bd-inline) { border-radius: var(--zella-radius-control); }
+html:root .owner-app :is(.wiz-link-danger.bd-inline) { border-radius: var(--zella-radius-control); }
 
 /* ---------- A13: the confirm box for a dangerous action keeps its normal border; only its button is red ---------- */
 html:has(.owner-app) .bd-confirm.danger { border-color: var(--zella-border); }
@@ -217,11 +211,7 @@ html:has(.owner-app) .owner-modal.of-modal .owner-modal-footer {
   position: sticky;
   bottom: 0;
   z-index: 2;
-  background: var(--glass-solid, var(--zella-alt));
-}
-/* Glass: the footer is solid (the glass colour over the picture's base), so the fields never show through the buttons */
-html[data-zella-theme="glass"]:has(.owner-app) .owner-modal.of-modal .owner-modal-footer {
-  background: linear-gradient(var(--glass-solid), var(--glass-solid)), var(--zella-glass-base, #1b1613);
+  background: var(--zella-alt);
 }
 
 /* ---------- A45 and A46: the AI receptionists table fits at 1440 ---------- */

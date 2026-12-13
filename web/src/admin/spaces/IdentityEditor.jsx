@@ -21,13 +21,16 @@ const ART_WORDS = {
 // include it (UX-5)
 export default function IdentityEditor({ industry, canEdit, onSaved, onDirtyChange }) {
   const saved = identityOf(industry);
-  const [art, setArt] = useState(saved.art);
+  // only the admin's own pick is held; until then the picture follows the saved one, so a refresh that brings a newer
+  // saved picture never reads as a change (and a save never writes the older one back)
+  const [picked, setPicked] = useState(null);
+  const art = picked ?? saved.art;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   // the page keys this card by industry, so a different industry starts a fresh draft
   const draft = { ...saved, art };
-  const changed = art !== saved.art;
+  const changed = picked !== null && picked !== saved.art;
   useEffect(() => {
     onDirtyChange?.(changed);
     return () => onDirtyChange?.(false);
@@ -41,6 +44,7 @@ export default function IdentityEditor({ industry, canEdit, onSaved, onDirtyChan
       if (rpcError) throw rpcError;
       setNotice(r?.changed === false ? "Nothing changed." : "Picture saved.");
       onSaved?.(r?.identity ?? draft);
+      setPicked(null);
     } catch (e) {
       console.error("Industry picture wasn't saved", e);
       setError(identitySaveError(e));
@@ -54,7 +58,7 @@ export default function IdentityEditor({ industry, canEdit, onSaved, onDirtyChan
       <div className="sp-identity-grid">
         <div className="sp-identity-fields">
           <label className="owner-field"><span>Picture</span>
-            <select value={art} onChange={(e) => setArt(e.target.value)} disabled={!canEdit || busy}>
+            <select value={art} onChange={(e) => setPicked(e.target.value)} disabled={!canEdit || busy}>
               {ART_KEYS.map((k) => <option key={k} value={k}>{ART_WORDS[k] ?? k}</option>)}
             </select>
           </label>

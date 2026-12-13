@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { BodyState, Facts, Section } from "./kit";
 
-const yesNo = (v) => (v ? "Yes" : "No");
+// a value that couldn't be read (null) is "Not available", never "No" (UX-1)
+const yesNo = (v) => (v === null || v === undefined ? "Not available" : v ? "Yes" : "No");
 const phone = (n) => (n ? formatPhone(n) || n : "");
 
 export function RoutingCard({ routing }) {

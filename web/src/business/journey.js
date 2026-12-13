@@ -42,7 +42,9 @@ export function checksOf(data) {
   const ladder = data?.readiness?.available ? data.readiness.report : null;
   const list = data?.activation?.available && !data.activation.notAllowed ? data.activation.report : null;
   // an activation read that failed (not withheld): the checklist is unknown, never a partial list "not shown to you"
-  const failed = Boolean(data?.activation) && data.activation.available === false && data.activation.notAllowed !== true;
+  // a readiness read that failed too: the activation list alone isn't the whole either
+  const failed = (Boolean(data?.activation) && data.activation.available === false && data.activation.notAllowed !== true)
+    || (Boolean(data?.readiness) && data.readiness.available === false);
   const g = goLiveRows(ladder, list);
   const marked = b.onboarding_status === "active" && !state;   // the server's own word: marked live
   const live = (g ? g.live : marked) && !state;

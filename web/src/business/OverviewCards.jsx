@@ -34,17 +34,18 @@ export function GoLiveReadinessCard({ readiness, activation }) {
   // no checklist (no businesses.manage, or an older server): the ladder alone is only part of the list (CodeAnt on #804)
   const partial = !list;
   // an activation read that failed (not withheld): said as not loaded, never as checks hidden from this admin
-  const failed = Boolean(activation) && activation.available === false && activation.notAllowed !== true;
+  const activationFailed = Boolean(activation) && activation.available === false && activation.notAllowed !== true;
+  const failed = activationFailed || (Boolean(readiness) && readiness.available === false);
   return (
     <KitCard className="tw:border-0 tw:shadow-none tw:py-0" aria-labelledby="bd-golive-title">
       {/* the end padding keeps the count clear of the dialog's close button */}
       <CardHeader className="tw:px-0 tw:pe-12">
         <H2 id="bd-golive-title">Go live readiness</H2>
         <CardDescription><p className="tw:m-0">{failed ? "The rest of the go live checks didn't load. Refresh to try again." : partial ? "Some go live checks aren't shown to you, so this isn't the full list." : goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p></CardDescription>
-        <CardAction className="tw:text-sm"><strong>{partial ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong></CardAction>
+        <CardAction className="tw:text-sm"><strong>{partial || failed ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong></CardAction>
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-5 tw:px-0">
-        {!partial && <Progress value={pct} aria-label="Go live checks done" aria-valuetext={`${g.done} of ${g.total} done`} />}
+        {!(partial || failed) && <Progress value={pct} aria-label="Go live checks done" aria-valuetext={`${g.done} of ${g.total} done`} />}
         <div className="tw:grid tw:gap-5 tw:md:grid-cols-3">
           {GROUPS.map(([key, label]) => {
             const rows = g.rows.filter((r) => r.group === key);
@@ -60,7 +61,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
           })}
         </div>
         <p className="tw:m-0 tw:border-t tw:pt-4 tw:text-sm tw:text-muted-foreground">
-          Last test call: {partial ? "not shown to you" : activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
+          Last test call: {activationFailed ? "not available" : partial ? "not shown to you" : activation?.lastTestAvailable === false ? "not available" : activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
           {" "}The voice connection is ticked once the first call connection is recorded.
         </p>
       </CardContent>

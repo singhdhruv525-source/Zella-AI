@@ -111,6 +111,8 @@ test("View is the main action once setup is done; setup buttons need businesses.
   assert.deepEqual(rowActions({ stage: "live", setupDone: true }, false), { main: "view", setup: null });
   assert.deepEqual(rowActions({ stage: "cancelled", setupDone: true }, true), { main: "view", setup: null });
   assert.deepEqual(rowActions({ stage: "draft", onboarding_status: "testing" }, true), { main: "view", setup: "Edit setup" });
+  // the server refuses finishing setup while a business is suspended (CodeAnt on #812): no Continue setup then
+  assert.deepEqual(rowActions({ stage: "suspended", setupDone: false }, true), { main: "view", setup: null });
 });
 
 test("the request carries only the filters that are set", () => {
@@ -312,4 +314,14 @@ test("the next step while the resume read runs, and when it fails", () => {
   const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
   assert.match(page, /rows: markResume\(next\.rows, drafts, "loading"\)/);
   assert.match(page, /setList\(\(l\) => \(l && l\.key === key \? \{ \.\.\.l, rows: markResume\(l\.rows, drafts, "failed"\) \} : l\)\);/);
+});
+
+test("CodeAnt on #814: Settings, Onboarding offers no Continue setup for a suspended draft (the server refuses it)", () => {
+  const panel = readFileSync(new URL("../src/settings/panels/Onboarding.jsx", import.meta.url), "utf8");
+  assert.match(panel, /\{!b\.suspended_at && <button type="button" className="zs-btn sm" onClick=\{\(\) => openSetup\(b\.id\)\}>Continue setup<\/button>\}/);
+  // onboarding_overview sends whether each draft is suspended
+  const edge = readFileSync(new URL("../supabase/functions/owner-provision-business/settings.ts", import.meta.url), "utf8");
+  const fn = edge.slice(edge.indexOf("onboarding_overview: async"), edge.indexOf("billing_overview: async"));
+  assert.match(fn, /select\("id, name, onboarding_status, suspended_at, industry_id,/);
+  assert.match(fn, /return \{ id, name: b\.name, onboarding_status: b\.onboarding_status, suspended_at: b\.suspended_at \?\? null,/);
 });

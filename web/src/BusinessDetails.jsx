@@ -301,7 +301,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     // Latest activity on the Overview shows exactly when the Activity tab does (BIZ-04)
     activityShown: tabs.some((t) => t.slug === "activity"),
   };
-  const refresh = () => { load(); locs.reload(); billRead.reload(); };
+  const refresh = () => { load(); locs.reload(); billRead.reload(); switchRead.reload?.(); };
   // the header's "more" menu: Refresh, then the Manage items (businesses.lifecycle), each through its confirm dialog
   const menu = [{ key: "refresh", label: loading ? "Loading…" : "Refresh", detail: "Loads this business again.", disabled: loading, run: refresh }, ...manageItems];
   // closing a location is a full page flow (SEC-18, UX-6), in place of the business page

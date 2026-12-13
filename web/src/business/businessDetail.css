@@ -3,7 +3,7 @@
 .bd-hint { margin-top: var(--zella-space-2); font-size: 13px; }
 .bd-check { display: flex; gap: var(--zella-space-2); align-items: flex-start; margin: var(--zella-space-2) 0; }
 /* The Manage menu in a business's header (ManageMenu.jsx) */
-/* above the tabs and cards below the header, which paint later (and form their own layers in the Glass look) */
+/* above the tabs and cards below the header, which paint later */
 .bd-manage-menu { position: relative; z-index: 40; }
 .owner-page-heading:has(.bd-manage-menu) { position: relative; z-index: 40; }
 .bd-manage-list {
@@ -46,6 +46,4 @@
 .bd-tabrow::before { left: 0; background: linear-gradient(to right, var(--zella-card), transparent); }
 .bd-tabrow::after { right: 0; background: linear-gradient(to left, var(--zella-card), transparent); }
 .bd-tabrow.has-start::before, .bd-tabrow.has-end::after { opacity: 1; }
-/* the Glass theme's card is translucent: no fades there, as the shared top tabs (topTabs.css) */
-html[data-zella-theme="glass"] .bd-tabrow::before, html[data-zella-theme="glass"] .bd-tabrow::after { display: none; }
 @media (prefers-reduced-motion: reduce) { .bd-tabrow::before, .bd-tabrow::after { transition: none; } }

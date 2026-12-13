@@ -1,9 +1,12 @@
 /* =========================================================
-   Zella design tokens: the single source of truth for colour,
+   Zella Voice design tokens: the single source of truth for colour,
    type, spacing, radius and elevation. Every app scope (admin
    dashboard, business CRM, sign-in, settings, public pages)
    maps its own variable names to these; change a value here
-   and the whole product follows.
+   and the whole product follows. These are the standard values
+   that sign-in and public pages show; inside the signed-in admin
+   dashboard and CRM, styles/zella-theme.css re-points them to the
+   Zella Voice look (D-283).
    ========================================================= */
 
 :root {
@@ -30,7 +33,7 @@
   /* Text */
   --zella-text: #252321;
   --zella-text-2: #4A4540;        /* body copy that needs a little less weight */
-  --zella-text-secondary: #615B55;   /* 4.8:1 or more on every Classic surface (WCAG AA) */
+  --zella-text-secondary: #615B55;   /* 4.8:1 or more on every surface of these standard tokens (WCAG AA) */
   --zella-text-faint: #6C6660;       /* 4.5:1 or more where it is used for text: times, labels, placeholders */
 
   /* Lines */
@@ -86,7 +89,7 @@
   --zella-radius-md: 10px;        /* menus, small cards */
   --zella-radius-control: var(--zella-radius-sm);
   --zella-surface-solid: var(--zella-card);
-  --zella-nav-marker: var(--zella-live);   /* the selected menu item's side bar; the Zella Voice look has none */   /* menus, dialogs, sheets: never see-through */   /* buttons; the Zella Voice look makes them pills */
+  --zella-nav-marker: var(--zella-live);   /* the selected menu item's side bar: coral in the Zella Voice look, none on the compact sidebar */   /* menus, dialogs, sheets: never see-through */   /* buttons; the Zella Voice look makes them pills */
   --zella-radius-lg: 14px;        /* cards, panels, modals */
   --zella-radius-full: 999px;
   /* Admin corner steps (owner approved 25 Nov 2026, admin-polish.css): panels, stat cards, notes and small boxes,

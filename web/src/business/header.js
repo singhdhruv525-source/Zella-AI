@@ -36,7 +36,9 @@ export function headerView(data, can = {}) {
     const rows = Array.isArray(checks.rows) ? checks.rows : [];
     const open = rows.filter((r) => !r.ok).length;
     // paused: setup finished, the business is held, not being set up (CodeAnt on #804)
-    badges = [b.onboarding_status === "paused" ? { tone: "warning", label: "Paused" } : { tone: "warning", label: "Setting up" },
+    // failed: setup stopped with an error, said as such (the Businesses list's Failed stage)
+    badges = [b.onboarding_status === "paused" ? { tone: "warning", label: "Paused" }
+      : b.onboarding_status === "failed" ? { tone: "danger", label: "Setup failed" } : { tone: "warning", label: "Setting up" },
       // partial (no businesses.manage): only some checks came back, so they are said as shown, never as the whole
       !rows.length ? { tone: "neutral", label: "Checks not shown" }
         : checks.partial ? { tone: "neutral", label: `${open} of the ${rows.length} ${rows.length === 1 ? "check" : "checks"} shown open` }
@@ -45,7 +47,7 @@ export function headerView(data, can = {}) {
   }
 
   const ai = receptionist === "active" ? "on" : receptionist === "missing" ? "not set up" : typeof receptionist === "string" ? "off" : "not known";
-  const line = [data?.industryName, `workspace ${b.is_active ? "active" : "inactive"}`, `AI receptionist ${ai}`].filter(Boolean).join(", ");
+  const line = [data?.industryName, `workspace ${cancelled ? "canceled" : suspended ? "suspended" : b.is_active ? "active" : "inactive"}`, `AI receptionist ${ai}`].filter(Boolean).join(", ");
 
   // the business's own Zella Voice number (never a caller's), where it is, its time zone and when it was added. There is
   // no go live date in business_detail, so a live business says Added too, never a guessed "Live since".

@@ -21,16 +21,16 @@ const PEOPLE = {
 const SHOTS = path.join(__dirname, "../../../docs/admin/screenshots");
 const ALLOWED = ["localhost", "127.0.0.1", "fonts.googleapis.com", "fonts.gstatic.com"];
 
-async function open(browser, { width = 1280, height = 900, look = "zella", signIn = null, reducedMotion = "no-preference" } = {}) {
+// There is one look, the Zella Voice look (D-283), so a page needs no look set up first. `stored` puts a person's saved
+// appearance in this browser before the page loads, the way appearance.js keeps it (zella.appearance.<admin|crm>), for
+// checks that an old saved value (a removed theme) still opens in the Zella Voice look.
+async function open(browser, { width = 1280, height = 900, stored = null, signIn = null, reducedMotion = "no-preference" } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: "light", reducedMotion });
-  // The look is stored the way a person's own choice is (appearance.js reads zella.appearance.<admin|crm>), so the app
-  // applies it itself, with its wallpaper and palette, instead of the test forcing an attribute the app then resets.
-  await ctx.addInitScript((l) => {
-    try {
-      const pref = { theme: l, background: "lounge", customUrl: null, dim: 35, sidebar: null, matchPicture: true, palette: null };
-      for (const scope of ["admin", "crm"]) localStorage.setItem(`zella.appearance.${scope}`, JSON.stringify({ user: null, pref, unsynced: false }));
-    } catch {}
-  }, look);
+  if (stored) {
+    await ctx.addInitScript((pref) => {
+      try { for (const scope of ["admin", "crm"]) localStorage.setItem(`zella.appearance.${scope}`, JSON.stringify({ user: null, pref, unsynced: false })); } catch {}
+    }, stored);
+  }
   await ctx.route((u) => ["http:", "https:"].includes(u.protocol), async (r) => {
     const req = r.request(), u = new URL(req.url());
     if (u.hostname !== "zlocal.supabase.co") return ALLOWED.includes(u.hostname) ? r.continue() : r.fulfill({ status: 200, body: "" });

@@ -38,7 +38,7 @@ export default function IndustrySpaceCard({ industry, onOpenIndustry, onOpenBusi
           <ul className="tw:m-0 tw:flex tw:flex-col tw:gap-1">
             {list.map((b) => (
               <li key={b.id}>
-                <button type="button" onClick={() => onOpenBusiness?.(b.id)} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:w-full tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:px-2 tw:text-left tw:text-sm tw:outline-none tw:hover:bg-[var(--zella-nav-hover)] tw:focus-visible:ring-[3px] tw:focus-visible:ring-[var(--ring)]">
+                <button type="button" onClick={() => onOpenBusiness?.(b.id)} disabled={!onOpenBusiness} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:w-full tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:px-2 tw:text-left tw:text-sm tw:outline-none tw:enabled:hover:bg-[var(--zella-nav-hover)] tw:focus-visible:ring-[3px] tw:focus-visible:ring-[var(--ring)]">
                   <span aria-hidden="true" className="tw:grid tw:size-7 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-subtle)] tw:text-xs tw:font-semibold">{initials(b.name)}</span>
                   <span className="tw:min-w-0 tw:flex-1 tw:truncate">{b.name}</span>
                   <LiveLight live={b.live} label={b.live ? "Live" : "Not live"} />

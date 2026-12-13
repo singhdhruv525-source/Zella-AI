@@ -98,7 +98,8 @@ test("last test call: passed or failed with its date; none only when the checkli
   assert.match(failed.text, /^Failed /);
   // the server sends null for "no test" and for "couldn't read"; only the checklist's own open check says none passed
   const none = row({ activation: { available: true, lastTest: null, report: { checks: [{ key: "test_call", ok: false }] } } }, "test_call");
-  assert.deepEqual([none.tone, none.text], ["warning", "No test call has passed yet"]);
+  // the check is about the latest test only (CodeAnt on #804): never "none has passed", which an earlier pass would contradict
+  assert.deepEqual([none.tone, none.text], ["warning", "The go live test call check isn't done"]);
   assert.equal(row({ activation: { available: true, lastTest: null, report: { checks: [{ key: "test_call", ok: true }] } } }, "test_call").text, NOT);
   assert.equal(row({ activation: { available: true, lastTest: null, report: { checks: [] } } }, "test_call").text, NOT);
   assert.equal(row({ activation: { available: false, notAllowed: true, lastTest: null } }, "test_call").text, NOT);
@@ -151,10 +152,26 @@ test("CodeAnt on #804: transfers during opening hours with no hours saved is a w
   assert.equal(r({ ...base, has_hours: true }).text, "On, during opening hours");
   // at any time needs no hours
   assert.deepEqual([r({ ...base, transfer_open_hours_only: false, has_hours: false }).tone, r({ ...base, transfer_open_hours_only: false, has_hours: false }).text], ["ok", "On, at any time"]);
+  // hours that couldn't be read (#810 sends null) are unknown, never On during opening hours (CodeAnt on #812)
+  assert.equal(r({ ...base, has_hours: null }).tone, "unknown");
+  // an older server without the field keeps the earlier answer
+  assert.equal(r(base).text, "On, during opening hours");
 });
 
 test("CodeAnt on #804: 20 numbers is the most business_detail sends, so a full list says it is the newest 20", () => {
   const rows = [...Array(20)].map((_, i) => ({ id: `n${i}`, status: "active" }));
   assert.equal(row({ numbers: { available: true, rows } }, "numbers").text, "20 active of the newest 20");
   assert.equal(row({ numbers: { available: true, rows: rows.slice(0, 3) } }, "numbers").text, "3 active");
+});
+
+test("CodeAnt on #804: transfers routed to the fallback number need the fallback number, not the transfer number", () => {
+  const r = (routing) => row({ routing }, "transfers");
+  assert.equal(r({ transfer_enabled: true, transfer_route: "fallback", transfer_number: null, fallback_number: "+15555550101", transfer_open_hours_only: false }).tone, "ok");
+  assert.equal(r({ transfer_enabled: true, transfer_route: "fallback", transfer_number: "+15555550100", fallback_number: null }).text, "On, but no fallback number is saved");
+  assert.equal(r({ transfer_enabled: true, transfer_route: "primary", transfer_number: null, fallback_number: "+15555550101" }).text, "On, but no transfer number is saved");
+});
+
+test("#810's activation.lastTestAvailable: false makes the test call row Not available, whatever the checklist says", () => {
+  const r = row({ activation: { available: true, lastTest: null, lastTestAvailable: false, report: { checks: [{ key: "test_call", ok: false }] } } }, "test_call");
+  assert.equal(r.text, "Not available");
 });

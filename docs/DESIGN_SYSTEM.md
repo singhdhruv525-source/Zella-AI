@@ -78,6 +78,10 @@ From the kit's dashboard shell (`components/zv/AppShell.jsx` on the shadcn sideb
 ## 6. Parts
 
 Pages import Zella Voice blocks from `web/src/components/zv/` and shadcn and kit parts from `web/src/components/ui/`.
+Tailwind and the shadcn bridge are one stylesheet, `web/src/styles/kit.css`, loaded only for the admin dashboard and the
+CRM (`web/src/kitLoad.js`; `<KitStyles>` in `web/src/KitStyles.jsx` waits for it), and for the `/dev/` pages in
+development only, so customer link pages ship without it (`UX-22`). A page that uses `tw:` classes must render inside
+one of those two apps (or a `/dev/` page).
 
 | Part | Rule |
 | --- | --- |
@@ -89,7 +93,7 @@ Pages import Zella Voice blocks from `web/src/components/zv/` and shadcn and kit
 | `FormField` | Label, hint, an error that is announced and tied to the control (`UX-18`) |
 | Number card | Label, figure, and a change that says what it compares with, only when the server sends a figure to compare with (never a made up one, `UX-1`); a number that didn't load says so, never 0 |
 | Charts (`recharts` via `ui/chart`) | Midnight leads, greys support, coral only for "now"; numbers also shown as text. Supporting bars are the control line grey (`--zella-border-strong`), at least 3:1 on the card (WCAG 1.4.11), never mist (owner, 13 Dec 2026) |
-| Buttons | Primary (midnight), outline, ghost, destructive. 44px on touch screens (`UX-19`) |
+| Buttons | Primary (midnight), outline, ghost, destructive. 44px on touch screens (`UX-19`): shadcn buttons 44px tall at every size (`tw:pointer-coarse:min-h-[var(--zella-tap-min)]`) and the icon sizes 44px wide too (`tw:pointer-coarse:min-w-[var(--zella-tap-min)]`; a text button is wider than that from its words); the CRM's own buttons 44px tall and wide with one `@media (pointer: coarse)` rule at the end of `BusinessApp.css`; the admin filter selects (`.ao-filter select`, `.op-filters select`) 44px tall on touch screens in `styles/components.css` |
 
 ## 7. Industries
 
@@ -127,11 +131,30 @@ unchanged.
 | `web/tests/noRawColours.test.mjs` | No raw colour in components |
 | `web/tests/oneIconSet.test.mjs` | One icon set; animations behind motion-safe |
 | `web/tests/twPrefix.test.mjs` | Every Tailwind class carries `tw:` |
+| `web/tests/kitCss.test.mjs` | Builds the app: the stylesheet every page links holds no Tailwind; the kit's stylesheet is fetched only by `kitLoad.js` (`UX-22`) |
 | `web/tests/industryOnePalette.test.mjs` | Industries drawn in the shared palette |
-| `tests/browser/foundation.cjs` | The parts rendered: axe, contrast, focus, states, 360px, reduced motion |
+| `web/tests/crmTapTargets.test.mjs` | Every CRM button and link-button (`.ba-btn`, `.zs-btn`, link-buttons, segmented and Today tabs) is 44px tall and wide on touch screens (`@media (pointer: coarse)`, `--zella-tap-min`); switches, floor-plan tables and breadcrumb links get an invisible 44px hit area (`::after`), and so does a month day with no bookings (a day with bookings gets 31px tall, so it never covers them; 44px wide), Today's date input padding with an equal negative margin, selects a 44px height; month booking chips reach the cell's edges and the gap below (never over the day or the next booking); menu items are 44px rows; calendar events keep their box (the time column books on a tap); the desktop sizes stay |
+| `web/tests/oneLook.test.mjs` | One look: no theme attribute, Glass token or Glass stylesheet; every `--zella-*` token read is defined |
+| `tests/browser/foundation.cjs` | The parts rendered: axe, contrast, focus, states, 360px, reduced motion, an old saved look opening in the Zella Voice look |
 
 ## 11. One look
 
-The Zella Voice look above is the product's look. The older Classic and Glass looks (`tokens.css` defaults,
-`glass.css`) are retired by this rewrite and removed in the next pull request, with the Appearance setting that
-chose them.
+The Zella Voice look above is the product's only look (D-283). The older Classic and Glass looks are removed: the
+Glass stylesheet (`glass.css`), every rule for another look, the theme, background picture and picture colour choices
+in Settings, and the code that switched looks. There is no theme attribute on `<html>` any more; the look's rules in
+`zella-theme.css` start with `html:root:has(.ba-root, .owner-app)`, which weighs the same as the attribute they
+replaced, so the look renders exactly as before.
+
+- **Where it applies.** Inside the signed-in admin dashboard (`.owner-app`) and CRM (`.ba-root`). Sign-in and
+  customer pages keep the standard tokens of `tokens.css` (D-282); moving them to the Zella Voice palette is a separate
+  owner decision.
+- **Old saved choices.** A person who saved Classic or Glass gets the Zella Voice look. `appearance.js` keeps only the
+  sidebar choice: an old theme, picture, dimming or palette is ignored, dropped from the browser's copy at start-up and
+  from the account at the next save.
+- **What Appearance still holds.** The sidebar (full list or slim dock, `data-zella-sidebar`,
+  `styles/sidebar-dock.css`, also switched by the arrow beside the logo) and the notification sound.
+- **Light only.** There is no dark mode: the product is light only (`index.css`, `color-scheme: light`). Glass was
+  the only dark look.
+- **Guards.** `web/tests/oneLook.test.mjs` fails if a look attribute, a Glass token or the Glass stylesheet comes back,
+  if Appearance offers a look again, or if a stylesheet reads a `--zella-*` token that nothing defines (`UX-16`);
+  `web/tests/appearanceLoad.test.mjs` checks an old saved look gives the Zella Voice look.
