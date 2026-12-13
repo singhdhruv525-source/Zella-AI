@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { ZellaLoader } from "./ui/ZellaLoader";
 import { supabase } from "./supabase";
-import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
+import { Field, Icon, Modal, Pill, avatarHue, initials, personName } from "./BusinessUI";
 import { makeTerm, receptionistState } from "./businessWorkspace";
 import { dayRange, formatDay, formatLongDate, formatTime, formatTimeYours, timeAgoLabel, zonedDateTime } from "./businessTime";
 import { formatInstant, yourTime } from "./lib/time";
@@ -68,6 +69,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
   const noun = isLeads ? "lead" : term("customer").toLowerCase();
   const nounMany = isLeads ? "leads" : term("customers").toLowerCase();
 
+  const searching = Boolean((query ?? "").trim());   // a search of only spaces is no search
   return (
     <>
       <PageHead
@@ -114,10 +116,13 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
           </label>
         </div>
 
-        {loading && !data ? <div className="ba-panel-body"><p className="ba-muted">Loading…</p></div> : !rows.length ? (
+        {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : error && !data ? null : !rows.length ? (
           <div className="ba-panel-body">
-            <Empty title={query || source !== "all" ? "No matches" : isLeads ? "No leads to follow up" : `No ${term("customers").toLowerCase()} yet`}>
-              {query || source !== "all"
+            <Empty icon={searching || source !== "all" ? "search_off" : isLeads ? "filter_alt" : "group"}
+              title={searching || source !== "all" ? "No matches" : isLeads ? "No leads to follow up" : `No ${term("customers").toLowerCase()} yet`}
+              action={!searching && source === "all" && !isLeads && workspace.role !== "viewer"
+                ? <button type="button" className="ba-btn sm" onClick={() => { setAdded(""); setAdding(true); }}><Icon name="person_add" size="sm" /><span>Add {term("customer").toLowerCase()}</span></button> : null}>
+              {searching || source !== "all"
                 ? "Try a different search or source."
                 : isLeads
                   ? "New leads from calls, your website and the team will appear here."
@@ -138,14 +143,14 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
                       <tr key={p.id} onClick={() => onOpenPerson(p.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpenPerson(p.id)}>
                         <td>
                           <div className="ba-person">
-                            <div className="ba-avatar sm">{initials(name)}</div>
+                            <div className={`ba-avatar sm ${avatarHue(name)}`}>{initials(name)}</div>
                             <div><strong>{name}</strong><small>{p.email ?? ""}</small>{p.tags?.length > 0 && <span className="ba-tags inline">{p.tags.slice(0, 3).map((t) => <Pill key={t} tone="indigo">{t}</Pill>)}</span>}</div>
                           </div>
                         </td>
-                        <td>{p.phone ? formatPhone(p.phone) : "None"}</td>
+                        <td>{p.phone ? formatPhone(p.phone) : <span className="ba-muted">No phone</span>}</td>
                         <td><Pill tone="indigo">{sourceLabel(p.source)}</Pill></td>
                         <td>{timeAgoLabel(p.created_at)}</td>
-                        <td>{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-flag">Not yet</span>}</td>
+                        <td>{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Not yet</span>}</td>
                         <td className="ba-actions" onClick={(e) => e.stopPropagation()}>
                           {p.phone && <a className="ba-btn sm" href={`tel:${p.phone}`} aria-label={`Call ${name}`}><Icon name="call" size="sm" /></a>}
                         </td>
@@ -707,10 +712,10 @@ export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
       </PageHead>
       <Notice error={error} onRetry={reload} />
       <section className="ba-panel">
-        {loading && !data ? <div className="ba-panel-body"><p className="ba-muted">Loading…</p></div> : !rows.length ? (
+        {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : error && !data ? null : !rows.length ? (
           <div className="ba-panel-body"><Empty title="No conversations yet">Texts and emails from your {makeTerm(workspace)("customers").toLowerCase()} will appear here.</Empty></div>
         ) : (
-          <ul className="ba-threads">
+          <ul className="ba-threads ba-message-threads">
             {rows.map((r) => {
               const name = personName(data.people[r.customer_id]) ?? "Unknown contact";
               return (
@@ -723,7 +728,7 @@ export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
                   <div className="ba-thread-meta">
                     {r.ai_handled && <Pill tone="indigo">AI</Pill>}
                     <Pill tone={r.status === "open" ? "warning" : r.status === "pending" ? "info" : ""}>{humanize(r.status)}</Pill>
-                    <span>{r.last_message_at ? timeAgoLabel(r.last_message_at) : "None"}</span>
+                    <span>{r.last_message_at ? timeAgoLabel(r.last_message_at) : <span className="ba-muted">Time not recorded</span>}</span>
                   </div>
                 </li>
               );

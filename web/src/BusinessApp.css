@@ -1017,6 +1017,13 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-person strong { display: block; color: var(--ba-text); font-size: 13px; font-weight: 600; }
 .ba-person small { display: block; color: var(--ba-muted); font-size: 12px; }
 .ba-avatar.sm { width: 30px; height: 30px; font-size: 11px; }
+/* a steady tint per person (avatarHue in BusinessUI.jsx) */
+.ba-avatar.hue-0 { background: var(--zella-primary-soft); color: var(--zella-primary); }
+.ba-avatar.hue-1 { background: var(--zella-info-bg); color: var(--zella-info); }
+.ba-avatar.hue-2 { background: var(--zella-success-bg); color: var(--zella-success); }
+.ba-avatar.hue-3 { background: var(--zella-warning-bg); color: var(--zella-warning); }
+.ba-avatar.hue-4 { background: var(--zella-danger-bg); color: var(--zella-danger); }
+.ba-avatar.hue-5 { background: var(--zella-subtle); color: var(--zella-text-2); }
 .ba-flag { color: var(--ba-warning); font-weight: 600; }
 
 .ba-detail { display: flex; flex-direction: column; gap: 14px; padding: 4px 22px 18px; }
@@ -1060,6 +1067,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-threads small { display: block; overflow: hidden; color: var(--ba-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-thread-icon { width: 30px; height: 30px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; background: var(--ba-primary-soft); color: var(--ba-primary); }
 .ba-thread-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--ba-muted); font-size: 12px; }
+@media (max-width: 600px) { .ba-message-threads li { flex-wrap: wrap; } .ba-message-threads .ba-thread-meta { flex-basis: 100%; padding-left: 42px; } }   /* the Messages list only */
 
 .ba-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .ba-stack-1 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
