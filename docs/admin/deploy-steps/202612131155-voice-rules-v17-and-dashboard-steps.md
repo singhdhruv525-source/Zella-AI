@@ -54,7 +54,8 @@ then. The live v11 files were backed up before the decision. Nothing changed.
 
 Both from `main` `6dce506d5`, through the migration tool, one at a time, each checked before and after. Before the
 first, production's fingerprint equalled `sql/live/production.fingerprint` (6,841 items), so the isolated build of the
-repository equals production.
+repository equals production in everything the fingerprint covers (functions, columns, triggers, policies, indexes). It
+does not cover grants, which differ (below).
 
 1. **`sql/zella_same_business_links.sql`** (#794), migration log `20261213120139`.
    - Before: fingerprint `6b0d0fb1`, 436 foreign keys, 915 indexes, 0 rows linking two businesses.
