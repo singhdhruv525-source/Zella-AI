@@ -40,6 +40,10 @@ test("badges: Setting up with the open checks before live; checks it can't see a
   assert.deepEqual(h.badges, [{ tone: "warning", label: "Setting up" }, { tone: "neutral", label: "12 of 14 checks open" }]);
   assert.deepEqual(headerView(detail({ report: false }), can).badges, [{ tone: "warning", label: "Setting up" }, { tone: "neutral", label: "Checks not shown" }]);
   assert.deepEqual(headerView(detail({ open: 1, done: 0 }), can).badges[1], { tone: "neutral", label: "1 of 1 check open" });
+  // CodeAnt on #804: without businesses.manage only the ladder comes back (checks.partial): never "N of M" as the whole
+  const part = detail({ report: false });
+  part.readiness = { available: true, report: { checks: [{ key: "owner", ok: false, detail: "Not yet" }, { key: "phone", ok: true, detail: "Done" }] } };
+  assert.deepEqual(headerView(part, can).badges[1], { tone: "neutral", label: "1 of the 2 checks shown open" });
 });
 
 test("badges: Live only when the honest status says so (statusOf); open checks and an AI receptionist that is off are said", () => {
@@ -246,7 +250,7 @@ test("the tab row: WAI-ARIA ids, the hint in the name, a dot that is hidden from
 test("the Overview: the setup layout leads with Ready to go live, the live one with How it's running and Recent calls", () => {
   const ov = src("business/OverviewTab.jsx");
   assert.match(ov, /const live = b\.onboarding_status === "active";/);
-  assert.match(ov, /\{live \? <><HealthCard data=\{data\} \/><PlanUsageCard data=\{data\} onBilling=\{\(\) => setTab\("billing"\)\} \/><\/> : <ReadyCard data=\{data\} checks=\{checks\} \/>\}/);
+  assert.match(ov, /\{live \? <><HealthCard data=\{data\} phase=\{phase\} \/><PlanUsageCard data=\{data\} onBilling=\{\(\) => setTab\("billing"\)\} \/><\/> : <ReadyCard data=\{data\} checks=\{checks\} \/>\}/);
   assert.match(ov, /\{live && <RecentCallsCard businessId=\{businessId\} reloadWith=\{data\} onAll=\{\(\) => setTab\("calls"\)\} \/>\}/);
   assert.match(ov, /\{activityShown && <ActivityCard rows=\{data\.activity\} onAll=\{\(\) => setTab\("activity"\)\} \/>\}/);
   assert.match(src("BusinessDetails.jsx"), /activityShown: tabs\.some\(\(t\) => t\.slug === "activity"\),/);
@@ -310,4 +314,16 @@ test("CodeAnt on #804: a partial checklist (no businesses.manage) is never count
   assert.match(card, /\{!partial && <Progress /);
   assert.match(card, /Some go live checks aren't shown to you, so this isn't the full list\./);
   assert.match(card, /\{partial \? `See the \$\{rows\.length\} checks shown` : `See all \$\{rows\.length\} checks`\}/);
+});
+
+test("CodeAnt on #804: a suspended or canceled business's Overview never reads as running now", () => {
+  const ov = src("business/OverviewTab.jsx");
+  assert.match(ov, /<HealthCard data=\{data\} phase=\{phase\} \/>/);
+  const card = ov.slice(ov.indexOf("function HealthCard("), ov.indexOf("function PlanUsageCard("));
+  assert.match(card, /function HealthCard\(\{ data, phase \}\)/);
+  assert.match(card, /const stopped = STOPPED\[phase\] \?\? null;/);
+  assert.match(card, /<H2>\{stopped \? "How it was running" : "How it's running"\}<\/H2>/);
+  assert.match(card, /\{stopped && <p className="tw:m-0 tw:mb-3 tw:text-sm tw:text-foreground" role="note">\{stopped\}<\/p>\}/);
+  assert.match(ov, /suspended: "Suspended: the AI receptionist, automations and workspace are stopped\. What follows is from before\."/);
+  assert.match(ov, /cancelled: "Canceled: nothing runs for this business now\. What follows is from before\."/);
 });
