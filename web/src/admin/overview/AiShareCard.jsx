@@ -11,7 +11,7 @@ export default function AiShareCard({ calls, aiCalls, answering, show }) {
   return (
     <Card className="zv tw:h-full tw:shadow-[var(--zella-shadow-md)]">
       <CardHeader>
-        <CardTitle className="tw:text-base">AI receptionists</CardTitle>
+        <CardTitle className="tw:text-base"><h2 className="tw:text-base tw:font-semibold">AI receptionists</h2></CardTitle>
         <CardDescription>Calls they handled, last 30 days</CardDescription>
       </CardHeader>
       <CardContent className="tw:flex tw:flex-1 tw:flex-col tw:gap-4">

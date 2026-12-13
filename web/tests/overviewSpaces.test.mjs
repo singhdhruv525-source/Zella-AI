@@ -115,3 +115,9 @@ test("Overview in the shadcn UI Kit layout keeps every read and honest state", (
   assert.match(o, /<AiShareCard calls=\{s\?\.callsLast30Days\} aiCalls=\{s\?\.aiCallsLast30Days\}/);
   assert.match(src("admin/overview/AiShareCard.jsx"), /"Not available"/);
 });
+
+// CodeAnt on pull request 802: the chart cards' titles are headings, so screen reader users can jump to them.
+test("the Overview's chart cards are headed", () => {
+  assert.match(src("admin/overview/AiShareCard.jsx"), /<h2 [^>]*>AI receptionists<\/h2>/);
+  assert.match(src("admin/overview/CallsTodayCard.jsx"), /<h2 [^>]*>Calls today by industry<\/h2>/);
+});

@@ -14,7 +14,7 @@ export default function CallsTodayCard({ data, status, strip = [] }) {
   return (
     <Card className="zv tw:h-full tw:gap-4 tw:shadow-[var(--zella-shadow-md)]">
       <CardHeader>
-        <CardTitle className="tw:text-base">Calls today by industry</CardTitle>
+        <CardTitle className="tw:text-base"><h2 className="tw:text-base tw:font-semibold">Calls today by industry</h2></CardTitle>
         <CardDescription>Answered calls, each business on its own day</CardDescription>
       </CardHeader>
       <CardContent className="tw:flex tw:flex-1 tw:flex-col tw:gap-4">
