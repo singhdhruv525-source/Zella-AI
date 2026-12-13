@@ -331,3 +331,15 @@ Deno.test("business_detail: plan save rows are read only for a Zella Voice owner
   assertEquals(ownerCount.length, 1);
   assertFalse(ownerCount[0].filters.some((f) => f[0] === "neq"), "a Zella Voice owner's total counts every row");
 });
+
+// A failed opening hours read is unknown (null), never "no hours saved" (false): the page only warns about missing
+// hours on a real false (UX-1, CodeAnt on #804).
+Deno.test("business_detail: a failed business_hours read gives routing.has_hours null, not false", async () => {
+  const { client } = fakeAdmin(ROWS, ["business_hours"]);
+  const out = await businessDetail(client, BIZ, new Set(["businesses.view", "audit.view", "businesses.manage"]), deps);
+  assertEquals((out as Record<string, any>).routing?.has_hours, null);
+});
+Deno.test("routingFrom: an unknown hasHours stays null", () => {
+  const r = routingFrom({}, { timezone: null, hasAgent: false, hasHours: null, onCall: null });
+  assertEquals(r.has_hours, null);
+});

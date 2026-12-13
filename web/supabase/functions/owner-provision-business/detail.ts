@@ -449,7 +449,7 @@ export function usageSummary(buckets: Row[]) {
 
 // Call routing as the Voice page's zella_admin_routing_get works it out, from the receptionist's escalation rules
 // (that function refuses the server key, which has no admin behind it). routing_test checks both agree.
-export function routingFrom(rules: Row, extra: { timezone: string | null; hasAgent: boolean; hasHours: boolean; onCall: Row | null }) {
+export function routingFrom(rules: Row, extra: { timezone: string | null; hasAgent: boolean; hasHours: boolean | null; onCall: Row | null }) {
   const str = (v: unknown) => (typeof v === "string" && v !== "" ? v : null);
   const flag = (v: unknown) => (typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : true);
   const transferTo = (rules.transfer_to ?? {}) as Row;
@@ -673,7 +673,7 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
     activation: { ...activation, lastTest: lastTest.available ? lastTest.test : null },
     routing: routingFrom(rules, {
       timezone: (setup.business?.timezone as string) ?? null, hasAgent: Boolean(agentId),
-      hasHours: hours.available ? hours.any : false, onCall: onCall.available ? onCall.row : null,
+      hasHours: hours.available ? hours.any : null, onCall: onCall.available ? onCall.row : null,
     }),
     deliveries: {
       // statusAvailable: the status read itself answered; without it the page never says "no call served yet"
