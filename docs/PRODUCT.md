@@ -592,7 +592,8 @@ Right move between them, Home and End go to the ends, and Up and Down scroll the
 
 **Overview** has two columns on a large screen and one on a phone. Before live the left column starts with
 Ready to go live (checks done of the total, a progress bar and the first open checks, with See all for the full Go
-live readiness list); after live it starts with How it's running (AI receptionist, answering calls, calls that couldn't be served in
+live readiness list; an admin without `businesses.manage` sees only some checks, so the card says so and shows no
+percent or bar); after live it starts with How it's running (AI receptionist, answering calls, calls that couldn't be served in
 the last 7 days, transfers to a person, phone numbers, integrations, the last test call; a fact the page couldn't read
 says "Not available") and Plan and usage. Business information and Verification follow. The right column has four stat
 cards (before live owner, plan, phone number and calls; after live calls, open support tickets, open alerts and plan),

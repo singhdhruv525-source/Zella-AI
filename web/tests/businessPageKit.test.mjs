@@ -276,3 +276,14 @@ test("CodeAnt on #804: Ready to go live with no checks says Not available, never
   const card = ov.slice(ov.indexOf("function ReadyCard("), ov.indexOf("function ReadyCard(") + 400);
   assert.match(card, /const rows = Array\.isArray\(checks\?\.rows\) && checks\.rows\.length \? checks\.rows : null;/);
 });
+
+test("CodeAnt on #804: a partial checklist (no businesses.manage) is never counted as the whole: no percent, no bar, said as partial", () => {
+  const ov = src("business/OverviewTab.jsx");
+  const card = ov.slice(ov.indexOf("function ReadyCard("), ov.indexOf("// ---", ov.indexOf("function ReadyCard(")));
+  assert.match(card, /const partial = checks\.partial === true;/);
+  assert.match(card, /\{partial \? `\$\{done\} of the \$\{rows\.length\} checks shown to you are done` : `\$\{done\} of \$\{rows\.length\} checks done`\}/);
+  assert.match(card, /\{!partial && <CardAction /);
+  assert.match(card, /\{!partial && <Progress /);
+  assert.match(card, /Some go live checks aren't shown to you, so this isn't the full list\./);
+  assert.match(card, /\{partial \? `See the \$\{rows\.length\} checks shown` : `See all \$\{rows\.length\} checks`\}/);
+});

@@ -24,8 +24,21 @@ test("checksOf: the go live rows from a business_detail answer, the same way the
   assert.deepEqual(c.rows.map((r) => [r.key, r.ok]), [["owner", true], ["phone", false]]);
   // a role that may not see the checklist, or an older server: no rows, and live from the business's own status
   const none = checksOf({ business: { onboarding_status: "active" }, activation: { available: true, notAllowed: true } });
-  assert.deepEqual(none, { rows: null, live: true, state: null, setupDone: true, marked: true, cancelAt: null });
-  assert.deepEqual(checksOf({ business: { onboarding_status: "testing" } }), { rows: null, live: false, state: null, setupDone: true, marked: false, cancelAt: null });
+  assert.deepEqual(none, { rows: null, partial: false, live: true, state: null, setupDone: true, marked: true, cancelAt: null });
+  assert.deepEqual(checksOf({ business: { onboarding_status: "testing" } }), { rows: null, partial: false, live: false, state: null, setupDone: true, marked: false, cancelAt: null });
+  assert.equal(c.partial, false);
+});
+
+test("CodeAnt on #804: without businesses.manage only the ladder's checks come back, and checksOf says the rows are partial", async () => {
+  const { checksOf } = await import("../src/business/journey.js");
+  const ladder = { available: true, report: { checks: [{ key: "owner", ok: true, detail: "Owner accepted" }, { key: "phone", ok: true, detail: "Number" }] } };
+  const viewOnly = checksOf({ business: { onboarding_status: "testing" }, readiness: ladder, activation: { available: true, notAllowed: true } });
+  assert.equal(viewOnly.rows.length, 2);
+  assert.equal(viewOnly.partial, true);
+  // an older server that sends no activation list at all is partial too
+  assert.equal(checksOf({ business: { onboarding_status: "testing" }, readiness: ladder }).partial, true);
+  const full = checksOf({ business: { onboarding_status: "testing" }, readiness: ladder, activation: { available: true, notAllowed: false, report: { live: false, checks: [{ key: "test_call", ok: false, label: "Test call" }] } } });
+  assert.equal(full.partial, false);
 });
 
 test("statusOf: coral Live only when every check is done and the AI receptionist answers", async () => {

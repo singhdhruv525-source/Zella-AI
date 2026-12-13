@@ -94,15 +94,18 @@ function ReadyCard({ data, checks }) {
   }
   const done = rows.filter((x) => x.ok).length;
   const pct = rows.length ? Math.round((100 * done) / rows.length) : 0;
+  // partial: this role sees only some of the checks, so no percent or bar that would read as the whole
+  const partial = checks.partial === true;
   return (
     <KitCard>
       <CardHeader>
         <H2 id="bd-ready-title">Ready to go live</H2>
-        <CardDescription>{done} of {rows.length} checks done</CardDescription>
-        <CardAction className="tw:font-semibold tw:tabular-nums" aria-hidden="true">{pct}%</CardAction>
+        <CardDescription>{partial ? `${done} of the ${rows.length} checks shown to you are done` : `${done} of ${rows.length} checks done`}</CardDescription>
+        {!partial && <CardAction className="tw:font-semibold tw:tabular-nums" aria-hidden="true">{pct}%</CardAction>}
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-3">
-        <Progress value={pct} aria-labelledby="bd-ready-title" aria-valuetext={`${done} of ${rows.length} checks done`} />
+        {!partial && <Progress value={pct} aria-labelledby="bd-ready-title" aria-valuetext={`${done} of ${rows.length} checks done`} />}
+        {partial && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Some go live checks aren't shown to you, so this isn't the full list.</p>}
         <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0 tw:text-sm">
           {firstChecks(rows).map((c) => (
             <li key={c.key} className="tw:flex tw:items-start tw:gap-2">
@@ -116,7 +119,7 @@ function ReadyCard({ data, checks }) {
         {/* the dialog's own trigger, so closing it puts focus back on this button (UX-17) */}
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
-            <Button type="button" variant="outline" className="tw:self-start">See all {rows.length} checks</Button>
+            <Button type="button" variant="outline" className="tw:self-start">{partial ? `See the ${rows.length} checks shown` : `See all ${rows.length} checks`}</Button>
           </DialogTrigger>
           <DialogContent className="tw:max-h-[90vh] tw:overflow-y-auto tw:sm:max-w-3xl">
             <DialogTitle className="tw:sr-only">Go live readiness</DialogTitle>
