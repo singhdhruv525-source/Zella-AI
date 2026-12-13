@@ -454,6 +454,24 @@ of a small grey icon with no tile. Done in the CRM (Today's cards and the shared
 metric cards change in the admin page pass, and until then they keep their current look. A card that failed to load says "Couldn't load"; one whose
 source isn't set up says "Not set up yet"; neither ever shows "Not available". No change line under two empty weeks.
 
+## CRM list pages (owner, 12 Dec 2026: "how real admin dashboard and CRM works")
+
+The approved Leads mock-up is the pattern for every CRM list page, built like the big CRMs, in the Zella Voice look.
+Leads is the first (`web/src/BusinessLeads.jsx`, tested in `web/tests/crmLeads.test.mjs`).
+
+- **Order:** page heading with the List and Board switch, then a row of number cards, then the quick tabs and filters,
+  then the table. The table is the default view; the board is one click away.
+- **Number cards:** the server's own counts only (for Leads, `zella_leads_page`: `columns` and `overdue_total`),
+  each with a tinted tile whose tone says what it means (`.td-kpi-icon.tone-info`, `-warning`, `-danger`,
+  `-success`) and one short note. A note that names people uses the business's own word (`term("customers")`),
+  never an industry branch in code (BIZ-10).
+- **Table:** tinted initials, the name (a button that opens the record) and phone, the stage as a pill, then the details; one action per row (Call, or
+  Email when there is no phone) in `col-actions`, which never opens the row. Empty values follow Writing: "Never"
+  for a time, "Not planned" for a follow up.
+- **Phone (767px and under, with the phone navigation):** the detail columns fold into two lines under the name (source and owner; next follow up and last contact) (`.ba-wide`, `.ba-phone-only`) and
+  the row action becomes a 44px icon button with its name kept for screen readers, so the table never scrolls
+  sideways.
+
 ## Shared components (every new admin page uses these)
 
 All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styles/components.css`.

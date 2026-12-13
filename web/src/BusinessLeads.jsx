@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
-import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
+import { Field, Icon, Modal, Pill, avatarHue, initials, personName } from "./BusinessUI";
 import { formatDay, formatTime, timeAgo, timeAgoLabel, todayInput, zonedDateTime } from "./businessTime";
 import { makeTerm } from "./businessWorkspace";
 import { Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, clock, explain, useLoad, callResult, isAnswered } from "./BusinessShared";
 import { useServerPages, useSettled } from "./crm/paging";
 import { formatPhone } from "./lib/format";
+import { ZellaLoader } from "./ui/ZellaLoader.jsx";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
 
-const when = (value, tz) => (value ? `${formatDay(value, tz)}, ${formatTime(value, tz)}` : "None");
+const when = (value, tz) => (value ? `${formatDay(value, tz)}, ${formatTime(value, tz)}` : "Not planned");
 const PRIORITY_TONE = { urgent: "danger", high: "warning", normal: "" };
 const PRIORITY_LABEL = { urgent: "Urgent", high: "High", normal: "Normal" };
 
@@ -74,14 +75,14 @@ function LeadCard({ p, tz, nameOf, onOpen }) {
   return (
     <button type="button" className={`ba-lead ${over ? "overdue" : ""}`} onClick={() => onOpen(p.id)}>
       <span className="ba-lead-top">
-        <strong>{name}</strong>
+        <span className="ba-lead-who"><span className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</span><strong>{name}</strong></span>
         {p.priority && p.priority !== "normal" && <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill>}
       </span>
       <small>{sourceName(p.source)}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "not contacted"}</small>
       <span className="ba-lead-foot">
         {over
-          ? <span className="ba-flag"><Icon name="schedule" size="sm" />Overdue</span>
-          : p.next_follow_up_at ? <span className="ba-muted"><Icon name="event" size="sm" />{formatDay(p.next_follow_up_at, tz)}</span> : <span />}
+          ? <span className="ba-flag danger"><Icon name="schedule" size="sm" />Overdue</span>
+          : p.next_follow_up_at ? <span className="ba-muted"><Icon name="event" size="sm" />{formatDay(p.next_follow_up_at, tz)}</span> : <span className="ba-muted">Not planned</span>}
         <Assignee id={p.assigned_to} nameOf={nameOf} />
       </span>
     </button>
@@ -95,7 +96,7 @@ function LeadCard({ p, tz, nameOf, onOpen }) {
  */
 export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
-  const [view, setView] = useState("pipeline");
+  const [view, setView] = useState("list");   // the table first, like the big CRMs; the board is one click away
   const [filter, setFilter] = useState("all");
   const [source, setSource] = useState("all");
   const [assignee, setAssignee] = useState("all");
@@ -118,13 +119,36 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   const openId = opened?.id ?? null;
   const setOpenId = (id) => setOpened(id ? leads.find((p) => p.id === id) ?? null : null);
   const changed = () => reload();
+  const term = makeTerm(workspace);
+  const filtered = Boolean(search) || filter !== "all" || source !== "all" || assignee !== "all";
+  // Number cards: the server's own counts for this list (zella_leads_page), never made up.
+  const cards = data ? [
+    { icon: "person_add", tone: "info", label: "New", value: columnCount("new"), note: "Still in the New stage" },
+    { icon: "forum", tone: "warning", label: "In progress", value: columnCount("contacted") + columnCount("qualified"), note: "Contacted or qualified" },
+    { icon: "schedule", tone: "danger", label: "Overdue", value: overdueCount, note: filtered ? "Across all leads" : overdueCount ? "Follow up now" : "Nothing late" },
+    { icon: "how_to_reg", tone: "success", label: "Converted", value: columnCount("converted"), note: `Now ${term("customers").toLowerCase()}` },
+  ] : [];
 
   return (
     <>
       <PageHead crumb="CRM / Leads" title="Leads"
         sub={overdueCount ? `${overdueCount} ${overdueCount === 1 ? "lead is" : "leads are"} overdue for a follow up.` : "Everyone who reached out, by where they are and who is following up."}>
-        <Segment label="Lead view" value={view} onChange={setView} options={[["pipeline", "Pipeline"], ["list", "List"]]} />
+        <span className="ba-lead-head"><Segment label="Lead view" value={view} onChange={setView} options={[["list", "List"], ["pipeline", "Board"]]} /></span>
       </PageHead>
+
+      {cards.length > 0 && (
+        <div className="td-kpis ba-lead-kpis">
+          {cards.map((c) => (
+            <div key={c.label} className="ba-kpi td-kpi">
+              <span className={`td-kpi-icon tone-${c.tone}`}><Icon name={c.icon} /></span>
+              <div className="td-kpi-body">
+                <span className="td-kpi-label">{c.label}</span>
+                <div className="td-kpi-row"><span className="ba-kpi-value">{c.value.toLocaleString()}</span><span className="td-trend">{c.note}</span></div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <Notice error={list.status === "stale" ? `${error} Showing the last list loaded.` : error} onRetry={reload} />
       <div className="ba-toolbar ba-lead-tools">
@@ -146,9 +170,9 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
         )}
       </div>
 
-      {list.status === "loading" || (list.loading && !data) ? <p className="ba-muted">Loading…</p> : list.status === "failed" ? null : !leads.length ? (
-        <Empty title={query || filter !== "all" || source !== "all" || assignee !== "all" ? "No matches" : "No leads yet"}>
-          New leads from calls, your website and the team will appear here.
+      {list.status === "loading" || (list.loading && !data) ? <ZellaLoader /> : list.status === "failed" ? null : !leads.length ? (
+        <Empty icon={filtered ? "search_off" : "person_add"} title={filtered ? "No matches" : "No leads yet"}>
+          {filtered ? "Try a different search, or clear the filters." : "New leads from calls, your website and the team will appear here."}
         </Empty>
       ) : view === "pipeline" ? (
         <div className="ba-board" role="list">
@@ -161,7 +185,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                 <div className="ba-board-list">
                   {items.map((p) => <LeadCard key={p.id} p={p} tz={tz} nameOf={roster.nameOf} onOpen={setOpenId} />)}
                   {count > items.length && <p className="ba-muted">+{count - items.length} more. Switch to the list, or use a filter or search.</p>}
-                  {!items.length && <p className="ba-muted ba-board-empty">None</p>}
+                  {!items.length && <p className="ba-muted ba-board-empty">{filtered ? "None match" : "No leads here yet"}</p>}
                 </div>
               </section>
             );
@@ -170,22 +194,31 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
       ) : (
         <section className="ba-panel">
           <div className="ba-table-wrap" tabIndex={0}>
-            <table className="ba-table">
-              <thead><tr><th>Name</th><th>Status</th><th>Source</th><th>Assigned to</th><th>Next follow up</th><th>Last contact</th><th>Priority</th></tr></thead>
+            <table className="ba-table ba-lead-table">
+              <thead><tr><th>Lead</th><th>Stage</th><th className="ba-wide">Source</th><th className="ba-wide">Owner</th><th className="ba-wide">Last contact</th><th className="ba-wide">Next follow up</th><th className="col-actions"><span className="zv-visually-hidden">Actions</span></th></tr></thead>
               <tbody>
                 {leads.map((p) => {
                   const name = personName(p) ?? "Unnamed";
                   const stage = leadStage(p);
                   const col = COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
+                  // the person's own phone or mail app, and only where they have not opted out (NN-8)
+                  const canCall = Boolean(p.phone) && !p.do_not_contact && !p.do_not_call;
+                  const canEmail = Boolean(p.email) && !p.do_not_contact && !p.do_not_email;
                   return (
-                    <tr key={p.id} tabIndex={0} onClick={() => setOpenId(p.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(p.id)}>
-                      <td><div className="ba-person"><div className="ba-avatar sm">{initials(name)}</div><div><strong>{name}</strong><small>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small></div></div></td>
-                      <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>
-                      <td>{sourceName(p.source)}</td>
-                      <td><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>
-                      <td>{isOverdue(p) ? <span className="ba-flag">Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : "None"}</td>
-                      <td>{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-flag">Not yet</span>}</td>
-                      <td>{p.priority && p.priority !== "normal" ? <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill> : "Normal"}</td>
+                    <tr key={p.id} onClick={() => setOpenId(p.id)}>
+                      <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><button type="button" className="ba-namebtn strong ba-cell-truncate" title={name} onClick={(e) => { e.stopPropagation(); setOpenId(p.id); }}>{name}</button>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small className="ba-cell-truncate" title={p.phone ? formatPhone(p.phone) : p.email ?? ""}>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {p.assigned_to ? roster.nameOf[p.assigned_to] ?? "Team member" : "Unassigned"}</small><small className="ba-phone-only">{isOverdue(p) ? "Overdue" : p.next_follow_up_at ? `Next ${when(p.next_follow_up_at, tz)}` : "No follow up planned"}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "never contacted"}</small></div></div></td>
+                      <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : stage === "new" ? "info" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>
+                      <td className="ba-wide">{sourceName(p.source)}</td>
+                      <td className="ba-wide"><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>
+                      <td className="ba-wide">{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Never</span>}</td>
+                      <td className="ba-wide">{isOverdue(p) ? <span className="ba-flag danger"><Icon name="schedule" size="sm" />Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>
+                      <td className="col-actions">
+                        {canCall
+                          ? <a className="ba-btn sm" href={`tel:${p.phone}`} onClick={(e) => e.stopPropagation()} aria-label={`Call ${name}`}><Icon name="call" size="sm" /><span className="ba-btn-label">Call</span></a>
+                          : canEmail
+                            ? <a className="ba-btn sm" href={`mailto:${p.email}`} onClick={(e) => e.stopPropagation()} aria-label={`Email ${name}`}><Icon name="mail" size="sm" /><span className="ba-btn-label">Email</span></a>
+                            : p.do_not_contact || p.do_not_call || p.do_not_email ? <span className="ba-muted">Opted out</span> : null}
+                      </td>
                     </tr>
                   );
                 })}
@@ -290,6 +323,8 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
   };
 
   const col = COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
+  // an opt-out (do not call, or do not contact at all) hides the Call link here too, as on the row
+  const panelCanCall = Boolean(person.phone) && !person.do_not_contact && !person.do_not_call;
   return (
     <Modal wide title={name} onClose={onClose} busy={Boolean(busy)}
       description={`${sourceName(person.source)}, added ${timeAgo(person.created_at)}${person.last_contacted_at ? `, last contact ${timeAgo(person.last_contacted_at)}` : ", not contacted yet"}`}>
@@ -297,8 +332,10 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
         {error && <p className="ba-error" role="alert">{error}</p>}
         <div className="ba-kn-head">
           <Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill>
-          {isOverdue(person) && <span className="ba-flag"><Icon name="schedule" size="sm" />Follow up overdue</span>}
-          {person.phone && <a className="ba-btn sm" href={`tel:${person.phone}`}><Icon name="call" size="sm" />{formatPhone(person.phone)}</a>}
+          {isOverdue(person) && <span className="ba-flag danger"><Icon name="schedule" size="sm" />Follow up overdue</span>}
+          {panelCanCall
+            ? <a className="ba-btn sm" href={`tel:${person.phone}`}><Icon name="call" size="sm" />{formatPhone(person.phone)}</a>
+            : person.phone && <span className="ba-muted">{formatPhone(person.phone)}, opted out of calls</span>}
           <button type="button" className="ba-btn sm" onClick={() => onOpenProfile(person.id)}>Full profile</button>
         </div>
         {stage === "lost" && person.lost_reason && <p className="ba-item-text">Lost: {person.lost_reason}</p>}
