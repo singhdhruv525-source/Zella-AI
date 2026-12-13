@@ -28,7 +28,7 @@
   --destructive-foreground: var(--zella-on-danger);
   --overlay: var(--zella-overlay);
   --border: var(--zella-border);
-  --input: var(--zella-border);
+  --input: var(--zella-border-strong);
   --ring: var(--zella-primary-ring);
   --radius: var(--zella-radius-md);
   --sidebar: var(--zella-sidebar);

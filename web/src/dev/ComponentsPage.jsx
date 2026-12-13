@@ -15,6 +15,8 @@ import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { ADMIN_SECTIONS, SECTION_GROUPS } from "@/navigation/adminSections.js";
 import { updateAppearance } from "@/appearance.js";
+import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
+import { Icon } from "@/Icon";
 
 // The real admin menu, as data (adminSections.js), so the shell is checked with its true length and labels.
 const NAV = SECTION_GROUPS.map((g) => ({
@@ -59,16 +61,47 @@ export default function ComponentsPage() {
       <AppShell
         nav={NAV}
         current="Overview"
-        brand={<p className="tw:m-0 tw:px-2 tw:py-1 tw:text-base tw:font-semibold tw:text-sidebar-foreground">Zella Voice</p>}
+        brand={
+          <div className="zv tw:flex tw:flex-col tw:gap-4 tw:px-2 tw:pt-3">
+            <SidebarBrand caption="Platform control" />
+            <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:p-3 tw:group-data-[collapsible=icon]:hidden">
+              <span aria-hidden="true" className="tw:grid tw:size-10 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:bg-primary tw:font-semibold tw:text-primary-foreground">Z</span>
+              <span className="tw:flex tw:min-w-0 tw:flex-col">
+                <span className="tw:truncate tw:text-base tw:font-semibold">Zella Voice Platform</span>
+                <span className="tw:truncate tw:text-sm tw:text-muted-foreground">Zella Voice owner</span>
+              </span>
+            </div>
+          </div>
+        }
+        footer={
+          <div className="zv tw:flex tw:items-center tw:gap-3 tw:border-t tw:border-border tw:px-3 tw:py-3">
+            <span aria-hidden="true" className="tw:size-2.5 tw:rounded-full tw:bg-[var(--zella-success)]" />
+            <span className="tw:flex tw:flex-col tw:group-data-[collapsible=icon]:hidden">
+              <span className="tw:text-sm tw:font-semibold">Platform status</span>
+              <span className="tw:text-sm tw:text-muted-foreground">All systems working (example)</span>
+            </span>
+          </div>
+        }
         header={
-          <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
-            <span className="tw:text-sm tw:text-muted-foreground">Building blocks, development only</span>
-            <div role="group" aria-label="Look" className="tw:flex tw:gap-1">
-              {LOOKS.map(([v, label]) => (
-                <Button key={v} size="sm" variant={look === v ? "secondary" : "ghost"} aria-pressed={look === v} className="tw:min-h-[var(--zella-tap-min)]" onClick={() => pick(v)}>
-                  {label}
-                </Button>
-              ))}
+          <div className="zv tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
+            <nav aria-label="Breadcrumb" className="tw:flex tw:items-center tw:gap-2 tw:text-base">
+              <span className="tw:text-muted-foreground">Platform</span>
+              <span aria-hidden="true" className="tw:text-muted-foreground">/</span>
+              <span aria-current="page" className="tw:font-semibold">Businesses</span>
+            </nav>
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+              <label className="tw:hidden tw:h-[var(--zella-tap-min)] tw:w-72 tw:items-center tw:gap-2 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-card tw:px-4 tw:text-muted-foreground tw:lg:flex">
+                <Icon name="search" size="sm" />
+                <input aria-label="Search businesses" placeholder="Search businesses" className="tw:min-w-0 tw:flex-1 tw:bg-transparent tw:text-base tw:text-foreground tw:outline-none" />
+              </label>
+              <Button variant="outline" size="icon" aria-label="Alerts (example)"><Icon name="notifications" size="sm" /></Button>
+              <div role="group" aria-label="Look" className="tw:flex tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-card tw:p-1">
+                {LOOKS.map(([v, label]) => (
+                  <Button key={v} size="sm" variant={look === v ? "secondary" : "ghost"} aria-pressed={look === v} className="tw:min-h-[var(--zella-tap-min)] tw:aria-pressed:bg-[var(--zella-nav-active)]" onClick={() => pick(v)}>
+                    {label}
+                  </Button>
+                ))}
+              </div>
             </div>
           </div>
         }
@@ -119,7 +152,7 @@ export default function ComponentsPage() {
           <Block id="state-views" title="Page states">
             <div className="tw:grid tw:gap-4 tw:lg:grid-cols-2">
               {["stale", "denied"].map((s) => (
-                <div key={s} className="tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:bg-card">
+                <div key={s} className="tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:shadow-[var(--zella-shadow-md)]">
                   <StateView state={s} onRetry={() => {}} />
                 </div>
               ))}

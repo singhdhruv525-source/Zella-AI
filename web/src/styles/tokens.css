@@ -84,6 +84,7 @@
   /* Shape and elevation */
   --zella-radius-sm: 8px;         /* buttons, inputs */
   --zella-radius-md: 10px;        /* menus, small cards */
+  --zella-radius-control: var(--zella-radius-sm);   /* buttons; the Zella Voice look makes them pills */
   --zella-radius-lg: 14px;        /* cards, panels, modals */
   --zella-radius-full: 999px;
   /* Admin corner steps (owner approved 25 Nov 2026, admin-polish.css): panels, stat cards, notes and small boxes,

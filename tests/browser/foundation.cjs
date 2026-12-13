@@ -58,6 +58,36 @@ const CONTRAST = (sel) => {
           return bad;
         });
         check(`${tag} browser defaults cleared`, defaults.length === 0, [...new Set(defaults)].slice(0, 4).join("; "));
+        // The approved Zella Voice look (zella-theme.css, 1 Dec "industry spaces"): pill buttons, Inter Tight page
+        // headings, the selected menu item marked with a bar, cards lifted with the theme's shadow, controls drawn with
+        // the strong line. Checked in every look where the look defines it.
+        const brand = await page.evaluate(() => {
+          const bad = [];
+          // buttons take the look's control corner: a full pill in the Zella Voice look, the look's own corner elsewhere
+          const corner = getComputedStyle(document.documentElement).getPropertyValue("--zella-radius-control").trim();
+          if (!corner) bad.push("no --zella-radius-control token");
+          for (const b of document.querySelectorAll('[data-block] [data-slot="button"]')) {
+            if (!b.offsetParent) continue;
+            const r = parseFloat(getComputedStyle(b).borderTopLeftRadius), h = b.getBoundingClientRect().height;
+            const want = corner.endsWith("px") && parseFloat(corner) >= 999 ? h / 2 : parseFloat(corner);
+            if (!(Math.abs(Math.min(r, h / 2) - Math.min(want, h / 2)) <= 1)) { bad.push(`button corner ${r}px, look wants ${corner} ("${b.textContent.trim().slice(0, 16)}")`); break; }
+          }
+          if (document.documentElement.dataset.zellaTheme === "zella" && corner !== "999px") bad.push("Zella Voice buttons are not pills");
+          const h1 = document.querySelector('[data-block="page-header"] h1');
+          const display = getComputedStyle(document.documentElement).getPropertyValue("--zella-display").trim();
+          if (display && !getComputedStyle(h1).fontFamily.includes(display.split(",")[0].replace(/"/g, ""))) bad.push("page heading not in the display face");
+          const active = document.querySelector('[data-slot="sidebar-menu-button"][data-active="true"]');
+          if (active && !/inset/.test(getComputedStyle(active).boxShadow)) bad.push("selected menu item has no bar");
+          const table = document.querySelector('[data-block="data-table"] section');
+          if (table && getComputedStyle(table).boxShadow === "none") bad.push("table card has no shadow");
+          const input = document.querySelector('[data-block="form-fields"] [data-slot="input"]');
+          const strong = getComputedStyle(document.documentElement).getPropertyValue("--zella-border-strong").trim();
+          const probe = document.createElement("span"); probe.style.color = strong; document.body.append(probe);
+          const strongRgb = getComputedStyle(probe).color; probe.remove();
+          if (input && !input.getAttribute("aria-invalid") && getComputedStyle(input).borderTopColor !== strongRgb) bad.push("input not drawn with the strong line");
+          return bad;
+        });
+        check(`${tag} Zella Voice look`, brand.length === 0, brand.join("; "));
         const v = await runAxe(page, axe);
         check(`${tag} axe clean`, v.length === 0, v.map((x) => `${x.id}(${x.n}) ${x.sample[0] ?? ""}`).join("; "));
         check(`${tag} no sideways scroll`, await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),

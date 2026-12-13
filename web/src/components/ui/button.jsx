@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils"
 import { Slot } from "radix-ui"
 
 const buttonVariants = cva(
-  "tw:inline-flex tw:shrink-0 tw:items-center tw:justify-center tw:gap-2 tw:rounded-md tw:text-sm tw:font-medium tw:whitespace-nowrap tw:motion-safe:transition-all tw:outline-none tw:focus-visible:border-ring tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring/50 tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:aria-invalid:border-destructive tw:aria-invalid:ring-destructive/20 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4",
+  "tw:inline-flex tw:shrink-0 tw:items-center tw:justify-center tw:gap-2 tw:rounded-[var(--zella-radius-control)] tw:text-sm tw:font-semibold tw:whitespace-nowrap tw:motion-safe:transition-all tw:outline-none tw:focus-visible:border-ring tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring/50 tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:aria-invalid:border-destructive tw:aria-invalid:ring-destructive/20 tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4",
   {
     variants: {
       variant: {
@@ -21,11 +21,11 @@ const buttonVariants = cva(
       },
       size: {
         default: "tw:h-[var(--zella-tap-min)] tw:px-4 tw:py-2 tw:has-[>svg]:px-3",
-        xs: "tw:h-6 tw:gap-1 tw:rounded-md tw:px-2 tw:text-xs tw:has-[>svg]:px-1.5 tw:[&_svg:not([class*=size-])]:size-3",
-        sm: "tw:h-8 tw:gap-1.5 tw:rounded-md tw:px-3 tw:has-[>svg]:px-2.5",
-        lg: "tw:h-10 tw:rounded-md tw:px-6 tw:has-[>svg]:px-4",
+        xs: "tw:h-6 tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:px-2 tw:text-xs tw:has-[>svg]:px-1.5 tw:[&_svg:not([class*=size-])]:size-3",
+        sm: "tw:h-8 tw:gap-1.5 tw:rounded-[var(--zella-radius-control)] tw:px-3 tw:has-[>svg]:px-2.5",
+        lg: "tw:h-10 tw:rounded-[var(--zella-radius-control)] tw:px-6 tw:has-[>svg]:px-4",
         icon: "tw:size-[var(--zella-tap-min)]",
-        "icon-xs": "tw:size-6 tw:rounded-md tw:[&_svg:not([class*=size-])]:size-3",
+        "icon-xs": "tw:size-6 tw:rounded-[var(--zella-radius-control)] tw:[&_svg:not([class*=size-])]:size-3",
         "icon-sm": "tw:size-8",
         "icon-lg": "tw:size-10",
       },

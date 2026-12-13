@@ -21,7 +21,7 @@ export function DataTable({
   const last = Math.min(page * pageSize, total);
 
   return (
-    <section aria-label={label} className="zv tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:bg-card">
+    <section aria-label={label} className="zv tw:overflow-hidden tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:shadow-[var(--zella-shadow-md)]">
       {state === "stale" ? <StateView state="stale" onRetry={onRetry} /> : null}
       {!showRows ? (
         <StateView state={state} onRetry={onRetry} />
@@ -29,7 +29,7 @@ export function DataTable({
         <StateView state="empty" title={empty.title} detail={empty.detail} />
       ) : (
         <Table>
-          <TableHeader>
+          <TableHeader className="tw:bg-[var(--zella-alt)]">
             <TableRow>
               {columns.map((c) => {
                 const active = sort?.column === c.key ? sort.dir : null;
@@ -38,7 +38,7 @@ export function DataTable({
                     key={c.key}
                     scope="col"
                     aria-sort={c.sortable ? (ARIA_SORT[active] ?? "none") : undefined}
-                    className={cn("tw:text-xs tw:font-semibold tw:text-muted-foreground", c.align === "end" && "tw:text-right")}
+                    className={cn("tw:h-12 tw:px-4 tw:text-sm tw:font-semibold tw:text-muted-foreground", c.align === "end" && "tw:text-right")}
                   >
                     {c.sortable && onSort ? (
                       <button
@@ -60,7 +60,7 @@ export function DataTable({
             {rows.map((row, i) => (
               <TableRow key={row.id ?? i}>
                 {columns.map((c) => (
-                  <TableCell key={c.key} className={cn("tw:py-3", c.align === "end" && "tw:text-right tw:tabular-nums")}>
+                  <TableCell key={c.key} className={cn("tw:px-4 tw:py-3 tw:text-base", c.align === "end" && "tw:text-right tw:tabular-nums")}>
                     {c.render ? c.render(row) : row[c.key]}
                   </TableCell>
                 ))}

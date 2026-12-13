@@ -26,6 +26,7 @@ loadBusinessFonts();
 
 
 const DevComponents = import.meta.env.DEV ? lazy(() => import("./dev/ComponentsPage.jsx")) : null;
+const DevMockups = import.meta.env.DEV ? lazy(() => import("./dev/MockupsPage.jsx")) : null;
 
 // Public pages that don't need an admin sign-in.
 export default function App() {
@@ -38,6 +39,9 @@ export default function App() {
   // page and its import are dropped from the bundle.
   if (import.meta.env.DEV && DevComponents && window.location.pathname === "/dev/components") {
     return <Suspense fallback={null}><DevComponents /></Suspense>;
+  }
+  if (import.meta.env.DEV && DevMockups && window.location.pathname.startsWith("/dev/mockups")) {
+    return <Suspense fallback={null}><DevMockups /></Suspense>;
   }
   // Which page the address opens: publicRoute.js (tested in publicRoute.test.mjs).
   const route = publicRoute(window.location.pathname, window.location.hostname);
