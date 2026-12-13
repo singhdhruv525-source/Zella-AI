@@ -167,3 +167,13 @@ test("CodeAnt on #801: the moodboard's admin home shows the five number cards, O
   assert.equal((grid.match(/<div class="card">/g) ?? []).length, 5);
   assert.match(grid, /Open support tickets/);
 });
+
+test("CodeAnt on #801: --zella-focus is a ring shadow, so no outline uses it as a colour", async () => {
+  // outline: 2px solid var(--zella-focus) is invalid in every look (the token is a box-shadow list), so the browser drew
+  // no focus outline at all on those controls
+  const { readdirSync, statSync } = await import("node:fs");
+  const walk = (d) => readdirSync(d).flatMap((n) => { const p = `${d}/${n}`; return statSync(p).isDirectory() ? walk(p) : p.endsWith(".css") ? [p] : []; });
+  const root = new URL("../src", import.meta.url).pathname;
+  const bad = walk(root).filter((f) => /outline:[^;]*var\(--zella-focus\)/.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length + 1));
+  assert.deepEqual(bad, []);
+});
