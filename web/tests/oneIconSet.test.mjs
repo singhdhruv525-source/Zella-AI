@@ -24,7 +24,7 @@ test("no lucide anywhere", () => {
 
 test("the shadcn components exist", () => {
   const want = ["button", "input", "label", "textarea", "select", "checkbox", "switch", "dialog", "sheet",
-    "dropdown-menu", "tabs", "tooltip", "table", "badge", "skeleton", "separator", "sonner"];
+    "dropdown-menu", "tabs", "tooltip", "table", "badge", "skeleton", "separator", "sonner", "sidebar"];
   for (const w of want) assert.ok(statSync(join(UI, `${w}.jsx`)).isFile(), `${w}.jsx`);
 });
 

@@ -10,7 +10,8 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const BRIDGE = "../src/styles/shadcn-bridge.css";
 const NAMES = ["background", "foreground", "card", "card-foreground", "popover", "popover-foreground", "primary",
   "primary-foreground", "secondary", "secondary-foreground", "muted", "muted-foreground", "accent", "accent-foreground",
-  "destructive", "border", "input", "ring", "radius"];
+  "destructive", "destructive-foreground", "overlay", "border", "input", "ring", "radius", "sidebar", "sidebar-foreground", "sidebar-primary",
+  "sidebar-primary-foreground", "sidebar-accent", "sidebar-accent-foreground", "sidebar-border", "sidebar-ring"];
 
 test("every shadcn variable maps to a zella token", () => {
   assert.ok(existsSync(new URL(BRIDGE, import.meta.url)), "shadcn-bridge.css exists");
