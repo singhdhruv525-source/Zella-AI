@@ -15,7 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PageHeader } from "@/components/zv/PageHeader.jsx";
 import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
-import { cn } from "@/lib/utils";
+import { Notice } from "@/components/zv/Notice.jsx";
 import { humanize } from "./copy/labels";
 import { friendlyError, Select, num, rpc } from "./admin/adminOps";
 import { isCount } from "./admin/loadStatus";
@@ -158,24 +158,6 @@ export function useBusinessList({ active, authorized, search }) {
 // preview from 1 Dec): one card with the summary, search and Filters, then a paged table with a column for each fact
 // and an actions menu on each row. Choosing a row opens the business. Every filter (stage, industry, plan, problems,
 // sort) sits inside Filters.
-
-// a kit-styled notice inside the card: stale data, locations that couldn't be checked, the older list, missing details
-const NOTICE_TONES = {
-  warning: "tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)]",
-  info: "tw:border-border tw:bg-[var(--zella-alt)]",
-};
-function Notice({ tone = "info", icon, title, children, action, ...rest }) {
-  return (
-    <div role="status" {...rest} className={cn("zv tw:flex tw:flex-wrap tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-control)] tw:border tw:px-4 tw:py-3 tw:text-sm", NOTICE_TONES[tone])}>
-      <Icon name={icon} size="sm" className={tone === "warning" ? "tw:text-[var(--zella-warning)]" : "tw:text-muted-foreground"} />
-      <div className="tw:min-w-0 tw:flex-1 tw:basis-48">
-        {title && <strong className="tw:block tw:font-semibold tw:text-foreground">{title}</strong>}
-        {children}
-      </div>
-      {action}
-    </div>
-  );
-}
 
 // A column the server can sort by (zella_admin_businesses_page sorts by name, newest, oldest or problems only).
 // asc and desc are the server's sort names; a column with only asc goes back to the default (newest) when pressed again.
