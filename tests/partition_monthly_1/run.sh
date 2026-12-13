@@ -25,6 +25,16 @@ after_parent=$(fp parent)
 out=$($P -d "$DB" -f "$HERE/test.sql" 2>&1); code=$?
 echo "$out" | grep -oE 'PASS .*'
 [ $code -ne 0 ] && { echo "FAIL test: $(echo "$out" | grep -m3 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; fails=$((fails + 1)); }
+# two sessions inserting the same id at once (different months): the second waits for the first, then is refused
+dupid=$($P -d "$DB" -c "select gen_random_uuid()")
+( $P -d "$DB" -c "begin; insert into public.notifications (id, business_id, type, title, created_at) values ('$dupid', 'b3000000-0000-0000-0000-0000000000a1', 'race', 'A', now()); select pg_sleep(2); commit;" > /dev/null 2>&1 ) &
+sleep 0.5
+out=$($P -d "$DB" -c "insert into public.notifications (id, business_id, type, title, created_at) values ('$dupid', 'b3000000-0000-0000-0000-0000000000a1', 'race', 'B', now() - interval '200 days')" 2>&1)
+wait
+if echo "$out" | grep -q DUPLICATE_ID && [ "$($P -d "$DB" -c "select count(*) from public.notifications where id = '$dupid'")" = 1 ]; then
+  echo "PASS two sessions inserting one id at once: the second waits and is refused (DUPLICATE_ID)"
+else echo "FAIL concurrent duplicate id: $(echo "$out" | head -1)"; fails=$((fails + 1)); fi
+$P -d "$DB" -c "delete from public.notifications where type = 'race'" > /dev/null
 # a row written after the migration must survive the rollback
 $P -d "$DB" -c "insert into public.notifications (business_id, type, title) values ('b3000000-0000-0000-0000-0000000000a1', 'after', 'Written after the migration')" > /dev/null
 for i in 1 2; do out=$($P -d "$DB" -f "$REPO/sql/rollback/zella_partition_monthly_1_rollback.sql" 2>&1) || { echo "FAIL rollback run $i: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); }; done

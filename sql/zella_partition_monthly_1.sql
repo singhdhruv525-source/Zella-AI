@@ -47,6 +47,8 @@ begin
     if new.id is distinct from old.id then raise exception 'ID_IMMUTABLE' using errcode = '23505'; end if;
     return new;
   end if;
+  -- one insert of a given id at a time: a second one waits for the first to commit, then sees it (read committed)
+  perform pg_advisory_xact_lock(hashtextextended(tg_argv[0] || ':' || new.id::text, 0));
   execute format('select exists (select 1 from public.%I where id = $1)', tg_argv[0]) into dup using new.id;
   if dup then raise exception 'DUPLICATE_ID: %', tg_argv[0] using errcode = '23505'; end if;
   return new;
