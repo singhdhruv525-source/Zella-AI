@@ -111,4 +111,4 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is([data-slot=input], 
 }
 
 /* Search fields are controls: their edge uses the strong line (3:1, WCAG 1.4.11), not the hairline */
-html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-search, .ba-search, .zs-search) { border-color: var(--zella-border-strong); }
+html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-search, .ba-search, .zs-search):not(:focus-within) { border-color: var(--zella-border-strong); }
