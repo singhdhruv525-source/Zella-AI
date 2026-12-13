@@ -1405,7 +1405,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-ev.short .ba-ev-who { display: none; }
 
 /* Leads: pipeline board */
-.ba-lead-tools { margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
+.ba-lead-tools { position: relative; z-index: 5; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }   /* above the table, so the Columns menu opens over it */
 .ba-board { display: grid; grid-template-columns: repeat(5, minmax(210px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
 .ba-board-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-card); background: var(--ba-alt); }
 .ba-board-col > header { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
@@ -1695,6 +1695,9 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-lead-table .ba-cell-truncate { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 767px) {   /* a phone folds source and follow up under the name, so the table never scrolls sideways */
   .ba-lead-table .ba-wide { display: none; }
+  .ba-lead-table .zv-col-select { display: none; }   /* selecting many is a desk task; a phone acts on one lead */
+  .ba-lead-panel .zv-bulkbar { display: none; }   /* and a selection made at desk width can't be acted on unseen */
+  .ba-lead-tools .zv-colmenu { display: none; }   /* the detail columns fold under the name here, whatever is chosen */
   .ba-lead-head .ba-segment button { min-height: var(--zella-tap-min); }
   .ba-lead-table .ba-phone-only { display: block; }
   .ba-lead-kpis .td-trend { display: none; }

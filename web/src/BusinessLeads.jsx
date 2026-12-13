@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChipSelect } from "./ui/ChipSelect.jsx";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, avatarHue, initials, personName } from "./BusinessUI";
@@ -8,6 +8,8 @@ import { Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, clock, explain, use
 import { useServerPages, useSettled } from "./crm/paging";
 import { formatPhone } from "./lib/format";
 import { ZellaLoader } from "./ui/ZellaLoader.jsx";
+import { BulkBar, ColumnsMenu, SelectAll, SelectBox } from "./ui/table/TableKit.jsx";
+import { bulkSummary, withUnchanged, loadPrefs, savePrefs, toggleAll, toggleColumn, toggleRow, visibleColumns } from "./ui/table/tableView.js";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
@@ -90,6 +92,22 @@ function LeadCard({ p, tz, nameOf, onOpen }) {
   );
 }
 
+// The list view's columns: the lead's name is always shown; a person can show or hide the rest (Columns menu), and
+// "Added" and "Priority" start hidden. Kept per person, per business, in their own browser (tableView.js).
+export const LEAD_COLUMNS = [
+  { key: "lead", label: "Lead", locked: true },
+  { key: "stage", label: "Stage" },
+  { key: "source", label: "Source", wide: true },
+  { key: "owner", label: "Owner", wide: true },
+  { key: "last", label: "Last contact", wide: true },
+  { key: "next", label: "Next follow up", wide: true },
+  { key: "added", label: "Added", wide: true, hidden: true },
+  { key: "priority", label: "Priority", wide: true, hidden: true },
+];
+// Stages a group of leads can move to at once; Lost asks for a reason, so it stays one lead at a time.
+const BULK_STAGES = [["new", "New"], ["contacted", "Contacted"], ["qualified", "Qualified"], ["won", "Converted"]];
+const browserStore = () => { try { return window.localStorage; } catch { return null; } };
+
 /**
  * Show server-filtered leads as a paged list or the newest leads in each pipeline column.
  * Search settles before querying; a selected lead remains open when it leaves the page.
@@ -102,6 +120,14 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   const [source, setSource] = useState("all");
   const [assignee, setAssignee] = useState("all");
   const [opened, setOpened] = useState(null);   // the lead whose panel is open (kept if it leaves the page)
+  const prefsKey = `${workspace.id}:leads`;
+  const [prefs, setPrefs] = useState(() => loadPrefs(browserStore(), prefsKey));
+  const updatePrefs = (next) => { setPrefs(next); savePrefs(browserStore(), prefsKey, next); };
+  const shownCols = useMemo(() => visibleColumns(LEAD_COLUMNS, prefs.columns), [prefs.columns]);
+  const showCol = (key) => shownCols.some((c) => c.key === key);
+  const [selected, setSelected] = useState(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const canEdit = workspace.role !== "viewer";
   const roster = useRoster(workspace);
 
   // B3-03: filtered, counted and paged by the server across every lead this person may see. The board shows the
@@ -118,8 +144,31 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   const overdueCount = Number(data?.overdue_total) || 0;
   const columnCount = (key) => Number(data?.columns?.[key]) || 0;
   const openId = opened?.id ?? null;
-  const setOpenId = (id) => setOpened(id ? leads.find((p) => p.id === id) ?? null : null);
+  // while a bulk action runs no lead opens, so the panel's own actions can't race it
+  const setOpenId = (id) => { if (id && bulkBusy) return; setOpened(id ? leads.find((p) => p.id === id) ?? null : null); };
   const changed = () => reload();
+  // a selection belongs to the rows on screen: a new page, filter or view starts it again
+  const pageIds = leads.map((p) => p.id).join(",");
+  useEffect(() => { setSelected(new Set()); }, [pageIds, view]);
+  // and a new page, filter or search clears it at once, while the old rows may still be on screen, so a bulk action
+  // can never reach rows of the page being left
+  // the raw search, not the settled one, so typing clears the selection before the new results arrive
+  const selectionKey = [view, filter, source, assignee, (query ?? "").trim(), list.page].join("|");
+  useEffect(() => { setSelected(new Set()); }, [selectionKey]);
+  // Acts on each selected lead through the same server functions as the lead panel (the server checks every one),
+  // then says exactly how many changed (bulkSummary): never a success it didn't confirm.
+  // unchanged(lead): true when the lead already has the value; it is not sent, and the notice says how many
+  async function bulk(done, call, unchanged = null, unchangedText = "") {
+    const same = unchanged ? [...selected].filter((id) => unchanged(leads.find((p) => p.id === id))) : [];
+    const ids = [...selected].filter((id) => !same.includes(id));
+    setBulkBusy(true);
+    const results = await Promise.allSettled(ids.map((id) => call(id)));
+    const ok = results.filter((r) => r.status === "fulfilled" && !r.value?.error).length;
+    setBulkBusy(false);
+    onNotice?.(withUnchanged(ids.length ? bulkSummary(done, ids.length, ok, ids.length - ok) : null, same.length, unchangedText));
+    setSelected(new Set());
+    reload();
+  }
   const term = makeTerm(workspace);
   const filtered = Boolean(search) || filter !== "all" || source !== "all" || assignee !== "all";
   // Number cards: the server's own counts for this list (zella_leads_page), never made up.
@@ -157,6 +206,11 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
           options={[["all", "All"], ["follow", "Needs follow up"], ["overdue", `Overdue${overdueCount ? ` (${overdueCount})` : ""}`], ["mine", "Mine"]]} />
         <ChipSelect label="Source" value={source} onChange={setSource} lead={<Icon name="hub" size="sm" />}
           options={[["all", "All sources"], ...SOURCE_GROUPS]} />
+        {view === "list" && (
+          <ColumnsMenu columns={LEAD_COLUMNS} shown={shownCols}
+            onToggle={(key) => updatePrefs({ ...prefs, columns: toggleColumn(LEAD_COLUMNS, prefs.columns, key) })}
+            onReset={() => updatePrefs({ ...prefs, columns: null })} />
+        )}
         {roster.list.length > 0 && (
           <ChipSelect label="Assigned to" value={assignee} onChange={setAssignee} lead={<Icon name="person" size="sm" />}
             options={[["all", "Anyone"], ["none", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]} />
@@ -185,10 +239,14 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
           })}
         </div>
       ) : (
-        <section className="ba-panel">
-          <div className="ba-table-wrap" tabIndex={0}>
+        <section className="ba-panel ba-lead-panel">
+          <div className={`ba-table-wrap${list.loading ? " zv-table-busy" : ""}`} tabIndex={0} aria-busy={list.loading || undefined}>
             <table className="ba-table ba-lead-table">
-              <thead><tr><th>Lead</th><th>Stage</th><th className="ba-wide">Source</th><th className="ba-wide">Owner</th><th className="ba-wide">Last contact</th><th className="ba-wide">Next follow up</th><th className="col-actions"><span className="zv-visually-hidden">Actions</span></th></tr></thead>
+              <thead><tr>
+                {canEdit && <th className="zv-col-select"><SelectAll disabled={bulkBusy} selected={selected} ids={leads.map((p) => p.id)} noun="leads" onToggleAll={() => setSelected(toggleAll(selected, leads.map((p) => p.id)))} /></th>}
+                {shownCols.map((c) => <th key={c.key} className={c.wide ? "ba-wide" : undefined}>{c.label}</th>)}
+                <th className="col-actions"><span className="zv-visually-hidden">Actions</span></th>
+              </tr></thead>
               <tbody>
                 {leads.map((p) => {
                   const name = personName(p) ?? "Unnamed";
@@ -198,13 +256,16 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                   const canCall = Boolean(p.phone) && !p.do_not_contact && !p.do_not_call;
                   const canEmail = Boolean(p.email) && !p.do_not_contact && !p.do_not_email;
                   return (
-                    <tr key={p.id} onClick={() => setOpenId(p.id)}>
+                    <tr key={p.id} onClick={() => setOpenId(p.id)} className={selected.has(p.id) ? "zv-row-selected" : undefined}>
+                      {canEdit && <td className="zv-col-select"><SelectBox disabled={bulkBusy} checked={selected.has(p.id)} label={`Select ${name}`} onChange={() => setSelected(toggleRow(selected, p.id))} /></td>}
                       <td><div className="ba-person"><div className={`ba-avatar sm ${avatarHue(name)}`} aria-hidden="true">{initials(name)}</div><div><button type="button" className="ba-namebtn strong ba-cell-truncate" title={name} onClick={(e) => { e.stopPropagation(); setOpenId(p.id); }}>{name}</button>{p.priority && p.priority !== "normal" && <> <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill></>}<small className="ba-cell-truncate" title={p.phone ? formatPhone(p.phone) : p.email ?? ""}>{p.phone ? formatPhone(p.phone) : p.email ?? ""}</small><small className="ba-phone-only">{sourceName(p.source)}, {p.assigned_to ? roster.nameOf[p.assigned_to] ?? "Team member" : "Unassigned"}</small><small className="ba-phone-only">{isOverdue(p) ? "Overdue" : p.next_follow_up_at ? `Next ${when(p.next_follow_up_at, tz)}` : "No follow up planned"}, {p.last_contacted_at ? `contacted ${timeAgo(p.last_contacted_at)}` : "never contacted"}</small></div></div></td>
-                      <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : stage === "new" ? "info" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>
-                      <td className="ba-wide">{sourceName(p.source)}</td>
-                      <td className="ba-wide"><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>
-                      <td className="ba-wide">{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Never</span>}</td>
-                      <td className="ba-wide">{isOverdue(p) ? <span className="ba-flag danger"><Icon name="schedule" size="sm" />Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>
+                      {showCol("stage") && <td><Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : stage === "new" ? "info" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill></td>}
+                      {showCol("source") && <td className="ba-wide">{sourceName(p.source)}</td>}
+                      {showCol("owner") && <td className="ba-wide"><Assignee id={p.assigned_to} nameOf={roster.nameOf} /></td>}
+                      {showCol("last") && <td className="ba-wide">{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Never</span>}</td>}
+                      {showCol("next") && <td className="ba-wide">{isOverdue(p) ? <span className="ba-flag danger"><Icon name="schedule" size="sm" />Overdue{p.next_follow_up_at ? `, ${formatDay(p.next_follow_up_at, tz)}` : ""}</span> : p.next_follow_up_at ? when(p.next_follow_up_at, tz) : <span className="ba-muted">Not planned</span>}</td>}
+                      {showCol("added") && <td className="ba-wide">{p.created_at ? formatDay(p.created_at, tz) : <span className="ba-muted">Not recorded</span>}</td>}
+                      {showCol("priority") && <td className="ba-wide">{p.priority && p.priority !== "normal" ? <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill> : "Normal"}</td>}
                       <td className="col-actions">
                         {canCall
                           ? <a className="ba-btn sm" href={`tel:${p.phone}`} onClick={(e) => e.stopPropagation()} aria-label={`Call ${name}`}><Icon name="call" size="sm" /><span className="ba-btn-label">Call</span></a>
@@ -218,7 +279,22 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
               </tbody>
             </table>
           </div>
-          <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading}
+          {canEdit && (
+            <BulkBar count={selected.size} busy={bulkBusy} onClear={() => setSelected(new Set())}>
+              {roster.list.length > 0 && (
+                <ChipSelect label="Assign to" value="" disabled={bulkBusy} lead={<Icon name="person" size="sm" />}
+                  options={[["", "Choose"], ["none", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]}
+                  onChange={(v) => v && bulk("Owner changed", (id) => supabase.rpc("zella_assign_lead", { p_customer_id: id, p_user_id: v === "none" ? null : v }),
+                    (p) => (p?.assigned_to ?? "none") === v, "already had that owner")} />
+              )}
+              <ChipSelect label="Move to" value="" disabled={bulkBusy} lead={<Icon name="swap_horiz" size="sm" />}
+                options={[["", "Choose"], ...BULK_STAGES]}
+                onChange={(v) => v && bulk("Stage changed", (id) => supabase.rpc("zella_set_lead_stage", { p_customer_id: id, p_stage: v }),
+                  (p) => Boolean(p) && leadStage(p) === v, "already had that stage")} />
+              {bulkBusy && <span className="ba-muted" role="status">Updating…</span>}
+            </BulkBar>
+          )}
+          <Pager page={list.page} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading || bulkBusy}
             onPage={(n) => (n > list.page ? list.next() : list.prev())} noun="lead" />
         </section>
       )}

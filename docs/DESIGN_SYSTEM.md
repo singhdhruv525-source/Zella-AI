@@ -472,6 +472,30 @@ Leads is the first (`web/src/BusinessLeads.jsx`, tested in `web/tests/crmLeads.t
   the row action becomes a 44px icon button with its name kept for screen readers, so the table never scrolls
   sideways.
 
+## Professional tables (owner, 12 Dec 2026: "professional, real", like the big CRMs)
+
+Every CRM list moves to these shared parts (`web/src/ui/table/`): the rules in `tableView.js` (unit tested in
+`web/tests/tableView.test.mjs`), the parts in `TableKit.jsx`, the look in `tableKit.css` (tokens only).
+
+- **Sort:** `SortHeader` is a button inside the `<th>`, which carries `aria-sort`. A click sorts ascending, then
+  descending, then back to the page's default. Until a header is clicked, the default order's column (`fallback`)
+  reads as sorted, so a screen reader hears it. Sorting is always done by the server, so it covers every record, not
+  just the page shown (Clients today: the server sorts every client and the page loads the first 1,000 in that order,
+  with a notice saying so, until server paging in #786; Leads once its server function takes a sort).
+- **Columns:** `ColumnsMenu` lists the columns as checkboxes. The record's name is locked on; some columns start
+  hidden. A person's choice is kept in their own browser, per business and page (`loadPrefs`/`savePrefs`): a
+  convenience that never breaks the page if storage is blocked.
+- **Select many:** a select box per row and a select all for the page (with the mixed state). While rows are ticked,
+  `BulkBar` shows how many and the actions. Each action calls the same server function as one record (the server checks
+  every one), and the notice says only what the server confirmed (`bulkSummary`: "Owner changed for 3 of 4 leads.
+  1 couldn't be changed; try again."). Viewers get no select boxes. A new page, filter, search or view clears the selection at once, and
+  while a bulk action runs the select boxes and the pager are disabled. The Columns button is a disclosure
+  (`aria-expanded`, `aria-controls`), not an ARIA menu. On a phone the Columns menu hides (the detail columns fold under the name
+  there). A bulk change skips rows that already have the value and says how many ("1 already had that owner."), and
+  while it runs no row opens. A list reading a new sort or page dims its rows and marks them busy (`.zv-table-busy`).
+  On a phone the select column and the bulk bar hide; a phone acts on one record at a time. Each select box sits in a
+  label at least 24 by 24 px, so the target meets WCAG 2.5.8 while the box stays small.
+
 ## Shared components (every new admin page uses these)
 
 All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styles/components.css`.

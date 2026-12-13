@@ -1,0 +1,42 @@
+/* The professional table's parts (TableKit.jsx). Tokens only (UX-13). */
+.zv-sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: inherit; cursor: pointer; white-space: nowrap; }
+.zv-sort .ba-icon { font-size: 14px; color: var(--zella-text-faint); }
+.zv-sort.on, .zv-sort.on .ba-icon { color: var(--zella-text); }
+.zv-sort:hover .ba-icon { color: var(--zella-text-secondary); }
+.zv-sort:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; border-radius: var(--zella-radius-sm); }
+.zv-th-end { text-align: right; }
+
+.zv-colmenu { position: relative; z-index: 40; }
+.zv-colmenu-panel {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 220px; margin: 0; padding: var(--zella-space-2) var(--zella-space-3);
+  border: 1px solid var(--zella-border); border-radius: var(--zella-radius-md); background: var(--zella-card); box-shadow: var(--zella-shadow-pop);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.zv-colmenu-panel legend { float: left; width: 100%; padding: var(--zella-space-1) 0; color: var(--zella-text-secondary); font-size: var(--zella-text-xs); font-weight: 500; }
+.zv-colmenu-panel label { display: flex; align-items: center; gap: var(--zella-space-2); min-height: 36px; font-size: var(--zella-text-sm); cursor: pointer; }
+.zv-colmenu-panel input { accent-color: var(--zella-primary); }
+.zv-colmenu-panel label.locked { color: var(--zella-text-secondary); cursor: default; }
+.zv-colmenu-panel .ba-link { align-self: flex-start; margin-top: var(--zella-space-1); }
+
+.zv-select-hit { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; cursor: pointer; }
+.zv-select { width: 18px; height: 18px; margin: 0; accent-color: var(--zella-primary); cursor: pointer; }
+td.zv-col-select, th.zv-col-select { width: 1%; padding-right: 0; }
+
+.zv-bulkbar {
+  position: sticky; bottom: var(--zella-space-3); z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: var(--zella-space-3);
+  margin: var(--zella-space-3); padding: var(--zella-space-2) var(--zella-space-4); border: 1px solid var(--zella-border-strong);
+  border-radius: var(--zella-radius-md); background: var(--zella-card); box-shadow: var(--zella-shadow-pop);
+}
+.zv-bulkbar strong { font-size: var(--zella-text-sm); font-weight: 600; }
+.zv-bulkbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--zella-space-3); flex: 1 1 auto; }
+
+@media (max-width: 767px) {
+  .zv-select { width: 22px; height: 22px; }
+  .zv-colmenu-panel label { min-height: var(--zella-tap-min); }
+  .zv-colmenu > .ba-btn, .zv-colmenu-panel .ba-link, .zv-sort { min-height: var(--zella-tap-min); }
+  .zv-bulkbar { bottom: calc(var(--zella-space-3) + 64px); }
+}
+/* a ticked row: a quiet surface, never the open-row tint (DESIGN_SYSTEM Tables) */
+tr.zv-row-selected > td { background: var(--zella-alt); }
+/* a list reading a new sort or page: the rows shown stay, dimmed and marked busy, until the new ones arrive */
+.zv-table-busy { opacity: 0.6; }

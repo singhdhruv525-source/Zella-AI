@@ -102,7 +102,7 @@ test("the New card's note says only what its count means (a stage), and long nam
 
 test("the lead's name is a real button that opens it; the row is not a fake control", () => {
   assert.match(src, /<button type="button" className="ba-namebtn strong ba-cell-truncate" title=\{name\} onClick=\{\(e\) => \{ e\.stopPropagation\(\); setOpenId\(p\.id\); \}\}>\{name\}<\/button>/);
-  assert.match(src, /<tr key=\{p\.id\} onClick=\{\(\) => setOpenId\(p\.id\)\}>/);
+  assert.match(src, /<tr key=\{p\.id\} onClick=\{\(\) => setOpenId\(p\.id\)\}[ >]/);
 });
 
 test("on a phone the List and Board switch is a 44px target", () => {
