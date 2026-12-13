@@ -428,6 +428,74 @@ colors, no industry branch). Approved mock-up: the email and PDF mock-up of 2 De
 - **Documents** (receipts and confirmations): one US Letter page in the same palette
   (`_shared/businessDocuments.js`), printed or saved as PDF from the `/documents` page; amounts from stored cents.
 
+## Loading and empty states (owner, 13 Dec 2026)
+
+One loader and one empty state for the admin dashboard, the CRM, settings and setup. New and fixed pages use only
+these; pages still on their own pieces (for example `LoadState` in `BusinessScheduling.jsx` and the phone `Skeleton` in
+`navigation/PhoneNav.jsx`) move over as the page by page fix reaches them.
+
+- **`ZellaLoader`** (`web/src/ui/ZellaLoader.jsx`, styles in `web/src/styles/zella-loader.css`): the logo's two bars
+  (`--zella-bar-1` #FF4F2E, `--zella-bar-2` #FD9C88, the proportions of `public/brand/zella-two-bars.svg`) moving up
+  and down in turn. It shows only after 300 ms (`LOADER_DELAY_MS`, `web/src/ui/loaderLogic.js`), so a fast load shows
+  nothing. `size="page"` for a whole page, `inline` (default) in a card. `label` is read by screen readers and shown
+  under the bars only when it says more than "Loading" ("Checking your sign in"). Still for people who turn motion off.
+- **`EmptyState`** (`web/src/ui/EmptyState.jsx`): an icon tile, what is missing, one line on why it matters, and the
+  action that fixes it (`action`, `secondary`). `compact` inside a card. Never "Not available" or a blank box.
+- The older helpers (`Loading` and `Empty` in `BusinessApp.jsx`, `BusinessShared.jsx`, `business/shared.jsx`,
+  `settings/SettingsKit.jsx`, `onboarding/kit.jsx`) now render these two, so every page that used them changed at once.
+- **Plain words for codes** (`web/src/copy/plainWords.js`): `setupStageWords` turns `businesses.onboarding_status`
+  into words ("Business details saved"); an unknown code reads "Setup in progress", never the code.
+
+## Number cards (owner, 13 Dec 2026: "nothing should be plain")
+
+Every number card has a small tinted icon tile (`--zella-primary-soft` behind a `--zella-primary` icon, 32 px,
+`--zella-radius-sm`) beside its label, with the number below and its change under it. This replaces the 25 Nov 2026 rule
+of a small grey icon with no tile. Done in the CRM (Today's cards and the shared `crm-kpi-glyph`); the admin dashboard's
+metric cards change in the admin page pass, and until then they keep their current look. A card that failed to load says "Couldn't load"; one whose
+source isn't set up says "Not set up yet"; neither ever shows "Not available". No change line under two empty weeks.
+
+## CRM list pages (owner, 12 Dec 2026: "how real admin dashboard and CRM works")
+
+The approved Leads mock-up is the pattern for every CRM list page, built like the big CRMs, in the Zella Voice look.
+Leads is the first (`web/src/BusinessLeads.jsx`, tested in `web/tests/crmLeads.test.mjs`).
+
+- **Order:** page heading with the List and Board switch, then a row of number cards, then the quick tabs and filters,
+  then the table. The table is the default view; the board is one click away.
+- **Number cards:** the server's own counts only (for Leads, `zella_leads_page_sorted`: `columns` and `overdue_total`),
+  each with a tinted tile whose tone says what it means (`.td-kpi-icon.tone-info`, `-warning`, `-danger`,
+  `-success`) and one short note. A note that names people uses the business's own word (`term("customers")`),
+  never an industry branch in code (BIZ-10).
+- **Table:** tinted initials, the name (a button that opens the record) and phone, the stage as a pill, then the details; one action per row (Call, or
+  Email when there is no phone) in `col-actions`, which never opens the row. Empty values follow Writing: "Never"
+  for a time, "Not planned" for a follow up.
+- **Phone (767px and under, with the phone navigation):** the detail columns fold into two lines under the name (source and owner; next follow up and last contact) (`.ba-wide`, `.ba-phone-only`) and
+  the row action becomes a 44px icon button with its name kept for screen readers, so the table never scrolls
+  sideways.
+
+## Professional tables (owner, 12 Dec 2026: "professional, real", like the big CRMs)
+
+Every CRM list moves to these shared parts (`web/src/ui/table/`): the rules in `tableView.js` (unit tested in
+`web/tests/tableView.test.mjs`), the parts in `TableKit.jsx`, the look in `tableKit.css` (tokens only).
+
+- **Sort:** `SortHeader` is a button inside the `<th>`, which carries `aria-sort`. A click sorts ascending, then
+  descending, then back to the page's default. Until a header is clicked, the default order's column (`fallback`)
+  reads as sorted, so a screen reader hears it. Sorting is always done by the server, so it covers every record, not
+  just the page shown (Leads: `zella_leads_page_sorted`; Clients: `zella_clients_page`, which also searches and pages
+  every client, with no 1,000 limit). Empty values (never contacted, no follow up) always sort last.
+- **Columns:** `ColumnsMenu` lists the columns as checkboxes. The record's name is locked on; some columns start
+  hidden. A person's choice is kept in their own browser, per business and page (`loadPrefs`/`savePrefs`): a
+  convenience that never breaks the page if storage is blocked.
+- **Select many:** a select box per row and a select all for the page (with the mixed state). While rows are ticked,
+  `BulkBar` shows how many and the actions. Each action calls the same server function as one record (the server checks
+  every one), and the notice says only what the server confirmed (`bulkSummary`: "Owner changed for 3 of 4 leads.
+  1 couldn't be changed; try again."). Viewers get no select boxes. A new page, filter, search or view clears the selection at once, and
+  while a bulk action runs the select boxes and the pager are disabled. The Columns button is a disclosure
+  (`aria-expanded`, `aria-controls`), not an ARIA menu. On a phone the Columns menu hides (the detail columns fold under the name
+  there). A bulk change skips rows that already have the value and says how many ("1 already had that owner."), and
+  while it runs no row opens. A list reading a new sort or page keeps its rows at full contrast, shows a bar along the top edge and marks them busy (`.zv-table-busy`).
+  On a phone the select column and the bulk bar hide; a phone acts on one record at a time. Each select box sits in a
+  label at least 24 by 24 px, so the target meets WCAG 2.5.8 while the box stays small.
+
 ## Shared components (every new admin page uses these)
 
 All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styles/components.css`.
@@ -528,7 +596,8 @@ for dialogs that open outside it), so the CRM does not change. A shared componen
   heads, code lines, small notes).
 - **Icons (A1):** Refresh, New, Add, Back, Continue, Close and every tick are Material Symbols (`refresh`, `add`,
   `arrow_back`, `arrow_forward`, `close`, `check`, `priority_high`), never typed symbols; the words stay.
-- **Stat icons and the selected card (A11, A39):** stat icons are plain grey at 22px with no coloured tile; the
+- **Stat icons and the selected card (A11, A39):** stat icons are plain grey at 22px with no coloured tile until the
+  admin pass moves them to tinted tiles ("Number cards", 13 Dec 2026); the
   selected count card is the soft tint with a hairline, like the selected tab.
 - **Danger (A12, A13):** a danger action on a row or card is a quiet button with red text (36px, border
   `--zella-border-strong`); only the confirm button in its dialog is full red, and the dialog keeps its normal border.
@@ -699,7 +768,7 @@ Classic and the Zella Voice theme stay; no feature, section or order changed.
 - **The accent means today or current:** `--crm-accent` is the look's primary (mocha in Classic, copper or the
   picture's copper in Glass) and coral `#FF4F2E` in the Zella Voice theme, where the primary is midnight.
 - **Icons:** number cards carry a 16px icon in the faint text colour next to the label (`.crm-kpi-label`,
-  `.crm-kpi-glyph`), never a coloured tile (Calendar, Tables, Spam protection, the check ins columns). Icons in lists
+  `.crm-kpi-glyph`); since 13 Dec 2026 that icon sits in a tinted tile (see "Number cards"). Icons in lists
   (`.ba-thread-icon`: Integrations cards, Inbox, Messages and other rows) sit in a neutral `--zella-subtle` box with
   secondary text; red (`.bad`) stays only for failed or missed.
 - **Charts:** soft grey bars (the text colour at 50%) with the latest day or today in the accent: Spam protection's
@@ -733,8 +802,8 @@ and the Zella Voice brand are kept; no feature, section or order changed. Files:
 Today section of `web/src/BusinessApp.css`, and `web/src/styles/crm-polish.css` (every rule scoped to the CRM root,
 loaded last from `web/src/main.jsx`).
 
-- **Number cards:** a label, the figure (32px, weight 500, tabular) and its change; a small 18px icon in the faint
-  text colour, no coloured tile.
+- **Number cards:** a label, the figure (32px, weight 500, tabular) and its change; the icon sits in a tinted tile
+  since 13 Dec 2026 (see "Number cards", which replaces the earlier plain icon).
 - **Colour means something:** list and feed icons sit in a neutral 32px box (`--zella-subtle`, secondary text);
   only a missed call (danger) and a call handed to a person (warning) keep a colour. "To review" counts are plain
   danger text, not a bubble. The top guests mark uses the secondary text colour.

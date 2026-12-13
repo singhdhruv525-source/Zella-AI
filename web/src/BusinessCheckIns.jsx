@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { ChipSelect } from "./ui/ChipSelect.jsx";
+import { ZellaLoader } from "./ui/ZellaLoader.jsx";
 import { supabase } from "./supabase";
 import { Field, Icon, Pill, personName } from "./BusinessUI";
 import { dayRange, formatTime } from "./businessTime";
@@ -76,12 +78,11 @@ const Card = ({ a, column, data, working, nowMs, onOpenPerson, tz, staffName, st
       </div>
 
       {column !== "done" && staff.length > 0 && (
-        <label className="ba-select ba-item-staff"><span>Provider</span>
-          <select value={a.staff_id ?? ""} disabled={busy} onChange={(e) => e.target.value && act(a, "assign", "Provider assigned.", { staffId: e.target.value })}>
-            <option value="">Not assigned</option>
-            {staff.filter((m) => m.is_active || m.id === a.staff_id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-        </label>
+        <div className="ba-item-staff">
+          <ChipSelect label="Provider" value={a.staff_id ?? ""} disabled={busy} lead={<Icon name="badge" size="sm" />}
+            onChange={(v) => v && act(a, "assign", "Provider assigned.", { staffId: v })}
+            options={[...(a.staff_id ? [] : [["", "Not assigned"]]), ...staff.filter((m) => m.is_active || m.id === a.staff_id).map((m) => [m.id, m.name])]} />
+        </div>
       )}
 
       {reasonFor?.id === a.id ? (
@@ -189,16 +190,12 @@ export function CheckInsPage({ workspace, refreshKey, onNotice, onOpenPerson, on
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Name, phone or ${term("appointment").toLowerCase()}`} />
         </label>
         {staff.length > 0 && (
-          <label className="ba-select"><span>Provider</span>
-            <select value={provider} onChange={(e) => setProvider(e.target.value)}>
-              <option value="all">Everyone</option><option value="none">Not assigned</option>
-              {staff.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          </label>
+          <ChipSelect label="Provider" value={provider} onChange={setProvider} lead={<Icon name="badge" size="sm" />}
+            options={[["all", "Everyone"], ["none", "Not assigned"], ...staff.map((m) => [m.id, m.name])]} />
         )}
       </div>
       <Notice error={error} onRetry={reload} />
-      {loading && !data ? <p className="ba-muted">Loading…</p> : (
+      {loading && !data ? <ZellaLoader /> : (
         <div className="ba-columns four">
           <Column cardProps={{ data, working, nowMs, onOpenPerson, tz, staffName, staff, reasonFor, setReasonFor, setMoving, act }} title="Expected" icon="schedule" items={groups.expected} column="expected" emptyText={`No more ${term("appointments").toLowerCase()} expected today.`} />
           <Column cardProps={{ data, working, nowMs, onOpenPerson, tz, staffName, staff, reasonFor, setReasonFor, setMoving, act }} title="Waiting now" icon="hourglass_top" items={groups.waiting} column="waiting" emptyText="Nobody is waiting." />

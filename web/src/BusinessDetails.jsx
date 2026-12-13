@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { ZellaLoader } from "./ui/ZellaLoader";
 import "./OwnerPages.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Icon } from "./BusinessUI";
@@ -12,7 +13,7 @@ import { checksOf, journeyOf, nextStepOf, statusOf } from "./business/journey.js
 import { billingHint, groupedTabs, sectionHints } from "./business/sections.js";
 import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError, rpc, useLoad } from "./admin/adminOps";
-import { DAYS, Empty } from "./business/shared";
+import { DAYS } from "./business/shared";
 import { DEFAULT_TAB, DETAIL_TABS } from "./business/tabs";
 import OverviewTab from "./business/OverviewTab";
 import ConfigurationTab from "./business/ConfigurationTab";
@@ -121,7 +122,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   }
 
   if (loading && !data) {
-    return <section className="owner-page"><Empty>Loading business…</Empty></section>;
+    return <section className="owner-page"><ZellaLoader size="page" label="Loading business" /></section>;
   }
 
   if (error && !data) {

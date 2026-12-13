@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChipSelect } from "./ui/ChipSelect.jsx";
 import { DATA_RIGHTS_ROLES, PersonDataRights } from "./BusinessDataRights";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
@@ -347,12 +348,8 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
             </div>
             <div className="ba-inbox-controls">
               {roster.list.length > 0 && (
-                <label className="ba-select"><span>Assigned to</span>
-                  <select value={person.assigned_to ?? ""} disabled={busy} onChange={(e) => assignTo(e.target.value)}>
-                    <option value="">Unassigned</option>
-                    {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-                  </select>
-                </label>
+                <ChipSelect label="Assigned to" value={person.assigned_to ?? ""} disabled={busy} missing="Team member" onChange={assignTo} lead={<Icon name="person" size="sm" />}
+                  options={[["", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]} />
               )}
               {usualProvider && <span className="ba-muted">Usually sees {usualProvider}</span>}
             </div>
