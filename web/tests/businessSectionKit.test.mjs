@@ -469,7 +469,7 @@ test("Languages and Voice are kit cards with the same reads, saves, plan rules, 
 test("Add ons is a kit card with the same saves, keys, reasons and confirm boxes; a failed read is an error with Try again", () => {
   const a = src("admin/BusinessAddons.jsx");
   assert.match(a, /<Card className="tw:min-w-0" aria-labelledby="po-bao-title">/);
-  assert.match(a, /<StateView state="error" title="Add ons didn't load" detail=\{`\$\{error\} Nothing was changed\.`\} onRetry=\{load\} \/>/);
+  assert.match(a, /<StateView state="error" title="Add ons didn't load" detail=\{`\$\{error\} Nothing was changed\.`\} onRetry=\{load\} retrying=\{retrying\} \/>/);
   assert.match(a, /disabled=\{busy \|\| reason\.trim\(\)\.length < 5 \|\| numbers\.length < need\}/);
   assert.match(a, /<Confirm id="po-bao-confirm"/);
   // the confirm box is declared once at the top (an inline one would lose the reason's focus on every key)
@@ -934,4 +934,22 @@ test("A section the Settings menu focuses shows a focus ring for keyboard users 
   const kit = src("business/kit.jsx");
   const section = kit.slice(kit.indexOf("export function Section"), kit.indexOf("export function Missing"));
   assert.match(section, /tw:scroll-mt-4 tw:outline-none tw:focus-visible:ring-\[3px\] tw:focus-visible:ring-ring/);
+});
+
+test("Locations: a refresh shows Loading, not the last read as current (CodeAnt on #816, UX-1)", () => {
+  const a = src("business/locationsApi.js");
+  assert.match(a, /\[id\]: \{ at: tick,/);
+  assert.match(a, /Object\.fromEntries\(Object\.entries\(reads\)\.filter\(\(\[, r\]\) => r\.at === tick\)\)/);
+});
+
+test("Locations: the resume date of a pause is the location's own day (CodeAnt on #816)", () => {
+  const t = src("business/LocationsTab.jsx");
+  assert.match(t, /until \$\{zoneDay\(l\.paused_until, l\.time_zone\)\}/);
+});
+
+test("Close a location: only active numbers are held (the server holds status active only) (CodeAnt on #816)", () => {
+  const c = src("business/LocationClose.jsx");
+  assert.match(c, /const held = nums\.filter\(\(x\) => x\?\.status === "active"\);/);
+  assert.match(c, /\{held\.length \? held\.map\(\(x\) => \(/);
+  assert.match(c, /held\.length > 0 && \["call", `\$\{held\.map/);
 });

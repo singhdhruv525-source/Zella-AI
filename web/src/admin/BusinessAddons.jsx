@@ -44,9 +44,15 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
   const key = useRef(null);
   const [numbers, setNumbers] = useState([]);
 
+  // only the newest read lands, and Try again is off while one runs (UX-4)
+  const asked = useRef(0);
+  const [retrying, setRetrying] = useState(false);
   const load = useCallback(async () => {
+    const mine = ++asked.current;
+    setRetrying(true);
     try {
       const [q, c] = await Promise.all([callOwnerFunction("business_addons_quote", { businessId }), callOwnerFunction("pricing_catalog").catch(() => null)]);
+      if (mine !== asked.current) return;
       if (q?.available === false) { setQuote(null); return; }
       // an incomplete answer is an error, never "no add ons yet"
       if (!readQuote(q)) { setQuote(false); setError("The add ons answer was incomplete, so they can't be shown."); return; }
@@ -54,10 +60,11 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
       setCatalog(c && c.available !== false ? readPriceList(c) : null);
       setError("");
     } catch (e) {
+      if (mine !== asked.current) return;
       if (isUnknownAction(e) || e?.status === 503) { setQuote(null); return; }
       if (e?.code === "PLAN_REQUIRED") { setQuote(false); setError("No plan is saved yet, so there are no add ons."); return; }
       setQuote(false); setError(addonRefusal(e).replace(" Nothing was changed.", ""));
-    }
+    } finally { if (mine === asked.current) setRetrying(false); }
   }, [businessId]);
   useEffect(() => { Promise.resolve().then(load); }, [load]);
 
@@ -116,7 +123,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
       {quote === undefined ? <StateView state="loading" rows={2} />
         : quote === null ? <p className={muted}>Add ons aren't on this server yet.</p>
           : quote === false ? (error.startsWith("No plan") ? <p className={muted}>{error}</p>
-            : <StateView state="error" title="Add ons didn't load" detail={`${error} Nothing was changed.`} onRetry={load} />)
+            : <StateView state="error" title="Add ons didn't load" detail={`${error} Nothing was changed.`} onRetry={load} retrying={retrying} />)
             : (
               <>
                 {v.notices.length > 0 && <ul className="tw:m-0 tw:list-disc tw:ps-5 tw:text-sm" role="note">{v.notices.map((t) => <li key={t}>{t}</li>)}</ul>}
@@ -158,8 +165,8 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
                 {replace && (
                   <Confirm id="po-bao-replace" title="Ask for a replacement number?">
                     <p className={muted}>The failed order stays on record. Nothing is bought until another owner approves the new request.</p>
-                    <NumberPicker need={1} chosen={replace.picked} onChange={(picked) => setReplace((r) => ({ ...r, picked }))} disabled={busy} />
-                    <label className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">What the business asked for</span><input className={FIELD} value={replace.reason} maxLength={300} onChange={(e) => setReplace((r) => ({ ...r, reason: e.target.value }))} disabled={busy} /></label>
+                    <NumberPicker need={1} chosen={replace.picked} onChange={(picked) => setReplace((r) => ({ ...r, picked, key: newKey() }))} disabled={busy} />
+                    <label className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">What the business asked for</span><input className={FIELD} value={replace.reason} maxLength={300} onChange={(e) => setReplace((r) => ({ ...r, reason: e.target.value, key: newKey() }))} disabled={busy} /></label>
                     <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
                       <Button type="button" variant="ghost" onClick={() => setReplace(null)} disabled={busy}>Go back</Button>
                       <Button type="button" variant="outline" onClick={askReplacement} disabled={busy || replace.picked.length !== 1 || replace.reason.trim().length < 5}>{busy ? "Asking…" : "Ask for this number"}</Button>

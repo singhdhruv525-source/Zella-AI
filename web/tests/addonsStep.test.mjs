@@ -305,3 +305,16 @@ test("a discount waiting with nothing taken off yet says it isn't in the total; 
   assert.equal(v.waitingInTotal, false);
   assert.match(src("admin/BusinessAddons.jsx"), /v\.pending && v\.waitingInTotal/);
 });
+
+test("Replacement number: a changed number or reason gets a new request key; an unchanged retry keeps it (CodeAnt on #816)", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /onChange=\{\(picked\) => setReplace\(\(r\) => \(\{ \.\.\.r, picked, key: newKey\(\) \}\)\)\}/);
+  assert.match(c, /onChange=\{\(e\) => setReplace\(\(r\) => \(\{ \.\.\.r, reason: e\.target\.value, key: newKey\(\) \}\)\)\}/);
+});
+
+test("Add ons: Try again is off while a read runs, and only the newest read lands (CodeAnt on #816, UX-4)", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /const mine = \+\+asked\.current;\s*setRetrying\(true\);/);
+  assert.match(c, /if \(mine !== asked\.current\) return;/);
+  assert.match(c, /onRetry=\{load\} retrying=\{retrying\}/);
+});

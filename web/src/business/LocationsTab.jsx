@@ -27,6 +27,12 @@ import { BodyState, EmptyBlock, Facts, Notice, RowMenu, Section, StatCard, Timel
 import { wentLive } from "./sectionKit.js";
 
 const addressText = (a) => (a ? [a.line1, a.line2, a.city, [a.state, a.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "");
+// the pause ends at midnight in the location's own zone (PausePopup, zoneMidnight), so its day is read there
+const zoneDay = (iso, zone) => {
+  const opts = { month: "short", day: "numeric" };
+  try { return new Date(iso).toLocaleDateString("en-US", { ...opts, timeZone: zone || screenZone() }); }
+  catch { return new Date(iso).toLocaleDateString("en-US", { ...opts, timeZone: screenZone() }); }
+};
 const timeAt = (ms) => new Date(ms).toLocaleTimeString("en-US", { timeZone: screenZone(), hour: "numeric", minute: "2-digit" });
 
 export function StateTag({ state }) {
@@ -371,7 +377,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
     const showBtn = act && (v.action === "phone" || canEdit || (canManage && ["test_call", "go_live", "order", "choose"].includes(v.action)));
     next = <Notice tone="warning" icon="flag" title={`${v.title}.`.replace(/\.\.$/, ".")} action={showBtn && <Button type="button" variant={mainVariant} size="sm" onClick={act}>{v.button}</Button>}>{v.body}</Notice>;
   } else if (st === "paused") {
-    next = <Notice tone="warning" icon="pause_circle" title={`Paused${l.paused_until ? ` until ${new Date(l.paused_until).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric" })}` : ""}.`}
+    next = <Notice tone="warning" icon="pause_circle" title={`Paused${l.paused_until ? ` until ${zoneDay(l.paused_until, l.time_zone)}` : ""}.`}
       action={canManage && <Button type="button" variant={mainVariant} size="sm" onClick={() => setDialog({ kind: "resume" })}>Resume {l.name}</Button>}>
       Callers hear {l.name} is closed for now and can leave a message. No new {terms.appointments}.
     </Notice>;

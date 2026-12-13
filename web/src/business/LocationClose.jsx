@@ -124,6 +124,8 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const blocked1 = l.is_main || open.length === 1;
   const billing = closeBilling(l, l.name, locs.allowance);
   const nums = l.numbers ?? [];
+  // closing holds active numbers only (zella_location_close), so only those are shown as held
+  const held = nums.filter((x) => x?.status === "active");
   const tiles = closeTiles(preview, card?.staff, nums.length);
   const tile = (v, bad) => (v === null ? (bad ? "Not available" : "…") : v);
   const bookings = preview?.bookings ?? [];
@@ -195,11 +197,11 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       {cancelClashes && !partial && clashes.length ? `Move ${tiles.fits} and cancel ${clashes.length}` : `Move ${tiles.fits} to ${toName}`}</Button></div>
   </>;
   if (n === 3) body = <>
-    {nums.length ? nums.map((x) => (
+    {held.length ? held.map((x) => (
       <Box key={x.id} title={formatPhone(x.e164)} tag={<StatusBadge tone="neutral">Held 30 days</StatusBadge>}>
         <p className="tw:m-0">The number is held for 30 days. Callers hear that {word} has closed and which location is open nearest.</p>
         <p className="tw:m-0">After 30 days the business owner chooses: keep it as an extra number, move it to another location or release it. That choice shows as a task on the Locations list.</p></Box>
-    )) : <Muted>{word} has no number to hold.</Muted>}
+    )) : <Muted>{word} has no active number to hold.</Muted>}
     <Muted>There's nothing to choose here today.</Muted>
   </>;
   if (n === 4) body = <>
@@ -230,7 +232,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   </>;
   if (n === 5) body = <>
     <What danger items={[["event_busy", `${word} stops taking ${terms.appointments} and moves to Closed locations.`],
-      nums.length > 0 && ["call", `${nums.map((x) => formatPhone(x.e164)).join(", ")} held for 30 days, then the owner chooses.`],
+      held.length > 0 && ["call", `${held.map((x) => formatPhone(x.e164)).join(", ")} held for 30 days, then the owner chooses.`],
       ["history", "History stays under Closed locations."], ["receipt_long", billing]]} />
     <BeforeAfter label={word} now={stateOf(l) === "paused" ? "Paused" : stateOf(l) === "setup" ? "Setting up" : "Live"} after="Closed" afterNote="History kept, read only" danger />
     <Reason value={reason} onChange={setReason} placeholder="Who asked, and how" bad={Boolean(err) && reason.trim().length < 3} />
