@@ -2,8 +2,7 @@
    Glass checkout (GlassCheckout.jsx; owner, 27 Nov 2026).
    Three panels like a real checkout: the card, "Payment details"
    (Stripe's own form) and a receipt. Colours, type, spacing and
-   radii are tokens only, so every look (Zella Voice, Classic,
-   Glass with or without "Match colours to the picture") follows.
+   radii are tokens only, so it follows the Zella Voice look.
    The motion is the owner approved exception to the calm CRM
    motion: transform and opacity (and the check's stroke drawing)
    only, and none at all with reduced motion.
@@ -156,7 +155,6 @@
   font-size: var(--zella-text-xs);
   font-weight: 700;
 }
-html[data-zella-theme="glass"]:has(.ba-root) .zgc-input { background: color-mix(in srgb, var(--glass-solid) 60%, transparent); }
 
 /* ---------- the receipt ---------- */
 .zgc-summary { font-variant-numeric: tabular-nums; }
@@ -266,8 +264,7 @@ html[data-zella-theme="glass"]:has(.ba-root) .zgc-input { background: color-mix(
 }
 .zgc-card-done {
   background-color: var(--zella-success);
-  /* shaded only toward the look's text colour (darker under white text, lighter under Glass's dark text): the small type
-     on it keeps AA in every look */
+  /* shaded only toward the look's text colour (darker under white text): the small type on it keeps AA */
   background-image:
     radial-gradient(90% 120% at 100% 100%, color-mix(in srgb, var(--zella-success) 78%, var(--zella-text)) 0%, transparent 60%),
     linear-gradient(135deg, var(--zella-success) 0%, color-mix(in srgb, var(--zella-success) 84%, var(--zella-text)) 100%);
@@ -297,14 +294,13 @@ html[data-zella-theme="glass"]:has(.ba-root) .zgc-input { background: color-mix(
 }
 .zgc-card.is-back .zgc-card-back { visibility: visible; transition: visibility 0s; }
 .zgc-cb-stripe { display: block; height: 18%; background: linear-gradient(180deg, var(--zella-text) 0%, color-mix(in srgb, var(--zella-text) 80%, var(--zella-sheen)) 50%, var(--zella-text) 100%); }
-html[data-zella-theme="glass"]:has(.ba-root) .zgc-cb-stripe { background: linear-gradient(180deg, var(--zella-on-primary) 0%, color-mix(in srgb, var(--zella-on-primary) 80%, var(--zella-sheen)) 50%, var(--zella-on-primary) 100%); }
 .zgc-cb-sig { display: flex; align-items: stretch; gap: 0; margin: 0 6.5cqw; height: 13cqw; }
 .zgc-cb-panel {
   flex: 1;
   display: flex;
   align-items: center;
   padding: 0 3cqw;
-  /* the look's own pair, inverted: light in Zella Voice and Classic, dark in Glass; readable in every look */
+  /* the look's own pair, inverted: light in the Zella Voice look, and readable */
   background: repeating-linear-gradient(135deg, var(--zella-on-primary) 0 4px, color-mix(in srgb, var(--zella-on-primary) 88%, var(--zella-primary)) 4px 8px);
   color: var(--zella-primary);
   font-size: clamp(7px, 2.4cqw, 10px);
@@ -415,10 +411,7 @@ html[data-zella-theme="glass"]:has(.ba-root) .zgc-cb-stripe { background: linear
 /* no backdrop blur in this browser: a plain surface instead, so the caption still reads */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .zgc-stage { background: var(--zella-card); }
-  html[data-zella-theme="glass"]:has(.ba-root) .zgc-stage { background: var(--glass-solid); }
 }
-/* Glass: the card token is translucent, so the layer uses the look's nearly solid surface */
-html[data-zella-theme="glass"]:has(.ba-root) .zgc-stage { background: color-mix(in srgb, var(--glass-solid) 70%, transparent); }
 .zgc-stage-card { position: relative; display: grid; place-items: center; }
 .zgc-stage-caption { margin: 0; color: var(--zella-text); font-size: var(--zella-text-lg); font-weight: 600; text-align: center; }
 /* the shadow on the "table" under the lifted card */
@@ -462,16 +455,6 @@ html[data-zella-theme="glass"]:has(.ba-root) .zgc-stage { background: color-mix(
 .zgc.is-confirmed .zgc-check path { animation: zgc-draw 650ms var(--zgc-ease) 700ms both; }
 @keyframes zgc-draw { from { stroke-dashoffset: 26; } to { stroke-dashoffset: 0; } }
 
-/* Glass: a stronger frost, a fine light border, an inner glow and a little more grain */
-html[data-zella-theme="glass"]:has(.ba-root) .zgc-stage-wrap { background: color-mix(in srgb, var(--zella-primary) 6%, transparent); }
-html[data-zella-theme="glass"]:has(.ba-root) .zgc-panel {
-  border-color: var(--zella-border-strong);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  backdrop-filter: blur(28px) saturate(160%);
-  box-shadow: inset 0 1px 0 var(--zella-sheen), inset 0 0 32px color-mix(in srgb, var(--zella-primary) 9%, transparent), var(--zella-shadow-md);
-}
-html[data-zella-theme="glass"]:has(.ba-root) .zgc-panel::before { opacity: 0.06; }
-
 /* reduced motion: no blur, tilt, highlight, typing pulse, flight, turning, fades, shimmer, spin, glow or drawing; the
    states simply change (the card may still show its back while the security code is typed, without turning) */
 @media (prefers-reduced-motion: reduce) {
@@ -486,7 +469,6 @@ html[data-zella-theme="glass"]:has(.ba-root) .zgc-panel::before { opacity: 0.06;
   .zgc-card.is-back .zgc-card-front { visibility: hidden; }
   .zgc-card-edge { display: none; }
   .zgc-stage { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--zella-card); }
-  html[data-zella-theme="glass"]:has(.ba-root) .zgc-stage { background: var(--glass-solid); }
 }
 /* Auto pay in the checkout: "Pay automatically each renewal", on by default (owner, 27 Nov 2026) */
 .zgc-autopay { display: grid; gap: var(--zella-space-1); padding: var(--zella-space-3); border: 1px solid var(--zella-border); border-radius: var(--zella-radius-md); background: var(--zella-subtle); }

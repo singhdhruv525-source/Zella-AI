@@ -4,9 +4,9 @@ import './index.css'
 import App from './App.jsx'
 // Shared component look for every app; loaded after the app stylesheets so it wins ties.
 import './styles/components.css'
-// The optional Glass theme (Settings > Appearance); only active when <html data-zella-theme="glass">.
-import './styles/glass.css'
-// The Zella Voice theme (the default look) and the sidebar logo.
+// The sidebar dock (Settings > Appearance); only active when <html data-zella-sidebar="compact">.
+import './styles/sidebar-dock.css'
+// The Zella Voice look (the one look, D-283) and the sidebar logo.
 import './styles/zella-theme.css'
 import './styles/brand.css'
 import './styles/zella-loader.css'

@@ -12,7 +12,7 @@
 /* Support tab: a ticket's priority and status side by side */
 .op-list li > .bd-ticket-pills { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--zella-space-1); flex-shrink: 0; }
 /* The Manage menu in a business's header (ManageMenu.jsx) */
-/* above the tabs and cards below the header, which paint later (and form their own layers in the Glass look) */
+/* above the tabs and cards below the header, which paint later */
 .bd-manage-menu { position: relative; z-index: 40; }
 .owner-page-heading:has(.bd-manage-menu) { position: relative; z-index: 40; }
 .bd-manage-list {

@@ -4,13 +4,13 @@
 
    Every rule is scoped to html.pn-phone, which the apps set only while a phone layout is drawn
    (navigation/usePhoneLayout.js), so tablets (768 to 1023, the icon rail) and desktops never change. It only reads
-   the shared --zella-* tokens, so the Zella Voice theme, Glass and Classic all follow. Loaded last (main.jsx), and
+   the shared --zella-* tokens, so it follows the Zella Voice look. Loaded last (main.jsx), and
    no shared stylesheet is edited. One curve, three durations: panel 280ms, sheets 300ms, backdrop 200ms.
    ========================================================= */
 
 html.pn-phone {
   --pn-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --pn-mark: var(--zella-primary);            /* the selected marker: copper in Glass, mocha in Classic */
+  --pn-mark: var(--zella-primary);            /* the selected marker (the Zella Voice look re-points it below) */
   --pn-safe: env(safe-area-inset-bottom, 0px);
   --pn-bar-h: 56px;
   --pn-strip-h: 0px;
@@ -19,8 +19,7 @@ html.pn-phone {
   --pn-sheet-bg: var(--zella-card);
   overscroll-behavior-y: contain;             /* our pull to refresh, not the browser's */
 }
-html.pn-phone[data-zella-theme="zella"] { --pn-mark: var(--zella-nav-marker); }   /* coral, the selected mark (D-283) */
-html.pn-phone[data-zella-theme="glass"] { --pn-bar-bg: rgba(26, 21, 19, 0.8); --pn-sheet-bg: var(--glass-solid); }
+html.pn-phone:root { --pn-mark: var(--zella-nav-marker); }   /* coral, the selected mark (D-283) */
 html.pn-phone.pn-has-strip { --pn-strip-h: 52px; }
 html.pn-phone.pn-has-action { --pn-action-h: 60px; }
 html.pn-phone.pn-has-action [data-pn-page-action] { display: none; }
@@ -44,8 +43,7 @@ html.pn-phone .pn-tabpage[hidden] { display: none !important; }
   background: var(--zella-bg);
   padding-top: env(safe-area-inset-top, 0px);
 }
-html[data-zella-theme="zella"] .pn-top { background: rgba(250, 250, 247, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-html[data-zella-theme="glass"] .pn-top { background: var(--pn-bar-bg); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); box-shadow: var(--glass-edge); }
+html:root .pn-top { background: color-mix(in srgb, var(--zella-bg) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .pn-top-row { display: flex; align-items: center; gap: 4px; min-height: 56px; padding: 6px 4px 6px 12px; }
 .pn-top-actions { display: flex; align-items: center; gap: 0; margin-left: auto; flex-shrink: 0; }
 .pn-top-search { padding: 0 12px 10px; }
@@ -88,7 +86,6 @@ html.pn-kb :is(.ba-content, .owner-content) { padding-bottom: 24px !important; }
   border-top: 1px solid var(--zella-border);
   background: var(--pn-bar-bg);
 }
-html[data-zella-theme="glass"] .pn-tabbar { backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); box-shadow: var(--glass-edge); }
 .pn-tab {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   min-width: 0; min-height: var(--pn-bar-h); padding: 6px 2px 4px; border: 0; background: none;
@@ -100,7 +97,7 @@ html[data-zella-theme="glass"] .pn-tabbar { backdrop-filter: var(--glass-blur); 
 .pn-tab .ba-icon { font-size: 22px; }
 .pn-tab[aria-current="page"] { color: var(--zella-text); }
 .pn-tab[aria-current="page"] .ba-icon { color: var(--zella-primary); font-variation-settings: "FILL" 1; }
-html[data-zella-theme="zella"] .pn-tab[aria-current="page"] .ba-icon { color: var(--zella-text); }
+html:root .pn-tab[aria-current="page"] .ba-icon { color: var(--zella-text); }
 /* P4: the brand's selected marker, a thin bar along the top edge of the tab */
 .pn-tab[aria-current="page"]::before {
   content: ""; position: absolute; top: -1px; left: 50%; width: 20px; height: 3px; margin-left: -10px;
@@ -115,7 +112,6 @@ html[data-zella-theme="zella"] .pn-tab[aria-current="page"] .ba-icon { color: va
   background: var(--zella-danger); color: #fff; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1;
   box-shadow: 0 0 0 2px var(--pn-bar-bg);
 }
-html[data-zella-theme="glass"] .pn-count { box-shadow: 0 0 0 2px #2a221e; }
 
 /* P10: one main action per page, in the thumb zone, above the bar */
 .pn-action { display: flex; align-items: center; gap: 8px; padding: 0 16px 12px; }
@@ -123,7 +119,6 @@ html[data-zella-theme="glass"] .pn-count { box-shadow: 0 0 0 2px #2a221e; }
 .pn-action :is(.ba-btn.primary, .owner-primary-button) { flex: 1; justify-content: center; font-size: 15px; }
 .pn-action .pn-round { width: 48px; min-width: 48px; padding: 0; justify-content: center; flex-shrink: 0; border-radius: 999px; }
 .pn-action .pn-round .ba-icon { font-size: 22px; }
-html[data-zella-theme="glass"] .pn-action :is(.ba-btn:not(.primary), .owner-secondary-button) { background: var(--glass-solid); }
 
 /* P13: the live strip, while something is happening now */
 .pn-strip {
@@ -132,7 +127,6 @@ html[data-zella-theme="glass"] .pn-action :is(.ba-btn:not(.primary), .owner-seco
   font: 500 13px/1.25 var(--zella-font, Inter, system-ui, sans-serif); text-align: left; cursor: pointer;
   box-shadow: var(--zella-shadow-md), inset 3px 0 0 var(--pn-mark);
 }
-html[data-zella-theme="glass"] .pn-strip { background: var(--glass-solid); }
 .pn-strip .pn-live { position: relative; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--pn-mark); color: var(--pn-mark); }
 .pn-strip .pn-strip-text { flex: 1; min-width: 0; }
 .pn-strip .pn-strip-text b { display: block; overflow: hidden; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
@@ -148,7 +142,6 @@ html[data-zella-theme="glass"] .pn-strip { background: var(--glass-solid); }
   position: fixed; inset: 0; z-index: 60; border: 0; padding: 0; background: var(--zella-overlay);
   opacity: 0; pointer-events: none; transition: opacity 200ms var(--pn-ease);
 }
-html[data-zella-theme="glass"] .pn-scrim { backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
 .pn-scrim.on { opacity: 1; pointer-events: auto; }
 .pn-panel {
   position: fixed; top: 0; bottom: 0; left: 0; z-index: 61; display: flex; flex-direction: column;
@@ -161,7 +154,6 @@ html[data-zella-theme="glass"] .pn-scrim { backdrop-filter: blur(2px); -webkit-b
   transition: transform 280ms var(--pn-ease);
   touch-action: pan-y;
 }
-html[data-zella-theme="glass"] .pn-panel { background: rgba(26, 21, 19, 0.72); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
 .pn-panel.on { transform: translateX(var(--pn-drag, 0px)); }
 .pn-panel.dragging { transition: none; }
 .pn-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 14px 8px 4px 16px; }
@@ -173,7 +165,6 @@ html[data-zella-theme="glass"] .pn-panel { background: rgba(26, 21, 19, 0.72); b
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; margin: 4px 0 8px; padding: 10px 12px;
   border: 1px solid var(--zella-border); border-radius: 14px; background: var(--zella-card); color: var(--zella-text); text-align: left; font: inherit; cursor: pointer;
 }
-html[data-zella-theme="glass"] .pn-card-btn { background: rgba(255, 255, 255, 0.05); }
 .pn-card-btn > span:nth-child(2) { flex: 1; min-width: 0; }
 .pn-card-btn strong { display: block; overflow: hidden; font-size: 14px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 .pn-card-btn small { display: block; color: var(--zella-text-secondary); font-size: 12px; }
@@ -229,7 +220,6 @@ html[data-zella-theme="glass"] .pn-card-btn { background: rgba(255, 255, 255, 0.
   transform: translateY(max(0px, var(--pn-drag, 0px)));
   transition: transform 300ms var(--pn-ease), height 300ms var(--pn-ease);
 }
-html[data-zella-theme="glass"] .pn-sheet { backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
 .pn-sheet.half { height: 52dvh; }
 .pn-sheet.fit { height: auto; max-height: 86dvh; }
 .pn-sheet.dragging { transition: none; }
@@ -253,7 +243,6 @@ html[data-zella-theme="glass"] .pn-sheet { backdrop-filter: var(--glass-blur); -
 /* sheet content: quick actions, the switcher, a business or a task */
 .pn-sheet-actions { display: grid; grid-template-columns: repeat(var(--pn-sa, 4), minmax(0, 1fr)); gap: 8px; margin: 0 0 16px; }
 .pn-sheet-actions :is(button, a) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 64px; padding: 10px 4px; border: 1px solid var(--zella-border); border-radius: 14px; background: var(--zella-card); color: var(--zella-text); font: inherit; font-size: 12px; font-weight: 500; text-align: center; text-decoration: none; cursor: pointer; }
-html[data-zella-theme="glass"] .pn-sheet-actions :is(button, a) { background: rgba(255, 255, 255, 0.05); }
 .pn-sheet-actions :is(button, a):first-child { border-color: transparent; background: var(--zella-primary); color: var(--zella-on-primary); }
 .pn-sheet-actions .ba-icon { font-size: 20px; }
 .pn-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 16px; }
@@ -285,16 +274,13 @@ html.pn-phone [data-pn-sheet="half"] { height: 52dvh; }
 html.pn-phone [data-pn-sheet="fit"] { height: auto; }
 html.pn-phone [data-pn-sheet][data-pn-dragging] { transition: none; }
 html.pn-phone .owner-modal-overlay:has([data-pn-sheet]) { align-items: flex-end; padding: 0; overflow: hidden; }
-html.pn-phone[data-zella-theme="glass"] [data-pn-sheet] { background: var(--glass-solid); }
 
 /* ---------- Lists on a phone: swipe rows and the "Needs you now" block ---------- */
 .pn-list { margin: 0 0 16px; padding: 0; list-style: none; overflow: hidden; border: 1px solid var(--zella-border); border-radius: 16px; background: var(--zella-card); }
-html[data-zella-theme="glass"] .pn-list { background: rgba(36, 30, 27, 0.7); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); box-shadow: var(--glass-edge); }
 .pn-list > li { position: relative; border-top: 1px solid var(--zella-border); }
 .pn-list > li:first-child { border-top: 0; }
 .pn-list-label { margin: 8px 4px 8px; color: var(--zella-text-secondary); font-size: 12px; font-weight: 500; }
 .pn-item-wrap { position: relative; z-index: 1; background: var(--zella-card); transition: transform 220ms var(--pn-ease); touch-action: pan-y; }
-html[data-zella-theme="glass"] .pn-item-wrap { background: #241e1b; }
 .pn-item-wrap.dragging { transition: none; }
 .pn-item {
   position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 12px 10px 16px;
@@ -325,7 +311,6 @@ html[data-zella-theme="glass"] .pn-item-wrap { background: #241e1b; }
 .pn-swipe-actions .call { background: var(--zella-info); }
 .pn-swipe-actions .done { background: var(--zella-success); }
 .pn-swipe-actions .info { background: var(--zella-primary); color: var(--zella-on-primary); }
-html[data-zella-theme="glass"] .pn-swipe-actions :is(.call, .done) { color: #1b1613; }
 .pn-hint { display: flex; align-items: center; gap: 8px; margin: 0 4px 12px; color: var(--zella-text-secondary); font-size: 12px; }
 .pn-hint .ba-icon { font-size: 16px; }
 .pn-today-top { margin: 0 0 16px; }
@@ -349,7 +334,6 @@ html[data-zella-theme="glass"] .pn-swipe-actions :is(.call, .done) { color: #1b1
   border-radius: 14px; background: var(--zella-text); color: var(--zella-bg); font-size: 14px; box-shadow: var(--zella-shadow-pop);
   opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity 200ms var(--pn-ease), transform 200ms var(--pn-ease);
 }
-html[data-zella-theme="glass"] .pn-toast { background: #F7F2ED; color: #1b1613; }
 html.pn-kb .pn-toast { bottom: 12px; }
 .pn-toast.on { opacity: 1; transform: none; pointer-events: auto; }
 .pn-toast > span { flex: 1; min-width: 0; }
@@ -404,7 +388,6 @@ html.pn-phone .st-layout { grid-template-columns: minmax(0, 1fr); }
 html.pn-phone :is(.st-layout, .ba-content, .owner-content) > section:has(> .pn-list) { min-width: 0; }
 html.pn-phone .pn-list { max-width: 100%; }
 html.pn-phone .ba-root[data-pn-action] .cal-toolbar > .ba-btn.primary { display: none; }
-html[data-zella-theme="glass"] .pn-sheet-actions :is(button, a):first-child { background: var(--zella-primary); color: var(--zella-on-primary); }
 .pn-item .pn-meta.wide { max-width: 150px; }   /* a date and a time (callbacks) */
 /* a count that couldn't be read ("!") or may be out of date: quiet grey, never a confident red number */
 .pn-count.failed { background: var(--zella-text-secondary); }

@@ -1,31 +1,29 @@
 // Test only: the shadcn foundation reference page (/dev/components, development builds only) in a real browser, in
-// all three looks at 360 and 1280 px. Needs the Vite dev server (cd web && npx vite --port 5191) and axe-core
+// the Zella Voice look (the one look, D-283) at 360 and 1280 px, and with an old saved Classic or Glass look. Needs the
+// Vite dev server (cd web && npx vite --port 5191) and axe-core
 // (npm ci --prefix tests/browser). No backend is used. Usage: APP=http://localhost:5191 node tests/browser/foundation.cjs [shots]
 const { chromium, open, shot, APP } = require("./lib/session.cjs");
 const { loadAxe, runAxe } = require("./axe.cjs");
 
 const out = [];
 const check = (n, ok, x = "") => out.push(`${ok ? "PASS" : "FAIL"} ${n}${x !== "" ? ": " + x : ""}`);
-const LOOKS = ["zella", "classic", "glass"];
 const SIZES = [[360, 800], [1280, 900]];
 const BLOCKS = ["page-header", "status-badges", "state-views", "data-table", "form-fields", "app-shell"];
 const URL_ = APP + "/dev/components";
 
-// WCAG contrast of an element's text against the first opaque background behind it (alpha layers blended).
-const CONTRAST = (sel) => {
-  const el = document.querySelector(sel);
-  if (!el) return null;
-  const parse = (c) => { const m = c.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0]; return [m[0], m[1], m[2], m[3] ?? 1]; };
-  const blend = (top, bot) => [0, 1, 2].map((i) => top[i] * top[3] + bot[i] * (1 - top[3])).concat(1);
-  let bg = [0, 0, 0, 0], node = el;
-  const layers = [];
-  while (node && node.nodeType === 1) { const c = parse(getComputedStyle(node).backgroundColor); if (c[3] > 0) layers.push(c); node = node.parentElement; }
-  bg = [255, 255, 255, 1];
-  for (const l of layers.reverse()) bg = blend(l, bg);
-  const fg = blend(parse(getComputedStyle(el).color), bg);
-  const lum = (c) => { const [r, g, b] = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-  const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
-  return (a + 0.05) / (b + 0.05);
+// "zella" when the page shows the Zella Voice look: no look attribute on <html>, nothing left of a background picture,
+// and the look's palette on the signed-in frame's tokens (paper, midnight, Geist); otherwise what differs.
+const LOOK = () => {
+  const html = document.documentElement, c = getComputedStyle(html);
+  const v = (n) => c.getPropertyValue(n).trim().toUpperCase();
+  const off = [];
+  if ("zellaTheme" in html.dataset) off.push(`data-zella-theme=${html.dataset.zellaTheme}`);
+  if (html.style.getPropertyValue("--zella-wallpaper")) off.push("a background picture");
+  if (document.getElementById("zella-palette")) off.push("a picture palette");
+  if (v("--zella-bg") !== "#FAFAF7") off.push(`--zella-bg ${v("--zella-bg")}`);
+  if (v("--zella-primary") !== "#0B0F1A") off.push(`--zella-primary ${v("--zella-primary")}`);
+  if (!/^"?GEIST/.test(v("--zella-font"))) off.push(`--zella-font ${v("--zella-font")}`);
+  return off.length ? off.join(", ") : "zella";
 };
 
 (async () => {
@@ -33,14 +31,14 @@ const CONTRAST = (sel) => {
   const axe = loadAxe();
   const shots = process.argv.includes("shots");
   try {
-    for (const look of LOOKS) {
+    {
       for (const [w, h] of SIZES) {
-        const tag = `${look} ${w}px`;
-        const { ctx, page, errors } = await open(browser, { width: w, height: h, look });
+        const tag = `${w}px`;
+        const { ctx, page, errors } = await open(browser, { width: w, height: h });
         const res = await page.goto(URL_).catch((e) => ({ status: () => String(e.message).slice(0, 80) }));
         await page.locator('[data-block="app-shell"]').waitFor({ timeout: 20000 }).catch(() => {});
-        const applied = await page.evaluate(() => document.documentElement.dataset.zellaTheme);
-        check(`${tag} look applied`, applied === look, String(applied));
+        const applied = await page.evaluate(LOOK);
+        check(`${tag} the Zella Voice look, with no look attribute`, applied === "zella", applied);
         const seen = [];
         for (const b of BLOCKS) if (await page.locator(`[data-block="${b}"]`).first().isVisible().catch(() => false)) seen.push(b);
         check(`${tag} renders`, errors.length === 0 && seen.length === BLOCKS.length, `${seen.length}/${BLOCKS.length} blocks, status ${res?.status?.()}, errors ${errors.slice(0, 2).join(" | ")}`);
@@ -71,7 +69,7 @@ const CONTRAST = (sel) => {
         // look's shadow, controls are drawn with the strong line.
         const brand = await page.evaluate(() => {
           const bad = [];
-          // buttons take the look's control corner: a full pill in the Zella Voice look, the look's own corner elsewhere
+          // buttons take the look's control corner
           const corner = getComputedStyle(document.documentElement).getPropertyValue("--zella-radius-control").trim();
           if (!corner) bad.push("no --zella-radius-control token");
           for (const b of document.querySelectorAll('[data-block] [data-slot="button"]')) {
@@ -81,7 +79,7 @@ const CONTRAST = (sel) => {
             if (!(Math.abs(Math.min(r, h / 2) - Math.min(want, h / 2)) <= 1)) { bad.push(`button corner ${r}px, look wants ${corner} ("${b.textContent.trim().slice(0, 16)}")`); break; }
           }
           // the Zella Voice look is the owner's shadcn UI Kit look (D-282): the kit's 10px corner
-          if (document.documentElement.dataset.zellaTheme === "zella" && corner !== "10px") bad.push(`Zella Voice buttons are not the kit's 10px corner (${corner})`);
+          if (corner !== "10px") bad.push(`Zella Voice buttons are not the kit's 10px corner (${corner})`);
           const h1 = document.querySelector('[data-block="page-header"] h1');
           const display = getComputedStyle(document.documentElement).getPropertyValue("--zella-display").trim();
           if (display && !getComputedStyle(h1).fontFamily.includes(display.split(",")[0].replace(/"/g, ""))) bad.push("page heading not in the display face");
@@ -103,12 +101,6 @@ const CONTRAST = (sel) => {
         check(`${tag} axe clean`, v.length === 0, v.map((x) => `${x.id}(${x.n}) ${x.sample[0] ?? ""}`).join("; "));
         check(`${tag} no sideways scroll`, await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
           String(await page.evaluate(() => document.documentElement.scrollWidth)));
-        if (look === "glass") {
-          for (const [name, sel] of [["button", '[data-check="button"]'], ["badge", '[data-check="badge"] > span'], ["table cell", '[data-check="cell"]']]) {
-            const r = await page.evaluate(CONTRAST, sel);
-            check(`${tag} glass contrast ${name}`, r !== null && r >= 4.5, r === null ? "missing" : r.toFixed(2));
-          }
-        }
         if (w === 1280) {
           // table states: each has its own words, and an error never reads as "No ..." or "Nothing ..."
           const txt = async (s) => (await page.locator(`[data-block="data-table"] [data-example="${s}"]`).first().innerText().catch(() => "")).trim();
@@ -127,7 +119,7 @@ const CONTRAST = (sel) => {
           const sheetOpen = await page.locator('[role="dialog"][data-layer="sheet"]').isVisible().catch(() => false);
           const dialogOpen = await page.locator('[role="dialog"][data-layer="dialog"]').isVisible().catch(() => false);
           const backOnDialogOpener = await page.evaluate(() => document.activeElement?.dataset?.open === "dialog");
-          // the sheet is still open: its close button and surface (UX-19 touch size; Glass surfaces never see-through)
+          // the sheet is still open: its close button and surface (UX-19 touch size; floating surfaces never see-through)
           const sheet = await page.evaluate(() => {
             const s = document.querySelector('[role="dialog"][data-layer="sheet"]');
             const close = s?.querySelector('button:has(.ba-icon), [data-slot="sheet-close"]');
@@ -147,12 +139,23 @@ const CONTRAST = (sel) => {
             JSON.stringify({ inside, sheetOpen, dialogOpen, backOnDialogOpener, backOnSheetOpener }));
           } catch (e) { check(`${tag} dialog focus`, false, String(e.message).split("\n")[0]); }
         }
-        if (shots) { await page.goto(URL_); await page.locator('[data-block="app-shell"]').waitFor(); await page.waitForTimeout(300); await shot(page, `foundation/${look}-${w}`); }
+        if (shots) { await page.goto(URL_); await page.locator('[data-block="app-shell"]').waitFor(); await page.waitForTimeout(300); await shot(page, `foundation/zella-${w}`); }
         await ctx.close();
       }
     }
+    // a look saved before Classic and Glass were removed opens in the Zella Voice look, with the person's sidebar choice
+    for (const [theme, sidebar] of [["classic", null], ["glass", "compact"]]) {
+      const { ctx, page, errors } = await open(browser, { width: 1280, height: 900, stored: { theme, background: "lounge", customUrl: null, dim: 35, sidebar, matchPicture: true, palette: null } });
+      await page.goto(URL_); await page.locator('[data-block="app-shell"]').waitFor({ timeout: 20000 }).catch(() => {});
+      const got = await page.evaluate(LOOK);
+      const side = await page.evaluate(() => document.documentElement.dataset.zellaSidebar);
+      const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("zella.appearance.admin") ?? "null")?.pref);
+      check(`a saved ${theme} look opens in the Zella Voice look`, got === "zella" && side === (sidebar ?? "full") && errors.length === 0 && JSON.stringify(kept) === JSON.stringify({ sidebar }),
+        JSON.stringify({ got, side, kept, errors: errors.slice(0, 1) }));
+      await ctx.close();
+    }
     // reduced motion: open the dialog (its enter animation) and confirm nothing animates
-    const { ctx, page } = await open(browser, { width: 1280, height: 900, look: "zella", reducedMotion: "reduce" });
+    const { ctx, page } = await open(browser, { width: 1280, height: 900, reducedMotion: "reduce" });
     await page.goto(URL_); await page.waitForTimeout(500);
     await page.locator('[data-open="sheet"]').click().catch(() => {});
     const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length);
