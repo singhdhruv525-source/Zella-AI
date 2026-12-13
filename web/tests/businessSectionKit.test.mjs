@@ -546,14 +546,17 @@ test("Call detail view: when, direction, what happened, status, length and an op
 
 test("Calls and Support rows open a kit Sheet with focus trap, Escape, loading, error and empty states; keyboard can open them", () => {
   const calls = src("business/CallsTab.jsx");
-  assert.match(calls, /<Sheet open=\{Boolean\(picked\)\} onOpenChange=\{\(o\) => \{ if \(!o\) setPicked\(null\); \}\}>/);
+  assert.match(calls, /<Sheet open=\{Boolean\(picked\)\} onOpenChange=\{\(o\) => \{ if \(!o\) close\(\); \}\}>/);
+  // focus goes back to the row's button that opened it (the panel unmounts, so it is put back explicitly)
+  assert.match(calls, /const close = \(\) => \{ setPicked\(null\); const el = opener\.current; requestAnimationFrame\(\(\) => el\?\.isConnected && el\.focus\(\)\); \};/);
   assert.match(calls, /rpc\("zella_admin_call_detail", \{ p_call_id: picked, p_with_content: content \}\)/);
-  assert.match(calls, /<button type="button" [^>]*onClick=\{\(\) => open\(r\.id\)\}/);
+  assert.match(calls, /<button type="button" [^>]*onClick=\{\(e\) => open\(r\.id, e\.currentTarget\)\}/);
   assert.match(calls, /<BodyState state="error" title="This call didn't load"/);
   assert.match(calls, /Opening the summary is recorded in the audit log under your name\./);
   assert.doesNotMatch(code("business/CallsTab.jsx"), /\.from\b|\.to\b|\.caller\b|\.number\b/);
   const sup = src("business/SupportTab.jsx");
-  assert.match(sup, /<Sheet open=\{Boolean\(picked\)\} onOpenChange=\{\(o\) => \{ if \(!o\) setPicked\(null\); \}\}>/);
+  assert.match(sup, /<Sheet open=\{Boolean\(picked\)\} onOpenChange=\{\(o\) => \{ if \(!o\) close\(\); \}\}>/);
+  assert.match(sup, /requestAnimationFrame\(\(\) => el\?\.isConnected && el\.focus\(\)\)/);
   assert.match(sup, /callOwnerFunction\("tickets_list", \{ businessId \}\)/);
   assert.match(sup, /can\?\.\("support\.manage"\)/);
   assert.match(sup, /<BodyState state="error" title="The conversation didn't load"/);

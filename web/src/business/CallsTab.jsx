@@ -7,7 +7,7 @@
 // server without it answers the plain list and the tabs hide. A row opens the call in a side panel (the kit's Sheet)
 // from zella_admin_call_detail, the read AI and phone's call panel uses; the AI's summary shows only after an admin who
 // may opens it, which the server records. Refresh reads the list again (data in the read's dependencies).
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { navigate } from "../router";
 import { PAGE, rpc, useLoad } from "../admin/adminOps";
 import { Button } from "@/components/ui/button";
@@ -83,7 +83,10 @@ export default function CallsTab({ data, b, businessId, setTab }) {
   const total = Number(list.data?.total);
   const found = state === "ready" || state === "empty" ? (Number.isFinite(total) ? `, ${formatCount(total)} in all` : "") : "";
   const label = CALL_FILTERS.find(([k]) => k === filter)?.[1] ?? "All";
-  const open = (id) => setPicked(id);
+  // the row's button that opened the panel: focus goes back to it when the panel closes (UX-17)
+  const opener = useRef(null);
+  const open = (id, el = null) => { opener.current = el ?? (typeof document !== "undefined" ? document.activeElement : null); setPicked(id); };
+  const close = () => { setPicked(null); const el = opener.current; requestAnimationFrame(() => el?.isConnected && el.focus()); };
   return (
     <Section flush title="Calls"
       description={`Calls from the last year${filter ? `, ${label.toLowerCase()}` : ""}${found}. Callers' numbers are never shown here.`}
@@ -120,10 +123,10 @@ export default function CallsTab({ data, b, businessId, setTab }) {
           </TableHeader>
           <TableBody>
             {rows.map((r) => (
-              <TableRow key={r.id} className="tw:cursor-pointer" onClick={(e) => { if (!e.target.closest("button")) open(r.id); }}>
+              <TableRow key={r.id} className="tw:cursor-pointer" onClick={(e) => { if (!e.target.closest("button")) open(r.id, e.currentTarget.querySelector("button")); }}>
                 <TableCell className="tw:ps-6 tw:py-3 tw:whitespace-normal">
                   {/* the row's own button, so the keyboard opens the call too (UX-17) */}
-                  <button type="button" className="tw:rounded-sm tw:text-start tw:font-medium tw:text-foreground tw:underline-offset-4 tw:outline-none tw:hover:underline tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring" onClick={() => open(r.id)}
+                  <button type="button" className="tw:rounded-sm tw:text-start tw:font-medium tw:text-foreground tw:underline-offset-4 tw:outline-none tw:hover:underline tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring" onClick={(e) => open(r.id, e.currentTarget)}
                     aria-label={`Open the call of ${r.when}`}>{r.whenIso ? <time dateTime={r.whenIso}>{r.when}</time> : r.when}</button>
                   <div className="tw:text-sm tw:text-muted-foreground">{r.direction}</div>
                   {/* on a phone the status column folds under the time, still as a word (UX-14, UX-21) */}
@@ -139,8 +142,8 @@ export default function CallsTab({ data, b, businessId, setTab }) {
       )}
       {(state === "ready" || state === "empty") && <Pager view={pagerView(list.data?.total, offset, PAGE)} busy={list.loading}
         onPrev={() => setOffset(Math.max(0, offset - PAGE))} onNext={() => setOffset(offset + PAGE)} />}
-      <Sheet open={Boolean(picked)} onOpenChange={(o) => { if (!o) setPicked(null); }}>
-        {picked && <CallPanel key={picked} id={picked} onClose={() => setPicked(null)} />}
+      <Sheet open={Boolean(picked)} onOpenChange={(o) => { if (!o) close(); }}>
+        {picked && <CallPanel key={picked} id={picked} onClose={close} />}
       </Sheet>
     </Section>
   );

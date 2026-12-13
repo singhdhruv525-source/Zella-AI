@@ -38,7 +38,8 @@ export function GoLiveReadinessCard({ readiness, activation }) {
   const failed = Boolean(activation) && activation.available === false && activation.notAllowed !== true;
   return (
     <KitCard className="tw:border-0 tw:shadow-none tw:py-0" aria-labelledby="bd-golive-title">
-      <CardHeader className="tw:px-0">
+      {/* the end padding keeps the count clear of the dialog's close button */}
+      <CardHeader className="tw:px-0 tw:pe-12">
         <H2 id="bd-golive-title">Go live readiness</H2>
         <CardDescription><p className="tw:m-0">{failed ? "The rest of the go live checks didn't load. Refresh to try again." : partial ? "Some go live checks aren't shown to you, so this isn't the full list." : goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p></CardDescription>
         <CardAction className="tw:text-sm"><strong>{partial ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong></CardAction>

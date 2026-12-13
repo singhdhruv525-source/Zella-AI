@@ -53,7 +53,7 @@ function TicketPanel({ t, businessId, canSupport, onClose }) {
     </SheetContent>
   );
 }
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { navigate } from "../router";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { callOwnerFunction } from "../CreateBusinessWizard";
@@ -71,6 +71,10 @@ export default function SupportTab({ data, can, businessId }) {
   const tickets = data.tickets ?? [];
   const [picked, setPicked] = useState(null);
   const ticket = tickets.find((t) => t.id === picked) ?? null;
+  // the row's button that opened the panel: focus goes back to it when the panel closes (UX-17)
+  const opener = useRef(null);
+  const openTicket = (id, el) => { opener.current = el; setPicked(id); };
+  const close = () => { setPicked(null); const el = opener.current; requestAnimationFrame(() => el?.isConnected && el.focus()); };
   const open = tickets.filter((t) => t.status === "open" || t.status === "in_progress").length;
   return (
     <Section flush title="Support tickets"
@@ -90,11 +94,11 @@ export default function SupportTab({ data, can, businessId }) {
           </TableHeader>
           <TableBody>
             {tickets.map((t) => (
-              <TableRow key={t.id} className="tw:cursor-pointer" onClick={(e) => { if (!e.target.closest("button")) setPicked(t.id); }}>
+              <TableRow key={t.id} className="tw:cursor-pointer" onClick={(e) => { if (!e.target.closest("button")) openTicket(t.id, e.currentTarget.querySelector("button")); }}>
                 <TableCell className="tw:ps-6 tw:py-3 tw:whitespace-normal">
                   {/* the row's own button, so the keyboard opens the ticket too (UX-17) */}
                   <button type="button" className="tw:rounded-sm tw:text-start tw:font-medium tw:break-words tw:text-foreground tw:underline-offset-4 tw:outline-none tw:hover:underline tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring"
-                    onClick={() => setPicked(t.id)}>{t.subject || "No subject"}</button>
+                    onClick={(e) => openTicket(t.id, e.currentTarget)}>{t.subject || "No subject"}</button>
                   <div className="tw:text-sm tw:text-muted-foreground">
                     {categoryText(t.category) || "No category"}<span className="tw:md:hidden">, opened {formatDate(t.created_at)}</span>
                   </div>
@@ -113,8 +117,8 @@ export default function SupportTab({ data, can, businessId }) {
           Requests this business sends to Zella Voice appear here, with their priority and status.
         </EmptyBlock>
       )}
-      <Sheet open={Boolean(picked)} onOpenChange={(o) => { if (!o) setPicked(null); }}>
-        {ticket && <TicketPanel key={ticket.id} t={ticket} businessId={businessId} canSupport={Boolean(can?.("support.manage"))} onClose={() => setPicked(null)} />}
+      <Sheet open={Boolean(picked)} onOpenChange={(o) => { if (!o) close(); }}>
+        {ticket && <TicketPanel key={ticket.id} t={ticket} businessId={businessId} canSupport={Boolean(can?.("support.manage"))} onClose={close} />}
       </Sheet>
     </Section>
   );
