@@ -270,3 +270,9 @@ test("CodeAnt on #804: the mock-up's needs-action dot is said in the tab's name,
   for (const [tab, hint] of [["AI receptionist", "Not set up"], ["Phone & integrations", "No number"], ["People", "No owner"]]) assert.ok(m.includes(`["${tab}", "!", "${hint}"]`), tab);
   assert.match(m, /tw:bg-\[var\(--zella-warning\)\]" aria-hidden="true" \/>/);
 });
+
+test("CodeAnt on #804: Ready to go live with no checks says Not available, never 0 of 0 (UX-1)", () => {
+  const ov = src("business/OverviewTab.jsx");
+  const card = ov.slice(ov.indexOf("function ReadyCard("), ov.indexOf("function ReadyCard(") + 400);
+  assert.match(card, /const rows = Array\.isArray\(checks\?\.rows\) && checks\.rows\.length \? checks\.rows : null;/);
+});

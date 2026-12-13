@@ -82,7 +82,8 @@ function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
 // See all opens the full list in a dialog.
 function ReadyCard({ data, checks }) {
   const [open, setOpen] = useState(false);
-  const rows = Array.isArray(checks?.rows) ? checks.rows : null;
+  // no checks at all is unknown, never "0 of 0 checks done" (UX-1)
+  const rows = Array.isArray(checks?.rows) && checks.rows.length ? checks.rows : null;
   if (!rows) {
     return (
       <KitCard>
