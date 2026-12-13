@@ -36,3 +36,10 @@ Deno.test("with the secret: sent once, with it as the Authorization header", asy
   assertEquals(r.calls, [{ url: "https://n8n.example.test/webhook/x", auth: "Bearer test-secret" }]);
   assertEquals(r.result, { sent: true, reason: null });
 });
+Deno.test("an N8N_WEBHOOK_URL that isn't https: nothing is sent, so the secret never travels unencrypted", async () => {
+  for (const url of ["http://n8n.example.test/webhook/x", "not a url", "ftp://n8n.example.test/x"]) {
+    const r = await send({ N8N_WEBHOOK_URL: url, N8N_WEBHOOK_SECRET: "test-secret" });
+    assertEquals([r.calls.length, r.result.sent], [0, false], url);
+    assert(!JSON.stringify(r.logged).includes("test-secret"));
+  }
+});

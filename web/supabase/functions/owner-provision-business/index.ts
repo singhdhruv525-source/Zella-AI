@@ -2705,6 +2705,13 @@ export async function sendToN8n(event: string, payload: Json) {
     console.warn("n8n event not sent: N8N_WEBHOOK_SECRET is not set");
     return { sent: false, reason: "Email sending isn't fully set up yet." };
   }
+  // the secret travels in a header, so only over https (an http address would send it unencrypted)
+  let https = false;
+  try { https = new URL(url).protocol === "https:"; } catch { /* not a URL */ }
+  if (!https) {
+    console.warn("n8n event not sent: N8N_WEBHOOK_URL is not an https address");
+    return { sent: false, reason: "Email sending isn't fully set up yet." };
+  }
   try {
     const response = await fetch(url, {
       method: "POST",
