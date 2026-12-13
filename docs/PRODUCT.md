@@ -601,7 +601,8 @@ says "Not available"; while suspended or canceled it is How it was running, with
 Plan and usage. Business information and Verification follow. The right column has four stat
 cards (before live owner, plan, phone number and calls; after live calls, open support tickets, open alerts and plan),
 Recent calls after live (its own read of the newest five, through the same zella_admin_calls the Calls tab uses: when the call
-was recorded, what happened and length, never a caller's number), Latest activity (only where Activity is shown), Open alerts, Staff notes, Phone numbers and Business size.
+started, or when it was recorded while the server sends no start time, what happened and length, never a caller's
+number), Latest activity (only where Activity is shown), Open alerts, Staff notes, Phone numbers and Business size.
 What each section shows and what an admin can do there:
 
 - **Header:** "Continue setup" is off while a suspended business's setup isn't finished; "Edit setup" on a live
