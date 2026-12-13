@@ -1,4 +1,5 @@
-// Pieces every tab of one business's page uses (BusinessDetails.jsx and business/*Tab.jsx).
+// Pieces the tabs of one business's page use (BusinessDetails.jsx and business/*Tab.jsx). The section cards, facts and
+// states are the kit's, in business/kit.jsx.
 import { Icon } from "../BusinessUI";
 import { EmptyState } from "../ui/EmptyState";
 import { ZellaLoader } from "../ui/ZellaLoader";
@@ -54,34 +55,6 @@ export function describeSettings(settings = {}) {
   if (settings.channel) parts.push(`by ${settings.channel.replace("sms_and_call", "text and call").replace("sms", "text")}`);
   if (settings.fallback_sms) parts.push("text if unanswered");
   return parts.join(", ") || "Default settings";
-}
-
-export function Facts({ items }) {
-  return (
-    <dl className="op-facts">
-      {items.map(([term, value]) => (
-        <div key={term}>
-          <dt>{term}</dt>
-          <dd>{value || <span className="op-muted">Not set</span>}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-export function Card({ title, description, action, children }) {
-  return (
-    <section className="owner-panel op-card">
-      <div className="owner-panel-heading">
-        <div>
-          <h2>{title}</h2>
-          {description && <p>{description}</p>}
-        </div>
-        {action}
-      </div>
-      <div className="op-card-body">{children}</div>
-    </section>
-  );
 }
 
 // A plain "Loading …" message is a wait, not an empty state: it shows the Zella Voice loader with those words.
