@@ -203,9 +203,9 @@ test("Automations tab: kit rows with a status word, the same Pause and Resume ga
 // ---------------------------------------------------------------- Activity tab
 test("Activity tab: a timeline with before and after, the total, and Support access whose failed read is an alert, never empty", () => {
   const tab = src("business/ActivityTab.jsx");
-  assert.match(tab, /changeLines\(log\.old_data, log\.new_data\)/);
-  assert.match(tab, /<Timeline items=\{data\.activity\.map\(item\)\} \/>/);
-  assert.match(tab, /The newest \$\{data\.activity\.length\} of \$\{total\}\./);
+  assert.match(tab, /activityLines\(log\.old_data, log\.new_data\)/);
+  assert.match(tab, /<Timeline items=\{shown\.map\(item\)\} \/>/);
+  assert.match(tab, /Showing \$\{shown\.length\} of \$\{total\}\./);
   // null from the server: the list couldn't be read (never shown as "nobody opened it")
   assert.match(tab, /const supportUnavailable = data\.activityAllowed === true && data\.supportAccess === null;/);
   assert.match(tab, /supportUnavailable \? <BodyState state="error" title="Support access history didn't load"/);
@@ -660,4 +660,15 @@ test("Automations density: set up rows first, the rest folded, one badge, no 'No
 
 test("each automation row's action gets its own row (Pause, Resume, Set up)", () => {
   assert.match(src("AutomationOverview.jsx"), /action=\{renderAction \? renderAction\(row, type\) : null\}/);
+});
+
+test("Activity density: the newest four, the rest behind All activity, system records only when asked, plain lines", () => {
+  const tab = src("business/ActivityTab.jsx");
+  assert.match(tab, /const SHOWN = 4;/);
+  assert.match(tab, /activityLines\(log\.old_data, log\.new_data\)/);
+  assert.doesNotMatch(tab, /changeLines/);
+  assert.match(tab, /isSystemRecord\(log\)/);
+  assert.match(tab, /aria-pressed=\{system\}/);
+  assert.match(tab, /\{all \? "Show the newest 4" : `All activity \(\$\{list\.length\}\)`\}/);
+  assert.match(tab, /title=\{formatDateTime\(log\.created_at\)\}/);
 });

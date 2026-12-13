@@ -1,34 +1,49 @@
 // One business's page, Activity tab, in the kit's layout (owner-approved mock-ups KitBusinessTabs.jsx and
-// KitBusinessSetupTabs.jsx): admin and system changes as a timeline, each with what it was before and after (BIZ-17),
-// the total (BIZ-30), and, beside it, who opened the business or revealed its contacts (Support access, BIZ-22).
-// The server sends this only to admins with audit.view; the tab is hidden for anyone else. Before and after go live it
-// is the same list: setup's changes are recorded the same way.
+// KitBusinessSetupTabs.jsx): admin and system changes as a timeline, each with what changed in plain words (BIZ-17), the
+// total (BIZ-30), and, beside it, who opened the business or revealed its contacts (Support access, BIZ-22). The
+// server sends this only to admins with audit.view; the tab is hidden for anyone else. Density (compare/differences.md,
+// 13 Dec 2026): the newest four lead and All activity shows the rest; the database's own "(system record)" rows, which
+// repeat a person's change beside them, show only when asked; the lines leave out ids, JSON and internal settings and say
+// money and stored words plainly (sectionKit.js activityLines). The Audit logs page keeps the full record.
+import { useState } from "react";
 import { actionLabel } from "../copy/auditActions";
-import { changeLines } from "./changes";
 import { formatDateTime, timeAgo } from "../ownerFormat";
+import { Button } from "@/components/ui/button";
 import { BodyState, EmptyBlock, Section, Timeline } from "./kit";
+import { activityLines, isSystemRecord } from "./sectionKit.js";
 
-// one row of the timeline: what happened, who and when, and the changed values
+const SHOWN = 4;
+
+// one row of the timeline: what happened, who and when (the exact time on hover), and what changed
 const item = (log) => ({
   key: log.id,
   title: actionLabel(log.action, log.entity_type),
-  meta: `${log.actor ?? (log.user_id ? "Someone not shown here" : "Zella Voice system")}, ${formatDateTime(log.created_at)} (${timeAgo(log.created_at)})`,
-  lines: changeLines(log.old_data, log.new_data),
+  meta: <>{log.actor ?? (log.user_id ? "Someone not shown here" : "Zella Voice system")},{" "}
+    <time dateTime={log.created_at} title={formatDateTime(log.created_at)}>{timeAgo(log.created_at).toLowerCase()}</time></>,
+  lines: activityLines(log.old_data, log.new_data),
 });
 
 export default function ActivityTab({ data }) {
+  const [all, setAll] = useState(false);
+  const [system, setSystem] = useState(false);
   const total = typeof data.activityCount === "number" ? data.activityCount : null;
+  const list = data.activity.filter((log) => system || !isSystemRecord(log));
+  const hidden = data.activity.length - list.length;
+  const shown = all ? list : list.slice(0, SHOWN);
   // null from the server: the list couldn't be read (never shown as "nobody opened it")
   const support = Array.isArray(data.supportAccess) ? data.supportAccess : [];
   const supportUnavailable = data.activityAllowed === true && data.supportAccess === null;
   return (
     <div className="tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      <Section title="Activity" flush={!data.activity.length}
-        description={total !== null && total > data.activity.length
-          ? `Admin and system changes to this business. The newest ${data.activity.length} of ${total}.`
-          : "Admin and system changes to this business."}>
-        {data.activity.length
-          ? <Timeline items={data.activity.map(item)} />
+      <Section title="Activity" flush={!list.length}
+        description={`Admin and system changes to this business.${total !== null ? ` Showing ${shown.length} of ${total}.` : ""}`}
+        action={data.activity.length > 0 && <>
+          {(hidden > 0 || system) && <Button type="button" variant="ghost" size="sm" aria-pressed={system} onClick={() => setSystem(!system)}>
+            {system ? "Hide system records" : `Include system records (${hidden})`}</Button>}
+          {list.length > SHOWN && <Button type="button" variant="outline" size="sm" onClick={() => setAll(!all)}>{all ? "Show the newest 4" : `All activity (${list.length})`}</Button>}
+        </>}>
+        {list.length
+          ? <Timeline items={shown.map(item)} />
           : <EmptyBlock icon="history" title="No activity recorded yet">Changes made by Zella Voice admins and the system show here, with what they were before and after.</EmptyBlock>}
       </Section>
       {(Array.isArray(data.supportAccess) || supportUnavailable) && (
