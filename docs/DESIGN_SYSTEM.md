@@ -95,7 +95,9 @@ Pages import Zella Voice blocks from `web/src/components/zv/` and shadcn and kit
 
 All 28 industries share the palette. A screen draws an industry with `displayIdentity` (`admin/spaces/identity.js`):
 a mist square, the industry's own icon, its name. The selected industry takes the coral tint like any selection. The
-colours stored per industry (`sql/zella_industry_identity.sql`) are kept as data and are not shown.
+colours stored per industry (`sql/zella_industry_identity.sql`) are kept as data and are not shown, and they can no longer
+be edited (D-287): Industry configuration's Picture card changes only the picture, and sends the stored colours back
+unchanged.
 
 ## 8. Accessibility (from the rulebook)
 

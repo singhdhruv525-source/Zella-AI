@@ -1,6 +1,6 @@
 // An industry's identity in the admin (admin redesign "industry spaces", 1 Dec 2026): its tint, deep, ink and picture.
 // The database holds the one definition (sql/zella_industry_identity.sql: the column default, the picture list in
-// zella_industry_identity_valid and zella_contrast_ratio); this file mirrors it for drawing and previews, and
+// zella_industry_identity_valid); this file mirrors it for drawing and previews, and
 // web/tests/spacesIdentity.test.mjs fails if the two drift. Pure.
 
 export const DEFAULT_IDENTITY = Object.freeze({ tint: "#F1EFEA", deep: "#C9C5BC", ink: "#3B3F4C", art: "generic" });
@@ -24,34 +24,19 @@ export function identityOf(industry) {
   return { tint: i.tint, deep: i.deep, ink: i.ink, art: i.art };
 }
 
-const channel = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-const luminance = (hex) => {
-  const [r, g, b] = [1, 3, 5].map((k) => channel(parseInt(hex.slice(k, k + 2), 16) / 255));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-
-// WCAG 2.2 contrast ratio of two #RRGGBB colours, unrounded (as zella_contrast_ratio): compare this with 4.5, never a
-// rounded copy, or 4.496:1 would pass as 4.50
-export function contrastRatio(a, b) {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-// The ratio as shown, to 2 places and cut rather than rounded up, so a failing ratio never reads as 4.50
-export const contrastLabel = (ratio) => (Math.floor(ratio * 100) / 100).toFixed(2);
-
-// A failed save of an industry's colors, in words, from the database's error code (sql/zella_industry_identity.sql and
+// A failed save of an industry's picture (its colors are no longer edited, D-287), in words, from the database's error code (sql/zella_industry_identity.sql and
 // zella_admin_require). Anything else gets one plain line, never the server's own text (UX-10, SEC-14).
 const SAVE_ERRORS = Object.freeze({
-  CONTRAST_TOO_LOW: "The colors weren't saved. The text color is too light on this background to read. Choose a darker text color or a lighter background.",
-  INVALID_IDENTITY: "The colors weren't saved. A color or the picture isn't valid. Check them and try again.",
-  NOT_ALLOWED: "The colors weren't saved. Only Zella Voice admins who can configure the platform can change an industry's colors.",
-  NOT_FOUND: "The colors weren't saved. This industry no longer exists. Reload the page.",
+  // the stored colors are sent back unchanged, so these two mean the stored identity itself fails the database's check
+  CONTRAST_TOO_LOW: "The picture wasn't saved. This industry's stored identity doesn't pass the database's check. Contact Zella Voice support.",
+  INVALID_IDENTITY: "The picture wasn't saved. The picture or this industry's stored identity isn't valid. Reload the page and try again.",
+  NOT_ALLOWED: "The picture wasn't saved. Only Zella Voice admins who can configure the platform can change an industry's picture.",
+  NOT_FOUND: "The picture wasn't saved. This industry no longer exists. Reload the page.",
 });
 export function identitySaveError(error) {
   const code = String(error?.message ?? "").split(":")[0].trim();
   if (Object.hasOwn(SAVE_ERRORS, code)) return SAVE_ERRORS[code];
-  return "The colors weren't saved. Try again, or contact Zella Voice support if it keeps happening.";
+  return "The picture wasn't saved. Try again, or contact Zella Voice support if it keeps happening.";
 }
 
 // How a screen draws an industry (owner, 13 Dec 2026: "no more colors for industries", D-283): every industry in the

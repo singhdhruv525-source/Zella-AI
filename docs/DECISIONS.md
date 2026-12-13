@@ -1446,6 +1446,14 @@ midnight text on coral). A tab's count badge (`.zt-badge.is-count`) is small tex
 3.3:1, under the 4.5:1 it needs. It now uses the midnight action token behind the text on primary token, in every look.
 Coral (`--zella-live`) stays for what is selected or live.
 
+### D-287
+
+**Industry colour editing removed** (owner, 13 Dec 2026, chosen over keeping the editor with a preview of the draft
+colours). Since D-283 every industry is drawn in the shared Zella Voice palette, so the colours could be edited but never
+seen. Industry configuration's card now edits only the picture ("Picture"), and its save sends the stored colours back
+unchanged. Industries keep their name, icon and picture. The stored colours stay in the database untouched: no SQL and
+no data change.
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
