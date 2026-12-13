@@ -3,10 +3,11 @@
 // in words, never 0% (UX-1). answering: receptionists that answered a call in 7 days, or null.
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Icon } from "@/Icon";
+import { aiSharePct } from "./aiShare.js";
 
 export default function AiShareCard({ calls, aiCalls, answering, show }) {
   const known = typeof calls === "number" && typeof aiCalls === "number";
-  const pct = known && calls > 0 ? Math.round((100 * aiCalls) / calls) : null;
+  const pct = aiSharePct(calls, aiCalls);
   const r = 46, c = 2 * Math.PI * r;
   return (
     <Card className="zv tw:h-full tw:shadow-[var(--zella-shadow-md)]">
