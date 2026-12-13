@@ -1,8 +1,8 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 13 Dec 2026 after zella_same_business_links and zella_db_small_fixes:
-# 256 groups, 7,087 items; md5 of the lines below (each followed by a newline) 0914de09e1eaa89faa646a6a3e789b73. Read only on production, it
-# equals an isolated build of the baseline plus sql/MANIFEST and sql/live/production_text.sql with the same two files
-# applied (and the 8 helper grants production holds, see docs/admin/deploy-steps/202612131155-*).
+# the first 8 characters of its hash. Captured 13 Dec 2026 after zella_same_business_links, zella_db_small_fixes,
+# zella_business_email_send and zella_email_action_buttons: 256 groups, 7,089 items; md5 of the lines below (each
+# followed by a newline) a6c69442628e36fa125395abe3b542f8, the same read only on production and on an isolated build
+# with the same files applied. It covers functions, columns, triggers, policies and indexes, not grants.
 # Refresh it read only after every production apply, in the same pull request that appends to sql/MANIFEST.
 00 4b738dd9
 01 af0fda50
@@ -15,7 +15,7 @@
 08 27c6bbbf
 09 d0abbffc
 0a b2d8bb2d
-0b 8f67f5ee
+0b c1852da0
 0c 3d5ad0d8
 0d 96fbc3cb
 0e ae044653
@@ -66,7 +66,7 @@
 3b 2ee36be5
 3c 38811785
 3d d9f9082a
-3e 4cc74b9a
+3e 7785618e
 3f eedf8755
 40 0558f9dd
 41 ac800f2e
@@ -74,7 +74,7 @@
 43 3440d843
 44 f2449721
 45 48458ba8
-46 730b9960
+46 77571e8a
 47 bcd07be6
 48 4b3e90ce
 49 01d4328e
@@ -251,7 +251,7 @@ f3 757d40bc
 f4 fba0b6a3
 f5 d80c2f1c
 f6 7682f858
-f7 f93677b3
+f7 79055395
 f8 0cbba070
 f9 f68af889
 fa ccab2da5

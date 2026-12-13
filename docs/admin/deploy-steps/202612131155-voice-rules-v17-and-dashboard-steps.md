@@ -28,7 +28,31 @@ for that step alone (NN-4, DEC-1).
   - Not yet seen: a real call on v17 (none came in after the deploy). Check the first one's log line (`voice: tools` or
     `assistant`, status 200).
 
-### reschedule-appointment: held (owner chose to wait)
+### Email buttons go live in the database, and reschedule-appointment v11 → v12 (owner: "aply", "apply", "apply")
+
+`sql/zella_email_action_buttons.sql` needed `sql/zella_business_email_send.sql`, and both were written for older versions
+of `zella_business_email_sender` and `zella_prepare_email` than production's, so both refused (`VERSION_MISMATCH`).
+#799 made each accept production's versions (read through the Supabase connector) with an exact expected result, and
+added `tests/email_buttons_live/run.sh` (on an isolated copy of production: ALL PASSED, 12). Then, one at a time:
+
+1. **`sql/zella_business_email_send.sql`**, migration log `20261213140540`. Before: `zella_prepare_email` `7e84a439`,
+   sender `4869cab9`, `zella_log_outbound_email` `d524ef78`, nothing archived. After: `93b6991a`, `4869cab9`
+   (unchanged), `3f878d87`; both originals in `zella_function_archive` (row security on, no app grants). No errors.
+2. **`sql/zella_email_action_buttons.sql`**, migration log `20261213140654`. After: `zella_prepare_email` `4e9eeb46`
+   (`93b6991a` archived); `zella_reschedule_attend` `531b1268` and `zella_email_action_buttons` `f21a1a5b`, both
+   executable by `service_role` only. No errors.
+3. **`reschedule-appointment` v12**, from `main` `b5ca7fbb9` (7 files, `verify_jwt` off as before). Before it, all 7
+   database functions it calls existed on production; `deno test`: 11 passed. Read back after the deploy: the same
+   7 files. A harmless request from the database (`net.http_post`, a token that isn't a link) answered 200
+   `{"ok":false,"reason":"invalid"}`, touching nothing. The v11 files were saved before the deploy; to undo, redeploy them.
+
+After all three, production's fingerprint is `a6c69442` (7,089 items), the same as an isolated build with these files
+applied; `tests/lib/live_check.sh`: PASS, 256 of 256.
+
+Still needed before customers see the buttons: the n8n Email Sender workflow from `n8n/src` (it asks for the buttons,
+`action_buttons: 'true'`) deployed to the live n8n (the owner signs in to n8n first), and `email_live`, which is off.
+
+### reschedule-appointment: earlier, held (owner chose to wait until the email buttons)
 
 The live v11 has no `attend_confirm` / `attend_cancel` actions, but production also has no `zella_reschedule_attend`
 and nothing makes those links: `sql/zella_email_action_buttons.sql` is not applied
@@ -93,6 +117,6 @@ Undo, if ever needed: `sql/rollback/zella_db_small_fixes_rollback.sql` first, th
 
 ### Still waiting for the owner's approval, one at a time
 
-- `reschedule-appointment` together with `sql/zella_email_action_buttons.sql`.
+- The n8n Email Sender workflow update (needs the owner signed in to n8n).
 - The other functions changed by #790, #791 and #796 (`continue-plan` needs `sql/zella_continue_plan_link.sql`
   first; `owner-provision-business` needs `N8N_WEBHOOK_SECRET` set, or its emails to n8n are reported as not sent).
