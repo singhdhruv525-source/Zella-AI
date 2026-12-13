@@ -4,6 +4,7 @@
 // next step never says "every check is done" or "all set" while a step wasn't checked (UX-1, BIZ-5, NN-11). The bar's
 // Next and the card always name the same step: both come from firstOpen. Pure: web/tests/businessJourney.test.mjs.
 import { goLiveRows } from "./goLiveReadiness.js";
+import { viewerZone } from "../lib/time.js";
 
 // each step and the go live check keys it is made of; a check the journey doesn't list (payment, or one the server
 // adds later) belongs to the last step before going live. Live comes from the server's live flag.
@@ -67,7 +68,8 @@ export function statusOf(checks, receptionist) {
     s = rows.length ? { label: "Marked live, not answering", tone: "warning" } : { label: "Marked live, checks not shown", tone: "neutral" };
   } else return null;
   if (!checks.cancelAt) return s;
-  const day = new Date(checks.cancelAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  // in the viewer's own day, as the page's banner says it (formatDate), never UTC's
+  const day = new Date(checks.cancelAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: viewerZone() });
   return { label: `${s.label}, cancels ${day}`, tone: "warning" };
 }
 

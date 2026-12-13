@@ -56,3 +56,14 @@ test("statusOf: a business set to cancel keeps its date and never shows the cora
   assert.equal(c.cancelAt, "2026-12-31T12:00:00Z");
   assert.deepEqual(statusOf(c, "active"), { label: "Live, cancels Dec 31", tone: "warning" });
 });
+
+test("CodeAnt on #804: the cancel date is said in the viewer's own day, as the banner says it", async () => {
+  // 12:00 UTC on Dec 31 is already Jan 1 at UTC+14: the badge said Dec 31 (UTC) while the banner said Jan 1
+  const { setViewerZone } = await import("../src/lib/time.js");
+  const { statusOf } = await import("../src/business/journey.js");
+  setViewerZone("Pacific/Kiritimati");
+  try {
+    const c = { live: true, marked: true, rows: [{ key: "a", ok: true }], cancelAt: "2026-12-31T12:00:00Z" };
+    assert.match(statusOf(c, "active").label, /, cancels Jan 1$/);
+  } finally { setViewerZone(null); }
+});

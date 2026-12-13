@@ -15,7 +15,11 @@ const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
 
 // a business_detail answer: its stage, its go live checks, its receptionist
 // done checks use real keys, one per journey step first, so a business with nothing open has every step checked
-const REAL = ["steps", "owner", "phone", "voice", "test_call", "hours", "records", "capabilities", "identity"];
+// (the activation report's own keys, zella_activation_report: CodeAnt on #804 found readiness-only keys here)
+// ordered so the first five done cover every journey step the checklist answers (owner, phone, test call, voice)
+const REAL = ["owner", "identity", "phone", "test_call", "assistant", "agent", "transfer", "knowledge", "automations", "payment"];
+// a live business's readiness ladder (zella_business_readiness): the steps only it answers, all done
+const LADDER = ["steps", "hours", "records", "capabilities", "voice", "receptionist"].map((key) => ({ key, ok: true, detail: "Done" }));
 const checks = (open, done) => [...Array(open)].map((_, i) => ({ key: `x${i}`, ok: false, label: `Open ${i}` }))
   .concat([...Array(done)].map((_, i) => ({ key: REAL[i] ?? `d${i}`, ok: true, label: `Done ${i}` })));
 const detail = ({ status = "communications_setup", open = 2, done = 1, receptionist = "missing", extra = {}, report = true } = {}) => ({
@@ -25,6 +29,7 @@ const detail = ({ status = "communications_setup", open = 2, done = 1, reception
   receptionist: { status: receptionist },
   numbers: { available: true, rows: [] },
   activation: report ? { available: true, report: { live: status === "active", checks: checks(open, done) } } : { available: false, notAllowed: true },
+  ...(status === "active" ? { readiness: { available: true, report: { checks: LADDER } } } : {}),
 });
 const can = { canManage: true, canLifecycle: true };
 
@@ -258,9 +263,10 @@ test("CodeAnt on #804: the page's Refresh reloads Recent calls too", () => {
   assert.match(ov, /<RecentCallsCard businessId=\{businessId\} reloadWith=\{data\}/);
 });
 
-test("CodeAnt on #804: the mock-up's needs-action dot is said in the tab's name, as on the real tab row", () => {
+test("CodeAnt on #804: the mock-up's needs-action dot is said in the tab's name, in the real page's words", () => {
   const m = src("dev/KitBusinessProfile.jsx");
-  assert.doesNotMatch(m, /aria-label="needs action"/);
-  assert.match(m, /aria-label=\{n === "!" \? `\$\{t\}, needs action` : undefined\}/);
+  assert.doesNotMatch(m, /needs action/);
+  assert.match(m, /aria-label=\{n === "!" \? `\$\{t\}, \$\{hint\}` : undefined\}/);
+  for (const [tab, hint] of [["AI receptionist", "Not set up"], ["Phone & integrations", "No number"], ["People", "No owner"]]) assert.ok(m.includes(`["${tab}", "!", "${hint}"]`), tab);
   assert.match(m, /tw:bg-\[var\(--zella-warning\)\]" aria-hidden="true" \/>/);
 });

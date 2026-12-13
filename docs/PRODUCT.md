@@ -587,7 +587,7 @@ needs shows a dot beside its name and says the hint in the tab's accessible name
 the page already loaded: "No owner", "Invitation failed" or "Invitation expired" on People, "No number" on Phone,
 "Not set up" or "Off" on AI receptionist. Billing's hint is the Billing tab's own standing from the same read
 (zella_admin_business_billing): "Payment failed", "Read only", "Paused" or "Suspended", and nothing when paid up or
-while that read loads (UX-1); the old "No plan" guess is gone. The tabs work as WAI-ARIA tabs: one tab stop, Left and
+before that read first answers (UX-1); while it refreshes, the last answer's hint stays until the new one arrives; the old "No plan" guess is gone. The tabs work as WAI-ARIA tabs: one tab stop, Left and
 Right move between them, Home and End go to the ends, and Up and Down scroll the page.
 
 **Overview** has two columns on a large screen and one on a phone. Before live the left column starts with
