@@ -9,6 +9,8 @@ const TIER_NAME = { core: "Core", nova: "Nova", apex: "Apex", custom: "Custom" }
 export const tierName = (t) => TIER_NAME[t] ?? "Unknown plan";
 
 export const ONLY_OWNER = "Only the owner can change the plan.";
+// the server's change_available is false (no active subscription while payments are on): nothing to start yet
+export const NO_SUBSCRIPTION = "Plan changes are available once your subscription is active.";
 export const PAYMENTS_OFF_WORDS = "Payments aren't switched on yet, so nothing was changed or charged. This was recorded as a test.";
 export const PAYING_WORDS = "The payment is being taken from your saved card. Your plan changes as soon as it goes through.";
 export const CARD_WORDS = "Charged to your saved card. Your plan changes as soon as the payment goes through.";
@@ -67,6 +69,7 @@ export function planCards(o) {
     let action = null;
     if (isCurrent) action = { kind: "current", label: "Current plan", disabled: true };
     else if (!o.can_change) action = null;
+    else if (o.change_available === false) action = { kind: up ? "upgrade" : "switch", label: up ? `Upgrade to ${tierName(p.tier)}` : `Switch to ${tierName(p.tier)}`, disabled: true, why: NO_SUBSCRIPTION };
     else if (open) action = { kind: up ? "upgrade" : "switch", label: up ? `Upgrade to ${tierName(p.tier)}` : `Switch to ${tierName(p.tier)}`, disabled: true, why: "Another plan change is open." };
     else action = { kind: up ? "upgrade" : "switch", label: up ? `Upgrade to ${tierName(p.tier)}` : `Switch to ${tierName(p.tier)}`, disabled: false };
     return { tier: p.tier, name: tierName(p.tier), current: isCurrent, price: priced ? `${usdCents(p.price_cents)} ${per}` : null,

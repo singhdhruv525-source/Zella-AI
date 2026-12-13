@@ -29,11 +29,12 @@ declare s text; v_has boolean;
     "public.zella_admin_plan_change_cancel(uuid,text)": "d6c7c8c0ee8d818ee6efa6fa88446a7b",
     "public.zella_stripe_after_schedule_release(billing_outbox)": "f7e0e7aa59b1d788786f93d12808fe0d",
     "public.zella_plan_change_target(uuid,text,business_plans)": "f0fb2dd46f1f07c64b74c274adce9e79",
-    "public.zella_plan_change_begin(uuid,text,text,text,uuid)": "dc3cc6dfe8166b6b2f3f5ef7fbf3ebe7",
+    "public.zella_plan_change_begin(uuid,text,text,text,uuid)": "21a11af44806c6f33327e7ed3cf9293a",
     "public.zella_plan_change_write_version(uuid,timestamp with time zone)": "01785dc7ab1dfd5361ff7bdd5088961c",
     "public.zella_plan_change_restore(uuid)": "9c5bdc3a89c305ca8d6504aa913befac",
     "public.zella_plan_change_tell_team(uuid,text)": "70e16d34d7bbe26afe655d37a6b5fc48",
-    "public.zella_plan_change_release(uuid,text,uuid)": "8241a58ea2b8519e49b97d9636581bce"
+    "public.zella_plan_change_release(uuid,text,uuid)": "8241a58ea2b8519e49b97d9636581bce",
+    "public.zella_plan_change_subscription_ok(uuid)": "4156fcbd6f742f2d16f8519dd457b18b"
   }';
 begin
   if to_regclass('public.plan_change_verifications') is not null then raise exception 'ROLLBACK_ORDER: roll back sql/zella_owner_plan_change.sql first'; end if;

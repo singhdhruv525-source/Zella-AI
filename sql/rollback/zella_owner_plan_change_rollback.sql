@@ -26,17 +26,18 @@ declare s text; v_has boolean;
     "public.zella_plan_code_email_trg()": "ce7ab7030e315236f1573a5d2dcb7cb0",
     "public.zella_plan_code_sms_trg()": "b405b13ee1c20822126a2fc4d611fa18",
     "public.zella_plan_code_note_trg()": "8ae80132bf19fe371f9891b5f8fce114",
-    "public.zella_owner_plan_options(uuid)": "895e64561c2343ede3dcdb0dd33d00d6",
+    "public.zella_owner_plan_options(uuid)": "abd446f665d21e0b17c47dfcbbc5eb1e",
     "public.zella_owner_plan_change_start(uuid,text)": "14cef55f189e5783c06fb55d5e578da1",
     "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "24763a1b87da33ec340e5d792b5bbfe5",
     "public.zella_owner_plan_change_refresh(uuid,uuid)": "d6acd44568c5a38333e292a87491d7c6",
     "public.zella_owner_plan_change_cancel(uuid,uuid)": "fb95b0d115ebd185e99bad58f07cbcd8",
-    "public.zella_admin_plan_change_caller(uuid)": "984c477631a74867e79628a22831cef6",
+    "public.zella_admin_plan_change_caller(uuid)": "d7c39e1dc34f169ac11eb0e47ee07726",
     "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "0d14fd639b1f7424cd3dfe2f1da11244",
     "public.zella_admin_plan_change_code_check(uuid,text)": "4991baf798ad3fe3e4a09832a2509367",
     "public.zella_admin_phone_plan_change_start(uuid,text)": "d4f346b1122fd1af4c7b0d44372dc513",
-    "public.zella_admin_plan_change_send_link(uuid)": "5d4f2f56b6e7214ebb3b5ce1285aaf32",
-    "public.zella_admin_plan_change_waiting(uuid)": "a8a3aec3cc71b6670ee6810d4c2cc9d5",
+    "public.zella_admin_plan_change_send_link(uuid)": "a92f4f93ac1384cba295f2b5ed68a698",
+    "public.zella_admin_plan_change_waiting(uuid)": "de1b057871bc6d991523a5706942b5d1",
+    "public.zella_plan_change_link_refusal(billing_plan_changes)": "4cfee53f6ab387f06b39a575406b737f",
     "public.zella_admin_phone_plan_change_cancel(uuid,text)": "efe750e6d860d0e6b3d7133f975d9a80"
   }';
 begin

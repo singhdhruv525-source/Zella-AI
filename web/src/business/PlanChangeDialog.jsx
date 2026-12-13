@@ -13,7 +13,7 @@ import { Icon } from "../BusinessUI";
 import { CloseButton, FootNote, Popup, Saving } from "../ui/Popup";
 import { Alert, CheckRow, Field, IconRow, IconRows, Tag, What } from "../ui/PopupParts";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
-import { codeResultWords, deliveryWords, refusedWords, tierName, validCode, waitingView } from "../lib/planChange.js";
+import { NO_SUBSCRIPTION, codeResultWords, deliveryWords, refusedWords, tierName, validCode, waitingView } from "../lib/planChange.js";
 import { usdCents } from "../lib/extraLines.js";
 
 async function call(name, args) {
@@ -106,7 +106,7 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
       <button type="button" className="zp-btn" disabled={busy || !sent || !validCode(code)} onClick={checkCode}>{busy ? <Saving>Checking</Saving> : "Check the code"}</button></>;
   } else if (step === 1) {
     footer = <><CloseButton />{error && <FootNote bad>{error}</FootNote>}<span className="zp-sp" />
-      <button type="button" className="zp-btn" disabled={busy || !tier} onClick={start}>{busy ? <Saving>Starting</Saving> : "Continue"}</button></>;
+      <button type="button" className="zp-btn" disabled={busy || !tier || caller?.change_available === false} onClick={start}>{busy ? <Saving>Starting</Saving> : "Continue"}</button></>;
   } else {
     const w = waiting && waitingView(waiting, null);
     footer = <><CloseButton>Close</CloseButton>{(error || note) && <FootNote bad={Boolean(error)}>{error || note}</FootNote>}<span className="zp-sp" />
@@ -120,6 +120,7 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
       {step === 0 && caller && (
         <>
           <p className="zp-p">Only the business owner can change the plan.</p>
+          {caller.change_available === false && <Alert tone="n" title="No active subscription">{NO_SUBSCRIPTION} Nothing can be started for this business yet.</Alert>}
           {caller.owners.length === 0 && <Alert tone="d" title="No active owner on file">Nothing can be changed by phone until the business has an owner.</Alert>}
           {caller.owners.length > 1 && (
             <Field label="Which owner is calling?">

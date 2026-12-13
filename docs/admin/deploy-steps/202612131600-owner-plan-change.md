@@ -6,18 +6,18 @@ Nothing calls Stripe, charges anyone or sends a message while `payments_live`, `
 with them off, every owner or phone change is a recorded dry run (`billing.plan_change_dry_run`).
 
 1. **`sql/zella_plan_change_on_effect.sql`** (deploy order `202612131600`). Replaces 12 production functions (each
-   archived first in `zella_function_archive`, migration `zella_plan_change_on_effect`) and adds 6 server-only ones and
+   archived first in `zella_function_archive`, migration `zella_plan_change_on_effect`) and adds 7 server-only ones and
    columns on `billing_plan_changes`. Before: `select count(*) from public.billing_plan_changes where status in
    ('preparing', 'previewed', 'confirmed', 'scheduled');` is 0 (payments have never been on, so it should be; a change
    in flight would keep running on the new functions, but check first). Apply at read committed (the file refuses
    otherwise, `ISOLATION_REQUIRED`). Verify:
    `select md5(pg_get_functiondef('public.zella_plan_change_begin(uuid,text,text,text,uuid)'::regprocedure));` is
-   `dc3cc6dfe8166b6b2f3f5ef7fbf3ebe7` and
+   `21a11af44806c6f33327e7ed3cf9293a` and
    `select md5(pg_get_functiondef('public.zella_billing_plan_current(uuid)'::regprocedure));` is
    `f43971ed6a43fadfef9c775609be3137`. Record it in `sql/MANIFEST` and `docs/SCHEMA_STATUS.md`; refresh
    `sql/live/production.fingerprint` read only.
 2. **`sql/zella_owner_plan_change.sql`** (deploy order `202612131601`, after step 1). Adds `plan_change_verifications`,
-   four columns on `billing_plan_changes`, 21 functions, three triggers (platform emails, text messages, team
+   four columns on `billing_plan_changes`, 22 functions, three triggers (platform emails, text messages, team
    notifications) and one restrictive row rule on `platform_emails` (code emails V1 hidden from business members), and
    replaces `zella_admin_platform_email_detail` (archived first). Verify:
    `select md5(pg_get_functiondef('public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)'::regprocedure));`

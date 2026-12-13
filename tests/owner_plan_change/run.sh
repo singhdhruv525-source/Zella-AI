@@ -33,6 +33,18 @@ q "insert into public.platform_admins (user_id, role) values ('$za', 'zella_owne
   && ok "staff and viewers see the plans without amounts (TEN-9)" || bad "staff options"
 [ "$(as_user_e "$u2" aal2 "select public.zella_owner_plan_options('$b')")" = "NOT_ALLOWED" ] && ok "another business's owner can't read them (TEN-7)" || bad "cross options"
 [ "$(as_user "$u" aal2 "select count(*) from jsonb_array_elements(public.zella_owner_plan_options('$b') -> 'plans') x where x ->> 'tier' = 'custom'")" = "0" ] && ok "Custom is never offered as a plan to pick" || bad "custom listed"
+# CodeAnt on #811: a business with no active subscription is told up front, never offered a start that only fails
+nb=$(zf_business "No Subscription"); nu=$(owner_of "$nb")
+[ "$(as_user "$u" aal2 "select (o ->> 'subscription_active') || ',' || (o ->> 'change_available') from public.zella_owner_plan_options('$b') o")" = "true,true" ] \
+  && [ "$(as_user "$nu" aal2 "select (o ->> 'subscription_active') || ',' || (o ->> 'change_available') from public.zella_owner_plan_options('$nb') o")" = "false,false" ] \
+  && ok "the plans read says whether a change can start (an active subscription)" || bad "change_available: $(as_user "$nu" aal2 "select public.zella_owner_plan_options('$nb')")"
+[ "$(as_user_e "$nu" aal2 "select public.zella_owner_plan_change_start('$nb', 'apex')")" = "NO_PLAN" ] || [ "$(as_user_e "$nu" aal2 "select public.zella_owner_plan_change_start('$nb', 'apex')")" = "NO_ACTIVE_SUBSCRIPTION" ] \
+  && ok "and the start refuses it, as the read said" || bad "start without subscription"
+q "update public.platform_settings set value = 'false' where key = 'payments_live'" > /dev/null
+[ "$(as_user "$nu" aal2 "select public.zella_owner_plan_options('$nb') ->> 'change_available'")" = "true" ] && ok "payments off: available (a recorded dry run)" || bad "available when off"
+q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
+[ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_caller('$nb') ->> 'change_available'")" = "false" ] \
+  && [ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_caller('$b') ->> 'change_available'")" = "true" ] && ok "the phone dialog's read says the same" || bad "caller change_available"
 for who in "$adm:admin" "$mgr:manager" "$stf:staff" "$vwr:viewer" "$u2:another business's owner" "$za:a Zella Voice admin"; do
   [ "$(as_user_e "${who%%:*}" aal2 "select public.zella_owner_plan_change_start('$b', 'apex')")" = "NOT_ALLOWED" ] && ok "the ${who#*:} can't start a change" || bad "start ${who#*:}"
 done
@@ -144,8 +156,12 @@ q "insert into public.platform_settings (key, value) values ('app_base_url', '\"
   && ok "it goes to the owner's own confirm page, with no code" || bad "link email"
 [ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_send_link('$pc')")" = "TOO_SOON" ] && ok "send again waits a minute" || bad "link soon"
 [ "$(as_user_e "$zro" aal2 "select public.zella_admin_plan_change_waiting('$b3')")" = "NOT_ALLOWED" ] \
-  && [ "$(as_user "$za" aal2 "select (w ->> 'can_send_again') || ',' || (w ->> 'can_cancel') || ',' || (w ->> 'link_sent_by') from public.zella_admin_plan_change_waiting('$b3') w")" = "true,true,Sam Lee" ] \
-  && ok "the waiting card: send again and cancel for billing managers; others without billing access see nothing" || bad "waiting"
+  && [ "$(as_user "$za" aal2 "select (w ->> 'can_send_again') || ',' || (w ->> 'can_cancel') || ',' || (w ->> 'link_sent_by') from public.zella_admin_plan_change_waiting('$b3') w")" = "false,true,Sam Lee" ] \
+  && ok "the waiting card: within the minute, send again is off (the same rule TOO_SOON enforces); others without billing access see nothing" || bad "waiting: $(as_user "$za" aal2 "select public.zella_admin_plan_change_waiting('$b3')")"
+q "update public.billing_plan_changes set link_sent_at = link_sent_at - interval '2 minutes' where id = '$pc'" > /dev/null
+[ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_waiting('$b3') ->> 'can_send_again'")" = "true" ] \
+  && ok "a minute later, send again is on" || bad "send again later"
+q "update public.billing_plan_changes set link_sent_at = now() where id = '$pc'" > /dev/null
 zf_sent "$b3" price_P3A "{\"unit_amount\":$(opc_price apex)}" > /dev/null; zf_sent "$b3" upcoming_P3 '{"total":36774}' > /dev/null
 [ "$(as_user "$u3" aal2 "select public.zella_owner_plan_change_pay('$b3', '$pc', 36774) ->> 'status'")" = "confirmed" ] && ok "the owner opens the link and pays on their own page" || bad "owner pays phone"
 [ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_send_link('$pc')")" = "LINK_NOT_AVAILABLE" ] && ok "once paid, no link again" || bad "link after"

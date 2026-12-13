@@ -2,7 +2,7 @@
 // a plan to pick, only the owner gets actions, and nothing is said as done before the server confirms.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planCards, openChangeView, switchConfirmView, refusedWords, codeResultWords, deliveryWords, validCode, waitingView, tierName, PAYING_WORDS } from "../src/lib/planChange.js";
+import { planCards, openChangeView, switchConfirmView, refusedWords, codeResultWords, deliveryWords, validCode, waitingView, tierName, PAYING_WORDS, NO_SUBSCRIPTION } from "../src/lib/planChange.js";
 
 const Z = "America/New_York";
 const opts = (o = {}) => ({ can_change: true, interval: "monthly", custom_from_cents: 249900, period_end: "2027-01-01T05:00:00Z",
@@ -129,4 +129,17 @@ test("CodeAnt on #811: reopening with a pending code shows the owner that code w
 test("CodeAnt on #811: the upgrade's amounts say Plus applicable sales tax (REQ-BIL-36)", () => {
   const v = openChangeView({ status: "previewed", direction: "up", to_tier: "nova", amount_today_minor: 2500, plan: { price_cents: 49900, billing_interval: "monthly" } });
   assert.match(v.note, /Plus applicable sales tax\.$/);
+});
+
+test("no active subscription yet: every choice is off, with the reason, never a start that only fails (CodeAnt on #811)", () => {
+  const c = planCards(opts({ change_available: false, subscription_active: false }));
+  const up = c.find((x) => x.tier === "apex").action;
+  assert.equal(up.disabled, true);
+  assert.equal(up.why, "Plan changes are available once your subscription is active.");
+  assert.equal(c.find((x) => x.tier === "core").action.disabled, true);
+  assert.equal(c.find((x) => x.tier === "nova").action.label, "Current plan");
+  assert.equal(c.find((x) => x.tier === "custom").action.kind, "talk");
+  // an older answer without the field changes nothing
+  assert.equal(planCards(opts()).find((x) => x.tier === "apex").action.disabled, false);
+  assert.equal(NO_SUBSCRIPTION, "Plan changes are available once your subscription is active.");
 });

@@ -70,21 +70,23 @@ declare s text; d text;
     "public.zella_plan_code_email_trg()": "ce7ab7030e315236f1573a5d2dcb7cb0",
     "public.zella_plan_code_sms_trg()": "b405b13ee1c20822126a2fc4d611fa18",
     "public.zella_plan_code_note_trg()": "8ae80132bf19fe371f9891b5f8fce114",
-    "public.zella_owner_plan_options(uuid)": "895e64561c2343ede3dcdb0dd33d00d6",
+    "public.zella_owner_plan_options(uuid)": "abd446f665d21e0b17c47dfcbbc5eb1e",
     "public.zella_owner_plan_change_start(uuid,text)": "14cef55f189e5783c06fb55d5e578da1",
     "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "24763a1b87da33ec340e5d792b5bbfe5",
     "public.zella_owner_plan_change_refresh(uuid,uuid)": "d6acd44568c5a38333e292a87491d7c6",
     "public.zella_owner_plan_change_cancel(uuid,uuid)": "fb95b0d115ebd185e99bad58f07cbcd8",
-    "public.zella_admin_plan_change_caller(uuid)": "984c477631a74867e79628a22831cef6",
+    "public.zella_admin_plan_change_caller(uuid)": "d7c39e1dc34f169ac11eb0e47ee07726",
     "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "0d14fd639b1f7424cd3dfe2f1da11244",
     "public.zella_admin_plan_change_code_check(uuid,text)": "4991baf798ad3fe3e4a09832a2509367",
     "public.zella_admin_phone_plan_change_start(uuid,text)": "d4f346b1122fd1af4c7b0d44372dc513",
-    "public.zella_admin_plan_change_send_link(uuid)": "5d4f2f56b6e7214ebb3b5ce1285aaf32",
-    "public.zella_admin_plan_change_waiting(uuid)": "a8a3aec3cc71b6670ee6810d4c2cc9d5",
+    "public.zella_admin_plan_change_send_link(uuid)": "a92f4f93ac1384cba295f2b5ed68a698",
+    "public.zella_admin_plan_change_waiting(uuid)": "de1b057871bc6d991523a5706942b5d1",
+    "public.zella_plan_change_link_refusal(billing_plan_changes)": "4cfee53f6ab387f06b39a575406b737f",
     "public.zella_admin_phone_plan_change_cancel(uuid,text)": "efe750e6d860d0e6b3d7133f975d9a80"
   }';
 begin
   if to_regprocedure('public.zella_plan_change_begin(uuid,text,text,text,uuid)') is null
+     or to_regprocedure('public.zella_plan_change_subscription_ok(uuid)') is null
      or to_regprocedure('public.zella_queue_platform_email(uuid,text,text,text,text,text,text,boolean,uuid,text[])') is null
      or to_regprocedure('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)') is null
      or to_regprocedure('extensions.gen_random_bytes(integer)') is null then
@@ -322,6 +324,9 @@ begin
     'custom_from_cents', case when v_money then (o #>> array['custom', 'from', case when cur.billing_interval = 'yearly' then 'yearly_price_cents' else 'monthly_price_cents' end])::bigint end,
     'current', case when cur.id is not null then jsonb_build_object('tier', cur.tier, 'price_cents', case when v_money then cur.price_cents end, 'minutes', cur.minutes) end,
     'period_end', s.current_period_end, 'payments_live', public.zella_payments_live(),
+    -- CodeAnt on #811: whether a change can start now (one rule with the start): payments off is a dry run
+    'subscription_active', public.zella_plan_change_subscription_ok(p_business_id),
+    'change_available', not public.zella_payments_live() or public.zella_plan_change_subscription_ok(p_business_id),
     'stripe_managed', coalesce(s.provider = 'stripe' and s.status not in ('cancelled', 'expired'), false),
     'auto_pay_on', case when v_role = 'owner' then public.zella_extra_auto_debit_on(p_business_id) end, 'open', v_open);
 end $$;
@@ -412,6 +417,8 @@ begin
   select * into ver from public.plan_change_verifications where business_id = p_business_id and admin_user_id = auth.uid()
      and status in ('sent', 'verified') order by created_at desc limit 1;
   return jsonb_build_object('owners', v, 'payments_live', public.zella_payments_live(),
+    'subscription_active', public.zella_plan_change_subscription_ok(p_business_id),
+    'change_available', not public.zella_payments_live() or public.zella_plan_change_subscription_ok(p_business_id),
     'verification', case when ver.id is not null then jsonb_build_object('id', ver.id, 'status', ver.status, 'channel', ver.channel,
       'destination', ver.destination_masked, 'expires_at', ver.expires_at, 'tries_left', 3 - ver.tries, 'owner_user_id', ver.owner_user_id) end);
 end $$;
@@ -529,18 +536,26 @@ begin
   return r || jsonb_build_object('says', v_says);
 end $$;
 
+-- One rule (ARC-7, CodeAnt on #811): whether the owner's link may be sent now. The send refuses with this code; the
+-- waiting card's "Send link again" is offered only when it is null, so the two never disagree.
+create or replace function public.zella_plan_change_link_refusal(c public.billing_plan_changes) returns text
+language sql stable security definer set search_path = public as $$
+  select case when c.id is null or c.origin <> 'phone' then 'NOT_FOUND'
+              when c.direction <> 'up' or c.status not in ('preparing', 'previewed') then 'LINK_NOT_AVAILABLE'
+              when c.links_sent >= 5 then 'TOO_MANY_LINKS'
+              when c.link_sent_at is not null and c.link_sent_at > now() - interval '1 minute' then 'TOO_SOON' end;
+$$;
+
 -- The owner's own confirm page, by email (always) and text (only with texts allowed). No amount and no code in it.
 create or replace function public.zella_admin_plan_change_send_link(p_change_id uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare c public.billing_plan_changes; ver public.plan_change_verifications; v_app text; v_link text; v_by text[] := '{}';
+declare c public.billing_plan_changes; ver public.plan_change_verifications; v_app text; v_link text; v_by text[] := '{}'; v_refusal text;
 begin
   perform public.zella_admin_require('billing.manage');
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   select * into c from public.billing_plan_changes where id = p_change_id for update;
-  if c.id is null or c.origin <> 'phone' then raise exception 'NOT_FOUND'; end if;
-  if c.direction <> 'up' or c.status not in ('preparing', 'previewed') then raise exception 'LINK_NOT_AVAILABLE'; end if;
-  if c.links_sent >= 5 then raise exception 'TOO_MANY_LINKS'; end if;
-  if c.link_sent_at > now() - interval '1 minute' then raise exception 'TOO_SOON'; end if;
+  v_refusal := public.zella_plan_change_link_refusal(c);
+  if v_refusal is not null then raise exception '%', v_refusal; end if;
   select * into ver from public.plan_change_verifications where id = c.verification_id and business_id = c.business_id;
   if ver.id is null then raise exception 'NOT_FOUND'; end if;
   v_app := nullif(trim(public.zella_setting('app_base_url', '""'::jsonb) #>> '{}'), '');
@@ -578,7 +593,7 @@ begin
     'link_sent_at', c.link_sent_at, 'links_sent', c.links_sent,
     'link_sent_by', (select coalesce(nullif(trim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')), ''), u.email)
                        from auth.users u left join public.profiles p on p.id = u.id where u.id = c.link_sent_by),
-    'can_send_again', v_manage and c.origin = 'phone' and c.direction = 'up' and c.status in ('preparing', 'previewed') and c.links_sent < 5,
+    'can_send_again', v_manage and public.zella_plan_change_link_refusal(c) is null,
     'can_cancel', v_manage and c.status in ('preparing', 'previewed'),
     'payment_taking', c.status = 'confirmed');
 end $$;
@@ -613,7 +628,7 @@ end $$;
 do $$ declare f text; begin
   foreach f in array array['zella_plan_code_mask(text)', 'zella_plan_change_owner_contact(uuid,uuid)', 'zella_plan_change_code_wipe(uuid)',
     'zella_plan_change_codes_sweep(uuid)', 'zella_plan_change_email(uuid,uuid,text,text,text,text,text)', 'zella_plan_change_text(uuid,uuid,uuid,text,text)',
-    'zella_plan_code_email_trg()', 'zella_plan_code_sms_trg()', 'zella_plan_code_note_trg()'] loop
+    'zella_plan_code_email_trg()', 'zella_plan_code_sms_trg()', 'zella_plan_code_note_trg()', 'zella_plan_change_link_refusal(billing_plan_changes)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
@@ -641,17 +656,18 @@ declare s text;
     "public.zella_plan_code_email_trg()": "ce7ab7030e315236f1573a5d2dcb7cb0",
     "public.zella_plan_code_sms_trg()": "b405b13ee1c20822126a2fc4d611fa18",
     "public.zella_plan_code_note_trg()": "8ae80132bf19fe371f9891b5f8fce114",
-    "public.zella_owner_plan_options(uuid)": "895e64561c2343ede3dcdb0dd33d00d6",
+    "public.zella_owner_plan_options(uuid)": "abd446f665d21e0b17c47dfcbbc5eb1e",
     "public.zella_owner_plan_change_start(uuid,text)": "14cef55f189e5783c06fb55d5e578da1",
     "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "24763a1b87da33ec340e5d792b5bbfe5",
     "public.zella_owner_plan_change_refresh(uuid,uuid)": "d6acd44568c5a38333e292a87491d7c6",
     "public.zella_owner_plan_change_cancel(uuid,uuid)": "fb95b0d115ebd185e99bad58f07cbcd8",
-    "public.zella_admin_plan_change_caller(uuid)": "984c477631a74867e79628a22831cef6",
+    "public.zella_admin_plan_change_caller(uuid)": "d7c39e1dc34f169ac11eb0e47ee07726",
     "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "0d14fd639b1f7424cd3dfe2f1da11244",
     "public.zella_admin_plan_change_code_check(uuid,text)": "4991baf798ad3fe3e4a09832a2509367",
     "public.zella_admin_phone_plan_change_start(uuid,text)": "d4f346b1122fd1af4c7b0d44372dc513",
-    "public.zella_admin_plan_change_send_link(uuid)": "5d4f2f56b6e7214ebb3b5ce1285aaf32",
-    "public.zella_admin_plan_change_waiting(uuid)": "a8a3aec3cc71b6670ee6810d4c2cc9d5",
+    "public.zella_admin_plan_change_send_link(uuid)": "a92f4f93ac1384cba295f2b5ed68a698",
+    "public.zella_admin_plan_change_waiting(uuid)": "de1b057871bc6d991523a5706942b5d1",
+    "public.zella_plan_change_link_refusal(billing_plan_changes)": "4cfee53f6ab387f06b39a575406b737f",
     "public.zella_admin_phone_plan_change_cancel(uuid,text)": "efe750e6d860d0e6b3d7133f975d9a80"
   }';
 begin

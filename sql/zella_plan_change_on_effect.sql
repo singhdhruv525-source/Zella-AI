@@ -70,11 +70,12 @@ declare s text; d text;
   }';
   owned constant jsonb := '{
     "public.zella_plan_change_target(uuid,text,business_plans)": "f0fb2dd46f1f07c64b74c274adce9e79",
-    "public.zella_plan_change_begin(uuid,text,text,text,uuid)": "dc3cc6dfe8166b6b2f3f5ef7fbf3ebe7",
+    "public.zella_plan_change_begin(uuid,text,text,text,uuid)": "21a11af44806c6f33327e7ed3cf9293a",
     "public.zella_plan_change_write_version(uuid,timestamp with time zone)": "01785dc7ab1dfd5361ff7bdd5088961c",
     "public.zella_plan_change_restore(uuid)": "9c5bdc3a89c305ca8d6504aa913befac",
     "public.zella_plan_change_tell_team(uuid,text)": "70e16d34d7bbe26afe655d37a6b5fc48",
-    "public.zella_plan_change_release(uuid,text,uuid)": "8241a58ea2b8519e49b97d9636581bce"
+    "public.zella_plan_change_release(uuid,text,uuid)": "8241a58ea2b8519e49b97d9636581bce",
+    "public.zella_plan_change_subscription_ok(uuid)": "4156fcbd6f742f2d16f8519dd457b18b"
   }';
 begin
   if to_regclass('public.billing_plan_changes') is null or to_regclass('public.zella_function_archive') is null
@@ -163,6 +164,14 @@ begin
   return (r -> 'values') || jsonb_build_object('catalog_version', cv);
 end $$;
 
+-- One rule (ARC-7): a change can be started at Stripe only for an active Stripe subscription whose plan item we know.
+-- The start refuses otherwise (NO_ACTIVE_SUBSCRIPTION); the owner's and the admin's reads say it up front (CodeAnt on #811).
+create or replace function public.zella_plan_change_subscription_ok(p_business_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.subscriptions s where s.business_id = p_business_id and s.provider = 'stripe'
+                   and s.status = 'active' and s.metadata ->> 'stripe_item' is not null);
+$$;
+
 -- Starts a change for a tier (owner or verified phone path; the callers check who). Payments off: nothing changes, a
 -- dry run is recorded. Returns what the caller shows.
 create or replace function public.zella_plan_change_begin(p_business_id uuid, p_tier text, p_origin text, p_reason text, p_actor uuid) returns jsonb
@@ -188,7 +197,7 @@ begin
     return jsonb_build_object('dry_run', true, 'direction', v_dir, 'status', 'dry_run', 'to_tier', v ->> 'tier');
   end if;
   select * into s from public.subscriptions where business_id = p_business_id and provider = 'stripe' for update;
-  if s.id is null or s.status <> 'active' or s.metadata ->> 'stripe_item' is null then raise exception 'NO_ACTIVE_SUBSCRIPTION'; end if;
+  if s.id is null or not public.zella_plan_change_subscription_ok(p_business_id) then raise exception 'NO_ACTIVE_SUBSCRIPTION'; end if;
   -- the plan Stripe bills now: the version its Price is linked to
   select b.* into o from public.billing_stripe_links k join public.business_plans b on b.id = k.local_id and b.business_id = k.business_id
    where k.stripe_id = s.metadata ->> 'stripe_price' and k.kind = 'price' and k.local_kind = 'plan_price' and k.business_id = p_business_id;
@@ -609,7 +618,7 @@ end $$;
 do $$ declare f text; begin
   foreach f in array array['zella_plan_change_target(uuid,text,business_plans)', 'zella_plan_change_begin(uuid,text,text,text,uuid)',
     'zella_plan_change_write_version(uuid,timestamp with time zone)', 'zella_plan_change_restore(uuid)', 'zella_plan_change_tell_team(uuid,text)',
-    'zella_plan_change_release(uuid,text,uuid)'] loop
+    'zella_plan_change_release(uuid,text,uuid)', 'zella_plan_change_subscription_ok(uuid)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
@@ -632,11 +641,12 @@ declare s text;
     "public.zella_admin_plan_change_cancel(uuid,text)": "d6c7c8c0ee8d818ee6efa6fa88446a7b",
     "public.zella_stripe_after_schedule_release(billing_outbox)": "f7e0e7aa59b1d788786f93d12808fe0d",
     "public.zella_plan_change_target(uuid,text,business_plans)": "f0fb2dd46f1f07c64b74c274adce9e79",
-    "public.zella_plan_change_begin(uuid,text,text,text,uuid)": "dc3cc6dfe8166b6b2f3f5ef7fbf3ebe7",
+    "public.zella_plan_change_begin(uuid,text,text,text,uuid)": "21a11af44806c6f33327e7ed3cf9293a",
     "public.zella_plan_change_write_version(uuid,timestamp with time zone)": "01785dc7ab1dfd5361ff7bdd5088961c",
     "public.zella_plan_change_restore(uuid)": "9c5bdc3a89c305ca8d6504aa913befac",
     "public.zella_plan_change_tell_team(uuid,text)": "70e16d34d7bbe26afe655d37a6b5fc48",
-    "public.zella_plan_change_release(uuid,text,uuid)": "8241a58ea2b8519e49b97d9636581bce"
+    "public.zella_plan_change_release(uuid,text,uuid)": "8241a58ea2b8519e49b97d9636581bce",
+    "public.zella_plan_change_subscription_ok(uuid)": "4156fcbd6f742f2d16f8519dd457b18b"
   }';
 begin
   for s in select jsonb_object_keys(mine) loop

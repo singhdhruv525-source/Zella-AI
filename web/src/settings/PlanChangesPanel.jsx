@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Confirm, Facts, LoadState, Pill, useAsync } from "./SettingsKit";
-import { ONLY_OWNER, PAYMENTS_OFF_WORDS, openChangeView, planCards, refusedWords, switchConfirmView } from "../lib/planChange.js";
+import { NO_SUBSCRIPTION, ONLY_OWNER, PAYMENTS_OFF_WORDS, openChangeView, planCards, refusedWords, switchConfirmView } from "../lib/planChange.js";
 
 async function call(name, args) {
   const { data, error } = await supabase.rpc(name, args);
@@ -72,6 +72,7 @@ function PlanChanges({ w, o, reload, onGo }) {
       )}
       <Card title="Plans" sub="Every plan has the AI receptionist and the full CRM. They differ by included usage, locations and support.">
         {!o.can_change && <Banner>{ONLY_OWNER}</Banner>}
+        {o.can_change && o.change_available === false && <Banner>{NO_SUBSCRIPTION}</Banner>}
         <div className="zs-grid">
           {cards.map((c) => (
             <section key={c.tier} className="zs-card" aria-label={c.name}>
