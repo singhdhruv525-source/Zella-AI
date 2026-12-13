@@ -23,7 +23,12 @@ for i in 1 2; do out=$($P -d "$DB" -f "$REPO/sql/rollback/zella_hide_inbound_ema
 after=$($P -d "$DB" -c "$q")
 [ "$before" = "$after" ] && echo "PASS the rollback runs twice and restores the grants exactly ($after)" || { echo "FAIL rollback left $after, expected $before"; fails=$((fails + 1)); }
 # an unexpected grant state is refused, not overwritten
+# (each must fail with VERSION_MISMATCH itself, not with any other error)
 $P -d "$DB" -c "grant update (name) on public.businesses to authenticated" > /dev/null
-if $P -d "$DB" -f "$REPO/sql/zella_hide_inbound_email_token.sql" > /dev/null 2>&1; then echo "FAIL an unexpected grant state was changed"; fails=$((fails + 1));
-else echo "PASS an unexpected grant state is refused (VERSION_MISMATCH)"; fi
+out=$($P -d "$DB" -f "$REPO/sql/zella_hide_inbound_email_token.sql" 2>&1)
+if echo "$out" | grep -q "VERSION_MISMATCH"; then echo "PASS the migration refuses an unexpected column write (VERSION_MISMATCH)";
+else echo "FAIL the migration did not refuse an unexpected column write: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
+out=$($P -d "$DB" -f "$REPO/sql/rollback/zella_hide_inbound_email_token_rollback.sql" 2>&1)
+if echo "$out" | grep -q "VERSION_MISMATCH"; then echo "PASS the rollback refuses an unexpected column write (VERSION_MISMATCH)";
+else echo "FAIL the rollback did not refuse an unexpected column write: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

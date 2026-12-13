@@ -15,6 +15,11 @@ begin
   select coalesce(array_agg(privilege_type::text order by privilege_type), '{}') into v_table_privs
     from information_schema.role_table_grants
    where table_schema = 'public' and table_name = 'businesses' and grantee = 'authenticated';
+  -- no column write was ever granted by either file; one there means someone changed the grants by hand
+  if exists (select 1 from information_schema.column_privileges where table_schema = 'public' and table_name = 'businesses'
+              and grantee = 'authenticated' and privilege_type <> 'SELECT') then
+    raise exception 'VERSION_MISMATCH: authenticated holds a column write on public.businesses';
+  end if;
   if v_table_privs = array['SELECT'] then return; end if;   -- already rolled back
   if v_table_privs <> '{}' or has_column_privilege('authenticated', 'public.businesses', 'inbound_email_token', 'select') then
     raise exception 'VERSION_MISMATCH: unexpected grants of authenticated on public.businesses (%)', v_table_privs;
