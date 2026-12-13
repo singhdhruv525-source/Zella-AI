@@ -90,4 +90,6 @@ test("the waiting card: send again and cancel only while waiting for the owner",
   const t = waitingView({ direction: "up", from_tier: "nova", to_tier: "apex", payment_taking: true }, Z);
   assert.deepEqual([t.canSend, t.canCancel], [false, false]);
   assert.equal(tierName("zzz"), "Unknown plan");
+  // no zone given (the Billing tab's minimal wiring): the viewer's own zone, never a dropped time
+  assert.match(waitingView({ direction: "up", from_tier: "nova", to_tier: "apex", link_sent_at: "2026-12-13T23:44:00Z", can_send_again: true }, null).text, /^Link sent to the owner Dec 1[34], 2026/);
 });

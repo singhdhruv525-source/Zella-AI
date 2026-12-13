@@ -9,6 +9,7 @@
 // change while the change waits for the owner, and "the payment is being taken" after.
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../supabase";
+import { Icon } from "../BusinessUI";
 import { CloseButton, FootNote, Popup, Saving } from "../ui/Popup";
 import { Alert, CheckRow, Field, IconRow, IconRows, Tag, What } from "../ui/PopupParts";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
@@ -32,6 +33,7 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
   const [code, setCode] = useState("");
   const [check, setCheck] = useState(null);     // the last check's result
   const [plans, setPlans] = useState(null);
+  const [currentTier, setCurrentTier] = useState("");
   const [tier, setTier] = useState("");
   const [started, setStarted] = useState(null); // the phone start's answer
   const [waiting, setWaiting] = useState(null);
@@ -47,7 +49,7 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
       if (c?.verification?.status === "sent") setSent({ verification_id: c.verification.id, channel: c.verification.channel, destination: c.verification.destination });
     }, (e) => live && setLoadError(e.message));
     // the plans and prices from the price list, as the plan step's own read prices them (never typed)
-    supabase.rpc("zella_admin_plan_get", { p_business_id: businessId }).then(({ data, error }) => live && setPlans(error ? [] : data?.options?.plans ?? []));
+    supabase.rpc("zella_admin_plan_get", { p_business_id: businessId }).then(({ data, error }) => { if (!live) return; setPlans(error ? [] : data?.options?.plans ?? []); setCurrentTier(error ? "" : data?.plan?.tier ?? ""); });
     return () => { live = false; };
   }, [businessId]);
 
@@ -83,14 +85,14 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
   const byPhone = sent?.channel === "text" ? "text" : "email";
   let footer;
   if (step === 0) {
-    footer = <><CloseButton /><FootNote bad={Boolean(error)}>{error || note}</FootNote><span className="zp-sp" />
+    footer = <><CloseButton />{(error || note) && <FootNote bad={Boolean(error)}>{error || note}</FootNote>}<span className="zp-sp" />
       <button type="button" className="zp-btn" disabled={busy || !sent || !validCode(code)} onClick={checkCode}>{busy ? <Saving>Checking</Saving> : "Check the code"}</button></>;
   } else if (step === 1) {
-    footer = <><CloseButton /><FootNote bad={Boolean(error)}>{error}</FootNote><span className="zp-sp" />
+    footer = <><CloseButton />{error && <FootNote bad>{error}</FootNote>}<span className="zp-sp" />
       <button type="button" className="zp-btn" disabled={busy || !tier} onClick={start}>{busy ? <Saving>Starting</Saving> : "Continue"}</button></>;
   } else {
     const w = waiting && waitingView(waiting, null);
-    footer = <><CloseButton>Close</CloseButton><FootNote bad={Boolean(error)}>{error || note}</FootNote><span className="zp-sp" />
+    footer = <><CloseButton>Close</CloseButton>{(error || note) && <FootNote bad={Boolean(error)}>{error || note}</FootNote>}<span className="zp-sp" />
       {started?.direction === "up" && !started?.dry_run && <button type="button" className="zp-btn" disabled={busy || (w && !w.canSend)} onClick={sendLink}>{busy ? <Saving>Sending</Saving> : (w?.sendLabel ?? "Send payment link")}</button>}</>;
   }
 
@@ -132,11 +134,13 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
         <>
           <p className="zp-p"><Tag tone="ok">Owner verified</Tag> {owner?.name}, by {byPhone} code</p>
           {plans === null ? <Saving>Loading the plans</Saving> : (
-            <div role="radiogroup" aria-label="New plan">
+            <div className="zp-opts" role="radiogroup" aria-label="New plan">
               {options.map((p) => (
-                <label key={p.tier} className="zp-ck">
-                  <input type="radio" name="plan-tier" value={p.tier} checked={tier === p.tier} onChange={() => setTier(p.tier)} />
-                  <span>{tierName(p.tier)}: {usdCents(p.monthly?.price_cents)} a month, {Number(p.monthly?.minutes ?? 0).toLocaleString("en-US")} AI minutes</span>
+                <label key={p.tier} className="zp-opt">
+                  <span className="zp-oi" aria-hidden="true"><Icon name="workspace_premium" /></span>
+                  <b>{tierName(p.tier)} {p.tier === currentTier && <Tag>Current</Tag>}</b>
+                  <input type="radio" name="plan-tier" value={p.tier} checked={tier === p.tier} disabled={p.tier === currentTier} onChange={() => setTier(p.tier)} />
+                  <small>{usdCents(p.monthly?.price_cents)} a month, {Number(p.monthly?.minutes ?? 0).toLocaleString("en-US")} AI minutes</small>
                 </label>
               ))}
             </div>
@@ -178,15 +182,16 @@ export function PlanChangeWaiting({ businessId, zone = null, canManage = false, 
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => call("zella_admin_plan_change_waiting", { p_business_id: businessId }).then((x) => { setW(x); setError(""); }, (e) => setError(e.message)), [businessId]);
   useEffect(() => { load(); }, [load, refreshKey]);
-  if (error) return <Alert tone="d" title="The plan change didn't load">{error} <button type="button" className="zp-btn ghost sm" onClick={load}>Try again</button></Alert>;
+  if (error) return <div className="bt-err" role="alert"><Icon name="error" /><b>The plan change didn&apos;t load</b><span>{error}</span><button type="button" className="bt-btn ghost sm" onClick={load}>Try again</button></div>;
   const v = w ? waitingView(w, zone) : null;
   if (!v) return null;
   return (
-    <div className="zp-alert n" role="status">
-      <b>{v.title}</b><span>{v.text}</span>
-      {canManage && v.canSend && <button type="button" className="zp-btn ghost sm" disabled={busy}
+    <div className="bt-calm" role="status">
+      <Icon name={v.tone === "warn" ? "hourglass_top" : "info"} />
+      <div><b>{v.title}</b><div className="bt-muted">{v.text}</div></div>
+      {canManage && v.canSend && <button type="button" className="bt-btn ghost sm" disabled={busy}
         onClick={async () => { setBusy(true); try { await call("zella_admin_plan_change_send_link", { p_change_id: w.change_id }); await load(); } catch (e) { setError(e.message); } finally { setBusy(false); } }}>{v.sendLabel}</button>}
-      {canManage && v.canCancel && <button type="button" className="zp-btn ghost sm" disabled={busy} onClick={() => setCancel(true)}>Cancel change</button>}
+      {canManage && v.canCancel && <button type="button" className="bt-btn ghost sm" disabled={busy} onClick={() => setCancel(true)}>Cancel change</button>}
       {cancel && (
         <ConfirmPopup title="Cancel this plan change?" icon="block" confirmLabel="Cancel change" cancelLabel="Keep it"
           reason={{ label: "Reason", hint: "Kept in the audit log.", min: 5, rows: 2 }}

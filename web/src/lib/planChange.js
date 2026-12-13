@@ -128,8 +128,10 @@ export function deliveryWords(d, channel) {
 export const validCode = (s) => /^\d{6}$/.test(String(s ?? "").trim());
 
 // Billing's "Plan change waiting for payment" card (zella_admin_plan_change_waiting).
-export function waitingView(w, zone) {
+export function waitingView(w, zoneIn) {
   if (!w) return null;
+  // the business's zone when the caller has it; else the viewer's own, so the time is never dropped
+  const zone = zoneIn ?? (typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : null);
   const from = tierName(w.from_tier), to = tierName(w.to_tier);
   const amount = w.amount_today_minor != null ? usdCents(w.amount_today_minor) : null;
   if (w.direction === "down") return { tone: "info", title: `Switch scheduled: ${from} to ${to}`, text: w.starts_at ? `Starts ${zonedText(w.starts_at, zone)}. Nothing is due now.` : "Nothing is due now.", canSend: false, canCancel: false };
