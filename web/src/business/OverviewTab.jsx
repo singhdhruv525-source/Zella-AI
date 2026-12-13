@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { friendlyError, rpc, useLoad } from "../admin/adminOps";
 import { navigate } from "../router";
-import { formatDateTime, formatTimeZone, timeAgo } from "../ownerFormat";
+import { formatDateTime, formatTimeZone, setupDone as isSetupDone, timeAgo } from "../ownerFormat";
 import { actionLabel } from "../copy/auditActions";
 import { Button } from "@/components/ui/button";
 import { Card as KitCard, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
@@ -225,7 +225,9 @@ function docState(doc) {
   if (doc.status === "rejected") return ["danger", `Rejected: ${doc.review_note ?? "no reason given"}`];
   return ["info", "Waiting for review"];
 }
-function VerificationCard({ data, businessId, canManage, isCancelled, onOpenSetup }) {
+function VerificationCard({ data, b, businessId, canManage, isCancelled, onOpenSetup }) {
+  // BIZ-06: setup can't be finished while suspended (the server refuses), so Upload, which opens setup, isn't offered
+  const blocked = Boolean(b?.suspended_at) && !isSetupDone(b?.onboarding_status);
   return (
     <KitCard>
       <CardHeader>
@@ -237,7 +239,7 @@ function VerificationCard({ data, businessId, canManage, isCancelled, onOpenSetu
             {data.documents?.length
               // BIZ-31: Review opens the verification queue for this business; Upload keeps the wizard's step
               ? <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/verification?business=${businessId}`)}>Review</Button>
-              : <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(businessId, "owner")}>Upload</Button>}
+              : blocked ? null : <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(businessId, "owner")}>Upload</Button>}
           </CardAction>
         )}
       </CardHeader>
@@ -360,7 +362,7 @@ export default function OverviewTab({ data, b, isCancelled, onOpenSetup, busines
       <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
         {live ? <><HealthCard data={data} phase={phase} /><PlanUsageCard data={data} onBilling={() => setTab("billing")} /></> : <ReadyCard data={data} checks={checks} />}
         <BusinessInfoCard data={data} b={b} address={address} edit={edit} />
-        <VerificationCard data={data} businessId={businessId} canManage={canManage} isCancelled={isCancelled} onOpenSetup={onOpenSetup} />
+        <VerificationCard data={data} b={b} businessId={businessId} canManage={canManage} isCancelled={isCancelled} onOpenSetup={onOpenSetup} />
       </div>
       <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
         <StatCards tiles={live ? liveTiles(data) : setupTiles(data)} />

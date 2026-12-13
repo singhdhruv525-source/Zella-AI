@@ -152,3 +152,9 @@ test("CodeAnt on #804: transfers during opening hours with no hours saved is a w
   // at any time needs no hours
   assert.deepEqual([r({ ...base, transfer_open_hours_only: false, has_hours: false }).tone, r({ ...base, transfer_open_hours_only: false, has_hours: false }).text], ["ok", "On, at any time"]);
 });
+
+test("CodeAnt on #804: 20 numbers is the most business_detail sends, so a full list says it is the newest 20", () => {
+  const rows = [...Array(20)].map((_, i) => ({ id: `n${i}`, status: "active" }));
+  assert.equal(row({ numbers: { available: true, rows } }, "numbers").text, "20 active of the newest 20");
+  assert.equal(row({ numbers: { available: true, rows: rows.slice(0, 3) } }, "numbers").text, "3 active");
+});

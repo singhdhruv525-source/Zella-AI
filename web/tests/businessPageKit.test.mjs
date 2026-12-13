@@ -345,7 +345,7 @@ test("CodeAnt on #804: the Go live readiness card in the dialog never counts a p
   const cards = src("business/OverviewCards.jsx");
   const card = cards.slice(cards.indexOf("export function GoLiveReadinessCard("), cards.indexOf("export function GoLiveReadinessCard(") + 2200);
   assert.match(card, /const partial = !list;/);
-  assert.match(card, /<p>\{partial \? "Some go live checks aren't shown to you, so this isn't the full list\." : goLiveSummary\(g\)\}/);
+  assert.match(card, /<p>\{failed \? "[^"]+" : partial \? "Some go live checks aren't shown to you, so this isn't the full list\." : goLiveSummary\(g\)\}/);
   assert.match(card, /<strong>\{partial \? `\$\{g\.done\} of the \$\{g\.total\} shown done` : `\$\{g\.done\} of \$\{g\.total\} done`\}<\/strong>/);
 });
 
@@ -385,4 +385,26 @@ test("Recent calls and the Calls tab say when a call started, and fall back to w
   const [recorded] = recentCallRows([{ id: "c2", created_at: "2026-12-01T10:05:00Z", status: "completed", duration_seconds: 60 }]);
   assert.equal(recorded.whenIso, "2026-12-01T10:05:00.000Z");
   assert.match(src("business/CallsTab.jsx"), /\["When", \(r\) => formatDateTime\(r\.started_at \?\? r\.created_at\)\]/);
+});
+
+test("CodeAnt on #804: an alerts count that equals the 10 rows sent says 10+, never a capped total as exact", () => {
+  const tiles = (count, rows) => liveTiles({ alerts: { available: true, count, rows: [...Array(rows)].map((_, i) => ({ id: `a${i}` })) } })[2];
+  assert.equal(tiles(10, 10).value, "10+");
+  assert.equal(tiles(14, 10).value, "14");
+  assert.equal(tiles(3, 3).value, "3");
+});
+
+test("CodeAnt on #804: a suspended business whose setup isn't finished gets no Upload (finishing setup is refused until it is reactivated)", () => {
+  const ov = src("business/OverviewTab.jsx");
+  const card = ov.slice(ov.indexOf("function VerificationCard("), ov.indexOf("function VerificationCard(") + 1400);
+  assert.match(card, /function VerificationCard\(\{ data, b, businessId, canManage, isCancelled, onOpenSetup \}\)/);
+  assert.match(card, /const blocked = Boolean\(b\?\.suspended_at\) && !isSetupDone\(b\?\.onboarding_status\);/);
+  assert.match(card, /: blocked \? null : <Button type="button" variant="outline" size="sm" onClick=\{\(\) => onOpenSetup\(businessId, "owner"\)\}>Upload<\/Button>\}/);
+  assert.match(ov, /<VerificationCard data=\{data\} b=\{b\} businessId=\{businessId\}/);
+});
+
+test("CodeAnt on #804: the readiness card says a failed checklist read as not loaded, never as checks hidden from you", () => {
+  const cards = src("business/OverviewCards.jsx");
+  assert.match(cards, /const failed = Boolean\(activation\) && activation\.available === false && activation\.notAllowed !== true;/);
+  assert.match(cards, /\{failed \? "The rest of the go live checks didn't load\. Refresh to try again\." : partial \? "Some go live checks aren't shown to you, so this isn't the full list\." : goLiveSummary\(g\)\}/);
 });

@@ -69,14 +69,18 @@ function transfers(data) {
   return { key: "transfers", title, tone: "ok", text: "On, during opening hours" };
 }
 
+const NUMBERS_SENT = 20;
+
 function numbers(data) {
   const title = "Phone numbers";
   const n = data?.numbers;
   if (!n?.available || !Array.isArray(n.rows)) return unknown("numbers", title);
   if (!n.rows.length) return { key: "numbers", title, tone: "danger", text: "No number assigned" };
   const active = n.rows.filter((x) => x?.status === "active").length;
-  if (active === n.rows.length) return { key: "numbers", title, tone: "ok", text: `${formatCount(active)} active` };
-  return { key: "numbers", title, tone: active ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(n.rows.length)} active` };
+  // business_detail sends the newest 20 at most (DETAIL_LIMITS.numbers): a full list is said as that, never the whole
+  const capped = n.rows.length >= NUMBERS_SENT ? ` of the newest ${NUMBERS_SENT}` : "";
+  if (active === n.rows.length) return { key: "numbers", title, tone: "ok", text: `${formatCount(active)} active${capped}` };
+  return { key: "numbers", title, tone: active ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(n.rows.length)} active${capped}` };
 }
 
 // the provider records on the Phone & integrations tab; their error text never shows here (SEC-14)
