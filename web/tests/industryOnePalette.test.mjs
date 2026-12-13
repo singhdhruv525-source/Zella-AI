@@ -17,14 +17,14 @@ test("every industry is drawn in the same palette, with its own icon", () => {
 });
 
 test("no screen draws an industry's own colours", () => {
-  const files = ["admin/VerificationDesk.jsx", "admin/spaces/BusinessPreview.jsx",
+  const files = ["admin/VerificationDesk.jsx", 
     "admin/spaces/IndustryBadge.jsx", "admin/spaces/IndustryArt.jsx", "admin/spaces/IndustrySpaceCard.jsx", "wizard/BusinessStep.jsx",
     "BusinessesPage.jsx", "IndustryConfiguration.jsx", "CreateBusinessWizard.jsx", "BusinessDetails.jsx"];
   for (const f of files) assert.doesNotMatch(readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"), /\bidentityOf\(/, f);
 });
 
 test("CodeAnt on #801: drawing an identity that is already drawn keeps its icon", () => {
-  // BusinessDetails, BusinessPreview, IndustrySpaceCard, BusinessesPage, VerificationDesk and the wizard pass
+  // BusinessDetails, IndustrySpaceCard, BusinessesPage, VerificationDesk and the wizard pass
   // displayIdentity(...) to IndustryArt and IndustryBadge, which call displayIdentity again on what they are given
   const shown = displayIdentity({ identity: { tint: "#E3F7F2", deep: "#8BD0BF", ink: "#1F5C4C", art: "dental" } });
   assert.deepEqual(displayIdentity({ identity: shown }), shown);

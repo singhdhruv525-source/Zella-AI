@@ -2,7 +2,6 @@
 // (BIZ-11, BIZ-12 phase 1). Each card reads one part of business_detail (detail.ts) and is left out when an older
 // server doesn't send it, or says "not available" when the server couldn't read it.
 import { useState } from "react";
-import { Pill } from "../OwnerOverview";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { navigate } from "../router";
 import { formatDate, formatDateTime } from "../ownerFormat";
@@ -11,6 +10,12 @@ import { Card, Check, Empty } from "./shared";
 import { RUNG_LABELS } from "./readiness";
 import { GROUPS, goLiveRows, goLiveSummary } from "./goLiveReadiness";
 import { ActionConfirm } from "../ui/ConfirmPopup";
+import { Button } from "@/components/ui/button";
+import { Card as KitCard, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+
+// a kit card's title as the section's heading (the Overview's kit cards)
+export const H2 = ({ children, id }) => <CardTitle><h2 id={id} className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
 
 const NOT_AVAILABLE = "This didn't load. Reload the page to try again. If it keeps happening, check Platform operations.";
 
@@ -25,18 +30,24 @@ export function GoLiveReadinessCard({ readiness, activation }) {
     return <section className="owner-panel op-card op-wide"><div className="owner-panel-heading"><div><h2>Go live readiness</h2></div></div><div className="op-card-body"><Empty>{NOT_AVAILABLE}</Empty></div></section>;
   }
   const pct = g.total ? Math.round((100 * g.done) / g.total) : 0;
+  // no checklist (no businesses.manage, or an older server): the ladder alone is only part of the list (CodeAnt on #804)
+  const partial = !list;
+  // an activation read that failed (not withheld): said as not loaded, never as checks hidden from this admin
+  const failed = (Boolean(activation) && activation.available === false && activation.notAllowed !== true) || (Boolean(readiness) && readiness.available === false);
   return (
     <section className="owner-panel op-card op-wide bd-golive" aria-labelledby="bd-golive-title">
       <div className="owner-panel-heading">
         <div>
           <h2 id="bd-golive-title">Go live readiness</h2>
-          <p>{goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p>
+          <p>{failed ? "The rest of the go live checks didn't load. Refresh to try again." : partial ? "Some go live checks aren't shown to you, so this isn't the full list." : goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p>
         </div>
         <div className="bd-golive-progress">
-          <strong>{g.done} of {g.total} done</strong>
-          <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
-            <div style={{ width: `${pct}%` }} />
-          </div>
+          <strong>{partial ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong>
+          {!(partial || failed) && (
+            <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
+              <div style={{ width: `${pct}%` }} />
+            </div>
+          )}
         </div>
       </div>
       <div className="op-card-body bd-golive-groups">
@@ -54,7 +65,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
         })}
       </div>
       <p className="op-muted bd-hint bd-golive-foot">
-        Last test call: {activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
+        Last test call: {partial ? "not shown to you" : activation?.lastTestAvailable === false ? "not available" : activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
         {" "}The voice connection is ticked once the first call connection is recorded.
       </p>
     </section>
@@ -132,25 +143,36 @@ export function NumbersCard({ numbers, title = "Phone numbers", canAssign, busin
   );
 }
 
+// a saved alert severity as its badge tone: info is never shown as a warning (CodeAnt on #804)
+const ALERT_TONE = { urgent: "danger", warning: "warning", info: "neutral" };
+
+// Open alerts on the Overview, in the kit's card (owner-approved mock-up): the same rows and words as before.
 export function AlertsCard({ alerts }) {
   if (!alerts) return null;
-  if (!alerts.available) return <Card title="Open alerts"><Empty>{NOT_AVAILABLE}</Empty></Card>;
   return (
-    <Card title="Open alerts" description={alerts.count ? `${alerts.count} not resolved.` : "Nothing needs attention."}
-      action={<button type="button" className="owner-secondary-button op-small" onClick={() => navigate("/operations")}>Platform operations</button>}>
-      {alerts.rows.length ? (
-        <ul className="op-list">
-          {alerts.rows.map((a) => (
-            <li key={a.id}>
-              <div>
-                <strong>{a.title}</strong>
-                <span><Pill tone={a.severity === "urgent" ? "danger" : "warning"}>{humanize(a.severity)}</Pill>, {formatDateTime(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : <Empty>No open alerts for this business.</Empty>}
-    </Card>
+    <KitCard>
+      <CardHeader>
+        <H2>Open alerts</H2>
+        <CardDescription>{!alerts.available ? "Not available" : alerts.count ? `${alerts.count} not resolved.` : "Nothing needs attention."}</CardDescription>
+        <CardAction><Button type="button" variant="outline" size="sm" onClick={() => navigate("/operations")}>Platform operations</Button></CardAction>
+      </CardHeader>
+      <CardContent className="tw:text-sm">
+        {!alerts.available ? <p role="alert" className="tw:m-0 tw:text-muted-foreground">{NOT_AVAILABLE}</p>
+          : alerts.rows.length ? (
+            <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">
+              {alerts.rows.map((a) => (
+                <li key={a.id} className="tw:flex tw:flex-col tw:gap-1">
+                  <strong className="tw:font-medium tw:text-foreground">{a.title}</strong>
+                  <span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-muted-foreground">
+                    <StatusBadge tone={ALERT_TONE[a.severity] ?? "neutral"}>{humanize(a.severity)}</StatusBadge>
+                    {formatDateTime(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="tw:m-0 tw:text-muted-foreground">No open alerts for this business.</p>}
+      </CardContent>
+    </KitCard>
   );
 }
 

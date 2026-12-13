@@ -572,27 +572,46 @@ Opened from Businesses. It is where the Zella Voice team runs one business after
 it. The tabs work with the keyboard (arrow keys, Home, End; one tab stop) and their edges fade on a phone when the row
 scrolls (BIZ-30, UI-34).
 
-The page is laid out as a header band and one row of tabs above the open section at the full width (owner approved
-redesign, 1 Dec 2026; the side rail moved to the top, owner decision MA6). The band shows the business with its industry's
-picture (industries share one palette and their colors aren't edited, D-283 and D-287), one honest status (Live only when every go live check is done and the AI receptionist answers), the
-page's actions (Continue setup or Edit setup, Refresh, Manage) and a back link to Businesses. The tabs are grouped as
-**Run it** (Overview, Calls, Automations, Activity), **Set up** (Locations when the business can have more than one, AI
-receptionist, Phone and integrations, People, Configuration) and **Money and support** (Billing, Support). A section
-missing something the business needs carries a short hint beside its name, only from what the page already loaded:
-"No owner", "Invitation failed" or "Invitation expired" on People, "No number" on Phone, "Not set up" or "Off" on AI
-receptionist. Billing's hint is the Billing tab's own standing from the same read (zella_admin_business_billing):
-"Payment failed", "Read only", "Paused" or "Suspended", and nothing when paid up or while that read loads (UX-1); the
-old "No plan" guess is gone. The section starts with the journey bar. The next step card (the screen's one primary
-button) and the vital tiles show only on Overview; the other sections show the next step as one line unless they are
-where it is fixed. The header and tabs stay pinned while the page scrolls; past 48 px the header shrinks to one line and
-Edit setup moves into Manage (on a phone Refresh too). The tabs run across at every width: Left and Right move between
-them (wrapping across the groups), Home and End go to the ends, and Up and Down scroll the page. What each section shows and what an admin can do there:
+The page is laid out as the shadcn UI Kit's User Profile page (owner-approved mock-up, 13 Dec 2026,
+`web/src/dev/KitBusinessProfile.jsx`): a header card, then the page's notices, then the open section at the full width.
+The header card has a quiet cover band, the industry's icon in a circle, the business's name with honest status
+badges ("Setting up", or "Paused" for a paused business, and a checks badge, "N of M checks open", before live, "N of the M checks shown open" when only some checks are
+shown to the admin, or "Checks not shown" when none are; "Live" only when every go live check is done and the AI
+receptionist is on, otherwise "Live, 2 checks open" ("Live, 1 of the checks shown open" when only some are shown) or "Live, AI
+receptionist off"; "Suspended", "Canceled" and a
+"Cancels" date each said in words), one line (industry, workspace, AI receptionist), its facts (its own Zella Voice
+number, place, time zone, the date it was added; there is no go live date in the data, so no "Live since"), Continue
+setup or Edit setup (only with `businesses.manage`; the page's one primary button while setting up, outline once live, and an outline Continue setup
+that is off while a suspended business's setup isn't finished) and a more menu (Refresh, then
+Manage); a back link to Businesses sits just above the card. The tabs run in one row along the card's bottom edge, in the order Overview, Calls,
+Automations, Activity, Locations (when the business can have more than one), AI receptionist, Phone and integrations,
+People, Configuration, Billing, Support; the row scrolls sideways on a phone. A section missing something the business
+needs shows a dot beside its name and says the hint in the tab's accessible name ("People, No owner"), only from what
+the page already loaded: "No owner", "Invitation failed" or "Invitation expired" on People, "No number" on Phone,
+"Not set up" or "Off" on AI receptionist. Billing's hint is the Billing tab's own standing from the same read
+(zella_admin_business_billing): "Payment failed", "Read only", "Paused" or "Suspended", "Not available" when that read
+fails, and nothing when paid up or while that first read is loading (UX-1); while it refreshes, the last answer's hint stays until the new one arrives; the old "No plan" guess is gone. The tabs work as WAI-ARIA tabs: one tab stop, Left and
+Right move between them, Home and End go to the ends, and Up and Down scroll the page.
+
+**Overview** has two columns on a large screen and one on a phone. Before live the left column starts with
+Ready to go live (checks done of the total, a progress bar and the first open checks, with See all for the Go live
+readiness list; an admin without `businesses.manage` sees only some checks, so the card and that list say so and show
+no progress bar); after live it starts with How it's running (AI receptionist, answering calls, calls that couldn't be served in
+the last 7 days, transfers to a person, phone numbers, integrations, the last test call; a fact the page couldn't read
+says "Not available"; when a business that went live is suspended or canceled it is How it was running, with a line saying nothing runs now) and
+Plan and usage. Business information and Verification follow. The right column has four stat
+cards (before live owner, plan, phone number and calls; after live calls, open support tickets, open alerts and plan),
+Recent calls after live (its own read of the newest five, through the same zella_admin_calls the Calls tab uses: when the call
+started, or when it was recorded while the server sends no start time, what happened and length, never a caller's
+number), Latest activity (only where Activity is shown), Open alerts, Staff notes, Phone numbers and Business size.
+What each section shows and what an admin can do there:
 
 - **Header:** "Continue setup" is off while a suspended business's setup isn't finished; "Edit setup" on a live
   business asks first, because what is saved applies from its next call (BIZ-06, COM-04). A change whose audit row
-  failed says so in the notice (BIZ-17). **Manage** (with `businesses.lifecycle`, not on a canceled business) holds
-  Suspend now or Reactivate, and Cancel at end of month or Undo cancellation; each opens the same confirm dialog with a
-  reason as before (they used to be a card at the bottom of Overview).
+  failed says so in the notice (BIZ-17). **Manage** (in the more menu, with `businesses.lifecycle`, not on a canceled
+  business) holds Suspend now or Reactivate, and Cancel at end of month or Undo cancellation; each opens the same
+  confirm dialog as before, with a reason for Suspend now and Cancel at end of month (they used to be a card at the
+  bottom of Overview).
 - **Edit buttons:** once setup is finished, a card's Edit button opens the setup wizard at that card's step
   (`/businesses/<id>/setup/<step>`; an unknown step opens where setup resumes): Business information (Business), About
   & hours and services (Hours & services), Identity & voice, FAQs and Policies (AI receptionist), Setup choices (Phone &
