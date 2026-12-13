@@ -1416,6 +1416,17 @@ flags. Other choices the owner made that day: settings as one row of category ta
 dropdown (D-222, D-225, now to be built); industry words in American English (Color cards, Enrollments, Counselors,
 Travelers), a reviewed database change still to write.
 
+### D-282
+
+**"Fully the kit's look"** (owner, 13 Dec 2026, asked to "rebuild the Zella Voice design rule according to shadcn ui
+kit"; chosen over "kit look, our brand on top" and "keep our look, kit layouts"). The default Zella Voice look becomes
+the owner's shadcn UI Kit look: white, near black and grey, Geist, 10px corners, flat cards, measured from the kit's
+live CRM dashboard (`docs/DESIGN_SYSTEM.md`, "The Zella Voice look is the shadcn UI Kit look"). Kept: the Zella Voice
+name and logo, industry colours, Classic and Glass as other looks. Changed from the kit only where the rulebook requires
+(UX-16 to UX-19): secondary text, control lines, focus ring and danger text are darker. Every page that uses the tokens
+follows, old pages included, so the whole app moves to the kit look at once. Replaces the paper, midnight and coral look
+of the 1 Dec admin redesign.
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
