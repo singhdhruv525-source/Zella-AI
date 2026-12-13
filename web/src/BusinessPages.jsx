@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ChipSelect } from "./ui/ChipSelect.jsx";
 import { ZellaLoader } from "./ui/ZellaLoader";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, avatarHue, initials, personName } from "./BusinessUI";
@@ -107,13 +108,8 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
       <section className="ba-panel">
         <div className="ba-toolbar">
           <span className="ba-muted">Search by name, phone or email in the top bar.</span>
-          <label className="ba-select">
-            <span>Source</span>
-            <select value={source} onChange={(e) => setSource(e.target.value)}>
-              <option value="all">All sources</option>
-              {sources.map((s) => <option key={s} value={s}>{sourceLabel(s)}</option>)}
-            </select>
-          </label>
+          <ChipSelect label="Source" value={source} onChange={setSource} lead={<Icon name="hub" size="sm" />}
+            options={[["all", "All sources"], ...sources.map((s) => [s, sourceLabel(s)])]} />
         </div>
 
         {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : error && !data ? null : !rows.length ? (
@@ -570,13 +566,8 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
             ))}
           </div>
           {staff.length > 0 && (
-            <label className="ba-select">
-              <span>{term("staff")}</span>
-              <select value={who} onChange={(e) => setWho(e.target.value)}>
-                <option value="all">Everyone</option>
-                {staff.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
-            </label>
+            <ChipSelect label={term("staff")} value={who} onChange={setWho} lead={<Icon name="badge" size="sm" />}
+              options={[["all", "Everyone"], ...staff.map((m) => [m.id, m.name])]} />
           )}
           {(statusFilter !== "all" || who !== "all") && <button type="button" className="ba-link" onClick={() => { setStatusFilter("all"); setWho("all"); }}>Clear filters</button>}
         </div>

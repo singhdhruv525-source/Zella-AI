@@ -30,3 +30,48 @@ test("the Inbox uses chips for assigned to, priority and status", () => {
   assert.match(src, /<ChipSelect label="Status"/);
   assert.doesNotMatch(src, /<label className="ba-select"><span>Priority<\/span>/);
 });
+
+test("every CRM filter dropdown is a chip now, none plain", () => {
+  for (const f of ["BusinessCheckIns.jsx", "BusinessLeads.jsx", "BusinessPages.jsx", "BusinessProfile.jsx", "BusinessRecords.jsx", "RecordWorkflow.jsx"]) {
+    const src = read(f);
+    assert.doesNotMatch(src, /className="ba-select"/, f);
+    assert.doesNotMatch(src, /<label className="ba-select[^"]*"><span>[^<]*<\/span>\s*<select/, `${f} still draws a plain filter select`);
+    assert.match(src, /import \{ ChipSelect \} from "\.\/ui\/ChipSelect\.jsx";/, f);
+    assert.match(src, /<ChipSelect\b/, `${f} imports ChipSelect but never uses it`);
+  }
+});
+
+test("check ins and follow through wait with the Zella Voice loader", () => {
+  for (const f of ["BusinessCheckIns.jsx", "RecordWorkflow.jsx"]) {
+    const src = read(f);
+    assert.doesNotMatch(src, /<p className="ba-muted">Loading…<\/p>/, f);
+    assert.match(src, /import \{ ZellaLoader \} from "\.\/ui\/ZellaLoader\.jsx";/, f);
+    assert.match(src, /<ZellaLoader \/>/, f);
+  }
+});
+
+test("a chosen value that is no longer an option is shown truthfully, never as the first option", () => {
+  const src = read("ui/ChipSelect.jsx");
+  assert.match(src, /missing = "No longer available"/);
+  assert.match(src, /const known = options\.some\(\(\[v\]\) => v === value\);/);
+  assert.match(src, /const list = known \? options : \[\[value, missing\], \.\.\.options\];/);
+});
+
+test("follow through shows the loader, not the last range's results, while a new range loads", () => {
+  const src = read("RecordWorkflow.jsx");
+  assert.match(src, /return \{ days, rows: r\.data \};/);
+  assert.match(src, /const d = due\.data\?\.days === days \? due\.data\.rows : null;/);
+});
+
+test("records' Show chip leaves out a status whose key is a reserved filter (open, closed, all)", () => {
+  const src = read("BusinessRecords.jsx");
+  assert.match(src, /type\.statuses\.filter\(\(s\) => !\["open", "closed", "all"\]\.includes\(s\.key\)\)\.map/);
+});
+
+test("a profile assigned to someone off the active team list reads Team member and keeps the assignment", () => {
+  assert.match(read("BusinessProfile.jsx"), /<ChipSelect label="Assigned to" value=\{person\.assigned_to \?\? ""\}[^>]*missing="Team member"/);
+});
+
+test("a check in card offers Not assigned only while nobody is assigned, since there is no unassign action", () => {
+  assert.match(read("BusinessCheckIns.jsx"), /options=\{\[\.\.\.\(a\.staff_id \? \[\] : \[\["", "Not assigned"\]\]\), \.\.\.staff/);
+});
