@@ -4961,7 +4961,7 @@ stable error codes (§38).
 
 **Functions callable without sign-in (SEC-6).** Execute is revoked from `public` and granted deliberately. The list below is a source-level inventory of the 26 functions granted to `anon`. Production status must be
 verified and documented before presenting this as a production inventory (for example, using
-`has_function_privilege('anon', …)`). A new grant to `anon` must be added to this list in the same pull request.
+`has_function_privilege('anon', …)`). A new grant to `anon` must be added to this list in the same pull request. Backend check 13 Dec 2026: on production 23 small helper functions (zella_digits, zella_valid_email, the offer and currency helpers, ...) were still executable by `anon` through the default `PUBLIC` grant; `sql/zella_db_small_fixes.sql` (built, not applied) revokes that for the 15 with their own grants and grants them to `authenticated` and `service_role` only; the 8 still on Postgres's built-in default (no ACL) stay as they are, because no command can restore that default and the rollback must be exact, and wait for D-203. The same file makes `zella_module_on` answer only the server, members and platform admins, gives `calls_view` `security_barrier`, reads `auth.uid()` once per query in six read policies, fixes `zella_business_deletion_freeze_note`'s search_path, and indexes every foreign key (`DB-15`).
 
 <!-- /coderabbit-ai-generated:v1 -->
 
