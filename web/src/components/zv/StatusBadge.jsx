@@ -19,7 +19,7 @@ export function StatusBadge({ tone = "neutral", children, className }) {
     <span
       data-tone={tone}
       className={cn(
-        "tw:inline-flex tw:items-center tw:gap-1 tw:rounded-full tw:border tw:px-2 tw:py-0.5 tw:text-xs tw:font-medium tw:whitespace-nowrap",
+        "zv tw:inline-flex tw:items-center tw:gap-1 tw:rounded-full tw:border tw:px-2 tw:py-0.5 tw:text-xs tw:font-medium tw:whitespace-nowrap",
         TONES[tone] ?? TONES.neutral,
         className,
       )}

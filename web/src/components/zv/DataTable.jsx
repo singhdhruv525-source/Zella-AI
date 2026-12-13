@@ -21,7 +21,7 @@ export function DataTable({
   const last = Math.min(page * pageSize, total);
 
   return (
-    <section aria-label={label} className="tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:bg-card">
+    <section aria-label={label} className="zv tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:bg-card">
       {state === "stale" ? <StateView state="stale" onRetry={onRetry} /> : null}
       {!showRows ? (
         <StateView state={state} onRetry={onRetry} />

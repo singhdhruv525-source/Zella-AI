@@ -14,7 +14,7 @@ const DEFAULTS = {
 export function StateView({ state, title, detail, onRetry, rows = 3 }) {
   if (state === "loading") {
     return (
-      <div role="status" aria-live="polite" className="tw:flex tw:flex-col tw:gap-3 tw:py-4">
+      <div role="status" aria-live="polite" className="zv tw:flex tw:flex-col tw:gap-3 tw:py-4">
         <span className="tw:sr-only">Loading</span>
         {Array.from({ length: rows }, (_, i) => (
           <Skeleton key={i} className="tw:h-[var(--zella-tap-min)] tw:w-full" />
@@ -28,7 +28,7 @@ export function StateView({ state, title, detail, onRetry, rows = 3 }) {
     <div
       role={alert ? "alert" : "status"}
       data-state={state}
-      className="tw:flex tw:flex-col tw:items-center tw:gap-2 tw:px-4 tw:py-10 tw:text-center"
+      className="zv tw:flex tw:flex-col tw:items-center tw:gap-2 tw:px-4 tw:py-10 tw:text-center"
     >
       <Icon name={d.icon} size="lg" className={state === "error" ? "tw:text-destructive" : "tw:text-muted-foreground"} />
       <p className="tw:m-0 tw:text-lg tw:font-semibold tw:text-foreground">{title ?? d.title}</p>

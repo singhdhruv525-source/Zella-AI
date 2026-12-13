@@ -15,7 +15,7 @@ export function AppShell({ nav = [], current, brand, header, footer, children })
       <SidebarProvider>
         <a
           href="#zv-main"
-          className="tw:sr-only tw:focus:not-sr-only tw:focus:fixed tw:focus:top-2 tw:focus:left-2 tw:focus:z-50 tw:focus:rounded-md tw:focus:bg-card tw:focus:px-4 tw:focus:py-2 tw:focus:text-foreground tw:focus:ring-[3px] tw:focus:ring-[var(--ring)]"
+          className="zv tw:sr-only tw:focus:not-sr-only tw:focus:fixed tw:focus:top-2 tw:focus:left-2 tw:focus:z-50 tw:focus:rounded-md tw:focus:bg-card tw:focus:px-4 tw:focus:py-2 tw:focus:text-foreground tw:focus:ring-[3px] tw:focus:ring-[var(--ring)]"
         >
           Skip to main content
         </a>

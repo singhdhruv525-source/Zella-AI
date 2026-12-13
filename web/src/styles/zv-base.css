@@ -1,0 +1,41 @@
+/* =========================================================
+   Base styles for shadcn parts and Zella Voice blocks only.
+
+   Tailwind's page reset is not loaded (it would restyle every
+   existing page), so without this the browser's own defaults show
+   through: bevelled grey borders on buttons, bullets on menus,
+   margins on headings. These are the reset's rules, scoped to
+   elements marked data-slot (every shadcn part) or .zv (every
+   Zella Voice block) and what is inside them. :where() keeps them
+   at zero specificity and the base layer sits under the utilities,
+   so a tw: class always wins. Colours come from the bridge only.
+   ========================================================= */
+
+@layer base {
+  :where([data-slot], [data-slot] *, .zv, .zv *),
+  :where([data-slot], [data-slot] *, .zv, .zv *)::before,
+  :where([data-slot], [data-slot] *, .zv, .zv *)::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid var(--border);
+    outline-color: var(--ring);
+  }
+  :where([data-slot], [data-slot] *, .zv, .zv *):is(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: inherit; }
+  :where([data-slot], [data-slot] *, .zv, .zv *):is(ol, ul, menu) { list-style: none; }
+  :where([data-slot], [data-slot] *, .zv, .zv *):is(a) { color: inherit; text-decoration: inherit; }
+  :where([data-slot], [data-slot] *, .zv, .zv *):is(button, input, select, optgroup, textarea) {
+    font: inherit;
+    font-feature-settings: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+  }
+  :where([data-slot], [data-slot] *, .zv, .zv *):is(button:not(:disabled), [role="button"]:not(:disabled)) { cursor: pointer; }
+  :where([data-slot], [data-slot] *, .zv, .zv *):is(textarea) { resize: vertical; }
+  :where([data-slot], [data-slot] *, .zv, .zv *)::placeholder { color: var(--muted-foreground); opacity: 1; }
+  :where([data-slot], [data-slot] *, .zv, .zv *):is(table) { border-collapse: collapse; text-indent: 0; }
+  :where([data-slot], [data-slot] *, .zv, .zv *):is(img, svg, video, canvas) { display: block; vertical-align: middle; max-width: 100%; }
+}

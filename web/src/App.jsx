@@ -25,12 +25,19 @@ import { Icon, loadBusinessFonts } from "./BusinessUI";
 loadBusinessFonts();
 
 
+const DevComponents = import.meta.env.DEV ? lazy(() => import("./dev/ComponentsPage.jsx")) : null;
+
 // Public pages that don't need an admin sign-in.
 export default function App() {
   // Every email link (invite or reset) is handled on one page: /welcome.
   if (LINK.tokenHash && !window.location.pathname.startsWith("/welcome")) {
     window.location.replace(`/welcome${window.location.search}`);
     return null;
+  }
+  // Development only: the building blocks reference page. import.meta.env.DEV is false in production builds, so the
+  // page and its import are dropped from the bundle.
+  if (import.meta.env.DEV && DevComponents && window.location.pathname === "/dev/components") {
+    return <Suspense fallback={null}><DevComponents /></Suspense>;
   }
   // Which page the address opens: publicRoute.js (tested in publicRoute.test.mjs).
   const route = publicRoute(window.location.pathname, window.location.hostname);
