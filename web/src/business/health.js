@@ -113,7 +113,8 @@ function testCall(data) {
     ? { key: "test_call", title, tone: "ok", text: `Passed ${formatDateTime(t.created_at)}` }
     : { key: "test_call", title, tone: "danger", text: `Failed ${formatDateTime(t.created_at)}` };
   const check = (Array.isArray(a.report?.checks) ? a.report.checks : []).find((c) => c?.key === "test_call");
-  if (check && check.ok !== true) return { key: "test_call", title, tone: "warning", text: "No test call has passed yet" };
+  // the check reads the latest test only, so it never says no test has ever passed
+  if (check && check.ok !== true) return { key: "test_call", title, tone: "warning", text: "The go live test call check isn't done" };
   return unknown("test_call", title);
 }
 

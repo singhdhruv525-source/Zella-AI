@@ -98,7 +98,8 @@ test("last test call: passed or failed with its date; none only when the checkli
   assert.match(failed.text, /^Failed /);
   // the server sends null for "no test" and for "couldn't read"; only the checklist's own open check says none passed
   const none = row({ activation: { available: true, lastTest: null, report: { checks: [{ key: "test_call", ok: false }] } } }, "test_call");
-  assert.deepEqual([none.tone, none.text], ["warning", "No test call has passed yet"]);
+  // the check is about the latest test only (CodeAnt on #804): never "none has passed", which an earlier pass would contradict
+  assert.deepEqual([none.tone, none.text], ["warning", "The go live test call check isn't done"]);
   assert.equal(row({ activation: { available: true, lastTest: null, report: { checks: [{ key: "test_call", ok: true }] } } }, "test_call").text, NOT);
   assert.equal(row({ activation: { available: true, lastTest: null, report: { checks: [] } } }, "test_call").text, NOT);
   assert.equal(row({ activation: { available: false, notAllowed: true, lastTest: null } }, "test_call").text, NOT);
