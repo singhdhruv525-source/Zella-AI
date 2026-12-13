@@ -148,7 +148,9 @@ test("Calls tab: no caller numbers at all, no search by digits, the same read, r
   const tab = src("business/CallsTab.jsx");
   // the read is the one it was, with no search text (BIZ-22) and no status filter: zella_admin_calls filters by one exact
   // status or outcome only, so All, Answered, Transferred and Missed can't be asked for honestly (left out, reported)
-  assert.match(tab, /rpc\("zella_admin_calls", \{\s*p_from: since\(CALL_DAYS\), p_to: null, p_business: businessId, p_direction: null, p_status: null, p_outcome: null,\s*p_failed_only: false, p_q: null, p_limit: PAGE, p_offset: offset,\s*\}\)/);
+  // the arguments are callArgs (tested above): no search text, p_filter only where the server has it (owner, 13 Dec 2026)
+  assert.match(tab, /rpc\("zella_admin_calls", callArgs\(businessId, \{ \.\.\.base, filter \}\)\)/);
+  assert.match(tab, /const base = \{ offset, from: since\(CALL_DAYS\), limit: PAGE \};/);
   assert.doesNotMatch(tab, /r\.caller|r\.number|\.e164|numbers\?\.rows/, "no caller and no number reaches the table");
   assert.doesNotMatch(tab, />Caller<|>Number<|"Caller"|"Number"/);
   assert.doesNotMatch(code("business/CallsTab.jsx"), /masked/i);
@@ -486,4 +488,75 @@ test("The location pop-ups keep the shared pop-up system and its parts; their Lo
   const tab = src("business/LocationsTab.jsx");
   for (const f of [p, tab]) assert.doesNotMatch(f, /className="lc-|className=\{`lc-/);
   assert.doesNotMatch(tab, /import "\.\/locations\.css";/);
+});
+
+// ---------------------------------------------------------------- owner, 13 Dec 2026: Calls filter tabs and side panels
+import { CALL_FILTERS, callArgs, callDetailView, filterUnsupported } from "../src/business/sectionKit.js";
+
+test("Calls filter: All, Answered, Transferred, Missed sent as p_filter; null for All", () => {
+  assert.deepEqual(CALL_FILTERS.map(([k, l]) => [k, l]), [[null, "All"], ["answered", "Answered"], ["transferred", "Transferred"], ["missed", "Missed"]]);
+  const a = callArgs("b1", { filter: "missed", offset: 25, from: "2026-01-01T00:00:00.000Z" });
+  assert.deepEqual(a, { p_from: "2026-01-01T00:00:00.000Z", p_to: null, p_business: "b1", p_direction: null, p_status: null, p_outcome: null,
+    p_failed_only: false, p_q: null, p_limit: 25, p_offset: 25, p_filter: "missed" });
+  assert.equal(callArgs("b1", { filter: null, offset: 0, from: "x" }).p_filter, null);
+  // before #805 the argument is left out entirely, so the old function still answers
+  assert.ok(!("p_filter" in callArgs("b1", { filter: null, offset: 0, from: "x", withFilter: false })));
+  assert.equal(callArgs("b1", { filter: "missed", offset: 0, from: "x" }).p_q, null, "never a search by digits");
+});
+
+test("Calls filter: a server without p_filter (PGRST202 or an unknown argument) is recognised; other errors are not", () => {
+  assert.equal(filterUnsupported({ code: "PGRST202", message: "This page needs the latest Zella Voice update." }), true);
+  assert.equal(filterUnsupported({ code: "", message: "Could not find the function public.zella_admin_calls(p_filter, ...) in the schema cache" }), true);
+  assert.equal(filterUnsupported({ code: "42883", message: "function zella_admin_calls(p_filter => text) does not exist" }), true);
+  for (const e of [{ code: "42501", message: "NOT_ALLOWED" }, { message: "Couldn't reach the server." }, null]) assert.equal(filterUnsupported(e), false);
+});
+
+test("Calls tab: the tabs send p_filter; without #805 they hide and the plain list shows, never an error or an empty list", () => {
+  const tab = src("business/CallsTab.jsx");
+  assert.match(tab, /const \[filterOn, setFilterOn\] = useState\(true\);/);
+  // the read tries with p_filter, and on an unsupported answer reads again without it and hides the tabs
+  assert.match(tab, /if \(!filterOn \|\| !filterUnsupported\(e\)\) throw e;/);
+  assert.match(tab, /setFilterOn\(false\); setFilter\(null\);/);
+  assert.match(tab, /return rpc\("zella_admin_calls", callArgs\(businessId, \{ \.\.\.base, filter: null, withFilter: false \}\)\);/);
+  assert.match(tab, /\{filterOn && <div role="tablist" aria-label="Show calls"/);
+  assert.match(tab, /role="tab" aria-selected=\{filter === k\}/);
+  // an empty filtered list says so, never "no calls in the last year"
+  assert.match(tab, /No \$\{label\.toLowerCase\(\)\} calls in the last year/);
+});
+
+test("Call detail view: when, direction, what happened, status, length and an opened summary; never a caller number", () => {
+  const d = { call: { id: "c1", direction: "inbound", status: "completed", outcome: "booked", duration_seconds: 125, started_at: "2026-12-13T15:00:00Z",
+    created_at: "2026-12-13T15:01:00Z", from: "+1 *** *** 0101", to: "+1 *** *** 0100", number: "+15555550100", ai_handled: true, transfer_status: "completed" },
+  content_allowed: true, content: { summary: "Booked a drain cleaning for Friday.", transcript: "..." } };
+  const v = callDetailView(d);
+  assert.equal(v.direction, "Incoming");
+  assert.equal(v.what, "Booked");
+  assert.deepEqual(v.status, { word: "Completed", tone: "success" });
+  assert.equal(v.length, "2 min 5 s");
+  assert.equal(v.whenIso, "2026-12-13T15:00:00.000Z");
+  assert.equal(v.summary, "Booked a drain cleaning for Friday.");
+  assert.equal(v.canOpenSummary, false, "already opened");
+  assert.doesNotMatch(JSON.stringify(v), /0100|0101|\*\*\*|transcript/);
+  const closed = callDetailView({ call: { ...d.call, has_transcript: true }, content_allowed: true, content: null });
+  assert.equal(closed.summary, null);
+  assert.equal(closed.canOpenSummary, true);
+  assert.equal(callDetailView({ call: { ...d.call, has_transcript: true }, content_allowed: false }).canOpenSummary, false);
+  assert.equal(callDetailView(null), null);
+});
+
+test("Calls and Support rows open a kit Sheet with focus trap, Escape, loading, error and empty states; keyboard can open them", () => {
+  const calls = src("business/CallsTab.jsx");
+  assert.match(calls, /<Sheet open=\{Boolean\(picked\)\} onOpenChange=\{\(o\) => \{ if \(!o\) setPicked\(null\); \}\}>/);
+  assert.match(calls, /rpc\("zella_admin_call_detail", \{ p_call_id: picked, p_with_content: content \}\)/);
+  assert.match(calls, /<button type="button" [^>]*onClick=\{\(\) => open\(r\.id\)\}/);
+  assert.match(calls, /<BodyState state="error" title="This call didn't load"/);
+  assert.match(calls, /Opening the summary is recorded in the audit log under your name\./);
+  assert.doesNotMatch(code("business/CallsTab.jsx"), /\.from\b|\.to\b|\.caller\b|\.number\b/);
+  const sup = src("business/SupportTab.jsx");
+  assert.match(sup, /<Sheet open=\{Boolean\(picked\)\} onOpenChange=\{\(o\) => \{ if \(!o\) setPicked\(null\); \}\}>/);
+  assert.match(sup, /callOwnerFunction\("tickets_list", \{ businessId \}\)/);
+  assert.match(sup, /can\?\.\("support\.manage"\)/);
+  assert.match(sup, /<BodyState state="error" title="The conversation didn't load"/);
+  assert.match(sup, /No replies yet\./);
+  assert.match(sup, /Open in Support/);
 });

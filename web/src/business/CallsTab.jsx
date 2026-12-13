@@ -3,45 +3,111 @@
 // phone's Calls view). Each row says when (with the direction), what happened, the status and the length. No caller
 // number is shown, not even a masked one (owner, 13 Dec 2026; PRV-7): the rows come from sectionKit.js callRows, which
 // never copies them. No search box: searching by digits would let anyone with businesses.view confirm a caller's full
-// number (BIZ-22). No status filter either: the read filters by one exact status or outcome only, so Answered and
-// Transferred can't be asked for honestly. "See all" opens AI and phone, Calls. Rows don't open anything: this tab
-// never had a call detail.
+// number (BIZ-22). The filter tabs (All, Answered, Transferred, Missed; owner, 13 Dec 2026) send p_filter (#805); a
+// server without it answers the plain list and the tabs hide. A row opens the call in a side panel (the kit's Sheet)
+// from zella_admin_call_detail, the read AI and phone's call panel uses; the AI's summary shows only after an admin who
+// may opens it, which the server records. Refresh reads the list again (data in the read's dependencies).
 import { useState } from "react";
 import { navigate } from "../router";
 import { PAGE, rpc, useLoad } from "../admin/adminOps";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { cn } from "@/lib/utils";
 import { formatCount } from "../lib/format.js";
-import { BodyState, EmptyBlock, Pager, Section } from "./kit";
-import { callRows, listState, pagerView, wentLive } from "./sectionKit.js";
+import { BodyState, EmptyBlock, Facts, Pager, Section } from "./kit";
+import { CALL_FILTERS, callArgs, callDetailView, callRows, filterUnsupported, listState, pagerView, wentLive } from "./sectionKit.js";
 
 const CALL_DAYS = 365;   // the tab's window; older calls are on AI and phone, Calls
 const since = (days) => new Date(Date.now() - days * 864e5).toISOString();
 
+// One call in the kit's Sheet: focus stays inside, Escape and Close shut it and focus goes back to the row's button
+function CallPanel({ id, onClose }) {
+  const [content, setContent] = useState(false);
+  const picked = id;
+  const r = useLoad(() => rpc("zella_admin_call_detail", { p_call_id: picked, p_with_content: content }), [picked, content]);
+  const v = callDetailView(r.data);
+  return (
+    <SheetContent side="right" className="zv tw:w-full tw:gap-0 tw:overflow-y-auto tw:sm:max-w-md">
+      <SheetHeader className="tw:border-b tw:p-6 tw:pe-14">
+        <SheetTitle className="tw:text-lg">{v ? v.what : "Call"}</SheetTitle>
+        <SheetDescription>{v ? `${v.when}, ${v.direction.toLowerCase()}` : "One call to this business. Callers' numbers are never shown here."}</SheetDescription>
+      </SheetHeader>
+      <div className="tw:flex tw:flex-col tw:gap-4 tw:p-6">
+        {r.loading && !r.data ? <BodyState state="loading" rows={4} />
+          : r.error || !v ? <BodyState state="error" title="This call didn't load" detail="Nothing was changed. Try again, or open it in AI and phone." onRetry={r.reload} retrying={r.loading} />
+          : <>
+            <div><StatusBadge tone={v.status.tone}>{v.status.word}</StatusBadge></div>
+            <Facts rows={[["When", v.whenIso ? <time key="when" dateTime={v.whenIso}>{v.when}</time> : v.when], ["Direction", v.direction], ["What happened", v.what],
+              ["Length", v.length], ["Answered by", v.answeredBy], ["Transfer", v.transfer]]} />
+            <div className="tw:flex tw:flex-col tw:gap-2 tw:border-t tw:pt-4 tw:text-sm">
+              <h3 className="tw:m-0 tw:text-sm tw:font-semibold">Summary</h3>
+              {v.summary ? <p className="tw:m-0 tw:break-words">{v.summary}</p>
+                : v.opened ? <p className="tw:m-0 tw:text-muted-foreground">No summary was recorded for this call.</p>
+                : v.canOpenSummary ? <>
+                  <p className="tw:m-0 tw:text-muted-foreground">Opening the summary is recorded in the audit log under your name.</p>
+                  <div><Button type="button" variant="outline" size="sm" onClick={() => setContent(true)} disabled={r.loading}>Open summary</Button></div>
+                </> : <p className="tw:m-0 tw:text-muted-foreground">No summary to show. Opening one needs a role that manages phone numbers, and a call that recorded one.</p>}
+            </div>
+            <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Callers' numbers are never shown here. Call recording stays off until legal review.</p>
+          </>}
+        <div className="tw:flex tw:flex-wrap tw:gap-2 tw:border-t tw:pt-4">
+          <Button type="button" variant="outline" onClick={onClose}>Back to calls</Button>
+          <Button type="button" variant="ghost" onClick={() => navigate("/ai-phone/calls")}>Open AI and phone</Button>
+        </div>
+      </div>
+    </SheetContent>
+  );
+}
+
 export default function CallsTab({ data, b, businessId, setTab }) {
   const [offset, setOffset] = useState(0);
-  const list = useLoad(() => rpc("zella_admin_calls", {
-    p_from: since(CALL_DAYS), p_to: null, p_business: businessId, p_direction: null, p_status: null, p_outcome: null,
-    p_failed_only: false, p_q: null, p_limit: PAGE, p_offset: offset,
-  }), [businessId, offset, data]);   // data: each reload of the page (Refresh included) reads the calls again
+  const [filter, setFilter] = useState(null);
+  // false once the server answered that it has no p_filter (before #805): the tabs hide and the plain list shows
+  const [filterOn, setFilterOn] = useState(true);
+  const [picked, setPicked] = useState(null);
+  const list = useLoad(async () => {
+    const base = { offset, from: since(CALL_DAYS), limit: PAGE };
+    if (!filterOn) return rpc("zella_admin_calls", callArgs(businessId, { ...base, filter: null, withFilter: false }));
+    try {
+      return await rpc("zella_admin_calls", callArgs(businessId, { ...base, filter }));
+    } catch (e) {
+      if (!filterOn || !filterUnsupported(e)) throw e;
+      setFilterOn(false); setFilter(null);
+      return rpc("zella_admin_calls", callArgs(businessId, { ...base, filter: null, withFilter: false }));
+    }
+  }, [businessId, offset, filter, data]);   // data: each reload of the page (Refresh included) reads the calls again
   const state = listState(list);
   const rows = state === "ready" ? callRows(list.data?.rows) : [];
   const total = Number(list.data?.total);
   const found = state === "ready" || state === "empty" ? (Number.isFinite(total) ? `, ${formatCount(total)} in all` : "") : "";
+  const label = CALL_FILTERS.find(([k]) => k === filter)?.[1] ?? "All";
+  const open = (id) => setPicked(id);
   return (
     <Section flush title="Calls"
-      description={`Calls from the last year${found}. Callers' numbers are never shown here.`}
+      description={`Calls from the last year${filter ? `, ${label.toLowerCase()}` : ""}${found}. Callers' numbers are never shown here.`}
       action={<Button type="button" variant="outline" size="sm" onClick={() => navigate("/ai-phone/calls")}>See all in AI and phone</Button>}>
+      {filterOn && <div role="tablist" aria-label="Show calls" className="tw:m-0 tw:flex tw:flex-wrap tw:gap-1 tw:border-b tw:px-6 tw:py-3">
+        <div className="tw:inline-flex tw:max-w-full tw:flex-wrap tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:bg-muted tw:p-1">
+          {CALL_FILTERS.map(([k, l]) => (
+            <button key={l} type="button" role="tab" aria-selected={filter === k} onClick={() => { setFilter(k); setOffset(0); }}
+              className={cn("tw:h-8 tw:rounded-[var(--zella-radius-control)] tw:px-3 tw:text-sm tw:outline-none tw:pointer-coarse:min-h-[var(--zella-tap-min)] tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring",
+                filter === k ? "tw:bg-card tw:font-semibold tw:text-foreground tw:shadow-sm" : "tw:text-muted-foreground tw:hover:text-foreground")}>{l}</button>
+          ))}
+        </div>
+      </div>}
       {state === "loading" && <BodyState state="loading" rows={5} />}
       {state === "error" && <BodyState state="error" title="Calls didn't load" detail="Nothing was changed. Try again, or see them in AI and phone." onRetry={list.reload} retrying={list.loading} />}
       {/* a later page that came back empty (the list shrank) keeps the pager to go back, never "no calls" */}
-      {state === "empty" && offset === 0 && (wentLive(b)
-        ? <EmptyBlock icon="call" title="No calls in the last year">Calls show here as callers ring. Older ones are in AI and phone.</EmptyBlock>
-        : <EmptyBlock icon="call" title="No calls yet"
-            action={<Button type="button" variant="outline" onClick={() => setTab("phone")}>Go to Phone & integrations</Button>}>
-            Calls appear here once the phone number and the AI receptionist are connected and the business goes live.
-          </EmptyBlock>)}
+      {state === "empty" && offset === 0 && (filter
+        ? <EmptyBlock icon="call" title={`No ${label.toLowerCase()} calls in the last year`}>Choose All to see every call.</EmptyBlock>
+        : wentLive(b)
+          ? <EmptyBlock icon="call" title="No calls in the last year">Calls show here as callers ring. Older ones are in AI and phone.</EmptyBlock>
+          : <EmptyBlock icon="call" title="No calls yet"
+              action={<Button type="button" variant="outline" onClick={() => setTab("phone")}>Go to Phone & integrations</Button>}>
+              Calls appear here once the phone number and the AI receptionist are connected and the business goes live.
+            </EmptyBlock>)}
       {state === "ready" && (
         <Table>
           <TableHeader>
@@ -54,9 +120,11 @@ export default function CallsTab({ data, b, businessId, setTab }) {
           </TableHeader>
           <TableBody>
             {rows.map((r) => (
-              <TableRow key={r.id}>
+              <TableRow key={r.id} className="tw:cursor-pointer" onClick={(e) => { if (!e.target.closest("button")) open(r.id); }}>
                 <TableCell className="tw:ps-6 tw:py-3 tw:whitespace-normal">
-                  <div>{r.whenIso ? <time dateTime={r.whenIso}>{r.when}</time> : r.when}</div>
+                  {/* the row's own button, so the keyboard opens the call too (UX-17) */}
+                  <button type="button" className="tw:rounded-sm tw:text-start tw:font-medium tw:text-foreground tw:underline-offset-4 tw:outline-none tw:hover:underline tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring" onClick={() => open(r.id)}
+                    aria-label={`Open the call of ${r.when}`}>{r.whenIso ? <time dateTime={r.whenIso}>{r.when}</time> : r.when}</button>
                   <div className="tw:text-sm tw:text-muted-foreground">{r.direction}</div>
                   {/* on a phone the status column folds under the time, still as a word (UX-14, UX-21) */}
                   <div className="tw:mt-1 tw:sm:hidden"><StatusBadge tone={r.status.tone}>{r.status.word}</StatusBadge></div>
@@ -71,6 +139,9 @@ export default function CallsTab({ data, b, businessId, setTab }) {
       )}
       {(state === "ready" || state === "empty") && <Pager view={pagerView(list.data?.total, offset, PAGE)} busy={list.loading}
         onPrev={() => setOffset(Math.max(0, offset - PAGE))} onNext={() => setOffset(offset + PAGE)} />}
+      <Sheet open={Boolean(picked)} onOpenChange={(o) => { if (!o) setPicked(null); }}>
+        {picked && <CallPanel key={picked} id={picked} onClose={() => setPicked(null)} />}
+      </Sheet>
     </Section>
   );
 }

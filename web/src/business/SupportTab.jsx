@@ -1,18 +1,76 @@
 // One business's page, Support tab, in the kit's layout (owner-approved mock-up KitBusinessTabs3.jsx): its latest
 // support tickets (business_detail returns the newest 10) in a table, with the same labels as the Support page.
 // Answering, assigning and notes happen on the Support page. Before and after go live it is the same list; with no
-// tickets it says what will appear here (UX-11).
+// tickets it says what will appear here (UX-11). A row opens the ticket in a side panel (the kit's Sheet; owner, 13 Dec
+// 2026): its facts from business_detail, and the conversation the business sees from the Support page's own read
+// (tickets_list for this business; support.manage, as the Support page), with Open in Support to reply.
+
+// The conversation of one ticket, from the Support page's read, only for admins who can manage support
+function Conversation({ businessId, ticketId }) {
+  const r = useLoad(async () => readTickets(await callOwnerFunction("tickets_list", { businessId })), [businessId]);
+  if (r.loading && !r.data) return <BodyState state="loading" rows={3} />;
+  if (r.error || !r.data) return <BodyState state="error" title="The conversation didn't load" detail="Nothing was changed. Try again, or open it in Support." onRetry={r.reload} retrying={r.loading} />;
+  if (r.data.conversations !== true) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Conversations with businesses aren't switched on yet. Ask the Zella Voice team.</p>;
+  const t = r.data.tickets.find((x) => x.id === ticketId);
+  if (!t) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">This ticket isn't in the Support list any more. Open Support to find it.</p>;
+  const msgs = Array.isArray(t.messages) ? t.messages : [];
+  if (!msgs.length) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No replies yet. The business sees everything in this conversation.</p>;
+  return (
+    <ol className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0 tw:text-sm" aria-label="Conversation">
+      {msgs.map((m, i) => (
+        <li key={i} className={`tw:rounded-[var(--zella-radius-control)] tw:border tw:px-3 tw:py-2 ${m.side === "zella" ? "tw:bg-[var(--zella-alt)]" : "tw:bg-card"}`}>
+          <p className="tw:m-0 tw:whitespace-pre-wrap tw:break-words">{m.text}</p>
+          <span className="tw:text-xs tw:text-muted-foreground">{m.side === "zella" ? `Zella Voice (${m.author ?? "support"})` : "The business"}, {formatDateTime(m.created_at)}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function TicketPanel({ t, businessId, canSupport, onClose }) {
+  return (
+    <SheetContent side="right" className="zv tw:w-full tw:gap-0 tw:overflow-y-auto tw:sm:max-w-md">
+      <SheetHeader className="tw:border-b tw:p-6 tw:pe-14">
+        <SheetTitle className="tw:text-lg tw:break-words">{t.subject || "No subject"}</SheetTitle>
+        <SheetDescription>{categoryText(t.category) || "No category"}, opened {formatDate(t.created_at)}</SheetDescription>
+      </SheetHeader>
+      <div className="tw:flex tw:flex-col tw:gap-4 tw:p-6">
+        <div className="tw:flex tw:flex-wrap tw:gap-2">
+          <StatusBadge tone={STATUS_TONE[t.status] ?? "neutral"}>{text(STATUSES, t.status)}</StatusBadge>
+          <StatusBadge tone={PRIORITY_TONE[t.priority] ?? "neutral"}>{`${text(PRIORITIES, t.priority)} priority`}</StatusBadge>
+        </div>
+        <Facts rows={[["Status", text(STATUSES, t.status)], ["Priority", text(PRIORITIES, t.priority)], ["Opened", formatDateTime(t.created_at)], ["Category", categoryText(t.category)]]} />
+        <div className="tw:flex tw:flex-col tw:gap-2 tw:border-t tw:pt-4">
+          <h3 className="tw:m-0 tw:text-sm tw:font-semibold">Conversation with the business</h3>
+          {canSupport ? <Conversation businessId={businessId} ticketId={t.id} />
+            : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">The conversation shows to admins who can manage support.</p>}
+        </div>
+        <div className="tw:flex tw:flex-wrap tw:gap-2 tw:border-t tw:pt-4">
+          <Button type="button" variant="outline" onClick={onClose}>Back to tickets</Button>
+          {canSupport && <Button type="button" onClick={() => navigate("/support")}>Open in Support</Button>}
+        </div>
+      </div>
+    </SheetContent>
+  );
+}
+import { useState } from "react";
 import { navigate } from "../router";
-import { formatDate } from "../ownerFormat";
+import { formatDate, formatDateTime } from "../ownerFormat";
+import { callOwnerFunction } from "../CreateBusinessWizard";
+import { useLoad } from "../admin/adminOps";
+import { readTickets } from "../admin/ticketsRead";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { PRIORITIES, PRIORITY_TONE, STATUSES, STATUS_TONE, categoryText, label as text } from "../supportLabels";
-import { EmptyBlock, Section } from "./kit";
+import { BodyState, EmptyBlock, Facts, Section } from "./kit";
 import { SHOWN_TICKETS } from "./sectionKit.js";
 
-export default function SupportTab({ data, can }) {
+export default function SupportTab({ data, can, businessId }) {
   const tickets = data.tickets ?? [];
+  const [picked, setPicked] = useState(null);
+  const ticket = tickets.find((t) => t.id === picked) ?? null;
   const open = tickets.filter((t) => t.status === "open" || t.status === "in_progress").length;
   return (
     <Section flush title="Support tickets"
@@ -32,9 +90,11 @@ export default function SupportTab({ data, can }) {
           </TableHeader>
           <TableBody>
             {tickets.map((t) => (
-              <TableRow key={t.id}>
+              <TableRow key={t.id} className="tw:cursor-pointer" onClick={(e) => { if (!e.target.closest("button")) setPicked(t.id); }}>
                 <TableCell className="tw:ps-6 tw:py-3 tw:whitespace-normal">
-                  <div className="tw:font-medium tw:break-words">{t.subject || "No subject"}</div>
+                  {/* the row's own button, so the keyboard opens the ticket too (UX-17) */}
+                  <button type="button" className="tw:rounded-sm tw:text-start tw:font-medium tw:break-words tw:text-foreground tw:underline-offset-4 tw:outline-none tw:hover:underline tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring"
+                    onClick={() => setPicked(t.id)}>{t.subject || "No subject"}</button>
                   <div className="tw:text-sm tw:text-muted-foreground">
                     {categoryText(t.category) || "No category"}<span className="tw:md:hidden">, opened {formatDate(t.created_at)}</span>
                   </div>
@@ -53,6 +113,9 @@ export default function SupportTab({ data, can }) {
           Requests this business sends to Zella Voice appear here, with their priority and status.
         </EmptyBlock>
       )}
+      <Sheet open={Boolean(picked)} onOpenChange={(o) => { if (!o) setPicked(null); }}>
+        {ticket && <TicketPanel key={ticket.id} t={ticket} businessId={businessId} canSupport={Boolean(can?.("support.manage"))} onClose={() => setPicked(null)} />}
+      </Sheet>
     </Section>
   );
 }

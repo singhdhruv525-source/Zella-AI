@@ -151,3 +151,43 @@ export function connectionProblems(connections) {
   const n = Number(c?.problems);
   return c && Number.isFinite(n) ? n : null;
 }
+
+// ---------------------------------------------------------------- Calls: filter tabs and one call's panel
+// The filter the owner asked for (13 Dec 2026): All, Answered, Transferred and Missed, sent to zella_admin_calls as
+// p_filter (#805; null is all). The words for each are the server's choice of which calls count.
+export const CALL_FILTERS = Object.freeze([[null, "All"], ["answered", "Answered"], ["transferred", "Transferred"], ["missed", "Missed"]]);
+
+// The Calls tab's arguments. withFilter false: a server without #805, so p_filter is left out (the old function answers).
+// Never a search text: searching by digits would confirm a caller's number (BIZ-22).
+export function callArgs(businessId, { filter = null, offset = 0, from, limit = 25, withFilter = true } = {}) {
+  const a = {
+    p_from: from, p_to: null, p_business: businessId, p_direction: null, p_status: null, p_outcome: null,
+    p_failed_only: false, p_q: null, p_limit: limit, p_offset: offset,
+  };
+  return withFilter ? { ...a, p_filter: filter ?? null } : a;
+}
+
+// A server without p_filter: PostgREST can't find a function with that argument (PGRST202), or Postgres says it doesn't
+// exist. Any other error is a real failure and is said as one.
+export function filterUnsupported(e) {
+  if (!e) return false;
+  if (e.code === "PGRST202") return true;
+  return /p_filter|could not find the function|function .*zella_admin_calls.* does not exist/i.test(String(e.message ?? ""));
+}
+
+// One call's panel from zella_admin_call_detail: what the Calls row says, and the AI's summary only once an admin who
+// may opened it (p_with_content, audited by the server). The read's masked from and to are never copied (PRV-7).
+export function callDetailView(d) {
+  const c = d?.call;
+  if (!c) return null;
+  const [row] = callRows([c]);
+  const opened = d.content && typeof d.content === "object";
+  return {
+    ...row,
+    answeredBy: c.ai_handled === true ? "The AI receptionist" : c.ai_handled === false ? "A person" : "Not recorded",
+    transfer: c.transfer_status ? humanize(c.transfer_status) : "No transfer",
+    summary: opened && typeof d.content.summary === "string" && d.content.summary.trim() ? d.content.summary.trim() : null,
+    canOpenSummary: !opened && d.content_allowed === true && c.has_transcript === true,
+    opened: Boolean(opened),
+  };
+}
