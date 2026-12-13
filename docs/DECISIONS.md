@@ -286,6 +286,7 @@ Not found (no record anywhere).
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
 | [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
 | [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
+| [D-286](#d-286) | 13 Dec 2026 | Rule decided; definition proposed (built, not applied; waiting for the owner's review) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (ended, completed, longer than the missed-call line, no silence, voicemail, no-answer or failure end reason); the admin Overview counts with it | `sql/zella_call_answered.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, branch `claude/answered-calls-definition` |
 
 ## Each decision
 
@@ -1399,6 +1400,21 @@ owner, edge function deploys, the webhook, `zella_payments_switch`) needs the ow
 (`NN-3`, `NN-4`, `DEC-1`). Not chosen: a staging project (safer, a monthly cost). Found the same day: once the 16 files
 of #776 are applied, `billing-api`, `billing-webhook` and `billing-worker` have every database function they call
 (35, 18 and 19 calls, by name).
+
+### D-286
+
+**"A call counts as answered when a person answered it, or when the AI actually handled it"** (owner, 13 Dec 2026).
+The admin Overview's "Answered today" counted every inbound call: it used `answered_at is not null or ai_handled`, and
+every inbound row has `ai_handled` from the start, while `answered_at` is only the AI's pickup time. So a greeting
+hang-up, a dropped call or a call marked missed counted as answered (`NN-11`, `UX-1`). Proposed definition (one
+server-only function, `zella_call_answered`, `ARC-7`): inbound, ended, status `completed`, and either the transfer was
+put through (`transfer_status = 'connected'`) or the provider's duration is longer than the missed-call line
+(`missed_call_max_seconds`, 6 seconds) with no silence, voicemail, no-answer, busy or assistant-failure end reason.
+When unsure, not answered. Only the Overview changes in this step; the other places that say answered, missed or
+handled, the known limits (a silent caller ended by the assistant's own goodbye still counts) and eight owner
+questions are in `docs/superpowers/specs/2026-12-13-answered-call-definition.md`. Built and tested on isolated
+copies only; applying it to production needs the owner's approval (`NN-4`). Number: D-281 to D-285 are not in this
+file on `main` but are in use or reserved by other open work, so this is D-286.
 
 ## Needs a number or conflicts
 
