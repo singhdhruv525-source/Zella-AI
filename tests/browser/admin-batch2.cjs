@@ -149,6 +149,11 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     check(await p.getAttribute(".po-banner", "data-health") === "incomplete", "B2-02 unknown automation status isn't shown as healthy");
     check(log.actions.includes("failed_events_list"), "B2-02 Platform monitoring still loads (failed events)");
     await ctx.close(); }
+  // the scheduler's health that couldn't be read is never a clear banner either
+  { const { ctx, p } = await open(b, { "rpc:zella_admin_scheduler_health": () => FAIL500, platform_status: () => status(), automation_overview: () => AUTO(false) });
+    await p.goto(BASE + "/operations"); await p.waitForSelector("[data-health]");
+    check(await p.getAttribute(".po-banner", "data-health") !== "clear", "B2-02 unread scheduler health isn't shown as healthy");
+    await ctx.close(); }
 
   });
   // ---------------- B2-03 Integrations ----------------
@@ -163,7 +168,7 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await ctx.close(); }
   { const CONN = { id: "c1", business_id: "b1", business_name: "Pipes Ltd", provider: "telnyx", integration_type: "phone", status: "active", last_synced_at: null, error_message: null };
     const { ctx, p } = await open(b, { integrations_overview: (_b, n) => (n === 1 ? FAIL500 : n === 2 ? { json: { connections: [CONN], requests: [], counts: COUNTS(0, 1) } } : n === 3 ? FAIL500
-      : { json: { connections: [CONN, { ...CONN, id: "c2", business_name: "Wires Ltd", status: "error" }], requests: [], counts: COUNTS(1, 1) } }) });
+      : { json: { connections: [{ ...CONN, id: "c2", business_name: "Wires Ltd", status: "error" }], requests: [], counts: COUNTS(1, 1) } }) });
     await p.goto(BASE + "/integrations"); await p.waitForSelector("[data-load=failed]");
     check((await statValues(p)).every((x) => x === "Not available") && !(await p.isVisible("text=Nothing connected yet")) && /Not available/.test(await txt(p)), "B2-03 API failure: error state, not zero connections");
     await p.click("[data-load=failed] >> button:has-text('Try again')"); await p.waitForSelector("text=Pipes Ltd");
@@ -171,7 +176,7 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await refresh(p); await p.waitForSelector("[data-load=stale]");
     check(await p.isVisible("text=Pipes Ltd") && await p.isVisible("text=Last updated"), "B2-03 failed refresh: stale warning, previous rows kept, last refresh time shown");
     await p.click("[data-load=stale] >> button:has-text('Try again')"); await p.waitForSelector("[data-load=stale]", { state: "detached" });
-    check(await p.isVisible("text=Wires Ltd") && (await statValues(p))[2] === "1", "B2-03 successful retry restores current data");
+    check(await p.isVisible("text=Wires Ltd") && !(await p.isVisible("text=Pipes Ltd")) && (await statValues(p))[2] === "1", "B2-03 successful retry replaces the kept rows with current data");
     await ctx.close(); }
 
   });
@@ -181,7 +186,7 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
   // server's own definition (agents_list sends live and answering, docs/PRODUCT.md 9.1), not worked out here from the
   // phone and voice checks; the list is a filtered, searched list with chips and a summary line instead of number cards.
   const agent = (over) => ({ agentId: "a" + Math.random(), businessId: "b1", businessName: "Alpha Plumbing", industry: "Plumbing", stage: "active", name: "Ava", services: 1, faqs: 1,
-    status: "active", checks: { knowledge: true, hours: true, greeting: true, phone: false, voice: false }, ready: 3, aiCallsLast30Days: 0, lastCallAt: null, live: false, answering: false, ...over });
+    status: "active", checks: { knowledge: true, hours: true, greeting: true, phone: true, voice: true }, ready: 5, aiCallsLast30Days: 0, lastCallAt: null, live: false, answering: false, ...over });
   const AGENTS = (agents) => ({ agents_list: () => ({ json: { agents, connectionsAvailable: true } }) });
   const summary = (p) => p.textContent(".ap-vhead p");
   { const { ctx, p } = await open(b, { agents_list: () => FAIL500 });
@@ -327,6 +332,12 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
   });
   // ---------------- B2-07 Users & access ----------------
   await section("B2-07", async () => {
+  // the server's flag decides, not the role: an owner role the server doesn't call a platform owner can't add admins
+  { const { ctx, p } = await open(b, { admins_list: () => ({ json: { me: { role: "zella_owner", platform_owner: false }, admins: [] } }) });
+    await p.goto(BASE + "/users"); await p.waitForSelector("text=Users");
+    await p.waitForLoadState("networkidle");
+    check(!(await p.isVisible("button:has-text('Add admin')")), "B2-07 role zella_owner without platform_owner: no Add admin");
+    await ctx.close(); }
   { const ROLES = { catalog: [["businesses.view", "See businesses, setup status and platform health"], ["support.manage", "Support tickets and platform alerts"]],
       roles: [{ key: "support_admin", permissions: ["businesses.view", "support.manage"] }, { key: "read_only_admin", permissions: [] }] };
     // only a Zella Voice owner adds admins, and the server says who is one (me.platform_owner, D-80)
