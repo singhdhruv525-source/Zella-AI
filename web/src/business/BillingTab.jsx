@@ -331,12 +331,14 @@ function MonthlyBill({ bill, next, zone, narrow }) {
   const b = bill.data;
   const v = b ? billView(b, zone) : null;
   const nb = next.data ? nextBillView(next.data, zone) : null;
+  // "a month" only after an amount the server sent; no total is said as it is ("Not available")
+  const hasTotal = b?.monthly_total_minor !== null && b?.monthly_total_minor !== undefined && Number.isFinite(Number(b.monthly_total_minor));
   return (
-    <Part icon="receipt_long" title="Monthly bill" meta={v ? `${v.total} a month` : null} collapsible narrow={narrow}>
+    <Part icon="receipt_long" title="Monthly bill" meta={v ? (hasTotal ? `${v.total} a month` : "No monthly total yet") : null} collapsible narrow={narrow}>
       {bill.loading && !b ? <Loading rows={4} /> : bill.error && !b ? <Failed what="The monthly bill didn't load." onRetry={bill.reload} /> : <>
         <div>
           <span className="tw:text-sm tw:text-muted-foreground">On each monthly bill</span>
-          <div className="tw:text-2xl tw:font-semibold tw:tabular-nums">{v.total}<span className="tw:text-sm tw:font-normal tw:text-muted-foreground"> a month</span></div>
+          <div className="tw:text-2xl tw:font-semibold tw:tabular-nums">{v.total}{hasTotal && <span className="tw:text-sm tw:font-normal tw:text-muted-foreground"> a month</span>}</div>
         </div>
         <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:divide-y tw:p-0">
           {v.lines.map((l) => (
