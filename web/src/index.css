@@ -8,6 +8,7 @@
 @layer theme, utilities;
 @import "tailwindcss/theme.css" layer(theme) prefix(tw);
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
 @import "./styles/shadcn-bridge.css";
 
 /* =========================================================

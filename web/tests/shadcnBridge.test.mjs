@@ -43,3 +43,17 @@ test("tailwind utilities carry the tw prefix", () => {
   assert.match(read("../src/index.css"), /@import\s+["']tailwindcss\/theme\.css["'][^;]*\bprefix\(tw\)/);
   assert.equal(JSON.parse(read("../components.json")).tailwind.prefix, "tw");
 });
+
+// The app sets the root font size to 14px, so Tailwind's rem-based sizes would shrink every shadcn component by
+// 12.5%. Spacing is pinned to 4px and text sizes come from the Zella Voice type scale.
+test("sizes do not depend on the root font size", () => {
+  const css = read(BRIDGE);
+  assert.match(css, /--spacing:\s*4px;/);
+  for (const [tw, zv] of [["xs", "xs"], ["sm", "sm"], ["base", "base"], ["lg", "lg"], ["xl", "xl"]]) {
+    assert.match(css, new RegExp(`--text-${tw}:\\s*var\\(--zella-text-${zv}\\);`), `--text-${tw}`);
+  }
+});
+
+test("tw-animate-css is loaded for shadcn's enter and exit animations", () => {
+  assert.match(read("../src/index.css"), /@import\s+["']tw-animate-css["'];/);
+});

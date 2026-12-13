@@ -56,4 +56,16 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --font-sans: var(--zella-font);
+  /* The app's root font size is 14px, so rem-based sizes would shrink. Pin spacing and use our type scale. */
+  --spacing: 4px;
+  --text-xs: var(--zella-text-xs);
+  --text-xs--line-height: var(--zella-leading);
+  --text-sm: var(--zella-text-sm);
+  --text-sm--line-height: var(--zella-leading);
+  --text-base: var(--zella-text-base);
+  --text-base--line-height: var(--zella-leading);
+  --text-lg: var(--zella-text-lg);
+  --text-lg--line-height: var(--zella-leading-tight);
+  --text-xl: var(--zella-text-xl);
+  --text-xl--line-height: var(--zella-leading-tight);
 }

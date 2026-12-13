@@ -24,7 +24,8 @@ const NOT_WORDS = /\ben-US\b|var\(--|\dpx solid|^\s*\.[a-z][\w-]*\s*,|\.(json|cs
 // What is left of a string once the code in it is taken out; only that is checked for hyphens. Template placeholders
 // become one letter, then every word that is code (a header name, file name, domain, CSS class or declaration) is
 // dropped, so "Follow-up requires X-Request-Id" is still caught for "Follow-up".
-const isCode = (t) => NOT_WORDS.test(t) || /^\.[a-z][\w-]*,?$/.test(t);
+// A word that starts with "tw:" is a Tailwind class: the app's Tailwind uses that prefix (web/src/index.css).
+const isCode = (t) => NOT_WORDS.test(t) || /^\.[a-z][\w-]*,?$/.test(t) || /^tw:\S+$/.test(t);
 // Owner decision, 4 Dec 2026: these standard billing words keep their hyphen, in any case, and no others. A word is
 // allowed only whole: "8-digit", "7-day", "sign-in-page" and "re-sign-in" are still found. Long dashes never are.
 // "6-digit" only for a code and "5-day" only for the trial, as the owner's list says (CodeAnt on #227)
