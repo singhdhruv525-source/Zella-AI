@@ -359,3 +359,8 @@ test("CodeAnt on #804: the readiness card never says no test call when the activ
   const cards = src("business/OverviewCards.jsx");
   assert.match(cards, /Last test call: \{partial \? "not shown to you" : activation\?\.lastTest \? /);
 });
+
+test("CodeAnt on #804: Refresh reads the Calls tab's own list again (each page reload, as Recent calls)", () => {
+  const calls = src("business/CallsTab.jsx");
+  assert.match(calls, /p_limit: PAGE, p_offset: offset,\n  \}\), \[businessId, offset, data\]\);/);
+});
