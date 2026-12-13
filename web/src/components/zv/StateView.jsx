@@ -12,7 +12,8 @@ const DEFAULTS = {
 
 // The states a screen shows instead of its content (UX-1): loading, empty, error, stale and denied each look different,
 // and a failed load is never shown as empty.
-export function StateView({ state: asked, title, detail, onRetry, rows = 3 }) {
+// retrying: a retry is on its way, so Try again is off until it answers (UX-4).
+export function StateView({ state: asked, title, detail, onRetry, retrying = false, rows = 3 }) {
   const state = stateKind(asked);
   if (state !== asked && import.meta.env?.DEV) console.warn(`StateView: unknown state "${asked}", shown as an error`);
   if (state === "loading") {
@@ -37,7 +38,7 @@ export function StateView({ state: asked, title, detail, onRetry, rows = 3 }) {
       <p className="tw:m-0 tw:text-lg tw:font-semibold tw:text-foreground">{title ?? d.title}</p>
       {(detail ?? d.detail) ? <p className="tw:m-0 tw:max-w-prose tw:text-base tw:text-muted-foreground">{detail ?? d.detail}</p> : null}
       {alert && onRetry ? (
-        <Button variant="outline" className="tw:mt-2" onClick={onRetry}>
+        <Button variant="outline" className="tw:mt-2" onClick={onRetry} disabled={retrying}>
           <Icon name="refresh" size="sm" />
           Try again
         </Button>

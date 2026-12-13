@@ -1,4 +1,4 @@
-// Every Tailwind class in components carries the tw: prefix (web/src/index.css). The shadcn CLI adds it to class
+// Every Tailwind class in components carries the tw: prefix (web/src/styles/kit.css). The shadcn CLI adds it to class
 // strings but misses class names used as object keys in cn({ "h-2 w-2": on }), which then style nothing. This finds
 // such keys. ZV_SCAN_DIR scans another folder (used to prove the check on unconverted kit files).
 import test from "node:test";

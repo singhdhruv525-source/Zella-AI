@@ -45,11 +45,6 @@
   height: var(--zv-h);
   user-select: none;
 }
-/* the colour logo on light sidebars, the white one on dark (Glass) */
-.zv-brand-dark { display: none; }
-html[data-zella-theme="glass"]:has(.ba-root, .owner-app) .zv-brand-light { display: none; }
-html[data-zella-theme="glass"]:has(.ba-root, .owner-app) .zv-brand-dark { display: block; }
-
 .zv-brand-mark {
   position: absolute;
   top: calc(var(--zv-h) * 0.001587);

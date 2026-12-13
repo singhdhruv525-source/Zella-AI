@@ -43,6 +43,9 @@ async function open(b, handlers, { user = OWNER, width = 1366 } = {}) {
     // a check can answer a database function too: handlers["rpc:<name>"]
     const h = fn && handlers[`rpc:${fn}`];
     if (h) { const out = h(); return r.fulfill({ status: out.status ?? 200, json: out.json }); }
+    // the Businesses list reads zella_admin_businesses_page first; these checks drive the businesses_list action, so the
+    // stub answers as a server without the function (PGRST202), and the page falls back to the action
+    if (fn === "zella_admin_businesses_page") return r.fulfill({ status: 404, json: { code: "PGRST202", message: "Could not find the function public.zella_admin_businesses_page", details: null, hint: null } });
     return r.fulfill({ json: fn ? null : [] }); });
   await p.route("**/functions/v1/**", async (r) => {
     const body = JSON.parse(r.request().postData() || "{}"); const a = body.action;
@@ -55,12 +58,22 @@ async function open(b, handlers, { user = OWNER, width = 1366 } = {}) {
   return { ctx, p, log };
 }
 const txt = (p, sel = ".owner-content") => p.textContent(sel);
-const statValues = (p) => p.$$eval(".owner-stat-card .owner-stat-value", (els) => els.map((e) => e.innerText.trim()));
+// older pages draw .owner-stat-card; the kit pages (Overview, D-283) mark the figure with data-stat-value
+const statValues = (p) => p.$$eval(".owner-stat-card .owner-stat-value, [data-stat-value]", (els) => els.map((e) => e.innerText.trim()));
+// the Businesses list (D-284): the summary line under the card title, the footer under the table, the Filters popover
+const BIZ_SUMMARY = "[aria-live=polite]";
+const BIZ_FOOT = "[data-list-footer]";
+const BIZ_TABLE = "section[aria-label=Businesses] table";
+const BIZ_SEARCH = "input[type=search]";
+const bizRefresh = (p) => p.click("button[aria-label=Refresh]");
+const bizProblem = async (p) => { if (!(await p.isVisible("[data-filter=problem]"))) await p.click("[data-filter=more]"); await p.click("[data-filter=problem]"); };
 const refresh = (p) => p.click(".owner-page-heading button:has-text('Refresh'), .owner-page-heading button:has-text('Run check')");
 
 const OVERVIEW_ZERO = { stats: { totalBusinesses: 0, live: 0, setupsInProgress: 0, setupComplete: 0, pendingInvitations: 0, acceptedInvitations: 0, receptionistsLive: 0,
   callsLast30Days: 0, aiCallsLast30Days: 0, openTickets: 0, suspended: 0, cancelling: 0, cancelled: 0 }, attention: [], funnel: [], inProgress: [], activity: [], recentBusinesses: [] };
-const OVERVIEW_SOME = { ...OVERVIEW_ZERO, stats: { ...OVERVIEW_ZERO.stats, totalBusinesses: 12, live: 4 }, recentBusinesses: [{ id: "40000000-0000-0000-0000-000000000001", name: "Fresh Fixtures Co", industry: "Plumbing", status: "active", createdAt: new Date().toISOString() }] };
+// the kit Overview (D-283) lists what blocks a business from going live; it no longer lists recent businesses
+const OVERVIEW_SOME = { ...OVERVIEW_ZERO, stats: { ...OVERVIEW_ZERO.stats, totalBusinesses: 12, live: 4 }, attention: [{ kind: "setup_failed", businessId: "40000000-0000-0000-0000-000000000001", businessName: "Fresh Fixtures Co", detail: "Setup failed" }] };
+const OVERVIEW_EMPTY = "text=No business is blocked from going live.";
 const CONFIG = (over = {}) => [
   { key: "ZELLA_APP_URL", label: "App URL", set: true, required: true }, { key: "ZELLA_SERVER_SECRET_KEY", label: "Server key", set: true, required: true },
   { key: "N8N_WEBHOOK_URL", label: "n8n (automations and emails)", set: false, required: false }, { key: "VAPI_API_KEY", label: "Vapi", set: false, required: false },
@@ -80,9 +93,9 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
   // ---------------- B2-01 Overview ----------------
   await section("B2-01", async () => {
   { const { ctx, p, log } = await open(b, { overview_data: () => ({ json: OVERVIEW_ZERO }) });
-    await p.goto(BASE + "/"); await p.waitForSelector("text=Nothing needs attention right now.");
+    await p.goto(BASE + "/"); await p.waitForSelector(OVERVIEW_EMPTY);
     const v = await statValues(p);
-    check(v.slice(0, 7).every((x) => x === "0") && v[7] === "0 / 0", `B2-01 valid zeros render 0 (${v.join(",")})`);
+    check(v.length === 5 && v.every((x) => x === "0"), `B2-01 valid zeros render 0 (${v.join(",")})`);
     check(await p.isVisible("text=Create your first business"), "B2-01 a real empty answer offers 'Create your first business'");
     check(log.errors.length === 0, "B2-01 no page errors");
     await ctx.close(); }
@@ -90,19 +103,19 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await p.goto(BASE + "/"); await p.waitForSelector("[data-load-updated]");
     const v = await statValues(p);
     check(!v.some((x) => /^0$|^0 \//.test(x)) && v.every((x) => x.includes("Not available")), `B2-01 missing values don't render 0 (${v.join(",")})`);
-    check(!(await p.isVisible("text=Nothing needs attention right now.")) && !(await p.isVisible("text=Create your first business")), "B2-01 a missing list isn't shown as 'nothing'");
+    check(!(await p.isVisible(OVERVIEW_EMPTY)) && !(await p.isVisible("text=Create your first business")), "B2-01 a missing list isn't shown as 'nothing'");
     await ctx.close(); }
   { const { ctx, p } = await open(b, { overview_data: () => FAIL500 });
     await p.goto(BASE + "/"); await p.waitForSelector("[data-load=failed]");
     const v = await statValues(p); const t = await txt(p);
     check(v.every((x) => x.includes("Not available")), `B2-01 initial failure: no metric values (${v.join(",")})`);
-    check(!/Nothing needs attention|No setups in progress|No activity recorded|No businesses yet/.test(t) && !(await p.isVisible("text=Create your first business")), "B2-01 initial failure: no empty-state success messages");
+    check(!/No business is blocked|No setups in progress|No upcoming cancellations|No businesses yet/.test(t) && !(await p.isVisible("text=Create your first business")), "B2-01 initial failure: no empty-state success messages");
     check(await p.isVisible("[data-load=failed] >> button:has-text('Try again')"), "B2-01 initial failure shows an error with Try again");
     await ctx.close(); }
   { const { ctx, p } = await open(b, { overview_data: (_b, n) => (n === 2 ? FAIL500 : { json: OVERVIEW_SOME }) });
     await p.goto(BASE + "/"); await p.waitForSelector("text=Fresh Fixtures Co");
     await refresh(p); await p.waitForSelector("[data-load=stale]");
-    check((await statValues(p))[0] === "12" && await p.isVisible("text=Fresh Fixtures Co"), "B2-01 failed refresh keeps the last result");
+    check((await statValues(p))[0] === "4" && await p.isVisible("text=of 12 businesses") && await p.isVisible("text=Fresh Fixtures Co"), "B2-01 failed refresh keeps the last result");
     check(/may be out of date/.test(await txt(p, "[data-load=stale]")) && await p.isVisible("text=Last updated"), "B2-01 failed refresh marks the data stale with its time");
     await p.click("[data-load=stale] >> button:has-text('Try again')"); await p.waitForSelector("[data-load=stale]", { state: "detached" });
     check(!(await p.isVisible("[data-load]")), "B2-01 successful retry clears the warning");
@@ -240,93 +253,69 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
   });
   // ---------------- B2-06 Verification ----------------
   await section("B2-06", async () => {
+  // the Verification desk (documents_page, document_decide); every server has them since 9 Dec 2026, so the earlier
+  // screen and its fallback are gone (#807)
   const DOC = { id: "d1", business_id: "b1", business_name: "Alpha Plumbing", business_status: "owner_setup", kind: "business_registration", file_name: "registration.pdf", size_bytes: 20480, created_at: new Date().toISOString(), status: "pending_review" };
-  // the Verification desk asks documents_page first; this stub answers as a server without it, so the page shows the queue
-  // these checks drive (VerificationDesk falls back to VerificationQueue on { available: false })
-  const OLD_DESK = { documents_page: () => ({ json: { available: false } }) };
-  { let reviewed = false;
-    const { ctx, p, log } = await open(b, { ...OLD_DESK, documents_queue: () => ({ json: { available: true, documents: reviewed ? [] : [DOC], totals: { pending_review: reviewed ? 0 : 1 } } }),
-      document_review: () => { reviewed = true; return { delay: 800, json: { ok: true } }; } });
+  const PAGE = (rows) => ({ json: { status: "pending_review", businessId: null, page: 0, size: 25, total: rows.length, totals: { pending_review: rows.length, verified: 0, rejected: 0, all: rows.length }, oldestPendingAt: rows[0]?.created_at ?? null, rows } });
+  const popup = "[role=dialog]:has-text('Before you verify')";
+  const ticks = async (p) => { for (const box of await p.locator(`${popup} input[type=checkbox]`).all()) await box.check(); };
+  { let decided = false, sent = null;
+    const { ctx, p, log } = await open(b, { documents_page: () => PAGE(decided ? [] : [DOC]), document_decide: (body) => { decided = true; sent = body; return { delay: 600, json: { id: DOC.id, business_id: DOC.business_id, kind: DOC.kind, status: body.decision === "verify" ? "verified" : "rejected" } }; } });
     await p.goto(BASE + "/verification"); await p.waitForSelector("text=registration.pdf");
-    await p.click("tr:has-text('registration.pdf') >> button:has-text('Verify')");
-    await p.waitForSelector("[data-dialog=verify]");
-    const d = await txt(p, "[data-dialog=verify]");
-    check(/Alpha Plumbing/.test(d) && /Business registration/.test(d) && /registration\.pdf/.test(d) && /Mark as verified/.test(d), "B2-06 Verify opens a confirmation with business, document, file and action");
-    check(await p.evaluate(() => document.activeElement?.innerText) === "Cancel", "B2-06 focus starts on Cancel");
-    // the checklist the server requires: Confirm waits until all three checks are ticked
-    const confirmBtn = p.locator('[data-dialog=verify] button:has-text("Confirm: mark verified")');
-    check(await confirmBtn.isDisabled(), "B2-06 Confirm is disabled until the checks are done");
-    // the pop-up system (MA3): Close, the three checks, Cancel, then Confirm once it is enabled; Tab wraps round inside
-    const active = () => p.evaluate(() => { const e = document.activeElement; return e?.getAttribute("aria-label") || (e?.type === "checkbox" ? "checkbox" : e?.textContent); });
-    await p.keyboard.press("Tab");
-    check(await active() === "Close", "B2-06 Verify Tab skips the disabled Confirm and wraps to Close");
-    await p.keyboard.press("Tab");
-    check(await active() === "checkbox", "B2-06 Verify Tab reaches the first check");
-    await p.keyboard.press("Shift+Tab"); await p.keyboard.press("Shift+Tab");
-    check(await active() === "Cancel", "B2-06 Verify Shift+Tab wraps back to Cancel");
-    const tickAll = async () => { for (const box of await p.locator("[data-dialog=verify] input[type=checkbox]").all()) await box.check(); };
-    await tickAll();
-    check(await confirmBtn.isEnabled(), "B2-06 Confirm is enabled once all three checks are ticked");
-    await p.focus('[data-dialog=verify] button:has-text("Cancel")');
-    await p.keyboard.press("Tab");
-    check(await active() === "Confirm: mark verified", "B2-06 Verify Tab reaches Confirm");
-    await p.keyboard.press("Tab");
-    check(await active() === "Close", "B2-06 Verify Tab wraps to the first control");
-    await p.keyboard.press("Shift+Tab");
-    check(await active() === "Confirm: mark verified", "B2-06 Verify Shift+Tab wraps back to Confirm");
-    await p.click("[data-dialog=verify] >> text=Cancel");
-    check(!(await p.isVisible("[data-dialog=verify]")) && !log.actions.includes("document_review"), "B2-06 Cancel makes no review request");
-    await p.waitForTimeout(150);
-    check(await p.evaluate(() => document.activeElement?.innerText) === "Verify", "B2-06 focus returns to the Verify button");
-    await p.click("tr:has-text('registration.pdf') >> button:has-text('Verify')"); await p.waitForSelector("[data-dialog=verify]");
-    await p.keyboard.press("Escape");
-    check(!(await p.isVisible("[data-dialog=verify]")) && !log.actions.includes("document_review"), "B2-06 Escape closes without a request");
-    const before = log.n.documents_queue;
-    await p.click("tr:has-text('registration.pdf') >> button:has-text('Verify')"); await p.waitForSelector("[data-dialog=verify]");
-    check(await confirmBtn.isDisabled(), "B2-06 a reopened Verify starts with the checks cleared");
-    await tickAll();
-    await p.locator('[data-dialog=verify] button:has-text("Confirm")').evaluate((button) => {
-      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-    await p.waitForSelector("[data-dialog=verify]", { state: "detached" });
-    check(log.n.document_review === 1, `B2-06 Confirm sends exactly one review request (got ${log.n.document_review})`);
-    await p.waitForSelector("text=Nothing waiting for review.");
-    check(log.n.documents_queue > before && await p.isVisible("text=marked verified"), "B2-06 successful review refreshes the queue");
-    check(await p.evaluate(() => document.activeElement?.tagName === "H1" && document.activeElement.textContent === "Verification"), "B2-06 successful Verify focuses persistent heading");
+    await p.click("tr:has-text('registration.pdf') >> button:has-text('Review')");
+    await p.waitForSelector(popup);
+    const d = await txt(p, popup);
+    check(/Alpha Plumbing/.test(d) && /Business registration/.test(d) && /registration\.pdf/.test(d), "B2-06 Review opens the document with its business, kind and file");
+    const verify = p.locator(`${popup} button:has-text("Verify")`).last();
+    check(await verify.isDisabled(), "B2-06 Verify is off until the three checks are done");
+    // Escape closes it without a decision, and focus goes back to the row's Review
+    await p.keyboard.press("Escape"); await p.waitForSelector(popup, { state: "detached" });
+    check(!log.actions.includes("document_decide") && /^Review/.test(await p.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "")), "B2-06 Escape closes without a decision and focus returns to Review");
+    await p.click("tr:has-text('registration.pdf') >> button:has-text('Review')"); await p.waitForSelector(popup);
+    check(await p.locator(`${popup} button:has-text("Verify")`).last().isDisabled(), "B2-06 a reopened document starts with the checks cleared");
+    await ticks(p);
+    check(await p.locator(`${popup} button:has-text("Verify")`).last().isEnabled(), "B2-06 Verify is on once all three checks are ticked");
+    const before = log.n.documents_page;
+    await p.locator(`${popup} button:has-text("Verify")`).last().click();
+    await p.locator(`${popup} button:has-text("Verify")`).last().click({ timeout: 300 }).catch(() => {});   // a second click while saving
+    await p.waitForSelector(popup, { state: "detached" });
+    check(log.n.document_decide === 1, `B2-06 Verify sends exactly one decision (got ${log.n.document_decide})`);
+    check(Boolean(sent) && (sent.decision === "verify" && sent.expectedStatus === "pending_review" && Object.values(sent.checks ?? {}).every(Boolean)), "B2-06 the decision carries the status the admin saw and the three checks");
+    await p.waitForSelector("text=Verified: Business registration for Alpha Plumbing.");
+    check(log.n.documents_page > before && !(await p.isVisible("tr:has-text('registration.pdf')")), "B2-06 a decision reloads the list and says what was done");
     await ctx.close(); }
-  { const { ctx, p } = await open(b, { ...OLD_DESK, documents_queue: () => ({ json: { available: true, documents: [DOC], totals: { pending_review: 1 } } }), document_review: () => ({ status: 403, json: { error: "Your admin role doesn't allow this." } }) });
+  // a refusal stays in the pop-up, and the document still waits
+  { const { ctx, p } = await open(b, { documents_page: () => PAGE([DOC]), document_decide: () => ({ status: 403, json: { error: "Your admin role doesn't allow this." } }) });
     await p.goto(BASE + "/verification"); await p.waitForSelector("text=registration.pdf");
-    await p.click("tr:has-text('registration.pdf') >> button:has-text('Verify')"); await p.waitForSelector("[data-dialog=verify]");
-    for (const box of await p.locator("[data-dialog=verify] input[type=checkbox]").all()) await box.check();
-    await p.click("[data-dialog=verify] >> button:has-text('Confirm')");
-    await p.waitForSelector("[data-dialog=verify] [role=alert]");
-    check(/doesn't allow/.test(await txt(p, "[data-dialog=verify] [role=alert]")) && await p.isVisible("tr:has-text('registration.pdf') >> text=Waiting for review") && !(await p.isVisible("text=marked verified")), "B2-06 failure shows the error and the document isn't shown as verified");
+    await p.click("tr:has-text('registration.pdf') >> button:has-text('Review')"); await p.waitForSelector(popup);
+    await ticks(p); await p.locator(`${popup} button:has-text("Verify")`).last().click();
+    await p.waitForSelector(`${popup} [role=alert]`);
+    check(await p.isVisible(popup) && await p.isVisible("tr:has-text('registration.pdf')") && !(await p.isVisible("text=Verified: Business registration")), "B2-06 a refused decision is shown in the pop-up and the document still waits");
     await ctx.close(); }
-  { const { ctx, p, log } = await open(b, { ...OLD_DESK, documents_queue: () => ({ json: { available: true, documents: log?.n?.document_review ? [] : [DOC], totals: { pending_review: 1 } } }), document_review: () => ({ json: { ok: true } }) });
+  // Reject asks for a reason of at least 10 characters, then sends it
+  { let reason = null;
+    const { ctx, p, log } = await open(b, { documents_page: () => PAGE(reason ? [] : [DOC]), document_decide: (body) => { reason = body.reason; return { json: { id: DOC.id, status: "rejected" } }; } });
     await p.goto(BASE + "/verification"); await p.waitForSelector("text=registration.pdf");
-    await p.click("tr:has-text('registration.pdf') >> button:has-text('Reject')");
-    // the pop-up system (MA3): Close, the reason, Go back, Reject document; Tab wraps round inside
-    await p.fill(".zp-dialog input", "Name doesn't match");
-    await p.keyboard.press("Tab"); await p.keyboard.press("Tab");
-    check(await p.evaluate(() => document.activeElement?.textContent) === "Reject document", "B2-06 Reject Tab reaches submit");
-    await p.keyboard.press("Tab");
-    check(await p.evaluate(() => document.activeElement?.getAttribute("aria-label")) === "Close", "B2-06 Reject Tab wraps to the first control");
-    await p.keyboard.press("Shift+Tab");
-    check(await p.evaluate(() => document.activeElement?.textContent) === "Reject document", "B2-06 Reject Shift+Tab wraps to submit");
-    // a typed reason is unsaved input: Escape asks first, then leaving closes it and focus goes back
-    await p.keyboard.press("Escape");
-    await p.waitForSelector('[role="alertdialog"]');
-    await p.click('[role="alertdialog"] button:has-text("Leave without saving")');
-    await p.waitForFunction(() => document.activeElement?.textContent === "Reject");
-    check(!log.n.document_review, "B2-06 Reject Escape restores focus without reviewing");
-    await p.click("tr:has-text('registration.pdf') >> button:has-text('Reject')");
-    await p.fill(".zp-dialog input", "Name doesn't match"); await p.click(".zp-dialog >> button:has-text('Reject document')");
-    await p.waitForSelector(".zp-dialog", { state: "detached" });
-    check(log.n.document_review === 1, "B2-06 rejection with a reason still works");
-    await p.waitForSelector("text=Nothing waiting for review.");
-    await p.waitForFunction(() => document.activeElement?.tagName === "H1");
-    check(await p.evaluate(() => document.activeElement?.textContent) === "Verification", "B2-06 successful Reject focuses persistent heading");
+    await p.click("tr:has-text('registration.pdf') >> button:has-text('Review')"); await p.waitForSelector(popup);
+    await p.click(`${popup} button:has-text("Reject")`);
+    const dlg = "[role=dialog]:has-text('Reject this document')";
+    await p.waitForSelector(dlg);
+    const send = p.locator(`${dlg} button:has-text("Reject")`).last();
+    await p.fill(`${dlg} textarea`, "Too short");
+    check(await send.isDisabled(), "B2-06 Reject needs a reason of at least 10 characters");
+    await p.fill(`${dlg} textarea`, "The name doesn't match the business");
+    await send.click(); await p.waitForSelector("text=Rejected: Business registration for Alpha Plumbing.");
+    check(log.n.document_decide === 1 && reason === "The name doesn't match the business", "B2-06 Reject sends one decision with the reason");
+    await ctx.close(); }
+  // a server without documents_page: said in words, never an empty list
+  { const { ctx, p } = await open(b, { documents_page: () => ({ status: 400, json: { error: "Unknown action" } }) });
+    await p.goto(BASE + "/verification"); await p.waitForSelector("text=needs the latest Zella Voice update");
+    check(!(await p.isVisible("text=Nothing is waiting")), "B2-06 a server without the desk's functions is an error in words, never an empty list");
+    await ctx.close(); }
+  // an edge function whose database lacks the function answers { available: false }: the same words, not a skeleton
+  { const { ctx, p } = await open(b, { documents_page: () => ({ json: { available: false } }) });
+    await p.goto(BASE + "/verification"); await p.waitForSelector("text=needs the latest Zella Voice update", { timeout: 5000 });
+    check(!(await p.isVisible("text=Nothing is waiting")), "B2-06 a database without the desk's function is an error in words, never a skeleton");
     await ctx.close(); }
 
   });
@@ -395,7 +384,7 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
   const UNKNOWN = { status: 400, json: { error: "Unknown action" } };
   { const { ctx, p } = await open(b, { businesses_list: () => FAIL500 });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Businesses didn't load");
-    check((await statValues(p)).every((x) => x === "Not available"), "B2-08 initial failure: no statistics");
+    check(!/\d/.test(await txt(p, BIZ_SUMMARY)) && !(await p.isVisible("text=No businesses yet")), "B2-08 initial failure: no counts, never 'no businesses'");
     await ctx.close(); }
   { const { ctx, p, log } = await open(b, { businesses_list: () => FAIL500, dashboard_data: () => ({ json: OLD_BIZ("Should Not Show") }) });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Businesses didn't load");
@@ -407,8 +396,8 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await ctx.close(); }
   { const { ctx, p, log } = await open(b, { businesses_list: () => UNKNOWN, dashboard_data: () => ({ json: OLD_BIZ("Older Server Plumbing") }) });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Older Server Plumbing");
-    check(await p.isVisible("[data-list-mode=legacy]") && (await statValues(p))[0] === "1" && /Not available/.test(await txt(p, ".owner-table")), "B2-08 an older server: the dashboard_data list, labelled, with plans not available");
-    await p.fill(".bl-filters input[type=search]", "nothing like it"); await p.waitForSelector("text=No matching businesses found");
+    check(await p.isVisible("[data-list-mode=legacy]") && /^1 business/.test(await txt(p, BIZ_SUMMARY)) && /Not available/.test(await txt(p, BIZ_TABLE)), "B2-08 an older server: the dashboard_data list, labelled, with plans not available");
+    await p.fill(BIZ_SEARCH, "nothing like it"); await p.waitForSelector("text=No matching businesses found");
     check(log.n.businesses_list === 1 && log.n.dashboard_data === 1, `B2-08 an older server: asked once, then filtered in the browser (${log.n.businesses_list}, ${log.n.dashboard_data})`);
     await ctx.close(); }
   { const asked = [];
@@ -416,33 +405,34 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
       const name = body.q ? "Searched Biz" : body.problem ? "Problem Biz" : body.page ? "Second Page Biz" : "First Page Biz";
       return { delay: body.q ? 1500 : 0, json: { ...BIZ(name), total: 60, page: body.page ?? 0 } }; } });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=First Page Biz");
-    check(/Pro, v2/.test(await txt(p, ".owner-table")) && await p.isVisible(".owner-table button:has-text('View')") && /1 to 25 of 60/.test(await txt(p, ".owner-panel-footer")), "B2-08 plan, View and paging shown");
-    await p.click(".owner-panel-footer button:has-text('Next')"); await p.waitForSelector("text=Second Page Biz");
+    check(/Pro, v2/.test(await txt(p, BIZ_TABLE)) && await p.isVisible(`${BIZ_TABLE} button[data-id]:has-text('First Page Biz')`) && /1 to 25 of 60/.test(await txt(p, BIZ_FOOT)), "B2-08 plan, the row's name and paging shown");
+    await p.click(`${BIZ_FOOT} button[aria-label='Next page']`); await p.waitForSelector("text=Second Page Biz");
     check(log.n.businesses_list === 2 && asked[1]?.page === 1, `B2-08 Next asks the server for page 1 (${JSON.stringify(asked[1])})`);
-    await p.click(".bl-filters [data-filter=problem]"); await p.waitForSelector("text=Problem Biz");
+    await bizProblem(p); await p.waitForSelector("text=Problem Biz"); await p.keyboard.press("Escape");
     check(asked.at(-1)?.problem === true && asked.at(-1)?.page === 0, `B2-08 the problem filter starts again at page 0 (${JSON.stringify(asked.at(-1))})`);
-    await p.fill(".bl-filters input[type=search]", "sam"); await p.waitForFunction(() => document.querySelector(".owner-panel-footer button[aria-label='Next page']")?.disabled);
-    check(await p.isVisible("text=Problem Biz") && await p.isDisabled(".owner-panel-footer button[aria-label='Next page']"),
-      "B2-08 while a new search loads, the pager is off for the earlier result");
+    await p.fill(BIZ_SEARCH, "sam"); await p.waitForFunction(() => document.querySelector("[data-list-footer] button[aria-label='Next page']")?.disabled);
+    check(await p.isVisible("text=Problem Biz") && await p.isDisabled(`${BIZ_FOOT} button[aria-label='Next page']`)
+      && await p.evaluate(() => document.querySelector("section[aria-label=Businesses] tbody")?.inert === true),
+      "B2-08 while a new search loads, the pager and the earlier rows are off");
     await p.waitForSelector("text=Searched Biz");
     check(asked.at(-1)?.q === "sam" && asked.at(-1)?.page === 0 && !asked.some((x) => x.q && x.page !== 0), `B2-08 the search asks the server from page 0 (${JSON.stringify(asked.at(-1))})`);
-    check(!(await p.isDisabled(".owner-panel-footer button[aria-label='Next page']")), "B2-08 the pager is back once the search's own result is shown");
+    check(!(await p.isDisabled(`${BIZ_FOOT} button[aria-label='Next page']`)), "B2-08 the pager is back once the search's own result is shown");
     await ctx.close(); }
   { // Rolled back mid session: businesses_list worked, the problem filter is on, then the server no longer knows it.
     const { ctx, p, log } = await open(b, { businesses_list: (body, n) => (n === 1 ? { json: BIZ("Before Rollback Biz") } : UNKNOWN),
       dashboard_data: () => ({ json: OLD_BIZ("After Rollback Biz") }) });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Before Rollback Biz");
-    await p.click(".bl-filters [data-filter=problem]"); await p.waitForSelector("text=After Rollback Biz");
+    await bizProblem(p); await p.waitForSelector("text=After Rollback Biz");
     await p.waitForTimeout(400);
-    const footer = await txt(p, ".owner-panel-footer");
-    check(await p.isVisible("[data-list-mode=legacy]") && !(await p.isVisible(".bl-filters [data-filter=problem]")) && !/match, of/.test(footer),
+    const footer = await txt(p, BIZ_FOOT);
+    check(await p.isVisible("[data-list-mode=legacy]") && !(await p.isVisible("[data-filter=problem]")) && !/match, of/.test(footer),
       `B2-08 rollback: the problem filter the older list can't honour is dropped, not left on unseen ("${footer.trim().slice(0, 60)}")`);
     check(log.n.dashboard_data === 1, `B2-08 rollback: the older list is asked once (${log.n.dashboard_data})`);
     await ctx.close(); }
   { const { ctx, p } = await open(b, { businesses_list: (_b, n) => (n === 2 ? FAIL500 : n === 1 ? { json: BIZ("Old Name Plumbing") } : { json: BIZ("New Name Plumbing") }) });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Old Name Plumbing");
-    await p.click(".owner-page-heading button:has-text('Refresh')"); await p.waitForSelector("[data-load=stale]");
-    check(await p.isVisible("text=Old Name Plumbing") && /may be out of date/.test(await txt(p, "[data-load=stale]")) && (await statValues(p))[0] === "1", "B2-08 failed refresh keeps the list, labelled stale");
+    await bizRefresh(p); await p.waitForSelector("[data-load=stale]");
+    check(await p.isVisible("text=Old Name Plumbing") && /may be out of date/.test(await txt(p, "[data-load=stale]")) && /^1 business/.test(await txt(p, BIZ_SUMMARY)), "B2-08 failed refresh keeps the list, labelled stale");
     await p.click("[data-load=stale] >> button:has-text('Try again')"); await p.waitForSelector("text=New Name Plumbing");
     check(!(await p.isVisible("[data-load=stale]")), "B2-08 Try again updates the list and clears the warning");
     await ctx.close(); }
@@ -466,12 +456,12 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
       ? { delay: 1200, ...(olderFails ? FAIL500 : { json: BIZ("Obsolete Biz") }) }
       : { delay: 2200, json: BIZ("Latest Biz") } });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Initial Biz");
-    await p.click(".owner-page-heading button:has-text('Refresh')");
-    await p.waitForFunction(() => document.querySelector(".owner-page-heading")?.textContent.includes("Loading..."));
+    await bizRefresh(p);
+    await p.waitForSelector("button[aria-label='Loading businesses']");
     await p.click(".owner-nav-item:has-text('Overview')");
     await p.click(".owner-nav-item:has-text('Businesses')");
     await p.waitForTimeout(1500);
-    check(log.n.businesses_list === 3 && await p.isVisible("text=Initial Biz") && !(await p.isVisible("text=Obsolete Biz")) && !(await p.isVisible("[data-load=stale]")) && await p.isDisabled(".owner-page-heading button:has-text('Loading')"), `B2-08 older ${olderFails ? "error" : "success"} cannot apply state or end newer loading`);
+    check(log.n.businesses_list === 3 && await p.isVisible("text=Initial Biz") && !(await p.isVisible("text=Obsolete Biz")) && !(await p.isVisible("[data-load=stale]")) && await p.isDisabled("button[aria-label='Loading businesses']"), `B2-08 older ${olderFails ? "error" : "success"} cannot apply state or end newer loading`);
     await p.waitForSelector("text=Latest Biz");
     check(!(await p.isVisible("[data-load=stale]")), "B2-08 latest overlapping request wins");
     await ctx.close();

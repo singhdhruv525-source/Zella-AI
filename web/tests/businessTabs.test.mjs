@@ -26,8 +26,9 @@ test("the address keeps the tab: /businesses/<id>/<tab>, setup still opens the w
   assert.match(dash, /isDetailTab\(third\) \? third : DEFAULT_TAB/);
   assert.match(dash, /third === "setup"\) route\.wizard/);
   const page = readFileSync(new URL("../src/BusinessDetails.jsx", import.meta.url), "utf8");
-  for (const attr of ['role="tabpanel"', "aria-labelledby", "controls: (slug) => `bd-panel-${slug}`", 'idPrefix: "bd"']) assert.ok(page.includes(attr), attr);
-  // the tabs themselves are the top tabs shell's (owner decision MA6): one tab stop, each tab controlling its panel
-  const shell = readFileSync(new URL("../src/ui/TopTabs.jsx", import.meta.url), "utf8");
-  for (const attr of ['role="tablist"', 'role="tab"', "aria-controls", "tabIndex={on ? 0 : -1}", "id={`${idPrefix}-tab-${t.key}`}"]) assert.ok(shell.includes(attr), attr);
+  for (const attr of ['role="tabpanel"', "aria-labelledby", "id={`bd-panel-${t.slug}`}", "onSelect={(slug) => setTab(slug)}"]) assert.ok(page.includes(attr), attr);
+  // the tabs themselves are the header card's (owner-approved kit mock-up, 13 Dec 2026): one tab stop, each tab
+  // controlling its panel
+  const shell = readFileSync(new URL("../src/business/BusinessHeader.jsx", import.meta.url), "utf8");
+  for (const attr of ['role="tablist"', 'role="tab"', "aria-controls={`bd-panel-${t.slug}`}", "tabIndex={on ? 0 : -1}", "id={`bd-tab-${t.slug}`}"]) assert.ok(shell.includes(attr), attr);
 });
