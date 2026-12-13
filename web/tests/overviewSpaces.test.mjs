@@ -17,9 +17,9 @@ test("Overview reads the three database answers, each with its own loading state
 
 test("Overview is built from the shared parts, top to bottom", () => {
   const o = src("OwnerOverview.jsx");
-  // rebuilt from the owner's shadcn UI Kit CRM dashboard (D-281): the numbers in one glance card, calls by industry
-  // beside Needs you, every list in a kit card
-  const order = ["<GreetingBand", "<GlanceCard", "<NeedsChips", "<CallsByIndustry", ">Your industries<", 'title="Blocked from going live"', 'title="Setups in progress"', 'title="Upcoming cancellations"', "<HappeningNow"];
+  // rebuilt from the owner's shadcn UI Kit Website Analytics dashboard (D-283): the numbers in stat cards, calls today
+  // by industry and the AI share beside it, then Needs you and the lists, each in a kit card
+  const order = ["<StatRow", "<CallsTodayCard", "<AiShareCard", "<NeedsChips", ">Your industries<", 'title="Blocked from going live"', 'title="Setups in progress"', 'title="Upcoming cancellations"', "<HappeningNow"];
   const at = order.map((s) => o.indexOf(s));
   at.forEach((i, k) => assert.ok(i > 0, `${order[k]} is on the page`));
   assert.deepEqual([...at].sort((a, b) => a - b), at, "in the planned order");
@@ -41,10 +41,10 @@ test("an industry space opens the Businesses list filtered to that industry, als
   assert.match(src("OwnerOverview.jsx"), /onOpenIndustry=\{onOpenIndustry\}/);
 });
 
-test("review fixes: the greeting counts only a complete Needs you list, and each panel says when it is out of date", () => {
+test("review fixes: the waiting count comes only from a complete Needs you list, and each panel says when it is out of date", () => {
   const o = src("OwnerOverview.jsx");
   // a failed or loading attention read is never "Nothing is waiting for you" (UX-1, NN-11)
-  assert.match(o, /waiting=\{needsComplete \? needsYouCount : null\}/);
+  assert.match(o, /value: needsComplete \? count\(needsYouCount\) : "Not available"/);
   // the last good data after a failed refresh is labeled, in the industries, Happening now and Needs you (UX-1)
   assert.match(o, /function staleNote\(r\)/);
   assert.match(o, /The latest refresh failed/);
@@ -67,8 +67,8 @@ test("review fixes: a missing answer is never an empty list or today's count (UX
   // Needs you is complete only with both reads current: the attention list and the overview's blocked count
   assert.match(o, /const needsComplete = att\.status === "ok" && r\.status === "ok" && blocked !== null;/);
   assert.match(o, /blocked === null \? "Only part of this list could be loaded: businesses blocked from going live couldn't be counted\."/);
-  // the greeting's "today" count comes only from a current industry read, never yesterday's kept after a failed refresh
-  assert.match(o, /callsToday=\{ind\.status === "ok" \? callsToday : null\}/);
+  // today's calls come only from a current industry read, never yesterday's kept after a failed refresh
+  assert.match(o, /<CallsTodayCard data=\{ind\.status === "ok" \? callsByIndustry\(industries, 6\) : null\}/);
 });
 
 test("review fixes: unsaved colors are guarded like the rest of the industry form (UX-5)", () => {
@@ -107,11 +107,11 @@ test("Overview: each setup in progress names the step the wizard opens, as the S
 
 test("Overview in the shadcn UI Kit layout keeps every read and honest state", () => {
   const o = src("OwnerOverview.jsx");
-  // the panels are kit cards; the five numbers sit in one card, each still a link only when allowed
+  // the panels are kit cards; the five numbers are stat cards, each still a link only when allowed
   assert.match(o, /from "@\/components\/ui\/card"/);
-  assert.match(o, /<GlanceCard title="Platform at a glance"/);
-  assert.match(src("admin/overview/Glance.jsx"), /data-section="glance"/);
-  assert.equal((o.match(/<GlanceMetric /g) ?? []).length, 5, "the five numbers");
-  // calls by industry only from a current industry read: a failed or stale read is never today's numbers
-  assert.match(o, /<CallsByIndustry data=\{ind\.status === "ok" \? callsByIndustry\(industries, 4\) : null\} status=\{industriesState\} \/>/);
+  assert.equal((o.match(/<StatCard /g) ?? []).length, 5, "the five numbers");
+  assert.match(src("admin/overview/StatCard.jsx"), /data-section="stats"/);
+  // the AI share is drawn only from the two server counts, and says so in words when either is unknown
+  assert.match(o, /<AiShareCard calls=\{s\?\.callsLast30Days\} aiCalls=\{s\?\.aiCallsLast30Days\}/);
+  assert.match(src("admin/overview/AiShareCard.jsx"), /"Not available"/);
 });
