@@ -41,12 +41,14 @@ export function checksOf(data) {
   const state = b.cancelled_at ? "cancelled" : b.suspended_at ? "suspended" : null;
   const ladder = data?.readiness?.available ? data.readiness.report : null;
   const list = data?.activation?.available && !data.activation.notAllowed ? data.activation.report : null;
+  // an activation read that failed (not withheld): the checklist is unknown, never a partial list "not shown to you"
+  const failed = Boolean(data?.activation) && data.activation.available === false && data.activation.notAllowed !== true;
   const g = goLiveRows(ladder, list);
   const marked = b.onboarding_status === "active" && !state;   // the server's own word: marked live
   const live = (g ? g.live : marked) && !state;
   // without businesses.manage (or from an older server) only the ladder's checks come back: those rows are partial,
   // never the full checklist (CodeAnt on #804, UX-1)
-  return { rows: g ? g.rows : null, partial: Boolean(g) && !list, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status), marked, cancelAt: !state && b.cancel_at ? b.cancel_at : null };
+  return { rows: g && !failed ? g.rows : null, partial: Boolean(g) && !list && !failed, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status), marked, cancelAt: !state && b.cancel_at ? b.cancel_at : null };
 }
 
 // One honest status for a business marked live (design review and screen 1 review, 1 Dec 2026): the coral Live only

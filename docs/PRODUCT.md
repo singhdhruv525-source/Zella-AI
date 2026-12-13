@@ -575,7 +575,7 @@ scrolls (BIZ-30, UI-34).
 The page is laid out as the shadcn UI Kit's User Profile page (owner-approved mock-up, 13 Dec 2026,
 `web/src/dev/KitBusinessProfile.jsx`): a header card, then the page's notices, then the open section at the full width.
 The header card has a quiet cover band, the industry's icon in a circle, the business's name with honest status
-badges ("Setting up" and a checks badge, "N of M checks open", before live, "N of the M checks shown open" when only some checks are
+badges ("Setting up", or "Paused" for a paused business, and a checks badge, "N of M checks open", before live, "N of the M checks shown open" when only some checks are
 shown to the admin, or "Checks not shown" when none are; "Live" only when every go live check is done and the AI
 receptionist answers, otherwise "Live, 2 checks open" or "Live, AI receptionist off"; "Suspended", "Canceled" and a
 "Cancels" date each said in words), one line (industry, workspace, AI receptionist), its facts (its own Zella Voice
@@ -589,7 +589,7 @@ needs shows a dot beside its name and says the hint in the tab's accessible name
 the page already loaded: "No owner", "Invitation failed" or "Invitation expired" on People, "No number" on Phone,
 "Not set up" or "Off" on AI receptionist. Billing's hint is the Billing tab's own standing from the same read
 (zella_admin_business_billing): "Payment failed", "Read only", "Paused" or "Suspended", "Not available" when that read
-fails, and nothing when paid up or before that read first answers (UX-1); while it refreshes, the last answer's hint stays until the new one arrives; the old "No plan" guess is gone. The tabs work as WAI-ARIA tabs: one tab stop, Left and
+fails, and nothing when paid up or while that first read is loading (UX-1); while it refreshes, the last answer's hint stays until the new one arrives; the old "No plan" guess is gone. The tabs work as WAI-ARIA tabs: one tab stop, Left and
 Right move between them, Home and End go to the ends, and Up and Down scroll the page.
 
 **Overview** has two columns on a large screen and one on a phone. Before live the left column starts with
@@ -600,8 +600,8 @@ the last 7 days, transfers to a person, phone numbers, integrations, the last te
 says "Not available"; while suspended or canceled it is How it was running, with a line saying nothing runs now) and
 Plan and usage. Business information and Verification follow. The right column has four stat
 cards (before live owner, plan, phone number and calls; after live calls, open support tickets, open alerts and plan),
-Recent calls after live (the newest five from the Calls tab's read: time, what happened and length, never a caller's
-number), Latest activity (only where Activity is shown), Open alerts, Staff notes, Phone numbers and Business size.
+Recent calls after live (its own read of the newest five, through the same zella_admin_calls the Calls tab uses: when the call
+was recorded, what happened and length, never a caller's number), Latest activity (only where Activity is shown), Open alerts, Staff notes, Phone numbers and Business size.
 What each section shows and what an admin can do there:
 
 - **Header:** "Continue setup" is off while a suspended business's setup isn't finished; "Edit setup" on a live

@@ -83,3 +83,13 @@ test("CodeAnt on #804: the cancel date is said in the viewer's own day, as the b
     assert.match(statusOf(c, "active").label, /, cancels Jan 1$/);
   } finally { setViewerZone(null); }
 });
+
+test("CodeAnt on #804: an activation read that failed (not withheld) gives no rows, never a partial list 'not shown to you'", async () => {
+  const { checksOf } = await import("../src/business/journey.js");
+  const ladder = { available: true, report: { checks: [{ key: "owner", ok: true, detail: "Owner accepted" }] } };
+  const failed = checksOf({ business: { onboarding_status: "testing" }, readiness: ladder, activation: { available: false, lastTest: null } });
+  assert.equal(failed.rows, null);
+  assert.equal(failed.partial, false);
+  // withheld by permission stays partial
+  assert.equal(checksOf({ business: { onboarding_status: "testing" }, readiness: ladder, activation: { available: false, notAllowed: true } }).partial, true);
+});

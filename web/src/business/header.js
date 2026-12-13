@@ -34,7 +34,8 @@ export function headerView(data, can = {}) {
   } else {
     const rows = Array.isArray(checks.rows) ? checks.rows : [];
     const open = rows.filter((r) => !r.ok).length;
-    badges = [{ tone: "warning", label: "Setting up" },
+    // paused: setup finished, the business is held, not being set up (CodeAnt on #804)
+    badges = [b.onboarding_status === "paused" ? { tone: "warning", label: "Paused" } : { tone: "warning", label: "Setting up" },
       // partial (no businesses.manage): only some checks came back, so they are said as shown, never as the whole
       !rows.length ? { tone: "neutral", label: "Checks not shown" }
         : checks.partial ? { tone: "neutral", label: `${open} of the ${rows.length} ${rows.length === 1 ? "check" : "checks"} shown open` }
@@ -63,7 +64,7 @@ export function headerView(data, can = {}) {
   const off = suspended && !setupDone;
   const edit = cancelled || !can.canManage ? null : {
     label: setupDone ? "Edit setup" : "Continue setup",
-    primary: phase === "setup",
+    primary: phase === "setup" && b.onboarding_status !== "paused",
     disabled: off,
     title: off ? "Reactivate the business before finishing setup" : undefined,
   };
