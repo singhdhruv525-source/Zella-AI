@@ -1,0 +1,191 @@
+<title>Zella Voice moodboard</title>
+<meta name="claude:search" content="A moodboard for the Zella Voice admin dashboard and CRM: the shadcn UI Kit layout (Website Analytics dashboard, CRM cards) drawn in the Zella Voice palette of midnight, coral and paper, with the Geist type specimen, buttons, badges, inputs, tables and industry chips that share one palette. Looks like a design system board with a full dashboard preview.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a design board the owner approves before the rules are rewritten
+   IDEA the product itself: the kit's dashboard layout painted in the Zella Voice palette
+   PICTURE a full admin dashboard (Website Analytics layout) with sidebar, numbers, bar chart, tickets ring
+   COLOUR paper #FAFAF7 ground, white cards, midnight #0B0F1A for action and the leading data, coral #FF4F2E for selected and live
+   TYPE Geist throughout (the kit's face)
+   LAYOUT title and swatch strip, then the dashboard full width, then type, parts and CRM side by side */
+:root{color-scheme:light;--paper:#FAFAF7;--card:#FFFFFF;--subtle:#F1F2F4;--ink:#0B0F1A;--ink2:#2A3142;--mut:#5B6474;--line:#D9DCE1;--strong:#7C8597;--mid:#0B0F1A;--mid2:#1C2333;--coral:#FF4F2E;--tint:#FFE9E3;--ok:#0B7A5E;--okbg:#E3F5EF;--info:#3150E0;--infobg:#E6EAFF;--warn:#A15F00;--warnbg:#FFF2DB;--bad:#B8263F;--badbg:#FCE6EA;--r:10px;--rc:14px}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Geist,Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,44px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.025em;margin:0 0 8px;font-weight:600}
+h2{font-size:20px;letter-spacing:-.01em;margin:0 0 12px;font-weight:600}
+p{margin:0 0 8px;max-width:70ch}
+.lede{color:var(--mut)}
+.sw{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin-top:18px}
+.s{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--card)}
+.s i{display:block;height:58px}
+.s b{display:block;font-size:13px;padding:8px 10px 0;font-weight:600}
+.s span{display:block;font-size:12px;color:var(--mut);padding:0 10px 8px;font-variant-numeric:tabular-nums}
+/* dashboard preview */
+.app{display:grid;grid-template-columns:220px minmax(0,1fr);border:1px solid var(--line);border-radius:var(--rc);overflow:hidden;background:var(--paper);box-shadow:0 1px 2px rgba(11,15,26,.06)}
+.side{background:var(--card);border-right:1px solid var(--line);padding:14px 10px;font-size:14px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px;padding:2px 6px 12px}
+.bars{display:inline-flex;gap:3px;align-items:flex-end}.bars i{width:4px;border-radius:2px;background:var(--coral)}
+.search{border:1px solid var(--line);border-radius:var(--r);padding:7px 10px;color:var(--mut);font-size:13px;margin-bottom:12px}
+.grp{font-size:12px;color:var(--mut);margin:12px 8px 4px}
+.nav{display:flex;align-items:center;gap:9px;padding:8px;border-radius:8px;color:var(--ink2)}
+.nav.on{background:var(--tint);color:var(--ink);font-weight:600;box-shadow:inset 3px 0 0 var(--coral)}
+.dot{width:14px;height:14px;border-radius:4px;border:1.5px solid currentColor;opacity:.6;flex:none}
+.main{padding:16px 18px 20px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:-16px -18px 16px;padding:12px 18px;background:rgba(255,255,255,.9)}
+.crumb{color:var(--mut);font-size:14px}.crumb b{color:var(--ink);font-weight:600}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.head h3{margin:0;font-size:20px;font-weight:600;letter-spacing:-.02em}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:var(--r);padding:8px 14px;font:600 14px Geist,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);white-space:nowrap}
+.btn.p{background:var(--mid);color:#fff;border-color:var(--mid)}
+.btn.d{background:var(--bad);color:#fff;border-color:var(--bad)}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--rc);padding:14px 16px}
+.k{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;font-size:13px;color:var(--mut)}
+.v{font-size:26px;font-weight:600;letter-spacing:-.02em;margin:6px 0 2px;font-variant-numeric:tabular-nums}
+.chg{font-size:12px;font-weight:600;border-radius:999px;padding:1px 7px;white-space:nowrap}
+.up{background:var(--okbg);color:var(--ok)}.dn{background:var(--badbg);color:var(--bad)}
+.row2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-top:12px}
+.chart{display:flex;align-items:flex-end;gap:10px;height:150px;padding-top:10px}
+.chart div{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--mut);height:100%;justify-content:flex-end}
+.chart i{display:block;width:100%;max-width:38px;border-radius:7px;background:var(--subtle)}
+.chart .hi i{background:var(--mid)}
+.foot4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);margin:12px -16px -14px}
+.foot4>div{padding:10px 16px;border-right:1px solid var(--line)}.foot4>div:last-child{border-right:0}
+.foot4 small{display:block;color:var(--mut);font-size:12px}.foot4 b{font-size:17px}
+.ring{display:grid;place-items:center;margin:8px 0}
+.li{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:9px 0;font-size:14px;color:var(--ink2)}.li b{color:var(--ink)}
+/* specimen and parts */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.spec div{display:flex;align-items:baseline;gap:14px;border-top:1px solid var(--line);padding:8px 0}
+.spec small{width:96px;color:var(--mut);font-size:12px;flex:none}
+.parts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.badge{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;border:1px solid transparent}
+.b-live{background:var(--okbg);color:var(--ok)}.b-set{background:var(--infobg);color:var(--info)}.b-due{background:var(--warnbg);color:var(--warn)}.b-off{background:var(--badbg);color:var(--bad)}.b-n{background:var(--subtle);color:var(--ink2)}
+.inp{border:1px solid var(--strong);border-radius:var(--r);padding:9px 12px;font-size:14px;color:var(--mut);background:var(--card);min-width:220px}
+.tabs{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);padding:3px;background:var(--card);gap:2px}
+.tabs span{padding:5px 12px;border-radius:7px;font-size:14px;color:var(--ink2)}.tabs .on{background:var(--tint);color:var(--ink);font-weight:600}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:var(--rc);background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:13px;color:var(--mut);font-weight:600;background:#F7F8F9}
+tr:last-child td{border-bottom:0}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.ind{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:var(--r);padding:7px 12px;background:var(--card);font-size:14px}
+.chip i{width:22px;height:22px;border-radius:6px;background:var(--subtle);display:grid;place-items:center;font-style:normal;font-size:11px;color:var(--ink2);font-weight:700}
+.chip.on{background:var(--tint);border-color:#F7B6A6}
+.note{font-size:13px;color:var(--mut);margin-top:10px}
+.rules li{margin:4px 0;max-width:70ch}
+@media(max-width:980px){.app{grid-template-columns:minmax(0,1fr)}.side{display:none}.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}.row2,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.foot4{grid-template-columns:repeat(2,minmax(0,1fr))}.foot4>div:nth-child(2){border-right:0}.grid4{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<header class="band"><div class="wrap">
+<h1>Calm, precise, always on</h1>
+<p class="lede">The shadcn UI Kit's layouts, shapes and Geist type, painted in the Zella Voice palette. Midnight for action and the leading figure, coral only for what is selected or live, paper behind white cards. Industries share this one palette. Every figure below is an example.</p>
+<div class="sw" role="list">
+<div class="s" role="listitem"><i style="background:#FAFAF7;border-bottom:1px solid #D9DCE1"></i><b>Paper</b><span>#FAFAF7 page</span></div>
+<div class="s" role="listitem"><i style="background:#FFFFFF;border-bottom:1px solid #D9DCE1"></i><b>White</b><span>#FFFFFF cards</span></div>
+<div class="s" role="listitem"><i style="background:#F1F2F4"></i><b>Mist</b><span>#F1F2F4 fills</span></div>
+<div class="s" role="listitem"><i style="background:#0B0F1A"></i><b>Midnight</b><span>#0B0F1A action, text</span></div>
+<div class="s" role="listitem"><i style="background:#FF4F2E"></i><b>Coral</b><span>#FF4F2E selected, live</span></div>
+<div class="s" role="listitem"><i style="background:#FFE9E3"></i><b>Coral tint</b><span>#FFE9E3 selected fill</span></div>
+<div class="s" role="listitem"><i style="background:#5B6474"></i><b>Slate</b><span>#5B6474 secondary text</span></div>
+<div class="s" role="listitem"><i style="background:#D9DCE1"></i><b>Hairline</b><span>#D9DCE1 lines</span></div>
+</div>
+</div></header>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<div class="app" aria-label="Admin dashboard preview">
+<aside class="side">
+<div class="brand"><span class="bars" aria-hidden="true"><i style="height:16px"></i><i style="height:11px"></i></span>Zella Voice</div>
+<div class="search">Search businesses ⌘K</div>
+<p class="grp">Platform</p>
+<div class="nav on"><span class="dot"></span>Overview</div>
+<div class="nav"><span class="dot"></span>Businesses</div>
+<p class="grp">Configuration</p>
+<div class="nav"><span class="dot"></span>Industries</div>
+<div class="nav"><span class="dot"></span>Plans and offers</div>
+<p class="grp">AI and communications</p>
+<div class="nav"><span class="dot"></span>AI and phone</div>
+<div class="nav"><span class="dot"></span>Messaging</div>
+<p class="grp">Operations</p>
+<div class="nav"><span class="dot"></span>Operations</div>
+<div class="nav"><span class="dot"></span>Support</div>
+</aside>
+<div class="main">
+<div class="top"><span class="crumb">Platform / <b>Overview</b></span><span style="display:flex;gap:8px"><span class="btn">Alerts</span><span class="btn">AE</span></span></div>
+<div class="head"><h3>Overview</h3><span style="display:flex;gap:8px;flex-wrap:wrap"><span class="btn">Nov 14 to Dec 13, 2026</span><span class="btn p">Add a business</span></span></div>
+<div class="grid4">
+<div class="card"><div class="k">Live businesses<span class="chg up">+2</span></div><div class="v">53</div><small style="color:var(--mut)">of 96 businesses</small></div>
+<div class="card"><div class="k">Calls, last 30 days<span class="chg up">+6.1%</span></div><div class="v">8,412</div><small style="color:var(--mut)">vs last month</small></div>
+<div class="card"><div class="k">Answered by AI<span class="chg dn">-0.4%</span></div><div class="v">96%</div><small style="color:var(--mut)">of all calls</small></div>
+<div class="card"><div class="k">Setups in progress</div><div class="v">31</div><small style="color:var(--mut)">4 waiting for you</small></div>
+</div>
+<div class="row2">
+<div class="card"><div class="k" style="color:var(--ink);font-size:15px;font-weight:600">Calls answered<span class="btn" style="font-size:13px;padding:5px 10px">Export</span></div>
+<p style="color:var(--mut);font-size:13px;margin:0">This week, every business</p>
+<div class="v" style="font-size:24px">1,468 <span class="chg up" style="font-size:12px">+4.2%</span></div>
+<div class="chart" aria-label="Calls by day, Sunday highest">
+<div><i style="height:52%"></i>Mon</div><div><i style="height:44%"></i>Tue</div><div><i style="height:60%"></i>Wed</div><div><i style="height:22%"></i>Thu</div><div><i style="height:30%"></i>Fri</div><div><i style="height:36%"></i>Sat</div><div class="hi"><i style="height:92%"></i>Sun</div>
+</div>
+<div class="foot4"><div><small>Booked</small><b>412</b></div><div><small>Messages taken</small><b>356</b></div><div><small>Transferred</small><b>74</b></div><div><small>Missed</small><b>23</b></div></div>
+</div>
+<div class="card"><div class="k" style="color:var(--ink);font-size:15px;font-weight:600">Support</div>
+<p style="color:var(--mut);font-size:13px;margin:0">Requests this week</p>
+<div class="ring"><svg width="150" height="150" viewBox="0 0 120 120" role="img" aria-label="88 percent closed"><circle cx="60" cy="60" r="46" fill="none" stroke="#F1F2F4" stroke-width="12"/><circle cx="60" cy="60" r="46" fill="none" stroke="#0B0F1A" stroke-width="12" stroke-dasharray="254 289" stroke-linecap="round" transform="rotate(-90 60 60)"/><text x="60" y="56" text-anchor="middle" font-size="10" fill="#5B6474">Closed</text><text x="60" y="72" text-anchor="middle" font-size="18" font-weight="600" fill="#0B0F1A">88%</text></svg></div>
+<div class="li">New<b>40</b></div><div class="li">Open<b>25</b></div><div class="li">First reply<b>2 hours</b></div>
+</div>
+</div>
+</div>
+</div>
+<p class="note">Built on the kit's Website Analytics dashboard: four numbers, a weekly chart with one highlighted bar, a ring card, then lists. The selected menu item is the coral tint with a coral side mark; everything else is midnight and greys.</p>
+</div></section>
+
+<section class="band" style="background:var(--card);border-block:1px solid var(--line)"><div class="wrap two">
+<div class="spec">
+<h2>Type: Geist</h2>
+<div><small>Page title</small><span style="font-size:24px;font-weight:600;letter-spacing:-.025em">Overview</span></div>
+<div><small>Card title</small><span style="font-size:16px;font-weight:600">Calls answered</span></div>
+<div><small>Figure</small><span style="font-size:28px;font-weight:600;letter-spacing:-.02em">8,412</span></div>
+<div><small>Body</small><span>Every call is answered, day and night.</span></div>
+<div><small>Secondary</small><span style="color:var(--mut);font-size:14px">vs last month</span></div>
+</div>
+<div>
+<h2>Parts</h2>
+<div class="parts"><span class="btn p">Save changes</span><span class="btn">Cancel</span><span class="btn d">Suspend business</span></div>
+<div class="parts"><span class="badge b-live">Live</span><span class="badge b-set">Setting up</span><span class="badge b-due">Payment overdue</span><span class="badge b-off">Suspended</span><span class="badge b-n">Paused</span></div>
+<div class="parts"><span class="inp">Search name, owner or phone</span><span class="tabs"><span class="on">All 96</span><span>Live 53</span><span>Setting up 31</span></span></div>
+<p class="note">10px corners on buttons and fields, 14px on cards, flat cards with a hairline. Status always has a word; colour only supports it.</p>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap two">
+<div>
+<h2>CRM: the kit's CRM dashboard, same palette</h2>
+<div class="scroll"><table>
+<thead><tr><th>Customer</th><th>Source</th><th>Status</th><th style="text-align:right">Value</th></tr></thead>
+<tbody>
+<tr><td><b>Jordan Lee</b></td><td>Missed call</td><td><span class="badge b-set">New</span></td><td class="n">$320</td></tr>
+<tr><td><b>Sam Patel</b></td><td>Website form</td><td><span class="badge b-live">Booked</span></td><td class="n">$180</td></tr>
+<tr><td><b>Riley Chen</b></td><td>AI receptionist</td><td><span class="badge b-due">Callback due</span></td><td class="n">$95</td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h2>Industries share one palette</h2>
+<div class="ind">
+<span class="chip on"><i>DE</i>Dental</span><span class="chip"><i>PL</i>Plumbing</span><span class="chip"><i>RE</i>Restaurant</span><span class="chip"><i>SA</i>Beauty &amp; Salon</span><span class="chip"><i>HV</i>HVAC</span><span class="chip"><i>FI</i>Fitness</span><span class="chip"><i>LE</i>Legal</span>
+</div>
+<p class="note">No colour per industry: each shows its icon on a mist square. The chosen one takes the coral tint, like any selection.</p>
+<h2 style="margin-top:18px">The rules this sets</h2>
+<ul class="rules">
+<li>Midnight is the only fill for a main action; one per screen.</li>
+<li>Coral marks what is selected or live, never body text (3.2:1 on white).</li>
+<li>Charts: midnight leads, greys support, coral only for "now".</li>
+<li>Rulebook contrast holds: text 4.5:1, control lines and focus 3:1, touch 44px.</li>
+</ul>
+</div>
+</div></section>

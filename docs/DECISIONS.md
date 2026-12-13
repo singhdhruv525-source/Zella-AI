@@ -1428,6 +1428,17 @@ the tokens follows, old pages included, so both apps move to the kit look at onc
 the standard (Classic) tokens. Replaces the paper, midnight and coral look
 of the 1 Dec admin redesign.
 
+### D-283
+
+**Moodboard approved: the Zella Voice palette on the kit** (owner, 13 Dec 2026: "just use zella voice palette",
+"both", then "start building" after the moodboard `docs/superpowers/specs/moodboard-kit-zella.html`). Replaces D-282's
+neutral colours. The look is the owner's shadcn UI Kit (layouts, Geist, 10px corners, flat cards) in the Zella Voice
+palette: paper behind white cards, midnight for action, coral only for what is selected or live. The admin home uses the
+kit's Website Analytics dashboard, the CRM home its CRM Dashboard. Industries share the palette: no colours per
+industry ("no more colors for industries"); each keeps its icon, and the stored colours stay as data. The design rules
+were rewritten from scratch (`docs/DESIGN_SYSTEM.md`, "rewrite the design rule completely"); the writing rules moved
+unchanged to `docs/WRITING.md`. Classic and Glass are retired and removed next ("remove every design rule exist").
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

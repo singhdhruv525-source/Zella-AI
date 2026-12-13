@@ -40,7 +40,7 @@ test("the page: one primary action, the summary, Needs you chips, industry chips
 
 test("rows carry the industry badge and, for a live business, the live light", () => {
   const p = src("BusinessesPage.jsx");
-  assert.match(p, /<IndustryBadge identity=\{identityOf\(b\)\} name=\{b\.name\}/);
+  assert.match(p, /<IndustryBadge identity=\{displayIdentity\(b\)\} name=\{b\.name\}/);
   assert.match(p, /b\.stage === "live" && !b\.cancelling \? <LiveLight live label=\{stage\.label\}/);
   // row actions moved to the preview (its next step and Open full page)
   assert.match(p, /<BusinessPreview businessId=/);

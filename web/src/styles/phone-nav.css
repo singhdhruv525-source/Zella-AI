@@ -19,7 +19,7 @@ html.pn-phone {
   --pn-sheet-bg: var(--zella-card);
   overscroll-behavior-y: contain;             /* our pull to refresh, not the browser's */
 }
-html.pn-phone[data-zella-theme="zella"] { --pn-mark: var(--zella-primary); }   /* the kit look: near black (D-282) */
+html.pn-phone[data-zella-theme="zella"] { --pn-mark: var(--zella-nav-marker); }   /* coral, the selected mark (D-283) */
 html.pn-phone[data-zella-theme="glass"] { --pn-bar-bg: rgba(26, 21, 19, 0.8); --pn-sheet-bg: var(--glass-solid); }
 html.pn-phone.pn-has-strip { --pn-strip-h: 52px; }
 html.pn-phone.pn-has-action { --pn-action-h: 60px; }
@@ -43,7 +43,7 @@ html.pn-phone .pn-tabpage[hidden] { display: none !important; }
   background: var(--zella-bg);
   padding-top: env(safe-area-inset-top, 0px);
 }
-html[data-zella-theme="zella"] .pn-top { background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+html[data-zella-theme="zella"] .pn-top { background: rgba(250, 250, 247, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 html[data-zella-theme="glass"] .pn-top { background: var(--pn-bar-bg); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); box-shadow: var(--glass-edge); }
 .pn-top-row { display: flex; align-items: center; gap: 4px; min-height: 56px; padding: 6px 4px 6px 12px; }
 .pn-top-actions { display: flex; align-items: center; gap: 0; margin-left: auto; flex-shrink: 0; }

@@ -7,9 +7,9 @@ import { readFileSync } from "node:fs";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const fn = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${f}`, import.meta.url), "utf8");
 
-test("the hero shows the industry's picture in its colors, and the live light when live", () => {
+test("the hero shows the industry's picture in the shared palette (D-283), and the live light when live", () => {
   const d = src("BusinessDetails.jsx");
-  assert.match(d, /<IndustryArt identity=\{identityOf\(\{ identity: data\.industryIdentity \}\)\}/);
+  assert.match(d, /<IndustryArt identity=\{displayIdentity\(\{ identity: data\.industryIdentity \}\)\}/);
   // the live light only for an honest Live (statusOf: every check done and the AI receptionist answering)
   assert.match(d, /status\?\.tone === "live" \? <LiveLight (key="status" )?live label=\{status\.label\} \/>/);
   // the vitals tiles and the Manage menu stay as they are (Manage now in the top tabs header band, owner decision MA6)
@@ -18,10 +18,10 @@ test("the hero shows the industry's picture in its colors, and the live light wh
   assert.match(src("ui/TopTabs.jsx"), /<ManageMenu items=\{menuItems\}/);
 });
 
-test("the wizard previews the business in its industry's colors", () => {
+test("the wizard previews the business in the shared palette (D-283)", () => {
   const w = src("wizard/BusinessStep.jsx");
   // a preview of how the business will show in lists: its own initials in the industry's colors, its name and industry
-  assert.match(w, /<IndustryBadge identity=\{identityOf\(chosen\)\} name=\{shownName\}/);
+  assert.match(w, /<IndustryBadge identity=\{displayIdentity\(chosen\)\} name=\{shownName\}/);
   assert.match(w, /const shownName = String\(value\.name \?\? ""\)\.trim\(\) \|\| "New business";/);
 });
 

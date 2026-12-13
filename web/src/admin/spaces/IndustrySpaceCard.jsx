@@ -3,10 +3,10 @@ import "./spaces.css";
 import IndustryArt from "./IndustryArt.jsx";
 import IndustryBadge from "./IndustryBadge.jsx";
 import LiveLight from "./LiveLight.jsx";
-import { identityOf } from "./identity.js";
+import { displayIdentity } from "./identity.js";
 
 export default function IndustrySpaceCard({ industry, onOpenIndustry, onOpenBusiness }) {
-  const id = identityOf(industry);
+  const id = displayIdentity(industry);
   const n = (v) => (Number.isInteger(v) ? v.toLocaleString() : "Not available");
   return (
     <article className="sp-card" style={{ "--ind-tint": id.tint, "--ind-deep": id.deep, "--ind-ink": id.ink }}>
