@@ -122,6 +122,8 @@ export function BusinessRecordsCard({ businessId, canEdit = false }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // a reload that failed after a good one: what shows may be out of date, so it isn't editable (CodeAnt on #816)
+  const [stale, setStale] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -129,9 +131,11 @@ export function BusinessRecordsCard({ businessId, canEdit = false }) {
     try {
       const d = await callOwnerFunction("business_records_get", { businessId });
       setData(d);
+      setStale(false);
       setDraft(Object.fromEntries(d.types.map((t) => [t.key, t.enabled])));
     } catch (err) {
       setError(friendlyError(err));
+      setStale(true);
     } finally {
       setLoading(false);
     }
@@ -157,6 +161,7 @@ export function BusinessRecordsCard({ businessId, canEdit = false }) {
   }
 
   async function save() {
+    if (stale) return;
     setSaving(true);
     setError("");
     setNotice("");
@@ -176,12 +181,13 @@ export function BusinessRecordsCard({ businessId, canEdit = false }) {
   if (!data) return <StateView state="error" title="Record types didn't load" detail={error || "Nothing was changed. Try again."} onRetry={load} retrying={loading} />;
   return (
     <div>
+      {stale && <p role="alert" className="tw:m-0 tw:mb-3 tw:text-sm tw:text-[var(--zella-danger)]">The latest record types didn't load, so changes are off until they do. <Button type="button" variant="outline" size="sm" onClick={load} disabled={loading}>Try again</Button></p>}
       {!data.types.length && (
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:text-sm tw:text-muted-foreground">
           {data.presetPending
             ? canEdit
               ? <>Record types haven't been added yet. They're added when the business first opens its CRM, or now:{" "}
-                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={applyPreset}>{saving ? "Adding…" : "Add the industry's record types"}</Button></>
+                <Button type="button" variant="outline" size="sm" disabled={saving || stale} onClick={applyPreset}>{saving ? "Adding…" : "Add the industry's record types"}</Button></>
               : "Record types haven't been added yet. They're added when the business first opens its CRM."
             : ["testing", "ready", "active", "paused"].includes(data.status)
               ? "This business's industry has no record types."
@@ -193,10 +199,10 @@ export function BusinessRecordsCard({ businessId, canEdit = false }) {
           <SwitchRow key={t.key} id={`${base}-${t.key}`} icon={t.icon || "folder"} name={t.plural} on={Boolean(draft[t.key])}
             line={`${t.records} record${t.records === 1 ? "" : "s"}${!draft[t.key] && t.records ? ", kept while hidden" : ""}`}
             badge={t.preset_key ? <StatusBadge tone="neutral">{humanize(t.preset_key)}</StatusBadge> : null}
-            disabled={!canEdit || saving} onChange={(on) => setDraft({ ...draft, [t.key]: on })} />
+            disabled={!canEdit || saving || stale} onChange={(on) => setDraft({ ...draft, [t.key]: on })} />
         ))}
       </div>
-      <SaveBar dirty={dirty} saving={saving} label="Save record types" error={error} notice={notice}
+      <SaveBar dirty={dirty && !stale} saving={saving} label="Save record types" error={error} notice={notice}
         onDiscard={() => setDraft(Object.fromEntries(data.types.map((t) => [t.key, t.enabled])))}
         onSave={canEdit && data.types.length > 0 ? save : null} />
     </div>

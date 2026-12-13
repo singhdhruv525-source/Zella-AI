@@ -1091,3 +1091,15 @@ test("Billing: the timeline reads again on the page's Refresh too, like the rest
   assert.match(t, /function Timeline\(\{ businessId, zone, narrow, refresh = 0, page = null \}\)/);
   assert.match(t, /p_offset: 0 \}\), \[businessId, limit, refresh, page\]\);/);
 });
+
+test("Record types: a failed reload after loading turns editing off and says so, never stale settings that can be saved (CodeAnt on #816)", () => {
+  const c = src("BusinessAdminControls.jsx");
+  const card = c.slice(c.indexOf("const [draft, setDraft] = useState({});"));
+  assert.match(card, /const \[stale, setStale\] = useState\(false\);/);
+  assert.match(card, /setData\(d\);\n\s+setStale\(false\);/);
+  assert.match(card, /\} catch \(err\) \{\n\s+setError\(friendlyError\(err\)\);\n\s+setStale\(true\);/);
+  assert.match(card, /\{stale && <p role="alert" className="tw:m-0 tw:mb-3 tw:text-sm tw:text-\[var\(--zella-danger\)\]">The latest record types didn't load, so changes are off until they do\. <Button type="button" variant="outline" size="sm" onClick=\{load\} disabled=\{loading\}>Try again<\/Button><\/p>\}/);
+  assert.match(card, /disabled=\{!canEdit \|\| saving \|\| stale\} onChange=/);
+  assert.match(card, /<SaveBar dirty=\{dirty && !stale\} saving=\{saving\} label="Save record types"/);
+  assert.match(card, /async function save\(\) \{\n\s+if \(stale\) return;/);
+});
