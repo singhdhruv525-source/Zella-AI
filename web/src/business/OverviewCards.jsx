@@ -33,7 +33,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
   // no checklist (no businesses.manage, or an older server): the ladder alone is only part of the list (CodeAnt on #804)
   const partial = !list;
   // an activation read that failed (not withheld): said as not loaded, never as checks hidden from this admin
-  const failed = Boolean(activation) && activation.available === false && activation.notAllowed !== true;
+  const failed = (Boolean(activation) && activation.available === false && activation.notAllowed !== true) || (Boolean(readiness) && readiness.available === false);
   return (
     <section className="owner-panel op-card op-wide bd-golive" aria-labelledby="bd-golive-title">
       <div className="owner-panel-heading">
@@ -43,7 +43,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
         </div>
         <div className="bd-golive-progress">
           <strong>{partial ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong>
-          {!partial && (
+          {!(partial || failed) && (
             <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
               <div style={{ width: `${pct}%` }} />
             </div>

@@ -99,3 +99,10 @@ test("CodeAnt on #804: live with a partial checklist counts only the checks show
   const c = { live: true, marked: true, partial: true, rows: [{ key: "owner", ok: false }, { key: "phone", ok: true }], cancelAt: null };
   assert.equal(statusOf(c, "active").label, "Live, 1 of the checks shown open");
 });
+
+test("CodeAnt on #804: a readiness read that failed gives no rows either (the activation list alone isn't the whole)", async () => {
+  const { checksOf } = await import("../src/business/journey.js");
+  const c = checksOf({ business: { onboarding_status: "testing" }, readiness: { available: false },
+    activation: { available: true, notAllowed: false, report: { live: false, checks: [{ key: "phone", ok: true, label: "Phone" }] } } });
+  assert.equal(c.rows, null);
+});

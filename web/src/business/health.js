@@ -62,7 +62,9 @@ function transfers(data) {
   const r = data?.routing;
   if (!r || typeof r.transfer_enabled !== "boolean") return unknown("transfers", title);
   if (!r.transfer_enabled) return { key: "transfers", title, tone: "warning", text: "Off. Callers can't be put through to a person" };
-  if (!r.transfer_number) return { key: "transfers", title, tone: "warning", text: "On, but no transfer number is saved" };
+  // the route picks the number calls go to (primary: the transfer number; fallback: the fallback number)
+  const fallback = r.transfer_route === "fallback";
+  if (!(fallback ? r.fallback_number : r.transfer_number)) return { key: "transfers", title, tone: "warning", text: fallback ? "On, but no fallback number is saved" : "On, but no transfer number is saved" };
   if (r.transfer_open_hours_only === false) return { key: "transfers", title, tone: "ok", text: "On, at any time" };
   // during opening hours with none saved: no time a call can be put through (CodeAnt on #804)
   if (r.has_hours === false) return { key: "transfers", title, tone: "warning", text: "On during opening hours, but no opening hours are saved" };

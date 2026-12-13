@@ -581,7 +581,7 @@ receptionist answers, otherwise "Live, 2 checks open" ("Live, 1 of the checks sh
 receptionist off"; "Suspended", "Canceled" and a
 "Cancels" date each said in words), one line (industry, workspace, AI receptionist), its facts (its own Zella Voice
 number, place, time zone, the date it was added; there is no go live date in the data, so no "Live since"), Continue
-setup or Edit setup (the page's one primary button while setting up, outline once live, and an outline Continue setup
+setup or Edit setup (only with `businesses.manage`; the page's one primary button while setting up, outline once live, and an outline Continue setup
 that is off while a suspended business's setup isn't finished) and a more menu (Refresh, then
 Manage); a back link to Businesses sits just above the card. The tabs run in one row along the card's bottom edge, in the order Overview, Calls,
 Automations, Activity, Locations (when the business can have more than one), AI receptionist, Phone and integrations,
@@ -598,7 +598,7 @@ Ready to go live (checks done of the total, a progress bar and the first open ch
 readiness list; an admin without `businesses.manage` sees only some checks, so the card and that list say so and show
 no progress bar); after live it starts with How it's running (AI receptionist, answering calls, calls that couldn't be served in
 the last 7 days, transfers to a person, phone numbers, integrations, the last test call; a fact the page couldn't read
-says "Not available"; while suspended or canceled it is How it was running, with a line saying nothing runs now) and
+says "Not available"; when a business that went live is suspended or canceled it is How it was running, with a line saying nothing runs now) and
 Plan and usage. Business information and Verification follow. The right column has four stat
 cards (before live owner, plan, phone number and calls; after live calls, open support tickets, open alerts and plan),
 Recent calls after live (its own read of the newest five, through the same zella_admin_calls the Calls tab uses: when the call
