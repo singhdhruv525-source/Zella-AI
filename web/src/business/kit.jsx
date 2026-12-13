@@ -16,10 +16,10 @@ import { cn } from "@/lib/utils";
 export const H2 = ({ children, id }) => <CardTitle><h2 id={id} className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
 
 // One section card. flush: the body runs edge to edge (a table, an empty block); otherwise it has the card's padding.
-// id: the card's id (the Settings layout's menu scrolls to it).
+// id: the card's id (the Settings layout's menu scrolls to it and focuses it; a keyboard user sees the ring, UX-17).
 export function Section({ id, title, description, action, flush = false, className, children }) {
   return (
-    <Card id={id} tabIndex={id ? -1 : undefined} className={cn("tw:min-w-0 tw:scroll-mt-4 tw:outline-none", flush && "tw:gap-0 tw:py-0", className)}>
+    <Card id={id} tabIndex={id ? -1 : undefined} className={cn("tw:min-w-0 tw:scroll-mt-4 tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring", flush && "tw:gap-0 tw:py-0", className)}>
       <CardHeader className={cn(flush && "tw:py-4")}>
         <H2>{title}</H2>
         {description && <CardDescription>{description}</CardDescription>}

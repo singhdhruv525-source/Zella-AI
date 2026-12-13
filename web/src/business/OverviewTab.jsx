@@ -342,7 +342,8 @@ const LATEST = 3;
 // the newest few rows of what the Activity tab lists (audit.view only; the server leaves the list empty otherwise). The
 // database's own "(system record)" rows repeat a person's change beside them, so they wait on the Activity tab.
 function ActivityCard({ rows, onAll }) {
-  const list = (Array.isArray(rows) ? rows : []).filter((log) => !isSystemRecord(log)).slice(0, LATEST);
+  const all = Array.isArray(rows) ? rows : [];
+  const list = all.filter((log) => !isSystemRecord(log)).slice(0, LATEST);
   return (
     <KitCard>
       <CardHeader>
@@ -363,7 +364,7 @@ function ActivityCard({ rows, onAll }) {
               </li>
             ))}
           </ol>
-        ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No activity recorded yet.</p>}
+        ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{all.length ? "Only automatic system records so far. All activity lists them." : "No activity recorded yet."}</p>}
       </CardContent>
     </KitCard>
   );

@@ -922,3 +922,16 @@ test("CodeAnt on #816: a history answer from before a refresh never lands on the
   assert.match(tab, /if \(mine === asked\.current\) setState\(\(x\) => \(x\.gen !== g \? x : \{ \.\.\.x, items: before/);
   assert.match(tab, /if \(mine === asked\.current\) setState\(\(x\) => \(x\.gen !== g \? x : \{ \.\.\.x, status: "error"/);
 });
+
+test("Latest activity: a list of only system records says so, not that nothing was recorded (CodeAnt on #816)", () => {
+  const ov = src("business/OverviewTab.jsx");
+  const card = ov.slice(ov.indexOf("function ActivityCard"), ov.indexOf("export default function OverviewTab"));
+  assert.match(card, /const all = Array\.isArray\(rows\) \? rows : \[\];/);
+  assert.match(card, /all\.length \? "Only automatic system records so far\. All activity lists them\." : "No activity recorded yet\."/);
+});
+
+test("A section the Settings menu focuses shows a focus ring for keyboard users (CodeAnt on #816, UX-17)", () => {
+  const kit = src("business/kit.jsx");
+  const section = kit.slice(kit.indexOf("export function Section"), kit.indexOf("export function Missing"));
+  assert.match(section, /tw:scroll-mt-4 tw:outline-none tw:focus-visible:ring-\[3px\] tw:focus-visible:ring-ring/);
+});
