@@ -980,8 +980,8 @@
 
 /* Verification queue */
 .vq-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
-.vq-stat { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-surface); text-align: left; font: inherit; cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-.vq-stat:hover { border-color: var(--color-primary); box-shadow: 0 6px 18px rgba(60, 40, 20, 0.07); }
+/* plain figures (Security and abuse): no pointer or hover, nothing here is clickable (CodeAnt on #807) */
+.vq-stat { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-surface); text-align: left; font: inherit; }
 .vq-stat > span:last-child { display: flex; flex-direction: column; }
 .vq-stat strong { font-size: 22px; line-height: 1.1; }
 .vq-stat small { color: var(--text-secondary); font-size: 12px; }

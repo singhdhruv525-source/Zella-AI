@@ -149,6 +149,8 @@ export function DocumentsTable({ rows, status, renderAction, onOpenBusiness, sho
                 </div>
                 <div className="tw:text-sm tw:text-muted-foreground">{stage}<span className="tw:md:hidden">, uploaded {formatDate(d.created_at)}</span></div>
                 {fold && <div className="tw:mt-1 tw:sm:hidden"><StatusBadge tone={tone}>{word}</StatusBadge></div>}
+                {/* the status column is hidden on a phone: the reason the owner sees stays in the row (CodeAnt on #807) */}
+                {showNote && d.status === "rejected" && d.review_note && <div className="tw:mt-1 tw:text-sm tw:text-muted-foreground tw:[overflow-wrap:anywhere] tw:sm:hidden">{d.review_note}</div>}
               </TableCell>
               <TableCell className="tw:py-3 tw:align-top tw:whitespace-normal">
                 <div className="tw:flex tw:items-start tw:gap-2">
