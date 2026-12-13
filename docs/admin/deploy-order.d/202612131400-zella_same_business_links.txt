@@ -1,4 +1,0 @@
-# Backend check 13 Dec 2026, item 10 (TEN-5): a composite same-business key next to every link between two
-# business-owned tables. Last in the order: it covers the links that exist when it runs, including those pending files
-# add, and refuses (VERSION_MISMATCH) if any row already links two businesses (production had none on 13 Dec 2026).
-sql: sql/zella_same_business_links.sql

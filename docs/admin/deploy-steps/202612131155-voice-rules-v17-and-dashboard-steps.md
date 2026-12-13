@@ -50,10 +50,48 @@ then. The live v11 files were backed up before the decision. Nothing changed.
   as reported by the owner). Leaked password protection and session limits need the Pro plan (Supabase docs:
   "available on the Pro Plan and above"); the organization is on the free plan, so they wait with item 6.
 
+### Database: two files applied (owner: "yes apply it", then "apply")
+
+Both from `main` `6dce506d5`, through the migration tool, one at a time, each checked before and after. Before the
+first, production's fingerprint equalled `sql/live/production.fingerprint` (6,841 items), so the isolated build of the
+repository equals production.
+
+1. **`sql/zella_same_business_links.sql`** (#794), migration log `20261213120139`.
+   - Before: fingerprint `6b0d0fb1`, 436 foreign keys, 915 indexes, 0 rows linking two businesses.
+   - After: 130 composite same-business keys and 32 parent indexes recorded in `public.zella_same_business_links`;
+     566 foreign keys, 948 indexes; every added key validated; the record table has row security on and no grants.
+   - Checked: the added keys' definitions (md5 `bc897382`) and the whole fingerprint (`7e23443a`, 6,878 items) equal
+     an isolated copy of production with only this file applied.
+   - Note: it ran before the 47 still pending files, not after them as its deploy-order note planned. It covers the
+     links that exist now. Links that pending files add later get no same-business key until it runs again; it is
+     safe to run twice and covers only what is missing. Run it again after those files.
+2. **`sql/zella_db_small_fixes.sql`** (#795), migration log `20261213133744`.
+   - Found before applying: on production the 8 helpers the file treats as "on Postgres's built-in default" have
+     their own grants (`{=X/postgres,postgres=X/postgres,service_role=X/postgres}`), unlike the isolated build, so the
+     file changes all 23 helpers, not 15. Checked read only before asking the owner again: nothing anonymous callers
+     reach uses any of the 23 (no anon-executable invoker function, no policy for public or anon, no anon-readable
+     view, no column default or check). Re-tested on a copy with production's 8 grants: 23 recorded, none left to
+     anon, none lost for authenticated or service_role, the rollback restores every function's grant list in order,
+     security suite 68 passed and the same 10 failed as on a plain copy of production. The owner approved the
+     23-helper scope. The file's header comment still says 15; corrected in its docs, not in the applied file (DB-7).
+   - After: recorded `acl 23, function 1, index 205, policy 6, search_path 1, view_barrier 1`; anonymous callers can
+     run 7 public functions (30 before); `zella_module_on` guarded; `calls_view` has `security_barrier`; the six
+     policies call `(select auth.uid())`; 0 foreign keys without a leading index.
+   - Checked: the fingerprint (`0914de09`, 7,087 items) equals the tested copy. No Postgres errors or permission
+     denials in the 15 minutes after.
+
+Other things the checks found:
+- The isolated build doesn't reproduce production's grants exactly. `service_role` can execute 1,730 public
+  functions on production and 1,440 on the build (production's default privileges; D-203), and the 8 helpers above
+  differ. `sql/live/fingerprint.sql` doesn't include grants, so it can't see this. A grants fingerprint is a follow-up.
+- `tests/security/run.sh` fails 10 tests on a plain copy of production (fixtures out of date: admin email
+  confirmation, industries not launched, and others). Not caused by these files; a follow-up.
+
+Undo, if ever needed: `sql/rollback/zella_db_small_fixes_rollback.sql` first, then
+`sql/rollback/zella_same_business_links_rollback.sql` (both tested on copies of production; neither deletes data).
+
 ### Still waiting for the owner's approval, one at a time
 
-- Database: `sql/zella_same_business_links.sql` (#794) and `sql/zella_db_small_fixes.sql` (#795), both merged, not
-  applied.
 - `reschedule-appointment` together with `sql/zella_email_action_buttons.sql`.
 - The other functions changed by #790, #791 and #796 (`continue-plan` needs `sql/zella_continue_plan_link.sql`
   first; `owner-provision-business` needs `N8N_WEBHOOK_SECRET` set, or its emails to n8n are reported as not sent).
