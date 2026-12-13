@@ -1,28 +1,58 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { callOwnerFunction } from "./CreateBusinessWizard";
-import { Pill } from "./OwnerOverview";
-import { Icon } from "./BusinessUI";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { StateView } from "@/components/zv/StateView.jsx";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { Icon } from "@/Icon";
+import { cn } from "@/lib/utils";
 
-// Admin control over one business's CRM: which of its industry's modules it has, and which of its industry record
-// types (tables, recalls, vehicles ...) are switched on. Module dependencies are checked by the server; switching a
-// record type off hides it in the business's CRM and keeps its records.
+// Admin control over one business's CRM, in the kit's parts (owner-approved mock-up KitBusinessTabs2.jsx,
+// Configuration): which of its industry's modules it has, and which of its industry record types (tables, recalls,
+// vehicles ...) are switched on. Module dependencies are checked by the server; switching a record type off hides it in
+// the business's CRM and keeps its records.
 
 // Fallback only: the server sends each module's `requires` (module_deps.ts, CFG-02); an older server doesn't.
 const NEEDS = { "ai-receptionist": ["calls"], "ai-appointments": ["calendar"], "ai-follow-up": ["automations"], "ai-sales": ["calls"], "ai-support": ["calls"] };
 
-function Switch({ on, label, disabled, onChange }) {
+// One switch row: the whole row is the switch's label, so it is at least 44px to touch (UX-19); the line under the name
+// describes the switch.
+function SwitchRow({ id, icon, name, line, on, disabled, onChange, badge }) {
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className={`bac-switch ${on ? "on" : ""}`} onClick={() => onChange(!on)}>
-      <span />
-    </button>
+    <div className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:py-3 tw:first:pt-0 tw:last:pb-0">
+      {icon && <span className="tw:flex tw:size-9 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-[var(--zella-radius-control)] tw:bg-[var(--zella-subtle)]" aria-hidden="true"><Icon name={icon} size="sm" /></span>}
+      <label htmlFor={id} className={cn("tw:min-w-0 tw:flex-1", !disabled && "tw:cursor-pointer")}>
+        <span className="tw:block tw:font-medium tw:text-foreground">{name}</span>
+        <span id={`${id}-line`} className="tw:block tw:text-sm tw:text-muted-foreground">{line}</span>
+      </label>
+      {badge}
+      <Switch id={id} checked={on} disabled={disabled} onCheckedChange={onChange} aria-describedby={`${id}-line`} />
+    </div>
+  );
+}
+
+// Discard and Save, only while there is something to save; a save that ran says so in words (UX-2)
+function SaveBar({ dirty, saving, onDiscard, onSave, label, error, notice }) {
+  return (
+    <>
+      {error && <p role="alert" className="tw:m-0 tw:mt-3 tw:text-sm tw:text-[var(--zella-danger)]">{error}</p>}
+      {notice && <p role="status" className="tw:m-0 tw:mt-3 tw:text-sm tw:text-[var(--zella-success)]">{notice}</p>}
+      {onSave && (
+        <div className="tw:mt-3 tw:flex tw:flex-wrap tw:justify-end tw:gap-2 tw:border-t tw:pt-3">
+          <Button type="button" variant="outline" size="sm" disabled={!dirty || saving} onClick={onDiscard}>Discard</Button>
+          <Button type="button" size="sm" disabled={!dirty || saving} onClick={onSave}>{saving ? "Saving…" : label}</Button>
+        </div>
+      )}
+    </>
   );
 }
 
 // canEdit: the admin has businesses.manage. Without it the switches are read only and there is nothing to save (the
 // server refuses the save anyway).
 export function BusinessModulesCard({ businessId, modules, onSaved, canEdit = false }) {
+  const base = useId();
   const [draft, setDraft] = useState(() => Object.fromEntries(modules.map((m) => [m.id, m.enabled])));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -60,39 +90,31 @@ export function BusinessModulesCard({ businessId, modules, onSaved, canEdit = fa
     }
   }
 
+  if (!modules.length) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No modules are offered for this industry. Add them in Industry configuration.</p>;
   return (
-    <div className="bac">
-      {!modules.length && <div className="op-empty">No modules are offered for this industry. Add them in Industry configuration.</div>}
-      <div className="bac-list">
+    <div>
+      <div className="tw:flex tw:flex-col tw:divide-y">
         {modules.map((m) => {
           const needed = neededBy(m);
           const lacking = missing(m);
           return (
-            <div key={m.id} className={`bac-row ${draft[m.id] ? "on" : ""}`}>
-              <div>
-                <strong>{m.name}</strong>
-                <small>{needed.length && draft[m.id] ? `Needed by ${needed.map((n) => n.name).join(", ")}`
-                  : lacking.length && !draft[m.id] ? `Needs ${lacking.map(nameOf).join(" and ")}, which this industry doesn't offer`
-                  : m.description || m.slug}</small>
-              </div>
-              <Switch on={Boolean(draft[m.id])} label={m.name} disabled={!canEdit || saving || (draft[m.id] && needed.length > 0) || (!draft[m.id] && lacking.length > 0)} onChange={(on) => toggle(m, on)} />
-            </div>
+            <SwitchRow key={m.id} id={`${base}-${m.id}`} name={m.name} on={Boolean(draft[m.id])}
+              line={needed.length && draft[m.id] ? `Needed by ${needed.map((n) => n.name).join(", ")}`
+                : lacking.length && !draft[m.id] ? `Needs ${lacking.map(nameOf).join(" and ")}, which this industry doesn't offer`
+                : m.description || m.slug}
+              disabled={!canEdit || saving || (draft[m.id] && needed.length > 0) || (!draft[m.id] && lacking.length > 0)} onChange={(on) => toggle(m, on)} />
           );
         })}
       </div>
-      {error && <div className="owner-form-error op-gap-top" role="alert">{error}</div>}
-      {notice && <div className="vq-notice op-gap-top" role="status">{notice}</div>}
-      {canEdit && modules.length > 0 && (
-        <div className="bac-actions">
-          <button type="button" className="owner-secondary-button" disabled={!dirty || saving} onClick={() => setDraft(Object.fromEntries(modules.map((m) => [m.id, m.enabled])))}>Discard</button>
-          <button type="button" className="owner-primary-button" disabled={!dirty || saving} onClick={save}>{saving ? "Saving…" : "Save modules"}</button>
-        </div>
-      )}
+      <SaveBar dirty={dirty} saving={saving} label="Save modules" error={error} notice={notice}
+        onDiscard={() => setDraft(Object.fromEntries(modules.map((m) => [m.id, m.enabled])))}
+        onSave={canEdit && modules.length > 0 ? save : null} />
     </div>
   );
 }
 
 export function BusinessRecordsCard({ businessId, canEdit = false }) {
+  const base = useId();
   const [data, setData] = useState(null);
   const [draft, setDraft] = useState({});
   const [loading, setLoading] = useState(true);
@@ -148,42 +170,34 @@ export function BusinessRecordsCard({ businessId, canEdit = false }) {
     }
   }
 
-  if (loading && !data) return <div className="op-empty">Loading record types…</div>;
+  if (loading && !data) return <StateView state="loading" rows={2} />;
+  // the first read failed: an error with Try again, never an empty list (UX-1)
+  if (!data) return <StateView state="error" title="Record types didn't load" detail={error || "Nothing was changed. Try again."} onRetry={load} retrying={loading} />;
   return (
-    <div className="bac">
-      {error && <div className="owner-form-error" role="alert">{error}</div>}
-      {data && !data.types.length && (
-        <div className="op-empty">
+    <div>
+      {!data.types.length && (
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:text-sm tw:text-muted-foreground">
           {data.presetPending
             ? canEdit
               ? <>Record types haven't been added yet. They're added when the business first opens its CRM, or now:{" "}
-                <button type="button" className="owner-secondary-button op-small" disabled={saving} onClick={applyPreset}>{saving ? "Adding…" : "Add the industry's record types"}</button></>
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={applyPreset}>{saving ? "Adding…" : "Add the industry's record types"}</Button></>
               : "Record types haven't been added yet. They're added when the business first opens its CRM."
             : ["testing", "ready", "active", "paused"].includes(data.status)
               ? "This business's industry has no record types."
               : "Record types are added when setup is finished."}
         </div>
       )}
-      <div className="bac-list">
-        {(data?.types ?? []).map((t) => (
-          <div key={t.key} className={`bac-row ${draft[t.key] ? "on" : ""}`}>
-            <span className="ir-icon"><Icon name={t.icon || "folder"} /></span>
-            <div>
-              <strong>{t.plural}</strong>
-              <small>{t.records} record{t.records === 1 ? "" : "s"}{!draft[t.key] && t.records ? ", kept while hidden" : ""}</small>
-            </div>
-            {t.preset_key && <Pill>{humanize(t.preset_key)}</Pill>}
-            <Switch on={Boolean(draft[t.key])} label={t.plural} disabled={!canEdit || saving} onChange={(on) => setDraft({ ...draft, [t.key]: on })} />
-          </div>
+      <div className="tw:flex tw:flex-col tw:divide-y">
+        {data.types.map((t) => (
+          <SwitchRow key={t.key} id={`${base}-${t.key}`} icon={t.icon || "folder"} name={t.plural} on={Boolean(draft[t.key])}
+            line={`${t.records} record${t.records === 1 ? "" : "s"}${!draft[t.key] && t.records ? ", kept while hidden" : ""}`}
+            badge={t.preset_key ? <StatusBadge tone="neutral">{humanize(t.preset_key)}</StatusBadge> : null}
+            disabled={!canEdit || saving} onChange={(on) => setDraft({ ...draft, [t.key]: on })} />
         ))}
       </div>
-      {notice && <div className="vq-notice op-gap-top" role="status">{notice}</div>}
-      {canEdit && data?.types.length > 0 && (
-        <div className="bac-actions">
-          <button type="button" className="owner-secondary-button" disabled={!dirty || saving} onClick={() => setDraft(Object.fromEntries(data.types.map((t) => [t.key, t.enabled])))}>Discard</button>
-          <button type="button" className="owner-primary-button" disabled={!dirty || saving} onClick={save}>{saving ? "Saving…" : "Save record types"}</button>
-        </div>
-      )}
+      <SaveBar dirty={dirty} saving={saving} label="Save record types" error={error} notice={notice}
+        onDiscard={() => setDraft(Object.fromEntries(data.types.map((t) => [t.key, t.enabled])))}
+        onSave={canEdit && data.types.length > 0 ? save : null} />
     </div>
   );
 }

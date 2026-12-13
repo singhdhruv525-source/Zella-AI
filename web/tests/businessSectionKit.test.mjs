@@ -208,3 +208,39 @@ test("Activity tab: a timeline with before and after, the total, and Support acc
   assert.match(tab, /<Section title="Support access"/);
   assert.doesNotMatch(tab, /className="op-/);
 });
+
+// ---------------------------------------------------------------- Support tab
+test("Support tab: the newest tickets in a kit table with the Support page's words, Open Support only with support.manage", () => {
+  const tab = src("business/SupportTab.jsx");
+  assert.match(tab, /from "\.\.\/supportLabels"/);
+  assert.match(tab, /can\?\.\("support\.manage"\) && <Button/);
+  assert.match(tab, /<StatusBadge tone=\{PRIORITY_TONE\[t\.priority\] \?\? "neutral"\}>\{text\(PRIORITIES, t\.priority\)\}<\/StatusBadge>/);
+  assert.match(tab, /<StatusBadge tone=\{STATUS_TONE\[t\.status\] \?\? "neutral"\}>\{text\(STATUSES, t\.status\)\}<\/StatusBadge>/);
+  for (const head of ["Ticket", "Opened", "Priority", "Status"]) assert.match(tab, new RegExp(`<TableHead[^>]*>${head}</TableHead>`), head);
+  // a full list of 10 says it is the latest 10; none is an empty block that says what will appear
+  assert.match(tab, /The latest \$\{SHOWN_TICKETS\} are shown\./);
+  assert.match(tab, /<EmptyBlock icon="support_agent" title="No support tickets yet">/);
+  assert.match(tab, /import \{ SHOWN_TICKETS \} from "\.\/sectionKit\.js";/);
+});
+
+// ---------------------------------------------------------------- Configuration tab
+test("Configuration tab: the kit's Settings layout with Modules, Industry records and Terminology; same saves and gates", () => {
+  const tab = src("business/ConfigurationTab.jsx");
+  assert.match(tab, /<SettingsLayout /);
+  for (const id of ["bd-config-modules", "bd-config-records", "bd-config-terms"]) assert.match(tab, new RegExp(`id="${id}"`), id);
+  assert.match(tab, /<BusinessModulesCard key=\{data\.modules\.map\(\(m\) => `\$\{m\.id\}\$\{m\.enabled\}`\)\.join\(\)\} businessId=\{businessId\} modules=\{data\.modules\} onSaved=\{load\} canEdit=\{canManage\} \/>/);
+  assert.match(tab, /<BusinessRecordsCard businessId=\{businessId\} canEdit=\{canManage\} \/>/);
+  assert.match(tab, /edit\("crm", "Edit in setup", true\)/);
+  assert.match(tab, /\{!wentLive\(b\) && <ToDo todo=\{sectionTodo\(checks, "configuration"\)\}/);
+  const controls = src("BusinessAdminControls.jsx");
+  // the kit's switch, still read only without businesses.manage, with the same saves and words
+  assert.match(controls, /from "@\/components\/ui\/switch"/);
+  assert.match(controls, /callOwnerFunction\("setup_save_modules", \{ businessId, enabledModuleIds: modules\.filter\(\(m\) => draft\[m\.id\]\)\.map\(\(m\) => m\.id\), advance: false \}\)/);
+  assert.match(controls, /callOwnerFunction\("business_records_save", \{ businessId, enabled: draft \}\)/);
+  assert.match(controls, /disabled=\{!canEdit \|\| saving/);
+  assert.match(controls, /onSave=\{canEdit && modules\.length > 0 \? save : null\}/);
+  // a records read that failed is an error with Try again, never an empty list (UX-1)
+  assert.match(controls, /<StateView state="error" title="Record types didn't load"[^>]*onRetry=\{load\}/);
+  assert.match(controls, /<StateView state="loading"/);
+  assert.doesNotMatch(controls, /owner-primary-button|owner-secondary-button|bac-switch/);
+});

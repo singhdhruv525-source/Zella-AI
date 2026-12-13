@@ -86,7 +86,8 @@ test("Support tab: the newest tickets with the Support page's own words", () => 
   const tab = src("business/SupportTab.jsx");
   assert.match(tab, /from "\.\.\/supportLabels"/);
   assert.match(src("SupportTickets.jsx"), /from "\.\/supportLabels"/);
-  assert.match(tab, /can\?\.\("support\.manage"\) && <button/);
+  // the kit's outline Button (owner-approved mock-up, 13 Dec 2026), behind the same permission
+  assert.match(tab, /can\?\.\("support\.manage"\) && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => navigate\("\/support"\)\}>Open Support<\/Button>/);
 });
 
 test("Manage menu: Shift+Tab back to Manage closes it; a click on Manage closes it once (CodeRabbit, PR #155)", () => {
