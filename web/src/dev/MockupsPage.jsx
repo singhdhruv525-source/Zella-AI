@@ -31,6 +31,7 @@ import { KitBusinessActivity, KitBusinessAutomations, KitBusinessCalls } from ".
 import { KitBusinessConfiguration, KitBusinessLocations, KitBusinessPeople, KitBusinessPhone, KitBusinessReceptionist } from "./KitBusinessTabs2.jsx";
 import { KitPlanChangeAdmin, KitPlanChangeCrm } from "./KitPlanChange.jsx";
 import { KitBusinessBilling, KitBusinessSupport, SetupBilling, SetupSupport } from "./KitBusinessTabs3.jsx";
+import { KitIndustries, KitIndustryLive, KitIndustryModules, KitIndustrySetup, KitIndustryWords } from "./KitIndustries.jsx";
 import { SetupActivity, SetupAutomations, SetupCalls, SetupConfiguration, SetupLocations, SetupPeople, SetupPhone, SetupReceptionist } from "./KitBusinessSetupTabs.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
@@ -359,6 +360,11 @@ const PAGES = {
   "verification-kit": { crumbs: ["Platform", "Verification"], body: KitVerification, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "industries-kit": { crumbs: ["Platform", "Industries"], body: KitIndustries, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industry-setup": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustrySetup, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industry-live": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryLive, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industry-words": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryWords, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industry-modules": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryModules, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "businesses-kit": { crumbs: ["Platform", "Businesses"], body: KitBusinesses, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "overview-kit": { crumbs: ["Platform", "Overview"], body: () => <KitOverview Spaces={Industries} />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   overview: { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
