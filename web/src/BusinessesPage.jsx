@@ -404,8 +404,8 @@ function BusinessRow({ b, loc, canManage, onOpen, onSetup }) {
           <span className="tw:flex tw:min-w-0 tw:flex-col">
             <span className="tw:truncate tw:font-semibold tw:text-foreground">{b.name}</span>
             <small className="tw:truncate tw:text-sm tw:text-muted-foreground">{b.owner?.email ?? owner.title}</small>
-            <small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:md:hidden">{industry}, {planText}, {call}</small>
-            <small className="tw:hidden tw:truncate tw:text-sm tw:text-muted-foreground tw:md:block tw:xl:hidden">{call}</small>
+            <small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:md:hidden">{industry}, {planText}</small>
+            <small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:xl:hidden">{call}, added {formatDate(b.created_at)}</small>
             {stage.note && <small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:md:hidden">{stage.note}</small>}
             {loc && <small className="tw:truncate tw:text-sm tw:text-muted-foreground">{loc.countText}</small>}
             {top && <small className="tw:truncate tw:text-sm tw:text-[var(--zella-danger)]">{top}</small>}
@@ -421,7 +421,7 @@ function BusinessRow({ b, loc, canManage, onOpen, onSetup }) {
       </TableCell>
       <TableCell className="tw:hidden tw:text-muted-foreground tw:xl:table-cell">{call}</TableCell>
       <TableCell className="tw:hidden tw:xl:table-cell">{formatDate(b.created_at)}</TableCell>
-      <TableCell className="tw:pe-1 tw:text-end tw:md:pe-3" onClick={(e) => e.stopPropagation()}>
+      <TableCell className="tw:ps-0 tw:pe-1 tw:text-end tw:md:ps-2 tw:md:pe-3" onClick={(e) => e.stopPropagation()}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="ghost" size="icon" aria-label={`Actions for ${b.name}`}><Icon name="more_horiz" size="sm" /></Button>

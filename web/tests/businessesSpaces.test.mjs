@@ -162,6 +162,11 @@ test("on a phone the columns fold into the business cell, so nothing scrolls sid
   assert.match(p, /<TableHead className="tw:hidden[^"]*tw:md:table-cell[^"]*">Industry</);
   assert.match(p, /<TableHead className="tw:hidden[^"]*tw:md:table-cell[^"]*">Plan</);
   assert.match(p, /<small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:md:hidden">/);
+  // below xl the Last call and Added columns are hidden: both are said under the name (CodeAnt on #803)
+  assert.match(p, /<small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:xl:hidden">\{call\}, added \{formatDate\(b\.created_at\)\}<\/small>/);
+  // the mock-up shows sort arrows only where the real page has them
+  const mock = src("dev/KitBusinesses.jsx");
+  assert.equal((mock.match(/unfold_more|arrow_downward/g) ?? []).length, 2, "Business and Added only");
   // a draft's next step: under the name on a phone, under the stage from tablet width up, so the menu stays in view
   assert.match(p, /\{stage\.note && <small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:md:hidden">\{stage\.note\}<\/small>\}/);
   assert.match(p, /\{stage\.note && <small className="tw:mt-1 tw:hidden tw:text-sm tw:text-muted-foreground tw:md:block">\{stage\.note\}<\/small>\}/);

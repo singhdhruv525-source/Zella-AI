@@ -58,7 +58,7 @@ export function KitBusinesses() {
           <TableHeader>
             <TableRow>
               {["Business", "Industry", "Plan", "Stage", "Last call", "Added"].map((h) => (
-                <TableHead key={h} className="tw:px-4">{h} <Icon name="unfold_more" size="sm" className="tw:align-middle tw:text-muted-foreground" /></TableHead>
+                <TableHead key={h} className="tw:px-4">{h}{h === "Business" || h === "Added" ? <> <Icon name={h === "Added" ? "arrow_downward" : "unfold_more"} size="sm" className="tw:align-middle tw:text-muted-foreground" /></> : null}</TableHead>
               ))}
               <TableHead className="tw:w-12"><span className="tw:sr-only">Actions</span></TableHead>
             </TableRow>
