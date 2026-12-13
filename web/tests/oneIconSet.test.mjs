@@ -31,7 +31,7 @@ test("the shadcn components exist", () => {
 test("generated animations sit behind motion-safe", () => {
   // Matches tw:<variants>:<animation utility>, including bracket variants such as data-[state=open]: and
   // arbitrary values such as transition-[color,box-shadow].
-  const anim = /(?<![\w:-])tw:(?:[\w-]+(?:\[[^\]\s]*\])?:)*(?:animate-[\w-]+|fade-(?:in|out)[\w-]*|zoom-(?:in|out)[\w-]*|slide-(?:in|out)[\w-]*|transition(?:-[\w-]+|-\[[^\]\s]*\])?)(?![\w-])/g;
+  const anim = /(?<![\w:-])tw:(?:[\w-]+(?:\[[^\]\s]*\])?:)*(?:animate-(?:\[[^\]\s]*\]|[\w-]+)|fade-(?:in|out)[\w-]*|zoom-(?:in|out)[\w-]*|slide-(?:in|out)[\w-]*|transition(?:-[\w-]+|-\[[^\]\s]*\])?)(?![\w-])/g;
   const bad = [];
   for (const f of files(UI)) {
     for (const m of readFileSync(f, "utf8").matchAll(anim)) {

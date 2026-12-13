@@ -17,6 +17,8 @@ const RULES = [
   ["rgb()", /\brgba?\(/],
   ["hsl()", /\bhsla?\(/],
   ["arbitrary hex", /-\[#/],
+  // a CSS colour name in an arbitrary value or an inline style: bg-[red], color: "red" (CodeAnt on PR #800)
+  ["named CSS colour", /-\[(?:red|blue|green|black|white|gray|grey|orange|yellow|purple|pink|brown)\]|\b(?:color|background|backgroundColor|borderColor|fill|stroke):\s*["'](?:red|blue|green|black|white|gray|grey|orange|yellow|purple|pink|brown)["']/],
   ["named Tailwind colour", new RegExp(`\\b(?:bg|text|border|ring|fill|stroke|outline|shadow|from|to|via|divide|placeholder|caret|accent|decoration)-${PALETTE}(?:-\\d{2,3})?\\b`)],
 ];
 

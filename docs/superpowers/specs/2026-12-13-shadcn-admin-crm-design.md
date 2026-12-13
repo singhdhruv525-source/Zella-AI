@@ -106,7 +106,8 @@ So each page ends three ways at once:
    - It reuses the pre-installed browser.
    - The app runs locally against an isolated database built by `build_live.sh`, with test businesses for several
      industries.
-   - Tests live in `web/e2e/`, one file per page, and take screenshots at 360 px and 1280 px for each pull request.
+   - Tests live in the existing `tests/browser/` harness (shared helpers in `tests/browser/lib/session.cjs`), one file
+     per page, and take screenshots at 360 px and 1280 px for each pull request (builder's call in the step 0 plan).
 6. **Retiring the old components.** Expand, then contract (`DB-6` in spirit):
    - each rebuilt page deletes its own old CSS;
    - an old shared component is deleted when its last user is gone;

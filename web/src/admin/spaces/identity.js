@@ -53,3 +53,10 @@ export function identitySaveError(error) {
   if (Object.hasOwn(SAVE_ERRORS, code)) return SAVE_ERRORS[code];
   return "The colors weren't saved. Try again, or contact Zella Voice support if it keeps happening.";
 }
+
+// How a screen draws an industry (owner, 13 Dec 2026: "no more colors for industries", D-283): every industry in the
+// same Zella Voice palette, told apart by its own icon. The stored colours stay as data for the colour editor.
+const PALETTE = Object.freeze({ tint: "var(--zella-subtle)", deep: "var(--zella-border)", ink: "var(--zella-text)" });
+export function displayIdentity(industry) {
+  return { ...PALETTE, art: identityOf(industry).art };
+}

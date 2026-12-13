@@ -23,10 +23,10 @@
     border: 0 solid var(--border);
     outline-color: var(--ring);
   }
-  :where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: inherit; }
-  :where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(ol, ul, menu) { list-style: none; }
-  :where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(a) { color: inherit; text-decoration: inherit; }
-  :where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(button, input, select, optgroup, textarea) {
+  :where(:where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(h1, h2, h3, h4, h5, h6)) { font-size: inherit; font-weight: inherit; }
+  :where(:where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(ol, ul, menu)) { list-style: none; }
+  :where(:where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(a)) { color: inherit; text-decoration: inherit; }
+  :where(:where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(button, input, select, optgroup, textarea)) {
     font: inherit;
     font-feature-settings: inherit;
     letter-spacing: inherit;
@@ -35,9 +35,9 @@
     background-color: transparent;
     opacity: 1;
   }
-  :where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(button:not(:disabled), [role="button"]:not(:disabled)) { cursor: pointer; }
-  :where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(textarea) { resize: vertical; }
+  :where(:where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(button:not(:disabled), [role="button"]:not(:disabled))) { cursor: pointer; }
+  :where(:where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(textarea)) { resize: vertical; }
   :where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *)::placeholder { color: var(--muted-foreground); opacity: 1; }
-  :where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(table) { border-collapse: collapse; text-indent: 0; }
-  :where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(img, svg, video, canvas) { display: block; vertical-align: middle; max-width: 100%; }
+  :where(:where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(table)) { border-collapse: collapse; text-indent: 0; }
+  :where(:where([data-slot], [data-slot] :not([data-slot="sidebar-inset"] *, [data-slot="card-content"] *, [data-slot="dialog-content"] > :not([data-slot]) *, [data-slot="sheet-content"] > :not([data-slot]) *), .zv, .zv *):is(img, svg, video, canvas)) { display: block; vertical-align: middle; max-width: 100%; }
 }

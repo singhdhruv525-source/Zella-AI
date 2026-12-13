@@ -17,7 +17,7 @@ import { documentRequestNotice } from "../businessLifecycle.js";
 import VerificationQueue from "../VerificationQueue";
 import MissingDocuments from "../MissingDocuments";
 import IndustryBadge from "./spaces/IndustryBadge.jsx";
-import { identityOf } from "./spaces/identity.js";
+import { displayIdentity } from "./spaces/identity.js";
 import { useMedia } from "./spaces/media.js";
 import { CHECKS, ageTone, ageWords, checksComplete, decidedWords, decideError, deskState, kindLabel, listOutdated, outcomeUnknown, previewKind, sameBusiness } from "./verification.js";
 import { formatInstant, viewerZone } from "../lib/time";
@@ -158,7 +158,7 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
                       return (
                         <li key={r.id}>
                           <button type="button" className="sp-brow" ref={(el) => (el ? rowRefs.current.set(r.id, el) : rowRefs.current.delete(r.id))} aria-current={r.id === chosenId ? "true" : undefined} onClick={() => choose(r.id)}>
-                            <IndustryBadge identity={identityOf(r)} name={r.business_name} />
+                            <IndustryBadge identity={displayIdentity(r)} name={r.business_name} />
                             <span className="sp-brow-text"><b>{r.business_name}</b><small>{kindLabel(r.kind)}, {r.industry_name ?? "No industry"}</small></span>
                             {r.status === "pending_review" ? <Pill tone={ageTone(r.age_seconds)}>{ageWords(r.age_seconds)}</Pill> : <Pill tone={tone}>{label}</Pill>}
                           </button>

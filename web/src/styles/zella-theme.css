@@ -1,6 +1,6 @@
 /* =========================================================
-   Zella Voice theme: since 13 Dec 2026 the owner's shadcn UI Kit look (white, near black, grey; Geist; 10px corners;
-   D-282). Before that: paper, midnight, coral, Inter Tight and pill buttons. The default for anyone without a saved look (appearance.js DEFAULT_APPEARANCE). Like
+   Zella Voice theme: since 13 Dec 2026 the Zella Voice palette (paper, midnight, coral) on the owner's shadcn UI Kit
+   shapes (Geist, 10px corners, flat cards; D-282, D-283). Before that: paper, midnight, coral, Inter Tight and pill buttons. The default for anyone without a saved look (appearance.js DEFAULT_APPEARANCE). Like
    Glass, it only re-points the shared tokens in tokens.css, and only while the signed-in admin (.owner-app) or CRM
    (.ba-root) is on the page; sign-in and public pages keep the standard look.
    Text pairs checked against WCAG AA: ink 16-19:1, secondary #5B6474 5.1-6.0:1, faint #626B7B 4.6-5.4:1 on every
@@ -8,68 +8,68 @@
    ========================================================= */
 
 html[data-zella-theme="zella"]:has(.ba-root, .owner-app) {
-  /* The owner's shadcn UI Kit look (owner, 13 Dec 2026: "fully the kit's look", D-282), measured from the kit's live
-     CRM dashboard. Three values are darker than the kit's, only as far as the rulebook needs (UX-16 to UX-19):
-     secondary text (kit #737373 is 4.35:1 on #F5F5F5), control lines (kit #E5E5E5 is 1.3:1) and danger text. */
+  /* The Zella Voice palette on the owner's shadcn UI Kit shapes (owner, 13 Dec 2026: moodboard approved, D-283):
+     paper behind white cards, midnight for action, coral only for what is selected or live, Geist, 10px corners,
+     flat cards. Every text, control line and focus ring meets the rulebook's contrast minimums (UX-16 to UX-19). */
   /* Surfaces */
-  --zella-bg: #FFFFFF;
-  --zella-sidebar: #FAFAFA;
+  --zella-bg: #FAFAF7;
+  --zella-sidebar: #FFFFFF;
   --zella-card: #FFFFFF;
-  --zella-subtle: #F5F5F5;
-  --zella-alt: #FAFAFA;
+  --zella-subtle: #F1F2F4;
+  --zella-alt: #F7F8F9;
 
-  /* Action: the kit's near black; selection is a quiet grey, no coloured mark */
-  --zella-primary: #171717;
-  --zella-primary-hover: #262626;
-  --zella-primary-soft: #F5F5F5;
-  --zella-live: #15803D;
-  --zella-primary-border: #D4D4D4;
-  --zella-primary-ring: rgba(23, 23, 23, 0.2);
-  --zella-nav-active: #F5F5F5;
-  --zella-nav-hover: rgba(0, 0, 0, 0.04);
-  --zella-nav-marker: transparent;
-  --zella-on-primary: #FAFAFA;
+  /* Midnight is the action colour; coral marks what is selected or live */
+  --zella-primary: #0B0F1A;
+  --zella-primary-hover: #1C2333;
+  --zella-primary-soft: #FFE9E3;
+  --zella-live: #FF4F2E;
+  --zella-primary-border: #F7B6A6;
+  --zella-primary-ring: rgba(11, 15, 26, 0.55);   /* the focus ring on older buttons: over 4.5:1 on white */
+  --zella-nav-active: #FFE9E3;
+  --zella-nav-hover: rgba(11, 15, 26, 0.05);
+  --zella-nav-marker: #FF4F2E;
+  --zella-on-primary: #FFFFFF;
 
   /* Text */
-  --zella-text: #0A0A0A;
-  --zella-text-2: #262626;
-  --zella-text-secondary: #666666;
-  --zella-text-faint: #6B6B6B;
+  --zella-text: #0B0F1A;
+  --zella-text-2: #2A3142;
+  --zella-text-secondary: #5B6474;
+  --zella-text-faint: #626B7B;
 
-  /* Lines: the kit's hairline for decoration, a darker line where a border marks a control (3:1, WCAG 1.4.11) */
-  --zella-border: #E5E5E5;
-  --zella-border-strong: #8A8A8A;
+  /* Lines: hairlines for decoration, the strong line where a border marks a control (3:1, WCAG 1.4.11) */
+  --zella-border: #D9DCE1;
+  --zella-border-strong: #7C8597;
 
   /* Status, always with a word */
-  --zella-success-bg: #F0FDF4;
-  --zella-success: #15803D;
+  --zella-success-bg: #E3F5EF;
+  --zella-success: #0B7A5E;
   --zella-on-success: #FFFFFF;
-  --zella-success-border: #BBF7D0;
-  --zella-info-bg: #EFF6FF;
-  --zella-info: #1D4ED8;
-  --zella-info-border: #BFDBFE;
-  --zella-warning-bg: #FFFBEB;
-  --zella-warning: #A16207;
-  --zella-warning-border: #FDE68A;
-  --zella-danger-bg: #FEF2F2;
-  --zella-danger: #B91C1C;
-  --zella-danger-border: #FECACA;
+  --zella-success-border: #A9DDCB;
+  --zella-info-bg: #E6EAFF;
+  --zella-info: #3150E0;
+  --zella-info-border: #B9C4F7;
+  --zella-warning-bg: #FFF2DB;
+  --zella-warning: #A15F00;
+  --zella-warning-border: #F0CF95;
+  --zella-danger-bg: #FCE6EA;
+  --zella-danger: #B8263F;
+  --zella-danger-border: #F2B3BF;
   --zella-on-danger: #FFFFFF;
 
-  /* Shape: the kit's 10px radius, cards 14px, flat shadows */
-  --zella-radius-sm: 8px;
+  /* Shape: the kit's 10px corners, 14px cards, flat shadows */
+  --zella-radius-sm: 10px;
   --zella-radius-md: 10px;
   --zella-radius-control: 10px;
   --zella-radius-lg: 14px;
   --zella-radius-card: 14px;
   --zella-radius-panel: 14px;
-  --zella-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --zella-shadow-md: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --zella-shadow-pop: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
-  --zella-overlay: rgba(0, 0, 0, 0.5);
-  --zella-focus: 0 0 0 2px #FFFFFF, 0 0 0 4px #171717;
+  --zella-shadow-sm: 0 1px 2px rgba(11, 15, 26, 0.05);
+  --zella-shadow-md: 0 1px 2px rgba(11, 15, 26, 0.05);
+  --zella-shadow-pop: 0 10px 15px -3px rgba(11, 15, 26, 0.1), 0 4px 6px -4px rgba(11, 15, 26, 0.1);
+  --zella-overlay: rgba(11, 15, 26, 0.45);
+  --zella-focus: 0 0 0 2px #FFFFFF, 0 0 0 4px #0B0F1A;
 
-  /* Type: the kit's Geist; page titles smaller and semibold, as in the kit */
+  /* Type: the kit's Geist; page titles semibold */
   --zella-font: "Geist", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --zella-display: "Geist", "Inter", system-ui, sans-serif;
   --zella-text-page: 24px;
@@ -89,18 +89,21 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.ba-root, .owner-ap
 }
 
 /* Buttons take the look's control corner (the kit's 10px) */
-html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.ba-btn, .ba-btn.sm, .owner-primary-button, .owner-secondary-button, .owner-secondary-button.sm, .owner-link-button, .zs-btn, .zs-btn.sm, .bd-danger-button, .zella-dock-toggle) {
+html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.ba-btn, .ba-btn.sm, .owner-button, .owner-icon-button, .owner-primary-button, .owner-secondary-button, .owner-secondary-button.sm, .owner-link-button, .zs-btn, .zs-btn.sm, .bd-danger-button, .zella-dock-toggle) {
   border-radius: var(--zella-radius-control);
 }
 
-/* The selected sidebar item: the kit's quiet grey, with the look's marker (none in this look) */
+/* The selected sidebar item: the coral tint with a coral side mark */
 html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.ba-nav-item.active, .owner-nav-item.active) {
   color: var(--zella-text);
   box-shadow: inset 3px 0 0 var(--zella-nav-marker);
 }
 
-/* The top bar: white, slightly see-through over the page */
+/* The top bar: paper, slightly see-through over the page */
 html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-topbar, .ba-header) {
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(250, 250, 247, 0.92);
 }
 
+
+/* Search fields are controls: their edge uses the strong line (3:1, WCAG 1.4.11), not the hairline */
+html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-search, .ba-search) { border-color: var(--zella-border-strong); }

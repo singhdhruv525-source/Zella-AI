@@ -1423,9 +1423,21 @@ kit"; chosen over "kit look, our brand on top" and "keep our look, kit layouts")
 the owner's shadcn UI Kit look: white, near black and grey, Geist, 10px corners, flat cards, measured from the kit's
 live CRM dashboard (`docs/DESIGN_SYSTEM.md`, "The Zella Voice look is the shadcn UI Kit look"). Kept: the Zella Voice
 name and logo, industry colours, Classic and Glass as other looks. Changed from the kit only where the rulebook requires
-(UX-16 to UX-19): secondary text, control lines, focus ring and danger text are darker. Every page that uses the tokens
-follows, old pages included, so the whole app moves to the kit look at once. Replaces the paper, midnight and coral look
+(UX-16 to UX-19): secondary text, control lines, focus ring and danger text are darker. Every admin and CRM page that reads
+the tokens follows, old pages included, so both apps move to the kit look at once; sign-in and public link pages keep
+the standard (Classic) tokens. Replaces the paper, midnight and coral look
 of the 1 Dec admin redesign.
+
+### D-283
+
+**Moodboard approved: the Zella Voice palette on the kit** (owner, 13 Dec 2026: "just use zella voice palette",
+"both", then "start building" after the moodboard `docs/superpowers/specs/moodboard-kit-zella.html`). Replaces D-282's
+neutral colours. The look is the owner's shadcn UI Kit (layouts, Geist, 10px corners, flat cards) in the Zella Voice
+palette: paper behind white cards, midnight for action, coral only for what is selected or live. The admin home uses the
+kit's Website Analytics dashboard, the CRM home its CRM Dashboard. Industries share the palette: no colours per
+industry ("no more colors for industries"); each keeps its icon, and the stored colours stay as data. The design rules
+were rewritten from scratch (`docs/DESIGN_SYSTEM.md`, "rewrite the design rule completely"); the writing rules moved
+unchanged to `docs/WRITING.md`. Classic and Glass are retired and removed next ("remove every design rule exist").
 
 ## Needs a number or conflicts
 

@@ -55,7 +55,12 @@ function SidebarProvider({
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
-  const [_open, _setOpen] = React.useState(defaultOpen)
+  // starts from the choice saved in the cookie below, so a reload keeps it (CodeAnt on pull request 800)
+  const [_open, _setOpen] = React.useState(() => {
+    if (typeof document === "undefined") return defaultOpen
+    const saved = document.cookie.split("; ").find((c) => c.startsWith(`${SIDEBAR_COOKIE_NAME}=`))?.split("=")[1]
+    return saved === "true" ? true : saved === "false" ? false : defaultOpen
+  })
   const open = openProp ?? _open
   const setOpen = React.useCallback(
     (value) => {
@@ -479,7 +484,7 @@ const sidebarMenuButtonVariants = cva(
   {
     variants: {
       variant: {
-        default: "tw:hover:bg-sidebar-accent tw:hover:text-sidebar-accent-foreground",
+        default: "tw:hover:bg-[var(--zella-nav-hover)]",
         outline:
           "tw:bg-background tw:shadow-[0_0_0_1px_var(--sidebar-border)] tw:hover:bg-sidebar-accent tw:hover:text-sidebar-accent-foreground tw:hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
       },

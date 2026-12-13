@@ -11,7 +11,7 @@ import "./spaces.css";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import IndustryArt from "./IndustryArt.jsx";
 import LiveLight from "./LiveLight.jsx";
-import { identityOf } from "./identity.js";
+import { displayIdentity } from "./identity.js";
 import { checksOf, journeyOf, nextStepOf, statusOf } from "../../business/journey.js";
 import { vitalTiles } from "../../business/vitals.js";
 import { businessState, timeAgo } from "../../ownerFormat";
@@ -87,7 +87,7 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
   }
   const b = data.business;
   const locSum = deskLocations(locations);
-  const id = identityOf({ identity: data.industryIdentity });
+  const id = displayIdentity({ identity: data.industryIdentity });
   const st = businessState(b);
   const checks = checksOf(data);
   const steps = journeyOf(checks.rows, checks.live);

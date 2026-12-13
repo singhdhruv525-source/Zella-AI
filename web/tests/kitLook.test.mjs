@@ -1,6 +1,6 @@
-// The Zella Voice look is the owner's shadcn UI Kit look (owner, 13 Dec 2026: "fully the kit's look", D-282): the kit's
-// neutral theme measured from its live CRM dashboard, with three values darkened only as far as the rulebook's contrast
-// minimums need (UX-16 to UX-19). zella-theme.css holds it; Classic and Glass stay as other looks.
+// The Zella Voice look (moodboard approved 13 Dec 2026, D-283): the Zella Voice palette (paper, midnight, coral) on the
+// owner's shadcn UI Kit shapes (Geist, 10px corners, flat cards). Every text colour, control line and focus ring meets
+// the rulebook's contrast minimums (UX-16 to UX-19).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,13 +10,14 @@ const block = css.slice(css.indexOf('html[data-zella-theme="zella"]'), css.index
 const token = (n) => (block.match(new RegExp(`${n}:\\s*([^;]+);`)) ?? [])[1]?.trim();
 
 const KIT = {
-  "--zella-bg": "#FFFFFF", "--zella-sidebar": "#FAFAFA", "--zella-card": "#FFFFFF", "--zella-subtle": "#F5F5F5",
-  "--zella-primary": "#171717", "--zella-on-primary": "#FAFAFA", "--zella-text": "#0A0A0A", "--zella-border": "#E5E5E5",
-  "--zella-nav-active": "#F5F5F5", "--zella-danger": "#B91C1C", "--zella-radius-control": "10px", "--zella-radius-md": "10px",
-  "--zella-radius-lg": "14px", "--zella-radius-card": "14px", "--zella-nav-marker": "transparent",
+  "--zella-bg": "#FAFAF7", "--zella-sidebar": "#FFFFFF", "--zella-card": "#FFFFFF", "--zella-subtle": "#F1F2F4",
+  "--zella-primary": "#0B0F1A", "--zella-on-primary": "#FFFFFF", "--zella-text": "#0B0F1A", "--zella-border": "#D9DCE1",
+  "--zella-live": "#FF4F2E", "--zella-nav-active": "#FFE9E3", "--zella-nav-marker": "#FF4F2E", "--zella-danger": "#B8263F",
+  "--zella-radius-control": "10px", "--zella-radius-sm": "10px", "--zella-radius-md": "10px",
+  "--zella-radius-lg": "14px", "--zella-radius-card": "14px",
 };
 
-test("the Zella Voice look takes the kit's values", () => {
+test("the Zella Voice look takes the palette and the kit's shapes", () => {
   for (const [k, v] of Object.entries(KIT)) assert.equal(token(k)?.toUpperCase(), v.toUpperCase(), k);
   assert.match(token("--zella-font") ?? "", /^"Geist"/);
   assert.match(token("--zella-display") ?? "", /^"Geist"/);
@@ -31,10 +32,43 @@ test("the kit's colours pass the rulebook's contrast minimums", () => {
   const t = (n) => token(n);
   for (const bg of ["--zella-card", "--zella-bg", "--zella-subtle"]) {
     assert.ok(ratio(t("--zella-text"), t(bg)) >= 4.5, `text on ${bg}`);
-    assert.ok(ratio(t("--zella-text-secondary"), t(bg)) >= 4.5, `secondary text on ${bg}`);
+    for (const tx of ["--zella-text-2", "--zella-text-secondary", "--zella-text-faint"]) assert.ok(ratio(t(tx), t(bg)) >= 4.5, `${tx} on ${bg}`);
     assert.ok(ratio(t("--zella-border-strong"), t(bg)) >= 3, `control lines on ${bg} (WCAG 1.4.11)`);
     assert.ok(ratio(t("--zella-primary"), t(bg)) >= 3, `focus ring on ${bg} (WCAG 2.4.13)`);
     assert.ok(ratio(t("--zella-danger"), t(bg)) >= 4.5, `danger text on ${bg}`);
   }
   assert.ok(ratio(t("--zella-on-primary"), t("--zella-primary")) >= 4.5, "button text");
+});
+
+// CodeAnt on pull request 801: the phone menu had its own coral marker for this look.
+test("the phone menu's marker follows the look's marker token", () => {
+  const phone = readFileSync(new URL("../src/styles/phone-nav.css", import.meta.url), "utf8");
+  assert.doesNotMatch(phone, /data-zella-theme="zella"\][^{]*\{[^}]*--pn-mark:\s*#/i, "no fixed colour");
+  assert.match(phone, /html\.pn-phone\[data-zella-theme="zella"\] \{ --pn-mark: var\(--zella-nav-marker\); \}/);
+});
+
+// CodeAnt on pull request 801: old buttons draw keyboard focus with --zella-primary-ring (motion.css), and the old
+// search fields use the hairline. Both must reach 3:1 against white (WCAG 2.4.13, 1.4.11).
+test("focus ring and search field edges are visible in the kit look", () => {
+  const m = (token("--zella-primary-ring") ?? "").match(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/);
+  assert.ok(m, "primary ring is an rgba colour");
+  const [r, g, b, a] = m.slice(1).map(Number);
+  const blend = "#" + [r, g, b].map((c) => Math.round(c * a + 255 * (1 - a)).toString(16).padStart(2, "0")).join("");
+  assert.ok(ratio(blend, "#FFFFFF") >= 3, `focus ring ${blend} on white`);
+  assert.match(css, /:is\(\.owner-search, \.ba-search\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);/);
+});
+
+// CodeAnt nitpicks on pull request 801: menu hover is the quiet hover, not the selected fill; older buttons take the
+// control corner too.
+test("menu hover and older buttons follow the kit look", () => {
+  const side = readFileSync(new URL("../src/components/ui/sidebar.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(side, /default:\s*"tw:hover:bg-sidebar-accent/);
+  assert.match(css, /:is\(\.ba-btn, \.ba-btn\.sm, \.owner-button, \.owner-icon-button,/);
+});
+
+// Coral marks what is selected or live; at 3.2:1 on white it is never used for text (UX-19).
+test("coral is a mark, never text", () => {
+  assert.ok(ratio(token("--zella-live"), token("--zella-card")) >= 3, "coral as a mark (3:1)");
+  assert.notEqual(token("--zella-text-secondary")?.toUpperCase(), "#FF4F2E");
+  assert.notEqual(token("--zella-primary")?.toUpperCase(), "#FF4F2E");
 });

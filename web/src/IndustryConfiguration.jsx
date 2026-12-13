@@ -14,7 +14,7 @@ import IdentityEditor from "./admin/spaces/IdentityEditor.jsx";
 import { ReasonConfirm } from "./ui/ConfirmPopup";
 import TopTabs from "./ui/TopTabs";
 import IndustryArt from "./admin/spaces/IndustryArt.jsx";
-import { identityOf } from "./admin/spaces/identity.js";
+import { displayIdentity } from "./admin/spaces/identity.js";
 import { isPlatformOwner } from "./lib/platformOwner.js";
 import { TermTable } from "./wizard/TermTable";
 
@@ -377,7 +377,7 @@ export default function IndustryConfiguration() {
           header band, and a searchable industry picker where the list used to be (28 industries are too many for tabs). */}
       <TopTabs
         tint={selected && !creating ? "ind" : "calm"}
-        tintStyle={selected && !creating ? { "--zt-t": identityOf(selected).tint, "--zt-k": identityOf(selected).ink, "--zt-d": identityOf(selected).deep } : undefined}
+        tintStyle={selected && !creating ? { "--zt-t": displayIdentity(selected).tint, "--zt-k": displayIdentity(selected).ink, "--zt-d": displayIdentity(selected).deep } : undefined}
         label="Industry configuration"
         mark={selected && !creating ? <IndustryArt identity={selected.identity} className="zt-art" /> : <Icon name="category" />}
         eyebrow="Industry configuration"

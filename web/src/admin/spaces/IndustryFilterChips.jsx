@@ -2,7 +2,7 @@
 // businesses (and the chosen one, always). A radio group: arrow keys move the choice; the row scrolls on its own.
 import { useRef } from "react";
 import "./spaces.css";
-import { identityOf } from "./identity.js";
+import { displayIdentity } from "./identity.js";
 
 // industries: [{ id, name, is_active, identity, businesses? }]; value: the chosen id or ""; total: all businesses.
 export default function IndustryFilterChips({ industries, value, onChange, total }) {
@@ -23,7 +23,7 @@ export default function IndustryFilterChips({ industries, value, onChange, total
   return (
     <div className="sp-ind-chips" role="radiogroup" aria-label="Industry" ref={box} onKeyDown={move}>
       {options.map((o, i) => {
-        const id = o.id ? identityOf(o) : null;
+        const id = o.id ? displayIdentity(o) : null;
         const checked = o.id === value;
         return (
           <button key={o.id || "all"} type="button" role="radio" aria-checked={checked} tabIndex={checked || (!anyChecked && i === 0) ? 0 : -1} data-id={o.id}
