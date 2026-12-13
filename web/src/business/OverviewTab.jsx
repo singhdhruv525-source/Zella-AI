@@ -219,7 +219,8 @@ function VerificationCard({ data, businessId, canManage, isCancelled, onOpenSetu
       <CardHeader>
         <H2>Verification</H2>
         <CardDescription>The business's registration and the owner's photo ID.</CardDescription>
-        {canManage && !isCancelled && (
+        {/* with no document storage the wizard can't take an upload, so it isn't offered (the card says why) */}
+        {canManage && !isCancelled && data.documentsAvailable !== false && (
           <CardAction>
             {data.documents?.length
               // BIZ-31: Review opens the verification queue for this business; Upload keeps the wizard's step
@@ -268,8 +269,9 @@ function StatCards({ tiles }) {
 
 // The newest five calls from the Calls tab's read (zella_admin_calls): time, what happened and length, never a caller's
 // number. Loading, empty and a failed read each look different (UX-1).
-function RecentCallsCard({ businessId, onAll }) {
-  const read = useLoad(() => rpc("zella_admin_calls", recentCallsArgs(businessId)), [businessId]);
+function RecentCallsCard({ businessId, onAll, reloadWith }) {
+  // reloadWith: the page's business_detail answer; each reload of the page (Refresh included) reads the calls again
+  const read = useLoad(() => rpc("zella_admin_calls", recentCallsArgs(businessId)), [businessId, reloadWith]);
   const state = recentCallsState(read);
   const rows = state === "ready" ? recentCallRows(read.data.rows) : [];
   return (
@@ -350,7 +352,7 @@ export default function OverviewTab({ data, b, isCancelled, onOpenSetup, busines
       </div>
       <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
         <StatCards tiles={live ? liveTiles(data) : setupTiles(data)} />
-        {live && <RecentCallsCard businessId={businessId} onAll={() => setTab("calls")} />}
+        {live && <RecentCallsCard businessId={businessId} reloadWith={data} onAll={() => setTab("calls")} />}
         {activityShown && <ActivityCard rows={data.activity} onAll={() => setTab("activity")} />}
         <div className="tw:grid tw:items-start tw:gap-4 tw:xl:grid-cols-2 tw:[&>*]:min-w-0">
           <AlertsCard alerts={data.alerts} />

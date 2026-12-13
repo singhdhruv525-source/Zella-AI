@@ -218,7 +218,7 @@ test("the Overview: the setup layout leads with Ready to go live, the live one w
   const ov = src("business/OverviewTab.jsx");
   assert.match(ov, /const live = b\.onboarding_status === "active";/);
   assert.match(ov, /\{live \? <><HealthCard data=\{data\} \/><PlanUsageCard data=\{data\} onBilling=\{\(\) => setTab\("billing"\)\} \/><\/> : <ReadyCard data=\{data\} checks=\{checks\} \/>\}/);
-  assert.match(ov, /\{live && <RecentCallsCard businessId=\{businessId\} onAll=\{\(\) => setTab\("calls"\)\} \/>\}/);
+  assert.match(ov, /\{live && <RecentCallsCard businessId=\{businessId\} reloadWith=\{data\} onAll=\{\(\) => setTab\("calls"\)\} \/>\}/);
   assert.match(ov, /\{activityShown && <ActivityCard rows=\{data\.activity\} onAll=\{\(\) => setTab\("activity"\)\} \/>\}/);
   assert.match(src("BusinessDetails.jsx"), /activityShown: tabs\.some\(\(t\) => t\.slug === "activity"\),/);
   assert.match(ov, /tw:lg:grid-cols-\[minmax\(0,1fr\)_minmax\(0,2fr\)\]/);
@@ -243,4 +243,24 @@ test("CodeAnt on #804: the mock-up shows only what the real page can: liveTiles'
   assert.deepEqual(labels, ["Calls", "Open support tickets", "Open alerts", "Plan"]);
   assert.doesNotMatch(m, /Live since/);
   assert.match(m, /<Meta icon="calendar_today">\{live \? "Added Dec 2, 2026" : "Added Dec 13, 2026"\}<\/Meta>/);
+});
+
+test("CodeAnt on #804: Upload isn't offered when document storage isn't set up", () => {
+  const ov = src("business/OverviewTab.jsx");
+  assert.match(ov, /\{canManage && !isCancelled && data\.documentsAvailable !== false && \(/);
+});
+
+test("CodeAnt on #804: the page's Refresh reloads Recent calls too", () => {
+  // every reload of the page brings a new business_detail answer (data); the card reads its calls again with it
+  const ov = src("business/OverviewTab.jsx");
+  assert.match(ov, /function RecentCallsCard\(\{ businessId, onAll, reloadWith \}\)/);
+  assert.match(ov, /useLoad\(\(\) => rpc\("zella_admin_calls", recentCallsArgs\(businessId\)\), \[businessId, reloadWith\]\)/);
+  assert.match(ov, /<RecentCallsCard businessId=\{businessId\} reloadWith=\{data\}/);
+});
+
+test("CodeAnt on #804: the mock-up's needs-action dot is said in the tab's name, as on the real tab row", () => {
+  const m = src("dev/KitBusinessProfile.jsx");
+  assert.doesNotMatch(m, /aria-label="needs action"/);
+  assert.match(m, /aria-label=\{n === "!" \? `\$\{t\}, needs action` : undefined\}/);
+  assert.match(m, /tw:bg-\[var\(--zella-warning\)\]" aria-hidden="true" \/>/);
 });
