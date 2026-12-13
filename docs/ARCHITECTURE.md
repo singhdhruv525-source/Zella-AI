@@ -3348,8 +3348,8 @@ flowchart LR
   One look (D-283): the Zella Voice look (`web/src/styles/zella-theme.css`) is the only look of the admin dashboard and
   the CRM; the Classic and Glass looks and the theme choice were removed. Settings > Appearance keeps the sidebar choice
   (full list or slim dock: `data-zella-sidebar` on `<html>`, `web/src/styles/sidebar-dock.css`, saved per app on the
-  person's account by `web/src/appearance.js`) and the notification sound. Sign-in and customer pages use the standard
-  tokens of `tokens.css`.
+  person's account by `web/src/appearance.js`) and the notification sound. Sign-in and customer pages use the same
+  Zella Voice palette (owner, 13 Dec 2026): one set of tokens on `:root` in `tokens.css` for every page.
 
 ### 18.2 Page specification format
 

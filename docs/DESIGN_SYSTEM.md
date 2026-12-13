@@ -13,8 +13,10 @@ Colours come from the Zella Voice palette. The approved moodboard is `docs/super
 
 ## 1. Palette
 
-One palette for the whole product. Industries share it (section 7). Tokens live in `web/src/styles/zella-theme.css`;
-shadcn and Tailwind read them through `web/src/styles/shadcn-bridge.css`. Never write a colour anywhere else.
+One palette for the whole product: the admin dashboard, the CRM, sign-in and every customer link page (owner, 13 Dec
+2026). Industries share it (section 7). Tokens live once, on `:root` in `web/src/styles/tokens.css` (`ARC-7`, `UX-13`);
+nothing re-points them. shadcn and Tailwind read them through `web/src/styles/shadcn-bridge.css`. The emails are their
+own templates and keep their own colours. Never write a colour anywhere else.
 
 | Role | Token | Value | Use |
 | --- | --- | --- | --- |
@@ -141,13 +143,15 @@ unchanged.
 
 The Zella Voice look above is the product's only look (D-283). The older Classic and Glass looks are removed: the
 Glass stylesheet (`glass.css`), every rule for another look, the theme, background picture and picture colour choices
-in Settings, and the code that switched looks. There is no theme attribute on `<html>` any more; the look's rules in
-`zella-theme.css` start with `html:root:has(.ba-root, .owner-app)`, which weighs the same as the attribute they
-replaced, so the look renders exactly as before.
+in Settings, and the code that switched looks. There is no theme attribute on `<html>` any more. The palette is on
+`:root` in `tokens.css`; `zella-theme.css` keeps only the look's element rules for the two apps (headings, the control
+corner, the selected menu item, the top bar, field corners, search edges), which start with
+`html:root:has(.ba-root, .owner-app)` and weigh the same as the attribute they replaced.
 
-- **Where it applies.** Inside the signed-in admin dashboard (`.owner-app`) and CRM (`.ba-root`). Sign-in and
-  customer pages keep the standard tokens of `tokens.css` (D-282); moving them to the Zella Voice palette is a separate
-  owner decision.
+- **Where it applies.** Every page: the signed-in admin dashboard and CRM, sign-in, and every customer link page
+  (reschedule, waitlist, documents, unsubscribe, status, privacy and terms, the broken link and unknown address pages,
+  continue plan, welcome; owner, 13 Dec 2026). `web/tests/kitLook.test.mjs` checks the palette's contrast for all of
+  them, status words and field edges included.
 - **Old saved choices.** A person who saved Classic or Glass gets the Zella Voice look. `appearance.js` keeps only the
   sidebar choice: an old theme, picture, dimming or palette is ignored, dropped from the browser's copy at start-up and
   from the account at the next save.

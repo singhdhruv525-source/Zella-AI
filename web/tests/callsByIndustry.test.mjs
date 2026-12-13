@@ -43,7 +43,7 @@ test("the other bars are a token of at least 3:1 against the card", async () => 
   const quiet = (card.match(/const QUIET = "var\((--[\w-]+)\)";/) ?? [])[1];
   assert.ok(quiet, "the other bars use one token");
   assert.match(card, /fill=\{i === 0 \? "var\(--primary\)" : QUIET\}/);
-  const theme = readFileSync(new URL("../src/styles/zella-theme.css", import.meta.url), "utf8");
+  const theme = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
   const v = (n) => (theme.match(new RegExp(`${n}:\\s*(#[0-9A-Fa-f]{6})`)) ?? [])[1];
   const lin = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   const lum = (h) => { const [r, g, b] = lin(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };

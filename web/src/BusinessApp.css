@@ -943,6 +943,10 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 
 .ba-form { display: flex; flex-direction: column; gap: 14px; }
 .ba-center { align-self: center; }
+/* A link standing on its own in a sign-in card (the welcome page's "admin sign in"): 44px tall to tap (UX-19; WCAG
+   2.5.8 asked for 24px). No negative top margin: it sits right under the full width sign in button, and its tap area
+   must not reach into it; the bottom one keeps the card's spacing below */
+.ba-auth-card > a.ba-link { display: inline-block; padding-block: 13px; margin-block: 0 -13px; }
 
 .ba-notice {
   padding: 10px 12px;
