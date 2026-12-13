@@ -364,7 +364,7 @@ function ActivityCard({ rows, onAll }) {
               </li>
             ))}
           </ol>
-        ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{all.length ? "Only automatic system records so far. All activity lists them." : "No activity recorded yet."}</p>}
+        ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{all.length ? "The latest records are all automatic system records. All activity lists them." : "No activity recorded yet."}</p>}
       </CardContent>
     </KitCard>
   );

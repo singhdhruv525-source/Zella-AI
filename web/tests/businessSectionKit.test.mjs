@@ -931,7 +931,7 @@ test("Latest activity: a list of only system records says so, not that nothing w
   const ov = src("business/OverviewTab.jsx");
   const card = ov.slice(ov.indexOf("function ActivityCard"), ov.indexOf("export default function OverviewTab"));
   assert.match(card, /const all = Array\.isArray\(rows\) \? rows : \[\];/);
-  assert.match(card, /all\.length \? "Only automatic system records so far\. All activity lists them\." : "No activity recorded yet\."/);
+  assert.match(card, /all\.length \? "The latest records are all automatic system records\. All activity lists them\." : "No activity recorded yet\."/);
 });
 
 test("A section the Settings menu focuses shows a focus ring for keyboard users (CodeAnt on #816, UX-17)", () => {
@@ -1030,4 +1030,14 @@ test("People: the heading never counts suspended members as having access (CodeA
 test("Voice: a saved voice that no longer fits the languages is said, with the default calls use now (CodeAnt on #816)", () => {
   const v = src("settings/VoicePanel.jsx");
   assert.match(v, /: data\.unfit_voice_id && !form\.values\.voice \? `The saved voice doesn't speak this business's languages, so calls use Zella Voice's default\$\{defaultName \? `, \$\{defaultName\}` : ""\}\. Choose one to replace it\.`/);
+});
+
+test("Close a location, step 2: the sentence counts every waiting booking, not the 500 listed (CodeAnt on #816)", () => {
+  const c = src("business/LocationClose.jsx");
+  assert.match(c, /<p className="tw:m-0 tw:text-sm">\{tiles\.future\} future \{terms\.appointments\} at \{word\}\./);
+});
+
+test("Latest activity: the system records note speaks of the latest records only (CodeAnt on #816)", () => {
+  const ov = src("business/OverviewTab.jsx");
+  assert.match(ov, /all\.length \? "The latest records are all automatic system records\. All activity lists them\." : "No activity recorded yet\."/);
 });

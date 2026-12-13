@@ -182,7 +182,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     : preview === null ? (to ? <>{destSelect}<Notice tone="danger" alert action={<Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setPvTry((t) => t + 1)}>Try again</Button>}>The {terms.appointments} at {toName} couldn't load, so nothing can move yet. Nothing has changed.</Notice></>
       : <Notice tone="danger" alert>No other live location to move them to. Nothing has changed.</Notice>)
     : !bookings.length ? <Muted>No future {terms.appointments} at {word}. Nothing to move.</Muted> : <>
-    <p className="tw:m-0 tw:text-sm">{bookings.length} future {terms.appointments} at {word}. Nothing is canceled without a choice here.</p>
+    <p className="tw:m-0 tw:text-sm">{tiles.future} future {terms.appointments} at {word}. Nothing is canceled without a choice here.</p>
     {destSelect}
     <Box title={`${tiles.fits} that fit at ${toName}`}><p className="tw:m-0">They move to {toName}. {told}</p></Box>
     {clashes.length > 0 && <Box title={`${clashes.length} that clash`} tag={<StatusBadge tone="warning">Can't move</StatusBadge>}>
