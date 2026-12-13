@@ -1,0 +1,40 @@
+// The Zella Voice look is the owner's shadcn UI Kit look (owner, 13 Dec 2026: "fully the kit's look", D-282): the kit's
+// neutral theme measured from its live CRM dashboard, with three values darkened only as far as the rulebook's contrast
+// minimums need (UX-16 to UX-19). zella-theme.css holds it; Classic and Glass stay as other looks.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const css = readFileSync(new URL("../src/styles/zella-theme.css", import.meta.url), "utf8");
+const block = css.slice(css.indexOf('html[data-zella-theme="zella"]'), css.indexOf("}", css.indexOf('html[data-zella-theme="zella"]')));
+const token = (n) => (block.match(new RegExp(`${n}:\\s*([^;]+);`)) ?? [])[1]?.trim();
+
+const KIT = {
+  "--zella-bg": "#FFFFFF", "--zella-sidebar": "#FAFAFA", "--zella-card": "#FFFFFF", "--zella-subtle": "#F5F5F5",
+  "--zella-primary": "#171717", "--zella-on-primary": "#FAFAFA", "--zella-text": "#0A0A0A", "--zella-border": "#E5E5E5",
+  "--zella-nav-active": "#F5F5F5", "--zella-danger": "#B91C1C", "--zella-radius-control": "10px", "--zella-radius-md": "10px",
+  "--zella-radius-lg": "14px", "--zella-radius-card": "14px", "--zella-nav-marker": "transparent",
+};
+
+test("the Zella Voice look takes the kit's values", () => {
+  for (const [k, v] of Object.entries(KIT)) assert.equal(token(k)?.toUpperCase(), v.toUpperCase(), k);
+  assert.match(token("--zella-font") ?? "", /^"Geist"/);
+  assert.match(token("--zella-display") ?? "", /^"Geist"/);
+  assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /family=Geist:wght@/);
+});
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+const lum = (h) => { const [r, g, b] = hex(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+test("the kit's colours pass the rulebook's contrast minimums", () => {
+  const t = (n) => token(n);
+  for (const bg of ["--zella-card", "--zella-bg", "--zella-subtle"]) {
+    assert.ok(ratio(t("--zella-text"), t(bg)) >= 4.5, `text on ${bg}`);
+    assert.ok(ratio(t("--zella-text-secondary"), t(bg)) >= 4.5, `secondary text on ${bg}`);
+    assert.ok(ratio(t("--zella-border-strong"), t(bg)) >= 3, `control lines on ${bg} (WCAG 1.4.11)`);
+    assert.ok(ratio(t("--zella-primary"), t(bg)) >= 3, `focus ring on ${bg} (WCAG 2.4.13)`);
+    assert.ok(ratio(t("--zella-danger"), t(bg)) >= 4.5, `danger text on ${bg}`);
+  }
+  assert.ok(ratio(t("--zella-on-primary"), t("--zella-primary")) >= 4.5, "button text");
+});

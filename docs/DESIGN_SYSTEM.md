@@ -26,6 +26,33 @@ re-pointing blocks); app stylesheets use the tokens.
 
 Change a value in `tokens.css` and every app follows. Don't add hex colours to app stylesheets; use a token.
 
+## The Zella Voice look is the shadcn UI Kit look (owner, 13 Dec 2026, D-282)
+
+The owner chose "fully the kit's look". The default look (Appearance: Zella Voice, `web/src/styles/zella-theme.css`)
+takes the owner's shadcn UI Kit theme, measured from its live CRM dashboard. This supersedes the earlier Zella Voice look
+(paper, midnight, coral, Inter Tight, pill buttons) wherever a section below describes it. Classic and Glass stay as
+other looks a person can pick. The Zella Voice name, logo and industry colours stay; everything else follows the kit.
+
+| Token | Value | Kit |
+| --- | --- | --- |
+| Page and cards (`--zella-bg`, `--zella-card`) | `#FFFFFF` | same |
+| Sidebar (`--zella-sidebar`), quiet fills (`--zella-subtle`, `--zella-nav-active`) | `#FAFAFA`, `#F5F5F5` | same |
+| Text (`--zella-text`) | `#0A0A0A` | same |
+| Secondary text (`--zella-text-secondary`) | `#666666` | `#737373`, darkened: 4.35:1 on `#F5F5F5` fails UX-19 |
+| Main action (`--zella-primary`, `--zella-on-primary`) | `#171717` on `#FAFAFA` | same |
+| Hairlines (`--zella-border`) | `#E5E5E5` | same |
+| Control lines (`--zella-border-strong`, inputs) | `#8A8A8A` | `#E5E5E5`, darkened: 1.3:1 fails WCAG 1.4.11 |
+| Focus ring (`--ring`) | `#171717` | `#A1A1A1`, darkened: 2.6:1 fails WCAG 2.4.13 |
+| Danger text (`--zella-danger`) | `#B91C1C` | `#E7000B`, darkened: under 4.5:1 on its pale background |
+| Corners (`--zella-radius-control`, `-md`, `-lg`, `-card`) | 10px, 10px, 14px, 14px | same |
+| Shadows | flat (`0 1px 2px rgba(0,0,0,.05)`) | same |
+| Type (`--zella-font`, `--zella-display`) | Geist; page titles 24px semibold, tracked -0.025em | same face |
+| Selected menu item | quiet grey background, no coloured side bar (`--zella-nav-marker: transparent`) | same |
+
+`web/tests/kitLook.test.mjs` pins these values and checks every text, control line and focus ring against the
+rulebook's contrast minimums. The browser check `tests/browser/foundation.cjs` checks the 10px corner, the display face
+and the selected item in the running app.
+
 ## shadcn and the owner's shadcn UI Kit (owner, 13 Dec 2026)
 
 New admin and CRM pages are built with shadcn/ui and the owner's shadcn UI Kit (shadcnuikit.com), styled only by

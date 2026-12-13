@@ -66,9 +66,9 @@ const CONTRAST = (sel) => {
           return ca.textDecorationLine.includes("underline") || ca.color !== cp.color ? "ok" : `looks like text (${ca.color}, ${ca.textDecorationLine})`;
         });
         check(`${tag} plain link keeps its look`, link === "ok", link);
-        // The approved Zella Voice look (zella-theme.css, 1 Dec "industry spaces"): pill buttons, Inter Tight page
-        // headings, the selected menu item marked with a bar, cards lifted with the theme's shadow, controls drawn with
-        // the strong line. Checked in every look where the look defines it.
+        // The look's rules, in every look: buttons take the look's control corner (the kit's 10px in the Zella Voice
+        // look, D-282), page headings use the look's display face, the selected menu item stands out, cards carry the
+        // look's shadow, controls are drawn with the strong line.
         const brand = await page.evaluate(() => {
           const bad = [];
           // buttons take the look's control corner: a full pill in the Zella Voice look, the look's own corner elsewhere
@@ -80,12 +80,15 @@ const CONTRAST = (sel) => {
             const want = corner.endsWith("px") && parseFloat(corner) >= 999 ? h / 2 : parseFloat(corner);
             if (!(Math.abs(Math.min(r, h / 2) - Math.min(want, h / 2)) <= 1)) { bad.push(`button corner ${r}px, look wants ${corner} ("${b.textContent.trim().slice(0, 16)}")`); break; }
           }
-          if (document.documentElement.dataset.zellaTheme === "zella" && corner !== "999px") bad.push("Zella Voice buttons are not pills");
+          // the Zella Voice look is the owner's shadcn UI Kit look (D-282): the kit's 10px corner
+          if (document.documentElement.dataset.zellaTheme === "zella" && corner !== "10px") bad.push(`Zella Voice buttons are not the kit's 10px corner (${corner})`);
           const h1 = document.querySelector('[data-block="page-header"] h1');
           const display = getComputedStyle(document.documentElement).getPropertyValue("--zella-display").trim();
           if (display && !getComputedStyle(h1).fontFamily.includes(display.split(",")[0].replace(/"/g, ""))) bad.push("page heading not in the display face");
           const active = document.querySelector('[data-slot="sidebar-menu-button"][data-active="true"]');
-          if (active && !/inset/.test(getComputedStyle(active).boxShadow)) bad.push("selected menu item has no bar");
+          // the selected item stands out from the menu by its background (and the look's side marker, if it has one)
+          const menuBg = getComputedStyle(document.querySelector('[data-slot="sidebar-inner"]') ?? document.body).backgroundColor;
+          if (active && getComputedStyle(active).backgroundColor === menuBg) bad.push("selected menu item doesn't stand out");
           const table = document.querySelector('[data-block="data-table"] section');
           if (table && getComputedStyle(table).boxShadow === "none") bad.push("table card has no shadow");
           const input = document.querySelector('[data-block="form-fields"] [data-slot="input"]');
