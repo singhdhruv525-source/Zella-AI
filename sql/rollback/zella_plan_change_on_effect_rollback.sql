@@ -5,6 +5,13 @@
 -- a plan version written or restored by this flow, exists; a person decides what to keep. Safe to run twice.
 -- Roll back sql/zella_owner_plan_change.sql first (it uses this file's functions): ROLLBACK_ORDER otherwise.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; v_has boolean;

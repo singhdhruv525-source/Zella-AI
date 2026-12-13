@@ -43,6 +43,13 @@
 -- Nothing here calls Stripe, charges anyone or sends anything: payments stay off (payments_live). Owner approval before
 -- production (NN-4). Rules: BIL-1..9, BIZ-7, NN-3, NN-6, NN-11, ARC-2, ARC-7, ARC-8, TEN-1, TEN-3, DB-1..13, SEC-5..9.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; d text;
@@ -70,7 +77,6 @@ declare s text; d text;
     "public.zella_plan_change_release(uuid,text,uuid)": "8241a58ea2b8519e49b97d9636581bce"
   }';
 begin
-  if current_setting('transaction_isolation') <> 'read committed' then raise exception 'ISOLATION_REQUIRED'; end if;
   if to_regclass('public.billing_plan_changes') is null or to_regclass('public.zella_function_archive') is null
      or to_regclass('public.billing_extra_lines') is null or to_regclass('public.pricing_catalog_versions') is null
      or to_regprocedure('public.zella_plan_evaluate_internal(jsonb)') is null

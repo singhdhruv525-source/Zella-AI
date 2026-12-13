@@ -47,6 +47,13 @@
 -- Nothing is sent, charged or called: payments_live, email_live and sms_live stay off. Owner approval before production.
 -- Rules: BIL-1, BIZ-7, NN-2, NN-3, NN-9, NN-11, SEC-5..9, SEC-18, TEN-1..5, TEN-9, PRV-7, DB-1..13, ARC-8, COM-1.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; d text;
@@ -77,7 +84,6 @@ declare s text; d text;
     "public.zella_admin_phone_plan_change_cancel(uuid,text)": "efe750e6d860d0e6b3d7133f975d9a80"
   }';
 begin
-  if current_setting('transaction_isolation') <> 'read committed' then raise exception 'ISOLATION_REQUIRED'; end if;
   if to_regprocedure('public.zella_plan_change_begin(uuid,text,text,text,uuid)') is null
      or to_regprocedure('public.zella_queue_platform_email(uuid,text,text,text,text,text,text,boolean,uuid,text[])') is null
      or to_regprocedure('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)') is null
