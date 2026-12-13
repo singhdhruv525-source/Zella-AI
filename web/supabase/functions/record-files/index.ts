@@ -59,7 +59,7 @@ async function route(req: Request): Promise<Response> {
     method: "DELETE", headers: { "Content-Type": "application/json", ...asServer }, body: JSON.stringify({ prefixes: paths }), signal: AbortSignal.timeout(TIMEOUT_MS) });
 
   if (body.action === "check") {
-    if (typeof body.file_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.file_id)) return json({ ok: false, error: "bad_request" }, 400);
+    if (typeof body.file_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.file_id)) return json({ ok: false, error: "bad_request" }, 400);
     if (!/^Bearer\s+\S+/i.test(userAuth) || userAuth.includes(server)) return json({ ok: false, error: "sign_in_required" }, 401);
     // who is signing in (Auth checks the token), so they can be counted before the database is asked
     const who = await fetch(`${base}/auth/v1/user`, { headers: { apikey: anon, Authorization: userAuth }, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -90,6 +90,9 @@ async function route(req: Request): Promise<Response> {
     const reason = verdict.ok ? null : verdict.reason;
     const done = await rpc("zella_record_file_checked", { p_file_id: body.file_id, p_ok: verdict.ok, p_reason: reason, p_sha256: await sha256(bytes), p_size: bytes.length }, asServer);
     if (!done.ok) return json({ ok: false, error: "try_again" }, 503);
+    // the database answers the file's status now: removed while its bytes were read stays removed, never "ready"
+    const now = await done.json().catch(() => null);
+    if (typeof now?.status === "string" && now.status !== (verdict.ok ? "ready" : "rejected")) return json({ ok: false, status: now.status }, 200);
     if (!verdict.ok) { await removeStored([f.path]); return json({ ok: false, status: "rejected", reason }, 422); }
     return json({ ok: true, status: "ready" }, 200);
   }

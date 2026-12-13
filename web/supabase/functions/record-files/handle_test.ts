@@ -206,3 +206,14 @@ Deno.test("rate limits, check: a sign-in Auth refuses is 401 and counts nothing"
   assertEquals((await call({ action: "check", file_id: ID }, "Bearer forged")).status, 401);
   assertEquals([calls.length, limits.length], [0, 0]);
 }, () => j(true), () => j({ message: "invalid JWT" }, 401)));
+Deno.test("check: a file_id that isn't a UUID (all hyphens, wrong groups) is a bad request, nothing is asked", mock(() => j({}), async (calls) => {
+  for (const id of ["-".repeat(36), "1111111122223333444455555555555555-5", "11111111-2222-3333-4444-55555555555g"]) {
+    assertEquals((await call({ action: "check", file_id: id }, "Bearer user-token")).status, 400, id);
+  }
+  assertEquals(calls.length, 0);
+}));
+Deno.test("check: a file removed while its bytes were read answers removed, not ready", mock((c) =>
+  c.url.endsWith("zella_record_file_checked") ? j({ id: ID, status: "removed" }) : storage(PNG)(c), async () => {
+  const r = await call({ action: "check", file_id: ID }, "Bearer user-token");
+  assertEquals([r.status, await r.json()], [200, { ok: false, status: "removed" }]);
+}));

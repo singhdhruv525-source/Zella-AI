@@ -12,7 +12,9 @@ export async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
   const base = Deno.env.get("SUPABASE_URL"), server = Deno.env.get("ZELLA_SERVER_SECRET_KEY");
   if (!base || !server) return json({ ok: false, error: "try_again" }, 503);
-  if (!sameText(req.headers.get("authorization") ?? "", `Bearer ${server}`)) return json({ ok: false, error: "server_only" }, 403);   // constant time
+  // the scheme is case-insensitive (RFC 9110); the key itself is compared exactly, in constant time
+  const presented = /^bearer (.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
+  if (!sameText(presented, server)) return json({ ok: false, error: "server_only" }, 403);
   const headers = { apikey: server, Authorization: `Bearer ${server}` };
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
   try {
