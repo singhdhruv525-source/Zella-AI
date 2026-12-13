@@ -6,13 +6,13 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { navigate } from "../router";
 import { formatDateTime } from "../ownerFormat";
 import { humanize } from "../copy/labels";
-import { Check, Empty } from "./shared";
 import { RUNG_LABELS } from "./readiness";
 import { GROUPS, goLiveRows, goLiveSummary } from "./goLiveReadiness";
 import { ActionConfirm } from "../ui/ConfirmPopup";
 import { Button } from "@/components/ui/button";
 import { Card as KitCard, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
-import { BodyState, H2, Section } from "./kit";
+import { BodyState, CheckRow, H2, Section } from "./kit";
+import { Progress } from "@/components/ui/progress";
 import { formatPhone } from "../lib/format.js";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 
@@ -29,7 +29,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
   const g = goLiveRows(ladder, list);
   if (!g) {
     if (!readiness && (!activation || activation.notAllowed)) return null;
-    return <section className="owner-panel op-card op-wide"><div className="owner-panel-heading"><div><h2>Go live readiness</h2></div></div><div className="op-card-body"><Empty>{NOT_AVAILABLE}</Empty></div></section>;
+    return <Section flush title="Go live readiness"><BodyState state="error" title="Go live readiness didn't load" detail={NOT_AVAILABLE} /></Section>;
   }
   const pct = g.total ? Math.round((100 * g.done) / g.total) : 0;
   // no checklist (no businesses.manage, or an older server): the ladder alone is only part of the list (CodeAnt on #804)
@@ -37,40 +37,34 @@ export function GoLiveReadinessCard({ readiness, activation }) {
   // an activation read that failed (not withheld): said as not loaded, never as checks hidden from this admin
   const failed = Boolean(activation) && activation.available === false && activation.notAllowed !== true;
   return (
-    <section className="owner-panel op-card op-wide bd-golive" aria-labelledby="bd-golive-title">
-      <div className="owner-panel-heading">
-        <div>
-          <h2 id="bd-golive-title">Go live readiness</h2>
-          <p>{failed ? "The rest of the go live checks didn't load. Refresh to try again." : partial ? "Some go live checks aren't shown to you, so this isn't the full list." : goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p>
+    <KitCard className="tw:border-0 tw:shadow-none tw:py-0" aria-labelledby="bd-golive-title">
+      <CardHeader className="tw:px-0">
+        <H2 id="bd-golive-title">Go live readiness</H2>
+        <CardDescription><p className="tw:m-0">{failed ? "The rest of the go live checks didn't load. Refresh to try again." : partial ? "Some go live checks aren't shown to you, so this isn't the full list." : goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p></CardDescription>
+        <CardAction className="tw:text-sm"><strong>{partial ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong></CardAction>
+      </CardHeader>
+      <CardContent className="tw:flex tw:flex-col tw:gap-5 tw:px-0">
+        {!partial && <Progress value={pct} aria-label="Go live checks done" aria-valuetext={`${g.done} of ${g.total} done`} />}
+        <div className="tw:grid tw:gap-5 tw:md:grid-cols-3">
+          {GROUPS.map(([key, label]) => {
+            const rows = g.rows.filter((r) => r.group === key);
+            if (!rows.length) return null;
+            return (
+              <div key={key} className="tw:flex tw:min-w-0 tw:flex-col tw:gap-3">
+                <h3 className="tw:m-0 tw:flex tw:justify-between tw:gap-2 tw:text-sm tw:font-semibold">{label} <span className="tw:font-normal tw:text-muted-foreground">{rows.filter((r) => r.ok).length} of {rows.length}</span></h3>
+                <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">
+                  {rows.map((r) => <CheckRow key={r.key} ok={r.ok} notNeeded={r.notNeeded} pending title={r.title} detail={r.detail} />)}
+                </ul>
+              </div>
+            );
+          })}
         </div>
-        <div className="bd-golive-progress">
-          <strong>{partial ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong>
-          {!partial && (
-            <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
-              <div style={{ width: `${pct}%` }} />
-            </div>
-          )}
-        </div>
-      </div>
-      <div className="op-card-body bd-golive-groups">
-        {GROUPS.map(([key, label]) => {
-          const rows = g.rows.filter((r) => r.group === key);
-          if (!rows.length) return null;
-          return (
-            <div key={key} className="bd-golive-group">
-              <h3>{label} <span>{rows.filter((r) => r.ok).length} of {rows.length}</span></h3>
-              <ul className="op-checks">
-                {rows.map((r) => <Check key={r.key} ok={r.ok} notNeeded={r.notNeeded} pending title={r.title} detail={r.detail} />)}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
-      <p className="op-muted bd-hint bd-golive-foot">
-        Last test call: {partial ? "not shown to you" : activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
-        {" "}The voice connection is ticked once the first call connection is recorded.
-      </p>
-    </section>
+        <p className="tw:m-0 tw:border-t tw:pt-4 tw:text-sm tw:text-muted-foreground">
+          Last test call: {partial ? "not shown to you" : activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
+          {" "}The voice connection is ticked once the first call connection is recorded.
+        </p>
+      </CardContent>
+    </KitCard>
   );
 }
 

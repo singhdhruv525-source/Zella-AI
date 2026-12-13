@@ -89,8 +89,13 @@ test("one primary button per screen: setup is the primary only while setting up,
 });
 
 test("go live checks not done yet are grey 'to do', red stays for failures", () => {
-  assert.match(src("business/shared.jsx"), /export function Check\(\{ ok, later, notNeeded, pending, title, detail \}\)/);
-  assert.match(src("business/OverviewCards.jsx"), /<Check key=\{r\.key\} ok=\{r\.ok\} notNeeded=\{r\.notNeeded\} pending title=/);
+  // the kit's check row (business/kit.jsx CheckRow, owner-approved mock-up 13 Dec 2026): pending is the grey "To do",
+  // a needed check that failed stays red, and every state has its word for screen readers
+  const kit = src("business/kit.jsx");
+  assert.match(kit, /export function CheckRow\(\{ ok, later, notNeeded, pending, title, detail \}\)/);
+  assert.match(kit, /todo: \["radio_button_unchecked", "tw:text-muted-foreground", "To do"\]/);
+  assert.match(kit, /missing: \["error", "tw:text-\[var\(--zella-danger\)\]", "Needed"\]/);
+  assert.match(src("business/OverviewCards.jsx"), /<CheckRow key=\{r\.key\} ok=\{r\.ok\} notNeeded=\{r\.notNeeded\} pending title=/);
 });
 
 test("selected chips and tabs: the soft tint with a hairline, never a midnight fill (DESIGN_SYSTEM.md, Tabs)", () => {

@@ -345,7 +345,8 @@ test("CodeAnt on #804: the Go live readiness card in the dialog never counts a p
   const cards = src("business/OverviewCards.jsx");
   const card = cards.slice(cards.indexOf("export function GoLiveReadinessCard("), cards.indexOf("export function GoLiveReadinessCard(") + 2200);
   assert.match(card, /const partial = !list;/);
-  assert.match(card, /<p>\{failed \? "[^"]+" : partial \? "Some go live checks aren't shown to you, so this isn't the full list\." : goLiveSummary\(g\)\}/);
+  // the kit card (owner-approved mock-up, 13 Dec 2026): the same words in the card's description
+  assert.match(card, /<p className="tw:m-0">\{failed \? "[^"]+" : partial \? "Some go live checks aren't shown to you, so this isn't the full list\." : goLiveSummary\(g\)\}/);
   assert.match(card, /<strong>\{partial \? `\$\{g\.done\} of the \$\{g\.total\} shown done` : `\$\{g\.done\} of \$\{g\.total\} done`\}<\/strong>/);
 });
 
@@ -375,7 +376,8 @@ test("CodeAnt on #804: a paused business (setup finished, not live) says Paused,
 
 test("CodeAnt on #804: the readiness card shows no progress bar for a partial list", () => {
   const cards = src("business/OverviewCards.jsx");
-  assert.match(cards, /\{!partial && \(\n\s+<div className="bd-progress" role="progressbar"/);
+  // the kit's Progress (a progressbar), only for the whole list (owner-approved mock-up, 13 Dec 2026)
+  assert.match(cards, /\{!partial && <Progress value=\{pct\} aria-label="Go live checks done"/);
 });
 
 test("Recent calls and the Calls tab say when a call started, and fall back to when it was recorded (zella_admin_calls sends started_at once #805 is applied)", async () => {

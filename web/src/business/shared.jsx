@@ -1,6 +1,5 @@
 // Pieces the tabs of one business's page use (BusinessDetails.jsx and business/*Tab.jsx). The section cards, facts and
 // states are the kit's, in business/kit.jsx.
-import { Icon } from "../BusinessUI";
 import { EmptyState } from "../ui/EmptyState";
 import { ZellaLoader } from "../ui/ZellaLoader";
 export const TERM_ROWS = [
@@ -61,20 +60,4 @@ export function describeSettings(settings = {}) {
 export function Empty({ children, title, icon = "inbox", action, alert = false }) {
   if (!title && !action && typeof children === "string" && /^loading\b/i.test(children)) return <ZellaLoader label={children.replace(/[.…]+$/, "")} />;
   return <EmptyState compact icon={icon} title={title} action={action} alert={alert}>{children}</EmptyState>;
-}
-
-// notNeeded: passed without the thing happening (shown neutral, never as done)
-// pending: a check not done yet is grey "to do", not a red failure (go live checks; design review, 1 Dec 2026)
-export function Check({ ok, later, notNeeded, pending, title, detail }) {
-  const kind = notNeeded ? "later" : ok ? "ok" : later ? "later" : pending ? "todo" : "missing";
-  return (
-    <li className="op-check">
-      <span className={`op-check-dot ${kind}`} role="img"
-        aria-label={notNeeded ? "Not needed" : ok ? "Done" : later ? "Not yet, can wait" : pending ? "To do" : "Needed"}><Icon name={notNeeded ? "remove" : ok ? "check" : later ? "more_horiz" : pending ? "radio_button_unchecked" : "priority_high"} size="sm" /></span>
-      <div>
-        <strong>{title}</strong>
-        <span>{detail}</span>
-      </div>
-    </li>
-  );
 }

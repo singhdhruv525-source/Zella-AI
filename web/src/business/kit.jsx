@@ -222,3 +222,27 @@ export function RowMenu({ label, items, busy = false, text }) {
     </DropdownMenu>
   );
 }
+
+// One check in a list, with its state in words for screen readers and an icon (UX-14). notNeeded: passed without the
+// thing happening (neutral, never shown as done); pending: not done yet is grey "to do", never a red failure (go live
+// checks, design review 1 Dec 2026); a failed check that isn't pending stays red.
+const CHECK = {
+  ok: ["check_circle", "tw:text-[var(--zella-success)]", "Done"],
+  later: ["more_horiz", "tw:text-muted-foreground", "Not yet, can wait"],
+  notNeeded: ["remove", "tw:text-muted-foreground", "Not needed"],
+  todo: ["radio_button_unchecked", "tw:text-muted-foreground", "To do"],
+  missing: ["error", "tw:text-[var(--zella-danger)]", "Needed"],
+};
+export function CheckRow({ ok, later, notNeeded, pending, title, detail }) {
+  const kind = notNeeded ? "notNeeded" : ok ? "ok" : later ? "later" : pending ? "todo" : "missing";
+  const [icon, tone, word] = CHECK[kind];
+  return (
+    <li className="tw:flex tw:items-start tw:gap-2" data-kind={kind}>
+      <Icon name={icon} size="sm" className={cn("tw:mt-0.5 tw:shrink-0", tone)} />
+      <span className="tw:min-w-0 tw:text-sm">
+        <span className="tw:block tw:font-medium tw:text-foreground"><span className="tw:sr-only">{word}: </span>{title}</span>
+        {detail && <span className="tw:block tw:break-words tw:text-muted-foreground">{detail}</span>}
+      </span>
+    </li>
+  );
+}

@@ -419,3 +419,13 @@ test("a partial go live list (checksOf partial) is said as shown, never as the w
   assert.equal(done.title, "Its shown go live check is done.");
   assert.match(done.text, /Some checks aren't shown here\./);
 });
+
+// ---------------------------------------------------------------- the leftovers: Go live readiness
+test("Go live readiness (the Overview's See all dialog) is a kit card: check rows with words, partial lists said as shown", () => {
+  const cards = src("business/OverviewCards.jsx");
+  const card = cards.slice(cards.indexOf("export function GoLiveReadinessCard("), cards.indexOf("const money = "));
+  assert.match(card, /<CheckRow key=\{r\.key\}/);
+  assert.match(card, /<BodyState state="error" title="Go live readiness didn't load"/);
+  assert.doesNotMatch(card, /owner-panel|op-card|op-checks|bd-golive-/);
+  assert.doesNotMatch(src("business/shared.jsx"), /export function Check\(/);
+});
