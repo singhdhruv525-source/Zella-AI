@@ -1,7 +1,7 @@
 -- Exact rollback of sql/zella_partition_monthly_1.sql: audit_logs, notifications and automation_runs become plain tables
 -- again, as before. Every row in the partitioned table (including rows written after the migration) is copied back into
 -- the kept backup first, so no data is lost (DB-4); then the partitioned table and its partitions are dropped and the
--- backup takes its old names, indexes, foreign keys, grants and comment back. Drops zella_partitions_extend. Safe to run
+-- backup takes its old names, indexes, foreign keys, grants and comment back. Drops zella_partitions_extend and zella_partition_id_guard. Safe to run
 -- twice; refuses an unexpected state.
 begin;
 do $$ begin
@@ -50,4 +50,5 @@ begin
   end loop;
 end $$;
 drop function if exists public.zella_partitions_extend(int);
+drop function if exists public.zella_partition_id_guard();
 commit;

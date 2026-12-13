@@ -8,10 +8,12 @@
 --   1. T is renamed T_pre_partition (its indexes and primary key get a _pp suffix); it is KEPT as the backup (DB-5),
 --      locked down (no grants to anon, authenticated or public) and dropped only in a later, separately approved step.
 --   2. A new T partitioned by range (created_at), with the same columns, defaults, checks, not nulls and comments;
---      primary key (id, created_at) (a partitioned table's keys must hold the partition column; ids are random UUIDs
---      and nothing writes these tables with ON CONFLICT, checked on production 13 Dec 2026); the same indexes (names
+--      primary key (id, created_at) (a partitioned table's keys must hold the partition column; nothing writes these
+--      tables with ON CONFLICT, checked on production 13 Dec 2026), plus a trigger (zella_partition_id_guard) that keeps
+--      ids unique across all months and unchangeable, as primary key (id) did; the same indexes (names
 --      included), foreign keys, triggers, row security (forced if it was), policies and grants as before.
---   3. One partition per month from the oldest row's month to 24 months ahead, and a default partition. Every partition
+--   3. One partition per UTC month (bounds written in UTC, whatever the session's TimeZone) from the oldest row's month
+--      to 24 months ahead, and a default partition. Every partition
 --      has row security on with no policies and no grants for anon or authenticated (Supabase grants new tables to them
 --      by default), so nobody reads a partition directly; the parent's policies decide everything.
 --   4. Every row copied, then the table analyzed.
@@ -34,15 +36,35 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
+-- The primary key of a partitioned table must hold created_at, so it can't by itself stop the same id in two months.
+-- This trigger keeps ids unique across all months (and ids immutable), as primary key (id) did before. It reads the
+-- whole table (security definer: rows another business owns count too); the primary key's index (id first) serves it.
+create or replace function public.zella_partition_id_guard() returns trigger
+language plpgsql security definer set search_path = public as $g$
+declare dup boolean;
+begin
+  if tg_op = 'UPDATE' then
+    if new.id is distinct from old.id then raise exception 'ID_IMMUTABLE' using errcode = '23505'; end if;
+    return new;
+  end if;
+  execute format('select exists (select 1 from public.%I where id = $1)', tg_argv[0]) into dup using new.id;
+  if dup then raise exception 'DUPLICATE_ID: %', tg_argv[0] using errcode = '23505'; end if;
+  return new;
+end $g$;
+revoke all on function public.zella_partition_id_guard() from public, anon, authenticated;
+
 create or replace function public.zella_partitions_extend(p_months int default 24) returns int
 language plpgsql security definer set search_path = public as $f$
 declare t text; m date; last_m date; part text; n int := 0; has_rows boolean;
 begin
   if p_months is null or p_months < 1 or p_months > 60 then raise exception 'BAD_INPUT'; end if;
-  last_m := (date_trunc('month', now()) + make_interval(months => p_months))::date;
+  -- one extension at a time: two calls can't both create the same month
+  perform pg_advisory_xact_lock(hashtextextended('zella_partitions_extend', 0));
+  -- months are UTC months, whatever the caller's TimeZone (bounds below are written in UTC too)
+  last_m := (date_trunc('month', now() at time zone 'UTC') + make_interval(months => p_months))::date;
   foreach t in array array['audit_logs', 'notifications', 'automation_runs'] loop
     if (select relkind from pg_class where oid = to_regclass('public.' || t)) is distinct from 'p' then continue; end if;
-    m := (select coalesce(max(to_date(substring(c.relname from '_y(\d{4}m\d{2})$'), 'YYYY"m"MM')), date_trunc('month', now())::date)
+    m := (select coalesce(max(to_date(substring(c.relname from '_y(\d{4}m\d{2})$'), 'YYYY"m"MM')), date_trunc('month', now() at time zone 'UTC')::date)
             from pg_inherits i join pg_class c on c.oid = i.inhrelid
            where i.inhparent = ('public.' || t)::regclass and c.relname ~ '_y\d{4}m\d{2}$');
     while m <= last_m loop
@@ -51,10 +73,11 @@ begin
         if to_regclass('public.' || t || '_default') is not null then
           -- EXECUTE doesn't set FOUND: read the answer into a variable
           execute format('select exists (select 1 from public.%I where created_at >= %L and created_at < %L)',
-                         t || '_default', m, (m + interval '1 month')::date) into has_rows;
+                         t || '_default', m || ' 00:00:00+00', (m + interval '1 month')::date || ' 00:00:00+00') into has_rows;
           if has_rows then raise exception 'DEFAULT_HAS_ROWS: %, %', t, to_char(m, 'YYYY-MM'); end if;
         end if;
-        execute format('create table public.%I partition of public.%I for values from (%L) to (%L)', part, t, m, (m + interval '1 month')::date);
+        execute format('create table public.%I partition of public.%I for values from (%L) to (%L)', part, t,
+                       m || ' 00:00:00+00', (m + interval '1 month')::date || ' 00:00:00+00');
         execute format('alter table public.%I enable row level security', part);
         execute format('revoke all on public.%I from public, anon, authenticated', part);
         n := n + 1;
@@ -83,7 +106,7 @@ begin
        or (select count(*) from pg_index where indrelid = ('public.' || t)::regclass and indisunique) <> 1
        or not exists (select 1 from pg_constraint where conrelid = ('public.' || t)::regclass and contype = 'p'
                        and pg_get_constraintdef(oid) = 'PRIMARY KEY (id)')
-       or not (select attnotnull from pg_attribute where attrelid = ('public.' || t)::regclass and attname = 'created_at')
+       or not coalesce((select attnotnull from pg_attribute where attrelid = ('public.' || t)::regclass and attname = 'created_at' and not attisdropped), false)
        or exists (select 1 from pg_constraint where contype = 'f' and confrelid = ('public.' || t)::regclass)
        or exists (select 1 from pg_depend d join pg_rewrite rw on rw.oid = d.objid
                    where d.refobjid = ('public.' || t)::regclass and rw.ev_class <> ('public.' || t)::regclass) then
@@ -117,13 +140,14 @@ begin
     if tbl_comment is not null then execute format('comment on table public.%I is %L', t, tbl_comment); end if;
 
     -- 3. the months, and the default partition
-    execute format('select date_trunc(''month'', min(created_at))::date from public.%I', old) into first_m;
-    first_m := least(coalesce(first_m, date_trunc('month', now())::date), date_trunc('month', now())::date);
-    last_m := (date_trunc('month', now()) + interval '24 months')::date;
+    execute format('select date_trunc(''month'', min(created_at) at time zone ''UTC'')::date from public.%I', old) into first_m;
+    first_m := least(coalesce(first_m, date_trunc('month', now() at time zone 'UTC')::date), date_trunc('month', now() at time zone 'UTC')::date);
+    last_m := (date_trunc('month', now() at time zone 'UTC') + interval '24 months')::date;
     m := first_m;
     while m <= last_m loop
       part := format('%s_y%s', t, to_char(m, 'YYYY"m"MM'));
-      execute format('create table public.%I partition of public.%I for values from (%L) to (%L)', part, t, m, (m + interval '1 month')::date);
+      execute format('create table public.%I partition of public.%I for values from (%L) to (%L)', part, t,
+                     m || ' 00:00:00+00', (m + interval '1 month')::date || ' 00:00:00+00');
       m := (m + interval '1 month')::date;
     end loop;
     execute format('create table public.%I partition of public.%I default', t || '_default', t);
@@ -132,6 +156,9 @@ begin
     foreach d in array idx_defs loop execute d; end loop;
     foreach d in array fk_defs loop execute d; end loop;
     foreach d in array trg_defs loop execute d; end loop;
+    -- an id stays unique across every month, as the plain table's primary key (id) guaranteed
+    execute format('create trigger zella_partition_id_guard before insert or update of id on public.%I'
+                   ' for each row execute function public.zella_partition_id_guard(%L)', t, t);
 
     -- row security and policies, as before
     execute format('alter table public.%I enable row level security', t);

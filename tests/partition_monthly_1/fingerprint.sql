@@ -10,7 +10,7 @@ select t, md5(concat_ws(' | ',
   (select string_agg(policyname || permissive || array_to_string(roles, ',') || cmd || coalesce(qual, '') || coalesce(with_check, ''), ',' order by policyname)
      from pg_policies where schemaname = 'public' and tablename = c.relname),
   (select string_agg(x::text, ',' order by x::text) from unnest(c.relacl) x),
-  (select string_agg(tgname || pg_get_triggerdef(oid), ',' order by tgname) from pg_trigger where tgrelid = c.oid and not tgisinternal),
+  (select string_agg(tgname || pg_get_triggerdef(oid), ',' order by tgname) from pg_trigger where tgrelid = c.oid and not tgisinternal and tgname <> 'zella_partition_id_guard'),
   c.relrowsecurity, c.relforcerowsecurity, obj_description(c.oid, 'pg_class'),
   case when :'mode' = 'parent' then '' else c.relkind::text || (select pg_get_constraintdef(oid) from pg_constraint where conrelid = c.oid and contype = 'p') end
 )) || ' rows=' || (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from public.%I', t), false, true, '')))[1]::text

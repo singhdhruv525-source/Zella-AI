@@ -35,7 +35,7 @@ after=$(fp plain)
 [ "$before" = "$after" ] && echo "PASS the rollback runs twice and restores the three tables exactly" \
   || { echo "FAIL rollback differs:"; diff <(echo "$before") <(echo "$after"); fails=$((fails + 1)); }
 [ -z "$($P -d "$DB" -c "select 1 from pg_class where relname like '%\_pre\_partition' or relname like '%\_y20%m%' limit 1")" ] && \
-  [ -z "$($P -d "$DB" -c "select 1 from pg_proc where proname = 'zella_partitions_extend'")" ] && echo "PASS no partition, backup or helper is left" \
+  [ -z "$($P -d "$DB" -c "select 1 from pg_proc where proname in ('zella_partitions_extend', 'zella_partition_id_guard')")" ] && echo "PASS no partition, backup or helper is left" \
   || { echo "FAIL something was left behind"; fails=$((fails + 1)); }
 # an unexpected shape is refused
 $P -d "$DB" -c "create unique index zz_test_unique on public.notifications (business_id, title)" > /dev/null

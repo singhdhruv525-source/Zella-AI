@@ -12,11 +12,16 @@ do $$ declare r record; begin
   for r in select c.relname, c.relrowsecurity from pg_inherits i join pg_class c on c.oid = i.inhrelid
             where i.inhparent in ('public.audit_logs'::regclass, 'public.notifications'::regclass, 'public.automation_runs'::regclass) loop
     if not r.relrowsecurity then raise exception 'row security off on %', r.relname; end if;
-    if has_table_privilege('anon', 'public.' || r.relname, 'select') or has_table_privilege('authenticated', 'public.' || r.relname, 'select')
-       or has_table_privilege('authenticated', 'public.' || r.relname, 'insert') then raise exception 'API role can reach %', r.relname; end if;
+    -- no grant of any kind to anon, authenticated or public
+    if exists (select 1 from pg_class c, aclexplode(c.relacl) a where c.oid = ('public.' || r.relname)::regclass
+                and (a.grantee = 0 or a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated')))) then
+      raise exception 'API role has a grant on %', r.relname; end if;
     if exists (select 1 from pg_policies where schemaname = 'public' and tablename = r.relname) then raise exception 'policy on %', r.relname; end if;
   end loop;
-  if has_table_privilege('authenticated', 'public.audit_logs_pre_partition', 'select') then raise exception 'backup readable'; end if;
+  if exists (select 1 from pg_class c, aclexplode(c.relacl) a
+              where c.oid in ('public.audit_logs_pre_partition'::regclass, 'public.notifications_pre_partition'::regclass, 'public.automation_runs_pre_partition'::regclass)
+                and (a.grantee = 0 or a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated')))) then
+    raise exception 'a backup has a grant for anon, authenticated or public'; end if;
 end $$;
 select 'PASS every partition and the backup are closed to anon and signed-in users (row security on, no grants, no policies)';
 -- the parent's rules still decide: Alpha's owner reads Alpha's notifications, Beta's owner none of them
@@ -53,8 +58,11 @@ end $$;
 select 'PASS a new row lands in its month (not the default), and the same-business trigger still refuses a cross-business run';
 -- extending: missing months are added, closed like the rest; a month whose rows sit in the default is refused
 do $$ declare n int; begin
-  n := public.zella_partitions_extend(30);
-  if n <> 18 then raise exception 'expected 18 new months (6 per table), got %', n; end if;
+  -- the months missing up to now + 30 (in UTC), counted from what exists rather than assumed
+  select count(*) * 3 into n from generate_series(date_trunc('month', now() at time zone 'UTC')::date,
+                                                  (date_trunc('month', now() at time zone 'UTC') + interval '30 months')::date, interval '1 month') g
+   where to_regclass('public.audit_logs_y' || to_char(g, 'YYYY"m"MM')) is null;
+  if public.zella_partitions_extend(30) <> n then raise exception 'expected % new months', n; end if;
   if has_table_privilege('authenticated', 'public.audit_logs_y' || to_char(now() + interval '30 months', 'YYYY"m"MM'), 'select') then raise exception 'new month readable'; end if;
   insert into public.notifications (business_id, type, title, created_at) values ('b3000000-0000-0000-0000-0000000000a1', 'far', 'Far', now() + interval '40 months');
   begin
@@ -64,4 +72,31 @@ do $$ declare n int; begin
   end;
 end $$;
 select 'PASS extending adds the missing months closed like the rest, and refuses a month whose rows sit in the default partition';
+-- an id stays unique across months, and can't be changed
+do $$ declare v uuid; begin
+  select id into v from public.audit_logs limit 1;
+  begin
+    insert into public.audit_logs (id, business_id, action, created_at) values (v, 'b3000000-0000-0000-0000-0000000000a1', 'dup', now() - interval '200 days');
+    raise exception 'a duplicate id in another month was accepted';
+  exception when unique_violation then if sqlerrm not like 'DUPLICATE_ID%' then raise; end if;
+  end;
+  begin
+    update public.audit_logs set id = gen_random_uuid() where id = v;
+    raise exception 'an id was changed';
+  exception when unique_violation then if sqlerrm <> 'ID_IMMUTABLE' then raise; end if;
+  end;
+end $$;
+select 'PASS an id stays unique across months (DUPLICATE_ID) and can''t be changed (ID_IMMUTABLE)';
+-- month bounds are UTC months whatever the session's time zone: months added from a UTC+14 session still start at
+-- 00:00 UTC, so a row at that instant lands in its own month
+set local timezone = 'Pacific/Kiritimati';
+do $$ declare m timestamptz := (date_trunc('month', now() at time zone 'UTC') + interval '32 months') at time zone 'UTC'; part text; begin
+  perform public.zella_partitions_extend(33);
+  insert into public.notifications (business_id, type, title, created_at) values ('b3000000-0000-0000-0000-0000000000a1', 'tz', 'TZ', m);
+  select c.relname into part from public.notifications n join pg_class c on c.oid = n.tableoid where n.type = 'tz';
+  if part <> 'notifications_y' || to_char(m at time zone 'UTC', 'YYYY"m"MM') then raise exception 'a row at % UTC landed in %', m at time zone 'UTC', part; end if;
+end $$;
+reset timezone;
+select 'PASS months are UTC months whatever the session''s time zone';
+
 rollback;
