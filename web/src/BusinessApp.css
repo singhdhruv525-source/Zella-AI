@@ -1017,7 +1017,19 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-person strong { display: block; color: var(--ba-text); font-size: 13px; font-weight: 600; }
 .ba-person small { display: block; color: var(--ba-muted); font-size: 12px; }
 .ba-avatar.sm { width: 30px; height: 30px; font-size: 11px; }
+/* a steady tint per person (avatarHue in BusinessUI.jsx) */
+.ba-avatar.hue-0 { background: var(--zella-primary-soft); color: var(--zella-primary); }
+.ba-avatar.hue-1 { background: var(--zella-info-bg); color: var(--zella-info); }
+.ba-avatar.hue-2 { background: var(--zella-success-bg); color: var(--zella-success); }
+.ba-avatar.hue-3 { background: var(--zella-warning-bg); color: var(--zella-warning); }
+.ba-avatar.hue-4 { background: var(--zella-danger-bg); color: var(--zella-danger); }
+.ba-avatar.hue-5 { background: var(--zella-subtle); color: var(--zella-text-2); }
+/* Leads pipeline: a lead card shows the person's tint beside their name; an empty column says so in words */
+.ba-lead-who { display: inline-flex; align-items: center; gap: var(--zella-space-2); min-width: 0; }
+.ba-lead-who strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ba-board-empty { border: 1px dashed var(--zella-border-strong); border-radius: var(--zella-radius-md); padding: var(--zella-space-3); text-align: center; font-size: var(--zella-text-sm); }
 .ba-flag { color: var(--ba-warning); font-weight: 600; }
+.ba-flag.danger { color: var(--ba-danger); }   /* overdue: late, not just a heads up */
 
 .ba-detail { display: flex; flex-direction: column; gap: 14px; padding: 4px 22px 18px; }
 .ba-detail h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
@@ -1060,6 +1072,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-threads small { display: block; overflow: hidden; color: var(--ba-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-thread-icon { width: 30px; height: 30px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; background: var(--ba-primary-soft); color: var(--ba-primary); }
 .ba-thread-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--ba-muted); font-size: 12px; }
+@media (max-width: 600px) { .ba-message-threads li { flex-wrap: wrap; } .ba-message-threads .ba-thread-meta { flex-basis: 100%; padding-left: 42px; } }   /* the Messages list only */
 
 .ba-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .ba-stack-1 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
@@ -1392,14 +1405,13 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-ev.short .ba-ev-who { display: none; }
 
 /* Leads: pipeline board */
-.ba-lead-tools { margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
+.ba-lead-tools { position: relative; z-index: 5; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }   /* above the table, so the Columns menu opens over it */
 .ba-board { display: grid; grid-template-columns: repeat(5, minmax(210px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
 .ba-board-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-card); background: var(--ba-alt); }
 .ba-board-col > header { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
 .ba-board-col > header strong { font-size: 13px; }
 .ba-board-col > header span { min-width: 22px; padding: 1px 7px; border-radius: 10px; background: var(--ba-subtle); color: var(--ba-muted); font-size: 11.5px; text-align: center; }
 .ba-board-list { display: flex; flex-direction: column; gap: 8px; }
-.ba-board-empty { padding: 8px 2px; }
 .ba-lead { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-md); background: var(--ba-surface); font: inherit; text-align: left; cursor: pointer; }
 .ba-lead:hover { border-color: var(--ba-border-strong); box-shadow: var(--ba-shadow-1); }
 .ba-lead.overdue { border-left: 3px solid var(--ba-danger); }
@@ -1435,16 +1447,34 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-inbox-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .ba-inbox-line strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-inbox-line time { flex-shrink: 0; color: var(--ba-muted); font-size: 11.5px; }
-.ba-inbox-row.unread strong { font-weight: 750; }
+.ba-inbox-row.unread strong { font-weight: 600; }
+.ba-inbox-unread { flex-shrink: 0; margin-left: auto; align-self: center; }
+.ba-inbox-unread + time { margin-left: 8px; }
 .ba-inbox-row small { overflow: hidden; color: var(--ba-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-inbox-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.ba-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ba-primary); }
+/* who the row is (tinted initials) with the channel as a small badge on the corner, like the big inbox tools */
+.ba-inbox-who { position: relative; flex-shrink: 0; width: 36px; height: 36px; }
+.ba-inbox-who .ba-avatar { width: 36px; height: 36px; }
+.ba-inbox-badge { position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--zella-card); color: var(--ba-muted); box-shadow: 0 0 0 1px var(--ba-border); }
+.ba-inbox-badge .ba-icon { font-size: 13px; }
+.ba-inbox-badge.bad { color: var(--zella-danger); }
+.ba-inbox-choose { display: grid; place-items: center; min-height: 320px; height: 100%; padding: 24px; }
+.ba-dot.ba-inbox-unread { width: 8px; height: 8px; border-radius: 50%; background: var(--ba-primary); }
 .ba-inbox-detail { min-width: 0; max-height: 72vh; overflow-y: auto; }
 .ba-inbox-pane { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .ba-inbox-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .ba-inbox-head small { display: flex; align-items: center; gap: 4px; color: var(--ba-muted); font-size: 12px; }
 .ba-inbox-back { display: none; }
 .ba-inbox-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* the reading pane: who, then the contact buttons and the three dots menu; the properties as pill pickers */
+.ba-inbox-person { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 220px; }
+.ba-inbox-person > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ba-inbox-person .ba-avatar { width: 40px; height: 40px; flex-shrink: 0; }
+.ba-inbox-actions { display: flex; align-items: center; gap: 6px; }
+.ba-inbox-actions .ba-icon-btn { width: 32px; padding: 0; justify-content: center; }
+.ba-inbox-handling { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--ba-border); border-radius: var(--zella-radius-sm); background: var(--zella-alt); }
+.ba-inbox-props { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+@media (max-width: 860px) { .ba-inbox-actions .ba-icon-btn { width: 44px; height: 44px; min-height: 44px; } .ba-inbox-actions .bd-row-more { width: 44px; height: 44px; min-height: 44px; } }
 .ba-thread { display: flex; flex-direction: column; gap: 8px; max-height: 340px; padding: 4px 2px; overflow-y: auto; }
 .ba-msg { align-self: flex-start; max-width: 80%; padding: 8px 12px; border-radius: 12px; background: var(--ba-subtle); }
 .ba-msg.mine { align-self: flex-end; background: var(--ba-primary-soft); }
@@ -1648,14 +1678,39 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .td-date input { border: 0; outline: none; background: transparent; color: var(--ba-text); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
 .td-date:focus-within { border-color: var(--ba-primary); box-shadow: 0 0 0 3px var(--ba-primary-ring); }
 
-.td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 16px; margin-bottom: 16px; }
-.td-kpi { display: flex; align-items: center; gap: 12px; padding: 16px 20px; }
-/* a small icon in the muted text colour, no coloured tile */
-.td-kpi-icon { width: 24px; height: 24px; display: grid; place-items: center; flex-shrink: 0; color: var(--zella-text-faint); }
+.td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 16px; margin-bottom: 16px; }
+/* a number card: a small tinted icon tile beside the label, the number below, the change under it (owner, 13 Dec 2026) */
+.td-kpi { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 16px 20px; }
+.td-kpi-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--zella-radius-sm); background: var(--zella-primary-soft); color: var(--zella-primary); }
 .td-kpi-icon .ba-icon { font-size: 18px; }
+/* a tile's tone says what the number means (Leads: new, in progress, overdue, converted); the plain tile is Today's */
+.td-kpi-icon.tone-info { background: var(--zella-info-bg); color: var(--zella-info); }
+.td-kpi-icon.tone-warning { background: var(--zella-warning-bg); color: var(--zella-warning); }
+.td-kpi-icon.tone-danger { background: var(--zella-danger-bg); color: var(--zella-danger); }
+.td-kpi-icon.tone-success { background: var(--zella-success-bg); color: var(--zella-success); }
+.ba-lead-kpis { margin-bottom: 16px; }
+.ba-table td.col-actions, .ba-table th.col-actions { width: 1%; white-space: nowrap; text-align: right; }
+.ba-lead-table .ba-phone-only { display: none; }
+.ba-lead-sortpick { display: none; }
+@media (max-width: 767px) { .ba-lead-sortpick { display: inline-flex; } }
+.ba-lead-table .ba-person > div { min-width: 0; }
+.ba-lead-table .ba-cell-truncate { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 767px) {   /* a phone folds source and follow up under the name, so the table never scrolls sideways */
+  .ba-lead-table .ba-wide { display: none; }
+  .ba-lead-table .zv-col-select { display: none; }   /* selecting many is a desk task; a phone acts on one lead */
+  .ba-lead-panel .zv-bulkbar { display: none; }   /* and a selection made at desk width can't be acted on unseen */
+  .ba-lead-tools .zv-colmenu { display: none; }   /* the detail columns fold under the name here, whatever is chosen */
+  .ba-lead-head .ba-segment button { min-height: var(--zella-tap-min); }
+  .ba-lead-table .ba-phone-only { display: block; }
+  .ba-lead-kpis .td-trend { display: none; }
+  .ba-lead-table .col-actions .ba-btn { min-width: var(--zella-tap-min); min-height: var(--zella-tap-min); padding: 0; justify-content: center; }
+  .ba-lead-table .col-actions .ba-btn-label { display: none; }
+}
 .td-kpi-body { min-width: 0; }
-.td-kpi-label { display: block; color: var(--ba-muted); font-size: 13px; font-weight: 500; }
-.td-kpi-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 4px; }
+.td-kpi > .td-kpi-body:first-child { grid-column: 1 / -1; }   /* a card with no icon tile (Spam protection page) uses the full width */
+.td-kpi-label { display: flex; align-items: center; min-height: 32px; color: var(--ba-muted); font-size: 13px; font-weight: 500; line-height: 1.3; }
+.td-kpi-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 2px; }
+.td-kpi-failed { font-size: 15px; font-weight: 500; color: var(--ba-muted); }
 .td-kpi .ba-kpi-value { margin: 0; font-size: 32px; font-weight: 500; letter-spacing: 0; }
 .td-trend { display: inline; min-width: 0; color: var(--ba-muted); font-size: 12px; font-weight: 500; }
 .td-trend .ba-icon { font-size: 14px; vertical-align: -3px; margin-right: 2px; }
@@ -1721,6 +1776,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
   .td-head .ba-page-actions .td-date { flex: 1 1 100%; }
   .td-head .ba-page-actions .ba-btn:not(.ghost) { flex: 1 1 0; justify-content: center; }
   .td-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .td-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }   /* an odd last card spans the row, no hole */
   .td-kpi { padding: 12px 16px; gap: 8px; }
   .td-kpi .ba-kpi-value { font-size: 24px; }
   /* the reservations table folds guests, table and staff under the name and drops the notes, so it fits (change 26) */
@@ -2330,3 +2386,6 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
 @media (prefers-reduced-motion: reduce) { .ul-ring-fill { transition: none; } }
 .ba-auth-legal { margin: 18px 0 0; text-align: center; font-size: 12.5px; color: var(--ba-muted); }
 .ba-auth-legal a { color: inherit; }
+/* Today's table layout while a refresh reads it again: the last plan, dimmed, marked busy (never shown as current) */
+.td-layout-busy { opacity: 0.6; }
+@media (prefers-reduced-motion: no-preference) { .td-layout-busy { transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1); } }

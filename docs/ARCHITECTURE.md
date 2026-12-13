@@ -440,6 +440,15 @@ The table below lists each requirement and how it is checked. Composite keys are
 - **REQ-CRM-ISO-02** A custom field or record type created by A never appears in B. Industry defaults are copied
   into a business as its own rows (or read as platform templates); business changes never write back to the template.
 - **REQ-CRM-ISO-03** Duplicate detection, merging and search run **inside one business only**.
+- **REQ-CRM-ISO-04** The CRM's long lists are searched, filtered, sorted, counted and paged **by the database**,
+  inside one business, never by loading rows into the browser (SCL-1). Leads use `zella_leads_page_sorted` (sort by
+  name, date added, last contacted or next follow up, either way) and Clients use `zella_clients_page` (search by name,
+  company, email or phone typed any way; source filter; sort by name, date added or last contacted), both in
+  `sql/zella_crm_sorted_pages.sql`; inbox, records and calls use the Batch 3 functions (`sql/zella_batch3_pagination.sql`).
+  All are security invoker (row security applies as it does to the screens), refuse a business the caller isn't a
+  member of, and page by keyset cursor: (value missing, value, id), missing values last whichever the direction, so
+  while nothing changes a row never repeats or is skipped. A row whose sort value changes while someone is between
+  pages (last contacted, next follow up) moves in the order for that pass; the default order (date added) never moves. `zella_leads_page` stays until the web app no longer calls it (expand, then contract).
 
 ### 6.6 Communication isolation: calls, SMS, email
 
@@ -568,6 +577,13 @@ blocked (that address could be shared with Vapi's own requests).
 **Time limits on server function database calls (`BE-3`).** Every database client an edge function makes gives up
 after 20 seconds (`_shared/timeout_fetch.ts`, passed to supabase-js as its fetch), answered as a failure, instead of
 waiting until the platform stops the function. voice-rules and document-link keep their own shorter limits.
+
+**The "Continue my plan" email link decides in the database (`ARC-2`, `NN-6`, backend check 13 Dec 2026).** The
+continue-plan edge function checks the signed link and the rate limits, then calls one server-only function,
+`zella_continue_plan_link(business, cancellation date, continue?, user agent)` (`sql/zella_continue_plan_link.sql`,
+built, not applied). It reads the business, refuses a link whose cancellation is no longer the scheduled one, and on
+continue clears the cancellation and writes the audit row in the same transaction. Stripe follows through the trigger on
+`businesses`, as for every other change of `cancel_at`.
 
 ### 6.8 Appointment isolation and double-booking protection
 

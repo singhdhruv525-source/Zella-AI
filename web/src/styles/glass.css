@@ -122,7 +122,7 @@ html[data-zella-theme="glass"]:has(.ba-root, .owner-app) :is(.ba-content > *, .b
 html[data-zella-theme="glass"]:has(.owner-app) .owner-app :is(.owner-page > *, .owner-content > :not(.owner-page)) { animation-fill-mode: backwards; }
 
 /* menus, dialogs and the notification panel sit over other content: nearly solid */
-html[data-zella-theme="glass"]:has(.ba-root, .owner-app) :is(.owner-modal, .ba-modal, .zs-dialog, .ba-bell-panel, .ba-toast, .owner-bell-panel, .ba-menu, .ba-picklist, .zs-mobile, .ba-modal-head) {
+html[data-zella-theme="glass"]:has(.ba-root, .owner-app) :is(.owner-modal, .ba-modal, .zs-dialog, .ba-bell-panel, .ba-toast, .owner-bell-panel, .ba-menu, .ba-picklist, .zs-mobile, .ba-modal-head, .zv-colmenu-panel, .zv-bulkbar) {
   background: var(--glass-solid);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
