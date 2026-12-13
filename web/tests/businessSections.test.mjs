@@ -70,9 +70,8 @@ test("the page: a header card and one row of the sections in their order, the Ov
 });
 
 // Design review (1 Dec 2026)
-test("one honest status on the page and in the preview; coral only when Zella Voice answers", () => {
-  const d = src("BusinessDetails.jsx"), pv = src("admin/spaces/BusinessPreview.jsx");
-  assert.match(pv, /statusOf\(checks, (r|data\.receptionist)\?\.status\)/);
+test("one honest status on the page; coral only when Zella Voice answers", () => {
+  const d = src("BusinessDetails.jsx");
   // the page's header reads the same status (business/header.js); its Live is the success badge, with words (UX-14)
   const h = src("business/header.js");
   assert.match(h, /const receptionist = data\?\.receptionist\?\.status;/);

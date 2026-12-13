@@ -3,7 +3,6 @@
 // checks (goLiveRows in goLiveReadiness.js): a step the server sent no checks for is "unknown", never done, and the
 // next step never says "every check is done" or "all set" while a step wasn't checked (UX-1, BIZ-5, NN-11). The bar's
 // Next and the card always name the same step: both come from firstOpen. Pure: web/tests/businessJourney.test.mjs.
-import { DETAIL_TABS } from "./tabs.js";
 import { goLiveRows } from "./goLiveReadiness.js";
 
 // each step and the go live check keys it is made of; a check the journey doesn't list (payment, or one the server
@@ -25,53 +24,11 @@ const rank = (key) => {
   return i * 100 + (j === -1 ? 99 : j);
 };
 const rowsOf = (rows) => (Array.isArray(rows) ? rows : []);
-// the first check that isn't done, in the journey's order, or null
-const firstOpen = (rows) => rowsOf(rows).filter((r) => !r.ok).sort((a, b) => rank(a.key) - rank(b.key))[0] ?? null;
 const stepStates = (rows) => new Map(JOURNEY.filter((s) => s.key !== "live").map((s) => {
   const got = rowsOf(rows).filter((r) => stepOf(r.key) === s.key);
   return [s.key, !got.length ? "unknown" : got.every((r) => r.ok) ? "done" : "todo"];
 }));
 
-// rows: goLiveRows(...).rows or null; live: the server's live flag (false for a suspended or canceled business,
-// checksOf). Each step: "done", "now" (the step of the next step's check), "todo", "unknown" or, for Live,
-// "marked" (the server marks it live while checks are open or unseen).
-export function journeyOf(rows, live) {
-  const states = stepStates(rows);
-  const open = firstOpen(rows);
-  const anyUnknown = [...states.values()].includes("unknown");
-  // the server marks a business live from its setup status alone: Live is done only once every check is done too,
-  // otherwise "marked" (Marked live), so the bar never shows Live done ahead of open steps (design review, UX-1)
-  states.set("live", live !== true ? "todo" : open || anyUnknown ? "marked" : "done");
-  const nowKey = open ? stepOf(open.key) : !anyUnknown && live !== true ? "live" : null;
-  return JOURNEY.map(({ key, label }) => ({ key, label, state: key === nowKey ? "now" : states.get(key) }));
-}
-
-// the business page tab that fixes each check; setup steps go back to the setup wizard
-const FIX = {
-  owner: "people", identity: "overview", phone: "phone", voice: "phone", test_call: "phone", receptionist: "receptionist",
-  transfer: "receptionist", knowledge: "receptionist", automations: "automations", payment: "billing",
-};
-const SETUP = new Set(["steps", "hours", "records", "capabilities"]);
-const tabLabel = (slug) => (DETAIL_TABS.find((t) => t.slug === slug)?.label ?? "Overview").replace(" & ", " and ");
-const OPEN = { action: { open: true }, button: "Open full page" };
-
-// The one next step, in the server's own words, and what fixes it: { title, note, action, button }.
-// ctx: { state: "suspended" | "cancelled" | null, setupDone } from checksOf. A suspended or canceled business gets no
-// fix: it says so and opens its page.
-export function nextStepOf(rows, live, ctx = {}) {
-  if (ctx.state === "cancelled") return { title: "Canceled", note: "This business has ended", ...OPEN };
-  if (ctx.state === "suspended") return { title: "Suspended", note: "Reactivate it from Manage first", ...OPEN };
-  if (!rowsOf(rows).length) return { title: "Not checked yet", note: "Checks aren't available for this business right now", ...OPEN };
-  const first = firstOpen(rows);
-  if (!first) {
-    if ([...stepStates(rows).values()].includes("unknown")) return { title: "Some checks aren't shown", note: "Open the full page to see every check", ...OPEN };
-    return live === true ? { title: "All set", note: "Answering calls", ...OPEN } : { title: "Ready to go live", note: "Every check is done", ...OPEN };
-  }
-  const note = first.detail || "Not yet";
-  if (SETUP.has(first.key)) return { title: first.title, note, action: { setup: true }, button: ctx.setupDone ? "Edit setup" : "Continue setup" };
-  const tab = FIX[first.key] ?? "overview";
-  return { title: first.title, note, action: { tab }, button: `Open ${tabLabel(tab)}` };
-}
 
 const SETUP_DONE = ["testing", "ready", "active", "paused"];
 

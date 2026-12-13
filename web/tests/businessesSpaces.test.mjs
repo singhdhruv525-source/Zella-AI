@@ -197,6 +197,7 @@ test("owner, 13 Dec 2026: the industry chips left with the Businesses rebuild (D
   const { existsSync } = await import("node:fs");
   assert.equal(existsSync(new URL("../src/admin/spaces/IndustryFilterChips.jsx", import.meta.url)), false);
   assert.doesNotMatch(src("admin/spaces/spaces.css"), /\.sp-ind-/);
-  // BusinessPreview stays: BusinessDetails uses its JourneyBar and NextStep
-  assert.match(src("BusinessDetails.jsx"), /import \{ JourneyBar, NextStep \} from "\.\/admin\/spaces\/BusinessPreview\.jsx"/);
+  // the desk preview went with the kit business page (the page no longer uses its JourneyBar or NextStep): no leftovers
+  assert.equal(existsSync(new URL("../src/admin/spaces/BusinessPreview.jsx", import.meta.url)), false);
+  assert.doesNotMatch(src("business/locations.js"), /export function previewLocations/);
 });
