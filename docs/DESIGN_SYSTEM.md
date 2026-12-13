@@ -446,6 +446,15 @@ these; pages still on their own pieces (for example `LoadState` in `BusinessSche
 - **Plain words for codes** (`web/src/copy/plainWords.js`): `setupStageWords` turns `businesses.onboarding_status`
   into words ("Business details saved"); an unknown code reads "Setup in progress", never the code.
 
+## Number cards (owner, 13 Dec 2026: "nothing should be plain")
+
+Every number card has a small tinted icon tile (`--zella-primary-soft` behind a `--zella-primary` icon, 32 px,
+`--zella-radius-sm`) beside its label, with the number below and its change under it. This replaces the 25 Nov 2026 rule
+of a small grey icon with no tile. Done on Today's cards (`.td-kpi-icon`); the other CRM pages' `crm-kpi-glyph` moves to the tile in the next pull
+request (#780, `styles/crm-look.css`); the admin dashboard's
+metric cards change in the admin page pass, and until then they keep their current look. A card that failed to load says "Couldn't load"; one whose
+source isn't set up says "Not set up yet"; neither ever shows "Not available". No change line under two empty weeks.
+
 ## Shared components (every new admin page uses these)
 
 All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styles/components.css`.
@@ -546,7 +555,8 @@ for dialogs that open outside it), so the CRM does not change. A shared componen
   heads, code lines, small notes).
 - **Icons (A1):** Refresh, New, Add, Back, Continue, Close and every tick are Material Symbols (`refresh`, `add`,
   `arrow_back`, `arrow_forward`, `close`, `check`, `priority_high`), never typed symbols; the words stay.
-- **Stat icons and the selected card (A11, A39):** stat icons are plain grey at 22px with no coloured tile; the
+- **Stat icons and the selected card (A11, A39):** stat icons are plain grey at 22px with no coloured tile until the
+  admin pass moves them to tinted tiles ("Number cards", 13 Dec 2026); the
   selected count card is the soft tint with a hairline, like the selected tab.
 - **Danger (A12, A13):** a danger action on a row or card is a quiet button with red text (36px, border
   `--zella-border-strong`); only the confirm button in its dialog is full red, and the dialog keeps its normal border.
@@ -717,7 +727,7 @@ Classic and the Zella Voice theme stay; no feature, section or order changed.
 - **The accent means today or current:** `--crm-accent` is the look's primary (mocha in Classic, copper or the
   picture's copper in Glass) and coral `#FF4F2E` in the Zella Voice theme, where the primary is midnight.
 - **Icons:** number cards carry a 16px icon in the faint text colour next to the label (`.crm-kpi-label`,
-  `.crm-kpi-glyph`), never a coloured tile (Calendar, Tables, Spam protection, the check ins columns). Icons in lists
+  `.crm-kpi-glyph`); since 13 Dec 2026 that icon sits in a tinted tile (see "Number cards"). Icons in lists
   (`.ba-thread-icon`: Integrations cards, Inbox, Messages and other rows) sit in a neutral `--zella-subtle` box with
   secondary text; red (`.bad`) stays only for failed or missed.
 - **Charts:** soft grey bars (the text colour at 50%) with the latest day or today in the accent: Spam protection's
@@ -751,8 +761,8 @@ and the Zella Voice brand are kept; no feature, section or order changed. Files:
 Today section of `web/src/BusinessApp.css`, and `web/src/styles/crm-polish.css` (every rule scoped to the CRM root,
 loaded last from `web/src/main.jsx`).
 
-- **Number cards:** a label, the figure (32px, weight 500, tabular) and its change; a small 18px icon in the faint
-  text colour, no coloured tile.
+- **Number cards:** a label, the figure (32px, weight 500, tabular) and its change; the icon sits in a tinted tile
+  since 13 Dec 2026 (see "Number cards", which replaces the earlier plain icon).
 - **Colour means something:** list and feed icons sit in a neutral 32px box (`--zella-subtle`, secondary text);
   only a missed call (danger) and a call handed to a person (warning) keep a colour. "To review" counts are plain
   danger text, not a bubble. The top guests mark uses the secondary text colour.

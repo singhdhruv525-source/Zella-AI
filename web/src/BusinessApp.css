@@ -1648,14 +1648,16 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .td-date input { border: 0; outline: none; background: transparent; color: var(--ba-text); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
 .td-date:focus-within { border-color: var(--ba-primary); box-shadow: 0 0 0 3px var(--ba-primary-ring); }
 
-.td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 16px; margin-bottom: 16px; }
-.td-kpi { display: flex; align-items: center; gap: 12px; padding: 16px 20px; }
-/* a small icon in the muted text colour, no coloured tile */
-.td-kpi-icon { width: 24px; height: 24px; display: grid; place-items: center; flex-shrink: 0; color: var(--zella-text-faint); }
+.td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 16px; margin-bottom: 16px; }
+/* a number card: a small tinted icon tile beside the label, the number below, the change under it (owner, 13 Dec 2026) */
+.td-kpi { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 16px 20px; }
+.td-kpi-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--zella-radius-sm); background: var(--zella-primary-soft); color: var(--zella-primary); }
 .td-kpi-icon .ba-icon { font-size: 18px; }
 .td-kpi-body { min-width: 0; }
-.td-kpi-label { display: block; color: var(--ba-muted); font-size: 13px; font-weight: 500; }
-.td-kpi-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 4px; }
+.td-kpi > .td-kpi-body:first-child { grid-column: 1 / -1; }   /* a card with no icon tile (Spam protection page) uses the full width */
+.td-kpi-label { display: flex; align-items: center; min-height: 32px; color: var(--ba-muted); font-size: 13px; font-weight: 500; line-height: 1.3; }
+.td-kpi-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 2px; }
+.td-kpi-failed { font-size: 15px; font-weight: 500; color: var(--ba-muted); }
 .td-kpi .ba-kpi-value { margin: 0; font-size: 32px; font-weight: 500; letter-spacing: 0; }
 .td-trend { display: inline; min-width: 0; color: var(--ba-muted); font-size: 12px; font-weight: 500; }
 .td-trend .ba-icon { font-size: 14px; vertical-align: -3px; margin-right: 2px; }
@@ -1721,6 +1723,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
   .td-head .ba-page-actions .td-date { flex: 1 1 100%; }
   .td-head .ba-page-actions .ba-btn:not(.ghost) { flex: 1 1 0; justify-content: center; }
   .td-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .td-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }   /* an odd last card spans the row, no hole */
   .td-kpi { padding: 12px 16px; gap: 8px; }
   .td-kpi .ba-kpi-value { font-size: 24px; }
   /* the reservations table folds guests, table and staff under the name and drops the notes, so it fits (change 26) */
@@ -2330,3 +2333,6 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
 @media (prefers-reduced-motion: reduce) { .ul-ring-fill { transition: none; } }
 .ba-auth-legal { margin: 18px 0 0; text-align: center; font-size: 12.5px; color: var(--ba-muted); }
 .ba-auth-legal a { color: inherit; }
+/* Today's table layout while a refresh reads it again: the last plan, dimmed, marked busy (never shown as current) */
+.td-layout-busy { opacity: 0.6; }
+@media (prefers-reduced-motion: no-preference) { .td-layout-busy { transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1); } }
