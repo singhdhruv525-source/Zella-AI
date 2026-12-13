@@ -2,4 +2,4 @@
 # writer, zella_call_answered and its line, the reconcile path, and the admin Overview's "Answered today". Depends only
 # on applied files. Its rollback keeps calls.caller_spoke on purpose (DB-4).
 sql: sql/zella_call_answered.sql
-keeps: public.calls.caller_spoke; recorded facts are never deleted by a rollback (DB-4); unread, the column changes nothing
+keeps: calls.caller_spoke; recorded facts are never deleted by a rollback (DB-4); unread, the column changes nothing
