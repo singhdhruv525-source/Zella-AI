@@ -93,3 +93,9 @@ test("CodeAnt on #804: an activation read that failed (not withheld) gives no ro
   // withheld by permission stays partial
   assert.equal(checksOf({ business: { onboarding_status: "testing" }, readiness: ladder, activation: { available: false, notAllowed: true } }).partial, true);
 });
+
+test("CodeAnt on #804: live with a partial checklist counts only the checks shown", async () => {
+  const { statusOf } = await import("../src/business/journey.js");
+  const c = { live: true, marked: true, partial: true, rows: [{ key: "owner", ok: false }, { key: "phone", ok: true }], cancelAt: null };
+  assert.equal(statusOf(c, "active").label, "Live, 1 of the checks shown open");
+});

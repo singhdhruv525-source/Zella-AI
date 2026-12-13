@@ -64,6 +64,8 @@ export function statusOf(checks, receptionist) {
   if (checks?.live === true) {
     const open = rows.filter((r) => !r.ok).length;
     if (!rows.length) s = { label: "Marked live, checks not shown", tone: "neutral" };
+    // partial (no businesses.manage): only the checks shown are counted, never said as the whole (CodeAnt on #804)
+    else if (open && checks.partial) s = { label: `Live, ${open} of the checks shown open`, tone: "warning" };
     else if (open) s = { label: `Live, ${open} ${open === 1 ? "check" : "checks"} open`, tone: "warning" };
     else if ([...stepStates(rows).values()].includes("unknown")) s = { label: "Live, some checks not shown", tone: "neutral" };
     else if (receptionist !== "active") s = { label: "Live, AI receptionist off", tone: "warning" };
