@@ -135,3 +135,11 @@ test("CodeAnt on #802: the Canceling number is the full count, not the eight nam
   assert.match(ov, /label: "Canceling", value: show\(s\?\.cancelling\)/);
   assert.doesNotMatch(ov, /count\(list\("upcomingCancellations"\)\.length\)/);
 });
+
+test("CodeAnt on #802: the space under the Overview heading comes from the page gap alone", () => {
+  // the page stacks its parts with a 16px gap; the shared heading also has a 26px bottom margin, so on Overview the two
+  // added up to 42px under the heading and 16px everywhere else
+  assert.match(src("OwnerOverview.jsx"), /<section className="owner-page sp-overview [^"]*tw:gap-4/);
+  const css = src("admin/spaces/spaces.css");
+  assert.match(css, /\.sp-overview\s*>\s*\.owner-page-heading\s*\{\s*margin-bottom:\s*0;?\s*\}/);
+});
