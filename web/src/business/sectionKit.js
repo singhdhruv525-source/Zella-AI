@@ -327,3 +327,15 @@ export function lastSeen(at, tz = "America/New_York", now = Date.now()) {
   if (dayKey(t, z) === dayKey(now - 864e5, z)) return "Yesterday";
   return new Date(t).toLocaleDateString("en-US", { timeZone: z, month: "short", day: "numeric", year: "numeric" });
 }
+
+// ---------------------------------------------------------------- Billing's usage cards
+// One resource's plan allowance this period, for the Billing tab's number cards (owner-approved mock-up): "312 of 600"
+// with its bar. Before a billing period there is nothing to count yet; an overview that didn't load is Not available.
+export function usageStat(overview, resource) {
+  if (!overview || typeof overview !== "object") return { value: "Not available", pct: null, note: "" };
+  const plan = (Array.isArray(overview.balances) ? overview.balances : []).find((b) => b.resource === resource && b.kind === "plan");
+  if (!plan) return { value: "Not started", pct: null, note: "Usage is counted from go live" };
+  const granted = Number(plan.granted ?? 0), used = Number(plan.used ?? 0);
+  return { value: `${formatCount(used) || "0"} of ${formatCount(granted) || "0"}`, pct: granted > 0 ? Math.min(100, Math.round((100 * used) / granted)) : 0,
+    note: "The owner is alerted at 80%" };
+}

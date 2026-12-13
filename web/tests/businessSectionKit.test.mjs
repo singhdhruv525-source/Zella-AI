@@ -353,8 +353,9 @@ test("Billing tab: every section and read kept, in kit cards; Needs attention, t
   // the same reads, each with its own loading and error
   for (const r of ["zella_admin_business_billing", "zella_billing_overview", "zella_admin_billing_next_bill", "zella_payments_live", "zella_admin_disputes",
     "zella_admin_billing_payments", "zella_owner_billing_costs", "zella_admin_billing_timeline", "zella_admin_card_reminder", "zella_admin_document_link"]) assert.ok(tab.includes(`"${r}"`), r);
-  // every section, in the approved order
-  const order = ["<Standing ", "<Attention ", "<MonthlyBill ", "<BusinessAddons ", "<Usage ", "<OwnerCosts ", "<Payments ", "<Extras ", "<Timeline "];
+  // every section, in the density pass's order (compare/differences.md, 13 Dec 2026): the band and its cards, Needs
+  // attention, invoices, the timeline and the owner only costs, then Details with the rest
+  const order = ["<Standing ", "<Attention ", "<Payments ", "<Timeline ", "<OwnerCosts ", "<Details ", "<MonthlyBill ", "<BusinessAddons ", "<Usage ", "<CardOnFile ", "<Extras "];
   const at = order.map((x) => tab.indexOf(x));
   assert.ok(at.every((i, k) => i > 0 && (k === 0 || i > at[k - 1])), `sections in order: ${at}`);
   // the pop ups and their gates
@@ -367,14 +368,14 @@ test("Billing tab: every section and read kept, in kit cards; Needs attention, t
   assert.match(tab, /Zella Voice owners only/);
   // phones: the sections below the band and Needs attention fold (MA5)
   assert.match(tab, /const q = "\(max-width: 640px\)";/);
-  assert.match(tab, /collapsible && narrow/);
+  assert.match(tab, /collapsible && narrow/);   // the Part fold stays for phones
   assert.match(tab, /<details /);
   // plan names from the one list, never written here; Change plan opens the setup step as before
   assert.match(tab, /tierLabel\(plan\.tier\)/);
   assert.doesNotMatch(tab, /charAt\(0\)\.toUpperCase\(\)/);
   assert.match(tab, /edit\("plan", hasPlan \? "Change plan" : "Choose a plan", true\)/);
-  // before live: the strip says nothing is charged yet, from the server's payment check only
-  assert.match(tab, /\{!afterLive && <ToDo todo=\{sectionTodo\(checks, "billing"\)\}/);
+  // before live: the band says nothing is charged yet (no second strip)
+  assert.match(tab, /Nothing is charged until the business goes live and payments are switched on\./);
   // a failed part says what failed, that nothing changed, with Try again; never the server's text
   assert.match(tab, /const Failed = \(\{ what, onRetry \}\) => <BodyState state="error" title=\{what\} detail=\{SECTION_ERROR\} onRetry=\{onRetry\} \/>;/);
   assert.doesNotMatch(tab, /billingTab\.css|className="bt|bt-/);
@@ -718,4 +719,39 @@ test("Configuration density: one line module rows, Discard only with changes, te
   assert.doesNotMatch(tab, /<Table/);
   assert.match(tab, /const TERMS = TERM_ROWS\.filter\(\(\[singular\]\) => singular !== "visit"\);/);
   assert.match(tab, /custom \? `\$\{used\}, industry default \$\{def\}` : used/);
+});
+
+import { usageStat } from "../src/business/sectionKit.js";
+test("Billing usage cards: the plan's allowance used, with its bar; before a period, Not started", () => {
+  const ov = { period: { from: "2026-12-01T05:00:00Z", to: "2027-01-01T05:00:00Z", days_left: 18 }, plan: { tier: "nova" },
+    balances: [{ resource: "minutes", kind: "plan", granted: 600, used: 312 }, { resource: "texts", kind: "plan", granted: 800, used: 86 }, { resource: "minutes", kind: "pack", granted: 100, used: 0 }] };
+  assert.deepEqual(usageStat(ov, "minutes"), { value: "312 of 600", pct: 52, note: "The owner is alerted at 80%" });
+  assert.deepEqual(usageStat(ov, "texts"), { value: "86 of 800", pct: 11, note: "The owner is alerted at 80%" });
+  assert.deepEqual(usageStat({ balances: [] }, "minutes"), { value: "Not started", pct: null, note: "Usage is counted from go live" });
+  assert.deepEqual(usageStat(null, "minutes"), { value: "Not available", pct: null, note: "" });
+});
+
+test("Billing density: one band, three number cards, attention only when needed, the rest in Details", () => {
+  const tab = src("business/BillingTab.jsx");
+  // no strip before live and no second band: the band says it once, payments off included
+  assert.doesNotMatch(tab, /<ToDo /);
+  assert.doesNotMatch(tab, /<Notice tone="info" icon="power_settings_new">/);
+  assert.match(tab, /Payments are off, so approvals are recorded as dry runs\./);
+  // no plan yet: the band says so, with Choose a plan, which opens the setup's plan step
+  assert.match(tab, /hasPlan \? s\.word : "No plan yet"/);
+  assert.match(tab, /onOpenSetup\?\.\(businessId, "plan"\)/);
+  // the number cards: Next bill, AI minutes and Texts; Owed now only when something is owed
+  assert.match(tab, /<StatCard label="AI minutes this period"/);
+  assert.match(tab, /<StatCard label="Texts this period"/);
+  assert.match(tab, /\{owed && <StatCard label="Owed now"/);
+  assert.doesNotMatch(tab, /<StatCard label="Plan"/);
+  // Needs attention only with something in it; the card problem waits for go live
+  assert.match(tab, /if \(!loading && a\.count === 0 && !anyError\) return null;/);
+  assert.match(tab, /problems: afterLive \? v\.problems : v\.problems\.filter\(\(p\) => p\.key !== "card"\)/);
+  // filters only when there is something to filter
+  assert.match(tab, /\{\(total > 0 \|\| state\) && <div role="group" aria-label="Show"/);
+  // the monthly bill, add ons, usage details, card and extras in Details; with no plan, the plan parts wait
+  assert.match(tab, /<Details title="Details" note=\{detailsNote\}>/);
+  assert.match(tab, /\{hasPlan && <MonthlyBill /);
+  assert.match(tab, /\{hasPlan && <BusinessAddons /);
 });

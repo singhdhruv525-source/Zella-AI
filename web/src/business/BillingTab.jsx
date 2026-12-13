@@ -19,7 +19,7 @@ import BusinessAddons from "../admin/BusinessAddons";
 import { Decide } from "./BillingExtras";
 import { rpc, useLoad } from "../admin/adminOps";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
-import { PAYMENTS_OFF, usdCents } from "../lib/extraLines.js";
+import { usdCents } from "../lib/extraLines.js";
 import { tierLabel } from "../lib/tiers.js";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -28,8 +28,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { cn } from "@/lib/utils";
-import { BodyState, EmptyBlock, Notice, Pager, Section, StatCard, Timeline as KitTimeline, ToDo } from "./kit";
-import { pagerView, sectionTodo, wentLive } from "./sectionKit.js";
+import { BodyState, Details, EmptyBlock, Pager, Section, StatCard, Timeline as KitTimeline } from "./kit";
+import { pagerView, usageStat, wentLive } from "./sectionKit.js";
 import {
   PAYMENT_FILTERS, SECTION_ERROR, attentionView, autoReloadText, billView, costRows, extrasPageArgs, extrasPaging, extrasRows, invoiceRow, nextBillView, packRows,
   planInfoView, reminderText, rolloverText, spendView, standingView, timelineRow, usageView,
@@ -40,7 +40,7 @@ const TONES = new Set(["success", "warning", "danger", "info", "neutral"]);
 const badge = (t) => (TONES.has(t) ? t : t === "good" ? "success" : t === "bad" ? "danger" : "neutral");
 
 // Change plan opens the setup wizard's Plan & pricing step, as before; a separate project adds the owner only plan change
-function PlanAction({ businessId, edit, hasPlan }) {
+function PlanAction({ businessId, edit, hasPlan, choose = null }) {
   const [info, setInfo] = useState(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -58,7 +58,10 @@ function PlanAction({ businessId, edit, hasPlan }) {
     return <span className="tw:text-sm tw:text-muted-foreground">Plan details didn&apos;t load. <Button type="button" variant="link" size="sm" className="tw:h-auto tw:px-0" onClick={() => { setInfo(null); setAttempt((n) => n + 1); }}>Try again</Button></span>;
   }
   if (view.kind === "stripe") return <span className="tw:text-sm tw:text-muted-foreground">Managed through Stripe</span>;
-  return view.kind === "edit" ? edit("plan", hasPlan ? "Change plan" : "Choose a plan", true) : null;
+  if (view.kind !== "edit") return null;
+  // before setup is finished, edit() offers nothing (setup resumes in order); the plan step opens itself
+  return edit("plan", hasPlan ? "Change plan" : "Choose a plan", true)
+    ?? (choose ? <Button type="button" variant="outline" size="sm" onClick={choose}>{hasPlan ? "Change plan" : "Choose a plan"}</Button> : null);
 }
 
 // phones: the sections below the band and Needs attention are collapsible (MA5)
@@ -134,17 +137,19 @@ const REFUSED = { NOT_ALLOWED: "Only billing admins and the two Zella Voice owne
   REASON_REQUIRED: "Give a short reason (at least 3 characters).", NOT_FOUND: "That document wasn't found." };
 const refusedWords = (e) => `${REFUSED[String(e?.message ?? "").trim()] ?? "That didn't work."} Nothing changed.`;
 
-export default function BillingTab({ data, b, businessId, can, load, edit = () => null, checks, setupDone, canManage, isCancelled, onOpenSetup }) {
+export default function BillingTab({ data, b, businessId, can, load, edit = () => null, setupDone, canManage, isCancelled, onOpenSetup }) {
   const narrow = useNarrow();
   const zone = data?.business?.timezone ?? null;
   const viewer = Boolean(can?.("billing.view"));
   const manager = Boolean(can?.("billing.manage"));
   if (!viewer) return <Section flush title="Billing"><EmptyBlock icon="lock" title="Billing is shown to admins who can see billing.">Ask a Zella Voice owner if you need it.</EmptyBlock></Section>;
   return <BillingPage businessId={businessId} zone={zone} manager={manager} can={can} load={load} edit={edit} narrow={narrow}
-    afterLive={wentLive(b ?? data?.business)} checks={checks} resume={canManage && !isCancelled && !setupDone ? () => onOpenSetup?.(businessId) : null} />;
+    afterLive={wentLive(b ?? data?.business)}
+    // before setup is finished the plan is chosen in the setup's plan step itself (as Verification's Upload opens its step)
+    choosePlan={canManage && !isCancelled && !setupDone ? () => onOpenSetup?.(businessId, "plan") : null} />;
 }
 
-function BillingPage({ businessId, zone, manager, can, load, edit, narrow, afterLive, checks, resume }) {
+function BillingPage({ businessId, zone, manager, can, load, edit, narrow, afterLive, choosePlan }) {
   // the first page of each extras list comes with the bill; Extras asks for the next pages by offset (SCL-1)
   const bill = useLoad(() => rpc("zella_admin_business_billing", { p_business_id: businessId, p_limit: 20, p_offset: 0 }), [businessId]);
   const ov = useLoad(() => rpc("zella_billing_overview", { p_business_id: businessId }), [businessId]);
@@ -159,31 +164,42 @@ function BillingPage({ businessId, zone, manager, can, load, edit, narrow, after
   // a decision also refreshes the timeline, where it is recorded
   const [timelineRefresh, setTimelineRefresh] = useState(0);
   const reloadAll = () => { ov.reload(); bill.reload(); failed.reload(); open.reload(); disputes.reload(); setTimelineRefresh((n) => n + 1); };
+  const hasPlan = Boolean(bill.data?.plan);
+  const extrasAny = Number(bill.data?.extras_open?.total ?? bill.data?.extras_open?.items?.length ?? 0) + Number(bill.data?.extras_closed?.total ?? bill.data?.extras_closed?.items?.length ?? 0) > 0;
+  const detailsNote = [hasPlan && "Monthly bill, add ons and usage", "card", extrasAny && "extra locations and numbers"].filter(Boolean).join(", ");
+  // owner-approved density (compare/differences.md, 13 Dec 2026): one band, three number cards, Needs attention only
+  // when it has something, invoices, then the timeline and the owner only costs; the rest is kept in Details
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
-      {!afterLive && <ToDo todo={sectionTodo(checks, "billing")} action={resume && <Button type="button" variant="outline" size="sm" onClick={resume}>Continue setup</Button>} />}
-      <Standing bill={bill} next={next} zone={zone} businessId={businessId}
-        action={manager && <PlanAction key={businessId} businessId={businessId} edit={edit} hasPlan={Boolean(bill.data?.plan)} />} />
-      {paymentsOff && <Notice tone="info" icon="power_settings_new">{PAYMENTS_OFF} Approvals are recorded as dry runs.</Notice>}
-      <Attention bill={bill} failed={failed} open={open} disputes={disputes} zone={zone} paymentsOff={paymentsOff} manager={manager} businessId={businessId} onDecide={setDeciding} />
-      <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-2 tw:[&>*]:min-w-0">
-        <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
-          <MonthlyBill bill={bill} next={next} zone={zone} narrow={narrow} />
-          <BusinessAddons businessId={businessId} canManage={manager} canTelephony={Boolean(can?.("telephony.manage"))} />
-        </div>
-        <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
-          <Usage ov={ov} zone={zone} narrow={narrow} action={manager && <GrantPack businessId={businessId} onGranted={() => { load?.(); ov.reload(); }} />} />
-          <OwnerCosts businessId={businessId} zone={zone} narrow={narrow} />
-        </div>
-      </div>
+      <Standing bill={bill} next={next} ov={ov} zone={zone} businessId={businessId} paymentsOff={paymentsOff}
+        action={manager && <PlanAction key={businessId} businessId={businessId} edit={edit} hasPlan={hasPlan} choose={choosePlan} />} />
+      <Attention bill={bill} failed={failed} open={open} disputes={disputes} zone={zone} paymentsOff={paymentsOff} manager={manager} businessId={businessId} onDecide={setDeciding} afterLive={afterLive} />
       <Payments businessId={businessId} zone={zone} narrow={narrow} />
       <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-2 tw:[&>*]:min-w-0">
-        <Extras bill={bill} businessId={businessId} zone={zone} narrow={narrow} onDecide={setDeciding} paymentsOff={paymentsOff} />
         <Timeline businessId={businessId} zone={zone} narrow={narrow} refresh={timelineRefresh} />
+        <OwnerCosts businessId={businessId} zone={zone} narrow={narrow} />
       </div>
+      <Details title="Details" note={detailsNote}>
+        {hasPlan && <MonthlyBill bill={bill} next={next} zone={zone} narrow={false} />}
+        {hasPlan && <BusinessAddons businessId={businessId} canManage={manager} canTelephony={Boolean(can?.("telephony.manage"))} />}
+        {hasPlan && <Usage ov={ov} zone={zone} narrow={false} action={manager && <GrantPack businessId={businessId} onGranted={() => { load?.(); ov.reload(); }} />} />}
+        <CardOnFile bill={bill} />
+        {(extrasAny || (bill.error && !bill.data)) && <Extras bill={bill} businessId={businessId} zone={zone} narrow={false} onDecide={setDeciding} paymentsOff={paymentsOff} />}
+      </Details>
       {deciding && <Decide row={deciding.row} approve={deciding.approve} paymentsLive={paymentsOff ? false : live.data === true ? true : null}
         onClose={() => setDeciding(null)} onDone={() => { setDeciding(null); reloadAll(); }} />}
     </div>
+  );
+}
+
+// the card on file (brand and last 4 only, NN-9), kept in Details
+function CardOnFile({ bill }) {
+  const b = bill.data;
+  if (!b) return null;
+  return (
+    <Section title="Card" description={b.card?.has_card ? "On file with Stripe" : "The business owner adds one in Billing settings"}>
+      <p className="tw:m-0 tw:text-sm">{b.card?.words ?? "Not available"}</p>
+    </Section>
   );
 }
 
@@ -194,7 +210,7 @@ const BAND = {
   warning: ["tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]", "gavel"],
   neutral: ["tw:bg-[var(--zella-subtle)] tw:text-foreground", "info"],
 };
-function Standing({ bill, next, zone, businessId, action }) {
+function Standing({ bill, next, ov, zone, businessId, action, paymentsOff }) {
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState("");
   if (bill.loading && !bill.data) return <Card className="tw:px-6" aria-label="Billing standing"><Loading rows={3} /></Card>;
@@ -202,8 +218,9 @@ function Standing({ bill, next, zone, businessId, action }) {
   const b = bill.data;
   const s = standingView(b, zone);
   const plan = b?.plan;
+  const hasPlan = Boolean(plan);
   const nb = next.data ? nextBillView(next.data, zone) : null;
-  const [mark, icon] = BAND[s.tone] ?? BAND.neutral;
+  const [mark, icon] = hasPlan ? BAND[s.tone] ?? BAND.neutral : BAND.warning;
   // Stripe's preview is a provider read (no money moves), behind payments_live on the server (ARC-8)
   async function ask() {
     setAsking(true); setAskError("");
@@ -216,17 +233,23 @@ function Standing({ bill, next, zone, businessId, action }) {
   }
   const owedDays = b.standing?.days_unpaid;
   const owed = Number(b.owed_minor) > 0;
+  // the server's standing word always shows; with no plan saved the band leads with that (the mock-up's "No plan yet")
+  const text = `${hasPlan ? s.text : "Choose a plan before go live. Nothing is charged until the business goes live and payments are switched on."}${paymentsOff ? " Payments are off, so approvals are recorded as dry runs." : ""}`;
+  const usage = ov.loading && !ov.data ? null : ov.error && !ov.data ? false : ov.data;
+  const stat = (key) => (usage === null ? { value: "Loading…", pct: null, note: "" } : usage === false ? { value: "Not available", pct: null, note: SECTION_ERROR } : usageStat(usage, key));
+  const minutes = stat("minutes"), texts = stat("texts");
   return (
     <>
       <Card className="tw:gap-4 tw:px-6" role="region" aria-label="Billing standing">
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3">
-          <span className={cn("tw:flex tw:size-10 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full", mark)} aria-hidden="true"><Icon name={icon} /></span>
+          <span className={cn("tw:flex tw:size-10 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full", mark)} aria-hidden="true"><Icon name={hasPlan ? icon : "pending_actions"} /></span>
           <div className="tw:min-w-0 tw:flex-[1_1_240px]">
             <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
-              <h2 className="tw:m-0 tw:text-base tw:font-semibold">{s.word}</h2>
+              <h2 className="tw:m-0 tw:text-base tw:font-semibold">{hasPlan ? s.word : "No plan yet"}</h2>
               {plan && <StatusBadge tone="neutral">{`${tierLabel(plan.tier) || "Plan"}, ${plan.interval === "yearly" ? "yearly" : "monthly"}`}</StatusBadge>}
+              {!hasPlan && <StatusBadge tone="neutral">{s.word}</StatusBadge>}
             </div>
-            <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{s.text}</p>
+            <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{text}</p>
           </div>
           <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
             {action}
@@ -245,29 +268,40 @@ function Standing({ bill, next, zone, businessId, action }) {
           </ol>
         )}
       </Card>
-      <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2 tw:xl:grid-cols-4">
-        <StatCard label="Owed now" value={usdCents(b.owed_minor)} tone={owed ? "danger" : undefined}
-          note={owed && owedDays != null ? `${owedDays} ${owedDays === 1 ? "day" : "days"} unpaid` : "Nothing unpaid"} />
-        <StatCard label="Next bill" value={next.loading && !next.data ? "Loading…" : next.error && !next.data ? "Not available" : nb.amount}
-          note={next.error && !next.data ? SECTION_ERROR : nb?.note}>
-          {nb?.canFetch && <Button type="button" variant="outline" size="sm" className="tw:self-start" onClick={ask} disabled={asking}>{asking ? "Asking Stripe…" : "Ask Stripe for the preview"}</Button>}
+      <div className={cn("tw:grid tw:gap-4 tw:sm:grid-cols-2", owed ? "tw:xl:grid-cols-4" : "tw:xl:grid-cols-3")}>
+        {owed && <StatCard label="Owed now" value={usdCents(b.owed_minor)} tone="danger"
+          note={owedDays != null ? `${owedDays} ${owedDays === 1 ? "day" : "days"} unpaid` : "Unpaid"} />}
+        <StatCard label="Next bill" value={!hasPlan ? "None yet" : next.loading && !next.data ? "Loading…" : next.error && !next.data ? "Not available" : nb.amount}
+          note={!hasPlan ? "The first bill follows go live" : next.error && !next.data ? SECTION_ERROR : nb?.note}>
+          {hasPlan && nb?.canFetch && <Button type="button" variant="outline" size="sm" className="tw:self-start" onClick={ask} disabled={asking}>{asking ? "Asking Stripe…" : "Ask Stripe for the preview"}</Button>}
           {askError && <p role="alert" className="tw:m-0 tw:text-sm tw:text-[var(--zella-danger)]">{askError}</p>}
         </StatCard>
-        <StatCard label="Card" value={b.card?.words ?? "Not available"} note={b.card?.has_card ? "On file with Stripe" : "The business owner adds one"} />
-        <StatCard label="Plan" value={plan ? `${usdCents(plan.price_after_discount_minor ?? plan.price_minor)} ${plan.interval === "yearly" ? "a year" : "a month"}` : "No plan saved yet"}
-          note={plan ? (plan.discount_percent_bp ? `${usdCents(plan.price_minor)}, less the ${Number(plan.discount_percent_bp) / 100}% discount` : `${tierLabel(plan.tier) || "Plan"}, version ${plan.version}`) : "Prices come from the plans the owner sets"} />
+        <StatCard label="AI minutes this period" value={minutes.value}>
+          {minutes.pct !== null && <Progress value={minutes.pct} aria-label="AI minutes used" aria-valuetext={minutes.value} />}
+          {minutes.note && <span className="tw:text-xs tw:text-muted-foreground">{minutes.note}</span>}
+        </StatCard>
+        <StatCard label="Texts this period" value={texts.value}>
+          {texts.pct !== null && <Progress value={texts.pct} aria-label="Texts used" aria-valuetext={texts.value} />}
+          {texts.note && texts.pct === null && <span className="tw:text-xs tw:text-muted-foreground">{texts.note}</span>}
+        </StatCard>
       </div>
     </>
   );
 }
 
 // ---------- Needs attention: problems, decisions (AA1) and what waits on the business ----------
-function Attention({ bill, failed, open, disputes, zone, paymentsOff, manager, businessId, onDecide }) {
+function Attention({ bill, failed, open, disputes, zone, paymentsOff, manager, businessId, onDecide, afterLive = true }) {
   const [remind, setRemind] = useState(false);
   const [reminded, setReminded] = useState(null);
   const loading = (bill.loading && !bill.data) || (failed.loading && !failed.data) || (open.loading && !open.data) || (disputes.loading && !disputes.data);
   const owed = [...(Array.isArray(failed.data?.items) ? failed.data.items : []), ...(Array.isArray(open.data?.items) ? open.data.items : [])];
-  const a = attentionView({ bill: bill.data, owed, disputes: Array.isArray(disputes.data) ? disputes.data : [], zone });
+  const v = attentionView({ bill: bill.data, owed, disputes: Array.isArray(disputes.data) ? disputes.data : [], zone });
+  // before go live the owner can't add a card yet, so "No card on file" waits for go live
+  const a = { ...v, problems: afterLive ? v.problems : v.problems.filter((p) => p.key !== "card") };
+  a.count = a.problems.length + a.decide.length + a.waiting.length;
+  const anyError = Boolean((bill.error && !bill.data) || (failed.error && !failed.data) || (open.error && !open.data) || (disputes.error && !disputes.data));
+  // only when it has something to say (the mock-up has no empty Needs attention)
+  if (!loading && a.count === 0 && !anyError) return null;
   const row = (d) => ({ kind: d.kind === "extra_location" && !d.raw.line_id ? "location" : "number", raw: d.raw, view: { what: d.raw.what } });
   return (
     <Section title="Needs attention" description={loading ? "Loading…" : `${a.count} ${a.count === 1 ? "item" : "items"}`}>
@@ -451,13 +485,13 @@ function Payments({ businessId, zone, narrow }) {
     <Part icon="list_alt" title="Invoices and payments" meta="Paid through the payment provider. No card details are kept here." collapsible narrow={narrow} flush
       action={r.data && <><StatusBadge tone={owed > 0 ? "danger" : "neutral"}>{`Owed ${usdCents(r.data.owed_minor)}`}</StatusBadge>{disputed > 0 && <StatusBadge tone="warning">{`In dispute ${usdCents(r.data.in_dispute_minor)}`}</StatusBadge>}</>}>
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:px-6 tw:py-3">
-        <div role="group" aria-label="Show" className="tw:inline-flex tw:max-w-full tw:flex-wrap tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:bg-muted tw:p-1">
+        {(total > 0 || state) && <div role="group" aria-label="Show" className="tw:inline-flex tw:max-w-full tw:flex-wrap tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:bg-muted tw:p-1">
           {PAYMENT_FILTERS.map(([k, l]) => (
             <button key={l} type="button" aria-pressed={state === k} onClick={() => { setState(k); setOffset(0); }}
               className={cn("tw:h-8 tw:rounded-[var(--zella-radius-control)] tw:px-3 tw:text-sm tw:outline-none tw:pointer-coarse:min-h-[var(--zella-tap-min)] tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring",
                 state === k ? "tw:bg-card tw:font-semibold tw:text-foreground tw:shadow-sm" : "tw:text-muted-foreground tw:hover:text-foreground")}>{l}</button>
           ))}
-        </div>
+        </div>}
         <Button type="button" variant="ghost" size="sm" className="tw:ms-auto" onClick={() => navigate("/plans")}><Icon name="open_in_new" size="sm" />All payments</Button>
       </div>
       {r.loading && !r.data ? <Loading rows={3} /> : r.error && !r.data ? <Failed what="Invoices and payments didn't load." onRetry={r.reload} /> : !items.length
