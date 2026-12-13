@@ -2400,3 +2400,34 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
     min-width: var(--zella-tap-min);
   }
 }
+
+/* ---------- Touch screens (UX-19): the CRM's other small controls get a 44px tap area without changing their look ----------
+   Owner, 13 Dec 2026: "dont leave anything for later". An invisible ::after box, centred on the control and at least
+   44px each way, takes the taps for switches, floor-plan tables and breadcrumb links; Today's date input grows into the
+   date box with padding and an equal negative margin. A month day's box stops 3px short of the bookings under it (31px
+   tall; 44px when the day has none), and is 44px wide from the cell's edge, so it never covers another control. A
+   native select can't carry an invisible box, so it is drawn 44px tall. */
+@media (pointer: coarse) {
+  html:root:has(.ba-root) .zs-crumbs a { position: relative; }
+  html:root:has(.ba-root) :is(.zs-switch, .ba-switch, .fp-table, .zs-crumbs a)::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, var(--zella-tap-min));
+    height: max(100%, var(--zella-tap-min));
+    transform: translate(-50%, -50%);
+  }
+  html:root:has(.ba-root) .td-date input { padding-block: 11px; margin-block: -11px; }
+  html:root:has(.ba-root) .ba-mg-day { position: relative; }
+  html:root:has(.ba-root) .ba-mg-day::after {
+    content: "";
+    position: absolute;
+    left: -4px;
+    top: -4px;
+    width: var(--zella-tap-min);
+    height: 31px;
+  }
+  html:root:has(.ba-root) .ba-mg-cell:not(:has(.ba-mg-chip, .ba-mg-more)) .ba-mg-day::after { height: var(--zella-tap-min); }
+  html:root:has(.ba-root) select { min-height: var(--zella-tap-min); }
+}

@@ -132,7 +132,7 @@ unchanged.
 | `web/tests/twPrefix.test.mjs` | Every Tailwind class carries `tw:` |
 | `web/tests/kitCss.test.mjs` | Builds the app: the stylesheet every page links holds no Tailwind; the kit's stylesheet is fetched only by `kitLoad.js` (`UX-22`) |
 | `web/tests/industryOnePalette.test.mjs` | Industries drawn in the shared palette |
-| `web/tests/crmTapTargets.test.mjs` | Every CRM button and link-button (`.ba-btn`, `.zs-btn`, link-buttons, segmented and Today tabs) is 44px tall and wide on touch screens (`@media (pointer: coarse)`, `--zella-tap-min`); the desktop sizes stay |
+| `web/tests/crmTapTargets.test.mjs` | Every CRM button and link-button (`.ba-btn`, `.zs-btn`, link-buttons, segmented and Today tabs) is 44px tall and wide on touch screens (`@media (pointer: coarse)`, `--zella-tap-min`); switches, floor-plan tables, breadcrumb links and month days get an invisible 44px hit area (`::after`), Today's date input padding with an equal negative margin, selects a 44px height; the desktop sizes stay |
 | `web/tests/oneLook.test.mjs` | One look: no theme attribute, Glass token or Glass stylesheet; every `--zella-*` token read is defined |
 | `tests/browser/foundation.cjs` | The parts rendered: axe, contrast, focus, states, 360px, reduced motion, an old saved look opening in the Zella Voice look |
 

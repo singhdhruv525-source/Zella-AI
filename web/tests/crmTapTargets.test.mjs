@@ -37,3 +37,42 @@ test("desktop sizes are unchanged: the 44 px minimum is only inside (pointer: co
   assert.doesNotMatch(outside, /:is\(\.ba-btn, \.ba-icon-btn, \.zs-btn,/);
   assert.match(css, /\.ba-btn\.sm \{ height: 30px; padding: 0 10px; font-size: 12px; \}/);
 });
+
+// Owner, 13 Dec 2026: "dont leave anything for later". The CRM's other small controls get a 44 x 44 px tap area on
+// touch screens without changing how they look: an invisible ::after hit area (switches, floor-plan tables, breadcrumb
+// links, month days), or padding with an equal negative margin (Today's date input). A native select can carry neither,
+// so it is drawn 44px tall. Before (390 px, touch): switches 40x24 and 44x26, floor-plan table 42x42, breadcrumb links
+// 18px tall, Today's date input 22px tall, selects 38px, month days 24x24.
+const rulesFor = (sel) => [...coarse.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[1].includes(sel)).map((m) => m[2]).join("\n");
+
+test("switches, floor-plan tables and breadcrumb links get an invisible 44 px hit area", () => {
+  const rules = [...coarse.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => /::after\s*$/.test(m[1]));
+  for (const sel of [".zs-switch", ".ba-switch", ".fp-table", ".zs-crumbs a"]) {
+    const body = rules.filter((m) => m[1].includes(sel)).map((m) => m[2]).join("\n");
+    assert.match(body, /content:\s*""/, `${sel} draws a box`);
+    assert.match(body, /position:\s*absolute/, sel);
+    assert.match(body, /width:\s*max\(100%, var\(--zella-tap-min\)\)/, `${sel} at least 44 px wide`);
+    assert.match(body, /height:\s*max\(100%, var\(--zella-tap-min\)\)/, `${sel} at least 44 px tall`);
+    assert.match(body, /translate\(-50%, -50%\)/, `${sel} centred on the control`);
+    assert.doesNotMatch(body, /background|border|box-shadow|outline/, `${sel} is invisible`);
+  }
+  const link = [...coarse.matchAll(/([^{}]+)\{([^}]*)\}/g)].find((m) => m[1].trim().endsWith(".zs-crumbs a"));
+  assert.match(link?.[2] ?? "", /position:\s*relative/, "the link holds its hit area");
+});
+
+test("Today's date input: padding with an equal negative margin, so its box stays as drawn", () => {
+  const body = rulesFor(".td-date input");
+  assert.match(body, /padding-block:\s*11px/);
+  assert.match(body, /margin-block:\s*-11px/);
+});
+
+test("month days: 44 px wide, as tall as the cell allows without covering the bookings under them", () => {
+  const day = rulesFor(".ba-mg-day::after");
+  assert.match(day, /width:\s*var\(--zella-tap-min\)/);
+  assert.match(day, /height:\s*31px/, "the cell's 4px top padding, the 24px day and the 3px gap before a booking");
+  assert.match(rulesFor(":not(:has(.ba-mg-chip, .ba-mg-more)) .ba-mg-day::after"), /height:\s*var\(--zella-tap-min\)/, "a day with no bookings under it gets the full 44 px");
+});
+
+test("selects are 44 px tall on touch screens", () => {
+  assert.match(rulesFor("select"), /min-height:\s*var\(--zella-tap-min\)/);
+});
