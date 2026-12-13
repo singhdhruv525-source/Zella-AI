@@ -3,6 +3,7 @@
 //   /dev/mockups/menu-today      the admin menu as approved on 29 Nov
 //   /dev/mockups/menu-shadcn     the admin menu laid out the way shadcn's admin blocks do it (decision 1)
 //   /dev/mockups/overview        Overview: what needs the owner now
+//   /dev/mockups/overview-kit    Overview built from the owner's shadcn UI Kit CRM dashboard
 //   /dev/mockups/businesses      Businesses: every business, with filters
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
 import { useState } from "react";
@@ -22,6 +23,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { ADMIN_SECTIONS, SECTION_GROUPS } from "@/navigation/adminSections.js";
 import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
+import { KitOverview } from "./KitOverview.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -169,6 +171,25 @@ function NeedsRow({ name, industry, why, tone, action }) {
   );
 }
 
+function Industries() {
+  return (
+    <section className="zv tw:mt-10">
+      <h2 className="tw:mb-4 tw:text-lg tw:font-semibold">Your industries</h2>
+      <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2 tw:xl:grid-cols-3">
+        {SPACES.map((s) => (
+          <a key={s.name} href="#" className="tw:flex tw:items-center tw:gap-4 tw:rounded-[var(--zella-radius-lg)] tw:border tw:p-5 tw:shadow-[var(--zella-shadow-sm)] tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-[var(--ring)]" style={{ background: s.tint, borderColor: s.deep, color: s.ink }}>
+            <span aria-hidden="true" className="tw:grid tw:size-12 tw:place-items-center tw:rounded-full" style={{ background: s.deep }}><Icon name={s.icon} /></span>
+            <span className="tw:flex tw:flex-col">
+              <span className="tw:text-lg tw:font-semibold">{s.name}</span>
+              <span className="tw:text-sm">{s.live} live, {s.setup} setting up</span>
+            </span>
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Overview() {
   return (
     <>
@@ -189,20 +210,7 @@ function Overview() {
           <Kpi label="Open support tickets" value="4" note="1 waiting over a day" />
         </div>
       </div>
-      <section className="zv tw:mt-10">
-        <h2 className="tw:mb-4 tw:text-lg tw:font-semibold">Your industries</h2>
-        <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2 tw:xl:grid-cols-3">
-          {SPACES.map((s) => (
-            <a key={s.name} href="#" className="tw:flex tw:items-center tw:gap-4 tw:rounded-[var(--zella-radius-lg)] tw:border tw:p-5 tw:shadow-[var(--zella-shadow-sm)] tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-[var(--ring)]" style={{ background: s.tint, borderColor: s.deep, color: s.ink }}>
-              <span aria-hidden="true" className="tw:grid tw:size-12 tw:place-items-center tw:rounded-full" style={{ background: s.deep }}><Icon name={s.icon} /></span>
-              <span className="tw:flex tw:flex-col">
-                <span className="tw:text-lg tw:font-semibold">{s.name}</span>
-                <span className="tw:text-sm">{s.live} live, {s.setup} setting up</span>
-              </span>
-            </a>
-          ))}
-        </div>
-      </section>
+      <Industries />
     </>
   );
 }
@@ -318,6 +326,7 @@ function Settings() {
 const PAGES = {
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
+  "overview-kit": { crumbs: ["Platform", "Overview"], body: () => <KitOverview Spaces={Industries} />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   overview: { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   businesses: { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   settings: { crumbs: ["Platform", "Settings"], body: Settings, nav: menuToday, current: "Settings", footer: <StatusFooter /> },
