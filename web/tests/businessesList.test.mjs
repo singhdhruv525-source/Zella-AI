@@ -111,6 +111,8 @@ test("View is the main action once setup is done; setup buttons need businesses.
   assert.deepEqual(rowActions({ stage: "live", setupDone: true }, false), { main: "view", setup: null });
   assert.deepEqual(rowActions({ stage: "cancelled", setupDone: true }, true), { main: "view", setup: null });
   assert.deepEqual(rowActions({ stage: "draft", onboarding_status: "testing" }, true), { main: "view", setup: "Edit setup" });
+  // the server refuses finishing setup while a business is suspended (CodeAnt on #812): no Continue setup then
+  assert.deepEqual(rowActions({ stage: "suspended", setupDone: false }, true), { main: "view", setup: null });
 });
 
 test("the request carries only the filters that are set", () => {

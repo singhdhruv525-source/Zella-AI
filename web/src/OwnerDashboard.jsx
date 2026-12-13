@@ -385,7 +385,7 @@ export default function OwnerDashboard({ onSignOut }) {
       />
     ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
       : label === "Platform operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
-        : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
+        : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
   );
   const sheetRow = bizSheet ? businessList.list?.rows?.find((r) => r.id === bizSheet) : null;
@@ -595,7 +595,7 @@ export default function OwnerDashboard({ onSignOut }) {
               links={overviewLinks}
             />
           ) : activePage === "Verification" ? (
-            <VerificationDesk onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
+            <VerificationDesk onOpenBusiness={setDetailId} />
           ) : activePage === "Security & abuse" ? (
             <SecurityAbuse permissions={me?.permissions ?? []} onOpenBusiness={setDetailId} />
           ) : activePage === "Audit logs" ? (

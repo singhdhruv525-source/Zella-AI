@@ -252,7 +252,9 @@ export function ownerCell(owner) {
 // for a draft. Setup buttons need businesses.manage (the server checks again); a canceled business has none.
 export function rowActions(row, canManage) {
   const finished = row.setupDone ?? setupDone(row.onboarding_status);
-  const setup = canManage && row.stage !== "cancelled" ? (finished ? "Edit setup" : "Continue setup") : null;
+  // a suspended business's setup can't be finished (the server refuses it), so it offers no Continue setup
+  const blocked = row.stage === "cancelled" || (row.stage === "suspended" && !finished);
+  const setup = canManage && !blocked ? (finished ? "Edit setup" : "Continue setup") : null;
   return { main: setup && !finished ? "setup" : "view", setup };
 }
 
