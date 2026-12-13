@@ -1,13 +1,15 @@
 // shadcn is styled only by the Zella Voice tokens (UX-13, UX-16; docs/superpowers/specs/2026-12-13-shadcn-admin-crm-design.md
-// §5): every shadcn colour variable is one var(--zella-...) token, every token it names exists in tokens.css (so the three
-// looks, which re-point those tokens, carry shadcn with them), and Tailwind's reset (preflight) is never loaded, so the
-// existing pages keep their own base styles.
+// §5): every shadcn colour variable is one var(--zella-...) token, every token it names exists in tokens.css (so the
+// Zella Voice look, which re-points those tokens, carries shadcn with it), and Tailwind's reset (preflight) is never
+// loaded, so the existing pages keep their own base styles. Tailwind's entry is styles/kit.css (kitLoad.js loads it
+// for the admin dashboard and the CRM only; kitCss.test.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const BRIDGE = "../src/styles/shadcn-bridge.css";
+const KIT = "../src/styles/kit.css";
 const NAMES = ["background", "foreground", "card", "card-foreground", "popover", "popover-foreground", "primary",
   "primary-foreground", "secondary", "secondary-foreground", "muted", "muted-foreground", "accent", "accent-foreground",
   "destructive", "destructive-foreground", "overlay", "border", "input", "ring", "radius", "sidebar", "sidebar-foreground", "sidebar-primary",
@@ -31,7 +33,7 @@ test("every zella token the bridge uses exists in tokens.css", () => {
 });
 
 test("no preflight", () => {
-  const css = read("../src/index.css");
+  const css = read(KIT);
   assert.match(css, /@import\s+["']tailwindcss\/theme(\.css)?["']/);
   assert.match(css, /@import\s+["']tailwindcss\/utilities(\.css)?["']/);
   assert.doesNotMatch(css, /@import\s+["']tailwindcss["']/);
@@ -41,8 +43,9 @@ test("no preflight", () => {
 // The Vite plugin collects class names from every module it builds, so without a prefix old class names such as
 // "hidden", "border" or "table" in existing pages would gain Tailwind styling. The "tw:" prefix makes that impossible.
 test("tailwind utilities carry the tw prefix", () => {
-  assert.match(read("../src/index.css"), /@import\s+["']tailwindcss\/theme\.css["'][^;]*\bprefix\(tw\)/);
+  assert.match(read(KIT), /@import\s+["']tailwindcss\/theme\.css["'][^;]*\bprefix\(tw\)/);
   assert.equal(JSON.parse(read("../components.json")).tailwind.prefix, "tw");
+  assert.equal(JSON.parse(read("../components.json")).tailwind.css, "src/styles/kit.css", "the shadcn CLI writes to the kit's stylesheet");
 });
 
 // The app sets the root font size to 14px, so Tailwind's rem-based sizes would shrink every shadcn component by
@@ -56,7 +59,7 @@ test("sizes do not depend on the root font size", () => {
 });
 
 test("tw-animate-css is loaded for shadcn's enter and exit animations", () => {
-  assert.match(read("../src/index.css"), /@import\s+["']tw-animate-css["'];/);
+  assert.match(read(KIT), /@import\s+["']tw-animate-css["'];/);
 });
 
 // Review fixes (PR #800). Focus rings must be visible (UX-17, WCAG 2.4.13): the ring is the solid primary colour,

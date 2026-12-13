@@ -78,6 +78,9 @@ From the kit's dashboard shell (`components/zv/AppShell.jsx` on the shadcn sideb
 ## 6. Parts
 
 Pages import Zella Voice blocks from `web/src/components/zv/` and shadcn and kit parts from `web/src/components/ui/`.
+Tailwind and the shadcn bridge are one stylesheet, `web/src/styles/kit.css`, loaded only for the admin dashboard and the
+CRM (`web/src/kitLoad.js`; `<KitStyles>` in `web/src/KitStyles.jsx` waits for it), so customer link pages ship without
+it (`UX-22`). A page that uses `tw:` classes must render inside one of those two apps.
 
 | Part | Rule |
 | --- | --- |
@@ -125,6 +128,7 @@ colours stored per industry (`sql/zella_industry_identity.sql`) are kept as data
 | `web/tests/noRawColours.test.mjs` | No raw colour in components |
 | `web/tests/oneIconSet.test.mjs` | One icon set; animations behind motion-safe |
 | `web/tests/twPrefix.test.mjs` | Every Tailwind class carries `tw:` |
+| `web/tests/kitCss.test.mjs` | Builds the app: the stylesheet every page links holds no Tailwind; the kit's stylesheet is fetched only by `kitLoad.js` (`UX-22`) |
 | `web/tests/industryOnePalette.test.mjs` | Industries drawn in the shared palette |
 | `web/tests/crmTapTargets.test.mjs` | Every CRM button and link-button (`.ba-btn`, `.zs-btn`, link-buttons, segmented and Today tabs) is 44px tall and wide on touch screens (`@media (pointer: coarse)`, `--zella-tap-min`); the desktop sizes stay |
 | `web/tests/oneLook.test.mjs` | One look: no theme attribute, Glass token or Glass stylesheet; every `--zella-*` token read is defined |

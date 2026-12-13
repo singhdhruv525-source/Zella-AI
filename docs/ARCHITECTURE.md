@@ -3275,6 +3275,12 @@ flowchart LR
 | Auth pages | `/welcome` (email link landing with Continue), sign-in, reset | everyone | — |
 
 - **REQ-WEB-01** Each surface is code-split; customer pages never load CRM or admin code.
+  The admin's Tailwind and shadcn stylesheet (`web/src/styles/kit.css`, about 12.5 kB gzip) is its own file, fetched by
+  `web/src/kitLoad.js` only when the admin dashboard, the CRM or a development page opens (`<KitStyles>` waits for
+  it before drawing them, and the two apps' own sign-in pages start fetching it early); every customer link page and the
+  status, legal and "Page not found" pages load only the shared stylesheet (`web/tests/kitCss.test.mjs` builds the app
+  and checks it). The rest of the admin and CRM code is still in the main
+  bundle: splitting it is later work.
 - **REQ-WEB-02** URL-based routing with leave guards for unsaved changes.
 - **REQ-WEB-03** All data through RPCs or RLS-protected reads; no direct writes to tables that only the server may
   change.
