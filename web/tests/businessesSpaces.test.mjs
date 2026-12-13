@@ -26,25 +26,24 @@ test("pageNeeds: drafts, problems and waiting invitations, each with its filter;
   assert.deepEqual(pageNeeds(undefined), []);
 });
 
-test("the page: one primary action, the summary, Needs you chips, industry chips, no number cards", () => {
+test("the page: one primary action, the summary, every filter inside Filters, no number cards (D-284)", () => {
   const p = src("BusinessesPage.jsx");
-  // the kit's primary button (D-283): Create business, a Button with no variant
-  assert.match(p, /<Button type="button" data-pn-page-action onClick=\{onCreate\}>\s*<Icon name="add" size="sm" \/> Create business/);
+  // the page header holds the one primary action; on a phone the bottom bar holds it instead (UX-7)
+  assert.match(p, /<PageHeader title="Businesses"[^>]*action=\{canManage \? \{ label: "Create business", icon: "add", onClick: onCreate, phoneBar: true \} : null\}/);
   assert.match(p, /listSummary\(stats\)/);
-  // Needs you became the stage chips' "Need you" (owner decision, Desk with preview)
-  assert.match(p, /stageChips\(stats\)/);
-  assert.match(p, /<IndustryFilterChips/);
+  // the stage tabs and industry chips moved into Filters (owner decision 13 Dec 2026, the kit's Users list)
+  assert.doesNotMatch(p, /stageChips\(stats\)|<IndustryFilterChips/);
   assert.doesNotMatch(p, /<Metric /, "the four number cards are gone");
-  assert.doesNotMatch(p, /label="Industry"/, "the industry select is replaced by the chips");
-  for (const keep of ['label="Stage"', 'label="Plan"', 'label="Sort"', "With a problem", "footerText("]) assert.ok(p.includes(keep), keep);
+  for (const keep of ['label="Stage"', 'label="Industry"', 'label="Plan"', 'label="Sort"', "With a problem", "footerText("]) assert.ok(p.includes(keep), keep);
 });
 
 test("rows carry the industry badge and, for a live business, the live light", () => {
   const p = src("BusinessesPage.jsx");
   assert.match(p, /<IndustryBadge identity=\{displayIdentity\(b\)\} name=\{b\.name\}/);
   assert.match(p, /b\.stage === "live" && !b\.cancelling \? <LiveLight live label=\{stage\.label\}/);
-  // row actions moved to the preview (its next step and Open full page)
-  assert.match(p, /<BusinessPreview businessId=/);
+  // the preview is gone (D-284): each row has its own actions menu
+  assert.doesNotMatch(p, /BusinessPreview/);
+  assert.match(p, /rowActions\(b, canManage\)/);
 });
 
 test("IndustryFilterChips is a keyboard radio group that scrolls in its own row", () => {
@@ -100,8 +99,6 @@ test("Needs you says when a count isn't available, never 'nothing is waiting'", 
   assert.equal(pageNeedsStatus({ drafts: 0, withProblems: 0, pendingInvitations: 0 }), null);
   assert.equal(pageNeedsStatus({ withProblems: 0, pendingInvitations: 0 }), "Some counts aren't available right now.");
   assert.equal(pageNeedsStatus(null), "Some counts aren't available right now.");
-  // on the desk the counts are on the stage chips: a count that wasn't read shows no number there (stageChips)
-  assert.match(src("BusinessesPage.jsx"), /stageChipsNote\(stats\)/);
 });
 
 test("industry chips: always one tab stop, and up and down move too", () => {
@@ -132,29 +129,42 @@ test("chosenStage: which chip is on for the filters", async () => {
   assert.equal(chosenStage({ stage: "suspended", problem: false }), null, "other stages are chosen in More filters");
 });
 
-test("the desk: stage radio group, a list of rows, the preview on wide screens, a page on narrow ones", () => {
+test("the list (D-284): kit columns, a row opens its business, Up and Down move between rows", () => {
   const p = src("BusinessesPage.jsx");
-  assert.match(p, /role="radiogroup" aria-label="Stage"/);
-  // the rows are the kit table (D-283); Up and Down still move through them
+  for (const h of ["Business", "Industry", "Plan", "Stage", "Last call", "Added"]) assert.match(p, new RegExp(`>${h}<|label="${h}"`), h);
+  assert.doesNotMatch(p, /useSyncExternalStore|const WIDE|chosenId/, "no preview, nothing to choose");
+  assert.match(p, /<TableRow onClick=\{\(\) => onOpen\(b\.id\)\}/);
   assert.match(p, /<TableBody ref=\{listBox\} onKeyDown=\{move\}>/);
-  assert.match(p, /aria-current=\{/);
-  assert.match(p, /const WIDE = "\(min-width: 1100px\)";/);
-  assert.doesNotMatch(p, /matchMedia\("\(min-width/, "no comment standing in for the code");
-  assert.match(p, /useSyncExternalStore/);
-  // nothing is chosen until the admin chooses (opening the preview records a view, BIZ-22); a choice that leaves the
-  // list is dropped, never moved to another business
-  assert.match(p, /const shownId = list\?\.rows\?\.some\(\(b\) => b\.id === chosenId\) \? chosenId : null;/);
-  assert.match(p, /Choose a business to see its journey, next step and latest activity\./);
   assert.match(p, /ArrowDown/);
   assert.match(p, /ArrowUp/);
-  // More filters is the kit popover (D-283)
-  assert.match(p, /<PopoverTrigger asChild>\s*<Button[^>]*>\s*<Icon name="filter_list" size="sm" \/> More filters\{more \? ` \(\$\{more\}\)` : ""\}/);
+  // Filters is the kit popover, with how many are on
+  assert.match(p, /<PopoverTrigger asChild>\s*<Button[^>]*>\s*<Icon name="filter_list" size="sm" \/> Filters\{on \? ` \(\$\{on\}\)` : ""\}/);
 });
 
-// Final review fixes (1 Dec 2026)
-test("one status announces the choice, outside the preview that remounts", () => {
+test("sort arrows only where the server can sort: Business by name, Added newest or oldest", () => {
   const p = src("BusinessesPage.jsx");
-  assert.match(p, /<p className="tw:sr-only" role="status" aria-live="polite">\{announce\}<\/p>/);
+  assert.match(p, /<SortHead label="Business" sort=\{filters\.sort\} asc="name"/);
+  assert.match(p, /<SortHead label="Added" sort=\{filters\.sort\} asc="oldest" desc="newest"/);
+  assert.match(p, /aria-sort=/);
+  assert.equal((p.match(/<SortHead /g) ?? []).length, 2, "Industry, Plan, Stage and Last call can't be sorted on the server");
+});
+
+test("the row menu: Open, and Continue or Edit setup for people who can manage", () => {
+  const p = src("BusinessesPage.jsx");
+  assert.match(p, /from "@\/components\/ui\/dropdown-menu"/);
+  assert.match(p, /aria-label=\{`Actions for \$\{b\.name\}`\}/);
+  assert.match(p, /<DropdownMenuItem onSelect=\{\(\) => onOpen\(b\.id\)\}>/);
+  assert.match(p, /\{actions\.setup && <DropdownMenuItem onSelect=\{\(\) => onSetup\(b\.id\)\}>\{actions\.setup\}<\/DropdownMenuItem>\}/);
+});
+
+test("on a phone the columns fold into the business cell, so nothing scrolls sideways (UX-21)", () => {
+  const p = src("BusinessesPage.jsx");
+  assert.match(p, /<TableHead className="tw:hidden[^"]*tw:md:table-cell[^"]*">Industry</);
+  assert.match(p, /<TableHead className="tw:hidden[^"]*tw:md:table-cell[^"]*">Plan</);
+  assert.match(p, /<small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:md:hidden">/);
+  // a draft's next step: under the name on a phone, under the stage from tablet width up, so the menu stays in view
+  assert.match(p, /\{stage\.note && <small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:md:hidden">\{stage\.note\}<\/small>\}/);
+  assert.match(p, /\{stage\.note && <small className="tw:mt-1 tw:hidden tw:text-sm tw:text-muted-foreground tw:md:block">\{stage\.note\}<\/small>\}/);
 });
 
 test("Up and Down move from the row that has focus", () => {
@@ -165,7 +175,6 @@ test("stageChipsNote: says so when a stage chip's count wasn't read", async () =
   const { stageChipsNote } = await import("../src/businessList.js");
   assert.equal(stageChipsNote({ totalBusinesses: 1, drafts: 0, complete: 0, live: 1, withProblems: 0 }), null);
   assert.equal(stageChipsNote({ totalBusinesses: 1, drafts: 0, live: 1, withProblems: 0 }), "Some counts aren't available right now.");
-  assert.match(src("BusinessesPage.jsx"), /stageChipsNote\(stats\)/);
 });
 
 // The kit's Users list look (D-283): one Card holds the list, the rows are the kit Table, and the list stays paged on
@@ -176,9 +185,8 @@ test("the list is one kit Card with a kit Table, still paged on the server", () 
   assert.match(p, /from "@\/components\/ui\/table"/);
   assert.equal((p.match(/<Card[ >]/g) ?? []).length, 1, "one card holds the list");
   assert.match(p, /<Table className=/);
-  assert.match(p, /<DeskRow key=\{b\.id\}/);
-  assert.match(p, /<TableRow data-state=\{chosen \? "selected" : undefined\} onClick=\{onChoose\}/);
-  assert.match(p, /data-id=\{b\.id\} aria-current=\{chosen \? "true" : undefined\}/);
+  assert.match(p, /<BusinessRow key=\{b\.id\}/);
+  assert.match(p, /data-id=\{b\.id\}/);
   assert.doesNotMatch(p, /@tanstack\/react-table|getPaginationRowModel|useReactTable/, "no client-side table");
   assert.match(p, /rpc\("zella_admin_businesses_page", \{ p: listRequest\(q, f, p\) \}\)/);
   assert.match(p, /onClick=\{\(\) => setPage\(list\.page - 1\)\} aria-label="Previous page"/);
