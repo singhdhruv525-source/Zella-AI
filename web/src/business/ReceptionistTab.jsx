@@ -128,7 +128,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
         {/* what the section keeps but doesn't lead with: routing and delivery diagnostics, and the language and voice
             panels the business's own Settings use too (ARC-7), folded (owner-approved density, 13 Dec 2026) */}
         <div id="bd-rc-details" tabIndex={-1} className="tw:min-w-0 tw:scroll-mt-4 tw:outline-none">
-          <Details title="Details" note="Call routing, what callers get, languages and voice">
+          <Details title="Details" note="Call routing, what callers get, languages and voice" lazy>
             <RoutingCard routing={data?.routing} />
             <CallersGetCard deliveries={data?.deliveries} />
             <div id="bd-rc-languages" className="tw:min-w-0"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>

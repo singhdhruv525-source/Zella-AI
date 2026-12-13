@@ -56,7 +56,8 @@ export function ConnectionsCard({ connections, numbers, calendar, fallback, acti
 
 export default function PhoneTab({ data, b, setupData, phone, esc, can, businessId, checks, canManage, isCancelled, setupDone, onOpenSetup, edit = () => null }) {
   const problems = connectionProblems(data.connections) ?? 0;
-  const canAssign = Boolean(can?.("telephony.manage"));
+  // the server refuses a canceled (BUSINESS_CLOSED) or suspended (BUSINESS_NOT_AVAILABLE) business, so no button for one
+  const canAssign = Boolean(can?.("telephony.manage")) && !b?.cancelled_at && !b?.suspended_at;
   // every card has its action, as the mock-up: once setup is finished, the Phone & integrations step (a live business
   // confirms first); before, setup resumes where it is; Assign a number for admins who manage numbers
   const action = (c) => {

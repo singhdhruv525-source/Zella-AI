@@ -688,7 +688,7 @@ test("AI receptionist density: six sections and Details, hours in one sentence, 
   assert.match(tab, /\["Service area", kb\.service_area, true\]/);
   assert.doesNotMatch(tab, /DAYS\.map/);
   // Call routing, What callers get, Languages and Voice in one Details fold
-  assert.match(tab, /<Details title="Details" note="Call routing, what callers get, languages and voice">/);
+  assert.match(tab, /<Details title="Details" note="Call routing, what callers get, languages and voice" lazy>/);
   assert.match(tab, /\{ id: "bd-rc-details", icon: "tune", label: "Details" \}/);
   // before live, empty Services and Policies wait until there is something to show
   assert.match(tab, /const showServices = !before \|\| Boolean\(kb\.services\?\.length\);/);
@@ -973,4 +973,14 @@ test("AI receptionist: the note says languages and voice are saved here, the res
 test("Support tab: a picked ticket that a refresh drops is let go, so it never reopens on its own later (CodeAnt on #816)", () => {
   const t = src("business/SupportTab.jsx");
   assert.match(t, /const ticket = tickets\.find\(\(t\) => t\.id === picked\) \?\? null;\n  if \(picked !== null && !ticket\) setPicked\(null\);/);
+});
+
+test("Phone tab: Assign a number only for a business the server would assign to, never canceled or suspended (CodeAnt on #816)", () => {
+  const t = src("business/PhoneTab.jsx");
+  assert.match(t, /const canAssign = Boolean\(can\?\.\("telephony\.manage"\)\) && !b\?\.cancelled_at && !b\?\.suspended_at;/);
+});
+
+test("AI receptionist: Details reads languages and voice only once opened (CodeAnt on #816)", () => {
+  const t = src("business/ReceptionistTab.jsx");
+  assert.match(t, /<Details title="Details" note="Call routing, what callers get, languages and voice" lazy>/);
 });
