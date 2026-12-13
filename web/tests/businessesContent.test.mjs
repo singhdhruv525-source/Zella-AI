@@ -117,13 +117,13 @@ test("IdentityEditor maps the database's code itself, so its own words show", ()
   assert.match(editor, /supabase\.rpc\("zella_admin_industry_identity_save"/);
   assert.match(editor, /setError\(identitySaveError\(e\)\)/);
   assert.doesNotMatch(editor, /String\(e\?\.message/);
-  assert.match(identitySaveError({ message: "CONTRAST_TOO_LOW" }), /^The colors weren't saved\. The text color is too light/);
+  assert.match(identitySaveError({ message: "CONTRAST_TOO_LOW" }), /^The picture wasn't saved\. This industry's stored identity doesn't pass/);
   assert.match(identitySaveError({ message: "NOT_ALLOWED" }), /Only Zella Voice admins who can configure the platform/);
   assert.match(identitySaveError({ message: "NOT_FOUND" }), /This industry no longer exists\. Reload the page\.$/);
   assert.match(identitySaveError({ message: "INVALID_IDENTITY" }), /isn't valid/);
   for (const raw of ['relation "industries" does not exist', "Failed to fetch", "", undefined]) {
     assert.equal(identitySaveError(raw === undefined ? undefined : { message: raw }),
-      "The colors weren't saved. Try again, or contact Zella Voice support if it keeps happening.");
+      "The picture wasn't saved. Try again, or contact Zella Voice support if it keeps happening.");
   }
 });
 
