@@ -67,7 +67,10 @@ test("statusOf: a business set to cancel keeps its date and never shows the cora
   const { statusOf, checksOf } = await import("../src/business/journey.js");
   const c = checksOf({ business: { onboarding_status: "active", cancel_at: "2026-12-31T12:00:00Z" }, readiness: { available: true, report: { checks: ALL_OK } }, activation: { available: true, notAllowed: false, report: { live: true, checks: [] } } });
   assert.equal(c.cancelAt, "2026-12-31T12:00:00Z");
-  assert.deepEqual(statusOf(c, "active"), { label: "Live, cancels Dec 31", tone: "warning" });
+  // a fixed viewer zone, so the day doesn't depend on the machine's (Jan 1 at UTC+14; CodeAnt on #804)
+  const { setViewerZone } = await import("../src/lib/time.js");
+  setViewerZone("America/New_York");
+  try { assert.deepEqual(statusOf(c, "active"), { label: "Live, cancels Dec 31", tone: "warning" }); } finally { setViewerZone(null); }
 });
 
 test("CodeAnt on #804: the cancel date is said in the viewer's own day, as the banner says it", async () => {

@@ -360,7 +360,7 @@ export default function OverviewTab({ data, b, isCancelled, onOpenSetup, busines
         {activityShown && <ActivityCard rows={data.activity} onAll={() => setTab("activity")} />}
         <div className="tw:grid tw:items-start tw:gap-4 tw:xl:grid-cols-2 tw:[&>*]:min-w-0">
           <AlertsCard alerts={data.alerts} />
-          <NotesCard businessId={businessId} />
+          <NotesCard businessId={businessId} reloadWith={data} />
         </div>
         <NumbersCard numbers={data.numbers} />
         <BusinessSizeCard businessId={businessId} size={b.business_size} onSaved={load} canEdit={canManage} />

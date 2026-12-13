@@ -58,7 +58,9 @@ test("badges: suspended, canceled and canceling each say so", () => {
   assert.equal(c.phase, "cancelled");
   assert.deepEqual(c.badges, [{ tone: "neutral", label: "Canceled" }]);
   // canceling while live: the status keeps the date; while setting up: its own badge
-  assert.match(headerView(detail({ status: "active", open: 0, done: 5, receptionist: "active", extra: { cancel_at: "2026-12-31T12:00:00Z" } }), can).badges[0].label, /^Live, cancels Dec 31$/);
+  // the day in this machine's own zone, as the page says it (Jan 1 in UTC+14), never a fixed Dec 31
+  const day = new Date("2026-12-31T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  assert.equal(headerView(detail({ status: "active", open: 0, done: 5, receptionist: "active", extra: { cancel_at: "2026-12-31T12:00:00Z" } }), can).badges[0].label, `Live, cancels ${day}`);
   const setupCancel = headerView(detail({ extra: { cancel_at: "2026-12-31T12:00:00Z" } }), can).badges;
   assert.equal(setupCancel.at(-1).tone, "warning");
   assert.match(setupCancel.at(-1).label, /^Cancels /);
@@ -88,6 +90,28 @@ test("the facts: the business's number when it has one, the place, the time zone
   // business_detail has no go live date, so a live business says Added too
   assert.match(m[3].text, /^Added /);
   assert.ok(!headerView(withNumber, can).meta.some((x) => /Live since/.test(x.text)));
+  // CodeAnt on #804: numbers come newest first and include paused ones; the header names an active number, and a
+  // business with none active says its number's status, never a paused number as if it answered
+  const mixed = detail({ status: "active" });
+  mixed.numbers = { available: true, rows: [{ e164: "+15555550199", status: "paused" }, { e164: "+15555550100", status: "active" }] };
+  assert.equal(headerView(mixed, can).meta[0].text, "(555) 555 0100");
+  const paused = detail({ status: "active" });
+  paused.numbers = { available: true, rows: [{ e164: "+15555550199", status: "paused" }] };
+  assert.equal(headerView(paused, can).meta[0].text, "(555) 555 0199, paused");
+});
+
+test("CodeAnt on #804: Refresh reloads the staff notes, and an older business_detail read never overwrites a newer one", () => {
+  const ov = src("business/OverviewTab.jsx");
+  assert.match(ov, /<NotesCard businessId=\{businessId\} reloadWith=\{data\} \/>/);
+  const notes = src("business/NotesCard.jsx");
+  assert.match(notes, /export default function NotesCard\(\{ businessId, reloadWith \}\)/);
+  assert.match(notes, /useLoad\(\(\) => rpc\("zella_admin_business_notes", \{ p_business_id: businessId, p_limit: 50 \}\), \[businessId, reloadWith\]\)/);
+  const page = src("BusinessDetails.jsx");
+  const load = page.slice(page.indexOf("const load = useCallback("), page.indexOf("}, [businessId]);", page.indexOf("const load = useCallback(")));
+  assert.match(load, /const mine = \+\+loadSeq\.current;/);
+  assert.match(load, /const answer = await callOwnerFunction\("business_detail", \{ businessId \}\);\s*if \(mine === loadSeq\.current\) setData\(answer\);/);
+  assert.match(load, /if \(mine === loadSeq\.current\) setError\(friendlyError\(err\)\);/);
+  assert.match(load, /if \(mine === loadSeq\.current\) setLoading\(false\);/);
 });
 
 test("Edit setup: the primary button only while setting up, outline once live; the same gates as before", () => {

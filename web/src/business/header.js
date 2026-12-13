@@ -44,10 +44,13 @@ export function headerView(data, can = {}) {
 
   // the business's own Zella Voice number (never a caller's), where it is, its time zone and when it was added. There is
   // no go live date in business_detail, so a live business says Added too, never a guessed "Live since".
-  const number = data?.numbers?.available && Array.isArray(data.numbers.rows) ? data.numbers.rows[0]?.e164 : null;
+  // numbers come newest first and include paused ones: an active number first, else the newest with its status
+  const rows = data?.numbers?.available && Array.isArray(data.numbers.rows) ? data.numbers.rows.filter((n) => n?.e164) : [];
+  const shown = rows.find((n) => n.status === "active") ?? rows[0] ?? null;
+  const number = shown ? formatPhone(shown.e164) + (shown.status === "active" ? "" : `, ${String(shown.status ?? "status not known").replace(/_/g, " ")}`) : null;
   const place = [b.city, b.country].filter(Boolean).join(", ");
   const meta = [
-    number && { key: "phone", icon: "call", text: formatPhone(number) },
+    number && { key: "phone", icon: "call", text: number },
     place && { key: "place", icon: "location_on", text: place },
     b.timezone && { key: "zone", icon: "schedule", text: formatTimeZone(b.timezone) },
     b.created_at && { key: "date", icon: "calendar_today", text: `Added ${formatDate(b.created_at)}` },
