@@ -1,7 +1,8 @@
 -- Rollback of sql/zella_owner_plan_change.sql (DB-4, NN-10): restores zella_admin_platform_email_detail exactly, drops the
 -- functions, triggers and row rule it made, the four columns it added to billing_plan_changes, and
 -- plan_change_verifications. Exact: refuses (ROLLBACK_DRIFT) if a function it made differs from its version. Never
--- deletes data: refuses (ROLLBACK_HAS_DATA) while a verification exists or a change carries a link or verification.
+-- deletes data: refuses (ROLLBACK_HAS_DATA) while a verification exists or a change carries a link or verification, and
+-- also while anything the next rollback (zella_plan_change_on_effect's) would refuse for exists, so both go or neither.
 -- Roll the web app back first (it calls these functions). Safe to run twice.
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
@@ -47,9 +48,18 @@ begin
   end loop;
   lock table public.plan_change_verifications in access exclusive mode;
   lock table public.billing_plan_changes in share row exclusive mode;
+  lock table public.business_plans in share row exclusive mode;
   select exists (select 1 from public.plan_change_verifications)
       or exists (select 1 from public.billing_plan_changes where verification_id is not null or links_sent > 0) into v_has;
   if v_has then raise exception 'ROLLBACK_HAS_DATA: plan change verifications exist; a person decides what to keep'; end if;
+  -- CodeAnt on #811: the next rollback (sql/rollback/zella_plan_change_on_effect_rollback.sql) refuses while a change by
+  -- tier, or a plan version this flow wrote, exists. Its check is made here too, before anything changes, so the two
+  -- roll back together or not at all: never a release left half rolled back
+  select exists (select 1 from public.billing_plan_changes where to_values is not null or to_plan_id is null or origin <> 'admin')
+      or exists (select 1 from public.business_plans where idempotency_key like 'plan-change:%' or idempotency_key like 'plan-change-restore:%')
+      or exists (select 1 from public.billing_stripe_links where local_kind = 'plan_change_price')
+    into v_has;
+  if v_has then raise exception 'ROLLBACK_HAS_DATA: plan changes made by tier exist (the next rollback would refuse); a person decides what to keep'; end if;
   execute (select definition from public.zella_function_archive where migration = 'zella_owner_plan_change' and signature = 'public.zella_admin_platform_email_detail(uuid)');
   drop trigger if exists zella_plan_code_email on public.platform_emails;
   drop trigger if exists zella_plan_code_sms on public.sms_messages;

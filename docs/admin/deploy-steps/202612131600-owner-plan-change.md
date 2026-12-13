@@ -35,7 +35,10 @@ with them off, every owner or phone change is a recorded dry run (`billing.plan_
      `sms_from_number` with US texting registration done (`COM-10`);
    - `payments_live` on through `zella_payments_switch`, one business first.
 5. **Rollback** (`NN-10`), newest first, web app first: `sql/rollback/zella_owner_plan_change_rollback.sql`, then
-   `sql/rollback/zella_plan_change_on_effect_rollback.sql`. Each restores production's functions exactly and refuses
-   (`ROLLBACK_HAS_DATA`) once a verification, a change by tier or a plan version written by this flow exists, so no
-   customer data is deleted (`DB-4`); refused, a person decides what to keep. Rehearsed: apply, apply again, roll back
+   `sql/rollback/zella_plan_change_on_effect_rollback.sql` (this order: the second refuses while the first's table,
+   `plan_change_verifications`, still exists, `ROLLBACK_ORDER`). Each restores production's functions exactly and
+   refuses (`ROLLBACK_HAS_DATA`) once a verification, a change by tier or a plan version written by this flow exists,
+   so no customer data is deleted (`DB-4`); refused, a person decides what to keep. The first rollback checks the
+   second's data too, at its start (CodeAnt on #811), so the two roll back together or not at all: a release is never
+   left with the owner's change rolled back and the plan change flow still in place. Rehearsed: apply, apply again, roll back
    twice, apply again on an isolated copy, identical function, column, policy and trigger fingerprints.

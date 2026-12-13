@@ -188,5 +188,19 @@ if "${P[@]}" -d "$DB" -f "$ZF_REPO/sql/zella_staff_sms_dry_run.sql" > /dev/null 
 else
   echo "NOTE sql/zella_staff_sms_dry_run.sql does not apply on this copy alone; its case is covered by the release rehearsal only"
 fi
+# CodeAnt on #811: an owner's tier change with no phone verification must stop this rollback too, at its start, so
+# the release is never left half rolled back (the next rollback, zella_plan_change_on_effect's, refuses it)
+"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists ${OPC_DB}_rb" -c "create database ${OPC_DB}_rb template $OPC_TEMPLATE" > /dev/null
+RB=${OPC_DB}_rb; qrb() { "${P[@]}" -d "$RB" -c "$1"; }
+for f in zella_plan_change_on_effect zella_owner_plan_change; do "${P[@]}" -d "$RB" -f "$ZF_REPO/sql/$f.sql" > /dev/null 2>&1; done
+qrb "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
+SAVEDB=$DB; DB=$RB; read -r b7 v7 <<< "$(opc_biz "Rollback Seven" R7)"; u7=$(owner_of "$b7"); DB=$SAVEDB
+[ -n "$(qrb "select public.zella_plan_change_begin('$b7', 'apex', 'owner', 'Owner chose it in Settings', '$u7') ->> 'change_id'")" ] || bad "rollback setup"
+fp7() { qrb "select md5(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text)) || ':' || (select count(*) from information_schema.columns where table_schema = 'public') || ':' || (to_regclass('public.plan_change_verifications') is not null) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'"; }
+before7=$(fp7)
+out=$("${P[@]}" -d "$RB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollback.sql" 2>&1)
+[[ "$out" == *ROLLBACK_HAS_DATA* ]] && [ "$(fp7)" = "$before7" ] \
+  && ok "an owner's tier change (no verification) stops this rollback at its start, nothing changed" || bad "rollback with a tier change: $(echo "$out" | grep -m1 ERROR)"
+"${P[@]}" -d postgres -c "drop database $RB" > /dev/null
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while verifications exist" || bad "rollback data"
 echo "$fails failed"; [ "$fails" = 0 ]
