@@ -107,6 +107,8 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
                     on ? "tw:border-foreground tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground tw:hover:text-foreground",
                   )}>
                   {t.label}
+                  {/* the count badge (D-285): midnight behind white text; its words are in the tab's name */}
+                  {t.count !== undefined && <span aria-hidden="true" className="tw:inline-flex tw:min-w-5 tw:items-center tw:justify-center tw:rounded-full tw:bg-primary tw:text-primary-foreground tw:px-1.5 tw:text-xs tw:font-semibold tw:tabular-nums tw:leading-5">{t.count}</span>}
                   {t.dot && <span className={cn("tw:size-1.5 tw:shrink-0 tw:rounded-full", DOT[t.dot])} aria-hidden="true" />}
                 </button>
               );

@@ -60,7 +60,8 @@ test("the page: a header card and one row of the sections in their order, the Ov
   assert.doesNotMatch(d, /<TopTabs/);
   assert.doesNotMatch(d, /sp-bpage-title/);
   assert.match(d, /<BusinessHeader name=\{b\.name\} view=\{view\}/);
-  assert.match(d, /tabRow\(tabs, hints, \{ locations: locHint\?\.tone, billing: billHint\?\.tone \}\)/);
+  // the tab counts come from business_detail only (sectionKit.js tabCounts; owner-approved mock-up, 13 Dec 2026)
+  assert.match(d, /tabRow\(tabs, hints, \{ locations: locHint\?\.tone, billing: billHint\?\.tone \}, tabCounts\(data\)\)/);
   assert.match(src("business/header.js"), /groupedTabs\(tabs\)\.flatMap\(\(g\) => g\.tabs\)/);
   assert.match(d, /sectionHints\(data\)/);
   // the stat cards, the go live list and the rest of the summary are the Overview tab's own

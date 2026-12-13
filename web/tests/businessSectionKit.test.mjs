@@ -1,0 +1,210 @@
+// The business page's sections in the kit's layouts (owner-approved mock-ups web/src/dev/KitBusinessTabs*.jsx and
+// KitBusinessSetupTabs.jsx): the pure rules in business/sectionKit.js, then, per tab, the wiring in its source: the
+// before and after live branches from real data, no caller numbers on Calls, the permission gates kept, and loading,
+// empty and error states that never look alike (UX-1).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  SECTION_CHECKS, callRows, connectionCards, connectionProblems, countWords, listState, pagerView, sectionTodo, tabCounts, wentLive,
+} from "../src/business/sectionKit.js";
+import { tabRow } from "../src/business/header.js";
+import { DETAIL_TABS } from "../src/business/tabs.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+// the code without its comments (what the screen can say)
+const code = (f) => src(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
+
+// ---------------------------------------------------------------- the state
+test("after live is the server's own word (onboarding active), the same rule as the Overview, also while suspended or canceled", () => {
+  assert.equal(wentLive({ onboarding_status: "active" }), true);
+  assert.equal(wentLive({ onboarding_status: "active", suspended_at: "2026-12-01T00:00:00Z" }), true);
+  for (const s of ["draft", "communications_setup", "testing", "ready", undefined]) assert.equal(wentLive({ onboarding_status: s }), false, String(s));
+  assert.equal(wentLive(null), false);
+  assert.match(src("business/OverviewTab.jsx"), /const live = b\.onboarding_status === "active";/);
+});
+
+test("a section's to do strip comes only from the server's checks; none sent is never 'done'", () => {
+  const rows = [
+    { key: "phone", title: "Phone line", ok: false }, { key: "voice", title: "Voice connection", ok: false },
+    { key: "owner", title: "Owner", ok: true }, { key: "identity", title: "Owner identity verified", ok: false },
+  ];
+  const phone = sectionTodo({ rows }, "phone");
+  assert.equal(phone.open, 2);
+  assert.equal(phone.title, "2 of 2 go live checks left:");
+  assert.match(phone.text, /^Phone line, Voice connection\. Calls reach the AI receptionist only after this business goes live\.$/);
+  const people = sectionTodo({ rows }, "people");
+  assert.equal(people.title, "1 of 2 go live checks left:");
+  assert.match(people.text, /^Owner identity verified\./);
+  const done = sectionTodo({ rows: [{ key: "automations", title: "At least one automation switched on", ok: true }] }, "automations");
+  assert.equal(done.open, 0);
+  assert.equal(done.title, "Its go live check is done.");
+  // no rows for the section, or none sent: no count, no "done", only what the section is for
+  for (const checks of [{ rows: null }, { rows }, null]) {
+    const t = sectionTodo(checks, "billing");
+    assert.equal(t.open, null);
+    assert.equal(t.title, "");
+    assert.match(t.text, /Nothing is charged until the business goes live/);
+  }
+  for (const keys of Object.values(SECTION_CHECKS)) assert.ok(keys.length > 0);
+});
+
+// ---------------------------------------------------------------- Calls
+test("Calls rows: when, direction, what happened, status and length; never a caller's number, masked or not", () => {
+  const rows = callRows([{ id: "c1", created_at: "2026-12-13T15:42:00Z", direction: "inbound", status: "completed", outcome: "booked", duration_seconds: 185,
+    caller: "+1 *** *** 0100", number: "+15555550100", from_number: "+15555550101" }]);
+  assert.equal(rows.length, 1);
+  const r = rows[0];
+  assert.deepEqual(Object.keys(r).sort(), ["direction", "id", "length", "status", "what", "when", "whenIso"]);
+  assert.equal(r.direction, "Incoming");   // the one label list (copy/labels.js)
+  assert.equal(r.what, "Booked");
+  assert.deepEqual(r.status, { word: "Completed", tone: "success" });
+  assert.equal(r.length, "3 min 5 s");
+  assert.equal(r.whenIso, "2026-12-13T15:42:00.000Z");
+  assert.doesNotMatch(JSON.stringify(rows), /0100|0101|\*\*\*/);
+  const bare = callRows([{ id: "c2", status: "missed" }])[0];
+  assert.deepEqual(bare.status, { word: "Missed", tone: "danger" });
+  assert.equal(bare.when, "Not recorded");
+  assert.equal(bare.what, "No outcome recorded");
+  assert.equal(bare.length, "Not recorded");
+  assert.deepEqual(callRows(null), []);
+});
+
+test("a list read: loading, error (also an answer without its list), empty and ready never look alike", () => {
+  assert.equal(listState({ loading: true }), "loading");
+  assert.equal(listState({ error: "x" }), "error");
+  assert.equal(listState({ data: {} }), "error");
+  assert.equal(listState({ data: { rows: "no" } }), "error");
+  assert.equal(listState({ data: { rows: [] } }), "empty");
+  assert.equal(listState({ data: { rows: [{}] } }), "ready");
+  assert.equal(listState({ data: { items: [] } }, "items"), "empty");
+  // a reload keeps the rows it has while it loads
+  assert.equal(listState({ loading: true, data: { rows: [{}] } }), "ready");
+});
+
+test("the pager says what is shown; a list that shrank under a later page keeps Previous", () => {
+  assert.equal(pagerView(0, 0, 25), null);
+  assert.equal(pagerView(undefined, 0, 25), null);
+  assert.deepEqual(pagerView(5, 0, 25), { text: "5 shown", prev: false, next: false, paged: false });
+  assert.deepEqual(pagerView(128, 0, 25), { text: "Showing 1 to 25 of 128", prev: false, next: true, paged: true });
+  assert.deepEqual(pagerView(128, 125, 25), { text: "Showing 126 to 128 of 128", prev: true, next: false, paged: true });
+  assert.deepEqual(pagerView(20, 25, 25), { text: "Nothing on this page, 20 in all", prev: true, next: false, paged: true });
+});
+
+// ---------------------------------------------------------------- tab counts
+test("tab counts only from what business_detail sent: calls, members and open tickets of a complete list", () => {
+  assert.deepEqual(tabCounts({ callCount: 128, members: [{}, {}, {}], tickets: [{ status: "open" }, { status: "closed" }] }), { calls: 128, people: 3, support: 1 });
+  assert.deepEqual(tabCounts({ callCount: 0, members: [], tickets: [] }), { calls: 0 });
+  // the newest 10 tickets may not be all: no count; a count that wasn't sent: left out
+  assert.deepEqual(tabCounts({ tickets: Array.from({ length: 10 }, () => ({ status: "open" })) }), {});
+  assert.deepEqual(tabCounts({}), {});
+  assert.deepEqual(tabCounts({ callCount: "12" }), {});
+  assert.equal(countWords("calls", 1280), "1,280 in all");
+  assert.equal(countWords("people", 1), "1 member");
+  assert.equal(countWords("support", 2), "2 open");
+});
+
+test("the tab row carries a count only where one was sent, in the tab's accessible name too", () => {
+  const tabs = DETAIL_TABS.filter((t) => t.slug !== "locations");
+  const row = tabRow(tabs, { people: "No owner" }, {}, { calls: 128, people: 3, support: 1 });
+  assert.deepEqual(row.find((t) => t.slug === "calls"), { slug: "calls", label: "Calls", hint: undefined, name: "Calls, 128 in all", dot: null, count: "128" });
+  assert.deepEqual(row.find((t) => t.slug === "people"), { slug: "people", label: "People", hint: "No owner", name: "People, 3 members, No owner", dot: "warning", count: "3" });
+  assert.equal(row.find((t) => t.slug === "support").name, "Support, 1 open");
+  assert.ok(!("count" in row.find((t) => t.slug === "billing")));
+  // the page passes the counts from business_detail, and the header draws them as a count badge (D-285: midnight, white)
+  assert.match(src("BusinessDetails.jsx"), /tabRow\(tabs, hints, \{ locations: locHint\?\.tone, billing: billHint\?\.tone \}, tabCounts\(data\)\)/);
+  const header = src("business/BusinessHeader.jsx");
+  assert.match(header, /\{t\.count !== undefined && <span aria-hidden="true" className="[^"]*tw:bg-primary tw:text-primary-foreground[^"]*">\{t\.count\}<\/span>\}/);
+});
+
+// ---------------------------------------------------------------- Phone & integrations
+test("connection cards from the one definition of connected; needed ones say Not set up, optional ones Not connected", () => {
+  const state = { business_state: "active", phone: false, phone_numbers: 0, vapi_linked: false, receptionist: "none", answering: false, calendar: false,
+    leads: true, lead_sources: ["website", "google"], problems: 0, live: false };
+  const cards = connectionCards({ available: true, state });
+  assert.deepEqual(cards.map((c) => c.key), ["business", "phone", "voice", "receptionist", "answering", "calendar", "leads"]);
+  const by = Object.fromEntries(cards.map((c) => [c.key, c]));
+  assert.deepEqual([by.business.word, by.business.tone], ["Active", "success"]);
+  assert.deepEqual([by.phone.word, by.phone.tone, by.phone.text], ["Not set up", "warning", "No active number"]);
+  assert.deepEqual([by.voice.word, by.voice.tone], ["Not linked", "warning"]);
+  assert.deepEqual([by.receptionist.word, by.receptionist.text], ["Not set up", "Not set up"]);
+  assert.deepEqual([by.calendar.word, by.calendar.tone], ["Not connected", "neutral"]);
+  assert.deepEqual([by.answering.word, by.answering.text], ["No call yet", "No call answered yet"]);
+  assert.deepEqual([by.leads.word, by.leads.text], ["Connected", "Website form, Google"]);
+  for (const c of cards) assert.ok(c.word, `${c.key} has a word (UX-14)`);
+  const live = connectionCards({ available: true, state: { ...state, phone: true, phone_numbers: 2, vapi_linked: true, receptionist: "active" } });
+  assert.equal(live.find((c) => c.key === "phone").text, "2 active");
+  assert.equal(live.find((c) => c.key === "receptionist").word, "On");
+  // not sent, or not available: no cards (the tab says so), never all "Not set up"
+  assert.equal(connectionCards(null), null);
+  assert.equal(connectionCards({ available: false }), null);
+  assert.equal(connectionCards({ available: true, state: null }), null);
+  assert.equal(connectionProblems({ available: true, state: { problems: 2 } }), 2);
+  assert.equal(connectionProblems({ available: false }), null);
+});
+
+// ---------------------------------------------------------------- Calls tab
+test("Calls tab: no caller numbers at all, no search by digits, the same read, rows from callRows", () => {
+  const tab = src("business/CallsTab.jsx");
+  // the read is the one it was, with no search text (BIZ-22) and no status filter: zella_admin_calls filters by one exact
+  // status or outcome only, so All, Answered, Transferred and Missed can't be asked for honestly (left out, reported)
+  assert.match(tab, /rpc\("zella_admin_calls", \{\s*p_from: since\(CALL_DAYS\), p_to: null, p_business: businessId, p_direction: null, p_status: null, p_outcome: null,\s*p_failed_only: false, p_q: null, p_limit: PAGE, p_offset: offset,\s*\}\)/);
+  assert.doesNotMatch(tab, /r\.caller|r\.number|\.e164|numbers\?\.rows/, "no caller and no number reaches the table");
+  assert.doesNotMatch(tab, />Caller<|>Number<|"Caller"|"Number"/);
+  assert.doesNotMatch(code("business/CallsTab.jsx"), /masked/i);
+  assert.match(tab, /callRows\(list\.data\?\.rows\)/);
+  for (const head of ["When", "What happened", "Status", "Length"]) assert.match(tab, new RegExp(`<TableHead[^>]*>${head}</TableHead>`), head);
+  assert.match(tab, /Callers' numbers are never shown here\./);
+});
+
+test("Calls tab: loading, error with Try again, and an empty list each look different; before live it points to Phone", () => {
+  const tab = src("business/CallsTab.jsx");
+  assert.match(tab, /const state = listState\(list\);/);
+  assert.match(tab, /state === "loading" && <BodyState state="loading"/);
+  assert.match(tab, /state === "error" && <BodyState state="error" title="Calls didn't load"[^>]*onRetry=\{list\.reload\}/);
+  // empty: after live, "no calls in the last year"; before live, where calls come from and the one step that brings them
+  assert.match(tab, /wentLive\(b\)/);
+  assert.match(tab, /No calls in the last year/);
+  assert.match(tab, /Calls appear here once the phone number and the AI receptionist are connected and the business goes live\./);
+  assert.match(tab, /onClick=\{\(\) => setTab\("phone"\)\}>Go to Phone & integrations<\/Button>/);
+  // the description counts what the read found, never "recorded", and never a number that didn't load
+  assert.doesNotMatch(tab, /recorded in all/);
+  assert.match(tab, /<Pager view=\{pagerView\(list\.data\?\.total, offset, PAGE\)\}/);
+});
+
+// ---------------------------------------------------------------- Automations tab
+test("Automations tab: kit rows with a status word, the same Pause and Resume gates and confirm, the to do strip before live", () => {
+  const tab = src("business/AutomationsTab.jsx");
+  // the gates are the ones they were: Pause and Resume need integrations.manage and a business not canceled; Resume
+  // only for a live business; Set up opens the Automations step only once setup is finished
+  assert.match(tab, /const canPause = can\?\.\("integrations\.manage"\) && !isCancelled;/);
+  assert.match(tab, /const live = b\.onboarding_status === "active" && !b\.suspended_at && !b\.cancelled_at;/);
+  assert.match(tab, /row\.status === "paused" && live/);
+  assert.match(tab, /setupDone \? onOpenSetup\(b\.id, "automations"\) : onOpenSetup\(b\.id\)/);
+  assert.match(tab, /<ActionConfirm title=\{dialog\.to === "paused" \? "Pause this automation\?" : "Resume this automation\?"\}/);
+  assert.match(tab, /reason=\{\{ min: 3, max: 300 \}\}/);
+  assert.match(tab, /rpc\("zella_admin_automation_set_status", \{ p_id: dialog\.row\.id, p_status: dialog\.to, p_reason: reason \}\)/);
+  // before live: what is left from the server's checks; after live: how it runs
+  assert.match(tab, /\{!wentLive\(b\) && <ToDo todo=\{sectionTodo\(checks, "automations"\)\}/);
+  assert.match(tab, /<Section title="Automations"/);
+  assert.doesNotMatch(tab, /owner-secondary-button|className="op-/);
+  const list = src("AutomationOverview.jsx");
+  assert.match(list, /automationStatusPill\(row\.status\)/);
+  assert.match(list, /<StatusBadge tone=\{pill\.tone\}>\{pill\.label\}<\/StatusBadge>/);
+  assert.match(list, /<StatusBadge tone="neutral">Not set up<\/StatusBadge>/);
+  assert.doesNotMatch(list, /<table/);
+});
+
+// ---------------------------------------------------------------- Activity tab
+test("Activity tab: a timeline with before and after, the total, and Support access whose failed read is an alert, never empty", () => {
+  const tab = src("business/ActivityTab.jsx");
+  assert.match(tab, /changeLines\(log\.old_data, log\.new_data\)/);
+  assert.match(tab, /<Timeline items=\{data\.activity\.map\(item\)\} \/>/);
+  assert.match(tab, /The newest \$\{data\.activity\.length\} of \$\{total\}\./);
+  // null from the server: the list couldn't be read (never shown as "nobody opened it")
+  assert.match(tab, /const supportUnavailable = data\.activityAllowed === true && data\.supportAccess === null;/);
+  assert.match(tab, /supportUnavailable \? <BodyState state="error" title="Support access history didn't load"/);
+  assert.match(tab, /No support access recorded\./);
+  assert.match(tab, /<Section title="Support access"/);
+  assert.doesNotMatch(tab, /className="op-/);
+});
