@@ -57,3 +57,11 @@
   .bd-members td.col-actions .owner-secondary-button.sm { height: 44px; min-height: 44px; }
   .bd-members td.col-actions .bd-row-more { width: 44px; }
 }
+
+/* The business page's tab row (BusinessHeader.jsx): a fade on the edge that has more tabs, as the shared top tabs */
+.bd-tabrow { position: relative; border-top: 1px solid var(--zella-border); }
+.bd-tabrow::before, .bd-tabrow::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40px; pointer-events: none; opacity: 0; z-index: 1; transition: opacity 0.15s ease; }
+.bd-tabrow::before { left: 0; background: linear-gradient(to right, var(--zella-card), transparent); }
+.bd-tabrow::after { right: 0; background: linear-gradient(to left, var(--zella-card), transparent); }
+.bd-tabrow.has-start::before, .bd-tabrow.has-end::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .bd-tabrow::before, .bd-tabrow::after { transition: none; } }

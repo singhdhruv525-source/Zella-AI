@@ -210,7 +210,7 @@ test("the tab row: WAI-ARIA ids, the hint in the name, a dot that is hidden from
   assert.match(h, /\{t\.dot && <span className=\{cn\("tw:size-1\.5 tw:shrink-0 tw:rounded-full", DOT\[t\.dot\]\)\} aria-hidden="true" \/>\}/);
   assert.match(src("BusinessDetails.jsx"), /role="tabpanel" id=\{`bd-panel-\$\{t\.slug\}`\} aria-labelledby=\{`bd-tab-\$\{t\.slug\}`\}/);
   // the row scrolls inside the card, never the page (UX-21)
-  assert.match(h, /className="tw:overflow-x-auto tw:border-t/);
+  assert.match(h, /<div ref=\{row\} className="tw:overflow-x-auto /);
   assert.doesNotMatch(src("BusinessDetails.jsx"), /groupedTabs\(tabs\)\.map/, "no group names");
 });
 
@@ -234,4 +234,13 @@ test("Recent calls: the Calls tab's read, its own loading, empty and error state
   assert.match(card, /state === "empty" && [\s\S]*<StateView state="empty" title="No calls yet"/);
   assert.match(card, /recentCallRows\(read\.data\.rows\)/);
   assert.doesNotMatch(card, /\.caller|\.number|from_number|to_number/, "only the mapped rows are drawn");
+});
+
+test("CodeAnt on #804: the mock-up shows only what the real page can: liveTiles' cards and the Added date", () => {
+  const m = src("dev/KitBusinessProfile.jsx");
+  const live = m.slice(m.indexOf("const LIVE = {"), m.indexOf("const CHECKS"));
+  const labels = [...live.matchAll(/\["([^"]+)", "[^"]*", "[^"]*"\]/g)].map((x) => x[1]).filter((l) => ["Calls", "Open support tickets", "Open alerts", "Plan"].includes(l) || /last 30 days|Answered by the AI/.test(l));
+  assert.deepEqual(labels, ["Calls", "Open support tickets", "Open alerts", "Plan"]);
+  assert.doesNotMatch(m, /Live since/);
+  assert.match(m, /<Meta icon="calendar_today">\{live \? "Added Dec 2, 2026" : "Added Dec 13, 2026"\}<\/Meta>/);
 });

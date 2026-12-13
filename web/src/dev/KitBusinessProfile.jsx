@@ -27,8 +27,9 @@ const LIVE = {
   line: "Plumbing · Workspace active · AI receptionist answering",
   tabs: [["Overview"], ["Calls", "128"], ["Automations"], ["Activity"], ["AI receptionist"], ["Phone & integrations"],
     ["People", "3"], ["Configuration"], ["Locations"], ["Billing"], ["Support", "1"]],
-  stats: [["Calls, last 30 days", "128", "12 more than the 30 before"], ["Answered by the AI", "118", "92% of calls"],
-    ["Open support tickets", "1", "Waiting on the business"], ["Open alerts", "0", "Nothing needs attention"]],
+  // the four cards the real page draws (business/vitals.js liveTiles): there is no 30 day or answered by the AI count
+  stats: [["Calls", "1,284", "All time"], ["Open support tickets", "1", "Open or in progress"],
+    ["Open alerts", "0", "Nothing needs attention"], ["Plan", "Growth", "Monthly, version 2"]],
   activity: [["Owner changed opening hours", "Saturday now 9 AM to 1 PM", "2 hours ago"], ["Plan renewed", "Growth plan, monthly", "Dec 1, 2026"],
     ["Staff member added", "Second technician", "Nov 28, 2026"]],
 };
@@ -200,7 +201,7 @@ export function KitBusinessProfile({ live = false }) {
                 {live && <Meta icon="call">+1 555 555 0100</Meta>}
                 <Meta icon="location_on">US</Meta>
                 <Meta icon="schedule">America/New_York</Meta>
-                <Meta icon="calendar_today">{live ? "Live since Dec 2, 2026" : "Added Dec 13, 2026"}</Meta>
+                <Meta icon="calendar_today">{live ? "Added Dec 2, 2026" : "Added Dec 13, 2026"}</Meta>
               </div>
             </div>
             <div className="tw:flex tw:gap-2">

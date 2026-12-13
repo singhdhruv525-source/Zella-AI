@@ -133,3 +133,13 @@ test("usage: Not available, no period, no balances, or each allowance used of gr
     ["emails", "Emails", "0 of 0", null],
   ]);
 });
+
+test("CodeAnt on #804: only an active integration counts as connected; any other state is said as turned off", () => {
+  const r = (integrations) => row({ integrations }, "integrations");
+  const mixed = r([{ status: "active" }, { status: "inactive" }]);
+  assert.deepEqual([mixed.tone, mixed.text], ["ok", "1 connected, 1 turned off"]);
+  const off = r([{ status: "inactive" }, { status: "paused" }]);
+  assert.deepEqual([off.tone, off.text], ["neutral", "2 turned off"]);
+  // a broken one still leads
+  assert.deepEqual(r([{ status: "inactive" }, { status: "error" }]).text, "1 of 2 need attention");
+});

@@ -6,7 +6,7 @@
 // Tabs (WAI-ARIA tabs): one tab stop, Left, Right, Home and End move and open (tabKeyTarget, horizontal: Up and Down
 // stay with the page), each tab controls its panel (bd-tab-<slug>, bd-panel-<slug>). A tab's hint is in its name
 // ("People, No owner") and shows as a dot. On a narrow screen the row scrolls sideways inside the card.
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -14,7 +14,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { cn } from "@/lib/utils";
 import { tabKeyTarget } from "./tabs.js";
-import { rowScrollTarget } from "../ui/topTabsLogic.js";
+import { fadeClass, useRow } from "../ui/TopTabs.jsx";
 
 const DOT = {
   warning: "tw:bg-[var(--zella-warning)]",
@@ -26,15 +26,10 @@ const DOT = {
 // onEdit: Edit setup; menu: [{ key, label, detail, danger, disabled, run }] (Refresh, then the Manage items); busy turns
 // the menu's actions off while one is saving.
 export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu, busy, tabs, current, onSelect }) {
-  const row = useRef(null);
   const refs = useRef([]);
-  // the open tab is brought into the row (a phone opening /support), without moving the page
-  useEffect(() => {
-    const el = row.current, tab = el?.querySelector('[aria-selected="true"]');
-    if (!el || !tab) return;
-    const to = rowScrollTarget({ left: tab.offsetLeft, width: tab.offsetWidth }, el, 16);
-    if (to !== null) el.scrollLeft = to;
-  }, [current]);
+  // the shared row (ui/TopTabs.jsx): the open tab is brought into the row when it changes and when the row's width
+  // changes (a phone turned), never moving the page; fade marks the edge that has more tabs
+  const [row, fade] = useRow('[aria-selected="true"]', current);
   const edit = view.edit;
   return (
     <>
@@ -91,7 +86,8 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
             </div>
           </div>
         </div>
-        <div ref={row} className="tw:overflow-x-auto tw:border-t tw:px-3 tw:md:px-4">
+        <div className={`bd-tabrow${fadeClass(fade)}`}>
+          <div ref={row} className="tw:overflow-x-auto tw:px-3 tw:md:px-4">
           <div role="tablist" aria-label="Business sections" aria-orientation="horizontal" className="tw:flex tw:w-max tw:gap-1">
             {tabs.map((t, i) => {
               const on = t.slug === current;
@@ -115,6 +111,7 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
                 </button>
               );
             })}
+          </div>
           </div>
         </div>
       </Card>

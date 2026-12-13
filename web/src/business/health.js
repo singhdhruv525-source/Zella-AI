@@ -85,7 +85,12 @@ function integrations(data) {
   if (!list.length) return { key: "integrations", title, tone: "neutral", text: "None connected" };
   const bad = list.filter((i) => BROKEN.has(i?.status)).length;
   if (bad) return { key: "integrations", title, tone: "danger", text: `${formatCount(bad)} of ${formatCount(list.length)} need attention` };
-  return { key: "integrations", title, tone: "ok", text: `${formatCount(list.length)} connected` };
+  // only an active one is connected; any other state (switched off, paused) is said as turned off, never as connected
+  const on = list.filter((i) => i?.status === "active").length;
+  const off = list.length - on;
+  if (!off) return { key: "integrations", title, tone: "ok", text: `${formatCount(on)} connected` };
+  if (!on) return { key: "integrations", title, tone: "neutral", text: `${formatCount(off)} turned off` };
+  return { key: "integrations", title, tone: "ok", text: `${formatCount(on)} connected, ${formatCount(off)} turned off` };
 }
 
 // detail.ts sends lastTest null both for "no test yet" and for a read that failed, so "none" is said only when the
