@@ -77,6 +77,8 @@ export default function SupportTab({ data, b, can, businessId }) {
   const tickets = data.tickets ?? [];
   const [picked, setPicked] = useState(null);
   const ticket = tickets.find((t) => t.id === picked) ?? null;
+  if (picked !== null && !ticket) setPicked(null);
+  // ^ a refresh dropped it from the latest ten: let it go, or it would open again by itself if it came back
   // the row's button that opened the panel: focus goes back to it when the panel closes (UX-17)
   const opener = useRef(null);
   const openTicket = (id, el) => { opener.current = el; setPicked(id); };

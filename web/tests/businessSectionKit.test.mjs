@@ -969,3 +969,8 @@ test("AI receptionist: the note says languages and voice are saved here, the res
   const t = src("business/ReceptionistTab.jsx");
   assert.match(t, /note="Languages and voice are saved here; the rest is changed in setup\. Changes reach the next call\."/);
 });
+
+test("Support tab: a picked ticket that a refresh drops is let go, so it never reopens on its own later (CodeAnt on #816)", () => {
+  const t = src("business/SupportTab.jsx");
+  assert.match(t, /const ticket = tickets\.find\(\(t\) => t\.id === picked\) \?\? null;\n  if \(picked !== null && !ticket\) setPicked\(null\);/);
+});
