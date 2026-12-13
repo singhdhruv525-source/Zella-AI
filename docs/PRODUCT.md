@@ -574,13 +574,14 @@ scrolls (BIZ-30, UI-34).
 
 The page is laid out as the shadcn UI Kit's User Profile page (owner-approved mock-up, 13 Dec 2026,
 `web/src/dev/KitBusinessProfile.jsx`): a header card, then the page's notices, then the open section at the full width.
-The header card has a quiet cover band, the industry's icon in a circle, the business's name with one honest status
-badge ("Setting up" and "N of M checks open" before live, "N of the M checks shown open" when only some checks are
+The header card has a quiet cover band, the industry's icon in a circle, the business's name with honest status
+badges ("Setting up" and a checks badge, "N of M checks open", before live, "N of the M checks shown open" when only some checks are
 shown to the admin, or "Checks not shown" when none are; "Live" only when every go live check is done and the AI
 receptionist answers, otherwise "Live, 2 checks open" or "Live, AI receptionist off"; "Suspended", "Canceled" and a
 "Cancels" date each said in words), one line (industry, workspace, AI receptionist), its facts (its own Zella Voice
 number, place, time zone, the date it was added; there is no go live date in the data, so no "Live since"), Continue
-setup or Edit setup (the page's one primary button before live, outline once live) and a more menu (Refresh, then
+setup or Edit setup (the page's one primary button while setting up, outline once live, and an outline Continue setup
+that is off while a suspended business's setup isn't finished) and a more menu (Refresh, then
 Manage); a back link to Businesses sits just above the card. The tabs run in one row along the card's bottom edge, in the order Overview, Calls,
 Automations, Activity, Locations (when the business can have more than one), AI receptionist, Phone and integrations,
 People, Configuration, Billing, Support; the row scrolls sideways on a phone. A section missing something the business
