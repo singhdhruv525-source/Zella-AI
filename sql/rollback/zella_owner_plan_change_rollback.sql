@@ -28,7 +28,7 @@ declare s text; v_has boolean;
     "public.zella_plan_code_note_trg()": "8ae80132bf19fe371f9891b5f8fce114",
     "public.zella_owner_plan_options(uuid)": "abd446f665d21e0b17c47dfcbbc5eb1e",
     "public.zella_owner_plan_change_start(uuid,text)": "14cef55f189e5783c06fb55d5e578da1",
-    "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "24763a1b87da33ec340e5d792b5bbfe5",
+    "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "a65b0378f587d04bf71ad29c2a668f3b",
     "public.zella_owner_plan_change_refresh(uuid,uuid)": "d6acd44568c5a38333e292a87491d7c6",
     "public.zella_owner_plan_change_cancel(uuid,uuid)": "fb95b0d115ebd185e99bad58f07cbcd8",
     "public.zella_admin_plan_change_caller(uuid)": "d7c39e1dc34f169ac11eb0e47ee07726",

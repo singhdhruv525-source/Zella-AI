@@ -60,6 +60,15 @@ c=$(as_user "$u" aal2 "select public.zella_owner_plan_change_start('$b', 'apex')
 zf_sent "$b" price_O1A "{\"unit_amount\":$(opc_price apex)}" > /dev/null; zf_sent "$b" upcoming_O1 '{"total":36774}' > /dev/null
 [ "$(as_user "$u" aal2 "select (o -> 'open' ->> 'amount_today_minor') from public.zella_owner_plan_options('$b') o")" = "36774" ] && ok "the owner sees Stripe's own prorated amount" || bad "amount seen"
 [ "$(as_user_e "$u" aal2 "select public.zella_owner_plan_change_pay('$b', '$c', 36000)")" = "AMOUNT_CHANGED" ] && ok "paying an amount other than the one shown is refused" || bad "amount changed"
+# CodeAnt on #811 (race): the amount is checked under the change's lock. Another transaction holds the row while it
+# replaces the preview (as a fresh preview does); the owner's pay with the amount they saw must wait for it, then be
+# refused, never confirm at the new amount
+( "${P[@]}" -d "$DB" -c "begin; update public.billing_plan_changes set preview_total_minor = 99999 where id = '$c'; select pg_sleep(2); commit;" > /dev/null 2>&1 ) &
+sleep 0.5
+race=$(as_user_e "$u" aal2 "select public.zella_owner_plan_change_pay('$b', '$c', 36774)"); wait
+[ "$race" = "AMOUNT_CHANGED" ] && [ "$(q "select status from public.billing_plan_changes where id = '$c'")" = "previewed" ] \
+  && ok "a preview replaced while the owner pays: refused (AMOUNT_CHANGED), never charged at an amount the owner didn't see" || bad "race: '$race' $(q "select status, preview_total_minor from public.billing_plan_changes where id = '$c'")"
+q "update public.billing_plan_changes set preview_total_minor = 36774 where id = '$c'" > /dev/null
 q "update public.billing_plan_changes set preview_expires_at = now() - interval '1 second' where id = '$c'" > /dev/null
 sleep 1.1   # a fresh preview's proration time is a new second (as it is after 15 real minutes)
 [ "$(as_user_e "$u" aal2 "select public.zella_owner_plan_change_pay('$b', '$c', 36774)")" = "PREVIEW_EXPIRED" ] && ok "after 15 minutes the amount must be worked out again" || bad "expired pay"
