@@ -74,17 +74,17 @@ Deno.serve(async (req: Request) => {
     console.error("voice-rules configuration is missing");
     return json({ error: "Not configured" }, 500);
   }
+  if (!hasCredential(headers)) {
+    // no Vapi credential at all: refused before its body is read or any database call, counted for the address
+    gate.failed(ip, Date.now());
+    return respond({ error: "Unauthorized" }, 401, t, started, "refused_no_credential");
+  }
+
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return json({ error: "Too large" }, 413);
   // the exact bytes are needed for the signature, so the body is read as text first
   let raw: string | null;
   try { raw = await readBodyLimited(req, MAX_BODY); } catch { return json({ error: "Bad request" }, 400); }
   if (raw === null) return json({ error: "Too large" }, 413);
-
-  if (!hasCredential(headers)) {
-    // no Vapi credential at all: refused without a database call, counted for the address
-    gate.failed(ip, Date.now());
-    return respond({ error: "Unauthorized" }, 401, t, started, "refused_no_credential");
-  }
 
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const auth = await timed(t, "auth", () => call(db, "zella_vapi_authenticate", { p_raw: raw, p_headers: headers }));

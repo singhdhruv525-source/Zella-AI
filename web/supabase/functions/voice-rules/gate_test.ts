@@ -47,7 +47,7 @@ Deno.test("memory stays bounded", () => {
   eq(g.size() <= 10, true, "at most maxKeys counters kept");
 });
 
-Deno.test("the endpoint runs the filter before the body is read and before any database call", async () => {
+Deno.test("the endpoint runs the filter and the credential check before the body is read and before any database call", async () => {
   const src = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
   const at = (s: string) => { const i = src.indexOf(s); if (i < 0) throw new Error("missing: " + s); return i; };
   const allow = at("if (!gate.allow(ip, Date.now()))");
@@ -55,7 +55,7 @@ Deno.test("the endpoint runs the filter before the body is read and before any d
   const noCred = at("if (!hasCredential(headers))");
   const body = at("raw = await readBodyLimited(req, MAX_BODY)");
   const dbAuth = at('call(db, "zella_vapi_authenticate"');
-  if (!(allow < body && noCred < dbAuth)) throw new Error("the filter runs too late");
+  if (!(allow < body && noCred < body && body < dbAuth)) throw new Error("the filter runs too late");
   at("if (gate.failed(ip, Date.now())) recordRefusal(");
 });
 
