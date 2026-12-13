@@ -184,9 +184,9 @@ test("nothing can be edited while an add ons save is on its way", () => {
   assert.match(step, /className="po-add"[^\n]*disabled=\{busy \|\|/);
   assert.match(step, /<NumberPicker[^\n]*disabled=\{busy\}/);
   const card = src("admin/BusinessAddons.jsx");
-  assert.match(card, /<Stepper[^\n]*disabled=\{busy\}/);
+  assert.match(card, /<Stepper[^\n]*disabled=\{busy(?: \|\| retrying)?\}/);
   assert.match(card, /<NumberPicker[^\n]*disabled=\{busy\}/);
-  assert.match(card, /<input value=\{reason\}[^\n]*disabled=\{busy\}/);
+  assert.match(card, /<input value=\{reason\}[^\n]*disabled=\{busy(?: \|\| retrying)?\}/);
   const pick = src("wizard/NumberPicker.jsx");
   assert.match(pick, /export default function NumberPicker\(\{[^}]*disabled/);
 });
@@ -334,4 +334,12 @@ test("Add ons: a fresh quote clears a draft made from the old one, and a save dr
   // a confirmed save is newer than any read still on its way: that read is dropped
   assert.match(c, /if \(!got\) \{ setSaid\(\{ lines: \[\], bad: SAVE_UNCONFIRMED \}\); return; \}\n\s+asked\.current\+\+; setRetrying\(false\);/);
   assert.equal((c.match(/asked\.current\+\+; setRetrying\(false\);/g) ?? []).length, 2);
+});
+
+test("Add ons: quantities, scheduled change, numbers and reason are read only while the quote is read again, so no edit is lost (CodeAnt on #816)", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /onChange=\{\(n\) => setOne\(l\.code, n\)\} disabled=\{busy \|\| retrying\} \/>/);
+  assert.match(c, /onClick=\{\(\) => keepNow\(l\.code\)\} disabled=\{busy \|\| retrying\}/);
+  assert.match(c, /<NumberPicker need=\{need\} chosen=\{numbers\.slice\(0, need\)\} onChange=\{setNumbers\} disabled=\{busy \|\| retrying\} \/>/);
+  assert.match(c, /onChange=\{\(e\) => setReason\(e\.target\.value\)\} disabled=\{busy \|\| retrying\} \/>/);
 });

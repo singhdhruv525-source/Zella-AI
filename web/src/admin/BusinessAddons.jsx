@@ -148,9 +148,9 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
                           <span className="tw:min-w-0 tw:text-sm"><b className="tw:block tw:font-medium">{l.name}</b><span className="tw:text-muted-foreground">{l.stop_at ? `${l.quantity} now, ${l.quantity_after_stop} from ${new Date(l.stop_at).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", year: "numeric" })}` : `${l.quantity} now`}{l.warning ? `, ${l.warning === "QUANTITY_LIMIT" ? "more than the plan allows" : "not on this plan any more"}` : ""}</span></span>
                           {canManage && (l.code !== "extra_phone_number" || canTelephony) ? (
                             <span className="po-acts tw:flex tw:flex-wrap tw:items-center tw:gap-2">
-                              <Stepper name={l.name} value={q} max={l.max_quantity ?? null} room={catalog && quote?.plan?.tier ? (stepLimit(catalog, quote.plan.tier, { ...now, ...want }, l.code)) : null} onChange={(n) => setOne(l.code, n)} disabled={busy} />
+                              <Stepper name={l.name} value={q} max={l.max_quantity ?? null} room={catalog && quote?.plan?.tier ? (stepLimit(catalog, quote.plan.tier, { ...now, ...want }, l.code)) : null} onChange={(n) => setOne(l.code, n)} disabled={busy || retrying} />
                               {l.stop_at && (keep.includes(l.code) ? <StatusBadge tone="info">{`Keeps ${l.quantity}`}</StatusBadge>
-                                : <Button type="button" variant="link" size="sm" className="tw:h-auto tw:px-0" onClick={() => keepNow(l.code)} disabled={busy} aria-label={`Cancel scheduled change for ${l.name}`}>Cancel scheduled change</Button>)}
+                                : <Button type="button" variant="link" size="sm" className="tw:h-auto tw:px-0" onClick={() => keepNow(l.code)} disabled={busy || retrying} aria-label={`Cancel scheduled change for ${l.name}`}>Cancel scheduled change</Button>)}
                             </span>
                           ) : <StatusBadge tone="neutral">{String(l.quantity)}</StatusBadge>}
                         </div>
@@ -184,8 +184,8 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
                 )}
                 {canManage && changes.length > 0 && (
                   <Confirm id="po-bao-confirm" title={`Change ${changes.length} ${changes.length === 1 ? "add on" : "add ons"}?`}>
-                    <NumberPicker need={need} chosen={numbers.slice(0, need)} onChange={setNumbers} disabled={busy} />
-                    <label className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">What the business asked for</span><input value={reason} className={FIELD} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={busy} /></label>
+                    <NumberPicker need={need} chosen={numbers.slice(0, need)} onChange={setNumbers} disabled={busy || retrying} />
+                    <label className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">What the business asked for</span><input value={reason} className={FIELD} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={busy || retrying} /></label>
                     <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
                       <Button type="button" variant="ghost" onClick={() => { setWant({}); setKeep([]); setReason(""); setNumbers([]); }} disabled={busy}>Undo</Button>
                       <Button type="button" variant="outline" onClick={save} disabled={busy || retrying || reason.trim().length < 5 || numbers.length < need}>{busy ? "Saving…" : "Save changes"}</Button>
