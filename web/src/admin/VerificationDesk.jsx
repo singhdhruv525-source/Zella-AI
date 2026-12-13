@@ -129,7 +129,7 @@ export default function VerificationDesk({ onOpenBusiness }) {
             kind={kind} onKind={setKind} filterHint={missing ? "Shows the businesses still missing that kind." : "Filters the documents loaded on this page."}
             onRefresh={refresh} loading={loading} />
 
-          <div id="verif-panel" role="tabpanel" aria-labelledby={`verif-tab-${status}`} className="tw:flex tw:min-w-0 tw:flex-col tw:border-t tw:border-border">
+          <div id="verif-panel" role="tabpanel" tabIndex={0} aria-labelledby={`verif-tab-${status}`} className="tw:flex tw:min-w-0 tw:flex-col tw:border-t tw:border-border">
             {((notice && !shown) || state === "stale" || (missing && error)) && (
               <div className="tw:flex tw:flex-col tw:gap-3 tw:px-5 tw:py-4">
                 {notice && !shown && <Notice icon="info" tabIndex={-1} ref={noticeRef}>{notice}</Notice>}

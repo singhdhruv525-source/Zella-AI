@@ -215,3 +215,7 @@ test("feedback for an open document stays inside its pop-up; the page notice sho
   // the button that asked waits while saving and loses focus; focus goes to the notice inside the pop-up, never the page
   assert.match(d, /useEffect\(\(\) => \{ if \(notice\) noticeBox\.current\?\.focus\(\); \}, \[notice\]\);/);
 });
+
+test("CodeAnt on #807: the tab panel is a tab stop, so an empty list's words can be reached by keyboard (WAI-ARIA tabs)", () => {
+  assert.match(src("admin/VerificationDesk.jsx"), /<div id="verif-panel" role="tabpanel" tabIndex=\{0\} aria-labelledby=/);
+});
