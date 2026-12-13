@@ -631,6 +631,8 @@ sequenceDiagram
 **Plan changes for a business paying through Stripe must go through this flow:** a new version saved without starting
 the change gives the new allowances from the next period while Stripe still bills the old Price.
 
+**Changed by the owner's decisions of 13 Dec 2026 (D-290, §6.6b):** only the owner changes the plan (in the CRM, or by phone after a code check); the change names a tier from the price list and the new plan version is written only when the change is settled: an upgrade once it is paid, a downgrade once Stripe's schedule is in place, effective from the period end, and the plan in force never shows a version that starts later (`sql/zella_plan_change_on_effect.sql`); the start by version id below is refused. Upgrades charge only Stripe's prorated difference: no setup fee difference (D-290).
+
 **Built (lane F, switched off, `sql/zella_stripe_plan_change.sql`):** an admin saves the new version and starts the change (`zella_admin_plan_change_start`); for an upgrade the owner sees Stripe's previewed amount and confirms within 15 minutes; the paid `subscription_update` invoice must equal the preview with only the old and new Prices of this business; a downgrade is a schedule from the period end. Switching between monthly and yearly is refused (`INTERVAL_CHANGE_NOT_BUILT`). The owner's confirm screen in the CRM is not built (the functions exist).
 
 **Stripe mechanics (§16.2):** a Stripe Price cannot change its amount, so each sold `business_plans` version gets
@@ -648,6 +650,69 @@ pending plan change, and passes the **same** `proration_date` to the subscriptio
 exactly as previewed. A preview is valid for 15 minutes. Confirming later, or after the subscription has changed (another
 Price, period or pending update), requires a fresh preview. `proration_date` is among the parameters a
 `pending_if_incomplete` update accepts; check it again against Stripe's pending-updates list when step 4 is built.
+
+### 6.6b The owner's plan change, in the CRM or by phone (owner decisions, 13 Dec 2026, D-290; built, switched off)
+
+`sql/zella_plan_change_on_effect.sql` and `sql/zella_owner_plan_change.sql`; screens `web/src/settings/PlanChangesPanel.jsx`
+(the owner) and `web/src/business/PlanChangeDialog.jsx` (the admin's phone dialog). `docs/ARCHITECTURE.md` §17.1b lists
+every part.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor BO as Business owner
+  actor AD as Zella Voice admin (phone)
+  participant DB as Postgres
+  participant WK as billing-worker
+  participant ST as Stripe
+  alt in the CRM
+    BO->>DB: zella_owner_plan_change_start(tier) · owner, two step session
+  else by phone
+    AD->>DB: name on file confirmed · code to the owner's email or phone on file (hash only)
+    BO-->>AD: reads the code back (3 tries, 10 minutes)
+    AD->>DB: zella_admin_phone_plan_change_start(verification, tier) · audited with the admin's name
+    AD->>DB: send link · the owner's own page (no code, no amount)
+  end
+  DB->>DB: change with the price list's values · payments off: dry run, nothing else
+  WK->>ST: POST /v1/prices (key price:change:<id>) · linked to the change, not to a version
+  alt upgrade
+    WK->>ST: create_preview (one proration time) · valid 15 minutes, then a fresh one
+    BO->>DB: zella_owner_plan_change_pay(amount seen) · automatic payment on
+    WK->>ST: update subscription · pending_if_incomplete (charges the saved card)
+    ST-->>DB: invoice.paid · binding check · version written at the proration time · extra allowance
+    Note over BO,ST: card declined or the bank asks: Pay now on the invoice's own page (zella_stripe_owner_pay), until Stripe drops the pending update
+  else downgrade
+    WK->>ST: subscription schedule, then its phases (the change's Price from the period end)
+    ST-->>DB: version written, effective from the period end · cancel before then: released, old plan restored
+  end
+  DB->>DB: billing timeline entry (billing.plan_change_paid / _scheduled) + plan_changed alert to the team
+```
+
+**Rules.**
+- Only the business's active owner, in a code verified session, starts, pays, refreshes or cancels (`NOT_ALLOWED`,
+  `MFA_REQUIRED`). Staff and viewers see the plans without amounts. By phone, an admin with `billing.manage` (two step
+  sign in) acts for the owner only after the code check, within 30 minutes, once per code.
+- Never Custom (`CUSTOM_IS_QUOTED`); the price is the price list's (`to_values`, `catalog_version`); no setup fee
+  difference (D-290).
+- **No plan version before it takes effect** (conflict 1, option A): an unpaid, failed or cancelled upgrade and a
+  cancelled downgrade never change the plan in force or the next period (regression test "c1",
+  `tests/plan_change_on_effect/run.sh`).
+- **Paying** (conflict 2, option A, the built mechanics): "Pay $X and upgrade, charged to your saved card" sends the
+  existing subscription update with `pending_if_incomplete`; it is refused while automatic payment is off
+  (`AUTO_DEBIT_OFF`). The "link" sent by phone opens the owner's own signed-in page, where the owner presses Pay.
+  "Cancel change" and "Send link again" are offered only while the change waits for the owner; once confirmed,
+  nothing more is sent and the screens say the payment is being taken (`PAYMENT_IN_PROGRESS`).
+- **The window to pay.** Stripe's pending update has its own expiry (`customer.subscription.pending_update_expired`
+  fails the change). Its documented length could not be read here (`docs.stripe.com` is outside this session's
+  network), so the built rule is the existing one: a preview is valid 15 minutes and the owner gets a fresh one
+  (`zella_owner_plan_change_refresh`) before paying. Check the window against Stripe's pending-updates page in the
+  sandbox proofs (§16.8).
+- **The code** is never readable: sha256 only; the email (V1) and text are masked once sent, used, locked or
+  expired; members can't read code emails; `zella_admin_platform_email_detail` masks them. 3 wrong tries lock it and
+  the owner is told (in the app and by email V2). Rate limits: 1 a minute and 5 an hour per business, 20 an hour per
+  admin.
+- Idempotent: the owner asking again for the same plan gets the same change; the version key `plan-change:<id>` and
+  the restore key `plan-change-restore:<id>` are unique per business; the paid grant runs once per invoice.
 
 ### 6.6a Paid extra locations and numbers (AA24; built, switched off, `sql/zella_location_number_billing.sql`)
 
@@ -1467,6 +1532,7 @@ stateDiagram-v2
 | Credit for a correction to billed usage | one negative invoice item on the next renewal draft, or a reduced yearly pay-as-you-go PaymentIntent; after the subscription ended, a refund (§6.7) | `credit:<renewal invoice id>`; the PaymentIntent's own `payg:<period id>`; `refund:<refund id>` | one ledger credit per correcting row (`credit:<row id>`), split into allocation lines (`credit:<row id>:<charge id>`), each consumed once, returned to open if the renewal invoice that claimed it is voided unpaid; a yearly charge reduced to zero is `settled_by_credit`, one below Stripe's minimum is carried (`carry:<period id>`) or written off (`writeoff:<period id>`) | the invoice's lines, the PaymentIntent, refunds per original payment (each line once); a charge's funding (payment + consumed lines) |
 | Final invoices after a cancel | invoice item + `POST /v1/invoices` + finalize + pay | `final:<period id>:<main\|late>:<item\|invoice\|finalize\|pay>` | unique (period, kind) | invoices by `metadata.final_kind` |
 | Upgrade | `POST /v1/subscriptions/:id` | `upgrade:<change id>` | one pending change per subscription | subscription `pending_update`, latest invoice |
+| A change's Price (D-290) | `POST /v1/prices` | `price:change:<change id>` | one Price per change, linked to the change until its version is written | the Price by `metadata.plan_change_id` |
 | Extra line Price | `POST /v1/prices` | `price:<kind>:<business>:<cents>` | one per business, kind and amount | prices by `metadata.business_id` and `metadata.kind` |
 | Extra line preview | `POST /v1/invoices/create_preview` | `extra_preview:<line>:<proration time>` | one change in flight per business | (a read: repeat) |
 | Extra line added | `POST /v1/subscriptions/:id` | `extra:<line>:<proration time>` | one change in flight per business | subscription `pending_update`, latest invoice |
