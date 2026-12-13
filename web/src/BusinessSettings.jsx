@@ -595,6 +595,9 @@ function Cancellation({ w }) {
   if (w.cancelled_at) return <Card title="Your plan has ended" sub="Contact Zella Voice support to start again." />;
   return (
     <>
+      {/* 30 days: the owner's set period (D-291), the cancelled_business policy row and retention_days in
+          sql/zella_retention_30_days.sql. Changing that period needs the owner and changes these words in the same pull
+          request; web/tests/retentionPeriods.test.mjs holds the words, tests/retention_30_days the database. */}
       <Card title="Cancel your plan" sub="Your workspace and AI receptionist keep working until the end of the paid period. Your records are kept for 30 days afterwards so you can export them or come back.">
         <Banner tone="success">{done}</Banner>
         {w.cancel_at ? <Facts rows={[["Scheduled to end", when(w.cancel_at)]]} /> : w.role === "owner"
@@ -916,6 +919,10 @@ function SystemStatus({ w }) {
 function Privacy({ w, onOpenPerson, onNotice }) {
   return (
     <>
+      {/* Recordings 30 days, transcripts 90 days, a canceled business 30 days: the owner's set periods (D-291), the
+          call_recordings, call_transcripts and cancelled_business policy rows in sql/zella_retention_30_days.sql. Changing
+          one needs the owner and changes these words in the same pull request; web/tests/retentionPeriods.test.mjs holds
+          the words, tests/retention_30_days the database. */}
       <Card title="Your data">
         <Facts rows={[["Recordings and transcripts", "Managers and above"], ["Customer data requests", "Logged and handled below, within 30 days"], ["Erasing a customer", "Needs a second owner or admin when you have two"],
           ["Call recordings", "Kept 30 days after the call, then deleted automatically once Zella Voice switches automatic deletion on (after legal review)"],
