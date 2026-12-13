@@ -105,5 +105,10 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-topbar, .ba-
 }
 
 
+/* shadcn fields take the control corner too: their rounded-md is 2px under it (8px) */
+html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is([data-slot=input], [data-slot=select-trigger], [data-slot=textarea]) {
+  border-radius: var(--zella-radius-control);
+}
+
 /* Search fields are controls: their edge uses the strong line (3:1, WCAG 1.4.11), not the hairline */
 html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-search, .ba-search, .zs-search) { border-color: var(--zella-border-strong); }
