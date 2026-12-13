@@ -327,3 +327,9 @@ test("CodeAnt on #804: a suspended or canceled business's Overview never reads a
   assert.match(ov, /suspended: "Suspended: the AI receptionist, automations and workspace are stopped\. What follows is from before\."/);
   assert.match(ov, /cancelled: "Canceled: nothing runs for this business now\. What follows is from before\."/);
 });
+
+test("CodeAnt on #804: an alert's badge follows its saved severity (info is neutral, warning is warning, urgent is danger)", () => {
+  const cards = src("business/OverviewCards.jsx");
+  assert.match(cards, /const ALERT_TONE = \{ urgent: "danger", warning: "warning", info: "neutral" \};/);
+  assert.match(cards, /<StatusBadge tone=\{ALERT_TONE\[a\.severity\] \?\? "neutral"\}>\{humanize\(a\.severity\)\}<\/StatusBadge>/);
+});
