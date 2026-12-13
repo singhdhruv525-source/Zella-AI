@@ -48,7 +48,7 @@ for f in "$RB" "$RB" "$RA" "$RA"; do out=$(rb "$f") || bad "rollback $(basename 
 [ "$(fp)" = "$before" ] && ok "the rollbacks run twice each and restore everything exactly (whole public schema fingerprint, calls.caller_spoke aside)" || bad "the rollbacks left a difference"
 [ "$(md $SUM)" = 771fb8fa8101544c0bf7605a1ceef6a0 ] && [ "$(md 'public.zella_reconcile_call(text,integer,jsonb)')" = 3ce8361c504180cd05c1def66c7914a1 ] \
   && [ "$($P -c "select md5(pg_get_viewdef('public.calls_view'::regclass))")" = c989772614930589957e2a0196ef9e22 ] \
-  && [ "$($P -c "select reloptions::text || relacl::text from pg_class where oid = 'public.calls_view'::regclass")" = '{security_invoker=false}{postgres=arwdDxt/postgres,service_role=arwdDxt/postgres,authenticated=r/postgres}' ] \
+  && [ "$($P -c "select reloptions::text || relacl::text from pg_class where oid = 'public.calls_view'::regclass")" = '{security_invoker=false,security_barrier=true}{postgres=arwdDxt/postgres,service_role=arwdDxt/postgres,authenticated=r/postgres}' ] \
   && ok "after the rollbacks: production's summary, zella_reconcile_call and calls_view (text, options, grants)" || bad "after the rollbacks: not production's"
 [ "$($P -c "select count(*) from public.calls where caller_spoke")" = 1 ] && ok "calls.caller_spoke is kept with its values (DB-4)" || bad "caller_spoke not kept"
 for f in "$A" "$B"; do out=$($P -f "$f" 2>&1) || bad "re-apply $(basename "$f"): $(echo "$out" | grep -m1 ERROR)"; done

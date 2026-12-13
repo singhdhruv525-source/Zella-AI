@@ -463,7 +463,7 @@ begin
      or (select prosecdef from pg_proc where oid = 'public.zella_call_answered(text,text,timestamptz,integer,text,boolean,text,boolean,integer)'::regprocedure) then
     raise exception 'function settings';
   end if;
-  if (select reloptions from pg_class where oid = 'public.calls_view'::regclass) is distinct from array['security_invoker=false'] then raise exception 'calls_view options lost'; end if;
+  if (select reloptions from pg_class where oid = 'public.calls_view'::regclass) is distinct from array['security_invoker=false', 'security_barrier=true'] then raise exception 'calls_view options lost'; end if;   -- production's since sql/zella_db_small_fixes.sql (13 Dec 2026)
 end $$;
 select 'PASS the writer and zella_caller_spoke are server only; signed-in users (not anon) can run the definition and its line, which calls_view needs; search_path pinned where a function reads anything; calls_view keeps its options';
 rollback;
