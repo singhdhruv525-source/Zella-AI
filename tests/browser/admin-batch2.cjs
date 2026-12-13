@@ -19,8 +19,10 @@ let pass = 0, fail = 0;
 const check = (ok, name) => { if (ok) { pass++; console.log("PASS " + name); } else { fail++; console.log("FAIL " + name); } };
 // A section that throws (a stale selector, a timeout) counts as one failure and the run goes on, so one page's change
 // never hides every check after it. B2_ONLY=B2-08 runs one section.
+let ran = 0;
 const section = async (name, fn) => {
   if (process.env.B2_ONLY && process.env.B2_ONLY !== name) return;
+  ran++;
   try { await fn(); } catch (e) { fail++; console.log(`FAIL ${name} stopped: ${String(e.message).split("\n")[0]}`); }
 };
 const FAIL500 = { status: 500, json: { error: "Something went wrong" } };
@@ -473,6 +475,8 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
 
   });
   await b.close();
+  // a B2_ONLY that names no section ran nothing: that is a failure, never a green run
+  if (!ran) { fail++; console.log(`FAIL no section ran${process.env.B2_ONLY ? ` (B2_ONLY=${process.env.B2_ONLY} names none)` : ""}`); }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();
