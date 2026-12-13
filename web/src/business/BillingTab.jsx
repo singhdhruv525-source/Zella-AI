@@ -167,7 +167,7 @@ function BillingPage({ businessId, zone, manager, can, load, edit, narrow, after
   const reloadAll = () => { ov.reload(); bill.reload(); failed.reload(); open.reload(); disputes.reload(); setTimelineRefresh((n) => n + 1); };
   const hasPlan = Boolean(bill.data?.plan);
   const extrasAny = Number(bill.data?.extras_open?.total ?? bill.data?.extras_open?.items?.length ?? 0) + Number(bill.data?.extras_closed?.total ?? bill.data?.extras_closed?.items?.length ?? 0) > 0;
-  const detailsNote = [hasPlan && "Monthly bill, add ons and usage", "card", extrasAny && "extra locations and numbers"].filter(Boolean).join(", ");
+  const detailsNote = [hasPlan && "Monthly bill, add ons and usage", Boolean(bill.data) && "card", extrasAny && "extra locations and numbers"].filter(Boolean).join(", ");
   // owner-approved density (compare/differences.md, 13 Dec 2026): one band, three number cards, Needs attention only
   // when it has something, invoices, then the timeline and the owner only costs; the rest is kept in Details
   return (

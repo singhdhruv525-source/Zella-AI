@@ -2,6 +2,7 @@
 // progress, each from what business_detail (detail.ts) already sent. A value that wasn't sent or couldn't be read says
 // so; nothing is made up. Pure: tested in web/tests/businessVitals.test.mjs.
 import { goLiveRows } from "./goLiveReadiness.js";
+import { isAnswered } from "../copy/labels.js";
 
 const words = (s) => String(s ?? "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
@@ -92,7 +93,8 @@ export function answeredTile(read) {
   const rows = read?.data?.rows, total = Number(read?.data?.total);
   if (!read || read.error || !Array.isArray(rows) || !Number.isFinite(total)) return { label, value: read?.loading ? "Loading…" : "Not available", note: "" };
   if (rows.length < total) return { label, value: "Not available", note: "Over 100 calls, see AI and phone" };
-  const n = rows.filter((r) => r?.ai_handled === true).length;
+  // answered calls only: a call is created ringing with ai_handled true, before anyone answers (CodeAnt on #816)
+  const n = rows.filter((r) => r?.ai_handled === true && isAnswered(r?.status)).length;
   return { label, value: n.toLocaleString("en-US"), note: total ? `${Math.round((100 * n) / total)}% of calls` : "No calls in the last 30 days" };
 }
 export const liveTiles = (data, calls30) => [calls30Tile(data, calls30), answeredTile(calls30), ticketsTile(data), alertsTile(data)];

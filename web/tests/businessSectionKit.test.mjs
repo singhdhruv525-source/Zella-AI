@@ -762,3 +762,8 @@ test("Support density: rows show they open (a chevron), and before live the empt
   assert.match(tab, /Once the owner joins, they can ask Zella Voice for help from their CRM\./);
   assert.match(tab, /wentLive\(b\)/);
 });
+
+test("CodeAnt on #816: the Billing Details summary names the card only when the billing read came back (CardOnFile shows nothing without it)", () => {
+  const tab = readFileSync(new URL("../src/business/BillingTab.jsx", import.meta.url), "utf8");
+  assert.match(tab, /const detailsNote = \[hasPlan && "Monthly bill, add ons and usage", Boolean\(bill\.data\) && "card", extrasAny && "extra locations and numbers"\]/);
+});
