@@ -113,7 +113,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       const answer = await callOwnerFunction("business_detail", { businessId });
       if (mine === loadSeq.current) setData(answer);
     } catch (err) {
-      if (mine === loadSeq.current) setError(friendlyError(err));
+      // the page keeps its last answer under the error; a fresh copy of it still makes the cards with their own
+      // reads (Recent calls, staff notes: reloadWith) read again, as a Refresh asks (CodeAnt on #804)
+      if (mine === loadSeq.current) { setError(friendlyError(err)); setData((d) => (d ? { ...d } : d)); }
     } finally {
       if (mine === loadSeq.current) setLoading(false);
     }
