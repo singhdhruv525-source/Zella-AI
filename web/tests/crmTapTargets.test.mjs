@@ -76,3 +76,33 @@ test("month days: 44 px wide, as tall as the cell allows without covering the bo
 test("selects are 44 px tall on touch screens", () => {
   assert.match(rulesFor("select"), /min-height:\s*var\(--zella-tap-min\)/);
 });
+
+// Owner, 13 Dec 2026, second pass: calendar events, month booking chips, picker and notification rows and menu items.
+// The design choice is never to overlap: where 44 px would cover the next control, the largest area that doesn't.
+// Before (390 px, touch): month chips 42x21, menu items 36px tall (768 px, touch); picker rows were already 44px and
+// notification rows over 80px; calendar events 22 to 26px tall.
+test("month booking chips: as large as the cell allows, never over the day or the next booking", () => {
+  const chip = [...coarse.matchAll(/([^{}]+)\{([^}]*)\}/g)];
+  const body = (re) => chip.filter((m) => re.test(m[1].trim())).map((m) => m[2]).join("\n");
+  // the chip clips its text with overflow: hidden, which would clip the hit area too; clip with a 7px margin instead
+  assert.match(body(/\.ba-mg-chip$/), /overflow:\s*clip/);
+  assert.match(body(/\.ba-mg-chip$/), /overflow-clip-margin:\s*7px/);
+  const after = body(/\.ba-mg-chip::after$/);
+  assert.match(after, /left:\s*-7px/, "out to the cell's left edge: its 4px padding, from inside the 3px colour stripe");
+  assert.match(after, /right:\s*-4px/, "and its right edge");
+  assert.match(after, /top:\s*0/, "the day's hit area ends where the chip starts");
+  assert.match(after, /bottom:\s*-3px/, "down over the 3px gap, to where the next booking starts");
+  assert.match(body(/\.ba-mg-chip:last-child::after$/), /bottom:\s*-4px/, "the last one down to the cell's padding");
+});
+
+test("menu items are 44 px rows on touch screens (rows touch, so there is no room for an invisible area)", () => {
+  const rule = [...coarse.matchAll(/([^{}]+)\{([^}]*)\}/g)].find((m) => m[1].includes(".ba-menu-item"));
+  assert.ok(rule, "a coarse-pointer rule names .ba-menu-item");
+  assert.match(rule[2], /min-height:\s*var\(--zella-tap-min\)/);
+});
+
+test("calendar events keep their own box: the time column around them books a new appointment", () => {
+  // a larger hit area would take taps meant for an empty time (.ba-tg-col books on click), so the event stays as drawn
+  assert.doesNotMatch(coarse, /\.ba-ev\b[^{]*::after/);
+  assert.match(css, /\.ba-tg-col \{ position: relative;[^}]*cursor: cell/, "the column is the tap-to-book control");
+});

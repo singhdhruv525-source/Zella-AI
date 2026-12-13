@@ -2433,3 +2433,16 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
   html:root:has(.ba-root) .ba-mg-cell:not(:has(.ba-mg-chip, .ba-mg-more)) .ba-mg-day::after { height: var(--zella-tap-min); }
   html:root:has(.ba-root) select { min-height: var(--zella-tap-min); }
 }
+
+/* ---------- Touch screens (UX-19), second pass: month bookings and menu items ----------
+   Never over another control. A month booking chip's hit area reaches the cell's edges (its 4px padding) and down over
+   the 3px gap to where the next booking starts (the last one to the cell's padding); the day's hit area above ends
+   where the chip starts. The chip clips its text, so it clips with a margin instead of hidden (7px: the hit area is placed from inside its 3px colour stripe) (where a browser
+   lacks overflow-clip-margin the chip simply keeps its own box). Menu items are rows that touch each other, so they
+   are drawn 44px tall. Calendar events keep their own box: the time column around them books on a tap. */
+@media (pointer: coarse) {
+  html:root:has(.ba-root) .ba-mg-chip { position: relative; overflow: clip; overflow-clip-margin: 7px; }
+  html:root:has(.ba-root) .ba-mg-chip::after { content: ""; position: absolute; left: -7px; right: -4px; top: 0; bottom: -3px; }
+  html:root:has(.ba-root) .ba-mg-chip:last-child::after { bottom: -4px; }
+  html:root:has(.ba-root) .ba-menu-item { min-height: var(--zella-tap-min); }
+}
