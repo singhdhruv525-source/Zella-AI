@@ -41,6 +41,7 @@ import { BusinessCallingUsage } from "./settings/CallingUsagePanels";
 import { AutoReloadPanel, BillingBalancesPanel, BillingPlanPanel, PaymentsSettingsPanel } from "./settings/BillingPanels";
 import { AssignmentSettings, BusinessOffersSettings, LeadQuestions, LeadRules, WebsiteForms, WebsiteSources } from "./settings/BusinessLeadPanels";
 import { formatTimeZone } from "./lib/format";
+import PlanChangesPanel from "./settings/PlanChangesPanel";
 
 // Business Settings: one Settings item in the CRM sidebar opens this workspace,
 // with 16 categories at /app/settings/<category>/<page>. Everything saves
@@ -566,29 +567,6 @@ function BillingNeeds({ title, have, children }) {
   return <Needs title={title} have={have}>{children}</Needs>;
 }
 
-function PlanChanges({ w }) {
-  const state = useAsync(async () => ({ plans: orThrow(await supabase.from("plans").select("id, name, description, price_monthly, price_yearly, currency, limits").eq("is_active", true).order("price_monthly", { ascending: true, nullsFirst: false })), e: await entitlementsOf(w) }), [w.id]);
-  const [ask, setAsk] = useState(null);
-  const [done, setDone] = useState("");
-  return (
-    <LoadState state={state}>{({ plans, e }) => (
-      <>
-        <Banner tone="success">{done}</Banner>
-        <Card title="Compare plans" sub="Every plan has the full CRM. They differ by included usage and support.">
-          <Table rows={plans} empty="Plans aren't published yet. Ask Zella Voice support." columns={[["Plan", (p) => <>{p.name}{e.plan?.id === p.id && <>, <Pill tone="accent">Current</Pill></>}</>],
-            ["Monthly", (p) => (p.price_monthly != null ? `$${p.price_monthly}` : "None")], ["Annual", (p) => (p.price_yearly != null ? `$${p.price_yearly}` : "None")],
-            ["AI minutes", (p) => p.limits?.voice_minutes ?? "None"], ["Team seats", (p) => p.limits?.team_members ?? "None"], ["Support", (p) => words(p.limits?.support_level ?? "None")],
-            ["", (p) => w.role === "owner" && e.plan?.id !== p.id && <button type="button" className="zs-btn sm" onClick={() => setAsk(p)}>Request this plan</button>]]} />
-        </Card>
-        {ask && <Confirm title={`Request ${ask.name}?`} confirmLabel="Send request" onClose={() => setAsk(null)} onConfirm={async () => {
-          await rpc("zella_business_request", { p_business_id: w.id, p_kind: "plan_change", p_subject: `Plan change to ${ask.name}`, p_description: `Requested from Settings. Current plan: ${e.plan?.name ?? "none"}.`, p_details: { plan_id: ask.id } });
-          setDone("Request sent. The Zella Voice team confirms the price, any proration and the date it takes effect before changing anything.");
-        }}>Nothing changes until the Zella Voice team confirms the price, proration and effective date with you.</Confirm>}
-      </>
-    )}</LoadState>
-  );
-}
-
 function Cancellation({ w }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState("");
@@ -1016,7 +994,7 @@ function registry(w) {
       page("auto-reload", "Auto reload", () => <AutoReloadPanel w={w} />, "auto reload top up pack spending cap limit"),
       page("offers", "Offers and promo codes", () => <BusinessOffersSettings w={w} />, "offer promo code discount deal claim"),
       page("payment-methods", "Payment methods", lazyNeeds("Payment methods aren't managed in Zella Voice yet", "Nothing is charged from Zella Voice today.", "Adding a card needs the payment provider's secure page; Zella Voice never stores card numbers.")),
-      page("changes", "Plan changes", () => <PlanChanges w={w} />, "upgrade downgrade compare"),
+      page("changes", "Plan changes", (c) => <PlanChangesPanel w={w} onGo={c.onGo} />, "upgrade downgrade compare switch plan core nova apex"),
       page("cancellation", "Cancellation", () => <Cancellation w={w} />, "cancel"),
     ] },
     { key: "calendar", label: "Calendar and appointments", icon: "calendar_today", items: [
