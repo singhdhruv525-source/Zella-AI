@@ -43,3 +43,10 @@ test("every --zella-* token a stylesheet reads is defined (UX-16)", () => {
   }
   assert.deepEqual([...missing], []);
 });
+
+test("CodeAnt on #809: the coral accent and the top bar's fill come from the Zella Voice tokens, never repeated literals", () => {
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  assert.match(read("BusinessApp.css"), /html:root \.td-week li\.on \.td-week-bar::after \{ background: var\(--zella-live\); \}/);
+  assert.match(read("styles/crm-look.css"), /html:root:has\(\.ba-root\) \{ --crm-accent: var\(--zella-live\); \}/);
+  assert.match(read("styles/phone-nav.css"), /html:root \.pn-top \{ background: color-mix\(in srgb, var\(--zella-bg\) 92%, transparent\);/);
+});

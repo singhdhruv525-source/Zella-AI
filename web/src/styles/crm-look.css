@@ -8,7 +8,7 @@
    ========================================================= */
 
 /* The accent that marks "today" or "current": coral, since the Zella Voice look's primary is midnight. */
-html:root:has(.ba-root) { --crm-accent: #FF4F2E; }
+html:root:has(.ba-root) { --crm-accent: var(--zella-live); }
 
 /* ---------- C9. Number cards: a small tinted icon tile next to each label (owner, 13 Dec 2026: "nothing should be
    plain"; replaces the 25 Nov grey icon). The same tile as Today's cards (docs/DESIGN_SYSTEM.md, Number cards). ---------- */
