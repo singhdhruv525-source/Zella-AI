@@ -52,13 +52,12 @@ applied; `tests/lib/live_check.sh`: PASS, 256 of 256.
 Still needed before customers see the buttons: the n8n Email Sender workflow from `n8n/src` (it asks for the buttons,
 `action_buttons: 'true'`) deployed to the live n8n (the owner signs in to n8n first), and `email_live`, which is off.
 
-### reschedule-appointment: earlier, held (owner chose to wait until the email buttons)
+### reschedule-appointment: held earlier the same day (superseded: v12 deployed, see above)
 
-The live v11 has no `attend_confirm` / `attend_cancel` actions, but production also has no `zella_reschedule_attend`
-and nothing makes those links: `sql/zella_email_action_buttons.sql` is not applied
-(`docs/admin/deploy-order.d/202612090004-zella_email_action_buttons.txt`). No customer tap is being lost today. The
+Earlier on 13 Dec 2026, before the email-button files were applied: the live v11 had no `attend_confirm` / `attend_cancel` actions, but production also has no `zella_reschedule_attend`
+and nothing made those links, because `sql/zella_email_action_buttons.sql` was not applied yet. No customer tap was being lost. The
 owner chose to deploy reschedule-appointment together with that file later, and test the confirm and cancel flow
-then. The live v11 files were backed up before the decision. Nothing changed.
+then, which happened later that day (above). The live v11 files were backed up before the decision.
 
 ### Dashboard (done by the owner, checked read only afterwards)
 
