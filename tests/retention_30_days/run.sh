@@ -121,6 +121,33 @@ s1=$(state); out=$(apply) && bad "recordings were shortened while their deletion
 q "select set_config('zella.retention_switch', 'on', false); update public.platform_settings set value = 'false' where key = 'retention_purge_enabled'; update public.data_retention_policies set legal_status = 'pending_legal_review' where data_class = 'call_recordings'" > /dev/null || bad "switch off"
 [ "$(state)" = "$before" ] && ok "back to the state before" || bad "not back after the switch test"
 
+# ---- review on #813: a retention_days row already 30 before the file; two rollbacks never refuse
+q "insert into public.platform_settings (key, value, updated_at) values ('retention_days', '30', '2026-01-02T03:04:05Z')" > /dev/null
+s30=$(state); apply > /dev/null || bad "apply over 30"
+out1=$(rollback) && out2=$(rollback) && [ "$(state)" = "$s30" ] && ok "with retention_days already 30, the rollback runs twice without ROLLBACK_DRIFT and leaves 30 exactly" || bad "30 before: $out1 $out2"
+q "delete from public.platform_settings where key = 'retention_days'" > /dev/null
+
+# ---- review on #813: an unaccepted draft 0.2 edited since is never deleted over its edits
+apply > /dev/null; q "update public.legal_documents set body = body || ' Counsel edit.' where kind = 'privacy' and version = '0.2'" > /dev/null
+s1=$(state); out=$(rollback) && bad "an edited draft 0.2 was rolled back over" || { [ "$(state)" = "$s1" ] && echo "$out" | grep -q ROLLBACK_DRIFT && ok "an edited, unaccepted draft 0.2 makes the rollback refuse (ROLLBACK_DRIFT), nothing changes" || bad "edited 0.2: $out"; }
+q "update public.legal_documents set body = replace(body, ' Counsel edit.', '') where kind = 'privacy' and version = '0.2'" > /dev/null; rollback > /dev/null || bad "rollback after undoing the edit"
+[ "$(state)" = "$before" ] && ok "back to the state before" || bad "not back after the edit test"
+
+# ---- review on #813: the purge switch can't be turned on between the file's check and its writes
+# a session switches purges on and approves recordings, and commits only after the file has started: the file waits for
+# its row locks, then sees the switch on and refuses (without the locks it read the old state and shortened the period)
+"${P[@]}" -d "$DB" -c "begin; select set_config('zella.retention_switch', 'on', true);
+  update public.platform_settings set value = 'true' where key = 'retention_purge_enabled';
+  update public.data_retention_policies set legal_status = 'approved' where data_class = 'call_recordings';
+  select pg_sleep(3); commit;" > /dev/null 2>&1 &
+racer=$!; sleep 1
+out=$(apply); wait $racer
+rp=$(q "select days from public.data_retention_policies where data_class = 'call_recordings'")
+if echo "$out" | grep -q DELETION_WOULD_START && [ "$rp" = 90 ]; then ok "a purge switch turned on while the file runs makes it refuse (DELETION_WOULD_START), recordings stay 90 days"
+else bad "race: recordings $rp days, $(echo "$out" | grep -m1 -E 'ERROR|DELETION' || echo applied)"; rollback > /dev/null; fi
+q "select set_config('zella.retention_switch', 'on', false); update public.platform_settings set value = 'false' where key = 'retention_purge_enabled'; update public.data_retention_policies set legal_status = 'pending_legal_review' where data_class = 'call_recordings'" > /dev/null
+[ "$(state)" = "$before" ] && ok "back to the state before" || bad "not back after the race test"
+
 # ---- refusals
 q "insert into public.platform_settings (key, value) values ('retention_days', '45')" > /dev/null
 s1=$(state); out=$(apply) && bad "an owner-set retention_days (45) was overwritten" || { [ "$(state)" = "$s1" ] && echo "$out" | grep -q VERSION_MISMATCH && ok "an owner-set retention_days (45) is refused, nothing changes" || bad "45: $out"; }

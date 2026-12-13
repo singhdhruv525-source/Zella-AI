@@ -46,7 +46,8 @@ begin
   select * into rec from public.data_retention_policies where data_class = 'call_recordings';
   if v_set is null then
     -- not applied (or already rolled back): the values must be the earlier ones
-    if s.value is not distinct from '30'::jsonb or cb.note = c_cb_new or rec.note = c_rec_new then
+    -- (retention_days alone proves nothing: it may have been 30 before the file, and a first rollback leaves it so)
+    if cb.note = c_cb_new or rec.note = c_rec_new then
       raise exception 'ROLLBACK_DRIFT: the 30 day values are there but the values they replaced were not kept';
     end if;
   else
@@ -57,6 +58,11 @@ begin
     if rec.days <> 30 or rec.note is distinct from c_rec_new then
       raise exception 'ROLLBACK_DRIFT: the call_recordings period was changed after this migration';
     end if;
+  end if;
+
+  -- an edited draft 0.2 is never removed or retired over its edits (CodeAnt on #813)
+  if exists (select 1 from public.legal_documents where kind = 'privacy' and version = '0.2' and md5(body) <> 'b0248ada9cb3ffb5364335763a8a99c0') then
+    raise exception 'ROLLBACK_DRIFT: the privacy draft 0.2 was edited after this migration';
   end if;
 
   -- ---- the triggers

@@ -90,6 +90,12 @@ begin
     select bool_or(md5(v_src) in (x ->> 1, x ->> 2)) into v_ok from jsonb_array_elements(fns) x where x ->> 0 = sig;
     if not v_ok then raise exception 'VERSION_MISMATCH: % is not the version this file was written against', sig; end if;
   end loop;
+  -- the rows this file reads and writes, and the purge switch, are locked first (FOR UPDATE), so none of them can change
+  -- between the checks below and the writes (CodeAnt on #813): the switch can't go on, nor the recordings period be
+  -- approved, after the DELETION_WOULD_START check
+  perform 1 from public.platform_settings where key in ('retention_days', 'retention_purge_enabled') order by key for update;
+  perform 1 from public.data_retention_policies where data_class in ('call_recordings', 'cancelled_business') order by data_class for update;
+  perform 1 from public.legal_documents where kind = 'privacy' order by version for update;
   select * into s from public.platform_settings where key = 'retention_days';
   if s.key is not null and s.value not in ('90'::jsonb, '30'::jsonb) then
     raise exception 'VERSION_MISMATCH: retention_days is % (not 90 or 30): someone set it; ask the owner', s.value;
