@@ -113,3 +113,12 @@ export function statusOf(checks, receptionist) {
   const day = new Date(checks.cancelAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   return { label: `${s.label}, cancels ${day}`, tone: "warning" };
 }
+
+// The Overview's compact Ready to go live list (owner-approved mock-up): the checks in the journey's order from the last
+// done one before the first open check, at most max rows, so the open checks lead and one done one gives context. With
+// nothing open, the first max checks. rows: checksOf(data).rows.
+export function firstChecks(rows, max = 6) {
+  const ordered = rowsOf(rows).map((r, i) => ({ r, i })).sort((a, b) => rank(a.r.key) - rank(b.r.key) || a.i - b.i).map((x) => x.r);
+  const first = ordered.findIndex((r) => !r.ok);
+  return ordered.slice(first === -1 ? 0 : Math.max(0, first - 1)).slice(0, max);
+}

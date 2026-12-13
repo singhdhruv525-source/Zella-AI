@@ -1,0 +1,188 @@
+// One business's page in the kit's User Profile layout (owner-approved mock-up web/src/dev/KitBusinessProfile.jsx):
+// the header card's badges, line, facts and Edit setup button (business/header.js), the tab row (tabRow), the compact
+// Ready to go live checklist (journey.js firstChecks), Recent calls (business/recentCalls.js) and the live stat cards
+// (vitals.js liveTiles). Pure functions first, then the wiring in the page's source.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { headerView, tabRow } from "../src/business/header.js";
+import { firstChecks } from "../src/business/journey.js";
+import { RECENT_CALLS, recentCallRows, recentCallsState, recentCallsArgs } from "../src/business/recentCalls.js";
+import { liveTiles, setupTiles } from "../src/business/vitals.js";
+import { DETAIL_TABS } from "../src/business/tabs.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+// a business_detail answer: its stage, its go live checks, its receptionist
+// done checks use real keys, one per journey step first, so a business with nothing open has every step checked
+const REAL = ["steps", "owner", "phone", "voice", "test_call", "hours", "records", "capabilities", "identity"];
+const checks = (open, done) => [...Array(open)].map((_, i) => ({ key: `x${i}`, ok: false, label: `Open ${i}` }))
+  .concat([...Array(done)].map((_, i) => ({ key: REAL[i] ?? `d${i}`, ok: true, label: `Done ${i}` })));
+const detail = ({ status = "communications_setup", open = 2, done = 1, receptionist = "missing", extra = {}, report = true } = {}) => ({
+  business: { id: "b1", name: "Example Pipe Pros", onboarding_status: status, is_active: true, timezone: "America/New_York", country: "US", city: null,
+    created_at: "2026-12-13T16:00:00Z", ...extra },
+  industryName: "Plumbing",
+  receptionist: { status: receptionist },
+  numbers: { available: true, rows: [] },
+  activation: report ? { available: true, report: { live: status === "active", checks: checks(open, done) } } : { available: false, notAllowed: true },
+});
+const can = { canManage: true, canLifecycle: true };
+
+// ---------------------------------------------------------------- the header
+test("badges: Setting up with the open checks before live; checks it can't see are said, never counted as open", () => {
+  const h = headerView(detail({ open: 12, done: 2 }), can);
+  assert.equal(h.phase, "setup");
+  assert.deepEqual(h.badges, [{ tone: "warning", label: "Setting up" }, { tone: "neutral", label: "12 of 14 checks open" }]);
+  assert.deepEqual(headerView(detail({ report: false }), can).badges, [{ tone: "warning", label: "Setting up" }, { tone: "neutral", label: "Checks not shown" }]);
+  assert.deepEqual(headerView(detail({ open: 1, done: 0 }), can).badges[1], { tone: "neutral", label: "1 of 1 check open" });
+});
+
+test("badges: Live only when the honest status says so (statusOf); open checks and an AI receptionist that is off are said", () => {
+  assert.deepEqual(headerView(detail({ status: "active", open: 0, done: 5, receptionist: "active" }), can).badges, [{ tone: "success", label: "Live" }]);
+  const h = headerView(detail({ status: "active", open: 2, done: 3, receptionist: "active" }), can);
+  assert.equal(h.phase, "live");
+  assert.deepEqual(h.badges, [{ tone: "warning", label: "Live, 2 checks open" }]);
+  assert.deepEqual(headerView(detail({ status: "active", open: 0, done: 5, receptionist: "paused" }), can).badges, [{ tone: "warning", label: "Live, AI receptionist off" }]);
+});
+
+test("badges: suspended, canceled and canceling each say so", () => {
+  const s = headerView(detail({ status: "active", extra: { suspended_at: "2026-12-01T00:00:00Z" } }), can);
+  assert.equal(s.phase, "suspended");
+  assert.deepEqual(s.badges, [{ tone: "danger", label: "Suspended" }]);
+  const c = headerView(detail({ status: "active", extra: { cancelled_at: "2026-12-01T00:00:00Z" } }), can);
+  assert.equal(c.phase, "cancelled");
+  assert.deepEqual(c.badges, [{ tone: "neutral", label: "Canceled" }]);
+  // canceling while live: the status keeps the date; while setting up: its own badge
+  assert.match(headerView(detail({ status: "active", open: 0, done: 5, receptionist: "active", extra: { cancel_at: "2026-12-31T12:00:00Z" } }), can).badges[0].label, /^Live, cancels Dec 31$/);
+  const setupCancel = headerView(detail({ extra: { cancel_at: "2026-12-31T12:00:00Z" } }), can).badges;
+  assert.equal(setupCancel.at(-1).tone, "warning");
+  assert.match(setupCancel.at(-1).label, /^Cancels /);
+  const susCancel = headerView(detail({ extra: { suspended_at: "2026-12-01T00:00:00Z", cancel_at: "2026-12-31T12:00:00Z" } }), can).badges;
+  assert.match(susCancel.at(-1).label, /^Cancels /);
+});
+
+test("the line: industry, workspace and AI receptionist in words, joined with commas", () => {
+  assert.equal(headerView(detail(), can).line, "Plumbing, workspace active, AI receptionist not set up");
+  assert.equal(headerView(detail({ receptionist: "active" }), can).line, "Plumbing, workspace active, AI receptionist on");
+  assert.equal(headerView(detail({ receptionist: "paused", extra: { is_active: false } }), can).line, "Plumbing, workspace inactive, AI receptionist off");
+  assert.doesNotMatch(headerView(detail(), can).line, /·/);
+});
+
+test("the facts: the business's number when it has one, the place, the time zone in words, and Added (no made-up live date)", () => {
+  const none = headerView(detail(), can).meta;
+  assert.deepEqual(none.map((m) => m.key), ["place", "zone", "date"]);
+  assert.equal(none.find((m) => m.key === "place").text, "US");
+  assert.equal(none.find((m) => m.key === "zone").text, "Eastern Time (New York)");
+  assert.match(none.find((m) => m.key === "date").text, /^Added /);
+  const withNumber = detail({ status: "active", extra: { city: "Austin" } });
+  withNumber.numbers = { available: true, rows: [{ e164: "+15555550100", status: "active" }] };
+  const m = headerView(withNumber, can).meta;
+  assert.deepEqual(m.map((x) => x.key), ["phone", "place", "zone", "date"]);
+  assert.equal(m[0].text, "(555) 555 0100");
+  assert.equal(m[1].text, "Austin, US");
+  // business_detail has no go live date, so a live business says Added too
+  assert.match(m[3].text, /^Added /);
+  assert.ok(!headerView(withNumber, can).meta.some((x) => /Live since/.test(x.text)));
+});
+
+test("Edit setup: the primary button only while setting up, outline once live; the same gates as before", () => {
+  assert.deepEqual(headerView(detail(), can).edit, { label: "Continue setup", primary: true, disabled: false, title: undefined });
+  assert.deepEqual(headerView(detail({ status: "testing" }), can).edit, { label: "Edit setup", primary: true, disabled: false, title: undefined });
+  assert.deepEqual(headerView(detail({ status: "active" }), can).edit, { label: "Edit setup", primary: false, disabled: false, title: undefined });
+  // hidden without businesses.manage, and on a canceled business
+  assert.equal(headerView(detail(), { canManage: false, canLifecycle: true }).edit, null);
+  assert.equal(headerView(detail({ extra: { cancelled_at: "2026-12-01T00:00:00Z" } }), can).edit, null);
+  // suspended before setup is finished: shown, off, with the reason; suspended is never the primary
+  const s = headerView(detail({ extra: { suspended_at: "2026-12-01T00:00:00Z" } }), can).edit;
+  assert.deepEqual(s, { label: "Continue setup", primary: false, disabled: true, title: "Reactivate the business before finishing setup" });
+  assert.equal(headerView(detail({ status: "active", extra: { suspended_at: "2026-12-01T00:00:00Z" } }), can).edit.disabled, false);
+});
+
+// ---------------------------------------------------------------- the tab row
+test("the tab row: one row in the sections' order, the hint in the name, a dot in the hint's tone", () => {
+  const tabs = DETAIL_TABS.filter((t) => t.slug !== "locations");
+  const row = tabRow(tabs, { people: "No owner", phone: "No number", billing: "Not available" }, { billing: "quiet" });
+  assert.deepEqual(row.map((t) => t.slug), ["overview", "calls", "automations", "activity", "receptionist", "phone", "people", "configuration", "billing", "support"]);
+  const people = row.find((t) => t.slug === "people");
+  assert.deepEqual(people, { slug: "people", label: "People", hint: "No owner", name: "People, No owner", dot: "warning" });
+  assert.equal(row.find((t) => t.slug === "billing").dot, "quiet");
+  assert.deepEqual(row.find((t) => t.slug === "calls"), { slug: "calls", label: "Calls", hint: undefined, name: undefined, dot: null });
+  assert.equal(tabRow(tabs, { billing: "Payment failed" }, { billing: "danger" }).find((t) => t.slug === "billing").dot, "danger");
+  // no group names any more
+  assert.ok(row.every((t) => !("group" in t)));
+});
+
+// ---------------------------------------------------------------- Ready to go live
+test("the compact checklist: the first open checks in the journey's order, done ones before them kept, at most six", () => {
+  const rows = [
+    { key: "steps", title: "Setup steps", ok: true }, { key: "owner", title: "Owner", ok: false }, { key: "phone", title: "Phone line", ok: false },
+    { key: "hours", title: "Opening hours", ok: false }, { key: "voice", title: "Voice connection", ok: false }, { key: "test_call", title: "A test call passed", ok: false },
+    { key: "receptionist", title: "AI receptionist", ok: false }, { key: "payment", title: "First payment", ok: true, notNeeded: true },
+  ];
+  const shown = firstChecks(rows);
+  assert.equal(shown.length, 6);
+  // journey order: business (steps, hours), owner, phone, receptionist (voice, receptionist), test call
+  assert.deepEqual(shown.map((r) => r.key), ["steps", "hours", "owner", "phone", "voice", "receptionist"]);
+  assert.deepEqual(firstChecks(rows, 3).map((r) => r.key), ["steps", "hours", "owner"]);
+  // only the last done check before the first open one is kept, so open checks fill the list
+  const late = [{ key: "steps", ok: true, title: "a" }, { key: "hours", ok: true, title: "b" }, { key: "records", ok: true, title: "c" }, { key: "owner", ok: false, title: "d" }, { key: "phone", ok: false, title: "e" }];
+  assert.deepEqual(firstChecks(late, 3).map((r) => r.key), ["records", "owner", "phone"]);
+  assert.deepEqual(firstChecks([]), []);
+  assert.deepEqual(firstChecks(null), []);
+  assert.deepEqual(firstChecks([{ key: "steps", ok: true, title: "a" }, { key: "owner", ok: true, title: "b" }]).map((r) => r.key), ["steps", "owner"]);
+});
+
+// ---------------------------------------------------------------- Recent calls
+test("Recent calls: the same read as the Calls tab, five rows, and only time, what happened and length", () => {
+  const args = recentCallsArgs("b1", new Date("2026-12-13T00:00:00Z"));
+  assert.equal(RECENT_CALLS, 5);
+  assert.deepEqual(Object.keys(args).sort(), ["p_business", "p_direction", "p_failed_only", "p_from", "p_limit", "p_offset", "p_outcome", "p_q", "p_status", "p_to"].sort());
+  assert.equal(args.p_business, "b1");
+  assert.equal(args.p_limit, 5);
+  assert.equal(args.p_offset, 0);
+  assert.equal(args.p_q, null);
+  const rows = recentCallRows([
+    { id: "c1", started_at: "2026-12-12T15:00:00Z", caller: "(555) 555 0199", number: "+15555550100", from_number: "+15555550199", status: "completed", outcome: "booked_appointment", duration_seconds: 185 },
+    { id: "c2", created_at: "2026-12-12T14:00:00Z", caller: "***0199", status: "missed", outcome: null, duration_seconds: null },
+    { id: "c3", started_at: "2026-12-12T13:00:00Z", status: "completed", duration_seconds: 60 },
+    { id: "c4", started_at: "2026-12-12T12:00:00Z", status: "completed" }, { id: "c5", started_at: "2026-12-12T11:00:00Z", status: "completed" },
+    { id: "c6", started_at: "2026-12-12T10:00:00Z", status: "completed" },
+  ]);
+  assert.equal(rows.length, 5, "never more than five");
+  for (const r of rows) assert.deepEqual(Object.keys(r).sort(), ["id", "length", "what", "when", "whenIso"]);
+  assert.equal(rows[0].what, "Booked appointment");
+  assert.equal(rows[1].what, "Missed", "no outcome: the call's status");
+  assert.equal(rows[1].length, "Not recorded");
+  assert.equal(rows[0].length, "3 min 5 s");
+  // no caller's number anywhere in what the card shows
+  assert.doesNotMatch(JSON.stringify(rows), /555|0199|\*\*\*/);
+});
+
+test("Recent calls: loading, error, empty and ready look different; an answer without rows is an error, never empty", () => {
+  assert.equal(recentCallsState({ loading: true, data: null, error: "" }), "loading");
+  assert.equal(recentCallsState({ loading: false, data: null, error: "Couldn't reach the server." }), "error");
+  assert.equal(recentCallsState({ loading: false, data: { rows: [] }, error: "" }), "empty");
+  assert.equal(recentCallsState({ loading: false, data: { rows: [{ id: "c1" }] }, error: "" }), "ready");
+  assert.equal(recentCallsState({ loading: false, data: {}, error: "" }), "error");
+  assert.equal(recentCallsState({ loading: false, data: null, error: "" }), "error");
+});
+
+// ---------------------------------------------------------------- stat cards
+test("stat cards: before live owner, plan, number and calls; after live calls, open tickets, open alerts and plan", () => {
+  assert.deepEqual(setupTiles({}).map((t) => t.label), ["Owner", "Plan", "Phone number", "Calls"]);
+  const live = liveTiles({ callCount: 128, tickets: [{ status: "open" }, { status: "in_progress" }, { status: "resolved" }], alerts: { available: true, count: 0, rows: [] }, plan: { available: true, plan: null } });
+  assert.deepEqual(live.map((t) => [t.label, t.value]), [["Calls", "128"], ["Open support tickets", "2"], ["Open alerts", "0"], ["Plan", "No plan"]]);
+  assert.equal(live[0].note, "All time");
+  assert.equal(live[2].note, "Nothing needs attention");
+  // nothing invented: no 30 day or answered by the AI numbers
+  assert.ok(!live.some((t) => /30 days|Answered by/.test(`${t.label} ${t.note}`)));
+  // not sent or not read: Not available, never 0
+  const missing = liveTiles({});
+  assert.deepEqual(missing.map((t) => t.value), ["Not available", "Not available", "Not available", "Not available"]);
+  assert.equal(liveTiles({ alerts: { available: false } })[2].value, "Not available");
+  // the server sends the newest 10 tickets; a full list says the count is of those
+  const ten = liveTiles({ tickets: Array.from({ length: 10 }, () => ({ status: "open" })) })[1];
+  assert.deepEqual([ten.value, ten.note], ["10", "Of the newest 10 tickets"]);
+  assert.equal(liveTiles({ tickets: [] })[1].note, "None open");
+  assert.equal(liveTiles({ alerts: { available: true, count: 3 } })[2].tone, "warning");
+});
