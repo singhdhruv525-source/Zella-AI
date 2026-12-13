@@ -429,3 +429,8 @@ test("prefixed Tailwind class lists are code, and words next to them are still c
   assert.equal(mixed.code, 1);
   assert.match(mixed.out, /follow-up/);
 });
+
+test("a CSS color-mix() formula is code", () => {
+  assert.equal(check('const c = { a: "color-mix(in oklab, var(--primary) 65%, transparent)" };\nexport const A = () => <p style={{ color: c.a }}>Hi</p>;\n').code, 0);
+  assert.equal(check('export const s = (i) => `color-mix(in oklab, var(--primary) ${25 + i}%, transparent)`;\n').code, 0);
+});
