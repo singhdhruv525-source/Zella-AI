@@ -102,7 +102,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
     return () => refreshRef?.(undefined);
   }, [refreshRef, reloadOverview, reloadAttention, reloadIndustries, reloadHappening, reloadLocations]);
   const load = () => { reloadAttention(); reloadIndustries(); reloadHappening(); reloadLocations(); return reloadOverview(); };
-  const anyLoading = loading || att.loading || ind.loading || now.loading;
+  const anyLoading = loading || att.loading || ind.loading || now.loading || pilotLocs.loading;
 
   // the next step of each setup in progress: the same read and words as the Setups page (zella_admin_setup_resume,
   // savedResume; owner decision 4 Dec 2026). Checking until it answers; a failed read says so (UX-1)
@@ -258,7 +258,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
               {emptyText(r, list("inProgress") ? "No setups in progress." : "Not reported.", "the overview")}
               {/* only after an answer that really counts no businesses at all */}
               {onCreateBusiness && s?.totalBusinesses === 0 && (
-                <Button className="tw:mt-3" onClick={onCreateBusiness}>
+                <Button variant="outline" className="tw:mt-3" onClick={onCreateBusiness}>
                   <Icon name="add" size="sm" />Create your first business
                 </Button>
               )}

@@ -120,23 +120,28 @@ export function useLocationReads(ids, tick = 0) {
 // date). reload reads both again and settles when done.
 export function usePilotLocations() {
   const [s, setS] = useState(null);
+  // true while a read runs (the first one starts on mount); only the newest read clears it
+  const [loading, setLoading] = useState(true);
   const gen = useRef(0);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const reload = useCallback(async () => {
     const mine = ++gen.current;
     const current = () => live.current && mine === gen.current;
-    let p;
-    // a pilot that can't be read at all is unknown: nothing shown at first, the last list marked out of date after
-    try { p = await api.pilot(); } catch (e) { if (current()) setS((x) => (x?.pilot ? { ...x, error: e?.code || "error" } : { pilot: null, list: null, error: e?.code || "error", unknown: true })); return; }
-    if (!p?.business_id) { if (current()) setS(null); return; }
+    setLoading(true);
     try {
-      const list = await api.list(p.business_id);
-      if (current()) setS({ pilot: p, list, error: "", at: Date.now() });
-    } catch (e) {
-      if (current()) setS((x) => (x?.pilot?.business_id === p.business_id ? { ...x, pilot: p, error: e?.code || "error" } : { pilot: p, list: null, error: e?.code || "error" }));
-    }
+      let p;
+      // a pilot that can't be read at all is unknown: nothing shown at first, the last list marked out of date after
+      try { p = await api.pilot(); } catch (e) { if (current()) setS((x) => (x?.pilot ? { ...x, error: e?.code || "error" } : { pilot: null, list: null, error: e?.code || "error", unknown: true })); return; }
+      if (!p?.business_id) { if (current()) setS(null); return; }
+      try {
+        const list = await api.list(p.business_id);
+        if (current()) setS({ pilot: p, list, error: "", at: Date.now() });
+      } catch (e) {
+        if (current()) setS((x) => (x?.pilot?.business_id === p.business_id ? { ...x, pilot: p, error: e?.code || "error" } : { pilot: p, list: null, error: e?.code || "error" }));
+      }
+    } finally { if (current()) setLoading(false); }
   }, []);
   useEffect(() => { const t = setTimeout(reload, 0); return () => clearTimeout(t); }, [reload]);
-  return { pilot: s?.pilot ?? null, list: s?.list ?? null, error: s?.error ?? "", unknown: s?.unknown === true, at: s?.at, reload };
+  return { pilot: s?.pilot ?? null, list: s?.list ?? null, error: s?.error ?? "", unknown: s?.unknown === true, at: s?.at, loading, reload };
 }
