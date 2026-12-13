@@ -15,13 +15,15 @@ const token = (n) => (block.match(new RegExp(`${n}:\\s*([^;]+);`)) ?? [])[1]?.tr
 const KIT = {
   "--zella-bg": "#FAFAF7", "--zella-sidebar": "#FFFFFF", "--zella-card": "#FFFFFF", "--zella-subtle": "#F1F2F4",
   "--zella-primary": "#0B0F1A", "--zella-on-primary": "#FFFFFF", "--zella-text": "#0B0F1A", "--zella-border": "#D9DCE1",
-  "--zella-live": "#FF4F2E", "--zella-nav-active": "#FFE9E3", "--zella-nav-marker": "#FF4F2E", "--zella-danger": "#B8263F",
+  "--zella-live": "#FF4F2E", "--zella-nav-active": "#FFE9E3", "--zella-danger": "#B8263F",
   "--zella-radius-control": "10px", "--zella-radius-sm": "10px", "--zella-radius-md": "10px",
   "--zella-radius-lg": "14px", "--zella-radius-card": "14px",
 };
 
 test("the Zella Voice look takes the palette and the kit's shapes", () => {
   for (const [k, v] of Object.entries(KIT)) assert.equal(token(k)?.toUpperCase(), v.toUpperCase(), k);
+  // the side mark is the live coral itself, one token (ARC-7), so the two never drift apart (CodeAnt on #815)
+  assert.equal(token("--zella-nav-marker"), "var(--zella-live)");
   assert.match(token("--zella-font") ?? "", /^"Geist"/);
   assert.match(token("--zella-display") ?? "", /^"Geist"/);
   assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /family=Geist:wght@/);
