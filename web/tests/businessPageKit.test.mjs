@@ -354,3 +354,8 @@ test("CodeAnt on #804: a failed Refresh still reads Recent calls and the staff n
   const load = page.slice(page.indexOf("const load = useCallback("), page.indexOf("}, [businessId]);", page.indexOf("const load = useCallback(")));
   assert.match(load, /if \(mine === loadSeq\.current\) \{ setError\(friendlyError\(err\)\); setData\(\(d\) => \(d \? \{ \.\.\.d \} : d\)\); \}/);
 });
+
+test("CodeAnt on #804: the readiness card never says no test call when the activation report isn't shown", () => {
+  const cards = src("business/OverviewCards.jsx");
+  assert.match(cards, /Last test call: \{partial \? "not shown to you" : activation\?\.lastTest \? /);
+});
