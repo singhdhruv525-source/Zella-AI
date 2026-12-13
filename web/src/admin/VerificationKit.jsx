@@ -1,8 +1,7 @@
 // The Verification page's parts, as the shadcn UI Kit's Orders page (owner approved mock-up, 13 Dec 2026:
 // /dev/mockups/verification-kit): the card of four numbers, the list card's tabs, search, Filters and Refresh, the
-// documents table and the line under it. Shared by the desk (admin/VerificationDesk.jsx, documents_page) and the older
-// screen (VerificationQueue.jsx, documents_queue), so both look the same whichever server answers (ARC-7). Only layout:
-// every read, write and rule stays in the page that uses these parts.
+// documents table and the line under it, for the desk (admin/VerificationDesk.jsx, documents_page). Only layout: every
+// read, write and rule stays in the desk.
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -115,9 +114,8 @@ export function ListToolbar({ tabs, query, onQuery, searchLabel, kind, onKind, f
 // waited, or when it was decided), Status, and the row's action. Never the file itself or a link (PRV-3). On a phone
 // the upload date folds under the business, and on All the status too (the other tabs are one status each), so
 // nothing scrolls sideways (UX-21). The server's order is shown on Uploaded: waiting oldest first, the rest newest first.
-// renderAction(doc): the row's buttons. onOpenBusiness: the business name opens it (the older screen). showNote: a
-// rejected document's reason under its status (the older screen, which has no document pop-up to show it).
-export function DocumentsTable({ rows, status, renderAction, onOpenBusiness, showNote = false, actionClass = "tw:w-[112px]" }) {
+// renderAction(doc): the row's buttons (Review opens the document pop-up, which shows a rejection's reason).
+export function DocumentsTable({ rows, status, renderAction, actionClass = "tw:w-[112px]" }) {
   const fold = status === "all";
   const sort = status === "pending_review" ? "ascending" : "descending";
   return (
@@ -141,16 +139,9 @@ export function DocumentsTable({ rows, status, renderAction, onOpenBusiness, sho
           return (
             <TableRow key={d.id} data-doc={d.id}>
               <TableCell className="tw:py-3 tw:ps-5 tw:align-top tw:whitespace-normal">
-                <div className="tw:font-medium tw:[overflow-wrap:anywhere]">
-                  {onOpenBusiness ? (
-                    <button type="button" className="tw:rounded-[var(--zella-radius-control)] tw:text-left tw:font-medium tw:underline-offset-4 tw:outline-none tw:hover:underline tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:pointer-coarse:min-h-[var(--zella-tap-min)]"
-                      onClick={() => onOpenBusiness(d.business_id)}>{d.business_name}</button>
-                  ) : d.business_name}
-                </div>
+                <div className="tw:font-medium tw:[overflow-wrap:anywhere]">{d.business_name}</div>
                 <div className="tw:text-sm tw:text-muted-foreground">{stage}<span className="tw:md:hidden">, uploaded {formatDate(d.created_at)}</span></div>
                 {fold && <div className="tw:mt-1 tw:sm:hidden"><StatusBadge tone={tone}>{word}</StatusBadge></div>}
-                {/* the status column is hidden on a phone: the reason the owner sees stays in the row (CodeAnt on #807) */}
-                {showNote && d.status === "rejected" && d.review_note && <div className="tw:mt-1 tw:text-sm tw:text-muted-foreground tw:[overflow-wrap:anywhere] tw:sm:hidden">{d.review_note}</div>}
               </TableCell>
               <TableCell className="tw:py-3 tw:align-top tw:whitespace-normal">
                 <div className="tw:flex tw:items-start tw:gap-2">
@@ -167,7 +158,6 @@ export function DocumentsTable({ rows, status, renderAction, onOpenBusiness, sho
               </TableCell>
               <TableCell className="tw:hidden tw:py-3 tw:align-top tw:whitespace-normal tw:sm:table-cell">
                 <StatusBadge tone={tone}>{word}</StatusBadge>
-                {showNote && d.status === "rejected" && d.review_note && <div className="tw:mt-1 tw:text-sm tw:text-muted-foreground tw:[overflow-wrap:anywhere]">{d.review_note}</div>}
               </TableCell>
               <TableCell className="tw:py-3 tw:pe-3 tw:text-end tw:align-top tw:whitespace-normal">{renderAction(d)}</TableCell>
             </TableRow>

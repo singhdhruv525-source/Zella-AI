@@ -3,8 +3,8 @@
 // four counts, then a card with the tabs, search, Filters and Refresh above the documents table, each row with Review.
 // The reads and the review flow are unchanged: one page at a time with exact totals (documents_page), decisions through
 // document_decide, which refuses a decision when the document changed since the admin saw it (STALE) and stores the
-// checklist with the decision (sql/zella_admin_documents.sql). Review opens the same document pop-up as before. A server
-// without those functions gets the earlier screen (VerificationQueue.jsx), laid out with the same kit parts.
+// checklist with the decision (sql/zella_admin_documents.sql, applied 9 Dec 2026). Review opens the same document pop-up
+// as before. The earlier screen for a server without those functions is gone: every server has them now.
 import { useCallback, useEffect, useRef, useState } from "react";
 import "../OwnerPages.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
@@ -19,7 +19,6 @@ import { StateView } from "@/components/zv/StateView.jsx";
 import { friendlyError } from "./adminOps";
 import { isUnknownAction } from "../businessList.js";
 import { documentRequestNotice } from "../businessLifecycle.js";
-import VerificationQueue from "../VerificationQueue";
 import MissingDocuments from "../MissingDocuments";
 import { DocumentsTable, DocumentTabs, ListFooter, ListMessage, ListToolbar, Pager, VerificationStats } from "./VerificationKit.jsx";
 import {
@@ -31,7 +30,7 @@ import { formatInstant, viewerZone } from "../lib/time";
 const SIZE = 25;
 const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : "");   // the viewer's zone, labelled (AA23)
 
-export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
+export default function VerificationDesk({ onOpenBusiness }) {
   const [status, setStatus] = useState("pending_review");
   const [page, setPage] = useState(0);
   // opened from a business's page with ?business=<id>: only that business, until Show all (BIZ-31)
@@ -61,9 +60,8 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
       setError(sameBusiness(a, business) ? "" : "This list couldn't be limited to one business. Use Show all.");
     } catch (e) {
       if (mine !== request.current) return;
-      // an older server doesn't know documents_page: it gets the earlier screen, not an error
-      if (isUnknownAction(e)) { setAnswer({ available: false }); setError(""); return; }
-      setError(friendlyError(e));
+      // a server without documents_page is said in words, never an empty list (UX-1); there is no earlier screen now
+      setError(isUnknownAction(e) ? "The Verification desk needs the latest Zella Voice update. Nothing was changed." : friendlyError(e));
     } finally {
       if (mine === request.current) setLoading(false);
     }
@@ -80,7 +78,6 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
 
   // an answer for another business (or for every business while one was asked for) is never shown as this one
   const answer = sameBusiness(reply, business) ? reply : null;
-  if (answer && answer.available === false) return <VerificationQueue onOpenBusiness={onOpenBusiness} onOpenSetup={onOpenSetup} />;
 
   // rows from the previous list can't be opened while the next one loads (M1)
   const asked = status === "missing" ? "pending_review" : status;

@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  DOCUMENT_TABS, KIND_OPTIONS, docAge, emptyWords, fileLine, fileSize, listFooter, matchesDocument, matchesMissing, missingFooter, queueTotals,
+  DOCUMENT_TABS, KIND_OPTIONS, docAge, emptyWords, fileLine, fileSize, listFooter, matchesDocument, matchesMissing, missingFooter,
   reviewLabel, stageWord, statCells, statusBadge, waitedWords,
 } from "../src/admin/verification.js";
 
@@ -37,12 +37,7 @@ test("the four numbers: real counts, and a count that couldn't be read is null (
 });
 
 test("the older server (documents_queue) counts three statuses: All is their sum, Missing documents isn't counted", () => {
-  assert.deepEqual(queueTotals({ pending_review: 3, verified: 12, rejected: 1 }), { pending_review: 3, verified: 12, rejected: 1, all: 16 });
-  assert.equal(queueTotals({ pending_review: 3, verified: 12, rejected: 1 }).missing, undefined);
-  assert.deepEqual(queueTotals(undefined), {});
-  assert.deepEqual(queueTotals({}), {});
   // one count that isn't a number: no sum, never a partial one
-  assert.equal(queueTotals({ pending_review: 3, verified: null, rejected: 1 }).all, null);
 });
 
 test("the tabs in the mock-up's order, each with its server key", () => {
@@ -174,18 +169,6 @@ test("the desk keeps its reads, its review flow and every gate; only the layout 
   assert.match(d, /state === "stale" && \(\s*<Notice tone="warning" icon="history" role="alert"/);
   // no colour of its own: the kit tokens only
   assert.doesNotMatch(d, /#[0-9a-fA-F]{3,8}\b/);
-});
-
-test("the older screen keeps documents_queue, document_view and document_review, laid out with the same kit parts", () => {
-  const q = src("VerificationQueue.jsx");
-  assert.match(q, /from "\.\/admin\/VerificationKit\.jsx"/);
-  assert.match(q, /callOwnerFunction\("documents_queue", business \? \{ status: queueStatus, businessId: business \} : \{ status: queueStatus \}\)/);
-  assert.match(q, /callOwnerFunction\("document_view", \{ documentId: doc\.id \}\)/);
-  assert.match(q, /const totals = scopeUnsupported \? \{\} : queueTotals\(data\?\.totals\);/);
-  assert.match(q, /state === "loading" \? <StateView state="loading"/);
-  assert.match(q, /state === "error" \? <StateView state="error" title="Documents didn't load"/);
-  // one primary action per screen (UX-7): the row's buttons are outline
-  assert.doesNotMatch(q, /owner-primary-button|bd-danger-button/);
 });
 
 test("Missing documents: its own list, Request documents audited and once a day, every state distinct", () => {

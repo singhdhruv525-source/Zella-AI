@@ -38,10 +38,13 @@ test("kinds in words; images show inline, other files open in a new tab (the sec
   assert.equal(previewKind("application/pdf"), "link");
 });
 
-test("the desk: documents_page, the old screen as the fallback, decisions with the status the admin saw", () => {
+test("the desk: documents_page, no older screen to fall back to, decisions with the status the admin saw", () => {
   const d = src("admin/VerificationDesk.jsx");
   assert.match(d, /callOwnerFunction\("documents_page", /);
-  assert.match(d, /if \(answer && answer\.available === false\) return <VerificationQueue/);
+  // every server has documents_page since 9 Dec 2026 (applied): the earlier screen is gone, and a server without it is
+  // said in words, never as an empty list
+  assert.doesNotMatch(d, /VerificationQueue/);
+  assert.match(d, /setError\(isUnknownAction\(e\) \? "The Verification desk needs the latest Zella Voice update\. Nothing was changed\." : friendlyError\(e\)\);/);
   assert.match(d, /callOwnerFunction\("document_decide", \{ documentId: doc\.id, decision, expectedStatus: doc\.status/);
   assert.match(d, /disabled=\{busy \|\| !checksComplete\(checks\)\}/);
   // reject asks for a reason in a dialog (the pop-up system's danger dialog); the reason must be 10 to 500 characters
@@ -63,14 +66,14 @@ test("a document that can't be shown says so in its own words, with Try again (n
 import { deskState, outcomeUnknown } from "../src/admin/verification.js";
 import { tabKeyTarget } from "../src/business/tabs.js";
 
-test("I1: a failed first load is an error, never 'Nothing is waiting'; an older server's Unknown action is the fallback", () => {
+test("I1: a failed first load is an error, never 'Nothing is waiting'; an older server's Unknown action is an error too", () => {
   assert.equal(deskState({ answer: null, error: "x", loading: false }), "error");
   assert.equal(deskState({ answer: null, error: "", loading: true }), "loading");
   assert.equal(deskState({ answer: { rows: [] }, error: "", loading: false }), "empty");
   assert.equal(deskState({ answer: { rows: [{ id: 1 }] }, error: "x", loading: false }), "stale");
   assert.equal(deskState({ answer: { rows: [{ id: 1 }] }, error: "", loading: false }), "ready");
   const d = src("admin/VerificationDesk.jsx");
-  assert.match(d, /isUnknownAction\(e\)\) \{ setAnswer\(\{ available: false \}\)/);
+  assert.doesNotMatch(d, /setAnswer\(\{ available: false \}\)/);
 });
 
 test("M1: rows from the previous list can't be opened while the next one loads", () => {
@@ -145,7 +148,7 @@ test("a decision says what the server recorded: a first approval is never shown 
 });
 
 test("both Verification pages show the checklist as the fill bar and three ticks, and the reject reason needs 10 characters", () => {
-  for (const f of ["admin/VerificationDesk.jsx", "VerificationQueue.jsx"]) {
+  for (const f of ["admin/VerificationDesk.jsx"]) {
     const d = src(f);
     assert.match(d, /<Fill label="Before you verify"/, f);
     assert.match(d, /\{CHECKS\.map\(\(c\) => \(\s*<CheckRow key=\{c\.key\} checked=\{checks\[c\.key\] === true\}/, f);
@@ -194,8 +197,6 @@ test("STALE, REPLACED and NOT_FOUND reload the list and close the dialog in both
   for (const code of ["STALE", "REPLACED", "NOT_FOUND"]) assert.equal(listOutdated({ code }), true, code);
   for (const code of ["NO_CHANGE", "CHECKS_INCOMPLETE", "REASON_REQUIRED", "NOT_ALLOWED", "MFA_REQUIRED", "INVALID_INPUT", undefined]) assert.equal(listOutdated({ code }), false, String(code));
   assert.equal(listOutdated(null), false);
-  const q = src("VerificationQueue.jsx");
-  assert.match(q, /if \(listOutdated\(err\)\) \{\n\s+const words = decideError\(err\);\n\s+setReason\(""\); returnFocus\.current = heading\.current; closeDialog\(\);\n\s+await load\(\);\n\s+setError\(\(cur\) => \(cur \? `\$\{words\} \$\{cur\}` : words\)\);/);
   assert.match(src("admin/VerificationDesk.jsx"), /if \(listOutdated\(e\)\) await onDecided\(words\);/);
 });
 

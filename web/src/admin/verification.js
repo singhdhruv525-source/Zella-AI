@@ -109,14 +109,6 @@ const countIn = (totals, key) => {
   return isCount(v) && v >= 0 && Number.isInteger(v) ? v : null;
 };
 
-// The older server's documents_queue counts waiting, verified and rejected only: All is their sum (every status it
-// counted), and Missing documents isn't counted at all. One count that isn't a number gives no sum, never a partial one.
-export function queueTotals(totals) {
-  if (!totals || typeof totals !== "object") return {};
-  const values = Object.values(totals);
-  if (!values.length) return {};
-  return { ...totals, all: values.every((v) => isCount(v)) ? values.reduce((a, b) => a + b, 0) : null };
-}
 
 // The card of four numbers. value is null when the count couldn't be read: the card says Not available, never 0 (UX-1).
 export function statCells({ totals, oldestPendingAt = null, now = Date.now() }) {
