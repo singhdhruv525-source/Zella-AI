@@ -19,8 +19,10 @@ let pass = 0, fail = 0;
 const check = (ok, name) => { if (ok) { pass++; console.log("PASS " + name); } else { fail++; console.log("FAIL " + name); } };
 // A section that throws (a stale selector, a timeout) counts as one failure and the run goes on, so one page's change
 // never hides every check after it. B2_ONLY=B2-08 runs one section.
+let ran = 0;
 const section = async (name, fn) => {
   if (process.env.B2_ONLY && process.env.B2_ONLY !== name) return;
+  ran++;
   try { await fn(); } catch (e) { fail++; console.log(`FAIL ${name} stopped: ${String(e.message).split("\n")[0]}`); }
 };
 const FAIL500 = { status: 500, json: { error: "Something went wrong" } };
@@ -67,7 +69,8 @@ const HEALTH0 = { businesses: 2, failedSetups: 0, failedInvites: 0, brokenIntegr
 const status = (health = HEALTH0, config = CONFIG()) => ({ json: { health, configuration: config, checkedAt: new Date().toISOString(), me: {} } });
 // Platform operations also reads the scheduler's health (zella_admin_scheduler_health); a healthy scheduler answers
 // with no jobs failing and no alerts, so the banner's result rests on the checks below
-const SCHED_OK = { "rpc:zella_admin_scheduler_health": () => ({ json: { jobs: [], dispatch: [], alerts: [],
+// one active job that hasn't failed, so a clear banner rests on a real job list, not an empty one
+const SCHED_OK = { "rpc:zella_admin_scheduler_health": () => ({ json: { jobs: [{ name: "zella_dispatch", active: true, failures_24h: 0, intended: "on", intent_matches: true }], dispatch: [], alerts: [],
   overdue: { reminders: 0, followups: 0, events: 0 }, failed_24h: { workflows: 0, events: 0 } } }) };
 const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, dispatch: [], failures: [], n8n: { url: false, dispatchEnabled, baseUrlSet: false } } });
 
@@ -151,7 +154,8 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
   // ---------------- B2-03 Integrations ----------------
   await section("B2-03", async () => {
   // the page's figures come from the server's own counts (docs/PRODUCT.md 9.1): numbers linked, live, needs attention
-  const COUNTS = (problems = 0, live = 0) => ({ vapi_linked: live, phone: live, live, answering: 0, problems });
+  // each count its own number, so a card reading the wrong one fails: numbers linked, live, and the phone note
+  const COUNTS = (problems = 0, live = 0) => ({ vapi_linked: live ? live + 2 : 0, phone: live ? live + 1 : 0, live, answering: 0, problems });
   { const { ctx, p, log } = await open(b, { integrations_overview: () => ({ json: { connections: [], requests: [], counts: COUNTS() } }) });
     await p.goto(BASE + "/integrations"); await p.waitForSelector("text=Nothing connected yet");
     check((await statValues(p)).every((x) => x === "0") && await p.isVisible("text=No business has completed"), "B2-03 no connections + success: valid empty state and 0");
@@ -163,7 +167,7 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await p.goto(BASE + "/integrations"); await p.waitForSelector("[data-load=failed]");
     check((await statValues(p)).every((x) => x === "Not available") && !(await p.isVisible("text=Nothing connected yet")) && /Not available/.test(await txt(p)), "B2-03 API failure: error state, not zero connections");
     await p.click("[data-load=failed] >> button:has-text('Try again')"); await p.waitForSelector("text=Pipes Ltd");
-    check((await statValues(p))[1] === "1" && (await statValues(p))[2] === "0", "B2-03 retry after failure loads the data");
+    check((await statValues(p))[0] === "3" && (await statValues(p))[1] === "1" && (await statValues(p))[2] === "0" && await p.isVisible("text=2 with an active number"), "B2-03 retry after failure loads the data, each card from its own count");
     await refresh(p); await p.waitForSelector("[data-load=stale]");
     check(await p.isVisible("text=Pipes Ltd") && await p.isVisible("text=Last updated"), "B2-03 failed refresh: stale warning, previous rows kept, last refresh time shown");
     await p.click("[data-load=stale] >> button:has-text('Try again')"); await p.waitForSelector("[data-load=stale]", { state: "detached" });
@@ -487,6 +491,8 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
 
   });
   await b.close();
+  // a B2_ONLY that names no section ran nothing: that is a failure, never a green run
+  if (!ran) { fail++; console.log(`FAIL no section ran${process.env.B2_ONLY ? ` (B2_ONLY=${process.env.B2_ONLY} names none)` : ""}`); }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();
