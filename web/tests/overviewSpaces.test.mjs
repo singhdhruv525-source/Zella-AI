@@ -143,3 +143,11 @@ test("CodeAnt on #802: the space under the Overview heading comes from the page 
   const css = src("admin/spaces/spaces.css");
   assert.match(css, /\.sp-overview\s*>\s*\.owner-page-heading\s*\{\s*margin-bottom:\s*0;?\s*\}/);
 });
+
+test("CodeAnt on #802: the industry grid and the Needs you chips add no space of their own on Overview", () => {
+  // the industry grid (24px) ends its section and the Needs you chips (20px) sit inside a padded card, so their bottom
+  // margins stacked on the page gap and the card padding; other pages keep them
+  const css = src("admin/spaces/spaces.css");
+  assert.match(css, /\.sp-overview \.sp-spaces-grid,\s*\.sp-overview \.sp-needs\s*\{\s*margin-bottom:\s*0;?\s*\}/);
+  assert.match(css, /\.sp-spaces-grid \{[^}]*margin-bottom: 24px/, "other pages keep the grid's margin");
+});

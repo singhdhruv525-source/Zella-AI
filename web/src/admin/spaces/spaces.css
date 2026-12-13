@@ -42,6 +42,9 @@
 
 /* Overview stacks its parts with one gap, so the shared heading's bottom margin would double it */
 .sp-overview > .owner-page-heading { margin-bottom: 0; }
+/* the same for the industry grid (it ends its section) and the Needs you chips (inside a padded card) */
+.sp-overview .sp-spaces-grid,
+.sp-overview .sp-needs { margin-bottom: 0; }
 
 /* industry spaces */
 .sp-spaces-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; }
