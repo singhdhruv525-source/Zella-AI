@@ -604,7 +604,8 @@ What each section shows and what an admin can do there:
   business asks first, because what is saved applies from its next call (BIZ-06, COM-04). A change whose audit row
   failed says so in the notice (BIZ-17). **Manage** (in the more menu, with `businesses.lifecycle`, not on a canceled
   business) holds Suspend now or Reactivate, and Cancel at end of month or Undo cancellation; each opens the same
-  confirm dialog with a reason as before (they used to be a card at the bottom of Overview).
+  confirm dialog as before, with a reason for Suspend now and Cancel at end of month (they used to be a card at the
+  bottom of Overview).
 - **Edit buttons:** once setup is finished, a card's Edit button opens the setup wizard at that card's step
   (`/businesses/<id>/setup/<step>`; an unknown step opens where setup resumes): Business information (Business), About
   & hours and services (Hours & services), Identity & voice, FAQs and Policies (AI receptionist), Setup choices (Phone &
