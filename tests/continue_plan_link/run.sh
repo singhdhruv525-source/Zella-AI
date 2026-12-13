@@ -19,6 +19,18 @@ for i in 1 2; do out=$($P -d "$DB" -f "$REPO/sql/zella_continue_plan_link.sql" 2
 out=$($P -d "$DB" -f "$HERE/test.sql" 2>&1); code=$?
 echo "$out" | grep -oE 'PASS .*'
 [ $code -ne 0 ] && { echo "FAIL test: $(echo "$out" | grep -m3 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; fails=$((fails + 1)); }
+# a continue that waits on the business row past the end date answers ended: the date is checked when the lock is
+# held, not when the call started
+a=b3000000-0000-0000-0000-0000000000a1
+$P -d "$DB" -f "$REPO/tests/batch3/fixture.sql" > /dev/null
+c=$($P -d "$DB" -c "update public.businesses set cancel_at = date_trunc('second', now()) + interval '3 seconds', cancelled_at = null where id = '$a' returning cancel_at")
+$P -d "$DB" -c "begin; select 1 from public.businesses where id = '$a' for update; select pg_sleep(5); commit;" > /dev/null 2>&1 &
+holder=$!; sleep 1
+got=$($P -d "$DB" -c "begin; set local role service_role; select public.zella_continue_plan_link('$a', '$c', true, null) ->> 'status'; commit;" 2>&1)
+wait $holder
+if [ "$got" = "ended" ] && [ "$($P -d "$DB" -c "select cancel_at is not null from public.businesses where id = '$a'")" = t ]; then
+  echo "PASS a continue that waited on the row past the end date answers ended and changes nothing"
+else echo "FAIL a continue that waited past the end date answered: $got"; fails=$((fails + 1)); fi
 for i in 1 2; do out=$($P -d "$DB" -f "$REPO/sql/rollback/zella_continue_plan_link_rollback.sql" 2>&1) || { echo "FAIL rollback run $i: $out"; fails=$((fails + 1)); }; done
 after=$($P -d "$DB" -c "$q")
 [ "$before" = "$after" ] && echo "PASS the rollback runs twice and removes the function ($after)" || { echo "FAIL rollback left $after, expected $before"; fails=$((fails + 1)); }
