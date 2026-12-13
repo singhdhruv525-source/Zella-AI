@@ -108,7 +108,7 @@ export default function MissingDocuments({ onOpenBusiness, refreshKey = 0, query
                       {wait > 0 ? (
                         <span className="tw:text-sm tw:text-muted-foreground">Asked recently. {`You can ask again in ${wait} ${wait === 1 ? "hour" : "hours"}.`}</span>
                       ) : (
-                        <Button type="button" variant="outline" size="sm" disabled={busy === b.id} onClick={() => ask(b)} aria-label={busy === b.id ? undefined : `Request documents from ${b.name}`}>
+                        <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => ask(b)} aria-label={busy === b.id ? undefined : `Request documents from ${b.name}`}>
                           {busy === b.id ? "Requesting…" : <><span className="tw:sm:hidden">Request</span><span className="tw:hidden tw:sm:inline">Request documents</span></>}
                         </Button>
                       )}
