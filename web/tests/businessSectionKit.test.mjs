@@ -1084,3 +1084,10 @@ test("Locations: a location shows its active number, not an older paused one (Co
   assert.equal((t.match(/const num = shownNumber\(l\);/g) ?? []).length, 2);
   assert.doesNotMatch(t, /const num = l\.numbers\?\.\[0\];/);
 });
+
+test("Billing: the timeline reads again on the page's Refresh too, like the rest of Billing (CodeAnt on #816)", () => {
+  const t = src("business/BillingTab.jsx");
+  assert.match(t, /<Timeline businessId=\{businessId\} zone=\{zone\} narrow=\{narrow\} refresh=\{timelineRefresh\} page=\{refresh\} \/>/);
+  assert.match(t, /function Timeline\(\{ businessId, zone, narrow, refresh = 0, page = null \}\)/);
+  assert.match(t, /p_offset: 0 \}\), \[businessId, limit, refresh, page\]\);/);
+});

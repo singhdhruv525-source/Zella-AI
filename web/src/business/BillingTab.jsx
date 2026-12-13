@@ -178,7 +178,7 @@ function BillingPage({ businessId, refresh, zone, manager, can, load, edit, narr
       <Attention bill={bill} failed={failed} open={open} disputes={disputes} zone={zone} paymentsOff={paymentsOff} manager={manager} businessId={businessId} onDecide={setDeciding} afterLive={afterLive} />
       <Payments businessId={businessId} zone={zone} narrow={narrow} />
       <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-2 tw:[&>*]:min-w-0">
-        <Timeline businessId={businessId} zone={zone} narrow={narrow} refresh={timelineRefresh} />
+        <Timeline businessId={businessId} zone={zone} narrow={narrow} refresh={timelineRefresh} page={refresh} />
         <OwnerCosts businessId={businessId} zone={zone} narrow={narrow} />
       </div>
       <Details title="Details" note={detailsNote} lazy>
@@ -591,9 +591,10 @@ function Extras({ bill, businessId, zone, narrow, onDecide, paymentsOff }) {
 }
 
 // ---------- the billing timeline: newest first, who acted as a role (B4) ----------
-function Timeline({ businessId, zone, narrow, refresh = 0 }) {
+// refresh: a decision on this tab; page: the business page's own read, so its Refresh reads the timeline again too
+function Timeline({ businessId, zone, narrow, refresh = 0, page = null }) {
   const [limit, setLimit] = useState(6);
-  const t = useLoad(() => rpc("zella_admin_billing_timeline", { p_business_id: businessId, p_limit: limit, p_offset: 0 }), [businessId, limit, refresh]);
+  const t = useLoad(() => rpc("zella_admin_billing_timeline", { p_business_id: businessId, p_limit: limit, p_offset: 0 }), [businessId, limit, refresh, page]);
   const items = Array.isArray(t.data?.items) ? t.data.items : null;
   const total = Number(t.data?.total ?? 0);
   return (
