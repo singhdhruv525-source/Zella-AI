@@ -104,3 +104,10 @@ test("CodeAnt on #801: the phone's round Quick actions button stays a circle in 
   assert.match(rule[2], /:not\(\.pn-round\)/);
   assert.match(readFileSync(new URL("../src/styles/phone-nav.css", import.meta.url), "utf8"), /\.pn-action \.pn-round \{[^}]*border-radius: 999px/);
 });
+
+test("the Admin home row names five number cards (owner, 13 Dec 2026: Open support tickets stays)", () => {
+  const doc = readFileSync(new URL("../../docs/DESIGN_SYSTEM.md", import.meta.url), "utf8");
+  const row = doc.split("\n").find((l) => l.startsWith("| Admin home |")) ?? "";
+  assert.match(row, /a row of 5 number cards/);
+  assert.match(row, /Open support tickets/);
+});
