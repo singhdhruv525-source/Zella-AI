@@ -179,7 +179,8 @@ function Activity({ rows }) {
   );
 }
 
-export function KitBusinessProfile({ live = false }) {
+// tab: which section is open; body: what that section shows (the Overview when not given)
+export function KitBusinessProfile({ live = false, tab = "Overview", body = null }) {
   const v = live ? LIVE : SETUP;
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
@@ -212,9 +213,9 @@ export function KitBusinessProfile({ live = false }) {
         </div>
         <nav aria-label="Business sections" className="tw:overflow-x-auto tw:border-t tw:px-3 tw:md:px-4">
           <div className="tw:flex tw:w-max tw:gap-1">
-            {v.tabs.map(([t, n], i) => (
-              <button key={t} type="button" aria-current={i === 0 ? "page" : undefined}
-                className={`tw:inline-flex tw:h-12 tw:items-center tw:gap-1.5 tw:border-b-2 tw:px-3 tw:text-sm tw:whitespace-nowrap ${i === 0 ? "tw:border-foreground tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
+            {v.tabs.map(([t, n]) => (
+              <button key={t} type="button" aria-current={t === tab ? "page" : undefined}
+                className={`tw:inline-flex tw:h-12 tw:items-center tw:gap-1.5 tw:border-b-2 tw:px-3 tw:text-sm tw:whitespace-nowrap ${t === tab ? "tw:border-foreground tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
                 {t}
                 {n === "!" ? <span className="tw:size-1.5 tw:rounded-full tw:bg-[var(--zella-warning)]" aria-label="needs action" /> : n ? <span className="tw:text-xs">{n}</span> : null}
               </button>
@@ -223,7 +224,7 @@ export function KitBusinessProfile({ live = false }) {
         </nav>
       </Card>
 
-      <div className="tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      {body ?? <div className="tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
           {live ? <><Health /><PlanUsage /></> : <GoLive />}
           <Card>
@@ -271,7 +272,7 @@ export function KitBusinessProfile({ live = false }) {
             </Card>
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

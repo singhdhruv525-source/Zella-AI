@@ -27,6 +27,7 @@ import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitVerification } from "./KitVerification.jsx";
+import { KitBusinessActivity, KitBusinessAutomations, KitBusinessCalls } from "./KitBusinessTabs.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -329,6 +330,9 @@ function Settings() {
 const PAGES = {
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
+  "business-calls": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessCalls },
+  "business-automations": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessAutomations },
+  "business-activity": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessActivity },
   "verification-kit": { crumbs: ["Platform", "Verification"], body: KitVerification, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
