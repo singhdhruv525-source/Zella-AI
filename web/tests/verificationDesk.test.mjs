@@ -44,7 +44,11 @@ test("the desk: documents_page, no older screen to fall back to, decisions with 
   // every server has documents_page since 9 Dec 2026 (applied): the earlier screen is gone, and a server without it is
   // said in words, never as an empty list
   assert.doesNotMatch(d, /VerificationQueue/);
-  assert.match(d, /setError\(isUnknownAction\(e\) \? "The Verification desk needs the latest Zella Voice update\. Nothing was changed\." : friendlyError\(e\)\);/);
+  assert.match(d, /const OUTDATED = "The Verification desk needs the latest Zella Voice update\. Nothing was changed\.";/);
+  assert.match(d, /setError\(isUnknownAction\(e\) \? OUTDATED : friendlyError\(e\)\);/);
+  // an edge function whose database lacks zella_admin_documents_page answers { available: false }: the same words, never
+  // a loading skeleton that never ends
+  assert.match(d, /if \(a\?\.available === false\) \{ setAnswer\(null\); setError\(OUTDATED\); return; \}/);
   assert.match(d, /callOwnerFunction\("document_decide", \{ documentId: doc\.id, decision, expectedStatus: doc\.status/);
   assert.match(d, /disabled=\{busy \|\| !checksComplete\(checks\)\}/);
   // reject asks for a reason in a dialog (the pop-up system's danger dialog); the reason must be 10 to 500 characters

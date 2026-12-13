@@ -28,6 +28,8 @@ import {
 import { formatInstant, viewerZone } from "../lib/time";
 
 const SIZE = 25;
+// a server without the desk's functions, said in words, never an empty list (UX-1); there is no earlier screen now
+const OUTDATED = "The Verification desk needs the latest Zella Voice update. Nothing was changed.";
 const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : "");   // the viewer's zone, labelled (AA23)
 
 export default function VerificationDesk({ onOpenBusiness }) {
@@ -56,12 +58,14 @@ export default function VerificationDesk({ onOpenBusiness }) {
     try {
       const a = await callOwnerFunction("documents_page", { status: status === "missing" ? "pending_review" : status, page, size: SIZE, ...(business ? { businessId: business } : {}) });
       if (mine !== request.current) return;
+      // an edge function whose database lacks zella_admin_documents_page answers { available: false }
+      if (a?.available === false) { setAnswer(null); setError(OUTDATED); return; }
       setAnswer(a);
       setError(sameBusiness(a, business) ? "" : "This list couldn't be limited to one business. Use Show all.");
     } catch (e) {
       if (mine !== request.current) return;
       // a server without documents_page is said in words, never an empty list (UX-1); there is no earlier screen now
-      setError(isUnknownAction(e) ? "The Verification desk needs the latest Zella Voice update. Nothing was changed." : friendlyError(e));
+      setError(isUnknownAction(e) ? OUTDATED : friendlyError(e));
     } finally {
       if (mine === request.current) setLoading(false);
     }

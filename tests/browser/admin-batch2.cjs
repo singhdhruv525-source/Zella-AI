@@ -312,6 +312,11 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await p.goto(BASE + "/verification"); await p.waitForSelector("text=needs the latest Zella Voice update");
     check(!(await p.isVisible("text=Nothing is waiting")), "B2-06 a server without the desk's functions is an error in words, never an empty list");
     await ctx.close(); }
+  // an edge function whose database lacks the function answers { available: false }: the same words, not a skeleton
+  { const { ctx, p } = await open(b, { documents_page: () => ({ json: { available: false } }) });
+    await p.goto(BASE + "/verification"); await p.waitForSelector("text=needs the latest Zella Voice update", { timeout: 5000 });
+    check(!(await p.isVisible("text=Nothing is waiting")), "B2-06 a database without the desk's function is an error in words, never a skeleton");
+    await ctx.close(); }
 
   });
   // ---------------- B2-07 Users & access ----------------
