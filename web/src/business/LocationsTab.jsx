@@ -53,6 +53,9 @@ const numberWords = (num, goLive) => {
 
 // a plain click opens the location in the page; a click with a modifier key, a middle click or the browser's own link
 // actions (copy, open in a new tab) use its real address
+// numbers come oldest first and include paused ones; the one a location answers on is its active number (CodeAnt on #816)
+const shownNumber = (l) => l.numbers?.find((n) => n?.status === "active") ?? l.numbers?.[0];
+
 const plainClick = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
 // one row's cell from the location's card read (locations.js cardRows): its words, or "Couldn't load" (UX-1)
@@ -71,7 +74,7 @@ function LocationRow({ businessId, l, read, mainTz, several, onOpen }) {
   // a card read that came back empty is a failed read too: its rows say "Couldn't load", never left out (UX-1)
   const rows = read ? cardRows({ loc: l, goLive: read.goLive, goLiveError: Boolean(read.goLiveError), card: read.card, cardError: Boolean(read.cardError || !read.card), mainTz }) : [];
   const by = Object.fromEntries(rows.map((r) => [r.label, r]));
-  const num = l.numbers?.[0];
+  const num = shownNumber(l);
   const mode = numberWords(num, read?.goLive);
   const href = `/businesses/${businessId}/locations/${l.id}`;
   return (
@@ -343,7 +346,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
   const setting = (k) => settings?.find((s) => s.key === k);
   const differs = zoneDiffers(l.time_zone, mainTz);
   const abbr = differs ? zoneAbbr(l.time_zone) : "";
-  const num = l.numbers?.[0];
+  const num = shownNumber(l);
   const numberChoice = read?.goLive?.steps?.find((s) => s.step === "number")?.detail;
   const card = read?.card;
   const openV = openNowView(card?.open_now, abbr);

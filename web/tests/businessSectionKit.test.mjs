@@ -1077,3 +1077,10 @@ test("Call detail: a missed or failed call is never said to be answered, whateve
   assert.equal(callDetailView({ call: { ...base, status: "answered", ai_handled: false } }).answeredBy, "A person");
   assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true } }).answeredBy, "The AI receptionist");
 });
+
+test("Locations: a location shows its active number, not an older paused one (CodeAnt on #816)", () => {
+  const t = src("business/LocationsTab.jsx");
+  assert.match(t, /const shownNumber = \(l\) => l\.numbers\?\.find\(\(n\) => n\?\.status === "active"\) \?\? l\.numbers\?\.\[0\];/);
+  assert.equal((t.match(/const num = shownNumber\(l\);/g) ?? []).length, 2);
+  assert.doesNotMatch(t, /const num = l\.numbers\?\.\[0\];/);
+});
