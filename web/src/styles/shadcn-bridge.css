@@ -1,0 +1,91 @@
+/* =========================================================
+   shadcn bridge: the only place shadcn and Tailwind learn our colours.
+
+   Every shadcn variable points at one Zella Voice token, so the
+   three looks (Classic, Zella Voice, Glass), which re-point the
+   --zella-* tokens on <html>, restyle shadcn components with no
+   extra rules. Never put a raw colour here (UX-13); add a token to
+   tokens.css instead. Declared on :root, which is the same element
+   the looks use, so each variable resolves against the active look.
+   ========================================================= */
+
+:root {
+  --background: var(--zella-bg);
+  --foreground: var(--zella-text);
+  --card: var(--zella-card);
+  --card-foreground: var(--zella-text);
+  --popover: var(--zella-surface-solid);
+  --popover-foreground: var(--zella-text);
+  --primary: var(--zella-primary);
+  --primary-foreground: var(--zella-on-primary);
+  --secondary: var(--zella-subtle);
+  --secondary-foreground: var(--zella-text);
+  --muted: var(--zella-subtle);
+  --muted-foreground: var(--zella-text-secondary);
+  --accent: var(--zella-nav-hover);
+  --accent-foreground: var(--zella-text);
+  --destructive: var(--zella-danger);
+  --destructive-foreground: var(--zella-on-danger);
+  --overlay: var(--zella-overlay);
+  --border: var(--zella-border);
+  --input: var(--zella-border-strong);
+  --ring: var(--zella-primary);
+  --radius: var(--zella-radius-md);
+  --sidebar: var(--zella-sidebar);
+  --sidebar-foreground: var(--zella-text);
+  --sidebar-primary: var(--zella-primary);
+  --sidebar-primary-foreground: var(--zella-on-primary);
+  --sidebar-accent: var(--zella-nav-active);
+  --sidebar-accent-foreground: var(--zella-text);
+  --sidebar-border: var(--zella-border);
+  --sidebar-ring: var(--zella-primary-ring);
+}
+
+/* Tailwind colour and radius utilities (bg-primary, rounded-md, ...) read the variables above. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-overlay: var(--overlay);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: var(--zella-font);
+  /* The app's root font size is 14px, so rem-based sizes would shrink. Pin spacing and use our type scale. */
+  --spacing: 4px;
+  --text-xs: var(--zella-text-xs);
+  --text-xs--line-height: var(--zella-leading);
+  --text-sm: var(--zella-text-sm);
+  --text-sm--line-height: var(--zella-leading);
+  --text-base: var(--zella-text-base);
+  --text-base--line-height: var(--zella-leading);
+  --text-lg: var(--zella-text-lg);
+  --text-lg--line-height: var(--zella-leading-tight);
+  --text-xl: var(--zella-text-xl);
+  --text-xl--line-height: var(--zella-leading-tight);
+}

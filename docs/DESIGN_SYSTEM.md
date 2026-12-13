@@ -26,6 +26,28 @@ re-pointing blocks); app stylesheets use the tokens.
 
 Change a value in `tokens.css` and every app follows. Don't add hex colours to app stylesheets; use a token.
 
+## shadcn and the owner's shadcn UI Kit (owner, 13 Dec 2026)
+
+New admin and CRM pages are built with shadcn/ui and the owner's shadcn UI Kit (shadcnuikit.com), styled only by
+the tokens below. Older pages keep their own CSS until each is rebuilt.
+
+| File | What it holds |
+| --- | --- |
+| `web/src/styles/shadcn-bridge.css` | The only place shadcn and Tailwind learn our colours: every shadcn variable (`--primary`, `--border`, `--sidebar`, ...) points at one `--zella-*` token, so Classic, Zella Voice and Glass restyle shadcn parts with no extra rules. Spacing is pinned to 4px and text sizes come from `--zella-text-*` (the root font size is 14px). |
+| `web/src/styles/zv-base.css` | Tailwind's reset rules, applied only inside shadcn parts (`[data-slot]`) and Zella Voice blocks (`.zv`). Tailwind's page reset is never loaded, so older pages do not change. |
+| `web/src/components/ui/` | shadcn and kit parts, converted: plain JavaScript, `tw:` class prefix, Material Symbols through `web/src/Icon.jsx`, colours from the bridge only, animations behind `tw:motion-safe:`, controls at `--zella-tap-min`. |
+| `web/src/components/zv/` | Zella Voice blocks pages import: `PageHeader` (one primary action), `StatusBadge` (always a word), `StateView` (loading, empty, error, stale, denied), `DataTable` (server paged), `FormField` (announced errors), `AppShell` (sidebar from 1024px, sheet below, skip link, menu as data). |
+
+Rules, each guarded by a test in `web/tests/`:
+- Every utility carries the `tw:` prefix (`twPrefix`, `shadcnBridge`): the Vite plugin reads class names from every
+  module, so without it older class names such as `hidden` or `border` would gain styling.
+- No raw colours in components (`noRawColours`), one icon set and no `lucide-react` (`oneIconSet`).
+- Buttons take `--zella-radius-control`: a pill in the Zella Voice look, the look's own corner in Classic and Glass.
+- Browser checks: `tests/browser/foundation.cjs` (three looks, 360 and 1280 px, axe, contrast, focus, reduced motion,
+  the Zella Voice look). Development pages: `/dev/components` and `/dev/mockups/<page>` (never in production builds).
+- Kit code comes through its MCP server (`https://shadcnuikit.com/api/mcp`, key in the environment's network
+  secrets). Its layouts and classes are kept; copy, data, colours and icons are ours.
+
 ## Tokens
 
 | Use | Token | Value |

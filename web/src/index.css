@@ -1,5 +1,17 @@
 @import "./styles/tokens.css";
 
+/* Tailwind for shadcn components, without its page reset,
+   so existing pages keep their own base styles. Every utility carries
+   the "tw:" prefix (tw:flex, tw:bg-primary), so no older class name such
+   as "hidden" or "border" can pick up new styling, and utilities sit in
+   a cascade layer, so unlayered page CSS still wins. */
+@layer theme, base, utilities;
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+@import "./styles/shadcn-bridge.css";
+@import "./styles/zv-base.css";
+
 /* =========================================================
    Base styles for every page. Colours and type come from
    styles/tokens.css. The product is light-only: no dark mode

@@ -1110,7 +1110,7 @@ erDiagram
   businesses |o--o{ audit_logs : "audited in (null for platform actions and deleted businesses)"
 ```
 
-Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied. Every existing single-column link between two business-owned tables gets a composite same-business key next to it, NO ACTION, validated (`sql/zella_same_business_links.sql`, backend check 13 Dec 2026, built, not applied; 130 links, 0 crossing rows on production); a new link needs its own composite key, and `tests/same_business_links` checks that every link has one.
+Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied. Every existing single-column link between two business-owned tables gets a composite same-business key next to it, NO ACTION, validated (`sql/zella_same_business_links.sql`, backend check 13 Dec 2026, applied 13 Dec 2026; 130 links, 0 crossing rows on production; links added by files applied after it need it run again); a new link needs its own composite key, and `tests/same_business_links` checks that every link has one.
 
 | Entity | Key fields | Notes |
 |---|---|---|
@@ -3281,6 +3281,8 @@ flowchart LR
 - **REQ-WEB-04** Every page has distinct loading, empty, error, stale, unauthorized and success states.
 - **REQ-WEB-05** Accessibility at WCAG 2.2 AA; 360 px and 1280 px layouts; performance budget per the rulebook (UX-22).
 - **REQ-WEB-06** Design tokens only; one component library; industry terminology everywhere.
+  Since 13 Dec 2026 (D-281) the component library is shadcn/ui with the owner's shadcn UI Kit, mapped to the `--zella-*`
+  tokens through `web/src/styles/shadcn-bridge.css`; see `docs/DESIGN_SYSTEM.md`, "shadcn and the owner's shadcn UI Kit".
 
 ### 18.2 Page specification format
 
@@ -4961,7 +4963,7 @@ stable error codes (§38).
 
 **Functions callable without sign-in (SEC-6).** Execute is revoked from `public` and granted deliberately. The list below is a source-level inventory of the 26 functions granted to `anon`. Production status must be
 verified and documented before presenting this as a production inventory (for example, using
-`has_function_privilege('anon', …)`). A new grant to `anon` must be added to this list in the same pull request. Backend check 13 Dec 2026: on production 23 small helper functions (zella_digits, zella_valid_email, the offer and currency helpers, ...) were still executable by `anon` through the default `PUBLIC` grant; `sql/zella_db_small_fixes.sql` (built, not applied) revokes that for the 15 with their own grants and grants them to `authenticated` and `service_role` only; the 8 still on Postgres's built-in default (no ACL) stay as they are, because no command can restore that default and the rollback must be exact, and wait for D-203. The same file makes `zella_module_on` answer only the server, members and platform admins, gives `calls_view` `security_barrier`, reads `auth.uid()` once per query in six read policies, fixes `zella_business_deletion_freeze_note`'s search_path, and indexes every foreign key (`DB-15`).
+`has_function_privilege('anon', …)`). A new grant to `anon` must be added to this list in the same pull request. Backend check 13 Dec 2026: on production 23 small helper functions (zella_digits, zella_valid_email, the offer and currency helpers, ...) were still executable by `anon` through the default `PUBLIC` grant; `sql/zella_db_small_fixes.sql` (applied 13 Dec 2026) revoked that and granted them to `authenticated` and `service_role` only: all 23 on production, where every one has its own grants. On an isolated build 8 of them are still on Postgres's built-in default (no ACL); the file leaves those alone there, because no command can restore that default and the rollback must be exact. The same file makes `zella_module_on` answer only the server, members and platform admins, gives `calls_view` `security_barrier`, reads `auth.uid()` once per query in six read policies, fixes `zella_business_deletion_freeze_note`'s search_path, and indexes every foreign key (`DB-15`).
 
 <!-- /coderabbit-ai-generated:v1 -->
 
