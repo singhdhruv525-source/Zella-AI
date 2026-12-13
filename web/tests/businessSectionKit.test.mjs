@@ -530,8 +530,11 @@ test("Calls tab: the tabs send p_filter; without #805 they hide and the plain li
   assert.match(tab, /if \(!filterOn \|\| !filterUnsupported\(e\)\) throw e;/);
   assert.match(tab, /setFilterOffFor\(data\); setFilter\(null\);/);
   assert.match(tab, /return rpc\("zella_admin_calls", callArgs\(businessId, \{ \.\.\.base, filter: null, withFilter: false \}\)\);/);
-  assert.match(tab, /\{filterOn && <div role="tablist" aria-label="Show calls"/);
-  assert.match(tab, /role="tab" aria-selected=\{filter === k\}/);
+  assert.match(tab, /\{filterOn && <div role="group" aria-label="Show calls"/);
+  // filters, not tabs: each is a toggle button (aria-pressed), so no arrow key keyboard model is promised (CodeAnt on #816)
+  assert.match(tab, /<button key=\{l\} type="button" aria-pressed=\{filter === k\} onClick=/);
+  assert.doesNotMatch(tab, /role="tab"/);
+  assert.doesNotMatch(tab, /aria-selected=\{filter === k\}/);
   // an empty filtered list says so, never "no calls in the last year"
   assert.match(tab, /No \$\{label\.toLowerCase\(\)\} calls in the last year/);
 });

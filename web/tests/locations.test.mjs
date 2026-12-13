@@ -947,3 +947,9 @@ test("new refusals have words: staff only here, a number another business has", 
   assert.match(errorWords("NUMBER_NOT_IN_BUSINESS"), /no longer belongs/);
   assert.equal(holdLine({ status: "number_left", e164: "+15555550177" }), "Number (555) 555 0177 moved to another business.");
 });
+
+test("closeTiles: future bookings are the server's total, not the 500 listed (CodeAnt on #816)", () => {
+  const listed = Array.from({ length: 500 }, () => ({ fits: true }));
+  assert.equal(closeTiles({ bookings: listed, total_bookings: 742, complete: false }, null, 0).future, 742);
+  assert.equal(closeTiles({ bookings: [{ fits: true }] }, null, 0).future, 1);
+});

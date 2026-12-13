@@ -509,7 +509,9 @@ export function clashWord(code, target) {
 // the close flow's first step, from the preview and the card (null where not read: never 0, UX-1)
 export function closeTiles(preview, staff, numbers) {
   const b = Array.isArray(preview?.bookings) ? preview.bookings : null;
-  return { future: b ? b.length : null, fits: b ? b.filter((x) => x.fits).length : null, clashes: b ? b.filter((x) => !x.fits).length : null,
+  // future: the server's count of every waiting booking (total_bookings); the list stops at 500 (complete false)
+  const total = Number(preview?.total_bookings);
+  return { future: b ? (Number.isFinite(total) && total >= b.length ? total : b.length) : null, fits: b ? b.filter((x) => x.fits).length : null, clashes: b ? b.filter((x) => !x.fits).length : null,
     callbacks: preview ? Number(preview.open_callbacks) || 0 : null,
     peopleOnly: staff ? (Number(staff.staff_only_here) || 0) + (Number(staff.members_only_here) || 0) : null, numbers };
 }

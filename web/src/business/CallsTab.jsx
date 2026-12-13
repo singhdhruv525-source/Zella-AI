@@ -97,10 +97,10 @@ export default function CallsTab({ data, b, businessId, setTab }) {
       description={state === "empty" && !filter && offset === 0 && !wentLive(b) ? "No calls yet. Callers' numbers are never shown here."
         : `Calls from the last year${filter ? `, ${label.toLowerCase()}` : ""}${found}. Callers' numbers are never shown here.`}
       action={<Button type="button" variant="outline" size="sm" onClick={() => navigate("/ai-phone/calls")}>See all in AI and phone</Button>}>
-      {filterOn && <div role="tablist" aria-label="Show calls" className="tw:m-0 tw:flex tw:flex-wrap tw:gap-1 tw:border-b tw:px-6 tw:py-3">
+      {filterOn && <div role="group" aria-label="Show calls" className="tw:m-0 tw:flex tw:flex-wrap tw:gap-1 tw:border-b tw:px-6 tw:py-3">
         <div className="tw:inline-flex tw:max-w-full tw:flex-wrap tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:bg-muted tw:p-1">
           {CALL_FILTERS.map(([k, l]) => (
-            <button key={l} type="button" role="tab" aria-selected={filter === k} onClick={() => { setFilter(k); setOffset(0); }}
+            <button key={l} type="button" aria-pressed={filter === k} onClick={() => { setFilter(k); setOffset(0); }}
               className={cn("tw:h-8 tw:rounded-[var(--zella-radius-control)] tw:px-3 tw:text-sm tw:outline-none tw:pointer-coarse:min-h-[var(--zella-tap-min)] tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring",
                 filter === k ? "tw:bg-card tw:font-semibold tw:text-foreground tw:shadow-sm" : "tw:text-muted-foreground tw:hover:text-foreground")}>{l}</button>
           ))}
