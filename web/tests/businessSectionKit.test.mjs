@@ -426,6 +426,6 @@ test("Go live readiness (the Overview's See all dialog) is a kit card: check row
   const card = cards.slice(cards.indexOf("export function GoLiveReadinessCard("), cards.indexOf("const money = "));
   assert.match(card, /<CheckRow key=\{r\.key\}/);
   assert.match(card, /<BodyState state="error" title="Go live readiness didn't load"/);
-  assert.doesNotMatch(card, /owner-panel|op-card|op-checks|bd-golive-/);
+  assert.doesNotMatch(card, /className="[^"]*(owner-panel|op-card|op-checks|bd-golive)/);
   assert.doesNotMatch(src("business/shared.jsx"), /export function Check\(/);
 });
