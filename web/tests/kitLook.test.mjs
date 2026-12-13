@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const css = readFileSync(new URL("../src/styles/zella-theme.css", import.meta.url), "utf8");
-// the token block: the one look, on the signed-in admin and CRM only (sign-in and public pages keep tokens.css)
-const OPEN = "html:root:has(.ba-root, .owner-app) {";
-const block = css.slice(css.indexOf(OPEN), css.indexOf("}", css.indexOf(OPEN)));
+// the token block: one palette for every page, defined once on :root in tokens.css (owner, 13 Dec 2026: sign-in and
+// customer pages use the Zella Voice palette too), so the admin, the CRM and the public pages all read these values
+const tokensCss = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
+const block = tokensCss.slice(tokensCss.indexOf(":root {"), tokensCss.indexOf("\n}", tokensCss.indexOf(":root {")));
 const token = (n) => (block.match(new RegExp(`${n}:\\s*([^;]+);`)) ?? [])[1]?.trim();
 
 const KIT = {
@@ -176,4 +177,29 @@ test("CodeAnt on #801: --zella-focus is a ring shadow, so no outline uses it as 
   const root = new URL("../src", import.meta.url).pathname;
   const bad = walk(root).filter((f) => /outline:[^;]*var\(--zella-focus\)/.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length + 1));
   assert.deepEqual(bad, []);
+});
+
+// Owner, 13 Dec 2026: sign-in and every customer link page use the Zella Voice palette. One source of truth (ARC-7,
+// UX-13): the tokens live only on :root in tokens.css; zella-theme.css keeps the look's element rules and sets no token.
+test("one palette for every page: tokens.css :root holds it, nothing re-points it", () => {
+  assert.doesNotMatch(css, /--zella-[\w-]+\s*:/, "zella-theme.css declares no token");
+  assert.equal(token("--zella-font")?.startsWith('"Geist"'), true);
+  assert.match(token("--zella-display") ?? "", /^"Geist"/);
+  assert.equal(token("--zella-text-page"), "24px");
+});
+
+// What the public pages draw with beyond the shared text and lines: status words on their tints and on cards, links
+// and buttons in the action colour, coral only as a mark (UX-16, UX-19).
+test("public pages' tokens: status, links, buttons and field edges meet the contrast minimums", () => {
+  for (const s of ["success", "info", "warning", "danger"]) {
+    assert.ok(ratio(token(`--zella-${s}`), token(`--zella-${s}-bg`)) >= 4.5, `${s} text on its tint`);
+    assert.ok(ratio(token(`--zella-${s}`), token("--zella-card")) >= 4.5, `${s} text on a card`);
+  }
+  assert.ok(ratio(token("--zella-on-success"), token("--zella-success")) >= 4.5, "text on a solid success surface");
+  assert.ok(ratio(token("--zella-on-danger"), token("--zella-danger")) >= 4.5, "text on the danger button");
+  for (const bg of ["--zella-bg", "--zella-card", "--zella-alt", "--zella-primary-soft"]) {
+    assert.ok(ratio(token("--zella-primary"), token(bg)) >= 4.5, `links and the action colour on ${bg}`);
+    assert.ok(ratio(token("--zella-text-secondary"), token(bg)) >= 4.5, `secondary text on ${bg}`);
+  }
+  assert.ok(ratio(token("--zella-border-strong"), token("--zella-alt")) >= 3, "field edges on the alternate surface");
 });

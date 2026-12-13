@@ -1443,8 +1443,12 @@ unchanged to `docs/WRITING.md`. Classic and Glass are retired and removed next (
 picture and picture colour choices in Settings > Appearance and the code that switched looks (`docs/DESIGN_SYSTEM.md`
 section 11). Settings > Appearance keeps the sidebar choice and the notification sound. A saved Classic or Glass look
 opens in the Zella Voice look; someone who had Glass without choosing a sidebar now gets the full list (Glass used to
-fold it into a dock by default). Sign-in and customer pages keep the standard tokens (D-282) until the owner decides
-otherwise. Pictures people uploaded as backgrounds stay in storage (deleting them is the owner's decision).
+fold it into a dock by default). Pictures people uploaded as backgrounds stay in storage (deleting them is the owner's decision).
+
+*Owner, 13 Dec 2026: sign-in and customer pages use the Zella Voice palette* (approved after seeing a
+mock-up of each page, today and in the palette). This replaces D-282's "sign-in and public link pages keep the
+standard (Classic) tokens". The palette now lives once, on `:root` in `tokens.css`, for every page; the emails are
+separate templates and keep their colours until changed on their own.
 
 ### D-284
 

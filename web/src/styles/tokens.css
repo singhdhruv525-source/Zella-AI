@@ -3,65 +3,70 @@
    type, spacing, radius and elevation. Every app scope (admin
    dashboard, business CRM, sign-in, settings, public pages)
    maps its own variable names to these; change a value here
-   and the whole product follows. These are the standard values
-   that sign-in and public pages show; inside the signed-in admin
-   dashboard and CRM, styles/zella-theme.css re-points them to the
-   Zella Voice look (D-283).
+   and the whole product follows. One palette for every page
+   (D-283; owner, 13 Dec 2026: sign-in and customer pages use it
+   too): paper behind white cards, midnight for action, coral only
+   for what is selected or live, Geist, 10px corners, flat cards.
+   Every text, control line and focus ring meets the rulebook's
+   contrast minimums (UX-16 to UX-19; web/tests/kitLook.test.mjs).
+   Nothing else re-points these: styles/zella-theme.css holds only
+   the look's element rules for the admin dashboard and the CRM.
    ========================================================= */
 
 :root {
   /* Surfaces */
-  --zella-bg: #F7F4EF;
-  --zella-sidebar: #F1EBE2;
+  --zella-bg: #FAFAF7;
+  --zella-sidebar: #FFFFFF;
   --zella-card: #FFFFFF;
-  --zella-subtle: #F3EEE7;        /* quiet fills: hover, table head, footers */
-  --zella-alt: #FAF8F4;           /* alternate rows, read-only fields */
+  --zella-subtle: #F1F2F4;        /* quiet fills: hover, table head, footers */
+  --zella-alt: #F7F8F9;           /* alternate rows, read-only fields */
 
   /* Brand */
   --zella-bar-1: #FF4F2E;          /* the logo's tall bar: the loader (the same in every look) */
   --zella-bar-2: #FD9C88;          /* the logo's short bar */
-  --zella-primary: #70452F;
-  --zella-primary-hover: #543321;
-  --zella-primary-soft: #F1E7DE;  /* tinted backgrounds: selected rows, chips */
-  --zella-live: var(--zella-primary);       /* the live light (a business taking calls); themes re-point it */
-  --zella-primary-border: #DCC6B4;
-  --zella-primary-ring: rgba(112, 69, 47, 0.16);
-  --zella-nav-active: #E7D9CB;    /* selected navigation on the cream sidebar */
-  --zella-nav-hover: rgba(112, 69, 47, 0.06);
+  --zella-primary: #0B0F1A;
+  --zella-primary-hover: #1C2333;
+  --zella-primary-soft: #FFE9E3;  /* tinted backgrounds: selected rows, chips */
+  --zella-live: #FF4F2E;          /* coral: what is selected or live (the live light, "now"); never text */
+  --zella-primary-border: #F7B6A6;
+  --zella-primary-ring: rgba(11, 15, 26, 0.55);   /* the focus ring on older buttons: over 4.5:1 on white */
+  --zella-nav-active: #FFE9E3;    /* the selected item's coral tint */
+  --zella-nav-hover: rgba(11, 15, 26, 0.05);
   --zella-on-primary: #FFFFFF;
 
   /* Text */
-  --zella-text: #252321;
-  --zella-text-2: #4A4540;        /* body copy that needs a little less weight */
-  --zella-text-secondary: #615B55;   /* 4.8:1 or more on every surface of these standard tokens (WCAG AA) */
-  --zella-text-faint: #6C6660;       /* 4.5:1 or more where it is used for text: times, labels, placeholders */
+  --zella-text: #0B0F1A;
+  --zella-text-2: #2A3142;        /* body copy that needs a little less weight */
+  --zella-text-secondary: #5B6474;   /* 4.5:1 or more on every surface (WCAG AA) */
+  --zella-text-faint: #626B7B;       /* 4.5:1 or more where it is used for text: times, labels, placeholders */
 
   /* Lines */
-  --zella-border: #E9E2D9;
-  --zella-border-strong: #D9CFC3;
+  --zella-border: #D9DCE1;           /* hairlines: decoration only */
+  --zella-border-strong: #7C8597;    /* where a border marks a control: 3:1 (WCAG 1.4.11) */
 
   /* Status: background, readable foreground, border */
-  --zella-success-bg: #DDF4E5;
-  --zella-success: #1F7A45;
-  --zella-on-success: #FFFFFF;   /* text on a solid success surface (the paid card): 5.3:1 on #1F7A45 */
+  --zella-success-bg: #E3F5EF;
+  --zella-success: #0B7A5E;
+  --zella-on-success: #FFFFFF;   /* text on a solid success surface (the paid card) */
   --zella-metal-1: #F3E2B3;   /* the card picture's EMV chip: light, mid and dark metal (gold), the same in every look */
   --zella-metal-2: #CDA85C;
   --zella-metal-3: #8E6B2C;
   --zella-emboss-low: rgba(0, 0, 0, 0.32);   /* the lowlight under embossed lettering on the card picture */
   --zella-sheen: rgba(255, 255, 255, 0.16);   /* light for a sheen or a highlight edge on a solid surface (the card picture) */
-  --zella-success-border: #BFE5CC;
-  --zella-info-bg: #E3EEFA;
-  --zella-info: #2F5F96;
-  --zella-info-border: #C3D8F0;
-  --zella-warning-bg: #FFF0D5;
-  --zella-warning: #8A5A00;
-  --zella-warning-border: #F2D8A4;
-  --zella-danger-bg: #FCE6E3;
-  --zella-danger: #B3362B;
-  --zella-danger-border: #F3C6BF;
+  --zella-success-border: #A9DDCB;
+  --zella-info-bg: #E6EAFF;
+  --zella-info: #3150E0;
+  --zella-info-border: #B9C4F7;
+  --zella-warning-bg: #FFF2DB;
+  --zella-warning: #A15F00;
+  --zella-warning-border: #F0CF95;
+  --zella-danger-bg: #FCE6EA;
+  --zella-danger: #B8263F;
+  --zella-danger-border: #F2B3BF;
 
   /* Typography */
-  --zella-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --zella-font: "Geist", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --zella-display: "Geist", "Inter", system-ui, sans-serif;
   --zella-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --zella-text-xs: 12px;          /* secondary text, badges, table heads */
   --zella-text-sm: 13px;          /* form labels, dense rows */
@@ -69,7 +74,7 @@
   --zella-text-md: 15px;          /* reading text on the payment pages (owner, 27 Nov 2026) */
   --zella-text-lg: 16px;          /* section headings */
   --zella-text-xl: 18px;          /* modal and large section headings */
-  --zella-text-page: 28px;        /* page headings */
+  --zella-text-page: 24px;        /* page headings */
   --zella-text-kpi: 32px;         /* KPI values */
   --zella-leading: 1.5;
   --zella-leading-loose: 1.6;     /* paragraphs in narrow panels (payment pages) */
@@ -85,24 +90,24 @@
   --zella-space-8: 32px;
 
   /* Shape and elevation */
-  --zella-radius-sm: 8px;         /* buttons, inputs */
+  --zella-radius-sm: 10px;         /* buttons, inputs */
   --zella-radius-md: 10px;        /* menus, small cards */
-  --zella-radius-control: var(--zella-radius-sm);
+  --zella-radius-control: 10px;
   --zella-surface-solid: var(--zella-card);
-  --zella-nav-marker: var(--zella-live);   /* the selected menu item's side bar; the Zella Voice look has none */   /* menus, dialogs, sheets: never see-through */   /* buttons; the Zella Voice look makes them pills */
+  --zella-nav-marker: #FF4F2E;   /* the selected menu item's side bar; the Zella Voice look has none */   /* menus, dialogs, sheets: never see-through */   /* buttons; the Zella Voice look makes them pills */
   --zella-radius-lg: 14px;        /* cards, panels, modals */
   --zella-radius-full: 999px;
   /* Admin corner steps (owner approved 25 Nov 2026, admin-polish.css): panels, stat cards, notes and small boxes,
      and items nested inside them (outer radius minus padding, never under 4) */
-  --zella-radius-panel: 16px;
-  --zella-radius-card: 12px;
+  --zella-radius-panel: 14px;
+  --zella-radius-card: 14px;
   --zella-radius-note: 8px;
   --zella-radius-nested: 4px;
-  --zella-shadow-sm: 0 1px 2px rgba(37, 35, 33, 0.04);
-  --zella-shadow-md: 0 4px 12px -4px rgba(37, 35, 33, 0.08);
-  --zella-shadow-pop: 0 18px 40px -12px rgba(37, 35, 33, 0.18);
-  --zella-overlay: rgba(37, 35, 33, 0.42);
-  --zella-focus: 0 0 0 3px var(--zella-primary-ring);
+  --zella-shadow-sm: 0 1px 2px rgba(11, 15, 26, 0.05);
+  --zella-shadow-md: 0 1px 2px rgba(11, 15, 26, 0.05);
+  --zella-shadow-pop: 0 10px 15px -3px rgba(11, 15, 26, 0.1), 0 4px 6px -4px rgba(11, 15, 26, 0.1);
+  --zella-overlay: rgba(11, 15, 26, 0.45);
+  --zella-focus: 0 0 0 2px #FFFFFF, 0 0 0 4px #0B0F1A;
   /* Touch targets on phones (UX-19): every control at least 44px; the one primary action of a phone sheet 48px */
   --zella-tap-min: 44px;
   --zella-tap-primary: 48px;

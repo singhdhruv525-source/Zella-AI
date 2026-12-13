@@ -106,3 +106,12 @@ test("calendar events keep their own box: the time column around them books a ne
   assert.doesNotMatch(coarse, /\.ba-ev\b[^{]*::after/);
   assert.match(css, /\.ba-tg-col \{ position: relative;[^}]*cursor: cell/, "the column is the tap-to-book control");
 });
+
+// The welcome page (sign-in, not inside the CRM) had one standalone link 18px tall: axe's target-size check failed.
+test("the sign-in card's standalone link is a 44 px target without moving anything", () => {
+  const rule = css.match(/\.ba-auth-card > a\.ba-link \{([^}]*)\}/);
+  assert.ok(rule, "a rule for the card's standalone link");
+  assert.match(rule[1], /display:\s*inline-block/);
+  assert.match(rule[1], /padding-block:\s*13px/);
+  assert.match(rule[1], /margin-block:\s*-13px/);
+});

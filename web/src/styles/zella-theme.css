@@ -1,81 +1,10 @@
 /* =========================================================
-   Zella Voice look, the one look of the admin dashboard and the CRM (D-283): the Zella Voice palette (paper,
-   midnight, coral) on the owner's shadcn UI Kit shapes (Geist, 10px corners, flat cards; D-282, D-283). The older
-   Classic and Glass looks and the setting that chose them are removed. It re-points the shared tokens in tokens.css,
-   only while the signed-in admin (.owner-app) or CRM (.ba-root) is on the page; sign-in and public pages keep the
-   standard tokens of tokens.css. html:root weighs the same as the theme attribute it replaces, so every
-   rule wins exactly the ties it won before.
-   Text pairs checked against WCAG AA: ink 16-19:1, secondary #5B6474 5.1-6.0:1, faint #626B7B 4.6-5.4:1 on every
-   surface below (paper, white, sunken, coral tint).
+   Zella Voice look: the element rules of the one look (D-283) for the signed-in admin dashboard (.owner-app) and
+   CRM (.ba-root): page headings, the control corner, the selected menu item, the top bar, field corners and search
+   edges. The palette itself (paper, midnight, coral, Geist, 10px corners, flat cards) is on :root in tokens.css, the
+   one source for every page, sign-in and customer pages included (owner, 13 Dec 2026). html:root weighs the same as
+   the theme attribute these rules once used, so every rule wins exactly the ties it won before.
    ========================================================= */
-
-html:root:has(.ba-root, .owner-app) {
-  /* The Zella Voice palette on the owner's shadcn UI Kit shapes (owner, 13 Dec 2026: moodboard approved, D-283):
-     paper behind white cards, midnight for action, coral only for what is selected or live, Geist, 10px corners,
-     flat cards. Every text, control line and focus ring meets the rulebook's contrast minimums (UX-16 to UX-19). */
-  /* Surfaces */
-  --zella-bg: #FAFAF7;
-  --zella-sidebar: #FFFFFF;
-  --zella-card: #FFFFFF;
-  --zella-subtle: #F1F2F4;
-  --zella-alt: #F7F8F9;
-
-  /* Midnight is the action colour; coral marks what is selected or live */
-  --zella-primary: #0B0F1A;
-  --zella-primary-hover: #1C2333;
-  --zella-primary-soft: #FFE9E3;
-  --zella-live: #FF4F2E;
-  --zella-primary-border: #F7B6A6;
-  --zella-primary-ring: rgba(11, 15, 26, 0.55);   /* the focus ring on older buttons: over 4.5:1 on white */
-  --zella-nav-active: #FFE9E3;
-  --zella-nav-hover: rgba(11, 15, 26, 0.05);
-  --zella-nav-marker: #FF4F2E;
-  --zella-on-primary: #FFFFFF;
-
-  /* Text */
-  --zella-text: #0B0F1A;
-  --zella-text-2: #2A3142;
-  --zella-text-secondary: #5B6474;
-  --zella-text-faint: #626B7B;
-
-  /* Lines: hairlines for decoration, the strong line where a border marks a control (3:1, WCAG 1.4.11) */
-  --zella-border: #D9DCE1;
-  --zella-border-strong: #7C8597;
-
-  /* Status, always with a word */
-  --zella-success-bg: #E3F5EF;
-  --zella-success: #0B7A5E;
-  --zella-on-success: #FFFFFF;
-  --zella-success-border: #A9DDCB;
-  --zella-info-bg: #E6EAFF;
-  --zella-info: #3150E0;
-  --zella-info-border: #B9C4F7;
-  --zella-warning-bg: #FFF2DB;
-  --zella-warning: #A15F00;
-  --zella-warning-border: #F0CF95;
-  --zella-danger-bg: #FCE6EA;
-  --zella-danger: #B8263F;
-  --zella-danger-border: #F2B3BF;
-  --zella-on-danger: #FFFFFF;
-
-  /* Shape: the kit's 10px corners, 14px cards, flat shadows */
-  --zella-radius-sm: 10px;
-  --zella-radius-md: 10px;
-  --zella-radius-control: 10px;
-  --zella-radius-lg: 14px;
-  --zella-radius-card: 14px;
-  --zella-radius-panel: 14px;
-  --zella-shadow-sm: 0 1px 2px rgba(11, 15, 26, 0.05);
-  --zella-shadow-md: 0 1px 2px rgba(11, 15, 26, 0.05);
-  --zella-shadow-pop: 0 10px 15px -3px rgba(11, 15, 26, 0.1), 0 4px 6px -4px rgba(11, 15, 26, 0.1);
-  --zella-overlay: rgba(11, 15, 26, 0.45);
-  --zella-focus: 0 0 0 2px #FFFFFF, 0 0 0 4px #0B0F1A;
-
-  /* Type: the kit's Geist; page titles semibold */
-  --zella-font: "Geist", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  --zella-display: "Geist", "Inter", system-ui, sans-serif;
-  --zella-text-page: 24px;
-}
 
 /* Page headings in the kit's style: Geist, semibold, tracked in slightly. Card and section headings keep normal
    tracking. */
