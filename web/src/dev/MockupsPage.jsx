@@ -29,6 +29,7 @@ import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitVerification } from "./KitVerification.jsx";
 import { KitBusinessActivity, KitBusinessAutomations, KitBusinessCalls } from "./KitBusinessTabs.jsx";
 import { KitBusinessConfiguration, KitBusinessLocations, KitBusinessPeople, KitBusinessPhone, KitBusinessReceptionist } from "./KitBusinessTabs2.jsx";
+import { KitPlanChangeAdmin, KitPlanChangeCrm } from "./KitPlanChange.jsx";
 import { KitBusinessBilling, KitBusinessSupport, SetupBilling, SetupSupport } from "./KitBusinessTabs3.jsx";
 import { SetupActivity, SetupAutomations, SetupCalls, SetupConfiguration, SetupLocations, SetupPeople, SetupPhone, SetupReceptionist } from "./KitBusinessSetupTabs.jsx";
 
@@ -353,6 +354,8 @@ const PAGES = {
   "business-billing-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupBilling },
   "business-support": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessSupport },
   "business-support-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupSupport },
+  "plan-change-admin": { crumbs: ["Platform", "Businesses", "Example Pipe Pros", "Billing"], body: KitPlanChangeAdmin, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "plan-change-crm": { crumbs: ["Example Pipe Pros", "Settings", "Plan"], body: KitPlanChangeCrm, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "verification-kit": { crumbs: ["Platform", "Verification"], body: KitVerification, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
