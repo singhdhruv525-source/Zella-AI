@@ -62,7 +62,7 @@ export default function DataRetention({ me }) {
         )}
         <Card title="Purges" sub="Each manual purge run is approved by a Zella Voice owner who didn't ask for it. Account deletions an admin confirmed run on the daily job once this switch is on and their period is legally approved."
           actions={owner && <button type="button" className={`zs-btn sm${o.purge_enabled ? " danger-outline" : ""}`} onClick={() => setDialog({ switchOn: !o.purge_enabled })}>{o.purge_enabled ? "Switch purges off" : "Switch purges on"}</button>}>
-          <Facts rows={[["Purges", o.purge_enabled ? "On" : "Off"], ["Schedule", "Manual runs: only when people approve them. Confirmed account deletions and the 90 day removal of recordings and transcripts: the daily job, once on"], ["Setting", "retention_purge_enabled"]]} />
+          <Facts rows={[["Purges", o.purge_enabled ? "On" : "Off"], ["Schedule", `Manual runs: only when people approve them. Confirmed account deletions, recordings past ${kept("call_recordings")} (or a business's longer plan or add-on period, then the call's copy at Vapi too) and transcripts past ${kept("call_transcripts")}: the daily job, once on`], ["Setting", "retention_purge_enabled"]]} />
         </Card>
         <BusinessPurge me={me} legalApproved={o.policies.some((p) => p.data_class === "cancelled_business" && p.legal_status === "approved")} onAsked={() => setRunsKey((k) => k + 1)} />
         <AccountDeletions me={me} />
@@ -91,7 +91,7 @@ export default function DataRetention({ me }) {
           <Confirm title={dialog.switchOn ? "Switch purges on?" : "Switch purges off?"} reason danger={dialog.switchOn} word={dialog.switchOn ? "ENABLE PURGES" : undefined}
             confirmLabel={dialog.switchOn ? "Switch on" : "Switch off"} onClose={() => setDialog(null)}
             onConfirm={async (reason) => { await call("retention_switch_set", { on: dialog.switchOn, reason, confirm: "ENABLE PURGES" }); state.reload(); }}>
-            <p>{dialog.switchOn ? `Manual purge runs still need legal approval of the period and one Zella Voice owner who didn't ask for it to approve each run. The daily job will also remove recordings past ${kept("call_recordings")} and transcripts past ${kept("call_transcripts")} and purge confirmed account deletions past their 30 days, for kinds that are legally approved.` : "No purge can run until it is switched on again."}</p>
+            <p>{dialog.switchOn ? `Manual purge runs still need legal approval of the period and one Zella Voice owner who didn't ask for it to approve each run. The daily job will also remove recordings past ${kept("call_recordings")} (or a business's longer plan or add-on period, then the call's copy at Vapi too) and transcripts past ${kept("call_transcripts")} and purge confirmed account deletions past their 30 days, for kinds that are legally approved.` : "No purge can run until it is switched on again."}</p>
           </Confirm>
         )}
         {dialog && "hold" in dialog && (

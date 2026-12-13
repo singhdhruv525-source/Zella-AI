@@ -1487,7 +1487,15 @@ owner decides whether they are shortened); automatic deletion stays off until le
 every legal status are untouched); transcripts, message bodies, audit logs and legal holds. Open for the owner: the
 copy at Vapi holds a call's recording and transcript together and is deleted only once both periods have passed (90
 days), and the plan catalog's "Recordings kept" (Nova 30, Apex 90, Custom 365 days, `sql/zella_pricing_v11.sql`) says
-more than 30 for two plans. _(13 Dec 2026; Decided; rules: PRV-4, DB-5, NN-10; built, not applied)_
+more than 30 for two plans. Both settled the same day (owner, 13 Dec 2026): **no own copy of recordings; Vapi's copy
+deleted at 30 days.** Vapi holds the audio and we hold only its link; the transcript text is ours in `calls.transcript`
+with its own 90 days. A call's deletion at Vapi is queued when its recording period passes, no longer after both
+periods, and from then the CRM no longer offers the recording, withheld by the server even before Vapi confirms. **Plan
+recording periods stay:** 30 days is the default (Core, Nova), Apex keeps 90 days, Custom and the $15 longer storage
+add-on keep 1 year, decided in one function, `zella_recording_period_days`. Legal hold always wins (D-111);
+`vapi_deletion_live` and the purge switch stay off. Built in `sql/zella_vapi_recording_30_days.sql` (built, not
+applied). `PRV-4`'s recordings line is proposed in the same pull request for the owner to approve. _(13 Dec 2026;
+Decided; rules: PRV-4, DB-5, NN-10, ARC-7; built, not applied)_
 
 ## Needs a number or conflicts
 
