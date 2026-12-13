@@ -57,7 +57,7 @@ test("focus ring and search field edges are visible in the kit look", () => {
   const [r, g, b, a] = m.slice(1).map(Number);
   const blend = "#" + [r, g, b].map((c) => Math.round(c * a + 255 * (1 - a)).toString(16).padStart(2, "0")).join("");
   assert.ok(ratio(blend, "#FFFFFF") >= 3, `focus ring ${blend} on white`);
-  assert.match(css, /:is\(\.owner-search, \.ba-search, \.zs-search\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);/);
+  assert.match(css, /:is\(\.owner-search, \.ba-search, \.zs-search\):not\(:focus-within\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);/);
 });
 
 // CodeAnt nitpicks on pull request 801: menu hover is the quiet hover, not the selected fill; older buttons take the
@@ -92,7 +92,7 @@ test("D-285: a tab's count badge is midnight with white text, readable", () => {
 
 test("CodeAnt on #801: every search field's edge is the control line, Settings' too", () => {
   // .zs-search (Settings, alert rules) kept the #D9DCE1 hairline, under the 3:1 a control's edge needs (WCAG 1.4.11)
-  const rule = css.match(/:is\(([^)]*)\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);\s*\}/);
+  const rule = css.match(/:is\(([^)]*)\)(?::not\(:focus-within\))?\s*\{\s*border-color:\s*var\(--zella-border-strong\);\s*\}/);
   assert.ok(rule, "the search edge rule");
   for (const c of [".owner-search", ".ba-search", ".zs-search"]) assert.ok(rule[1].split(",").map((s) => s.trim()).includes(c), c);
 });
@@ -103,4 +103,77 @@ test("CodeAnt on #801: the phone's round Quick actions button stays a circle in 
   assert.ok(rule, "the control corner rule");
   assert.match(rule[2], /:not\(\.pn-round\)/);
   assert.match(readFileSync(new URL("../src/styles/phone-nav.css", import.meta.url), "utf8"), /\.pn-action \.pn-round \{[^}]*border-radius: 999px/);
+});
+
+test("the Admin home row names five number cards (owner, 13 Dec 2026: Open support tickets stays)", () => {
+  const doc = readFileSync(new URL("../../docs/DESIGN_SYSTEM.md", import.meta.url), "utf8");
+  const row = doc.split("\n").find((l) => l.startsWith("| Admin home |")) ?? "";
+  assert.match(row, /a row of 5 number cards/);
+  assert.match(row, /Open support tickets/);
+});
+
+test("CodeAnt on #801: shadcn fields take the 10px control corner, not rounded-md's 8px", () => {
+  // DESIGN_SYSTEM.md: 10px for buttons, fields and menus; rounded-md is var(--radius) - 2px, so 8px in this look
+  const rule = css.match(/:is\(([^)]*\[data-slot=input\][^)]*)\)\s*\{\s*border-radius:\s*var\(--zella-radius-control\);/);
+  assert.ok(rule, "a rule for the shadcn fields");
+  for (const s of ["[data-slot=input]", "[data-slot=select-trigger]", "[data-slot=textarea]"]) assert.ok(rule[1].includes(s), s);
+});
+
+test("CodeAnt on #801: the moodboard's chart is an image to screen readers, so its label is read", () => {
+  const html = readFileSync(new URL("../../docs/superpowers/specs/moodboard-kit-zella.html", import.meta.url), "utf8");
+  assert.match(html, /<div class="chart" role="img" aria-label="Calls by day, Sunday highest">/);
+});
+
+test("CodeAnt on #801: standalone .ba-icon-btn buttons take the 10px control corner too", () => {
+  const rule = css.match(/:is\(([^)]*\.ba-btn[^)]*)\)[^{]*\{\s*border-radius:\s*var\(--zella-radius-control\);/);
+  assert.ok(rule && rule[1].split(",").map((s) => s.trim()).includes(".ba-icon-btn"));
+});
+
+test("CodeAnt on #801: the focus ring fields actually draw (--zella-focus) is at least 3:1 on every surface", () => {
+  // --zella-focus is a white gap and then the ring; its last colour is what must stand out (WCAG 2.4.13)
+  const ring = (token("--zella-focus")?.match(/#[0-9A-Fa-f]{6}/g) ?? []).at(-1);
+  assert.ok(ring, "--zella-focus names its ring colour");
+  for (const bg of ["--zella-card", "--zella-bg", "--zella-subtle"]) assert.ok(ratio(ring, token(bg)) >= 3, `focus ring on ${bg}`);
+});
+
+test("CodeAnt on #801: the moodboard's smallest text is the design system's 12px", () => {
+  const html = readFileSync(new URL("../../docs/superpowers/specs/moodboard-kit-zella.html", import.meta.url), "utf8");
+  assert.match(html, /\.chip i\{[^}]*font-size:12px/);
+  assert.match(html, /font-size="12" fill="#5B6474">Closed/);
+});
+
+test("CodeAnt on #801: row danger links take the control corner in the kit look, not the old 999px pill", () => {
+  const polish = readFileSync(new URL("../src/styles/admin-polish.css", import.meta.url), "utf8");
+  const rule = polish.match(/html:root \.owner-app :is\(\.wiz-link-danger\.bd-inline, \.bd-row-actions \.wiz-link-danger\) \{ border-radius: ([^;]+); \}/);
+  assert.ok(rule, "the kit look's rule for row danger links");
+  assert.equal(rule[1], "var(--zella-radius-control)");
+});
+
+test("CodeAnt on #801: a focused search field still takes the primary focus edge", () => {
+  // the control line rule outweighs components.css's :focus-within, so it must step aside while the field has focus
+  assert.match(css, /:is\(\.owner-search, \.ba-search, \.zs-search\):not\(:focus-within\) \{ border-color: var\(--zella-border-strong\); \}/);
+});
+
+test("CodeAnt on #801: text and controls pass on every surface the look draws, alternate and selected included", () => {
+  for (const bg of ["--zella-alt", "--zella-nav-active", "--zella-primary-soft"]) {
+    for (const tx of ["--zella-text", "--zella-text-2", "--zella-text-secondary", "--zella-text-faint"]) assert.ok(ratio(token(tx), token(bg)) >= 4.5, `${tx} on ${bg}`);
+    assert.ok(ratio(token("--zella-border-strong"), token(bg)) >= 3, `control lines on ${bg}`);
+  }
+});
+
+test("CodeAnt on #801: the moodboard's admin home shows the five number cards, Open support tickets included", () => {
+  const html = readFileSync(new URL("../../docs/superpowers/specs/moodboard-kit-zella.html", import.meta.url), "utf8");
+  const grid = html.slice(html.indexOf('<div class="grid4">'), html.indexOf('<div class="row2">'));
+  assert.equal((grid.match(/<div class="card">/g) ?? []).length, 5);
+  assert.match(grid, /Open support tickets/);
+});
+
+test("CodeAnt on #801: --zella-focus is a ring shadow, so no outline uses it as a colour", async () => {
+  // outline: 2px solid var(--zella-focus) is invalid in every look (the token is a box-shadow list), so the browser drew
+  // no focus outline at all on those controls
+  const { readdirSync, statSync } = await import("node:fs");
+  const walk = (d) => readdirSync(d).flatMap((n) => { const p = `${d}/${n}`; return statSync(p).isDirectory() ? walk(p) : p.endsWith(".css") ? [p] : []; });
+  const root = new URL("../src", import.meta.url).pathname;
+  const bad = walk(root).filter((f) => /outline:[^;]*var\(--zella-focus\)/.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length + 1));
+  assert.deepEqual(bad, []);
 });

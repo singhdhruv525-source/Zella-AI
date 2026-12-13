@@ -220,6 +220,11 @@ export function planCell(plan, subscription) {
   return { label: planLabel(plan), note: interval, sub };
 }
 
+// The line under the plan: its billing interval and the subscription's state, in words ("Monthly, Active"), or "".
+export function planDetail(cell) {
+  return [cell?.note, cell?.sub].filter(Boolean).join(", ");
+}
+
 export const lastCallTitle = (at) => (at ? formatDateTime(at) : undefined);
 
 // Problems: a count with the first one's title. null or undefined means they couldn't be looked up.

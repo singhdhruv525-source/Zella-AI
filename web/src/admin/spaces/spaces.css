@@ -94,15 +94,6 @@ span.sp-now-item { cursor: default; }
 .sp-identity-fields input[type="color"] { width: 64px; height: 36px; padding: 2px; }
 @media (max-width: 800px) { .sp-identity-grid { grid-template-columns: 1fr; } }
 
-/* Businesses list: industry filter chips (one row that scrolls on its own) */
-.sp-ind-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: thin; }
-.sp-ind-chip { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-radius: 999px;
-  border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
-.sp-ind-chip b { font-variant-numeric: tabular-nums; color: var(--text-muted); font-weight: 600; }
-.sp-ind-chip.is-on { background: var(--zella-primary-soft); color: var(--text-primary); border-color: var(--zella-primary-border); font-weight: 600; }
-.sp-ind-chip.is-on b { color: inherit; }
-.sp-ind-chip:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
-.sp-ind-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ind-deep); flex: none; }
 .sp-chip-static { cursor: default; }
 button.sp-chip { font: inherit; cursor: pointer; }
 button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }

@@ -41,7 +41,7 @@ p{margin:0 0 8px;max-width:70ch}
 .btn{display:inline-flex;align-items:center;gap:6px;border-radius:var(--r);padding:8px 14px;font:600 14px Geist,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);white-space:nowrap}
 .btn.p{background:var(--mid);color:#fff;border-color:var(--mid)}
 .btn.d{background:var(--bad);color:#fff;border-color:var(--bad)}
-.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.grid4{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--rc);padding:14px 16px}
 .k{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;font-size:13px;color:var(--mut)}
 .v{font-size:26px;font-weight:600;letter-spacing:-.02em;margin:6px 0 2px;font-variant-numeric:tabular-nums}
@@ -75,7 +75,7 @@ tr:last-child td{border-bottom:0}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
 .ind{display:flex;flex-wrap:wrap;gap:8px}
 .chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:var(--r);padding:7px 12px;background:var(--card);font-size:14px}
-.chip i{width:22px;height:22px;border-radius:6px;background:var(--subtle);display:grid;place-items:center;font-style:normal;font-size:11px;color:var(--ink2);font-weight:700}
+.chip i{width:22px;height:22px;border-radius:6px;background:var(--subtle);display:grid;place-items:center;font-style:normal;font-size:12px;color:var(--ink2);font-weight:700}
 .chip.on{background:var(--tint);border-color:#F7B6A6}
 .note{font-size:13px;color:var(--mut);margin-top:10px}
 .rules li{margin:4px 0;max-width:70ch}
@@ -124,19 +124,20 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 <div class="card"><div class="k">Calls, last 30 days<span class="chg up">+6.1%</span></div><div class="v">8,412</div><small style="color:var(--mut)">vs last month</small></div>
 <div class="card"><div class="k">Answered by AI<span class="chg dn">-0.4%</span></div><div class="v">96%</div><small style="color:var(--mut)">of all calls</small></div>
 <div class="card"><div class="k">Setups in progress</div><div class="v">31</div><small style="color:var(--mut)">4 waiting for you</small></div>
+<div class="card"><div class="k">Open support tickets</div><div class="v">7</div><small style="color:var(--mut)">Open or in progress</small></div>
 </div>
 <div class="row2">
 <div class="card"><div class="k" style="color:var(--ink);font-size:15px;font-weight:600">Calls answered<span class="btn" style="font-size:13px;padding:5px 10px">Export</span></div>
 <p style="color:var(--mut);font-size:13px;margin:0">This week, every business</p>
 <div class="v" style="font-size:24px">1,468 <span class="chg up" style="font-size:12px">+4.2%</span></div>
-<div class="chart" aria-label="Calls by day, Sunday highest">
+<div class="chart" role="img" aria-label="Calls by day, Sunday highest">
 <div><i style="height:52%"></i>Mon</div><div><i style="height:44%"></i>Tue</div><div><i style="height:60%"></i>Wed</div><div><i style="height:22%"></i>Thu</div><div><i style="height:30%"></i>Fri</div><div><i style="height:36%"></i>Sat</div><div class="hi"><i style="height:92%"></i>Sun</div>
 </div>
 <div class="foot4"><div><small>Booked</small><b>412</b></div><div><small>Messages taken</small><b>356</b></div><div><small>Transferred</small><b>74</b></div><div><small>Missed</small><b>23</b></div></div>
 </div>
 <div class="card"><div class="k" style="color:var(--ink);font-size:15px;font-weight:600">Support</div>
 <p style="color:var(--mut);font-size:13px;margin:0">Requests this week</p>
-<div class="ring"><svg width="150" height="150" viewBox="0 0 120 120" role="img" aria-label="88 percent closed"><circle cx="60" cy="60" r="46" fill="none" stroke="#F1F2F4" stroke-width="12"/><circle cx="60" cy="60" r="46" fill="none" stroke="#0B0F1A" stroke-width="12" stroke-dasharray="254 289" stroke-linecap="round" transform="rotate(-90 60 60)"/><text x="60" y="56" text-anchor="middle" font-size="10" fill="#5B6474">Closed</text><text x="60" y="72" text-anchor="middle" font-size="18" font-weight="600" fill="#0B0F1A">88%</text></svg></div>
+<div class="ring"><svg width="150" height="150" viewBox="0 0 120 120" role="img" aria-label="88 percent closed"><circle cx="60" cy="60" r="46" fill="none" stroke="#F1F2F4" stroke-width="12"/><circle cx="60" cy="60" r="46" fill="none" stroke="#0B0F1A" stroke-width="12" stroke-dasharray="254 289" stroke-linecap="round" transform="rotate(-90 60 60)"/><text x="60" y="56" text-anchor="middle" font-size="12" fill="#5B6474">Closed</text><text x="60" y="72" text-anchor="middle" font-size="18" font-weight="600" fill="#0B0F1A">88%</text></svg></div>
 <div class="li">New<b>40</b></div><div class="li">Open<b>25</b></div><div class="li">First reply<b>2 hours</b></div>
 </div>
 </div>

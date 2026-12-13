@@ -56,7 +56,12 @@ const loadOverview = () => callOwnerFunction("overview_data");
 // decided by the database: what is waiting for a person (sql/zella_admin_attention.sql), each industry's numbers and
 // the newest events (sql/zella_admin_industry_reads.sql)
 const loadAttention = async () => attentionAnswer(await rpc("zella_admin_attention"));
-const loadIndustries = () => rpc("zella_admin_industry_summary");
+// an answer without its industries list is a failed read, never an empty Overview or a crash (UX-1)
+const loadIndustries = async () => {
+  const answer = await rpc("zella_admin_industry_summary");
+  if (!Array.isArray(answer?.industries)) throw new Error("Industry spaces could not be read.");
+  return answer;
+};
 // an answer that isn't a list is a failed read, never "Nothing has happened yet" (UX-1)
 const loadHappening = async () => {
   const rows = await rpc("zella_admin_happening_now", { p_limit: 8 });
@@ -102,7 +107,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
     return () => refreshRef?.(undefined);
   }, [refreshRef, reloadOverview, reloadAttention, reloadIndustries, reloadHappening, reloadLocations]);
   const load = () => { reloadAttention(); reloadIndustries(); reloadHappening(); reloadLocations(); return reloadOverview(); };
-  const anyLoading = loading || att.loading || ind.loading || now.loading;
+  const anyLoading = loading || att.loading || ind.loading || now.loading || pilotLocs.loading;
 
   // the next step of each setup in progress: the same read and words as the Setups page (zella_admin_setup_resume,
   // savedResume; owner decision 4 Dec 2026). Checking until it answers; a failed read says so (UX-1)

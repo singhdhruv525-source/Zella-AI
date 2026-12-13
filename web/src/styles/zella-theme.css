@@ -91,7 +91,7 @@ html:root:has(.ba-root, .owner-app) :is(.ba-root, .owner-app) :is(h2, h3) {
 }
 
 /* Buttons take the look's control corner (the kit's 10px); the phone's round Quick actions button stays a circle */
-html:root:has(.ba-root, .owner-app) :is(.ba-btn, .ba-btn.sm, .owner-button, .owner-icon-button, .owner-primary-button, .owner-secondary-button, .owner-secondary-button.sm, .owner-link-button, .zs-btn, .zs-btn.sm, .bd-danger-button, .zella-dock-toggle):not(.pn-round) {
+html:root:has(.ba-root, .owner-app) :is(.ba-btn, .ba-btn.sm, .owner-button, .owner-icon-button, .owner-primary-button, .owner-secondary-button, .owner-secondary-button.sm, .owner-link-button, .zs-btn, .zs-btn.sm, .bd-danger-button, .zella-dock-toggle, .ba-icon-btn):not(.pn-round) {
   border-radius: var(--zella-radius-control);
 }
 
@@ -107,5 +107,10 @@ html:root:has(.ba-root, .owner-app) :is(.owner-topbar, .ba-header) {
 }
 
 
+/* shadcn fields take the control corner too: their rounded-md is 2px under it (8px) */
+html:root:has(.ba-root, .owner-app) :is([data-slot=input], [data-slot=select-trigger], [data-slot=textarea]) {
+  border-radius: var(--zella-radius-control);
+}
+
 /* Search fields are controls: their edge uses the strong line (3:1, WCAG 1.4.11), not the hairline */
-html:root:has(.ba-root, .owner-app) :is(.owner-search, .ba-search, .zs-search) { border-color: var(--zella-border-strong); }
+html:root:has(.ba-root, .owner-app) :is(.owner-search, .ba-search, .zs-search):not(:focus-within) { border-color: var(--zella-border-strong); }

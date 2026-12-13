@@ -17,6 +17,14 @@ const subOf = (req) => { try { return JSON.parse(Buffer.from((req.headers().auth
 
 let pass = 0, fail = 0;
 const check = (ok, name) => { if (ok) { pass++; console.log("PASS " + name); } else { fail++; console.log("FAIL " + name); } };
+// A section that throws (a stale selector, a timeout) counts as one failure and the run goes on, so one page's change
+// never hides every check after it. B2_ONLY=B2-08 runs one section.
+let ran = 0;
+const section = async (name, fn) => {
+  if (process.env.B2_ONLY && process.env.B2_ONLY !== name) return;
+  ran++;
+  try { await fn(); } catch (e) { fail++; console.log(`FAIL ${name} stopped: ${String(e.message).split("\n")[0]}`); }
+};
 const FAIL500 = { status: 500, json: { error: "Something went wrong" } };
 
 // handlers: { action: (body, n, sub) => ({ json } | { status, json } | { delay, json }) }; n counts calls per action
@@ -32,6 +40,9 @@ async function open(b, handlers, { user = OWNER, width = 1366 } = {}) {
     return r.fulfill({ json: { id: u.id, email: u.email, aud: "authenticated", role: "authenticated", factors: [], user_metadata: {} } }); });
   await p.route("**/rest/v1/**", (r) => { const u = decodeURIComponent(r.request().url()); const fn = u.includes("/rpc/") ? u.split("/rpc/")[1].split("?")[0] : null;
     if (fn === "zella_admin_role") return r.fulfill({ json: "zella_owner" });
+    // the Businesses list reads zella_admin_businesses_page first; these checks drive the businesses_list action, so the
+    // stub answers as a server without the function (PGRST202), and the page falls back to the action
+    if (fn === "zella_admin_businesses_page") return r.fulfill({ status: 404, json: { code: "PGRST202", message: "Could not find the function public.zella_admin_businesses_page", details: null, hint: null } });
     return r.fulfill({ json: fn ? null : [] }); });
   await p.route("**/functions/v1/**", async (r) => {
     const body = JSON.parse(r.request().postData() || "{}"); const a = body.action;
@@ -44,12 +55,22 @@ async function open(b, handlers, { user = OWNER, width = 1366 } = {}) {
   return { ctx, p, log };
 }
 const txt = (p, sel = ".owner-content") => p.textContent(sel);
-const statValues = (p) => p.$$eval(".owner-stat-card .owner-stat-value", (els) => els.map((e) => e.innerText.trim()));
+// older pages draw .owner-stat-card; the kit pages (Overview, D-283) mark the figure with data-stat-value
+const statValues = (p) => p.$$eval(".owner-stat-card .owner-stat-value, [data-stat-value]", (els) => els.map((e) => e.innerText.trim()));
+// the Businesses list (D-284): the summary line under the card title, the footer under the table, the Filters popover
+const BIZ_SUMMARY = "[aria-live=polite]";
+const BIZ_FOOT = "[data-list-footer]";
+const BIZ_TABLE = "section[aria-label=Businesses] table";
+const BIZ_SEARCH = "input[type=search]";
+const bizRefresh = (p) => p.click("button[aria-label=Refresh]");
+const bizProblem = async (p) => { if (!(await p.isVisible("[data-filter=problem]"))) await p.click("[data-filter=more]"); await p.click("[data-filter=problem]"); };
 const refresh = (p) => p.click(".owner-page-heading button:has-text('Refresh'), .owner-page-heading button:has-text('Run check')");
 
 const OVERVIEW_ZERO = { stats: { totalBusinesses: 0, live: 0, setupsInProgress: 0, setupComplete: 0, pendingInvitations: 0, acceptedInvitations: 0, receptionistsLive: 0,
   callsLast30Days: 0, aiCallsLast30Days: 0, openTickets: 0, suspended: 0, cancelling: 0, cancelled: 0 }, attention: [], funnel: [], inProgress: [], activity: [], recentBusinesses: [] };
-const OVERVIEW_SOME = { ...OVERVIEW_ZERO, stats: { ...OVERVIEW_ZERO.stats, totalBusinesses: 12, live: 4 }, recentBusinesses: [{ id: "40000000-0000-0000-0000-000000000001", name: "Fresh Fixtures Co", industry: "Plumbing", status: "active", createdAt: new Date().toISOString() }] };
+// the kit Overview (D-283) lists what blocks a business from going live; it no longer lists recent businesses
+const OVERVIEW_SOME = { ...OVERVIEW_ZERO, stats: { ...OVERVIEW_ZERO.stats, totalBusinesses: 12, live: 4 }, attention: [{ kind: "setup_failed", businessId: "40000000-0000-0000-0000-000000000001", businessName: "Fresh Fixtures Co", detail: "Setup failed" }] };
+const OVERVIEW_EMPTY = "text=No business is blocked from going live.";
 const CONFIG = (over = {}) => [
   { key: "ZELLA_APP_URL", label: "App URL", set: true, required: true }, { key: "ZELLA_SERVER_SECRET_KEY", label: "Server key", set: true, required: true },
   { key: "N8N_WEBHOOK_URL", label: "n8n (automations and emails)", set: false, required: false }, { key: "VAPI_API_KEY", label: "Vapi", set: false, required: false },
@@ -62,10 +83,11 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
   const b = await chromium.launch();
 
   // ---------------- B2-01 Overview ----------------
+  await section("B2-01", async () => {
   { const { ctx, p, log } = await open(b, { overview_data: () => ({ json: OVERVIEW_ZERO }) });
-    await p.goto(BASE + "/"); await p.waitForSelector("text=Nothing needs attention right now.");
+    await p.goto(BASE + "/"); await p.waitForSelector(OVERVIEW_EMPTY);
     const v = await statValues(p);
-    check(v.slice(0, 7).every((x) => x === "0") && v[7] === "0 / 0", `B2-01 valid zeros render 0 (${v.join(",")})`);
+    check(v.length === 5 && v.every((x) => x === "0"), `B2-01 valid zeros render 0 (${v.join(",")})`);
     check(await p.isVisible("text=Create your first business"), "B2-01 a real empty answer offers 'Create your first business'");
     check(log.errors.length === 0, "B2-01 no page errors");
     await ctx.close(); }
@@ -73,25 +95,27 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await p.goto(BASE + "/"); await p.waitForSelector("[data-load-updated]");
     const v = await statValues(p);
     check(!v.some((x) => /^0$|^0 \//.test(x)) && v.every((x) => x.includes("Not available")), `B2-01 missing values don't render 0 (${v.join(",")})`);
-    check(!(await p.isVisible("text=Nothing needs attention right now.")) && !(await p.isVisible("text=Create your first business")), "B2-01 a missing list isn't shown as 'nothing'");
+    check(!(await p.isVisible(OVERVIEW_EMPTY)) && !(await p.isVisible("text=Create your first business")), "B2-01 a missing list isn't shown as 'nothing'");
     await ctx.close(); }
   { const { ctx, p } = await open(b, { overview_data: () => FAIL500 });
     await p.goto(BASE + "/"); await p.waitForSelector("[data-load=failed]");
     const v = await statValues(p); const t = await txt(p);
     check(v.every((x) => x.includes("Not available")), `B2-01 initial failure: no metric values (${v.join(",")})`);
-    check(!/Nothing needs attention|No setups in progress|No activity recorded|No businesses yet/.test(t) && !(await p.isVisible("text=Create your first business")), "B2-01 initial failure: no empty-state success messages");
+    check(!/No business is blocked|No setups in progress|No upcoming cancellations|No businesses yet/.test(t) && !(await p.isVisible("text=Create your first business")), "B2-01 initial failure: no empty-state success messages");
     check(await p.isVisible("[data-load=failed] >> button:has-text('Try again')"), "B2-01 initial failure shows an error with Try again");
     await ctx.close(); }
   { const { ctx, p } = await open(b, { overview_data: (_b, n) => (n === 2 ? FAIL500 : { json: OVERVIEW_SOME }) });
     await p.goto(BASE + "/"); await p.waitForSelector("text=Fresh Fixtures Co");
     await refresh(p); await p.waitForSelector("[data-load=stale]");
-    check((await statValues(p))[0] === "12" && await p.isVisible("text=Fresh Fixtures Co"), "B2-01 failed refresh keeps the last result");
+    check((await statValues(p))[0] === "4" && await p.isVisible("text=of 12 businesses") && await p.isVisible("text=Fresh Fixtures Co"), "B2-01 failed refresh keeps the last result");
     check(/may be out of date/.test(await txt(p, "[data-load=stale]")) && await p.isVisible("text=Last updated"), "B2-01 failed refresh marks the data stale with its time");
     await p.click("[data-load=stale] >> button:has-text('Try again')"); await p.waitForSelector("[data-load=stale]", { state: "detached" });
     check(!(await p.isVisible("[data-load]")), "B2-01 successful retry clears the warning");
     await ctx.close(); }
 
+  });
   // ---------------- B2-02 Platform operations ----------------
+  await section("B2-02", async () => {
   { const { ctx, p } = await open(b, { platform_status: () => status(), automation_overview: () => AUTO(true) });
     await p.goto(BASE + "/operations"); await p.waitForSelector("[data-health]");
     const t = await txt(p, ".po-banner");
@@ -127,7 +151,9 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     check(log.actions.includes("failed_events_list"), "B2-02 Platform monitoring still loads (failed events)");
     await ctx.close(); }
 
+  });
   // ---------------- B2-03 Integrations ----------------
+  await section("B2-03", async () => {
   { const { ctx, p, log } = await open(b, { integrations_overview: () => ({ json: { connections: [], requests: [] } }) });
     await p.goto(BASE + "/integrations"); await p.waitForSelector("text=Nothing connected yet");
     check((await statValues(p)).every((x) => x === "0") && await p.isVisible("text=No business has completed"), "B2-03 no connections + success: valid empty state and 0");
@@ -145,7 +171,9 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     check((await statValues(p))[0] === "2" && (await statValues(p))[2] === "1", "B2-03 successful retry restores current data");
     await ctx.close(); }
 
+  });
   // ---------------- B2-04 AI receptionists ----------------
+  await section("B2-04", async () => {
   const agent = (over) => ({ agentId: "a" + Math.random(), businessId: "b1", businessName: "Alpha Plumbing", industry: "Plumbing", stage: "active", name: "Ava", services: 1, faqs: 1,
     status: "active", checks: { knowledge: true, hours: true, greeting: true, phone: false, voice: false }, ready: 3, aiCallsLast30Days: 0, lastCallAt: null, ...over });
   { const { ctx, p } = await open(b, { agents_list: () => FAIL500 });
@@ -171,7 +199,9 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     check((await statValues(p))[2] === "Not available", "B2-04 a statistic missing from the answer shows —");
     await ctx.close(); }
 
+  });
   // ---------------- B2-05 Modules ----------------
+  await section("B2-05", async () => {
   { const { ctx, p } = await open(b, { modules_overview: (_b, n) => (n === 1 ? FAIL500 : { json: { modules: [{ slug: "calls", name: "Calls", description: "", offeredIn: ["Plumbing"], hiddenIn: [], requires: [], businesses: 3 }], industries: 28 } }) });
     await p.goto(BASE + "/modules"); await p.waitForSelector("[data-load=failed]");
     check(!(await p.isVisible("text=No modules configured yet.")) && /Not available/.test(await txt(p)), "B2-05 API failure isn't shown as an empty catalog");
@@ -189,7 +219,9 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     check(await p.isVisible("text=Calls"), "B2-05 failed refresh keeps the catalog, marked stale");
     await ctx.close(); }
 
+  });
   // ---------------- B2-06 Verification ----------------
+  await section("B2-06", async () => {
   const DOC = { id: "d1", business_id: "b1", business_name: "Alpha Plumbing", business_status: "owner_setup", kind: "business_registration", file_name: "registration.pdf", size_bytes: 20480, created_at: new Date().toISOString(), status: "pending_review" };
   // the Verification desk asks documents_page first; this stub answers as a server without it, so the page shows the queue
   // these checks drive (VerificationDesk falls back to VerificationQueue on { available: false })
@@ -279,7 +311,9 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     check(await p.evaluate(() => document.activeElement?.textContent) === "Verification", "B2-06 successful Reject focuses persistent heading");
     await ctx.close(); }
 
+  });
   // ---------------- B2-07 Users & access ----------------
+  await section("B2-07", async () => {
   { const ROLES = { catalog: [["businesses.view", "See businesses, setup status and platform health"], ["support.manage", "Support tickets and platform alerts"]],
       roles: [{ key: "support_admin", permissions: ["businesses.view", "support.manage"] }, { key: "read_only_admin", permissions: [] }] };
     const { ctx, p, log } = await open(b, { admins_list: () => ({ json: { me: { role: "zella_owner" }, admins: [] } }), roles_get: () => ({ json: ROLES }),
@@ -319,7 +353,9 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     check(/reemailed/.test(notice) && /existing role was not changed/.test(notice) && !/as Super admin/.test(notice), "B2-07 resend notice preserves existing role");
     await ctx.close(); }
 
+  });
   // ---------------- B2-08 Businesses ----------------
+  await section("B2-08", async () => {
   // The list comes from businesses_list (paged on the server). dashboard_data is only the fallback for an older server.
   const BIZ = (name) => ({ rows: [{ id: "40000000-0000-0000-0000-0000000000b1", name, industry_id: "i1", industry_name: "Plumbing", onboarding_status: "active", is_active: true,
     stage: "live", cancelling: false, setupDone: true, owner: null, plan: { tier: "pro", version: 2, billing_interval: "monthly" }, subscription: { status: "active" },
@@ -331,7 +367,7 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
   const UNKNOWN = { status: 400, json: { error: "Unknown action" } };
   { const { ctx, p } = await open(b, { businesses_list: () => FAIL500 });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Businesses didn't load");
-    check((await statValues(p)).every((x) => x === "Not available"), "B2-08 initial failure: no statistics");
+    check(!/\d/.test(await txt(p, BIZ_SUMMARY)) && !(await p.isVisible("text=No businesses yet")), "B2-08 initial failure: no counts, never 'no businesses'");
     await ctx.close(); }
   { const { ctx, p, log } = await open(b, { businesses_list: () => FAIL500, dashboard_data: () => ({ json: OLD_BIZ("Should Not Show") }) });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Businesses didn't load");
@@ -343,8 +379,8 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await ctx.close(); }
   { const { ctx, p, log } = await open(b, { businesses_list: () => UNKNOWN, dashboard_data: () => ({ json: OLD_BIZ("Older Server Plumbing") }) });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Older Server Plumbing");
-    check(await p.isVisible("[data-list-mode=legacy]") && (await statValues(p))[0] === "1" && /Not available/.test(await txt(p, ".owner-table")), "B2-08 an older server: the dashboard_data list, labelled, with plans not available");
-    await p.fill(".bl-filters input[type=search]", "nothing like it"); await p.waitForSelector("text=No matching businesses found");
+    check(await p.isVisible("[data-list-mode=legacy]") && /^1 business/.test(await txt(p, BIZ_SUMMARY)) && /Not available/.test(await txt(p, BIZ_TABLE)), "B2-08 an older server: the dashboard_data list, labelled, with plans not available");
+    await p.fill(BIZ_SEARCH, "nothing like it"); await p.waitForSelector("text=No matching businesses found");
     check(log.n.businesses_list === 1 && log.n.dashboard_data === 1, `B2-08 an older server: asked once, then filtered in the browser (${log.n.businesses_list}, ${log.n.dashboard_data})`);
     await ctx.close(); }
   { const asked = [];
@@ -352,33 +388,34 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
       const name = body.q ? "Searched Biz" : body.problem ? "Problem Biz" : body.page ? "Second Page Biz" : "First Page Biz";
       return { delay: body.q ? 1500 : 0, json: { ...BIZ(name), total: 60, page: body.page ?? 0 } }; } });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=First Page Biz");
-    check(/Pro, v2/.test(await txt(p, ".owner-table")) && await p.isVisible(".owner-table button:has-text('View')") && /1 to 25 of 60/.test(await txt(p, ".owner-panel-footer")), "B2-08 plan, View and paging shown");
-    await p.click(".owner-panel-footer button:has-text('Next')"); await p.waitForSelector("text=Second Page Biz");
+    check(/Pro, v2/.test(await txt(p, BIZ_TABLE)) && await p.isVisible(`${BIZ_TABLE} button[data-id]:has-text('First Page Biz')`) && /1 to 25 of 60/.test(await txt(p, BIZ_FOOT)), "B2-08 plan, the row's name and paging shown");
+    await p.click(`${BIZ_FOOT} button[aria-label='Next page']`); await p.waitForSelector("text=Second Page Biz");
     check(log.n.businesses_list === 2 && asked[1]?.page === 1, `B2-08 Next asks the server for page 1 (${JSON.stringify(asked[1])})`);
-    await p.click(".bl-filters [data-filter=problem]"); await p.waitForSelector("text=Problem Biz");
+    await bizProblem(p); await p.waitForSelector("text=Problem Biz"); await p.keyboard.press("Escape");
     check(asked.at(-1)?.problem === true && asked.at(-1)?.page === 0, `B2-08 the problem filter starts again at page 0 (${JSON.stringify(asked.at(-1))})`);
-    await p.fill(".bl-filters input[type=search]", "sam"); await p.waitForFunction(() => document.querySelector(".owner-panel-footer button[aria-label='Next page']")?.disabled);
-    check(await p.isVisible("text=Problem Biz") && await p.isDisabled(".owner-panel-footer button[aria-label='Next page']"),
-      "B2-08 while a new search loads, the pager is off for the earlier result");
+    await p.fill(BIZ_SEARCH, "sam"); await p.waitForFunction(() => document.querySelector("[data-list-footer] button[aria-label='Next page']")?.disabled);
+    check(await p.isVisible("text=Problem Biz") && await p.isDisabled(`${BIZ_FOOT} button[aria-label='Next page']`)
+      && await p.evaluate(() => document.querySelector("section[aria-label=Businesses] tbody")?.inert === true),
+      "B2-08 while a new search loads, the pager and the earlier rows are off");
     await p.waitForSelector("text=Searched Biz");
     check(asked.at(-1)?.q === "sam" && asked.at(-1)?.page === 0 && !asked.some((x) => x.q && x.page !== 0), `B2-08 the search asks the server from page 0 (${JSON.stringify(asked.at(-1))})`);
-    check(!(await p.isDisabled(".owner-panel-footer button[aria-label='Next page']")), "B2-08 the pager is back once the search's own result is shown");
+    check(!(await p.isDisabled(`${BIZ_FOOT} button[aria-label='Next page']`)), "B2-08 the pager is back once the search's own result is shown");
     await ctx.close(); }
   { // Rolled back mid session: businesses_list worked, the problem filter is on, then the server no longer knows it.
     const { ctx, p, log } = await open(b, { businesses_list: (body, n) => (n === 1 ? { json: BIZ("Before Rollback Biz") } : UNKNOWN),
       dashboard_data: () => ({ json: OLD_BIZ("After Rollback Biz") }) });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Before Rollback Biz");
-    await p.click(".bl-filters [data-filter=problem]"); await p.waitForSelector("text=After Rollback Biz");
+    await bizProblem(p); await p.waitForSelector("text=After Rollback Biz");
     await p.waitForTimeout(400);
-    const footer = await txt(p, ".owner-panel-footer");
-    check(await p.isVisible("[data-list-mode=legacy]") && !(await p.isVisible(".bl-filters [data-filter=problem]")) && !/match, of/.test(footer),
+    const footer = await txt(p, BIZ_FOOT);
+    check(await p.isVisible("[data-list-mode=legacy]") && !(await p.isVisible("[data-filter=problem]")) && !/match, of/.test(footer),
       `B2-08 rollback: the problem filter the older list can't honour is dropped, not left on unseen ("${footer.trim().slice(0, 60)}")`);
     check(log.n.dashboard_data === 1, `B2-08 rollback: the older list is asked once (${log.n.dashboard_data})`);
     await ctx.close(); }
   { const { ctx, p } = await open(b, { businesses_list: (_b, n) => (n === 2 ? FAIL500 : n === 1 ? { json: BIZ("Old Name Plumbing") } : { json: BIZ("New Name Plumbing") }) });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Old Name Plumbing");
-    await p.click(".owner-page-heading button:has-text('Refresh')"); await p.waitForSelector("[data-load=stale]");
-    check(await p.isVisible("text=Old Name Plumbing") && /may be out of date/.test(await txt(p, "[data-load=stale]")) && (await statValues(p))[0] === "1", "B2-08 failed refresh keeps the list, labelled stale");
+    await bizRefresh(p); await p.waitForSelector("[data-load=stale]");
+    check(await p.isVisible("text=Old Name Plumbing") && /may be out of date/.test(await txt(p, "[data-load=stale]")) && /^1 business/.test(await txt(p, BIZ_SUMMARY)), "B2-08 failed refresh keeps the list, labelled stale");
     await p.click("[data-load=stale] >> button:has-text('Try again')"); await p.waitForSelector("text=New Name Plumbing");
     check(!(await p.isVisible("[data-load=stale]")), "B2-08 Try again updates the list and clears the warning");
     await ctx.close(); }
@@ -402,12 +439,12 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
       ? { delay: 1200, ...(olderFails ? FAIL500 : { json: BIZ("Obsolete Biz") }) }
       : { delay: 2200, json: BIZ("Latest Biz") } });
     await p.goto(BASE + "/businesses"); await p.waitForSelector("text=Initial Biz");
-    await p.click(".owner-page-heading button:has-text('Refresh')");
-    await p.waitForFunction(() => document.querySelector(".owner-page-heading")?.textContent.includes("Loading..."));
+    await bizRefresh(p);
+    await p.waitForSelector("button[aria-label='Loading businesses']");
     await p.click(".owner-nav-item:has-text('Overview')");
     await p.click(".owner-nav-item:has-text('Businesses')");
     await p.waitForTimeout(1500);
-    check(log.n.businesses_list === 3 && await p.isVisible("text=Initial Biz") && !(await p.isVisible("text=Obsolete Biz")) && !(await p.isVisible("[data-load=stale]")) && await p.isDisabled(".owner-page-heading button:has-text('Loading')"), `B2-08 older ${olderFails ? "error" : "success"} cannot apply state or end newer loading`);
+    check(log.n.businesses_list === 3 && await p.isVisible("text=Initial Biz") && !(await p.isVisible("text=Obsolete Biz")) && !(await p.isVisible("[data-load=stale]")) && await p.isDisabled("button[aria-label='Loading businesses']"), `B2-08 older ${olderFails ? "error" : "success"} cannot apply state or end newer loading`);
     await p.waitForSelector("text=Latest Biz");
     check(!(await p.isVisible("[data-load=stale]")), "B2-08 latest overlapping request wins");
     await ctx.close();
@@ -436,7 +473,10 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     check(true, "B2-08 an empty industry list is a real answer: the wizard opens");
     await ctx.close(); }
 
+  });
   await b.close();
+  // a B2_ONLY that names no section ran nothing: that is a failure, never a green run
+  if (!ran) { fail++; console.log(`FAIL no section ran${process.env.B2_ONLY ? ` (B2_ONLY=${process.env.B2_ONLY} names none)` : ""}`); }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

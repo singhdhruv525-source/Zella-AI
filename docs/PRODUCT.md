@@ -573,8 +573,8 @@ it. The tabs work with the keyboard (arrow keys, Home, End; one tab stop) and th
 scrolls (BIZ-30, UI-34).
 
 The page is laid out as a header band and one row of tabs above the open section at the full width (owner approved
-redesign, 1 Dec 2026; the side rail moved to the top, owner decision MA6). The band shows the business in its industry's
-colors and picture, one honest status (Live only when every go live check is done and the AI receptionist answers), the
+redesign, 1 Dec 2026; the side rail moved to the top, owner decision MA6). The band shows the business with its industry's
+picture (industries share one palette and their colors aren't edited, D-283 and D-287), one honest status (Live only when every go live check is done and the AI receptionist answers), the
 page's actions (Continue setup or Edit setup, Refresh, Manage) and a back link to Businesses. The tabs are grouped as
 **Run it** (Overview, Calls, Automations, Activity), **Set up** (Locations when the business can have more than one, AI
 receptionist, Phone and integrations, People, Configuration) and **Money and support** (Billing, Support). A section

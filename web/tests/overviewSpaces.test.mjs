@@ -151,3 +151,40 @@ test("CodeAnt on #802: the industry grid and the Needs you chips add no space of
   assert.match(css, /\.sp-overview \.sp-spaces-grid,\s*\.sp-overview \.sp-needs\s*\{\s*margin-bottom:\s*0;?\s*\}/);
   assert.match(css, /\.sp-spaces-grid \{[^}]*margin-bottom: 24px/, "other pages keep the grid's margin");
 });
+
+test("owner, 13 Dec 2026: Refresh stays off until the Locations read finishes", () => {
+  // usePilotLocations says when its read is running; the newest read clears it, an older or unmounted one never does
+  const api = src("business/locationsApi.js");
+  const hook = api.slice(api.indexOf("export function usePilotLocations"));
+  assert.match(hook, /const \[loading, setLoading\] = useState\(true\)/);
+  assert.match(hook, /setLoading\(true\);/);
+  assert.match(hook, /finally \{ if \(current\(\)\) setLoading\(false\); \}/);
+  assert.match(hook, /return \{[^}]*\bloading\b[^}]*reload \}/);
+  assert.match(src("OwnerOverview.jsx"), /const anyLoading = [^;]*pilotLocs\.loading/);
+});
+
+test("owner, 13 Dec 2026: Overview's empty state Create button is outline, so the header keeps the one primary (UX-7)", () => {
+  const b = src("OwnerOverview.jsx").match(/<Button[^>]*>\s*<Icon name="add" size="sm" \/>\s*Create your first business/);
+  assert.ok(b, "the empty state's Create button");
+  assert.match(b[0], /variant="outline"/);
+});
+
+test("the Overview shows the five number cards DESIGN_SYSTEM.md names", () => {
+  assert.equal((src("OwnerOverview.jsx").match(/<StatCard label=/g) ?? []).length, 5);
+});
+
+test("an industry summary that isn't an answer is a failed read, never a crash (UX-1)", () => {
+  // a null or shapeless answer reached `industries.length` and took the whole Overview down (found by the browser run)
+  const o = src("OwnerOverview.jsx");
+  const fn = o.slice(o.indexOf("const loadIndustries"), o.indexOf("const loadHappening"));
+  assert.match(fn, /Array\.isArray\(\w+\?\.industries\)/);
+  assert.match(fn, /throw new Error\("Industry spaces could not be read\."\)/);
+});
+
+test("CodeAnt on #802: a number card shows a change only when the server sends something to compare with (UX-1)", () => {
+  const doc = readFileSync(new URL("../../docs/DESIGN_SYSTEM.md", import.meta.url), "utf8");
+  const row = doc.split("\n").find((l) => l.startsWith("| Number card |")) ?? "";
+  assert.match(row, /only when the server sends a figure to compare with/);
+  // the Overview's answer has no earlier period, so its cards show none
+  assert.doesNotMatch(src("admin/overview/StatCard.jsx"), /change|delta|trend/i);
+});

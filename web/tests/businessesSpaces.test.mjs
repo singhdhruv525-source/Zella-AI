@@ -46,16 +46,6 @@ test("rows carry the industry badge and, for a live business, the live light", (
   assert.match(p, /rowActions\(b, canManage\)/);
 });
 
-test("IndustryFilterChips is a keyboard radio group that scrolls in its own row", () => {
-  const c = src("admin/spaces/IndustryFilterChips.jsx");
-  assert.match(c, /role="radiogroup"/);
-  assert.match(c, /role="radio"/);
-  assert.match(c, /aria-checked=/);
-  assert.match(c, /ArrowRight/);
-  assert.match(c, /ArrowLeft/);
-  assert.match(src("admin/spaces/spaces.css"), /\.sp-ind-chips \{[^}]*overflow-x: auto/);
-});
-
 test("NeedsChips: a chip can set a filter (button) or only say a count (no link)", () => {
   const n = src("admin/spaces/NeedsChips.jsx");
   assert.match(n, /row\.onSelect/);
@@ -101,15 +91,6 @@ test("Needs you says when a count isn't available, never 'nothing is waiting'", 
   assert.equal(pageNeedsStatus(null), "Some counts aren't available right now.");
 });
 
-test("industry chips: always one tab stop, and up and down move too", () => {
-  const c = src("admin/spaces/IndustryFilterChips.jsx");
-  assert.match(c, /tabIndex=\{checked \|\| \(!anyChecked && i === 0\) \? 0 : -1\}/);
-  assert.match(c, /ArrowDown/);
-  assert.match(c, /ArrowUp/);
-  // every industry with businesses shows, canceled ones counted (the count the filter returns)
-  assert.match(c, /i\.businesses > 0/);
-});
-
 // Desk with preview (owner decision 1 Dec 2026), Task 4
 test("stageChips: All, Setting up, Ready to go live, Live, Need you, with counts and filters", async () => {
   const { stageChips } = await import("../src/businessList.js");
@@ -134,7 +115,7 @@ test("the list (D-284): kit columns, a row opens its business, Up and Down move 
   for (const h of ["Business", "Industry", "Plan", "Stage", "Last call", "Added"]) assert.match(p, new RegExp(`>${h}<|label="${h}"`), h);
   assert.doesNotMatch(p, /useSyncExternalStore|const WIDE|chosenId/, "no preview, nothing to choose");
   assert.match(p, /<TableRow onClick=\{\(\) => onOpen\(b\.id\)\}/);
-  assert.match(p, /<TableBody ref=\{listBox\} onKeyDown=\{move\}>/);
+  assert.match(p, /<TableBody ref=\{listBox\} onKeyDown=\{move\}[ >]/);
   assert.match(p, /ArrowDown/);
   assert.match(p, /ArrowUp/);
   // Filters is the kit popover, with how many are on
@@ -210,4 +191,37 @@ test("CodeAnt on #803: the Industry filter keeps industries whose count wasn't s
   assert.deepEqual(ids([{ id: "a" }, { id: "b", businesses: null }], ""), ["a", "b"]);
   assert.deepEqual(filterIndustries(undefined, ""), []);
   assert.match(src("BusinessesPage.jsx"), /filterIndustries\(list\?\.industries, filters\.industryId\)/);
+});
+
+test("owner, 13 Dec 2026: the industry chips left with the Businesses rebuild (D-284), and their styles with them", async () => {
+  const { existsSync } = await import("node:fs");
+  assert.equal(existsSync(new URL("../src/admin/spaces/IndustryFilterChips.jsx", import.meta.url)), false);
+  assert.doesNotMatch(src("admin/spaces/spaces.css"), /\.sp-ind-/);
+  // BusinessPreview stays: BusinessDetails uses its JourneyBar and NextStep
+  assert.match(src("BusinessDetails.jsx"), /import \{ JourneyBar, NextStep \} from "\.\/admin\/spaces\/BusinessPreview\.jsx"/);
+});
+
+test("CodeAnt on #803: the Plan column says the billing interval and the subscription's state under the plan", async () => {
+  const { planCell, planDetail } = await import("../src/businessList.js");
+  assert.equal(planDetail(planCell({ tier: "pro", version: 2, billing_interval: "monthly" }, { status: "active" })), "Monthly, Active");
+  assert.equal(planDetail(planCell({ tier: "pro", version: 2, billing_interval: "yearly" }, null)), "Yearly");
+  assert.equal(planDetail(planCell(null, { status: "past_due" })), "Past due");
+  assert.equal(planDetail(planCell(undefined, null)), "");
+  assert.match(src("BusinessesPage.jsx"), /planDetail\(plan\)/);
+});
+
+test("CodeAnt on #803: on a phone a long stage badge wraps inside its 92px column, never into the actions", () => {
+  const p = src("BusinessesPage.jsx");
+  const cell = p.slice(p.indexOf('<TableCell className="tw:whitespace-normal">'), p.indexOf("{stage.note && <small className=\"tw:mt-1"));
+  const badges = cell.match(/<StatusBadge [^>]*>/g) ?? [];
+  assert.equal(badges.length, 2);
+  for (const b of badges) assert.match(b, /className="tw:max-w-full tw:whitespace-normal"/, b);
+});
+
+test("CodeAnt on #803: rows from an earlier search can't be opened while the new one loads", () => {
+  // pageable is false while the rows on screen belong to an earlier search or filter; they stay visible, dimmed,
+  // and can't be clicked or reached, as the pager is already off for them
+  const p = src("BusinessesPage.jsx");
+  assert.match(p, /<TableBody ref=\{listBox\} onKeyDown=\{move\} inert=\{pageable \? undefined : true\} aria-busy=\{!pageable\}/);
+  assert.match(p, /className=\{pageable \? undefined : "tw:opacity-60"\}/);
 });

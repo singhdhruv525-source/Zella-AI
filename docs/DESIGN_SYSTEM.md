@@ -66,7 +66,7 @@ From the kit's dashboard shell (`components/zv/AppShell.jsx` on the shadcn sideb
 
 | Pattern | Kit source | Shape |
 | --- | --- | --- |
-| Admin home | Website Analytics | Title, date range and one primary action; a row of 4 number cards with their change; a wide chart card beside a ring card; lists below |
+| Admin home | Website Analytics | Title, date range and one primary action; a row of 5 number cards with their change (Live businesses, Setups in progress, Calls in the last 30 days, AI receptionists live, Open support tickets); a wide chart card beside a ring card; lists below |
 | CRM home | CRM Dashboard | Title, date range; a performance strip; tasks, pipeline and sources cards; the leads table |
 | List page | Users list, Orders | Status tabs with counts, search and filters, a paged table, row actions |
 | Detail page | User profile, Project detail | A header card with the record's name and status, tabs for its sections |
@@ -90,7 +90,7 @@ it (`UX-22`). A page that uses `tw:` classes must render inside one of those two
 | `StateView` | Loading (skeletons in the real layout), empty (what will appear and how), error (what happened, was anything saved, Try again), stale, denied. An unknown state is an error, never empty (`UX-1`) |
 | `DataTable` | Paged on the server, sortable, scrolls inside itself, shows a state instead of rows until loaded |
 | `FormField` | Label, hint, an error that is announced and tied to the control (`UX-18`) |
-| Number card | Label, figure, a change that says what it compares with; a number that didn't load says so, never 0 |
+| Number card | Label, figure, and a change that says what it compares with, only when the server sends a figure to compare with (never a made up one, `UX-1`); a number that didn't load says so, never 0 |
 | Charts (`recharts` via `ui/chart`) | Midnight leads, greys support, coral only for "now"; numbers also shown as text. Supporting bars are the control line grey (`--zella-border-strong`), at least 3:1 on the card (WCAG 1.4.11), never mist (owner, 13 Dec 2026) |
 | Buttons | Primary (midnight), outline, ghost, destructive. 44px tall and wide on touch screens (`UX-19`): shadcn buttons with `tw:pointer-coarse:min-h-[var(--zella-tap-min)]`, the CRM's own buttons with one `@media (pointer: coarse)` rule at the end of `BusinessApp.css` |
 
@@ -98,7 +98,9 @@ it (`UX-22`). A page that uses `tw:` classes must render inside one of those two
 
 All 28 industries share the palette. A screen draws an industry with `displayIdentity` (`admin/spaces/identity.js`):
 a mist square, the industry's own icon, its name. The selected industry takes the coral tint like any selection. The
-colours stored per industry (`sql/zella_industry_identity.sql`) are kept as data and are not shown.
+colours stored per industry (`sql/zella_industry_identity.sql`) are kept as data and are not shown, and they can no longer
+be edited (D-287): Industry configuration's Picture card changes only the picture, and sends the stored colours back
+unchanged.
 
 ## 8. Accessibility (from the rulebook)
 

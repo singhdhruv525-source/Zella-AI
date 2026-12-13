@@ -84,7 +84,7 @@ test("go live checks not done yet are grey 'to do', red stays for failures", () 
 
 test("selected chips and tabs: the soft tint with a hairline, never a midnight fill (DESIGN_SYSTEM.md, Tabs)", () => {
   const css = src("admin/spaces/spaces.css");
-  for (const sel of [".sp-stage.is-on", ".sp-ind-chip.is-on"]) {
+  for (const sel of [".sp-stage.is-on"]) {
     const rule = css.match(new RegExp(sel.replace(/\./g, "\\.") + " \\{([^}]*)\\}"))?.[1] ?? "";
     assert.match(rule, /background: var\(--zella-primary-soft\)/, sel);
     assert.doesNotMatch(rule, /background: var\(--zella-primary\)/, sel);
