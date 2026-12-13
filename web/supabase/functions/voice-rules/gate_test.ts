@@ -65,3 +65,14 @@ Deno.test("the address used for blocking is only the one Cloudflare sets, never 
   eq(callerAddress(new Headers({ "cf-connecting-ip": "not an ip" })), null, "garbage");
   eq(callerAddress(new Headers()), null, "none");
 });
+
+Deno.test("when memory is full, blocked addresses stay blocked and new ones are simply not tracked", () => {
+  const g = createRefusalGate({ maxFailures: 2, windowMs: 60_000, maxKeys: 3 });
+  g.failed("203.0.113.1", 0); g.failed("203.0.113.1", 1);
+  eq(g.allow("203.0.113.1", 2), false, "blocked");
+  g.failed("203.0.113.2", 3); g.failed("203.0.113.3", 4);
+  eq(g.failed("203.0.113.4", 5), false, "a new address while full is not recorded");
+  eq(g.allow("203.0.113.1", 6), false, "still blocked after the map filled");
+  eq(g.size(), 3, "nothing cleared");
+  eq(g.failed("203.0.113.4", 60_001), true, "after the minute, old counters make room");
+});
