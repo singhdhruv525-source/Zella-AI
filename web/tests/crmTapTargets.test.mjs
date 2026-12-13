@@ -114,3 +114,12 @@ test("a floor-plan table blocks touch scrolling only where it can be dragged", (
   assert.doesNotMatch(base, /touch-action: none/);
   assert.match(css, /\n\.fp\.editable \.fp-table \{ cursor: grab; touch-action: none; \}/);
 });
+
+// The welcome page (sign-in, not inside the CRM) had one standalone link 18px tall: axe's target-size check failed.
+test("the sign-in card's standalone link is a 44 px target without moving anything", () => {
+  const rule = css.match(/\.ba-auth-card > a\.ba-link \{([^}]*)\}/);
+  assert.ok(rule, "a rule for the card's standalone link");
+  assert.match(rule[1], /display:\s*inline-block/);
+  assert.match(rule[1], /padding-block:\s*13px/);
+  assert.match(rule[1], /margin-block:\s*-13px/);
+});
