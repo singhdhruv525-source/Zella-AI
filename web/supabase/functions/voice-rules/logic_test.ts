@@ -86,6 +86,21 @@ Deno.test("end-of-call-report: Vapi's artifact and analysis fields, real duratio
   const noTimes = planCallEvent({ ...rep, startedAt: undefined, endedAt: undefined });
   eq(noTimes.inbound?.p_seconds, null, "no times: duration left empty, not 0");
 });
+Deno.test("end-of-call-report: whether the caller spoke, from the provider's message list, as a boolean only (D-286)", () => {
+  const rep = (artifact: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    planCallEvent({ type: "end-of-call-report", endedReason: "customer-ended-call", durationSeconds: 65, artifact, call: callObj, ...extra }).inbound ?? {};
+  const said = { role: "user", message: "Do you open on Saturday?", time: 1, endTime: 2, secondsFromStart: 4 };
+  const bot = { role: "bot", message: "Thank you for calling. How can I help you?", time: 0, endTime: 1, secondsFromStart: 0 };
+  eq(rep({ messages: [bot, said] }).p_caller_spoke, true, "a caller turn with words");
+  eq(rep({ messages: [bot, { role: "bot", message: "Are you still there?" }] }).p_caller_spoke, false, "silent caller: turns, none from the caller");
+  eq(rep({ messages: [bot, { role: "user", message: "   " }] }).p_caller_spoke, false, "a blank caller turn is not speech");
+  eq(rep({ messagesOpenAIFormatted: [{ role: "assistant", content: "Hi" }, { role: "user", content: "Hello" }] }).p_caller_spoke, true, "OpenAI-formatted list");
+  eq(rep({ transcript: "AI: Hi\nUser: Hello" }).p_caller_spoke, null, "no message list: unknown (the transcript is not parsed)");
+  eq(rep({}, { call: { ...callObj, artifact: { messages: [bot, said] } } }).p_caller_spoke, true, "the call object's artifact");
+  eq(rep({ messages: [] }).p_caller_spoke, null, "an empty list: unknown");
+  const out = JSON.stringify(rep({ messages: [bot, said] }));
+  if (out.includes("Saturday") || out.includes("How can I help")) throw new Error("message words must never leave the parser");
+});
 Deno.test("end-of-call-report for a callback Zella Voice placed: outcome from the real call length", () => {
   const cb = (extra: Record<string, unknown>) => planCallEvent({ type: "end-of-call-report", endedReason: "customer-ended-call",
     call: { id: "c-out", type: "outboundPhoneCall", metadata: { zella_source: "callback", zella_id: BIZ } }, ...extra }).record ?? {};
