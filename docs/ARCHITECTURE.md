@@ -2095,6 +2095,10 @@ flowchart TD
   The sender is the one address in From (a bare address, or the address in angle brackets after a display name),
   never an address written in the display name; a From that is not exactly one readable mailbox is ignored
   (`sql/zella_inbound_email_sender.sql`, built, not applied).
+  The token in that address (`businesses.inbound_email_token`) is a secret: app users never read it; only the server
+  builds the address. App users read `public.businesses` through a column list without it, so a new column on
+  `businesses` needs its own `grant select (<column>) on public.businesses to authenticated`
+  (`sql/zella_hide_inbound_email_token.sql`, built, not applied).
 - **REQ-MSG-22** Staff reply from the inbox; replies are service messages and go immediately.
 
 ### 14.3 Two-way AI messaging (text and email)
