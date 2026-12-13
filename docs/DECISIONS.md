@@ -1439,6 +1439,13 @@ industry ("no more colors for industries"); each keeps its icon, and the stored 
 were rewritten from scratch (`docs/DESIGN_SYSTEM.md`, "rewrite the design rule completely"); the writing rules moved
 unchanged to `docs/WRITING.md`. Classic and Glass are retired and removed next ("remove every design rule exist").
 
+### D-285
+
+**Tab count badges are midnight with white text; coral only for selected and live** (owner, 13 Dec 2026, chosen over
+midnight text on coral). A tab's count badge (`.zt-badge.is-count`) is small text, and white on coral read only about
+3.3:1, under the 4.5:1 it needs. It now uses the midnight action token behind the text on primary token, in every look.
+Coral (`--zella-live`) stays for what is selected or live.
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

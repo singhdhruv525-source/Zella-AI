@@ -72,3 +72,20 @@ test("coral is a mark, never text", () => {
   assert.notEqual(token("--zella-text-secondary")?.toUpperCase(), "#FF4F2E");
   assert.notEqual(token("--zella-primary")?.toUpperCase(), "#FF4F2E");
 });
+
+test("D-285: a tab's count badge is midnight with white text, readable in every look", () => {
+  // the count badge is small text (12px), so it needs 4.5:1; coral (--zella-live) behind white gave about 3.3:1
+  const tabs = readFileSync(new URL("../src/ui/topTabs.css", import.meta.url), "utf8");
+  const rule = (tabs.match(/\.zt-badge\.is-count\s*\{([^}]*)\}/) ?? [])[1] ?? "";
+  const bg = (rule.match(/background:\s*var\((--[\w-]+)\)/) ?? [])[1];
+  const fg = (rule.match(/(?:^|;)\s*color:\s*var\((--[\w-]+)\)/) ?? [])[1];
+  assert.equal(bg, "--zella-primary", "the midnight action token");
+  assert.equal(fg, "--zella-on-primary", "the text on primary token");
+  assert.ok(ratio(token(fg), token(bg)) >= 4.5, "the Zella Voice look");
+  // Classic (tokens.css) and Glass (glass.css) set the same two tokens
+  for (const f of ["tokens.css", "glass.css"]) {
+    const s = readFileSync(new URL(`../src/styles/${f}`, import.meta.url), "utf8");
+    const v = (n) => (s.match(new RegExp(`${n}:\\s*(#[0-9A-Fa-f]{6})`)) ?? [])[1];
+    assert.ok(ratio(v(fg), v(bg)) >= 4.5, f);
+  }
+});
