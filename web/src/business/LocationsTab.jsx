@@ -58,7 +58,7 @@ const plainClick = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shift
 // one row's cell from the location's card read (locations.js cardRows): its words, or "Couldn't load" (UX-1)
 function RowCell({ row, loading }) {
   if (loading) return <span className="tw:text-muted-foreground">Loading…</span>;
-  if (!row) return <span className="tw:text-muted-foreground">Not set</span>;
+  if (!row) return <span className="tw:text-muted-foreground">Not available</span>;   // the server didn't send it (DESIGN_SYSTEM, Writing)
   return (
     <span className={cn("tw:block tw:min-w-36 tw:whitespace-normal", row.tone === "error" && "tw:font-medium tw:text-[var(--zella-danger)]", row.tone === "hot" && "tw:font-medium tw:text-[var(--zella-danger)]")}>
       {row.bar && <GoBar steps={row.bar} />}{row.text}{row.small && <span className="tw:block tw:text-xs tw:text-muted-foreground">{row.small}</span>}
@@ -483,7 +483,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
             {staffV ? <>
               <P>{staffV.text}.{staffV.onlyHere ? ` ${staffV.onlyHere} work only here; the others work at every location.` : " Everyone works at every location."}</P>
               <P quiet>Someone who works at two locations can't be booked at both at once.</P>
-            </> : <P quiet>{cardBad ? "Staff couldn't load." : "Loading staff"}</P>}
+            </> : <P quiet>{cardBad ? "Staff couldn't load." : card ? "Staff isn't available." : "Loading staff"}</P>}
             <Acts>{canEdit && <Button key="staff" type="button" variant="outline" size="sm" onClick={() => setDialog({ kind: "staff" })}>Change who works here</Button>}</Acts>
           </Section>
           <Section title="Address and time zone" action={chip("address")}>

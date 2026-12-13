@@ -984,3 +984,9 @@ test("AI receptionist: Details reads languages and voice only once opened (CodeA
   const t = src("business/ReceptionistTab.jsx");
   assert.match(t, /<Details title="Details" note="Call routing, what callers get, languages and voice" lazy>/);
 });
+
+test("Locations: a field the server didn't send reads Not available, never Not set or endless loading (CodeAnt on #816)", () => {
+  const t = src("business/LocationsTab.jsx");
+  assert.match(t, /if \(!row\) return <span className="tw:text-muted-foreground">Not available<\/span>;/);
+  assert.match(t, /<P quiet>\{cardBad \? "Staff couldn't load\." : card \? "Staff isn't available\." : "Loading staff"\}<\/P>/);
+});
