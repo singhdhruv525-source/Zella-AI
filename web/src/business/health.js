@@ -67,6 +67,8 @@ function transfers(data) {
   if (!(fallback ? r.fallback_number : r.transfer_number)) return { key: "transfers", title, tone: "warning", text: fallback ? "On, but no fallback number is saved" : "On, but no transfer number is saved" };
   if (r.transfer_open_hours_only === false) return { key: "transfers", title, tone: "ok", text: "On, at any time" };
   // during opening hours with none saved: no time a call can be put through (CodeAnt on #804)
+  // hours that couldn't be read (null, #810) are unknown; an older server without the field keeps the earlier answer
+  if (r.has_hours === null) return unknown("transfers", title);
   if (r.has_hours === false) return { key: "transfers", title, tone: "warning", text: "On during opening hours, but no opening hours are saved" };
   return { key: "transfers", title, tone: "ok", text: "On, during opening hours" };
 }

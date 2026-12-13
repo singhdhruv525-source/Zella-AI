@@ -77,6 +77,9 @@ test("the line: industry, workspace and AI receptionist in words, joined with co
   assert.equal(headerView(detail({ receptionist: "active" }), can).line, "Plumbing, workspace active, AI receptionist on");
   assert.equal(headerView(detail({ receptionist: "paused", extra: { is_active: false } }), can).line, "Plumbing, workspace inactive, AI receptionist off");
   assert.doesNotMatch(headerView(detail(), can).line, /·/);
+  // suspending or canceling leaves is_active as it was, so the line follows the business's state (CodeAnt on #812)
+  assert.equal(headerView(detail({ extra: { suspended_at: "2026-12-01T00:00:00Z" } }), can).line, "Plumbing, workspace suspended, AI receptionist not set up");
+  assert.equal(headerView(detail({ extra: { cancelled_at: "2026-12-01T00:00:00Z" } }), can).line, "Plumbing, workspace canceled, AI receptionist not set up");
 });
 
 test("the facts: the business's number when it has one, the place, the time zone in words, and Added (no made-up live date)", () => {
@@ -346,7 +349,8 @@ test("CodeAnt on #804: the Go live readiness card in the dialog never counts a p
   const card = cards.slice(cards.indexOf("export function GoLiveReadinessCard("), cards.indexOf("export function GoLiveReadinessCard(") + 2200);
   assert.match(card, /const partial = !list;/);
   assert.match(card, /<p>\{failed \? "[^"]+" : partial \? "Some go live checks aren't shown to you, so this isn't the full list\." : goLiveSummary\(g\)\}/);
-  assert.match(card, /<strong>\{partial \? `\$\{g\.done\} of the \$\{g\.total\} shown done` : `\$\{g\.done\} of \$\{g\.total\} done`\}<\/strong>/);
+  // a failed readiness read leaves only the activation list: also counted as the checks shown (CodeAnt on #812)
+  assert.match(card, /<strong>\{partial \|\| failed \? `\$\{g\.done\} of the \$\{g\.total\} shown done` : `\$\{g\.done\} of \$\{g\.total\} done`\}<\/strong>/);
 });
 
 test("CodeAnt on #804: a failed Refresh still reads Recent calls and the staff notes again (their own reads)", () => {
@@ -420,11 +424,12 @@ test("CodeAnt on #804: Refresh also reads the invitation email switch again", ()
   assert.match(page, /const refresh = \(\) => \{ load\(\); locs\.reload\(\); billRead\.reload\(\); switchRead\.reload\?\.\(\); \};/);
 });
 
-test("#810's alerts.countExact: true shows the exact count even at 10, false shows 10+, absent keeps the full-page guess", () => {
+test("#810's alerts.countExact: true shows the exact count even at 10, false shows 10+ only for a full page, absent keeps the full-page guess", () => {
   const tile = (extra, count, rows) => liveTiles({ alerts: { available: true, count, rows: [...Array(rows)].map((_, i) => ({ id: `a${i}` })), ...extra } })[2].value;
   assert.equal(tile({ countExact: true }, 10, 10), "10");
   assert.equal(tile({ countExact: false }, 10, 10), "10+");
-  assert.equal(tile({ countExact: false }, 4, 4), "4+");
+  // a fallback count under a full page of 10 is every open alert, so it is exact (CodeAnt on #812)
+  assert.equal(tile({ countExact: false }, 4, 4), "4");
   assert.equal(tile({}, 10, 10), "10+");
   assert.equal(tile({}, 4, 4), "4");
 });

@@ -66,7 +66,8 @@ export function readList(data) {
 }
 
 // The Industry filter's choices: every industry with businesses (canceled ones counted, the count the filter returns)
-// and the chosen one always. The older list (dashboard_data) sends no count, so an industry without one always stays.
+// and the chosen one always. The fallback reads (businesses_list, which sends the active industries and those in use, and
+// the older dashboard_data) send no count, so an industry without one always stays.
 export function filterIndustries(industries, chosen) {
   return (industries ?? []).filter((i) => i.id === chosen || !Number.isInteger(i.businesses) || i.businesses > 0);
 }

@@ -46,7 +46,7 @@ export function headerView(data, can = {}) {
   }
 
   const ai = receptionist === "active" ? "on" : receptionist === "missing" ? "not set up" : typeof receptionist === "string" ? "off" : "not known";
-  const line = [data?.industryName, `workspace ${b.is_active ? "active" : "inactive"}`, `AI receptionist ${ai}`].filter(Boolean).join(", ");
+  const line = [data?.industryName, `workspace ${cancelled ? "canceled" : suspended ? "suspended" : b.is_active ? "active" : "inactive"}`, `AI receptionist ${ai}`].filter(Boolean).join(", ");
 
   // the business's own Zella Voice number (never a caller's), where it is, its time zone and when it was added. There is
   // no go live date in business_detail, so a live business says Added too, never a guessed "Live since".

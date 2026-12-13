@@ -151,7 +151,7 @@ test("a decision says what the server recorded: a first approval is never shown 
   assert.match(src("admin/VerificationDesk.jsx"), /decidedWords\(decision, answer, doc\)/);
 });
 
-test("both Verification pages show the checklist as the fill bar and three ticks, and the reject reason needs 10 characters", () => {
+test("the Verification desk shows the checklist as the fill bar and three ticks, and the reject reason needs 10 characters", () => {
   for (const f of ["admin/VerificationDesk.jsx"]) {
     const d = src(f);
     assert.match(d, /<Fill label="Before you verify"/, f);

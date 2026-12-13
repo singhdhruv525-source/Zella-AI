@@ -43,7 +43,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
           <p>{failed ? "The rest of the go live checks didn't load. Refresh to try again." : partial ? "Some go live checks aren't shown to you, so this isn't the full list." : goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p>
         </div>
         <div className="bd-golive-progress">
-          <strong>{partial ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong>
+          <strong>{partial || failed ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong>
           {!(partial || failed) && (
             <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
               <div style={{ width: `${pct}%` }} />

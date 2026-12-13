@@ -188,3 +188,8 @@ test("CodeAnt on #802: a number card shows a change only when the server sends s
   // the Overview's answer has no earlier period, so its cards show none
   assert.doesNotMatch(src("admin/overview/StatCard.jsx"), /change|delta|trend/i);
 });
+
+test("an industry card's business rows are off when nothing opens them (the identity editor's preview)", () => {
+  const card = readFileSync(new URL("../src/admin/spaces/IndustrySpaceCard.jsx", import.meta.url), "utf8");
+  assert.match(card, /<button type="button" onClick=\{\(\) => onOpenBusiness\?\.\(b\.id\)\} disabled=\{!onOpenBusiness\}/);
+});

@@ -72,10 +72,9 @@ const ALERTS_SENT = 10;   // DETAIL_LIMITS.alerts in business_detail
 export function alertsTile(data) {
   const a = data?.alerts;
   if (!a?.available || typeof a.count !== "number") return { label: "Open alerts", value: "Not available", note: "" };
-  // countExact (business_detail since #810) says whether the count is exact; a fallback count is "N+". Without it (an
-  // older server) a count equal to a full page of 10 rows may be that fallback, so it is "10+"
-  const capped = a.countExact === true ? false : a.countExact === false ? true
-    : Array.isArray(a.rows) && a.rows.length >= ALERTS_SENT && a.count === a.rows.length;
+  // countExact (business_detail since #810) says whether the database counted them. Otherwise the count is the rows
+  // sent, which stop at 10: fewer than a full page is every open alert, a full page may be more, so it is "10+"
+  const capped = a.countExact !== true && Array.isArray(a.rows) && a.rows.length >= ALERTS_SENT && a.count === a.rows.length;
   return { label: "Open alerts", value: a.count.toLocaleString("en-US") + (capped ? "+" : ""), note: a.count ? "Not resolved" : "Nothing needs attention", tone: a.count ? "warning" : undefined };
 }
 export const liveTiles = (data) => [callsTile(data), ticketsTile(data), alertsTile(data), planTile(data)];
