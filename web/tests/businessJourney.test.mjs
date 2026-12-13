@@ -24,8 +24,21 @@ test("checksOf: the go live rows from a business_detail answer, the same way the
   assert.deepEqual(c.rows.map((r) => [r.key, r.ok]), [["owner", true], ["phone", false]]);
   // a role that may not see the checklist, or an older server: no rows, and live from the business's own status
   const none = checksOf({ business: { onboarding_status: "active" }, activation: { available: true, notAllowed: true } });
-  assert.deepEqual(none, { rows: null, live: true, state: null, setupDone: true, marked: true, cancelAt: null });
-  assert.deepEqual(checksOf({ business: { onboarding_status: "testing" } }), { rows: null, live: false, state: null, setupDone: true, marked: false, cancelAt: null });
+  assert.deepEqual(none, { rows: null, partial: false, live: true, state: null, setupDone: true, marked: true, cancelAt: null });
+  assert.deepEqual(checksOf({ business: { onboarding_status: "testing" } }), { rows: null, partial: false, live: false, state: null, setupDone: true, marked: false, cancelAt: null });
+  assert.equal(c.partial, false);
+});
+
+test("CodeAnt on #804: without businesses.manage only the ladder's checks come back, and checksOf says the rows are partial", async () => {
+  const { checksOf } = await import("../src/business/journey.js");
+  const ladder = { available: true, report: { checks: [{ key: "owner", ok: true, detail: "Owner accepted" }, { key: "phone", ok: true, detail: "Number" }] } };
+  const viewOnly = checksOf({ business: { onboarding_status: "testing" }, readiness: ladder, activation: { available: true, notAllowed: true } });
+  assert.equal(viewOnly.rows.length, 2);
+  assert.equal(viewOnly.partial, true);
+  // an older server that sends no activation list at all is partial too
+  assert.equal(checksOf({ business: { onboarding_status: "testing" }, readiness: ladder }).partial, true);
+  const full = checksOf({ business: { onboarding_status: "testing" }, readiness: ladder, activation: { available: true, notAllowed: false, report: { live: false, checks: [{ key: "test_call", ok: false, label: "Test call" }] } } });
+  assert.equal(full.partial, false);
 });
 
 test("statusOf: coral Live only when every check is done and the AI receptionist answers", async () => {
@@ -54,5 +67,19 @@ test("statusOf: a business set to cancel keeps its date and never shows the cora
   const { statusOf, checksOf } = await import("../src/business/journey.js");
   const c = checksOf({ business: { onboarding_status: "active", cancel_at: "2026-12-31T12:00:00Z" }, readiness: { available: true, report: { checks: ALL_OK } }, activation: { available: true, notAllowed: false, report: { live: true, checks: [] } } });
   assert.equal(c.cancelAt, "2026-12-31T12:00:00Z");
-  assert.deepEqual(statusOf(c, "active"), { label: "Live, cancels Dec 31", tone: "warning" });
+  // a fixed viewer zone, so the day doesn't depend on the machine's (Jan 1 at UTC+14; CodeAnt on #804)
+  const { setViewerZone } = await import("../src/lib/time.js");
+  setViewerZone("America/New_York");
+  try { assert.deepEqual(statusOf(c, "active"), { label: "Live, cancels Dec 31", tone: "warning" }); } finally { setViewerZone(null); }
+});
+
+test("CodeAnt on #804: the cancel date is said in the viewer's own day, as the banner says it", async () => {
+  // 12:00 UTC on Dec 31 is already Jan 1 at UTC+14: the badge said Dec 31 (UTC) while the banner said Jan 1
+  const { setViewerZone } = await import("../src/lib/time.js");
+  const { statusOf } = await import("../src/business/journey.js");
+  setViewerZone("Pacific/Kiritimati");
+  try {
+    const c = { live: true, marked: true, rows: [{ key: "a", ok: true }], cancelAt: "2026-12-31T12:00:00Z" };
+    assert.match(statusOf(c, "active").label, /, cancels Jan 1$/);
+  } finally { setViewerZone(null); }
 });

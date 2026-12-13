@@ -587,12 +587,13 @@ needs shows a dot beside its name and says the hint in the tab's accessible name
 the page already loaded: "No owner", "Invitation failed" or "Invitation expired" on People, "No number" on Phone,
 "Not set up" or "Off" on AI receptionist. Billing's hint is the Billing tab's own standing from the same read
 (zella_admin_business_billing): "Payment failed", "Read only", "Paused" or "Suspended", and nothing when paid up or
-while that read loads (UX-1); the old "No plan" guess is gone. The tabs work as WAI-ARIA tabs: one tab stop, Left and
+before that read first answers (UX-1); while it refreshes, the last answer's hint stays until the new one arrives; the old "No plan" guess is gone. The tabs work as WAI-ARIA tabs: one tab stop, Left and
 Right move between them, Home and End go to the ends, and Up and Down scroll the page.
 
 **Overview** has two columns on a large screen and one on a phone. Before live the left column starts with
 Ready to go live (checks done of the total, a progress bar and the first open checks, with See all for the full Go
-live readiness list); after live it starts with How it's running (AI receptionist, answering calls, calls that couldn't be served in
+live readiness list; an admin without `businesses.manage` sees only some checks, so the card says so and shows no
+percent or bar); after live it starts with How it's running (AI receptionist, answering calls, calls that couldn't be served in
 the last 7 days, transfers to a person, phone numbers, integrations, the last test call; a fact the page couldn't read
 says "Not available") and Plan and usage. Business information and Verification follow. The right column has four stat
 cards (before live owner, plan, phone number and calls; after live calls, open support tickets, open alerts and plan),
@@ -604,7 +605,8 @@ What each section shows and what an admin can do there:
   business asks first, because what is saved applies from its next call (BIZ-06, COM-04). A change whose audit row
   failed says so in the notice (BIZ-17). **Manage** (in the more menu, with `businesses.lifecycle`, not on a canceled
   business) holds Suspend now or Reactivate, and Cancel at end of month or Undo cancellation; each opens the same
-  confirm dialog with a reason as before (they used to be a card at the bottom of Overview).
+  confirm dialog as before, with a reason for Suspend now and Cancel at end of month (they used to be a card at the
+  bottom of Overview).
 - **Edit buttons:** once setup is finished, a card's Edit button opens the setup wizard at that card's step
   (`/businesses/<id>/setup/<step>`; an unknown step opens where setup resumes): Business information (Business), About
   & hours and services (Hours & services), Identity & voice, FAQs and Policies (AI receptionist), Setup choices (Phone &

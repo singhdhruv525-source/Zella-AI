@@ -19,8 +19,10 @@ let pass = 0, fail = 0;
 const check = (ok, name) => { if (ok) { pass++; console.log("PASS " + name); } else { fail++; console.log("FAIL " + name); } };
 // A section that throws (a stale selector, a timeout) counts as one failure and the run goes on, so one page's change
 // never hides every check after it. B2_ONLY=B2-08 runs one section.
+let ran = 0;
 const section = async (name, fn) => {
   if (process.env.B2_ONLY && process.env.B2_ONLY !== name) return;
+  ran++;
   try { await fn(); } catch (e) { fail++; console.log(`FAIL ${name} stopped: ${String(e.message).split("\n")[0]}`); }
 };
 const FAIL500 = { status: 500, json: { error: "Something went wrong" } };
@@ -392,8 +394,9 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await bizProblem(p); await p.waitForSelector("text=Problem Biz"); await p.keyboard.press("Escape");
     check(asked.at(-1)?.problem === true && asked.at(-1)?.page === 0, `B2-08 the problem filter starts again at page 0 (${JSON.stringify(asked.at(-1))})`);
     await p.fill(BIZ_SEARCH, "sam"); await p.waitForFunction(() => document.querySelector("[data-list-footer] button[aria-label='Next page']")?.disabled);
-    check(await p.isVisible("text=Problem Biz") && await p.isDisabled(`${BIZ_FOOT} button[aria-label='Next page']`),
-      "B2-08 while a new search loads, the pager is off for the earlier result");
+    check(await p.isVisible("text=Problem Biz") && await p.isDisabled(`${BIZ_FOOT} button[aria-label='Next page']`)
+      && await p.evaluate(() => document.querySelector("section[aria-label=Businesses] tbody")?.inert === true),
+      "B2-08 while a new search loads, the pager and the earlier rows are off");
     await p.waitForSelector("text=Searched Biz");
     check(asked.at(-1)?.q === "sam" && asked.at(-1)?.page === 0 && !asked.some((x) => x.q && x.page !== 0), `B2-08 the search asks the server from page 0 (${JSON.stringify(asked.at(-1))})`);
     check(!(await p.isDisabled(`${BIZ_FOOT} button[aria-label='Next page']`)), "B2-08 the pager is back once the search's own result is shown");
@@ -472,6 +475,8 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
 
   });
   await b.close();
+  // a B2_ONLY that names no section ran nothing: that is a failure, never a green run
+  if (!ran) { fail++; console.log(`FAIL no section ran${process.env.B2_ONLY ? ` (B2_ONLY=${process.env.B2_ONLY} names none)` : ""}`); }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

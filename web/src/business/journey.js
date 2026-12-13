@@ -4,6 +4,7 @@
 // next step never says "every check is done" or "all set" while a step wasn't checked (UX-1, BIZ-5, NN-11). The bar's
 // Next and the card always name the same step: both come from firstOpen. Pure: web/tests/businessJourney.test.mjs.
 import { goLiveRows } from "./goLiveReadiness.js";
+import { viewerZone } from "../lib/time.js";
 
 // each step and the go live check keys it is made of; a check the journey doesn't list (payment, or one the server
 // adds later) belongs to the last step before going live. Live comes from the server's live flag.
@@ -43,7 +44,9 @@ export function checksOf(data) {
   const g = goLiveRows(ladder, list);
   const marked = b.onboarding_status === "active" && !state;   // the server's own word: marked live
   const live = (g ? g.live : marked) && !state;
-  return { rows: g ? g.rows : null, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status), marked, cancelAt: !state && b.cancel_at ? b.cancel_at : null };
+  // without businesses.manage (or from an older server) only the ladder's checks come back: those rows are partial,
+  // never the full checklist (CodeAnt on #804, UX-1)
+  return { rows: g ? g.rows : null, partial: Boolean(g) && !list, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status), marked, cancelAt: !state && b.cancel_at ? b.cancel_at : null };
 }
 
 // One honest status for a business marked live (design review and screen 1 review, 1 Dec 2026): the coral Live only
@@ -67,7 +70,8 @@ export function statusOf(checks, receptionist) {
     s = rows.length ? { label: "Marked live, not answering", tone: "warning" } : { label: "Marked live, checks not shown", tone: "neutral" };
   } else return null;
   if (!checks.cancelAt) return s;
-  const day = new Date(checks.cancelAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  // in the viewer's own day, as the page's banner says it (formatDate), never UTC's
+  const day = new Date(checks.cancelAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: viewerZone() });
   return { label: `${s.label}, cancels ${day}`, tone: "warning" };
 }
 

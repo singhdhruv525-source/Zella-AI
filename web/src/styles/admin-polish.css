@@ -168,7 +168,7 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
   color: var(--zella-danger);
 }
 .owner-app .bd-row-actions { display: flex; align-items: center; gap: var(--zella-space-2); }
-html[data-zella-theme="zella"] .owner-app :is(.wiz-link-danger.bd-inline, .bd-row-actions .wiz-link-danger) { border-radius: 999px; }
+html[data-zella-theme="zella"] .owner-app :is(.wiz-link-danger.bd-inline, .bd-row-actions .wiz-link-danger) { border-radius: var(--zella-radius-control); }
 
 /* ---------- A13: the confirm box for a dangerous action keeps its normal border; only its button is red ---------- */
 html:has(.owner-app) .bd-confirm.danger { border-color: var(--zella-border); }

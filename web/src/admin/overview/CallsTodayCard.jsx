@@ -41,7 +41,7 @@ export default function CallsTodayCard({ data, status, strip = [] }) {
                     <BarChart data={data.slices} margin={{ left: 0, right: 0, top: 4 }}>
                       <CartesianGrid vertical={false} strokeDasharray="3 3" />
                       <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={10} interval="preserveStartEnd" minTickGap={8} tickFormatter={(v) => (v.length > 10 ? `${v.slice(0, 9)}…` : v)} />
-                      <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
+                      <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
                       <Bar dataKey="calls" radius={6} maxBarSize={44} isAnimationActive={false}>
                         {data.slices.map((s, i) => <Cell key={s.key} fill={i === 0 ? "var(--primary)" : QUIET} />)}
                       </Bar>
