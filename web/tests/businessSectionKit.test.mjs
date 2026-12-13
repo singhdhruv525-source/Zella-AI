@@ -254,7 +254,7 @@ test("Configuration tab: the kit's Settings layout with Modules, Industry record
 test("AI receptionist tab: the kit's Settings layout, Edit in setup on each card, missing values said, the strip before live", () => {
   const tab = src("business/ReceptionistTab.jsx");
   assert.match(tab, /<SettingsLayout /);
-  for (const id of ["bd-rc-identity", "bd-rc-about", "bd-rc-services", "bd-rc-faqs", "bd-rc-policies", "bd-rc-rules", "bd-rc-routing", "bd-rc-callers", "bd-rc-languages", "bd-rc-voice"]) {
+  for (const id of ["bd-rc-identity", "bd-rc-about", "bd-rc-services", "bd-rc-faqs", "bd-rc-policies", "bd-rc-rules", "bd-rc-details", "bd-rc-languages", "bd-rc-voice"]) {
     assert.match(tab, new RegExp(`"${id}"`), id);
   }
   // the same setup steps as before: receptionist and operations
@@ -671,4 +671,21 @@ test("Activity density: the newest four, the rest behind All activity, system re
   assert.match(tab, /aria-pressed=\{system\}/);
   assert.match(tab, /\{all \? "Show the newest 4" : `All activity \(\$\{list\.length\}\)`\}/);
   assert.match(tab, /title=\{formatDateTime\(log\.created_at\)\}/);
+});
+
+test("AI receptionist density: six sections and Details, hours in one sentence, badges only where the mock-up has them", () => {
+  const tab = src("business/ReceptionistTab.jsx");
+  assert.match(tab, /\["Hours", hoursSentence\(kb\.hours\), true\]/);
+  assert.match(tab, /\["Greeting", voice\.greeting, true\]/);
+  assert.match(tab, /\["Service area", kb\.service_area, true\]/);
+  assert.doesNotMatch(tab, /DAYS\.map/);
+  // Call routing, What callers get, Languages and Voice in one Details fold
+  assert.match(tab, /<Details title="Details" note="Call routing, what callers get, languages and voice">/);
+  assert.match(tab, /\{ id: "bd-rc-details", icon: "tune", label: "Details" \}/);
+  // before live, empty Services and Policies wait until there is something to show
+  assert.match(tab, /const showServices = !before \|\| Boolean\(kb\.services\?\.length\);/);
+  assert.match(tab, /formatPhone\(esc\.transfer_to\.phone\)/);
+  assert.match(src("business/ReceptionistCards.jsx"), /\["Transfer number", phone\(routing\.transfer_number\)\]/);
+  const kit = src("business/kit.jsx");
+  assert.match(kit, /<Missing badge=\{missingBadge && flag === true\} \/>/);
 });

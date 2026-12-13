@@ -36,14 +36,15 @@ export function Missing({ badge = false, children = "Not set" }) {
   return badge ? <StatusBadge tone="warning">{children}</StatusBadge> : <span className="tw:text-muted-foreground">{children}</span>;
 }
 
-// rows: [label, value]; a value that is empty shows Missing. missingBadge: before live, missing values are badges.
+// rows: [label, value, flag]; a value that is empty shows Missing. missingBadge: before live, a missing value whose row
+// is flagged (true) is a badge, as the mock-up marks only the fields go live needs; the others say Not set quietly.
 export function Facts({ rows, missingBadge = false }) {
   return (
     <dl className="tw:m-0 tw:grid tw:grid-cols-1 tw:gap-x-6 tw:gap-y-1 tw:text-sm tw:sm:grid-cols-[minmax(120px,auto)_minmax(0,1fr)] tw:sm:gap-y-3">
-      {rows.map(([k, v]) => (
+      {rows.map(([k, v, flag]) => (
         <div key={k} className="tw:contents">
           <dt className="tw:text-muted-foreground tw:max-sm:mt-2">{k}</dt>
-          <dd className="tw:m-0 tw:min-w-0 tw:break-words">{v === null || v === undefined || v === "" ? <Missing badge={missingBadge} /> : v}</dd>
+          <dd className="tw:m-0 tw:min-w-0 tw:break-words">{v === null || v === undefined || v === "" ? <Missing badge={missingBadge && flag === true} /> : v}</dd>
         </div>
       ))}
     </dl>

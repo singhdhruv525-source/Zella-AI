@@ -2,12 +2,14 @@
 // kit's section cards. The page describes a test call; it never places one.
 import { navigate } from "../router";
 import { formatDateTime } from "../ownerFormat";
+import { formatPhone } from "../lib/format.js";
 import { humanize } from "../copy/labels";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { BodyState, Facts, Section } from "./kit";
 
 const yesNo = (v) => (v ? "Yes" : "No");
+const phone = (n) => (n ? formatPhone(n) || n : "");
 
 export function RoutingCard({ routing }) {
   if (!routing) return null;
@@ -16,8 +18,8 @@ export function RoutingCard({ routing }) {
       action={<Button type="button" variant="outline" size="sm" onClick={() => navigate("/ai-phone/receptionists")}>Open call routing</Button>}>
       <Facts rows={[
         ["Put callers through", yesNo(routing.transfer_enabled)],
-        ["Transfer number", routing.transfer_number],
-        ["Fallback number", routing.fallback_number],
+        ["Transfer number", phone(routing.transfer_number)],
+        ["Fallback number", phone(routing.fallback_number)],
         ["Route", humanize(routing.transfer_route)],
         ["Only during opening hours", yesNo(routing.transfer_open_hours_only)],
         ["Opening hours saved", yesNo(routing.has_hours)],

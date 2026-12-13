@@ -12,9 +12,10 @@ import { Icon } from "@/Icon";
 import { VoicePanel } from "../settings/VoicePanel";
 import { LanguagesCard } from "./LanguagesCard";
 import { CallersGetCard, RoutingCard } from "./ReceptionistCards";
-import { label, DAYS, POLICY_LABELS } from "./shared";
-import { Facts, Missing, Section, SettingsLayout, Tags, ToDo } from "./kit";
-import { sectionTodo, wentLive } from "./sectionKit.js";
+import { label, POLICY_LABELS } from "./shared";
+import { formatPhone } from "../lib/format.js";
+import { Details, Facts, Missing, Section, SettingsLayout, Tags, ToDo } from "./kit";
+import { hoursSentence, sectionTodo, wentLive } from "./sectionKit.js";
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
@@ -22,20 +23,20 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
   const [languagesSaved, setLanguagesSaved] = useState(0);
   const before = !wentLive(b);
   const services = term("services");
+  const faqs = kb.faqs ?? [];
+  const policies = Object.entries(kb.policies || {});
+  // before live, empty Services and Policies wait until there is something to show (owner-approved density)
+  const showServices = !before || Boolean(kb.services?.length);
+  const showPolicies = !before || policies.length > 0;
   const sections = [
     { id: "bd-rc-identity", icon: "record_voice_over", label: "Identity and voice" },
     { id: "bd-rc-about", icon: "schedule", label: "About and hours" },
-    { id: "bd-rc-services", icon: "design_services", label: services },
+    ...(showServices ? [{ id: "bd-rc-services", icon: "design_services", label: services }] : []),
     { id: "bd-rc-faqs", icon: "quiz", label: "FAQs" },
-    { id: "bd-rc-policies", icon: "policy", label: "Policies" },
+    ...(showPolicies ? [{ id: "bd-rc-policies", icon: "policy", label: "Policies" }] : []),
     { id: "bd-rc-rules", icon: "rule", label: "Rules" },
-    ...(data?.routing ? [{ id: "bd-rc-routing", icon: "phone_forwarded", label: "Call routing" }] : []),
-    ...(data?.deliveries ? [{ id: "bd-rc-callers", icon: "fact_check", label: "What callers get" }] : []),
-    { id: "bd-rc-languages", icon: "translate", label: "Languages" },
-    { id: "bd-rc-voice", icon: "graphic_eq", label: "Voice" },
+    { id: "bd-rc-details", icon: "tune", label: "Details" },
   ];
-  const faqs = kb.faqs ?? [];
-  const policies = Object.entries(kb.policies || {});
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
       {before && (
@@ -46,26 +47,23 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
         <Section id="bd-rc-identity" title="Identity and voice" description="How the AI receptionist introduces itself." action={edit("receptionist", "Edit in setup", true)}>
           <Facts missingBadge={before} rows={[
             ["Status", <StatusBadge key="status" tone={r.status === "active" ? "success" : "neutral"}>{r.status === "active" ? "Live" : "Off, not connected"}</StatusBadge>],
-            ["Name", r.name],
+            ["Name", r.name, true],
             ["Personality", cap(r.personality)],
-            ["Language at setup", voice.language ? label(voice.language) : ""],
-            ["Greeting", voice.greeting],
-            ["Extra instructions", r.tone],
+            ["Language", voice.language ? label(voice.language) : ""],
+            ["Greeting", voice.greeting, true],
+            ...(r.tone ? [["Extra instructions", r.tone]] : []),
           ]} />
         </Section>
 
         <Section id="bd-rc-about" title="About and hours" description="What the AI receptionist may say about the business." action={edit("operations", "Edit in setup", true)}>
           <Facts missingBadge={before} rows={[
             ["Description", kb.about],
-            ["Service area", kb.service_area],
-            ...DAYS.map(([day, name]) => {
-              const h = kb.hours?.[day];
-              return [name, h?.closed ? "Closed" : h?.open ? `${h.open} to ${h.close}` : ""];
-            }),
+            ["Service area", kb.service_area, true],
+            ["Hours", hoursSentence(kb.hours), true],
           ]} />
         </Section>
 
-        <Section id="bd-rc-services" flush={Boolean(kb.services?.length)} title={services} description={`${kb.services?.length || 0} added`} action={edit("operations", "Edit in setup", true)}>
+        {showServices && <Section id="bd-rc-services" flush={Boolean(kb.services?.length)} title={services} description={`${kb.services?.length || 0} added`} action={edit("operations", "Edit in setup", true)}>
           {kb.services?.length ? (
             <Table>
               <TableHeader><TableRow><TableHead className="tw:ps-6">Name</TableHead><TableHead>Price</TableHead><TableHead>Duration</TableHead><TableHead className="tw:pe-6">Description</TableHead></TableRow></TableHeader>
@@ -81,7 +79,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
               </TableBody>
             </Table>
           ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No {services.toLowerCase()} added yet.</p>}
-        </Section>
+        </Section>}
 
         <Section id="bd-rc-faqs" title="FAQs" description={faqs.length ? `${faqs.length} added` : "No approved answers yet"} action={edit("receptionist", "Edit in setup", true)}>
           {faqs.length ? (
@@ -99,11 +97,11 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
           ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Until FAQs are added, the AI receptionist takes a message for every question it can't answer.</p>}
         </Section>
 
-        <Section id="bd-rc-policies" title="Policies" action={edit("receptionist", "Edit in setup", true)}>
+        {showPolicies && <Section id="bd-rc-policies" title="Policies" action={edit("receptionist", "Edit in setup", true)}>
           {policies.length
             ? <Facts rows={policies.map(([k, v]) => [POLICY_LABELS[k] ?? k, v])} />
             : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No policies added yet.</p>}
-        </Section>
+        </Section>}
 
         <Section id="bd-rc-rules" title="Rules" description="What it may do, when it hands over, and what it must never do." action={edit("receptionist", "Edit in setup", true)}>
           <div className="tw:flex tw:flex-col tw:gap-4 tw:text-sm">
@@ -117,7 +115,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
               <p className="tw:m-0 tw:mt-2 tw:text-muted-foreground">
                 Transfers to {label(esc.transfer_to?.type || "owner")}
                 {esc.transfer_to?.name ? ` (${esc.transfer_to.name})` : ""}
-                {esc.transfer_to?.phone ? ` at ${esc.transfer_to.phone}` : ""}
+                {esc.transfer_to?.phone ? ` at ${formatPhone(esc.transfer_to.phone) || esc.transfer_to.phone}` : ""}
               </p>
             </div>
             <div>
@@ -127,12 +125,16 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
           </div>
         </Section>
 
-        <RoutingCard routing={data?.routing} />
-        <CallersGetCard deliveries={data?.deliveries} />
-
-        {/* the panels the business's own Settings use too (ARC-7), in kit cards (components/zv/SettingsParts.jsx) */}
-        <div id="bd-rc-languages" tabIndex={-1} className="tw:min-w-0 tw:scroll-mt-4 tw:outline-none"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>
-        <div id="bd-rc-voice" tabIndex={-1} className="tw:min-w-0 tw:scroll-mt-4 tw:outline-none"><VoicePanel key={languagesSaved} businessId={businessId} /></div>
+        {/* what the section keeps but doesn't lead with: routing and delivery diagnostics, and the language and voice
+            panels the business's own Settings use too (ARC-7), folded (owner-approved density, 13 Dec 2026) */}
+        <div id="bd-rc-details" tabIndex={-1} className="tw:min-w-0 tw:scroll-mt-4 tw:outline-none">
+          <Details title="Details" note="Call routing, what callers get, languages and voice">
+            <RoutingCard routing={data?.routing} />
+            <CallersGetCard deliveries={data?.deliveries} />
+            <div id="bd-rc-languages" className="tw:min-w-0"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>
+            <div id="bd-rc-voice" className="tw:min-w-0"><VoicePanel key={languagesSaved} businessId={businessId} /></div>
+          </Details>
+        </div>
       </SettingsLayout>
     </div>
   );
