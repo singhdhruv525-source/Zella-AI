@@ -166,3 +166,8 @@ test("CodeAnt on #804: transfers routed to the fallback number need the fallback
   assert.equal(r({ transfer_enabled: true, transfer_route: "fallback", transfer_number: "+15555550100", fallback_number: null }).text, "On, but no fallback number is saved");
   assert.equal(r({ transfer_enabled: true, transfer_route: "primary", transfer_number: null, fallback_number: "+15555550101" }).text, "On, but no transfer number is saved");
 });
+
+test("#810's activation.lastTestAvailable: false makes the test call row Not available, whatever the checklist says", () => {
+  const r = row({ activation: { available: true, lastTest: null, lastTestAvailable: false, report: { checks: [{ key: "test_call", ok: false }] } } }, "test_call");
+  assert.equal(r.text, "Not available");
+});

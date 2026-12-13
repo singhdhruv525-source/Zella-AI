@@ -357,7 +357,7 @@ test("CodeAnt on #804: a failed Refresh still reads Recent calls and the staff n
 
 test("CodeAnt on #804: the readiness card never says no test call when the activation report isn't shown", () => {
   const cards = src("business/OverviewCards.jsx");
-  assert.match(cards, /Last test call: \{partial \? "not shown to you" : activation\?\.lastTest \? /);
+  assert.match(cards, /Last test call: \{partial \? "not shown to you" : activation\?\.lastTestAvailable === false \? "not available" : activation\?\.lastTest \? /);
 });
 
 test("CodeAnt on #804: Refresh reads the Calls tab's own list again (each page reload, as Recent calls)", () => {
@@ -417,4 +417,18 @@ test("CodeAnt on #804: the readiness card also says a failed readiness read as n
 test("CodeAnt on #804: Refresh also reads the invitation email switch again", () => {
   const page = src("BusinessDetails.jsx");
   assert.match(page, /const refresh = \(\) => \{ load\(\); locs\.reload\(\); billRead\.reload\(\); switchRead\.reload\?\.\(\); \};/);
+});
+
+test("#810's alerts.countExact: true shows the exact count even at 10, false shows 10+, absent keeps the full-page guess", () => {
+  const tile = (extra, count, rows) => liveTiles({ alerts: { available: true, count, rows: [...Array(rows)].map((_, i) => ({ id: `a${i}` })), ...extra } })[2].value;
+  assert.equal(tile({ countExact: true }, 10, 10), "10");
+  assert.equal(tile({ countExact: false }, 10, 10), "10+");
+  assert.equal(tile({ countExact: false }, 4, 4), "4+");
+  assert.equal(tile({}, 10, 10), "10+");
+  assert.equal(tile({}, 4, 4), "4");
+});
+
+test("#810's activation.lastTestAvailable: false says the last test call isn't available, never none yet", () => {
+  const cards = src("business/OverviewCards.jsx");
+  assert.match(cards, /Last test call: \{partial \? "not shown to you" : activation\?\.lastTestAvailable === false \? "not available" : activation\?\.lastTest \? /);
 });
