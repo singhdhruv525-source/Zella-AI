@@ -277,7 +277,7 @@ export function ReportsPage({ workspace, refreshKey }) {
 
   const r = useMemo(() => {
     if (!data) return null;
-    const answered = data.calls.filter((c) => isAnswered(c.status));
+    const answered = data.calls.filter((c) => isAnswered(c));
     const ai = data.calls.filter((c) => c.ai_handled);
     const missed = data.calls.filter((c) => c.status === "missed");
     const timed = answered.filter((c) => c.duration_seconds);

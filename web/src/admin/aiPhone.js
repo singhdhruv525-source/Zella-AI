@@ -343,12 +343,14 @@ export function failureWords(code) {
 }
 export function callResult(row) {
   if (row?.transfer_status === "failed" || row?.transfer_status === "no_one_available") return { word: "Transfer didn't connect", tone: "amb" };
-  if (row?.status === "completed" || row?.status === "answered") return { word: "Answered", tone: "ok" };
+  // "Answered" only from the server's flag (zella_call_answered, D-286); a picked-up call still going is in progress
+  if (row?.status === "completed") return row.answered === true ? { word: "Answered", tone: "ok" } : row.answered === false ? { word: "Not answered", tone: "grey" } : { word: "Ended", tone: "grey" };
   if (row?.status === "failed") return { word: "Failed", tone: "red" };
   if (row?.status === "missed") return { word: "Missed", tone: "amb" };
   return { word: "In progress", tone: "grey" };
 }
-export const CALL_FILTERS = [["all", "All"], ["completed", "Answered"], ["failed", "Failed"], ["missed", "Missed"], ["inbound", "Inbound"], ["outbound", "Outbound"]];
+// "completed" filters the status (the call ended normally), which is not the same as answered (D-286)
+export const CALL_FILTERS = [["all", "All"], ["completed", "Completed"], ["failed", "Failed"], ["missed", "Missed"], ["inbound", "Inbound"], ["outbound", "Outbound"]];
 export const periodWords = (days) => (days === 1 ? "last 24 hours" : `last ${n(days)} days`);
 export function callFilterArgs(key) {
   return {

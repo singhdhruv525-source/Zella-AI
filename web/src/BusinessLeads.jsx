@@ -368,7 +368,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
   const { data, loading, reload } = useLoad(async () => {
     if (!person) return null;
     const [calls, tasks, cbs] = await Promise.all([
-      supabase.from("calls_view").select("id, status, started_at, created_at, duration_seconds, ai_handled, summary, needs_human").eq("customer_id", person.id).order("created_at", { ascending: false }).limit(10),
+      supabase.from("calls_view").select("id, status, answered, started_at, created_at, duration_seconds, ai_handled, summary, needs_human").eq("customer_id", person.id).order("created_at", { ascending: false }).limit(10),
       supabase.from("crm_tasks").select("*").eq("customer_id", person.id).eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).limit(20),
       supabase.from("callbacks").select("*").eq("customer_id", person.id).not("status", "in", "(completed,cancelled)").order("due_at").limit(10),
     ]);
@@ -515,7 +515,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
               <li key={c.id}>
                 <span className="ba-thread-icon"><Icon name={c.status === "missed" ? "phone_missed" : "call"} size="sm" /></span>
                 <div>
-                  <strong>{c.status === "missed" ? "Missed call" : !isAnswered(c.status) ? `Call: ${callResult(c.status).label.toLowerCase()}` : c.ai_handled ? "Answered by the AI receptionist" : "Answered by the team"}</strong>
+                  <strong>{c.status === "missed" ? "Missed call" : !isAnswered(c) ? `Call: ${callResult(c).label.toLowerCase()}` : c.ai_handled ? "Answered by the AI receptionist" : "Answered by the team"}</strong>
                   <small>{when(c.started_at ?? c.created_at, tz)}, {clock(c.duration_seconds)}</small>
                   {c.summary && <small>{c.summary}</small>}
                 </div>
