@@ -9,11 +9,12 @@
 -- the audit row. The Stripe sync is unchanged: it is a trigger on businesses (zella_stripe_cancel.sql).
 -- NEW: public.zella_continue_plan_link(p_business_id uuid, p_cancel_at timestamptz, p_continue boolean, p_user_agent text)
 --   returns jsonb {status, businessName?, cancelAt?, timeZone?}. status: invalid (no such business), ended (already
---   cancelled), already_continued (nothing scheduled, or another request continued it first), outdated (a newer
+--   cancelled, or its cancellation date has passed and the cancellation job hasn't run yet), already_continued
+--   (nothing scheduled, or another request continued it first), outdated (a newer
 --   cancellation than the link's), scheduled (preview), continued.
 -- WHO CAN DO WHAT AFTER: only the service role calls it (the edge function, after it has checked the signed link and the
 -- rate limits). anon and signed-in users can't. Nothing else changes.
--- VERSION GUARD (DB-3): the function must not exist yet, or have exactly this file's body (615ae9f80b77b0b11e7ff8ee8622de0a).
+-- VERSION GUARD (DB-3): the function must not exist yet, or have exactly this file's body (e411a69f97a62109d87795cac010bdb8).
 -- VERIFY: select md5(prosrc) from pg_proc where oid = 'public.zella_continue_plan_link(uuid,timestamptz,boolean,text)'::regprocedure;
 begin;
 do $$ begin
@@ -26,7 +27,7 @@ do $$
 declare v text;
 begin
   select md5(prosrc) into v from pg_proc where oid = to_regprocedure('public.zella_continue_plan_link(uuid,timestamptz,boolean,text)');
-  if v is not null and v <> '615ae9f80b77b0b11e7ff8ee8622de0a' then raise exception 'VERSION_MISMATCH: public.zella_continue_plan_link'; end if;
+  if v is not null and v <> 'e411a69f97a62109d87795cac010bdb8' then raise exception 'VERSION_MISMATCH: public.zella_continue_plan_link'; end if;
 end $$;
 
 create or replace function public.zella_continue_plan_link(p_business_id uuid, p_cancel_at timestamptz, p_continue boolean,
@@ -46,6 +47,8 @@ begin
   if b.cancelled_at is not null then return jsonb_build_object('status', 'ended', 'businessName', b.name); end if;
   if b.cancel_at is null then return jsonb_build_object('status', 'already_continued', 'businessName', b.name); end if;
   if b.cancel_at <> p_cancel_at then return jsonb_build_object('status', 'outdated', 'businessName', b.name); end if;
+  -- the date has passed: the plan has ended even if the cancellation job hasn't run yet (Stripe ended it already)
+  if b.cancel_at <= now() then return jsonb_build_object('status', 'ended', 'businessName', b.name); end if;
   if not p_continue then
     -- the business's zone, so the page says the end on the business's clock and names it
     return jsonb_build_object('status', 'scheduled', 'businessName', b.name, 'cancelAt', b.cancel_at, 'timeZone', b.timezone);
