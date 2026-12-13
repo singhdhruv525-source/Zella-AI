@@ -40,7 +40,8 @@ test("the shell reads the step from the address and the wizard opens at it", () 
 
 test("Edit buttons: only with businesses.manage, once setup is finished, never on a canceled business; a live one confirms first", () => {
   const page = src("BusinessDetails.jsx");
-  assert.match(page, /const edit = \(step, text = "Edit"\) => \(canManage && !isCancelled && setupDone/);
+  // the same gate; kit: the Overview's kit cards draw the kit's outline button (owner-approved mock-up, 13 Dec 2026)
+  assert.match(page, /const edit = \(step, text = "Edit", kit = false\) => \(canManage && !isCancelled && setupDone/);
   assert.match(page, /if \(isLive\) setPending\("editLive"\); else onOpenSetup\(id, step\)/);
   assert.match(page, /onOpenSetup\(b\.id, setupStep\)/);   // the live confirm keeps the step
   // every step an Edit button names is a real wizard step
@@ -57,11 +58,13 @@ test("Manage menu: lifecycle actions in the header, only with businesses.lifecyc
   const page = src("BusinessDetails.jsx");
   assert.match(page, /const manageItems = !isCancelled && canLifecycle \? \[/);
   for (const k of ["reactivate", "suspend", "undo", "cancel"]) assert.match(page, new RegExp(`run: \\(\\) => setPending\\("${k}"\\)`), k);
-  // Manage sits in the top tabs header band (owner decision MA6); compact or on a phone it also holds Edit setup and Refresh
-  assert.match(page, /menu=\{\{ items: manageItems, disabled: busy \}\}/);
-  const shell = src("ui/TopTabs.jsx");
-  assert.match(shell, /const menuItems = \[\.\.\.folded\.menu, \.\.\.\(menu\?\.items \?\? \[\]\)\];/);
-  assert.match(shell, /<ManageMenu items=\{menuItems\} disabled=\{menu\?\.disabled\}/);
+  // Manage sits in the header card's more menu (owner-approved kit mock-up, 13 Dec 2026), after Refresh; every item is off
+  // while an action saves
+  assert.match(page, /const menu = \[\{ key: "refresh", [^\n]*run: refresh \}, \.\.\.manageItems\];/);
+  assert.match(page, /<BusinessHeader [\s\S]*?menu=\{menu\} busy=\{busy\}/);
+  const header = src("business/BusinessHeader.jsx");
+  assert.match(header, /aria-label="Manage this business"/);
+  assert.match(header, /<DropdownMenuItem variant=\{it\.danger \? "destructive" : "default"\} disabled=\{busy \|\| it\.disabled\} onSelect=\{it\.run\}/);
   assert.doesNotMatch(src("business/OverviewTab.jsx"), /Manage business/);
   const menu = src("business/ManageMenu.jsx");
   for (const attr of ['aria-haspopup="menu"', "aria-expanded={open}", 'role="menu"', 'role="menuitem"', '"Escape"', "ArrowDown", "Home", "End"]) assert.ok(menu.includes(attr), attr);

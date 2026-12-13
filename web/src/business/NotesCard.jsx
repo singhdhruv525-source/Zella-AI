@@ -54,7 +54,7 @@ export default function NotesCard({ businessId }) {
                 </label>
                 <div className="bd-note-actions">
                   <span className="op-muted">{draft.length} of {MAX}</span>
-                  <button type="button" className="owner-primary-button op-small" onClick={add} disabled={busy || !draft.trim()}>
+                  <button type="button" className="owner-secondary-button op-small" onClick={add} disabled={busy || !draft.trim()}>
                     {busy ? "Saving…" : "Add note"}
                   </button>
                 </div>

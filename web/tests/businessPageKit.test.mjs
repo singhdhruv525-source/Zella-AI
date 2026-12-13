@@ -186,3 +186,52 @@ test("stat cards: before live owner, plan, number and calls; after live calls, o
   assert.equal(liveTiles({ tickets: [] })[1].note, "None open");
   assert.equal(liveTiles({ alerts: { available: true, count: 3 } })[2].tone, "warning");
 });
+
+// ---------------------------------------------------------------- the wiring
+test("the header card: badges and Edit setup from headerView, Manage only with businesses.lifecycle, the same confirms", () => {
+  const d = src("BusinessDetails.jsx"), h = src("business/BusinessHeader.jsx");
+  assert.match(d, /const view = headerView\(data, \{ canManage, canLifecycle \}\);/);
+  assert.match(h, /\{view\.badges\.map\(\(x\) => <StatusBadge key=\{x\.label\} tone=\{x\.tone\}>\{x\.label\}<\/StatusBadge>\)\}/);
+  assert.match(h, /\{edit && \(/, "no Edit setup when headerView hides it");
+  assert.match(h, /variant=\{edit\.primary \? "default" : "outline"\}/);
+  // the Manage items are added only with businesses.lifecycle, and each opens its confirm dialog
+  assert.match(d, /const manageItems = !isCancelled && canLifecycle \? \[/);
+  assert.match(d, /\.\.\.manageItems\];/);
+  for (const k of ["reactivate", "suspend", "undo", "cancel"]) assert.match(d, new RegExp(`run: \\(\\) => setPending\\("${k}"\\)`), k);
+  // the live business still confirms before setup opens
+  assert.match(d, /onEdit=\{\(\) => openSetup\(\)\}/);
+  assert.match(d, /if \(isLive\) setPending\("editLive"\); else onOpenSetup\(id, step\)/);
+});
+
+test("the tab row: WAI-ARIA ids, the hint in the name, a dot that is hidden from screen readers", () => {
+  const h = src("business/BusinessHeader.jsx");
+  assert.match(h, /role="tab" id=\{`bd-tab-\$\{t\.slug\}`\}/);
+  assert.match(h, /aria-selected=\{on\} aria-controls=\{`bd-panel-\$\{t\.slug\}`\} aria-label=\{t\.name\} tabIndex=\{on \? 0 : -1\}/);
+  assert.match(h, /\{t\.dot && <span className=\{cn\("tw:size-1\.5 tw:shrink-0 tw:rounded-full", DOT\[t\.dot\]\)\} aria-hidden="true" \/>\}/);
+  assert.match(src("BusinessDetails.jsx"), /role="tabpanel" id=\{`bd-panel-\$\{t\.slug\}`\} aria-labelledby=\{`bd-tab-\$\{t\.slug\}`\}/);
+  // the row scrolls inside the card, never the page (UX-21)
+  assert.match(h, /className="tw:overflow-x-auto tw:border-t/);
+  assert.doesNotMatch(src("BusinessDetails.jsx"), /groupedTabs\(tabs\)\.map/, "no group names");
+});
+
+test("the Overview: the setup layout leads with Ready to go live, the live one with How it's running and Recent calls", () => {
+  const ov = src("business/OverviewTab.jsx");
+  assert.match(ov, /const live = b\.onboarding_status === "active";/);
+  assert.match(ov, /\{live \? <><HealthCard data=\{data\} \/><PlanUsageCard data=\{data\} onBilling=\{\(\) => setTab\("billing"\)\} \/><\/> : <ReadyCard data=\{data\} checks=\{checks\} \/>\}/);
+  assert.match(ov, /\{live && <RecentCallsCard businessId=\{businessId\} onAll=\{\(\) => setTab\("calls"\)\} \/>\}/);
+  assert.match(ov, /\{activityShown && <ActivityCard rows=\{data\.activity\} onAll=\{\(\) => setTab\("activity"\)\} \/>\}/);
+  assert.match(src("BusinessDetails.jsx"), /activityShown: tabs\.some\(\(t\) => t\.slug === "activity"\),/);
+  assert.match(ov, /tw:lg:grid-cols-\[minmax\(0,1fr\)_minmax\(0,2fr\)\]/);
+});
+
+test("Recent calls: the Calls tab's read, its own loading, empty and error states, and no caller fields drawn", () => {
+  const ov = src("business/OverviewTab.jsx");
+  const card = ov.slice(ov.indexOf("function RecentCallsCard"), ov.indexOf("const LATEST"));
+  assert.match(card, /rpc\("zella_admin_calls", recentCallsArgs\(businessId\)\)/);
+  assert.match(card, /const state = recentCallsState\(read\);/);
+  assert.match(card, /state === "loading" && /);
+  assert.match(card, /state === "error" && [\s\S]*<StateView state="error" title="Recent calls didn't load"[^>]*onRetry=\{read\.reload\}/);
+  assert.match(card, /state === "empty" && [\s\S]*<StateView state="empty" title="No calls yet"/);
+  assert.match(card, /recentCallRows\(read\.data\.rows\)/);
+  assert.doesNotMatch(card, /\.caller|\.number|from_number|to_number/, "only the mapped rows are drawn");
+});
