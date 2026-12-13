@@ -96,3 +96,11 @@ test("CodeAnt on #801: every search field's edge is the control line, Settings' 
   assert.ok(rule, "the search edge rule");
   for (const c of [".owner-search", ".ba-search", ".zs-search"]) assert.ok(rule[1].split(",").map((s) => s.trim()).includes(c), c);
 });
+
+test("CodeAnt on #801: the phone's round Quick actions button stays a circle in the kit look", () => {
+  // the control corner rule names .ba-btn with a heavier selector than phone-nav.css's .pn-action .pn-round
+  const rule = css.match(/:is\(([^)]*\.ba-btn[^)]*)\)([^{]*)\{\s*border-radius:\s*var\(--zella-radius-control\);/);
+  assert.ok(rule, "the control corner rule");
+  assert.match(rule[2], /:not\(\.pn-round\)/);
+  assert.match(readFileSync(new URL("../src/styles/phone-nav.css", import.meta.url), "utf8"), /\.pn-action \.pn-round \{[^}]*border-radius: 999px/);
+});
