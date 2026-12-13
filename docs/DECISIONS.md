@@ -341,7 +341,7 @@ Not found (no record anywhere).
 
 ### D-13
 
-**Retention periods (with D-27).** Recording stays off until legal review. Recordings 90 days (owner, 18 Nov 2026; was 30 days), transcripts 90 days, message bodies 2 years, audit and security logs 7 years, a cancelled business's data 30 days after cancellation; legal review before launch. The owner confirmed the 30-day deletion of a cancelled business's data again on 5 Dec 2026 (with D-139). _(9 Nov 2026; Decided; rules: PRV-4; main (merged), ARCHITECTURE §20, §23.1c)_
+**Retention periods (with D-27).** Recording stays off until legal review. Recordings 90 days (owner, 18 Nov 2026; was 30 days; 30 days again from 13 Dec 2026, D-291), transcripts 90 days, message bodies 2 years, audit and security logs 7 years, a cancelled business's data 30 days after cancellation; legal review before launch. The owner confirmed the 30-day deletion of a cancelled business's data again on 5 Dec 2026 (with D-139). _(9 Nov 2026; Decided; rules: PRV-4; main (merged), ARCHITECTURE §20, §23.1c)_
 
 ### D-14
 
@@ -1548,6 +1548,31 @@ used on other branches). Recorded as the main session relayed them (`DEC-3`):
 rollbacks, `tests/plan_change_on_effect/run.sh`, `tests/owner_plan_change/run.sh`, the CRM page
 (`web/src/settings/PlanChangesPanel.jsx`) and the admin dialog (`web/src/business/PlanChangeDialog.jsx`). **Open:**
 REQ-BIL-30's credit for the unused part of an add-on the new plan includes is not in Stripe's preview and is not built.
+
+### D-291
+
+**Canceled business data deleted 30 days after cancellation (owner, 13 Dec 2026), matching PRV-4. Call recordings
+kept 30 days (owner, 13 Dec 2026), matching PRV-4; transcripts stay 90 days.** Two decisions of the same day, both
+making the code say what `ZELLA_VOICE_RULES.md` `PRV-4` already says. (1) A canceled business's data is deleted 30 days
+after cancellation, after a final export offer; legal holds and audit and security records are kept as `PRV-4` says.
+The database said 90 (the `retention_days` fallback, the cancellation notice's fallback date, the privacy draft and
+two Settings lines). (2) Call recordings are kept 30 days, replacing the 90 days of 18 Nov 2026 (D-13, §23.1c);
+transcripts stay 90 days. Built in `sql/zella_retention_30_days.sql` (built, not applied): `retention_days` 30, both
+triggers' fallbacks 30, the `call_recordings` period 30, a new privacy draft 0.2 (0.1 is kept, owners may have
+accepted it), and the Settings screens. Not changed: businesses already canceled keep their `retention_until` (the
+owner decides whether they are shortened); automatic deletion stays off until legal review (the purge switch and
+every legal status are untouched); transcripts, message bodies, audit logs and legal holds. Open for the owner: the
+copy at Vapi holds a call's recording and transcript together and is deleted only once both periods have passed (90
+days), and the plan catalog's "Recordings kept" (Nova 30, Apex 90, Custom 365 days, `sql/zella_pricing_v11.sql`) says
+more than 30 for two plans. Both settled the same day (owner, 13 Dec 2026): **no own copy of recordings; Vapi's copy
+deleted at 30 days.** Vapi holds the audio and we hold only its link; the transcript text is ours in `calls.transcript`
+with its own 90 days. A call's deletion at Vapi is queued when its recording period passes, no longer after both
+periods, and from then the CRM no longer offers the recording, withheld by the server even before Vapi confirms. **Plan
+recording periods stay:** 30 days is the default (Core, Nova), Apex keeps 90 days, Custom and the $15 longer storage
+add-on keep 1 year, decided in one function, `zella_recording_period_days`. Legal hold always wins (D-111);
+`vapi_deletion_live` and the purge switch stay off. Built in `sql/zella_vapi_recording_30_days.sql` (built, not
+applied). `PRV-4`'s recordings line is proposed in the same pull request for the owner to approve. _(13 Dec 2026;
+Decided; rules: PRV-4, DB-5, NN-10, ARC-7; built, not applied)_
 
 ## Needs a number or conflicts
 
