@@ -40,6 +40,12 @@
 .sp-chip.is-urgent { background: var(--status-danger-bg); color: var(--status-danger); border-color: transparent; }
 .sp-chip:focus-visible, .sp-card-head:focus-visible, .sp-biz:focus-visible, .sp-now-item:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 
+/* Overview stacks its parts with one gap, so the shared heading's bottom margin would double it */
+.sp-overview > .owner-page-heading { margin-bottom: 0; }
+/* the same for the industry grid (it ends its section) and the Needs you chips (inside a padded card) */
+.sp-overview .sp-spaces-grid,
+.sp-overview .sp-needs { margin-bottom: 0; }
+
 /* industry spaces */
 .sp-spaces-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; }
 .sp-spaces-head h2 { margin: 0; white-space: nowrap; font-size: 20px; font-weight: 600; color: var(--text-primary); }
@@ -88,22 +94,9 @@ span.sp-now-item { cursor: default; }
 .sp-identity-fields input[type="color"] { width: 64px; height: 36px; padding: 2px; }
 @media (max-width: 800px) { .sp-identity-grid { grid-template-columns: 1fr; } }
 
-/* Businesses list: industry filter chips (one row that scrolls on its own) */
-.sp-ind-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: thin; }
-.sp-ind-chip { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-radius: 999px;
-  border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
-.sp-ind-chip b { font-variant-numeric: tabular-nums; color: var(--text-muted); font-weight: 600; }
-.sp-ind-chip.is-on { background: var(--zella-primary-soft); color: var(--text-primary); border-color: var(--zella-primary-border); font-weight: 600; }
-.sp-ind-chip.is-on b { color: inherit; }
-.sp-ind-chip:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
-.sp-ind-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ind-deep); flex: none; }
-.sp-page-summary { margin: 4px 0 0; color: var(--text-muted); }
 .sp-chip-static { cursor: default; }
 button.sp-chip { font: inherit; cursor: pointer; }
 button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
-.bl-page .sp-needs { margin: 16px 0 8px; }
-.bl-page .sp-ind-chips { margin: 8px 0 12px; }
-.bl-table td > .sp-live { display: inline-flex; }
 
 /* the business page's hero: the industry's picture in its colors; the wizard's chosen industry */
 .sp-hero-art { position: relative; display: block; flex: none; width: 96px; height: 64px; border-radius: 14px; overflow: hidden; background: var(--ind-tint); }
@@ -153,18 +146,12 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 .sp-stage.is-on b { color: inherit; }
 .sp-stage.is-need:not(.is-on) b { color: var(--status-danger); }
 .sp-stage:focus-visible, .sp-brow:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
-.sp-stages-note { font-size: 13px; }
 .sp-desk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .sp-desk[data-wide="true"] { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); }
 .sp-desk-list { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 18px; overflow: hidden; }
 .sp-desk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border-subtle); }
 .sp-desk-search { flex: 1 1 200px; }
 .sp-desk-search input { width: 100%; min-height: 40px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 14px; }
-.sp-more-filters { position: relative; }
-.sp-more-filters > summary { list-style: none; cursor: pointer; min-height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border-subtle); font-size: 13px; color: var(--text-primary); }
-.sp-more-filters > summary::-webkit-details-marker { display: none; }
-.sp-more-filters[open] > summary { border-color: var(--zella-primary); }
-.sp-more-body { display: grid; gap: 10px; padding: 12px; margin-top: 8px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface); min-width: 240px; }
 .sp-blist { margin: 0; padding: 0; list-style: none; }
 .sp-blist li + li { border-top: 1px solid var(--border-subtle); }
 .sp-brow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; border: 0; background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
@@ -173,7 +160,6 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 .sp-brow-text { display: grid; min-width: 0; }
 .sp-brow-text b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-brow-text small { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-brow-text .sp-brow-problem { color: var(--status-danger); }
 .sp-desk-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border-subtle); font-size: 13px; color: var(--text-muted); }
 .sp-page-journey { display: grid; gap: 12px; margin: 4px 0 16px; }
 
@@ -198,12 +184,8 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 .sp-brail-tab em { font-style: normal; font-size: 12px; font-weight: 500; color: var(--status-warning); white-space: nowrap; }
 .sp-brail-tab.is-on em { color: var(--text-primary); }
 .sp-brail-tab:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
-.sp-bmain { display: grid; gap: 14px; align-content: start; min-width: 0; }
-/* a tab's content never grows past the page: its wide tables scroll inside themselves (UX-21; found at 360 px on the People tab, R5) */
-.sp-bmain > * { min-width: 0; }
 .sp-bpage-head { display: grid; gap: 10px; padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-surface); }
 .sp-bpage-title { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; color: var(--text-primary); }
-.sp-bpage-next { margin: 0; font-size: 13px; color: var(--text-muted); }
 @media (min-width: 900px) {
   .sp-bpage { grid-template-columns: 260px minmax(0, 1fr); }
   .sp-brail { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }

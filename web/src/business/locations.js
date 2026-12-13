@@ -338,13 +338,6 @@ export function deskLocations(list) {
   return { count: items.length, notLive, countText: `${items.length} locations`, statusText: notLive ? `Live, ${notLive} location${notLive === 1 ? "" : "s"} not live` : "Live" };
 }
 
-// The Businesses desk preview's locations, from the pilot read (usePilotLocations): ready, stale (a list kept after a
-// refresh that failed, shown as possibly out of date, UX-1), error (no list could be read) or null (nothing to show)
-export function previewLocations(s) {
-  const list = deskLocations(s?.list) ? s.list : null;
-  if (list) return { list, state: s.error ? "stale" : "ready" };
-  return { list: null, state: s?.error && !s?.list ? "error" : null };
-}
 
 // The platform Overview's Locations card. Only the pilot business (LO14) can have more than one location, so the card
 // is that business's list; it shows only when it has 2 or more.

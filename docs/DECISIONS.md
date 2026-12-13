@@ -1416,6 +1416,62 @@ flags. Other choices the owner made that day: settings as one row of category ta
 dropdown (D-222, D-225, now to be built); industry words in American English (Color cards, Enrollments, Counselors,
 Travelers), a reviewed database change still to write.
 
+### D-282
+
+**"Fully the kit's look"** (owner, 13 Dec 2026, asked to "rebuild the Zella Voice design rule according to shadcn ui
+kit"; chosen over "kit look, our brand on top" and "keep our look, kit layouts"). The default Zella Voice look becomes
+the owner's shadcn UI Kit look: white, near black and grey, Geist, 10px corners, flat cards, measured from the kit's
+live CRM dashboard (`docs/DESIGN_SYSTEM.md`, "The Zella Voice look is the shadcn UI Kit look"). Kept: the Zella Voice
+name and logo, industry colours, Classic and Glass as other looks. Changed from the kit only where the rulebook requires
+(UX-16 to UX-19): secondary text, control lines, focus ring and danger text are darker. Every admin and CRM page that reads
+the tokens follows, old pages included, so both apps move to the kit look at once; sign-in and public link pages keep
+the standard (Classic) tokens. Replaces the paper, midnight and coral look
+of the 1 Dec admin redesign.
+
+### D-283
+
+**Moodboard approved: the Zella Voice palette on the kit** (owner, 13 Dec 2026: "just use zella voice palette",
+"both", then "start building" after the moodboard `docs/superpowers/specs/moodboard-kit-zella.html`). Replaces D-282's
+neutral colours. The look is the owner's shadcn UI Kit (layouts, Geist, 10px corners, flat cards) in the Zella Voice
+palette: paper behind white cards, midnight for action, coral only for what is selected or live. The admin home uses the
+kit's Website Analytics dashboard, the CRM home its CRM Dashboard. Industries share the palette: no colours per
+industry ("no more colors for industries"); each keeps its icon, and the stored colours stay as data. The design rules
+were rewritten from scratch (`docs/DESIGN_SYSTEM.md`, "rewrite the design rule completely"); the writing rules moved
+unchanged to `docs/WRITING.md`. Classic and Glass are retired and removed next ("remove every design rule exist").
+
+*Done (13 Dec 2026, owner: finish the clean-up now):* Classic and Glass are removed, with the theme, background
+picture and picture colour choices in Settings > Appearance and the code that switched looks (`docs/DESIGN_SYSTEM.md`
+section 11). Settings > Appearance keeps the sidebar choice and the notification sound. A saved Classic or Glass look
+opens in the Zella Voice look; someone who had Glass without choosing a sidebar now gets the full list (Glass used to
+fold it into a dock by default). Sign-in and customer pages keep the standard tokens (D-282) until the owner decides
+otherwise. Pictures people uploaded as backgrounds stay in storage (deleting them is the owner's decision).
+
+### D-284
+
+**The Businesses list is the kit's Users list** (owner, 13 Dec 2026: compared the first rebuild with the kit's Users
+page, then "ohk" to the mock-up at `/dev/mockups/businesses-kit`). Replaces the desk with a preview (owner decision
+1 Dec 2026). One full-width table with a column for each fact: Business (name and owner email), Industry, Plan, Stage,
+Last call, Added, and an actions menu (Open; Continue or Edit setup for people who can manage). Choosing a row opens the
+business. The stage tabs, industry chips and the "Need you" tab moved into Filters (Stage, Industry, Plan, Sort, With a
+problem). Sort arrows sit only on the columns the server can sort (Business by name, Added newest or oldest). On a
+phone and tablet the narrower columns fold under the business name, so nothing scrolls sideways (UX-21). The reads are
+unchanged: one server-paged read, `zella_admin_businesses_page`.
+
+### D-285
+
+**Tab count badges are midnight with white text; coral only for selected and live** (owner, 13 Dec 2026, chosen over
+midnight text on coral). A tab's count badge (`.zt-badge.is-count`) is small text, and white on coral read only about
+3.3:1, under the 4.5:1 it needs. It now uses the midnight action token behind the text on primary token, in every look.
+Coral (`--zella-live`) stays for what is selected or live.
+
+### D-287
+
+**Industry colour editing removed** (owner, 13 Dec 2026, chosen over keeping the editor with a preview of the draft
+colours). Since D-283 every industry is drawn in the shared Zella Voice palette, so the colours could be edited but never
+seen. Industry configuration's card now edits only the picture ("Picture"), and its save sends the stored colours back
+unchanged. Industries keep their name, icon and picture. The stored colours stay in the database untouched: no SQL and
+no data change.
+
 ### D-291
 
 **Canceled business data deleted 30 days after cancellation (owner, 13 Dec 2026), matching PRV-4. Call recordings

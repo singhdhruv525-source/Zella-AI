@@ -53,7 +53,7 @@
 .al-text-button:hover,
 .al-text-button:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 
-.al-text-button:focus-visible { outline: 2px solid var(--zella-focus); outline-offset: 2px; border-radius: var(--zella-radius-sm); }
+.al-text-button:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; border-radius: var(--zella-radius-sm); }
 
 /* ---------- Table ---------- */
 .al-table { table-layout: auto; }

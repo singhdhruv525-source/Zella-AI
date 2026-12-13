@@ -1182,6 +1182,10 @@ a.owner-stat-card--action { text-decoration: none; }
   font: inherit;
   font-size: var(--zella-text-sm);
 }
+@media (pointer: coarse) {
+  .ao-filter select,
+  .op-filters select { height: auto; min-height: var(--zella-tap-min); }
+}
 .ao-filter select:focus,
 .ao-filter input:focus,
 .op-filters select:focus,

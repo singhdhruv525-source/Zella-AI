@@ -2,11 +2,11 @@
    shadcn bridge: the only place shadcn and Tailwind learn our colours.
 
    Every shadcn variable points at one Zella Voice token, so the
-   three looks (Classic, Zella Voice, Glass), which re-point the
-   --zella-* tokens on <html>, restyle shadcn components with no
+   Zella Voice look (zella-theme.css), which re-points the
+   --zella-* tokens on <html>, restyles shadcn components with no
    extra rules. Never put a raw colour here (UX-13); add a token to
    tokens.css instead. Declared on :root, which is the same element
-   the looks use, so each variable resolves against the active look.
+   the look uses, so each variable resolves against it.
    ========================================================= */
 
 :root {

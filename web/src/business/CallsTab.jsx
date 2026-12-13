@@ -17,7 +17,7 @@ export default function CallsTab({ data, businessId }) {
   const list = useLoad(() => rpc("zella_admin_calls", {
     p_from: since(CALL_DAYS), p_to: null, p_business: businessId, p_direction: null, p_status: null, p_outcome: null,
     p_failed_only: false, p_q: null, p_limit: PAGE, p_offset: offset,
-  }), [businessId, offset]);
+  }), [businessId, offset, data]);   // data: each reload of the page (Refresh included) reads the calls again
   // to_number is often not recorded; the business's own number is what callers dialled
   const own = data.numbers?.rows?.[0]?.e164 ?? null;
   return (
