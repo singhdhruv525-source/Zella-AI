@@ -88,7 +88,7 @@ Pages import Zella Voice blocks from `web/src/components/zv/` and shadcn and kit
 | `DataTable` | Paged on the server, sortable, scrolls inside itself, shows a state instead of rows until loaded |
 | `FormField` | Label, hint, an error that is announced and tied to the control (`UX-18`) |
 | Number card | Label, figure, a change that says what it compares with; a number that didn't load says so, never 0 |
-| Charts (`recharts` via `ui/chart`) | Midnight leads, greys support, coral only for "now"; numbers also shown as text |
+| Charts (`recharts` via `ui/chart`) | Midnight leads, greys support, coral only for "now"; numbers also shown as text. Supporting bars are the control line grey (`--zella-border-strong`), at least 3:1 on the card (WCAG 1.4.11), never mist (owner, 13 Dec 2026) |
 | Buttons | Primary (midnight), outline, ghost, destructive. 44px on touch screens (`UX-19`) |
 
 ## 7. Industries

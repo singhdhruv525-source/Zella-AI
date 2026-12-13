@@ -18,6 +18,7 @@ import { StatCard, StatRow } from "./admin/overview/StatCard.jsx";
 import CallsTodayCard from "./admin/overview/CallsTodayCard.jsx";
 import AiShareCard from "./admin/overview/AiShareCard.jsx";
 import { callsByIndustry } from "./admin/overview/callsByIndustry.js";
+import { aiSharePct } from "./admin/overview/aiShare.js";
 import { Icon } from "./BusinessUI";
 import NeedsChips from "./admin/spaces/NeedsChips.jsx";
 import IndustrySpaceCard from "./admin/spaces/IndustrySpaceCard.jsx";
@@ -138,7 +139,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   // the share of calls the AI receptionists handled, from the same two server counts
   const calls = s?.callsLast30Days, aiCalls = s?.aiCallsLast30Days;
   const aiShare = typeof calls === "number" && typeof aiCalls === "number"
-    ? `${count(aiCalls)} handled by AI receptionists${calls > 0 ? ` (${Math.round((100 * aiCalls) / calls)}%)` : ""}` : `${show(aiCalls)} handled by AI receptionists`;
+    ? `${count(aiCalls)} handled by AI receptionists${aiSharePct(calls, aiCalls) !== null ? ` (${aiSharePct(calls, aiCalls)}%)` : ""}` : `${show(aiCalls)} handled by AI receptionists`;
 
   const industries = Array.isArray(ind.data?.industries) ? ind.data.industries : null;
   const others = Number.isInteger(ind.data?.others) ? ind.data.others : 0;
