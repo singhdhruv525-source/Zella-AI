@@ -50,3 +50,10 @@ test("the other bars are a token of at least 3:1 against the card", async () => 
   const [a, b] = [lum(v(quiet)), lum(v("--zella-card"))].sort((x, y) => y - x);
   assert.ok((a + 0.05) / (b + 0.05) >= 3, `${quiet} on the card`);
 });
+
+test("CodeAnt on #802: the tooltip names the industry in full, as the axis shortens long names", async () => {
+  const { readFileSync } = await import("node:fs");
+  const card = readFileSync(new URL("../src/admin/overview/CallsTodayCard.jsx", import.meta.url), "utf8");
+  assert.match(card, /<ChartTooltip cursor=\{false\} content=\{<ChartTooltipContent \/>\} \/>/);
+  assert.doesNotMatch(card, /hideLabel/);
+});
