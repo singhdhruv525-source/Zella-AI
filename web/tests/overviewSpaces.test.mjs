@@ -121,3 +121,11 @@ test("the Overview's chart cards are headed", () => {
   assert.match(src("admin/overview/AiShareCard.jsx"), /<h2 [^>]*>AI receptionists<\/h2>/);
   assert.match(src("admin/overview/CallsTodayCard.jsx"), /<h2 [^>]*>Calls today by industry<\/h2>/);
 });
+
+// CodeAnt on pull request 802: "All businesses" opens the whole list, clearing any earlier search or filter, the same
+// way the Live businesses number does (OwnerDashboard openList(null)).
+test("All businesses opens the unfiltered list", () => {
+  const o = src("OwnerOverview.jsx");
+  assert.match(o, /onClick=\{links\.businesses\?\.onClick \?\? \(\(\) => onNavigate\("Businesses"\)\)\}>All businesses</);
+  assert.match(src("admin/overview/AiShareCard.jsx"), /aria-label=\{pct === null \? \(known \? "No calls yet, so no share handled by AI receptionists" : /);
+});

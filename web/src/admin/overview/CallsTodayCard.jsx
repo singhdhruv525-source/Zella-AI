@@ -39,7 +39,7 @@ export default function CallsTodayCard({ data, status, strip = [] }) {
                   <ChartContainer config={CONFIG} className="tw:aspect-auto tw:min-h-44 tw:w-full" aria-hidden="true">
                     <BarChart data={data.slices} margin={{ left: 0, right: 0, top: 4 }}>
                       <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                      <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={10} interval={0} tickFormatter={(v) => (v.length > 12 ? `${v.slice(0, 11)}…` : v)} />
+                      <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={10} interval="preserveStartEnd" minTickGap={8} tickFormatter={(v) => (v.length > 10 ? `${v.slice(0, 9)}…` : v)} />
                       <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
                       <Bar dataKey="calls" radius={6} maxBarSize={44} isAnimationActive={false}>
                         {data.slices.map((s, i) => <Cell key={s.key} fill={i === 0 ? "var(--primary)" : QUIET} />)}

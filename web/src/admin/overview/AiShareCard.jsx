@@ -16,7 +16,7 @@ export default function AiShareCard({ calls, aiCalls, answering, show }) {
       </CardHeader>
       <CardContent className="tw:flex tw:flex-1 tw:flex-col tw:gap-4">
         <div className="tw:grid tw:place-items-center">
-          <svg width="150" height="150" viewBox="0 0 120 120" role="img" aria-label={pct === null ? "Share handled by AI receptionists not available" : `${pct}% of calls handled by AI receptionists`}>
+          <svg width="150" height="150" viewBox="0 0 120 120" role="img" aria-label={pct === null ? (known ? "No calls yet, so no share handled by AI receptionists" : "Share handled by AI receptionists not available") : `${pct}% of calls handled by AI receptionists`}>
             <circle cx="60" cy="60" r={r} fill="none" stroke="var(--zella-subtle)" strokeWidth="12" />
             {pct !== null ? <circle cx="60" cy="60" r={r} fill="none" stroke="var(--zella-primary)" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${(c * pct) / 100} ${c}`} transform="rotate(-90 60 60)" /> : null}
             <text x="60" y="55" textAnchor="middle" fontSize="10" fill="var(--zella-text-secondary)">Handled by AI</text>

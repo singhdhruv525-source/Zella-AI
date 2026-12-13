@@ -233,7 +233,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
         <Panel
           title="Setups in progress"
           description="Drafts that still need steps completed"
-          action={<Button variant="outline" size="sm" className="tw:min-h-[var(--zella-tap-min)]" onClick={() => onNavigate("Businesses")}>All businesses</Button>}
+          action={<Button variant="outline" size="sm" className="tw:min-h-[var(--zella-tap-min)]" onClick={links.businesses?.onClick ?? (() => onNavigate("Businesses"))}>All businesses</Button>}
         >
           {data?.inProgress?.length ? (
             <ul className="op-list">
