@@ -86,6 +86,8 @@ begin
       -- a function still on Postgres's built-in default (no ACL of its own) is left alone: once changed, no command
       -- can give it that default back, so the rollback could not be exact (QA-5); those wait for D-203
       if (select proacl from pg_proc where oid = p) is null then continue; end if;
+      -- the rollback grants again as the owner: a grant made by someone else can't be restored exactly, so it is left alone
+      if exists (select 1 from pg_proc, aclexplode(proacl) e where oid = p and e.grantor <> proowner) then continue; end if;
       insert into public.zella_db_small_fixes_record
       values ('acl', p::text, jsonb_build_object('acl', (select proacl::text from pg_proc where oid = p))) on conflict do nothing;
       execute format('revoke execute on function %s from public, anon', p);
@@ -101,6 +103,13 @@ end $$;
 do $$
 declare r record; q text; want text;
 begin
+  -- all six must be there: a missing one is an unexpected schema, refused before anything changes
+  if (select count(*) from pg_policies where schemaname = 'public' and (tablename, policyname) in (
+        ('legal_acceptances', 'legal_acceptances_read'), ('ownership_transfers', 'ownership_transfers_people_read'),
+        ('location_settings', 'location_settings_manager_read'), ('member_locations', 'member_locations_read'),
+        ('support_access_grants', 'support_access_grants_owner_read'), ('billing_payment_consents', 'billing_payment_consents_owner_read'))) <> 6 then
+    raise exception 'VERSION_MISMATCH: one of the six read policies is missing';
+  end if;
   for r in select * from pg_policies where schemaname = 'public' and (tablename, policyname) in (
              ('legal_acceptances', 'legal_acceptances_read'), ('ownership_transfers', 'ownership_transfers_people_read'),
              ('location_settings', 'location_settings_manager_read'), ('member_locations', 'member_locations_read'),
@@ -126,7 +135,7 @@ begin
               join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.attnum) cols
       from pg_constraint c join pg_class cl on cl.oid = c.conrelid
      where c.contype = 'f' and cl.relnamespace = 'public'::regnamespace and cl.relkind in ('r', 'p') and c.conparentid = 0
-       and not exists (select 1 from pg_index x where x.indrelid = c.conrelid and x.indpred is null
+       and not exists (select 1 from pg_index x where x.indrelid = c.conrelid and x.indpred is null and x.indisvalid and x.indisready
                         and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] @> c.conkey
                         and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] <@ c.conkey)
   loop

@@ -25,7 +25,7 @@ begin
                    (select pg_get_userbyid(proowner) from pg_proc where oid = r.name::regprocedure));
     for e in select * from aclexplode((r.detail ->> 'acl')::aclitem[]) with ordinality x order by x.ordinality loop
       g := case when e.grantee = 0 then 'public' else quote_ident(pg_get_userbyid(e.grantee)) end;
-      execute format('grant execute on function %s to %s', r.name, g);
+      execute format('grant execute on function %s to %s%s', r.name, g, case when e.is_grantable then ' with grant option' else '' end);
     end loop;
   end loop;
   for r in select * from public.zella_db_small_fixes_record where kind = 'function' loop

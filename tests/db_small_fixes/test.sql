@@ -39,7 +39,7 @@ do $$ begin
         and position('( SELECT auth.uid()' in qual) > 0) <> 6 then
     raise exception 'not all six policies exist and read auth.uid() once'; end if;
   if exists (select 1 from pg_constraint c join pg_class cl on cl.oid = c.conrelid where c.contype = 'f' and cl.relnamespace = 'public'::regnamespace and cl.relkind in ('r', 'p') and c.conparentid = 0
-              and not exists (select 1 from pg_index x where x.indrelid = c.conrelid and x.indpred is null and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] @> c.conkey
+              and not exists (select 1 from pg_index x where x.indrelid = c.conrelid and x.indpred is null and x.indisvalid and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] @> c.conkey
                                 and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] <@ c.conkey)) then raise exception 'a foreign key has no index'; end if;
   if has_table_privilege('authenticated', 'public.zella_db_small_fixes_record', 'select') then raise exception 'record table readable'; end if;
 end $$;
