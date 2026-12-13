@@ -575,7 +575,8 @@ scrolls (BIZ-30, UI-34).
 The page is laid out as the shadcn UI Kit's User Profile page (owner-approved mock-up, 13 Dec 2026,
 `web/src/dev/KitBusinessProfile.jsx`): a header card, then the page's notices, then the open section at the full width.
 The header card has a quiet cover band, the industry's icon in a circle, the business's name with one honest status
-badge ("Setting up" and "N of M checks open" before live; "Live" only when every go live check is done and the AI
+badge ("Setting up" and "N of M checks open" before live, "N of the M checks shown open" when only some checks are
+shown to the admin, or "Checks not shown" when none are; "Live" only when every go live check is done and the AI
 receptionist answers, otherwise "Live, 2 checks open" or "Live, AI receptionist off"; "Suspended", "Canceled" and a
 "Cancels" date each said in words), one line (industry, workspace, AI receptionist), its facts (its own Zella Voice
 number, place, time zone, the date it was added; there is no go live date in the data, so no "Live since"), Continue

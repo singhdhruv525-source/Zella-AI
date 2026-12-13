@@ -137,6 +137,9 @@ export function NumbersCard({ numbers, title = "Phone numbers", canAssign, busin
   );
 }
 
+// a saved alert severity as its badge tone: info is never shown as a warning (CodeAnt on #804)
+const ALERT_TONE = { urgent: "danger", warning: "warning", info: "neutral" };
+
 // Open alerts on the Overview, in the kit's card (owner-approved mock-up): the same rows and words as before.
 export function AlertsCard({ alerts }) {
   if (!alerts) return null;
@@ -155,7 +158,7 @@ export function AlertsCard({ alerts }) {
                 <li key={a.id} className="tw:flex tw:flex-col tw:gap-1">
                   <strong className="tw:font-medium tw:text-foreground">{a.title}</strong>
                   <span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-muted-foreground">
-                    <StatusBadge tone={a.severity === "urgent" ? "danger" : "warning"}>{humanize(a.severity)}</StatusBadge>
+                    <StatusBadge tone={ALERT_TONE[a.severity] ?? "neutral"}>{humanize(a.severity)}</StatusBadge>
                     {formatDateTime(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}
                   </span>
                 </li>
