@@ -100,10 +100,11 @@ Deno.test("an outbound call that times out answers 503 try_again with CORS, not 
   let signal: AbortSignal | undefined;
   globalThis.fetch = ((_url: string, init: RequestInit = {}) => { signal = init.signal ?? undefined; return Promise.reject(new DOMException("timed out", "TimeoutError")); }) as typeof fetch;
   try {
-    const r = await call({ action: "check", file_id: ID }, "Bearer member-jwt");
+    const r = await handle(new Request("http://fn/record-files", { method: "POST", body: JSON.stringify({ action: "check", file_id: ID }),
+      headers: { "content-type": "application/json", authorization: "Bearer member-jwt", origin: "http://localhost:5173" } }));
     assertEquals(r.status, 503);
     assertEquals(await r.json(), { ok: false, error: "try_again" });
-    assertEquals(r.headers.get("access-control-allow-origin"), "*");
+    assertEquals(r.headers.get("access-control-allow-origin"), "http://localhost:5173");   // a known origin (SEC-15)
     assertEquals(signal instanceof AbortSignal, true);
   } finally { globalThis.fetch = realFetch; }
 });
@@ -140,3 +141,14 @@ Deno.test("documents_cleanup: nothing to do writes nothing; a failed delete is n
     assertEquals(r.status, 503); assertEquals(calls.some((c) => c.url.endsWith("zella_document_orphans_removed")), false);
   })();
 });
+
+// SEC-15: the shared CORS rule (_shared/cors.ts), not "*": only known origins get Access-Control-Allow-Origin
+Deno.test("CORS: a known origin is answered with its own origin, an unknown one gets no Allow-Origin, even on errors", mock(() => j({}), async () => {
+  const ask = (origin: string, method = "POST") => handle(new Request("http://fn/record-files", method === "OPTIONS" ? { method, headers: { origin } }
+    : { method, body: JSON.stringify({ action: "check", file_id: "x" }), headers: { "content-type": "application/json", authorization: "Bearer u", origin } }));
+  const known = await ask("http://localhost:5173"), unknown = await ask("https://evil.example");
+  assertEquals([known.status, known.headers.get("access-control-allow-origin")], [400, "http://localhost:5173"]);
+  assertEquals([unknown.status, unknown.headers.get("access-control-allow-origin")], [400, null]);
+  const pre = await ask("https://evil.example", "OPTIONS"), preKnown = await ask("http://localhost:5173", "OPTIONS");
+  assertEquals([pre.headers.get("access-control-allow-origin"), preKnown.headers.get("access-control-allow-origin")], [null, "http://localhost:5173"]);
+}));

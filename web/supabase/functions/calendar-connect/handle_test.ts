@@ -204,3 +204,16 @@ Deno.test("rate limits: another spelling of the same business id counts against 
   assertEquals((await start({ ...startBody, business_id: "C000-00000000-0000-0000-000000000004" })).status, 200);
   assertEquals(keys(limits)[1], `calendar-connect:business:${B}`);
 }));
+
+// SEC-15: the shared CORS rule (_shared/cors.ts), not "*": only known origins get Access-Control-Allow-Origin
+Deno.test("CORS: a known origin is answered with its own origin, an unknown one gets no Allow-Origin", mock(route(), async () => {
+  const ask = (origin: string, method = "POST") => handle(new Request("http://fn/calendar-connect", method === "OPTIONS" ? { method, headers: { origin } }
+    : { method, body: JSON.stringify({ action: "start", business_id: B, provider: "google" }), headers: { "content-type": "application/json", authorization: "Bearer user-jwt", origin } }));
+  const known = await ask("https://app.test"), unknown = await ask("https://evil.example");
+  assertEquals([known.status, known.headers.get("access-control-allow-origin")], [200, "https://app.test"]);
+  assertEquals([unknown.status, unknown.headers.get("access-control-allow-origin")], [200, null]);
+  await known.body?.cancel(); await unknown.body?.cancel();
+  const pre = await ask("https://evil.example", "OPTIONS"), preKnown = await ask("http://localhost:5173", "OPTIONS");
+  assertEquals([pre.headers.get("access-control-allow-origin"), preKnown.headers.get("access-control-allow-origin")], [null, "http://localhost:5173"]);
+  await pre.body?.cancel(); await preKnown.body?.cancel();
+}));
