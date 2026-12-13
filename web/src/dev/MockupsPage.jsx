@@ -29,6 +29,7 @@ import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitVerification } from "./KitVerification.jsx";
 import { KitBusinessActivity, KitBusinessAutomations, KitBusinessCalls } from "./KitBusinessTabs.jsx";
 import { KitBusinessConfiguration, KitBusinessLocations, KitBusinessPeople, KitBusinessPhone, KitBusinessReceptionist } from "./KitBusinessTabs2.jsx";
+import { KitBusinessBilling, KitBusinessSupport, SetupBilling, SetupSupport } from "./KitBusinessTabs3.jsx";
 import { SetupActivity, SetupAutomations, SetupCalls, SetupConfiguration, SetupLocations, SetupPeople, SetupPhone, SetupReceptionist } from "./KitBusinessSetupTabs.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
@@ -348,6 +349,10 @@ const PAGES = {
   "business-calls-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupCalls },
   "business-automations-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupAutomations },
   "business-activity-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupActivity },
+  "business-billing": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessBilling },
+  "business-billing-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupBilling },
+  "business-support": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: KitBusinessSupport },
+  "business-support-setup": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], nav: menuToday, current: "Businesses", footer: <StatusFooter />, body: SetupSupport },
   "verification-kit": { crumbs: ["Platform", "Verification"], body: KitVerification, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
