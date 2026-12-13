@@ -867,3 +867,12 @@ test("CodeAnt on #816: the mock-ups show Example Pipe Pros the same way in the l
   const list = readFileSync(new URL("../src/dev/KitBusinesses.jsx", import.meta.url), "utf8");
   assert.match(list, /\["Example Pipe Pros", "owner@pipepros\.example\.com", "Plumbing", "Nova", "Live", "128 calls, last 30 days", "Dec 13, 2026"\]/);
 });
+
+test("CodeAnt on #816: with more than 500 bookings, the closing page offers no cancel for a clash list it couldn't show in full", () => {
+  const close = readFileSync(new URL("../src/business/LocationClose.jsx", import.meta.url), "utf8");
+  // the preview says complete: false past 500; the move then refuses to cancel (TOO_MANY_TO_PREVIEW)
+  assert.match(close, /const partial = preview\?\.complete === false;/);
+  assert.match(close, /<CheckRow checked=\{cancelClashes && !partial\} onChange=\{setCancelClashes\} disabled=\{busy \|\| partial\}>/);
+  assert.match(close, /\{partial && <Muted>More than 500 \{terms\.appointments\} wait here, so not every clash could be shown\. Move the ones that fit first, then come back to cancel the rest\.<\/Muted>\}/);
+  assert.match(close, /onClick=\{\(\) => moveItems\(!partial\)\}/);
+});

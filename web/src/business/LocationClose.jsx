@@ -128,6 +128,8 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const tile = (v, bad) => (v === null ? (bad ? "Not available" : "…") : v);
   const bookings = preview?.bookings ?? [];
   const clashes = bookings.filter((x) => !x.fits);
+  // past 500 bookings the preview is partial (complete: false) and the move refuses to cancel any (TOO_MANY_TO_PREVIEW)
+  const partial = preview?.complete === false;
   const regulated = preview?.regulated === true;
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: l.time_zone || "America/New_York" });
   // the toast says what the server moved and canceled, never the preview's counts; cancel is sent only from the
@@ -183,13 +185,14 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     <Box title={`${tiles.fits} that fit at ${toName}`}><p className="tw:m-0">They move to {toName}. {told}</p></Box>
     {clashes.length > 0 && <Box title={`${clashes.length} that clash`} tag={<StatusBadge tone="warning">Can't move</StatusBadge>}>
       <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-1 tw:p-0">{clashes.map((c) => <li key={c.appointment_id}>{when(c.start_time)}: {clashWord(c.clash, toName)}.</li>)}</ul>
-      <CheckRow checked={cancelClashes} onChange={setCancelClashes} disabled={busy}>Cancel these {clashes.length} and tell the {terms.customers}</CheckRow>
-      {!cancelClashes && <Muted>Left as they are, they stay at {word}, and closing is refused until they're moved or canceled.</Muted>}</Box>}
+      <CheckRow checked={cancelClashes && !partial} onChange={setCancelClashes} disabled={busy || partial}>Cancel these {clashes.length} and tell the {terms.customers}</CheckRow>
+      {partial && <Muted>More than 500 {terms.appointments} wait here, so not every clash could be shown. Move the ones that fit first, then come back to cancel the rest.</Muted>}
+      {!(cancelClashes && !partial) && <Muted>Left as they are, they stay at {word}, and closing is refused until they're moved or canceled.</Muted>}</Box>}
     {regulated && <Box title="Drafts for you to approve"><p className="tw:m-0">This industry is sensitive, so nothing is sent: each message becomes a draft. A person approves it, within the contact hours and only where the {terms.customers} can be reached.</p></Box>}
     <Reason value={moveReason} onChange={setMoveReason} placeholder="Who asked, and how" />
     <div><Button type="button" variant="outline" disabled={busy || !canManage || !preview || moveReason.trim().length < 3}
-      onClick={() => moveItems(true)}>
-      {cancelClashes && clashes.length ? `Move ${tiles.fits} and cancel ${clashes.length}` : `Move ${tiles.fits} to ${toName}`}</Button></div>
+      onClick={() => moveItems(!partial)}>
+      {cancelClashes && !partial && clashes.length ? `Move ${tiles.fits} and cancel ${clashes.length}` : `Move ${tiles.fits} to ${toName}`}</Button></div>
   </>;
   if (n === 3) body = <>
     {nums.length ? nums.map((x) => (
