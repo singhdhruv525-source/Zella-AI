@@ -17,7 +17,7 @@
 .bl-stat-link .owner-stat-top { display: flex; align-items: center; justify-content: space-between; }
 .bl-stat-link .ba-icon { color: var(--zella-text-secondary); }
 .bl-stat-link:hover { border-color: var(--zella-border-strong); box-shadow: var(--zella-shadow-md); }
-.bl-stat-link:focus-visible { outline: 2px solid var(--zella-focus); outline-offset: 2px; }
+.bl-stat-link:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 .bl-stat-link[aria-pressed="true"] { border-color: var(--zella-primary-border); background: var(--zella-primary-soft); }
 
 /* Filters: one row. Search is wider, every control is 36px, the chip and Clear sit at the end. */
