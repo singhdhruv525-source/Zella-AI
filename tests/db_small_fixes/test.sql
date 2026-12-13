@@ -28,12 +28,16 @@ do $$ begin
   if (select proconfig from pg_proc where oid = 'public.zella_business_deletion_freeze_note()'::regprocedure) is distinct from '{search_path=public}' then raise exception 'search_path'; end if;
   if has_function_privilege('anon', 'public.zella_valid_email(text)', 'execute') or not has_function_privilege('authenticated', 'public.zella_valid_email(text)', 'execute')
      or not has_function_privilege('service_role', 'public.zella_valid_email(text)', 'execute') then raise exception 'helper grants'; end if;
-  if exists (select 1 from public.zella_db_small_fixes_record r where r.kind = 'acl' and has_function_privilege('anon', r.name::regprocedure, 'execute')) then
-    raise exception 'anon still runs a changed helper'; end if;
+  if exists (select 1 from public.zella_db_small_fixes_record r where r.kind = 'acl' and (has_function_privilege('anon', r.name::regprocedure, 'execute')
+               or not has_function_privilege('authenticated', r.name::regprocedure, 'execute') or not has_function_privilege('service_role', r.name::regprocedure, 'execute'))) then
+    raise exception 'a changed helper: anon still runs it, or signed-in users or the server lost it'; end if;
   if (select count(*) from public.zella_db_small_fixes_record where kind = 'acl') <> 15 then raise exception 'expected 15 helpers changed'; end if;
-  if exists (select 1 from pg_policies where schemaname = 'public' and policyname in ('legal_acceptances_read', 'ownership_transfers_people_read', 'location_settings_manager_read',
-               'member_locations_read', 'support_access_grants_owner_read', 'billing_payment_consents_owner_read') and position('( SELECT auth.uid()' in qual) = 0) then
-    raise exception 'a policy still calls auth.uid() per row'; end if;
+  -- all six policies must exist (a missing one would otherwise pass unseen) and each read auth.uid() once
+  if (select count(*) from pg_policies where schemaname = 'public' and (tablename, policyname) in (('legal_acceptances', 'legal_acceptances_read'),
+        ('ownership_transfers', 'ownership_transfers_people_read'), ('location_settings', 'location_settings_manager_read'), ('member_locations', 'member_locations_read'),
+        ('support_access_grants', 'support_access_grants_owner_read'), ('billing_payment_consents', 'billing_payment_consents_owner_read'))
+        and position('( SELECT auth.uid()' in qual) > 0) <> 6 then
+    raise exception 'not all six policies exist and read auth.uid() once'; end if;
   if exists (select 1 from pg_constraint c join pg_class cl on cl.oid = c.conrelid where c.contype = 'f' and cl.relnamespace = 'public'::regnamespace and cl.relkind in ('r', 'p') and c.conparentid = 0
               and not exists (select 1 from pg_index x where x.indrelid = c.conrelid and x.indpred is null and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] @> c.conkey
                                 and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] <@ c.conkey)) then raise exception 'a foreign key has no index'; end if;
