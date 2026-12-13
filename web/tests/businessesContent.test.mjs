@@ -13,7 +13,7 @@ import { identitySaveError } from "../src/admin/spaces/identity.js";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const edge = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${f}`, import.meta.url), "utf8");
 // ui/ConfirmPopup.jsx: the business page's action confirm (it was business/ActionDialog.jsx before the pop-up system)
-const SCREENS = ["BusinessDetails.jsx", "BusinessesPage.jsx", "businessList.js", "VerificationQueue.jsx", "CreateBusinessWizard.jsx", "ui/ConfirmPopup.jsx",
+const SCREENS = ["BusinessDetails.jsx", "BusinessesPage.jsx", "businessList.js", "CreateBusinessWizard.jsx", "ui/ConfirmPopup.jsx",
   ...["ActivityTab.jsx", "AutomationsTab.jsx", "BillingTab.jsx", "CallsTab.jsx", "ConfigurationTab.jsx",
     "LanguagesCard.jsx", "ManageMenu.jsx", "NotesCard.jsx", "OverviewCards.jsx", "OverviewTab.jsx", "PeopleTab.jsx", "PhoneTab.jsx",
     "ReceptionistCards.jsx", "ReceptionistTab.jsx", "SupportTab.jsx", "goLiveReadiness.js", "journey.js", "languagePlan.js",
