@@ -106,3 +106,11 @@ test("calendar events keep their own box: the time column around them books a ne
   assert.doesNotMatch(coarse, /\.ba-ev\b[^{]*::after/);
   assert.match(css, /\.ba-tg-col \{ position: relative;[^}]*cursor: cell/, "the column is the tap-to-book control");
 });
+
+test("a floor-plan table blocks touch scrolling only where it can be dragged", () => {
+  // the 44 px hit area takes the table's touch-action, so a table that can't be moved lets the page scroll from it
+  const base = css.match(/\n\.fp-table \{([^}]*)\}/)[1];
+  assert.match(base, /touch-action: manipulation;/);
+  assert.doesNotMatch(base, /touch-action: none/);
+  assert.match(css, /\n\.fp\.editable \.fp-table \{ cursor: grab; touch-action: none; \}/);
+});

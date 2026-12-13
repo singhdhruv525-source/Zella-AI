@@ -2267,12 +2267,12 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
 .fp-table {
   position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   padding: 0; font: inherit; cursor: pointer; border-radius: 12px; border: 2px solid transparent; color: #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); touch-action: none; user-select: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); touch-action: manipulation; user-select: none;
 }
 .fp-table.shape-round { border-radius: 50%; }
 .fp-table.shape-rect { border-radius: 10px; }
 .fp-table:focus-visible, .fp-table.selected { outline: 3px solid var(--ba-text); outline-offset: 4px; }
-.fp.editable .fp-table { cursor: grab; }
+.fp.editable .fp-table { cursor: grab; touch-action: none; }
 .fp.editable .fp-table:active { cursor: grabbing; }
 .fp-name { font-weight: 700; font-size: 13px; line-height: 1.1; }
 .fp-seats { font-size: 11px; opacity: 0.9; }
