@@ -214,3 +214,9 @@ test("CodeAnt on #815: no focus outline uses the pale coral border (about 1.7:1 
     assert.doesNotMatch(css, /:focus(-visible)?[^{]*\{[^}]*outline:[^;}]*var\(--zella-primary-border\)/, f);
   }
 });
+
+test("CodeAnt on #815: the top bar's paper is the page token, so the palette lives once in tokens.css", () => {
+  const theme = readFileSync(new URL("../src/styles/zella-theme.css", import.meta.url), "utf8");
+  assert.match(theme, /:is\(\.owner-topbar, \.ba-header\) \{\n  background: color-mix\(in srgb, var\(--zella-bg\) 92%, transparent\);/);
+  assert.doesNotMatch(theme, /rgba\(250, 250, 247/);
+});
