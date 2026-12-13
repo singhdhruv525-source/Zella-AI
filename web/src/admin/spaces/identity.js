@@ -57,6 +57,10 @@ export function identitySaveError(error) {
 // How a screen draws an industry (owner, 13 Dec 2026: "no more colors for industries", D-283): every industry in the
 // same Zella Voice palette, told apart by its own icon. The stored colours stay as data for the colour editor.
 const PALETTE = Object.freeze({ tint: "var(--zella-subtle)", deep: "var(--zella-border)", ink: "var(--zella-text)" });
+// Idempotent: IndustryArt and IndustryBadge call it on what they are given, and most callers already pass its result.
 export function displayIdentity(industry) {
-  return { ...PALETTE, art: identityOf(industry).art };
+  const i = industry?.identity;
+  const drawn = i && typeof i === "object" && i.tint === PALETTE.tint && i.deep === PALETTE.deep && i.ink === PALETTE.ink
+    && ART_KEYS.includes(i.art);
+  return { ...PALETTE, art: drawn ? i.art : identityOf(industry).art };
 }
