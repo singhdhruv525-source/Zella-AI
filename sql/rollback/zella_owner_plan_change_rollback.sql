@@ -1,0 +1,62 @@
+-- Rollback of sql/zella_owner_plan_change.sql (DB-4, NN-10): restores zella_admin_platform_email_detail exactly, drops the
+-- functions, triggers and row rule it made, the four columns it added to billing_plan_changes, and
+-- plan_change_verifications. Exact: refuses (ROLLBACK_DRIFT) if a function it made differs from its version. Never
+-- deletes data: refuses (ROLLBACK_HAS_DATA) while a verification exists or a change carries a link or verification.
+-- Roll the web app back first (it calls these functions). Safe to run twice.
+begin;
+
+do $$
+declare s text; v_has boolean;
+  mine constant jsonb := '{
+    "public.zella_admin_platform_email_detail(uuid)": "39eeef47063fc7ebc41e11457d794dc8",
+    "public.zella_plan_code_mask(text)": "b9d7f1de80a1554b70cae469344c0ba2",
+    "public.zella_plan_change_owner_contact(uuid,uuid)": "6194a44e736bf36ba34177c0d4f2cd45",
+    "public.zella_plan_change_code_wipe(uuid)": "b32628ec29cdfc90ec0bfc4c125dc5f5",
+    "public.zella_plan_change_codes_sweep(uuid)": "c354fb8af983411301dfec7a2664faa4",
+    "public.zella_plan_change_email(uuid,uuid,text,text,text,text,text)": "3d125bf6b9ba01647163b175f81b6902",
+    "public.zella_plan_change_text(uuid,uuid,uuid,text,text)": "774c4df916decac68a8cd1cbd4247059",
+    "public.zella_plan_code_email_trg()": "ce7ab7030e315236f1573a5d2dcb7cb0",
+    "public.zella_plan_code_sms_trg()": "b405b13ee1c20822126a2fc4d611fa18",
+    "public.zella_plan_code_note_trg()": "90a66fbab7861b7792bbb810329627aa",
+    "public.zella_owner_plan_options(uuid)": "895e64561c2343ede3dcdb0dd33d00d6",
+    "public.zella_owner_plan_change_start(uuid,text)": "14cef55f189e5783c06fb55d5e578da1",
+    "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "24763a1b87da33ec340e5d792b5bbfe5",
+    "public.zella_owner_plan_change_refresh(uuid,uuid)": "d6acd44568c5a38333e292a87491d7c6",
+    "public.zella_owner_plan_change_cancel(uuid,uuid)": "fb95b0d115ebd185e99bad58f07cbcd8",
+    "public.zella_admin_plan_change_caller(uuid)": "984c477631a74867e79628a22831cef6",
+    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "9d443c7ac2572bfb1d411b41329f580e",
+    "public.zella_admin_plan_change_code_check(uuid,text)": "4991baf798ad3fe3e4a09832a2509367",
+    "public.zella_admin_phone_plan_change_start(uuid,text)": "d4f346b1122fd1af4c7b0d44372dc513",
+    "public.zella_admin_plan_change_send_link(uuid)": "5d4f2f56b6e7214ebb3b5ce1285aaf32",
+    "public.zella_admin_plan_change_waiting(uuid)": "a8a3aec3cc71b6670ee6810d4c2cc9d5",
+    "public.zella_admin_phone_plan_change_cancel(uuid,text)": "efe750e6d860d0e6b3d7133f975d9a80"
+  }';
+begin
+  if to_regclass('public.plan_change_verifications') is null then return; end if;   -- already rolled back
+  for s in select jsonb_object_keys(mine) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> mine ->> s then
+      raise exception 'ROLLBACK_DRIFT: % is not the version zella_owner_plan_change.sql made', s;
+    end if;
+  end loop;
+  lock table public.plan_change_verifications in access exclusive mode;
+  lock table public.billing_plan_changes in share row exclusive mode;
+  select exists (select 1 from public.plan_change_verifications)
+      or exists (select 1 from public.billing_plan_changes where verification_id is not null or links_sent > 0) into v_has;
+  if v_has then raise exception 'ROLLBACK_HAS_DATA: plan change verifications exist; a person decides what to keep'; end if;
+  execute (select definition from public.zella_function_archive where migration = 'zella_owner_plan_change' and signature = 'public.zella_admin_platform_email_detail(uuid)');
+  drop trigger if exists zella_plan_code_email on public.platform_emails;
+  drop trigger if exists zella_plan_code_sms on public.sms_messages;
+  drop trigger if exists zella_plan_code_note on public.staff_notifications;
+  drop policy if exists platform_emails_no_plan_codes on public.platform_emails;
+  for s in select jsonb_object_keys(mine) loop
+    if s <> 'public.zella_admin_platform_email_detail(uuid)' and to_regprocedure(s) is not null then execute format('drop function %s', s::regprocedure); end if;
+  end loop;
+  delete from public.zella_function_archive where migration = 'zella_owner_plan_change';
+  alter table public.billing_plan_changes drop constraint if exists billing_plan_changes_verification_fkey;
+  alter table public.billing_plan_changes drop constraint if exists billing_plan_changes_links_sent_check;
+  drop index if exists public.billing_plan_changes_verification_idx;
+  alter table public.billing_plan_changes drop column if exists verification_id, drop column if exists link_sent_at,
+    drop column if exists link_sent_by, drop column if exists links_sent;
+  drop table public.plan_change_verifications;
+end $$;
+commit;

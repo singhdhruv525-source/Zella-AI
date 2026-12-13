@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# sql/zella_owner_plan_change.sql on an ISOLATED copy of production's schema (never production). Test data only.
+# Apply cycle; only the owner changes the plan (staff, manager, the business's admin and another business's owner are
+# refused; staff and viewers see no amounts); Custom refused; payments off is a dry run; the owner pays the amount seen,
+# can refresh a stale preview and cancel only before paying. By phone: the code goes only to the owner's email or phone
+# on file (texts only with the owner's own choice on), is stored hashed, is never readable by an admin or by the business
+# after it is sent, used, locked or expired; 3 tries then locked and the owner told; expiry; rate limits; the verified
+# start is audited with the admin's name; the link only while waiting for the owner; cancel only before the owner paid.
+HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/lib.sh"
+OPC_DB=${OPC_DB:-zopc_t_owner}
+opc_build "$OPC_DB" zella_plan_change_on_effect
+q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
+zf_cycle zella_owner_plan_change zella_owner_plan_change_rollback 'public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)'
+
+read -r b v <<< "$(opc_biz "Owner One" O1)"; u=$(owner_of "$b")
+q "insert into public.profiles (id, first_name, last_name, phone) values ('$u', 'Maria', 'Rossi', '+15555550177') on conflict (id) do update set first_name = 'Maria', last_name = 'Rossi', phone = '+15555550177'" > /dev/null
+oemail=$(q "select email from auth.users where id = '$u'")
+read -r b2 v2 <<< "$(opc_biz "Owner Two" O2)"; u2=$(owner_of "$b2")
+adm=f7000000-0000-0000-0000-000000000001; mgr=f7000000-0000-0000-0000-000000000002; stf=f7000000-0000-0000-0000-000000000003; vwr=f7000000-0000-0000-0000-000000000004
+opc_member "$b" admin "$adm" admin@owner.test; opc_member "$b" manager "$mgr" manager@owner.test; opc_member "$b" staff "$stf" staff@owner.test; opc_member "$b" viewer "$vwr" viewer@owner.test
+za=f7000000-0000-0000-0000-000000000011; za2=f7000000-0000-0000-0000-000000000012; zro=f7000000-0000-0000-0000-000000000013
+zf_person "$za" za@example.test; zf_person "$za2" za2@example.test; zf_person "$zro" zro@example.test
+q "insert into public.platform_admins (user_id, role) values ('$za', 'zella_owner'), ('$za2', 'zella_owner'), ('$zro', 'read_only_admin');
+   insert into public.profiles (id, first_name, last_name) values ('$za', 'Sam', 'Lee') on conflict (id) do update set first_name = 'Sam', last_name = 'Lee'" > /dev/null
+
+# ---- the owner, in Settings ----------------------------------------------------------------------------------------
+[ "$(as_user "$u" aal2 "select (o -> 'plans' -> 0 ->> 'price_cents') || ',' || (o ->> 'can_change') from public.zella_owner_plan_options('$b') o")" = "$(opc_price core),true" ] \
+  && ok "the owner sees the price list's prices and can change" || bad "owner options"
+[ "$(as_user "$mgr" aal2 "select (o -> 'plans' -> 0 ->> 'price_cents') || ',' || (o ->> 'can_change') from public.zella_owner_plan_options('$b') o")" = "$(opc_price core),false" ] \
+  && ok "a manager sees the prices but can't change" || bad "manager options"
+[ "$(as_user "$stf" aal2 "select coalesce(o -> 'plans' -> 0 ->> 'price_cents', 'none') || ',' || (o ->> 'can_change') from public.zella_owner_plan_options('$b') o")" = "none,false" ] \
+  && [ "$(as_user "$vwr" aal2 "select coalesce(o -> 'plans' -> 0 ->> 'price_cents', 'none') from public.zella_owner_plan_options('$b') o")" = "none" ] \
+  && ok "staff and viewers see the plans without amounts (TEN-9)" || bad "staff options"
+[ "$(as_user_e "$u2" aal2 "select public.zella_owner_plan_options('$b')")" = "NOT_ALLOWED" ] && ok "another business's owner can't read them (TEN-7)" || bad "cross options"
+[ "$(as_user "$u" aal2 "select count(*) from jsonb_array_elements(public.zella_owner_plan_options('$b') -> 'plans') x where x ->> 'tier' = 'custom'")" = "0" ] && ok "Custom is never offered as a plan to pick" || bad "custom listed"
+for who in "$adm:admin" "$mgr:manager" "$stf:staff" "$vwr:viewer" "$u2:another business's owner" "$za:a Zella Voice admin"; do
+  [ "$(as_user_e "${who%%:*}" aal2 "select public.zella_owner_plan_change_start('$b', 'apex')")" = "NOT_ALLOWED" ] && ok "the ${who#*:} can't start a change" || bad "start ${who#*:}"
+done
+[ "$(as_user_e "$u" aal1 "select public.zella_owner_plan_change_start('$b', 'apex')")" = "MFA_REQUIRED" ] && ok "the owner needs a code verified session" || bad "aal1"
+[ "$(as_user_e "$u" aal2 "select public.zella_owner_plan_change_start('$b', 'custom')")" = "CUSTOM_IS_QUOTED" ] && ok "Custom is refused" || bad "custom"
+q "update public.platform_settings set value = 'false' where key = 'payments_live'" > /dev/null
+[ "$(as_user "$u" aal2 "select public.zella_owner_plan_change_start('$b', 'apex') ->> 'status'")" = "dry_run" ] && [ "$(q "select count(*) from public.billing_plan_changes where business_id = '$b'")" = "0" ] \
+  && ok "payments off: the owner's change is a dry run, nothing changes" || bad "dry"
+q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
+c=$(as_user "$u" aal2 "select public.zella_owner_plan_change_start('$b', 'apex') ->> 'change_id'")
+[ "$(as_user "$u" aal2 "select public.zella_owner_plan_change_start('$b', 'apex') ->> 'change_id'")" = "$c" ] && [ "$(q "select count(*) from public.billing_plan_changes where business_id = '$b'")" = "1" ] \
+  && ok "asked twice: the same change" || bad "twice"
+zf_sent "$b" price_O1A "{\"unit_amount\":$(opc_price apex)}" > /dev/null; zf_sent "$b" upcoming_O1 '{"total":36774}' > /dev/null
+[ "$(as_user "$u" aal2 "select (o -> 'open' ->> 'amount_today_minor') from public.zella_owner_plan_options('$b') o")" = "36774" ] && ok "the owner sees Stripe's own prorated amount" || bad "amount seen"
+[ "$(as_user_e "$u" aal2 "select public.zella_owner_plan_change_pay('$b', '$c', 36000)")" = "AMOUNT_CHANGED" ] && ok "paying an amount other than the one shown is refused" || bad "amount changed"
+q "update public.billing_plan_changes set preview_expires_at = now() - interval '1 second' where id = '$c'" > /dev/null
+sleep 1.1   # a fresh preview's proration time is a new second (as it is after 15 real minutes)
+[ "$(as_user_e "$u" aal2 "select public.zella_owner_plan_change_pay('$b', '$c', 36774)")" = "PREVIEW_EXPIRED" ] && ok "after 15 minutes the amount must be worked out again" || bad "expired pay"
+[ "$(as_user "$u" aal2 "select public.zella_owner_plan_change_refresh('$b', '$c') ->> 'status'")" = "preparing" ] \
+  && [ -n "$(q "select id from public.billing_outbox where kind = 'preview' and local_id = '$c' and status = 'pending'")" ] && ok "refresh asks Stripe for a fresh preview on the same change" || bad "refresh"
+zf_sent "$b" upcoming_O1b '{"total":36500}' > /dev/null
+[ "$(as_user "$u" aal2 "select public.zella_owner_plan_change_pay('$b', '$c', 36500) ->> 'status'")" = "confirmed" ] && ok "Pay: confirmed at the fresh amount, charged to the saved card" || bad "pay"
+[ "$(as_user_e "$u" aal2 "select public.zella_owner_plan_change_cancel('$b', '$c')")" = "PAYMENT_IN_PROGRESS" ] && ok "after paying, cancel is refused: the payment is being taken" || bad "cancel after pay"
+[ "$(as_user_e "$u2" aal2 "select public.zella_owner_plan_change_cancel('$b2', '$c')")" = "NOT_FOUND" ] && ok "another owner can't touch it through their own business" || bad "cross cancel"
+# owner cancel before paying: nothing was sent to Stripe
+c2=$(as_user "$u2" aal2 "select public.zella_owner_plan_change_start('$b2', 'apex') ->> 'change_id'")
+[ "$(as_user "$u2" aal2 "select public.zella_owner_plan_change_cancel('$b2', '$c2') ->> 'status'")" = "cancelled" ] && [ -z "$(q "select id from public.billing_outbox where idempotency_key = 'upgrade:$c2'")" ] \
+  && ok "the owner cancels before paying: cancelled, nothing sent to Stripe" || bad "owner cancel"
+[ "$(q "select count(*) from public.audit_logs where action = 'billing.plan_change_cancelled' and entity_id = '$c2'")" = "1" ] && ok "audited" || bad "cancel audit"
+
+# ---- by phone: verify the caller --------------------------------------------------------------------------------------
+[ "$(as_user_e "$zro" aal2 "select public.zella_admin_plan_change_caller('$b2')")" = "NOT_ALLOWED" ] && ok "an admin without billing.manage can't open the phone change" || bad "ro caller"
+[ "$(as_user_e "$u2" aal2 "select public.zella_admin_plan_change_caller('$b2')")" = "NOT_ALLOWED" ] && ok "a business owner can't either" || bad "owner caller"
+read -r b3 v3 <<< "$(opc_biz "Phone Three" P3)"; u3=$(owner_of "$b3")
+q "insert into public.profiles (id, first_name, last_name, phone) values ('$u3', 'Ana', 'Diaz', '+15555550188') on conflict (id) do update set first_name = 'Ana', last_name = 'Diaz', phone = '+15555550188'" > /dev/null
+e3=$(q "select email from auth.users where id = '$u3'")
+q "update public.business_members set sms_alerts = false where business_id = '$b3' and user_id = '$u3'" > /dev/null   # this owner turned texts from Zella Voice off
+cl=$(as_user "$za" aal2 "select public.zella_admin_plan_change_caller('$b3')")
+[ "$(echo "$cl" | python3 -c "import json,sys; o=json.load(sys.stdin)['owners'][0]; print(o['name'], o['phone_masked'], o['texts_allowed'], '@' in o['email_masked'] and '…' in o['email_masked'])")" = "Ana Diaz None False True" ] \
+  && ok "the admin sees the owner's full name, the email masked, and no phone while texts aren't allowed" || bad "caller: $cl"
+[[ "$cl" != *"$e3"* && "$cl" != *"5555550188"* ]] && ok "the full email and phone never reach the admin" || bad "caller leak"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_code_send('$b3', '$u3', 'email', false)")" = "NAME_NOT_CONFIRMED" ] && ok "the name must be confirmed first" || bad "name"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_code_send('$b3', '$u3', 'text', true)")" = "TEXT_NOT_ALLOWED" ] && ok "no text to an owner who doesn't allow texts" || bad "text not allowed"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_code_send('$b3', '$stf', 'email', true)")" = "NOT_FOUND" ] && ok "only the owner on file gets a code (not another member)" || bad "not owner"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_code_send('$b3', '$u', 'email', true)")" = "NOT_FOUND" ] && ok "never another business's owner" || bad "cross owner"
+ver=$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_send('$b3', '$u3', 'email', true) ->> 'verification_id'")
+[ -n "$ver" ] && ok "a code is sent by email" || bad "send"
+[ "$(q "select to_email = '$e3' and user_id = '$u3' from public.platform_emails where dedupe_key = 'email:V1:$ver'")" = "t" ] && ok "to the owner's email on file, nowhere else" || bad "target"
+code=$(q "select substring(text_body from '([0-9]{6})') from public.platform_emails where dedupe_key = 'email:V1:$ver'")
+[ "$(q "select code_hash = encode(sha256(convert_to(id::text || ':' || '$code', 'UTF8')), 'hex') and position('$code' in row_to_json(v)::text) = 0 from public.plan_change_verifications v where id = '$ver'")" = "t" ] \
+  && ok "the code is stored only as a hash" || bad "hash"
+[ "$(q "select count(*) from public.audit_logs where business_id = '$b3' and position('$code' in coalesce(new_data::text, '')) > 0")" = "0" ] && ok "never in the audit log" || bad "code in audit"
+eid=$(q "select id from public.platform_emails where dedupe_key = 'email:V1:$ver'")
+det=$(as_user "$za" aal2 "select public.zella_admin_platform_email_detail('$eid')")
+[[ "$det" != *"$code"* && "$det" == *"••••••"* ]] && ok "an admin opening the queued email sees the code masked" || bad "admin detail"
+[ "$(as_user "$u3" aal2 "select count(*) from public.platform_emails where code = 'V1'")" = "0" ] && [ "$(as_user "$adm" aal2 "select count(*) from public.platform_emails where code = 'V1'")" = "0" ] \
+  && ok "the business's own readers (owner, admin) can't read code emails" || bad "rls"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_code_send('$b3', '$u3', 'email', true)")" = "TOO_SOON" ] && ok "one code a minute" || bad "too soon"
+[ "$(as_user_e "$za2" aal2 "select public.zella_admin_plan_change_code_check('$ver', '$code')")" = "NOT_FOUND" ] && ok "only the admin on the call checks it" || bad "other admin"
+wrong=$(printf '%06d' $(( (10#$code + 1) % 1000000 )))
+[ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_check('$ver', '$wrong') ->> 'result'")" = "wrong" ] && ok "a wrong code: 2 tries left" || bad "wrong 1"
+as_user "$za" aal2 "select public.zella_admin_plan_change_code_check('$ver', '$wrong')" > /dev/null
+[ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_check('$ver', '$wrong') ->> 'result'")" = "locked" ] && ok "the third wrong code locks it" || bad "lock"
+[ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_check('$ver', '$code') ->> 'result'")" = "locked" ] && ok "after that even the right code does nothing" || bad "locked right"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_phone_plan_change_start('$ver', 'apex')")" = "VERIFICATION_REQUIRED" ] && ok "and no change can start" || bad "locked start"
+[ "$(q "select count(*) from public.staff_notifications where business_id = '$b3' and user_id = '$u3' and kind = 'plan_change_stopped'")" = "1" ] \
+  && [ "$(q "select count(*) from public.platform_emails where dedupe_key = 'email:V2:$ver' and to_email = '$e3'")" = "1" ] && ok "the owner is told, in the app and by email" || bad "owner told"
+[ "$(q "select status || ':' || (position('$code' in text_body || html) = 0) from public.platform_emails where dedupe_key = 'email:V1:$ver'")" = "suppressed:true" ] \
+  && ok "the locked code's email is masked and no longer sent" || bad "wiped on lock"
+# expiry (a new code: the minute limit is moved back in this test only)
+q "update public.plan_change_verifications set created_at = created_at - interval '2 minutes' where business_id = '$b3'" > /dev/null
+ver2=$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_send('$b3', '$u3', 'email', true) ->> 'verification_id'")
+code2=$(q "select substring(text_body from '([0-9]{6})') from public.platform_emails where dedupe_key = 'email:V1:$ver2'")
+q "update public.plan_change_verifications set expires_at = now() - interval '1 second' where id = '$ver2'" > /dev/null
+[ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_check('$ver2', '$code2') ->> 'result'")" = "expired" ] && ok "after 10 minutes the code has expired" || bad "expired"
+[ "$(q "select position('$code2' in text_body || html) = 0 from public.platform_emails where dedupe_key = 'email:V1:$ver2'")" = "t" ] && ok "and its words are wiped" || bad "wiped on expiry"
+# by text, with the owner's own choice on: the stored text and notification are masked once sent
+q "update public.business_members set sms_alerts = true where business_id = '$b3' and user_id = '$u3';
+   update public.plan_change_verifications set created_at = created_at - interval '2 minutes' where business_id = '$b3'" > /dev/null
+ver3=$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_send('$b3', '$u3', 'text', true) ->> 'verification_id'")
+[ "$(q "select count(*) from public.staff_notifications where entity_id = '$ver3' and user_id = '$u3' and sms_status = 'pending'")" = "1" ] && ok "texts allowed: a code text waits for the owner's phone only" || bad "text queued"
+q "insert into public.platform_settings (key, value) values ('sms_from_number', '\"+15555550100\"') on conflict (key) do update set value = excluded.value;
+   update public.platform_settings set value = 'true' where key = 'sms_live'" > /dev/null
+q "insert into public.platform_settings (key, value) select 'sms_live', 'true' where not exists (select 1 from public.platform_settings where key = 'sms_live')" > /dev/null
+claim=$(q "select public.zella_claim_staff_sms(10)")
+code3=$(echo "$claim" | python3 -c "import json,sys,re; d=json.load(sys.stdin); print(next((re.search(r'[0-9]{6}', x['text']).group(0) for x in d if x['to']=='+15555550188'), ''))")
+[ -n "$code3" ] && ok "the sender gets the words to send to +1 555 555 0188 (the owner's phone on file)" || bad "claim: $claim"
+[ "$(q "select count(*) from public.sms_messages where business_id = '$b3' and position('$code3' in message_body) > 0")" = "0" ] \
+  && [ "$(q "select count(*) from public.staff_notifications where entity_id = '$ver3' and position('$code3' in body) > 0")" = "0" ] && ok "the stored text and notification never keep the code" || bad "sms stored"
+q "update public.platform_settings set value = 'false' where key = 'sms_live'" > /dev/null
+[ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_check('$ver3', '$code3') ->> 'result'")" = "verified" ] && ok "the owner reads it back: verified" || bad "verified"
+# email off: the queued code email finishes as a dry run, masked
+q "select * from public.zella_claim_platform_emails(50)" > /dev/null
+[ "$(q "select count(*) from public.platform_emails where code = 'V1' and business_id = '$b3' and (text_body ~ '[0-9]{6}' or html ~ '[0-9]{6}')")" = "0" ] && ok "no code email keeps a readable code" || bad "dry masked"
+
+# ---- by phone: choose, link, cancel ------------------------------------------------------------------------------------
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_phone_plan_change_start('$ver3', 'custom')")" = "CUSTOM_IS_QUOTED" ] && ok "Custom is never offered by phone" || bad "phone custom"
+r=$(as_user "$za" aal2 "select public.zella_admin_phone_plan_change_start('$ver3', 'apex')")
+pc=$(echo "$r" | python3 -c "import json,sys; print(json.load(sys.stdin)['change_id'])")
+[ "$(q "select origin || ':' || verification_id from public.billing_plan_changes where id = '$pc'")" = "phone:$ver3" ] && ok "the change starts for the verified owner" || bad "phone start"
+[ "$(q "select (new_data ->> 'says') || ' / ' || (new_data ->> 'admin_name') from public.audit_logs where action = 'billing.plan_change_by_phone' and entity_id = '$ver3'")" = "Owner asked by phone, verified by text code / Sam Lee" ] \
+  && ok "audited: \"Owner asked by phone, verified by text code\", with the admin's name" || bad "phone audit"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_phone_plan_change_start('$ver3', 'core')")" = "VERIFICATION_REQUIRED" ] && ok "one verification, one change" || bad "reuse"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_send_link('$pc')")" = "APP_URL_MISSING" ] && ok "no link without the app's address" || bad "app url"
+q "insert into public.platform_settings (key, value) values ('app_base_url', '\"https://app.example.test\"') on conflict (key) do update set value = excluded.value" > /dev/null
+[ "$(as_user "$za" aal2 "select public.zella_admin_plan_change_send_link('$pc') ->> 'links_sent'")" = "1" ] && ok "the link is sent" || bad "link"
+[ "$(q "select to_email = '$e3' and text_body like '%https://app.example.test/app/settings/billing/changes?change=$pc%' and position('$code3' in text_body || html) = 0 from public.platform_emails where dedupe_key = 'email:V3:$pc:1'")" = "t" ] \
+  && ok "it goes to the owner's own confirm page, with no code" || bad "link email"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_send_link('$pc')")" = "TOO_SOON" ] && ok "send again waits a minute" || bad "link soon"
+[ "$(as_user_e "$zro" aal2 "select public.zella_admin_plan_change_waiting('$b3')")" = "NOT_ALLOWED" ] \
+  && [ "$(as_user "$za" aal2 "select (w ->> 'can_send_again') || ',' || (w ->> 'can_cancel') || ',' || (w ->> 'link_sent_by') from public.zella_admin_plan_change_waiting('$b3') w")" = "true,true,Sam Lee" ] \
+  && ok "the waiting card: send again and cancel for billing managers; others without billing access see nothing" || bad "waiting"
+zf_sent "$b3" price_P3A "{\"unit_amount\":$(opc_price apex)}" > /dev/null; zf_sent "$b3" upcoming_P3 '{"total":36774}' > /dev/null
+[ "$(as_user "$u3" aal2 "select public.zella_owner_plan_change_pay('$b3', '$pc', 36774) ->> 'status'")" = "confirmed" ] && ok "the owner opens the link and pays on their own page" || bad "owner pays phone"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_send_link('$pc')")" = "LINK_NOT_AVAILABLE" ] && ok "once paid, no link again" || bad "link after"
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_phone_plan_change_cancel('$pc', 'Owner changed their mind')")" = "PAYMENT_IN_PROGRESS" ] && ok "and no cancel: the payment is being taken" || bad "cancel after"
+[ "$(as_user "$za" aal2 "select (w ->> 'payment_taking') || ',' || (w ->> 'can_cancel') from public.zella_admin_plan_change_waiting('$b3') w")" = "true,false" ] && ok "the card says the payment is being taken" || bad "taking"
+# a phone change cancelled before the owner paid
+read -r b4 v4 <<< "$(opc_biz "Phone Four" P4)"; u4=$(owner_of "$b4")
+v4c=$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_send('$b4', '$u4', 'email', true) ->> 'verification_id'")
+k4=$(q "select substring(text_body from '([0-9]{6})') from public.platform_emails where dedupe_key = 'email:V1:$v4c'")
+as_user "$za" aal2 "select public.zella_admin_plan_change_code_check('$v4c', '$k4')" > /dev/null
+pc4=$(as_user "$za" aal2 "select public.zella_admin_phone_plan_change_start('$v4c', 'apex') ->> 'change_id'")
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_phone_plan_change_cancel('$pc4', 'no')")" = "REASON_REQUIRED" ] && ok "cancel needs a reason" || bad "reason"
+[ "$(as_user "$za" aal2 "select public.zella_admin_phone_plan_change_cancel('$pc4', 'Owner changed their mind') ->> 'status'")" = "cancelled" ] \
+  && [ "$(q "select count(*) from public.staff_notifications where business_id = '$b4' and user_id = '$u4' and title = 'Your plan change was cancelled'")" = "1" ] \
+  && ok "cancelled before the owner paid, and the owner is told" || bad "phone cancel"
+# rate limit: 5 codes an hour per business
+q "update public.plan_change_verifications set created_at = now() - interval '30 minutes' where business_id = '$b4';
+   insert into public.plan_change_verifications (business_id, owner_user_id, admin_user_id, channel, destination_masked, name_confirmed, code_hash, expires_at, status, created_at)
+   select '$b4', '$u4', '$za', 'email', 'x…@y', true, repeat('0', 64), now(), 'expired', now() - interval '10 minutes' from generate_series(1, 4)" > /dev/null
+[ "$(as_user_e "$za" aal2 "select public.zella_admin_plan_change_code_send('$b4', '$u4', 'email', true)")" = "TOO_MANY_CODES" ] && ok "at most 5 codes an hour per business" || bad "hourly"
+# payments off: the verified phone start is a dry run
+q "update public.platform_settings set value = 'false' where key = 'payments_live'" > /dev/null
+read -r b5 v5 <<< "$(opc_biz "Phone Five" P5)"; u5=$(owner_of "$b5")
+v5c=$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_send('$b5', '$u5', 'email', true) ->> 'verification_id'")
+k5=$(q "select substring(text_body from '([0-9]{6})') from public.platform_emails where dedupe_key = 'email:V1:$v5c'")
+as_user "$za" aal2 "select public.zella_admin_plan_change_code_check('$v5c', '$k5')" > /dev/null
+[ "$(as_user "$za" aal2 "select public.zella_admin_phone_plan_change_start('$v5c', 'core') ->> 'status'")" = "dry_run" ] && [ "$(q "select count(*) from public.billing_plan_changes where business_id = '$b5'")" = "0" ] \
+  && ok "payments off: the phone change is a dry run" || bad "phone dry"
+out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while verifications exist" || bad "rollback data"
+echo "$fails failed"; [ "$fails" = 0 ]
