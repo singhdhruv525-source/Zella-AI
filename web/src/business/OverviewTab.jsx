@@ -138,14 +138,22 @@ const TONE_ICON = {
 };
 
 // After live: one row per fact, each with an icon and words (health.js)
-function HealthCard({ data }) {
+// a suspended or canceled business runs nothing now: its facts are said as from before (CodeAnt on #804, UX-1)
+const STOPPED = {
+  suspended: "Suspended: the AI receptionist, automations and workspace are stopped. What follows is from before.",
+  cancelled: "Canceled: nothing runs for this business now. What follows is from before.",
+};
+
+function HealthCard({ data, phase }) {
+  const stopped = STOPPED[phase] ?? null;
   return (
     <KitCard>
       <CardHeader>
-        <H2>How it's running</H2>
+        <H2>{stopped ? "How it was running" : "How it's running"}</H2>
         <CardDescription>{data.readAt ? `Read ${formatDateTime(data.readAt)}` : "From this page's last load"}</CardDescription>
       </CardHeader>
       <CardContent>
+        {stopped && <p className="tw:m-0 tw:mb-3 tw:text-sm tw:text-foreground" role="note">{stopped}</p>}
         <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">
           {healthRows(data).map((h) => (
             <li key={h.key} className="tw:flex tw:items-start tw:gap-2" data-tone={h.tone}>
@@ -350,7 +358,7 @@ export default function OverviewTab({ data, b, isCancelled, onOpenSetup, busines
   return (
     <div className="bd-overview tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" data-layout={live ? "live" : "setup"} data-phase={phase}>
       <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
-        {live ? <><HealthCard data={data} /><PlanUsageCard data={data} onBilling={() => setTab("billing")} /></> : <ReadyCard data={data} checks={checks} />}
+        {live ? <><HealthCard data={data} phase={phase} /><PlanUsageCard data={data} onBilling={() => setTab("billing")} /></> : <ReadyCard data={data} checks={checks} />}
         <BusinessInfoCard data={data} b={b} address={address} edit={edit} />
         <VerificationCard data={data} businessId={businessId} canManage={canManage} isCancelled={isCancelled} onOpenSetup={onOpenSetup} />
       </div>
