@@ -123,3 +123,21 @@ test("CodeAnt on #801: the moodboard's chart is an image to screen readers, so i
   const html = readFileSync(new URL("../../docs/superpowers/specs/moodboard-kit-zella.html", import.meta.url), "utf8");
   assert.match(html, /<div class="chart" role="img" aria-label="Calls by day, Sunday highest">/);
 });
+
+test("CodeAnt on #801: standalone .ba-icon-btn buttons take the 10px control corner too", () => {
+  const rule = css.match(/:is\(([^)]*\.ba-btn[^)]*)\)[^{]*\{\s*border-radius:\s*var\(--zella-radius-control\);/);
+  assert.ok(rule && rule[1].split(",").map((s) => s.trim()).includes(".ba-icon-btn"));
+});
+
+test("CodeAnt on #801: the focus ring fields actually draw (--zella-focus) is at least 3:1 on every surface", () => {
+  // --zella-focus is a white gap and then the ring; its last colour is what must stand out (WCAG 2.4.13)
+  const ring = (token("--zella-focus")?.match(/#[0-9A-Fa-f]{6}/g) ?? []).at(-1);
+  assert.ok(ring, "--zella-focus names its ring colour");
+  for (const bg of ["--zella-card", "--zella-bg", "--zella-subtle"]) assert.ok(ratio(ring, token(bg)) >= 3, `focus ring on ${bg}`);
+});
+
+test("CodeAnt on #801: the moodboard's smallest text is the design system's 12px", () => {
+  const html = readFileSync(new URL("../../docs/superpowers/specs/moodboard-kit-zella.html", import.meta.url), "utf8");
+  assert.match(html, /\.chip i\{[^}]*font-size:12px/);
+  assert.match(html, /font-size="12" fill="#5B6474">Closed/);
+});
