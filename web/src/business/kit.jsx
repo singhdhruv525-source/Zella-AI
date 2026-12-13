@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
@@ -194,5 +195,27 @@ export function IconRow({ icon, title, badge, children, action }) {
       </div>
       {action}
     </div>
+  );
+}
+
+// A row's "more" menu, the kit's dropdown (the header's Manage menu pattern, UX-15): items [{ key, label, detail, danger,
+// disabled, run }], the destructive one last. No items: no button.
+export function RowMenu({ label, items, busy = false }) {
+  if (!items?.length) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="ghost" size="icon" aria-label={label}><Icon name="more_horiz" size="sm" /></Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="tw:w-72 tw:max-w-[calc(100vw-32px)]">
+        {items.map((it) => (
+          <DropdownMenuItem key={it.key} variant={it.danger ? "destructive" : "default"} disabled={busy || it.disabled} onSelect={it.run}
+            className="tw:flex-col tw:items-start tw:gap-0.5 tw:pointer-coarse:min-h-[var(--zella-tap-min)]">
+            <span className="tw:font-medium">{it.label}</span>
+            {it.detail && <span className="tw:text-xs tw:text-muted-foreground">{it.detail}</span>}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

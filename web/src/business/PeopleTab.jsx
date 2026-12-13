@@ -1,27 +1,32 @@
-// One business's page, People tab. Moved from BusinessDetails.jsx unchanged (BIZ-30); the page shell passes
-// what it worked out from business_detail.
+// One business's page, People tab, in the kit's layout (owner-approved mock-ups KitBusinessTabs2.jsx and
+// KitBusinessSetupTabs.jsx): Members and Invitations as kit tables, with the same dialogs, permission gates and words as
+// before. Emails arrive masked from the server and are shown as sent; only the audited "Show contact details" answer
+// (business_contacts_reveal, for this visit) shows them in full. Before live a strip lists the server's open owner checks,
+// and an empty Members card names the one step that adds the owner.
 import { useEffect, useState } from "react";
-import { Pill } from "../OwnerOverview";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { isRoleRaise, onlyActiveOwner, resendAt, roleChangedNotice, roleChoices, roleLabel } from "./people";
 import { formatDate, formatDateTime } from "../ownerFormat";
-import { Card, Empty } from "./shared";
 import { ActionConfirm } from "../ui/ConfirmPopup";
-import ManageMenu from "./ManageMenu";
-import { DotText } from "../admin/adminOps";
 import { humanize } from "../copy/labels";
 import RolePicker from "./RolePicker";
-import { Icon } from "../BusinessUI";
 import { INVITATIONS_OFF_NOTE, invitationStatusWord } from "../copy/inviteOutcome";
 import EmailsOffPopup from "./EmailsOffPopup";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { initials } from "./vitals.js";
+import { EmptyBlock, Notice, RowMenu, Section, ToDo } from "./kit";
+import { sectionTodo, wentLive } from "./sectionKit.js";
 
 // inviteEmailsLive: the invitation emails switch as the page read it (true, false, or null when unknown; R6, D-145)
-// the lead phrase in the tone colour, the rest in body text (DESIGN_SYSTEM banners)
+// the lead phrase in bold, the rest in body text
 const [OFF_LEAD, OFF_REST] = INVITATIONS_OFF_NOTE.split(/(?<=\.) /);
+const INVITE_TONE = { accepted: "success", failed: "danger", expired: "danger" };
 
 // switchOwner: the signed in admin is a Zella Voice owner, who can ask to turn the switch on (live_switches' approver)
-export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load, inviteEmailsLive = null, switchOwner = false,
-  emailsOffOpen = false, setEmailsOffOpen = () => {} }) {
+export default function PeopleTab({ data, b, invitation, isCancelled, canManage, busy, setPending, businessId, load, inviteEmailsLive = null, switchOwner = false,
+  emailsOffOpen = false, setEmailsOffOpen = () => {}, checks, setupDone, onOpenSetup, edit = () => null }) {
   // UI-06: last sign in and two step status, sent only to admins with businesses.manage
   const signIn = data.signInFactsAllowed === true;
   const [dialog, setDialog] = useState(null);
@@ -85,18 +90,19 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
   const raising = Boolean(d?.needsRole) && isRoleRaise(d.needsRole.role, nextRole);
   // the page holds it, so a held answer from the server can open it too (D-187)
   const offPopup = emailsOffOpen, setOffPopup = setEmailsOffOpen;
+  const members = data.members ?? [];
+  const invitations = data.invitations ?? [];
+  // before live with no owner: the one step that adds one (setup resumes in order until it is finished)
+  const addOwner = !invitation && canManage && !isCancelled
+    ? (setupDone ? edit("owner", "Add the owner in setup", true) : <Button type="button" variant="outline" onClick={() => onOpenSetup(b.id)}>Continue setup</Button>)
+    : null;
   return (
-    <div className="op-stack">
+    <div className="tw:flex tw:flex-col tw:gap-4">
       {/* D-187: Send again while invitation emails are off. Nothing is sent or changed; owners can go to Switches, the
           switch is never turned on from here (NN-3) */}
       {offPopup && <EmailsOffPopup owner={switchOwner} expires={invitation?.expires_at ? formatDate(invitation.expires_at) : ""} onClose={() => setOffPopup(false)} />}
-      {notice && <div className="ic-notice" role="status">{notice}</div>}
-      {canManage && data.contactsMasked && (
-        <div className="bd-reveal">
-          {revealed ? <span className="op-muted">Contact details shown for this visit. Leaving the page hides them again.</span>
-            : <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog("reveal")}>Show contact details</button>}
-        </div>
-      )}
+      {!wentLive(b) && <ToDo todo={sectionTodo(checks, "people")} />}
+      {notice && <Notice tone="success">{notice}</Notice>}
       {d && (
         <ActionConfirm title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason}
           ready={(!d.needsCheck || checked) && (!d.needsRole || (Boolean(nextRole) && (!raising || raiseChecked)))}
@@ -114,91 +120,123 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
           )}
         </ActionConfirm>
       )}
-      <Card title="Members" description="People with access to this business's workspace.">
-        {data.members.length ? (
-          <div className="owner-table-wrap owner-table-wrap--cards bd-members" tabIndex={0}>
-            <table className="owner-table owner-table--cards">
-              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Added</th>{signIn && <><th>Last sign in</th><th>Two step</th></>}{canManage && <th className="col-actions" aria-label="Actions" />}</tr></thead>
-              <tbody>
-                {data.members.map((m) => (
-                  <tr key={m.user_id}>
-                    <td>{m.name || <span className="op-muted">No name yet</span>}</td>
-                    <td data-label="Email">{emailOf("members", m.user_id, m.email) || <span className="op-muted">Not known</span>}</td>
-                    <td data-label="Role">{roleLabel(m.role)}</td>
-                    <td data-label="Status"><DotText tone={m.status === "active" ? "success" : "neutral"}>{humanize(m.status)}</DotText></td>
-                    <td data-label="Added">{formatDate(m.created_at)}</td>
-                    {signIn && <>
-                      <td data-label="Last sign in">{m.last_sign_in_at ? formatDateTime(m.last_sign_in_at) : <span className="op-muted">Never</span>}</td>
-                      <td data-label="Two step">{m.two_step === true ? <DotText tone="success">On</DotText> : m.two_step === false ? <DotText tone="neutral">Off</DotText> : <span className="op-muted">Not known</span>}</td>
-                    </>}
-                    {canManage && (
-                      // DESIGN_SYSTEM Tables: one .sm action (the everyday one, Change role) plus the more_horiz menu; the
-                      // destructive action is last. An owner has no Change role (ownership transfer, D-115); the only
-                      // active owner has no Deactivate either (the database refuses it, LAST_OWNER), so it says why.
-                      <td className="col-actions">
-                        {m.role === "admin" && <span className="op-muted" title="Only the business owner can change an Admin's role.">Set by the owner</span>}
-                        {roleChoices(m).length > 0 && <button type="button" className="owner-secondary-button sm" onClick={() => openRole(m)}>Change role</button>}
-                        {onlyActiveOwner(data.members, m) && <span className="op-muted" title="A business always keeps one active owner. An owner can only be changed through an ownership transfer.">Only owner</span>}
-                        <ManageMenu icon id={`bd-member-menu-${m.user_id}`} label={`More for ${m.name || "this member"}`} items={memberMenu(m)} />
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <Section flush title="Members"
+        description={members.length
+          ? `${members.length} ${members.length === 1 ? "person" : "people"} with access to this business's workspace.${data.contactsMasked && !revealed ? " Emails are partly hidden." : ""}`
+          : "No one has joined yet."}
+        action={canManage && data.contactsMasked && (revealed
+          ? <span className="tw:text-sm tw:text-muted-foreground">Contact details shown for this visit. Leaving the page hides them again.</span>
+          : <Button type="button" variant="outline" size="sm" onClick={() => setDialog("reveal")}>Show contact details</Button>)}>
+        {members.length ? (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="tw:ps-6">Name</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead className="tw:hidden tw:md:table-cell">Status</TableHead>
+                <TableHead className="tw:hidden tw:lg:table-cell">Added</TableHead>
+                {signIn && <><TableHead className="tw:hidden tw:lg:table-cell">Last sign in</TableHead><TableHead className="tw:hidden tw:lg:table-cell">Two step sign in</TableHead></>}
+                {canManage && <TableHead className="tw:pe-6"><span className="tw:sr-only">Actions</span></TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {members.map((m) => (
+                <TableRow key={m.user_id}>
+                  <TableCell className="tw:ps-6 tw:py-3">
+                    <div className="tw:flex tw:items-center tw:gap-3">
+                      <span className="tw:flex tw:size-9 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:border tw:text-xs tw:text-muted-foreground" aria-hidden="true">{initials(m.name || "?")}</span>
+                      <div className="tw:min-w-0">
+                        <div className="tw:font-medium">{m.name || <span className="tw:text-muted-foreground">No name yet</span>}</div>
+                        <div className="tw:text-sm tw:text-muted-foreground">{emailOf("members", m.user_id, m.email) || "Email not known"}</div>
+                        {/* on a phone the status folds under the email, still as a word (UX-21) */}
+                        <div className="tw:mt-1 tw:md:hidden"><StatusBadge tone={m.status === "active" ? "success" : "neutral"}>{humanize(m.status) || "Not known"}</StatusBadge></div>
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell>{roleLabel(m.role)}</TableCell>
+                  <TableCell className="tw:hidden tw:md:table-cell"><StatusBadge tone={m.status === "active" ? "success" : "neutral"}>{humanize(m.status) || "Not known"}</StatusBadge></TableCell>
+                  <TableCell className="tw:hidden tw:lg:table-cell tw:text-muted-foreground">{formatDate(m.created_at)}</TableCell>
+                  {signIn && <>
+                    <TableCell className="tw:hidden tw:lg:table-cell tw:text-muted-foreground">{m.last_sign_in_at ? formatDateTime(m.last_sign_in_at) : "Never"}</TableCell>
+                    <TableCell className="tw:hidden tw:lg:table-cell">{m.two_step === true ? <StatusBadge tone="success">On</StatusBadge> : m.two_step === false ? <StatusBadge tone="warning">Off</StatusBadge> : <span className="tw:text-muted-foreground">Not known</span>}</TableCell>
+                  </>}
+                  {canManage && (
+                    // one small action (the everyday one, Change role) plus the row's more menu; the destructive action is
+                    // last. An owner has no Change role (ownership transfer, D-115); the only active owner has no
+                    // Deactivate either (the database refuses it, LAST_OWNER), so it says why.
+                    <TableCell className="tw:pe-6">
+                      <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:gap-2">
+                        {m.role === "admin" && <span className="tw:text-sm tw:text-muted-foreground" title="Only the business owner can change an Admin's role.">Set by the owner</span>}
+                        {roleChoices(m).length > 0 && <Button type="button" variant="outline" size="sm" onClick={() => openRole(m)}>Change role</Button>}
+                        {onlyActiveOwner(data.members, m) && <span className="tw:text-sm tw:text-muted-foreground" title="A business always keeps one active owner. An owner can only be changed through an ownership transfer.">Only owner</span>}
+                        <RowMenu label={`More for ${m.name || "this member"}`} items={memberMenu(m)} />
+                      </div>
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : wentLive(b) ? (
+          <EmptyBlock icon="group" title="No members yet">The owner is added when their invitation is sent.</EmptyBlock>
         ) : (
-          <Empty>No members yet. The owner is added when their invitation is sent.</Empty>
+          <EmptyBlock icon="person_add" title={invitation ? "The owner hasn't joined yet" : "No owner yet"} action={addOwner}>
+            {invitation
+              ? "The owner was invited. They show here once they accept, and can then invite their team."
+              : "Every business needs an owner before it goes live. The owner gets an email to join and can then invite their team."}
+          </EmptyBlock>
         )}
-      </Card>
+      </Section>
 
-      <Card
-        title="Invitations"
+      <Section flush={invitations.length > 0} title="Invitations"
+        description={invitations.length ? `${invitations.length} sent.` : "No invitations sent yet."}
         action={
           canManage && invitation && invitation.status !== "accepted" && !isCancelled && (
-            <div className="bd-row-actions">
+            <>
               {/* D-168: Send again. D-187: while invitation emails are off it changes nothing and a pop-up says so */}
-              <button type="button" className="owner-secondary-button op-small" onClick={() => (inviteEmailsLive === false ? setOffPopup(true) : setPending("resend"))} disabled={busy || Boolean(retryAt)}
+              <Button type="button" variant="outline" size="sm" onClick={() => (inviteEmailsLive === false ? setOffPopup(true) : setPending("resend"))} disabled={busy || Boolean(retryAt)}
                 title={retryAt ? `Can be sent again at ${formatDateTime(retryAt)}` : undefined}>
                 Send again
-              </button>
-              <button type="button" className="wiz-link-danger" onClick={() => setDialog("cancel")} disabled={busy}>Cancel invitation</button>
-            </div>
+              </Button>
+              <Button type="button" variant="ghost" size="sm" className="tw:text-[var(--zella-danger)]" onClick={() => setDialog("cancel")} disabled={busy}>Cancel invitation</Button>
+            </>
           )
         }
       >
-        {/* owner review M2 on #704: the card says the switch is off, next to the invitations it is about (UX-1) */}
-        {inviteEmailsLive === false && (
-          <div className="banner-info" role="status"><Icon name="info" /><div><strong>{OFF_LEAD}</strong> {OFF_REST}</div></div>
-        )}
-        {retryAt && canManage && <p className="op-muted bd-hint">An invitation went out a few minutes ago. It can be sent again at {formatDateTime(retryAt)}.</p>}
-        {data.invitations.length ? (
-          <div className="owner-table-wrap" tabIndex={0}>
-            <table className="owner-table">
-              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Invited</th><th>Expires</th><th>Last error</th></tr></thead>
-              <tbody>
-                {data.invitations.map((i) => (
-                  <tr key={i.id}>
-                    <td>{i.owner_name}</td>
-                    <td>{emailOf("invitations", i.id, i.email)}</td>
-                    <td>{i.role === "owner" || !i.role ? "Owner" : i.role[0].toUpperCase() + i.role.slice(1)}</td>
-                    <td>
-                      <Pill tone={i.status === "accepted" ? "success" : i.status === "failed" || i.status === "expired" ? "danger" : "neutral"}>
-                        {invitationStatusWord(i.status)}
-                      </Pill>
-                    </td>
-                    <td>{formatDateTime(i.invited_at)}</td>
-                    <td>{formatDate(i.expires_at)}</td>
-                    <td className="op-muted">{i.last_error ? "Didn't go through. Use Send again to try again." : "No problems"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {(inviteEmailsLive === false || (retryAt && canManage)) && (
+          <div className="tw:flex tw:flex-col tw:gap-2 tw:px-6 tw:py-3">
+            {/* owner review M2 on #704: the card says the switch is off, next to the invitations it is about (UX-1) */}
+            {inviteEmailsLive === false && <p role="status" className="tw:m-0 tw:text-sm"><strong>{OFF_LEAD}</strong> {OFF_REST}</p>}
+            {retryAt && canManage && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">An invitation went out a few minutes ago. It can be sent again at {formatDateTime(retryAt)}.</p>}
           </div>
-        ) : (
-          <Empty>No invitations yet.</Empty>
         )}
-      </Card>
+        {invitations.length > 0 && (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="tw:ps-6">Invited</TableHead><TableHead>Role</TableHead><TableHead>Status</TableHead>
+                <TableHead className="tw:hidden tw:md:table-cell">Sent</TableHead><TableHead className="tw:hidden tw:md:table-cell">Expires</TableHead>
+                <TableHead className="tw:hidden tw:lg:table-cell tw:pe-6">Last problem</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {invitations.map((i) => (
+                <TableRow key={i.id}>
+                  <TableCell className="tw:ps-6 tw:py-3">
+                    <div className="tw:font-medium">{i.owner_name || <span className="tw:text-muted-foreground">No name</span>}</div>
+                    <div className="tw:text-sm tw:text-muted-foreground">{emailOf("invitations", i.id, i.email) || "Email not known"}</div>
+                  </TableCell>
+                  <TableCell>{i.role === "owner" || !i.role ? "Owner" : i.role[0].toUpperCase() + i.role.slice(1)}</TableCell>
+                  <TableCell><StatusBadge tone={INVITE_TONE[i.status] ?? "neutral"}>{invitationStatusWord(i.status)}</StatusBadge></TableCell>
+                  <TableCell className="tw:hidden tw:md:table-cell tw:text-muted-foreground">{formatDateTime(i.invited_at)}</TableCell>
+                  <TableCell className="tw:hidden tw:md:table-cell tw:text-muted-foreground">{formatDate(i.expires_at)}</TableCell>
+                  <TableCell className="tw:hidden tw:lg:table-cell tw:pe-6 tw:whitespace-normal tw:text-muted-foreground">{i.last_error ? "Didn't go through. Use Send again to try again." : "No problems"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Section>
     </div>
   );
 }

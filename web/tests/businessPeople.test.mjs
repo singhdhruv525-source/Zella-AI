@@ -100,13 +100,15 @@ test("role changed notice names the person and never shows a blank role", async 
 
 test("Members rows: one small button plus the more_horiz menu, everyday action first, and no Deactivate for the only owner", () => {
   const t = src("business/PeopleTab.jsx");
-  assert.match(t, /<td className="col-actions">/);
-  assert.doesNotMatch(t, /<td className="bd-row-actions">/);
-  assert.match(t, /className="owner-secondary-button sm" onClick=\{\(\) => openRole\(m\)\}>Change role<\/button>/);
-  assert.match(t, /<ManageMenu icon /);
+  // the kit's table and buttons (owner-approved mock-up, 13 Dec 2026): Change role is the row's small outline button and
+  // the rest sit in the kit's row menu (business/kit.jsx RowMenu, the header's dropdown pattern)
+  assert.match(t, /<TableCell className="tw:pe-6">\s*<div className="tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:gap-2">/);
+  assert.match(t, /<Button type="button" variant="outline" size="sm" onClick=\{\(\) => openRole\(m\)\}>Change role<\/Button>/);
+  assert.match(t, /<RowMenu label=\{`More for \$\{m\.name \|\| "this member"\}`\} items=\{memberMenu\(m\)\} \/>/);
   assert.match(t, /Only owner/);
-  const menu = src("business/ManageMenu.jsx");
-  assert.match(menu, /icon \? <Icon name="more_horiz"/);
+  const kit = src("business/kit.jsx");
+  assert.match(kit, /<Icon name="more_horiz" size="sm" \/>/);
+  assert.match(kit, /variant=\{it\.danger \? "destructive" : "default"\}/);
 });
 
 test("onlyOwner: the only active owner can't be deactivated, so its row doesn't offer it", async () => {
@@ -117,15 +119,16 @@ test("onlyOwner: the only active owner can't be deactivated, so its row doesn't 
   assert.equal(onlyActiveOwner([a, c], c), false);
 });
 
-test("Members states are DotText (a dot and a word), never coloured pills (DESIGN_SYSTEM A9)", () => {
+test("Members states are a word in the kit's status badge (UX-14), never colour alone; two step unknown says so", () => {
   const t = src("business/PeopleTab.jsx");
-  assert.match(t, /<td data-label="Status"><DotText tone=\{m\.status === "active" \? "success" : "neutral"\}>\{humanize\(m\.status\)\}<\/DotText><\/td>/);
-  assert.match(t, /m\.two_step === true \? <DotText tone="success">On<\/DotText> : m\.two_step === false \? <DotText tone="neutral">Off<\/DotText> : <span className="op-muted">Not known<\/span>/);
+  // the kit's StatusBadge replaces DotText (DESIGN_SYSTEM.md rewritten 13 Dec 2026, part StatusBadge: always a word)
+  assert.match(t, /<StatusBadge tone=\{m\.status === "active" \? "success" : "neutral"\}>\{humanize\(m\.status\) \|\| "Not known"\}<\/StatusBadge>/);
+  assert.match(t, /m\.two_step === true \? <StatusBadge tone="success">On<\/StatusBadge> : m\.two_step === false \? <StatusBadge tone="warning">Off<\/StatusBadge> : <span className="tw:text-muted-foreground">Not known<\/span>/);
   assert.doesNotMatch(t, /<Pill tone=\{m\.status/);
 });
 
 test("an Admin row has no Change role and says why (only the business owner changes an Admin)", () => {
   const t = src("business/PeopleTab.jsx");
-  assert.match(t, /m\.role === "admin" && <span className="op-muted" title="Only the business owner can change an Admin's role\.">Set by the owner<\/span>/);
+  assert.match(t, /m\.role === "admin" && <span className="tw:text-sm tw:text-muted-foreground" title="Only the business owner can change an Admin's role\.">Set by the owner<\/span>/);
   assert.match(t, /Only the business owner can make someone an Admin or change an Admin's role\./);
 });
