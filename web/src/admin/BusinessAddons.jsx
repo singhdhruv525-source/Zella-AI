@@ -59,6 +59,8 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
       // an incomplete answer is an error, never "no add ons yet"
       if (!readQuote(q)) { setQuote(false); setError("The add ons answer was incomplete, so they can't be shown."); return; }
       setQuote(q);
+      // the draft was made from the numbers this quote replaces, so it goes with them (CodeAnt on #816)
+      setWant({}); setKeep([]); setNumbers([]); key.current = null;
       setCatalog(c && c.available !== false ? readPriceList(c) : null);
       setError("");
     } catch (e) {
@@ -91,6 +93,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
       // only a recognized answer with a valid saved quote clears the draft; otherwise the draft and its key stay
       const got = saveReceipt(a);
       if (!got) { setSaid({ lines: [], bad: SAVE_UNCONFIRMED }); return; }
+      asked.current++; setRetrying(false);   // a confirmed save is newer than any read still on its way
       setSaid({ lines: a.result === "unchanged" ? ["No changes to save."] : changeLines(a, names), bad: "" });
       setQuote(got.quote);
       setWant({}); setKeep([]); setReason(""); setNumbers([]); key.current = null;
@@ -112,6 +115,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
         reason: replace.reason.trim(), idempotencyKey: replace.key });
       const got = saveReceipt(a);
       if (!got) { setSaid({ lines: [], bad: SAVE_UNCONFIRMED }); return; }
+      asked.current++; setRetrying(false);   // a confirmed save is newer than any read still on its way
       setSaid({ lines: [`Replacement number requested: ${replace.picked[0]}. Nothing is bought until another owner approves it.`], bad: "" });
       setQuote(got.quote); setReplace(null);
     } catch (e) {
