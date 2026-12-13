@@ -114,7 +114,7 @@ test("CodeAnt on #804: Refresh reloads the staff notes, and an older business_de
   const load = page.slice(page.indexOf("const load = useCallback("), page.indexOf("}, [businessId]);", page.indexOf("const load = useCallback(")));
   assert.match(load, /const mine = \+\+loadSeq\.current;/);
   assert.match(load, /const answer = await callOwnerFunction\("business_detail", \{ businessId \}\);\s*if \(mine === loadSeq\.current\) setData\(answer\);/);
-  assert.match(load, /if \(mine === loadSeq\.current\) setError\(friendlyError\(err\)\);/);
+  assert.match(load, /if \(mine === loadSeq\.current\) \{ setError\(friendlyError\(err\)\);/);
   assert.match(load, /if \(mine === loadSeq\.current\) setLoading\(false\);/);
 });
 
@@ -275,7 +275,9 @@ test("CodeAnt on #804: the mock-up shows only what the real page can: liveTiles'
   const labels = [...live.matchAll(/\["([^"]+)", "[^"]*", "[^"]*"\]/g)].map((x) => x[1]).filter((l) => ["Calls", "Open support tickets", "Open alerts", "Plan"].includes(l) || /last 30 days|Answered by the AI/.test(l));
   assert.deepEqual(labels, ["Calls", "Open support tickets", "Open alerts", "Plan"]);
   assert.doesNotMatch(m, /Live since/);
-  assert.match(m, /<Meta icon="calendar_today">\{live \? "Added Dec 2, 2026" : "Added Dec 13, 2026"\}<\/Meta>/);
+  // one business, one date it was added, in both states (CodeAnt on #804)
+  assert.match(m, /<Meta icon="calendar_today">Added Dec 2, 2026<\/Meta>/);
+  assert.doesNotMatch(m, /Added Dec 13/);
 });
 
 test("CodeAnt on #804: Upload isn't offered when document storage isn't set up", () => {
@@ -345,4 +347,10 @@ test("CodeAnt on #804: the Go live readiness card in the dialog never counts a p
   assert.match(card, /const partial = !list;/);
   assert.match(card, /<p>\{partial \? "Some go live checks aren't shown to you, so this isn't the full list\." : goLiveSummary\(g\)\}/);
   assert.match(card, /<strong>\{partial \? `\$\{g\.done\} of the \$\{g\.total\} shown done` : `\$\{g\.done\} of \$\{g\.total\} done`\}<\/strong>/);
+});
+
+test("CodeAnt on #804: a failed Refresh still reads Recent calls and the staff notes again (their own reads)", () => {
+  const page = src("BusinessDetails.jsx");
+  const load = page.slice(page.indexOf("const load = useCallback("), page.indexOf("}, [businessId]);", page.indexOf("const load = useCallback(")));
+  assert.match(load, /if \(mine === loadSeq\.current\) \{ setError\(friendlyError\(err\)\); setData\(\(d\) => \(d \? \{ \.\.\.d \} : d\)\); \}/);
 });

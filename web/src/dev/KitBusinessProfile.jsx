@@ -201,7 +201,7 @@ export function KitBusinessProfile({ live = false }) {
                 {live && <Meta icon="call">+1 555 555 0100</Meta>}
                 <Meta icon="location_on">US</Meta>
                 <Meta icon="schedule">America/New_York</Meta>
-                <Meta icon="calendar_today">{live ? "Added Dec 2, 2026" : "Added Dec 13, 2026"}</Meta>
+                <Meta icon="calendar_today">Added Dec 2, 2026</Meta>
               </div>
             </div>
             <div className="tw:flex tw:gap-2">
