@@ -16,17 +16,17 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { initials } from "./vitals.js";
-import { EmptyBlock, Notice, RowMenu, Section, ToDo } from "./kit";
-import { sectionTodo, wentLive } from "./sectionKit.js";
+import { Details, EmptyBlock, Notice, RowMenu, Section } from "./kit";
+import { Icon } from "@/Icon";
+import { lastSeen, wentLive } from "./sectionKit.js";
 
 // inviteEmailsLive: the invitation emails switch as the page read it (true, false, or null when unknown; R6, D-145)
 // the lead phrase in bold, the rest in body text
 const [OFF_LEAD, OFF_REST] = INVITATIONS_OFF_NOTE.split(/(?<=\.) /);
-const INVITE_TONE = { accepted: "success", failed: "danger", expired: "danger" };
 
 // switchOwner: the signed in admin is a Zella Voice owner, who can ask to turn the switch on (live_switches' approver)
 export default function PeopleTab({ data, b, invitation, isCancelled, canManage, busy, setPending, businessId, load, inviteEmailsLive = null, switchOwner = false,
-  emailsOffOpen = false, setEmailsOffOpen = () => {}, checks, setupDone, onOpenSetup, edit = () => null }) {
+  emailsOffOpen = false, setEmailsOffOpen = () => {}, onOpenSetup }) {
   // UI-06: last sign in and two step status, sent only to admins with businesses.manage
   const signIn = data.signInFactsAllowed === true;
   const [dialog, setDialog] = useState(null);
@@ -79,12 +79,18 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
         onDone: async (r) => { setChecked(false); await done("Two step sign in reset.")(r); } };
   const [checked, setChecked] = useState(false);
   // the row's more_horiz menu: Reset two step sign in, then the destructive Deactivate (never for the only active owner)
+  // the row's menu (owner-approved density, 13 Dec 2026): the everyday action first, then why something isn't offered,
+  // the destructive action last, and when they were added
   const memberMenu = (m) => [
+    ...(roleChoices(m).length > 0 ? [{ key: "role", label: "Change role", detail: "Choose what they can see and do. A raise asks for a second check.", run: () => openRole(m) }] : []),
+    ...(m.role === "admin" ? [{ key: "admin", label: "Set by the owner", detail: "Only the business owner can change an Admin's role.", disabled: true }] : []),
     ...(m.two_step === true ? [{ key: "mfa", label: "Reset two step sign in", detail: "After the identity check. They set up a new authenticator.",
       run: () => { setChecked(false); setDialog(memberDialog(m, "mfa")); } }] : []),
     ...(["active", "suspended"].includes(m.status) && !onlyActiveOwner(data.members, m) ? [{ key: "status", label: m.status === "active" ? "Deactivate" : "Reactivate",
       detail: m.status === "active" ? "They lose access until they are reactivated." : "They get access again.", danger: m.status === "active",
       run: () => setDialog(memberDialog(m, "status")) }] : []),
+    ...(onlyActiveOwner(data.members, m) ? [{ key: "only", label: "Only owner", detail: "A business always keeps one active owner. An owner can only be changed through an ownership transfer.", disabled: true }] : []),
+    { key: "added", label: `Added ${formatDate(m.created_at)}`, disabled: true },
   ];
   const d = dialog && (typeof dialog === "string" ? DIALOGS[dialog] : dialog);
   const raising = Boolean(d?.needsRole) && isRoleRaise(d.needsRole.role, nextRole);
@@ -93,15 +99,20 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
   const members = data.members ?? [];
   const invitations = data.invitations ?? [];
   // before live with no owner: the one step that adds one (setup resumes in order until it is finished)
+  // the owner is invited from the setup's owner step (only the business owner invites staff); outline, as the header's
+  // Continue setup is the page's one primary action before live (UX-7)
   const addOwner = !invitation && canManage && !isCancelled
-    ? (setupDone ? edit("owner", "Add the owner in setup", true) : <Button type="button" variant="outline" onClick={() => onOpenSetup(b.id)}>Continue setup</Button>)
+    ? <Button type="button" variant="outline" onClick={() => onOpenSetup(b.id, "owner")}><Icon name="person_add" size="sm" />Invite the owner</Button>
     : null;
+  const tz = b?.timezone ?? "America/New_York";
+  const waiting = invitations.filter((i) => i.status !== "accepted");
+  const accepted = invitations.filter((i) => i.status === "accepted");
+  const canResend = canManage && invitation && invitation.status !== "accepted" && !isCancelled;
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
       {/* D-187: Send again while invitation emails are off. Nothing is sent or changed; owners can go to Switches, the
           switch is never turned on from here (NN-3) */}
       {offPopup && <EmailsOffPopup owner={switchOwner} expires={invitation?.expires_at ? formatDate(invitation.expires_at) : ""} onClose={() => setOffPopup(false)} />}
-      {!wentLive(b) && <ToDo todo={sectionTodo(checks, "people")} />}
       {notice && <Notice tone="success">{notice}</Notice>}
       {d && (
         <ActionConfirm title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason}
@@ -124,7 +135,7 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
         description={members.length
           ? `${members.length} ${members.length === 1 ? "person" : "people"} with access to this business's workspace.${data.contactsMasked && !revealed ? " Emails are partly hidden." : ""}`
           : "No one has joined yet."}
-        action={canManage && data.contactsMasked && (revealed
+        action={canManage && data.contactsMasked && members.length > 0 && (revealed
           ? <span className="tw:text-sm tw:text-muted-foreground">Contact details shown for this visit. Leaving the page hides them again.</span>
           : <Button type="button" variant="outline" size="sm" onClick={() => setDialog("reveal")}>Show contact details</Button>)}>
         {members.length ? (
@@ -134,7 +145,6 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
                 <TableHead className="tw:ps-6">Name</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead className="tw:hidden tw:md:table-cell">Status</TableHead>
-                <TableHead className="tw:hidden tw:lg:table-cell">Added</TableHead>
                 {signIn && <><TableHead className="tw:hidden tw:lg:table-cell">Last sign in</TableHead><TableHead className="tw:hidden tw:lg:table-cell">Two step sign in</TableHead></>}
                 {canManage && <TableHead className="tw:pe-6"><span className="tw:sr-only">Actions</span></TableHead>}
               </TableRow>
@@ -155,22 +165,16 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
                   </TableCell>
                   <TableCell>{roleLabel(m.role)}</TableCell>
                   <TableCell className="tw:hidden tw:md:table-cell"><StatusBadge tone={m.status === "active" ? "success" : "neutral"}>{humanize(m.status) || "Not known"}</StatusBadge></TableCell>
-                  <TableCell className="tw:hidden tw:lg:table-cell tw:text-muted-foreground">{formatDate(m.created_at)}</TableCell>
                   {signIn && <>
-                    <TableCell className="tw:hidden tw:lg:table-cell tw:text-muted-foreground">{m.last_sign_in_at ? formatDateTime(m.last_sign_in_at) : "Never"}</TableCell>
+                    <TableCell className="tw:hidden tw:lg:table-cell tw:text-muted-foreground">{m.last_sign_in_at ? <time dateTime={m.last_sign_in_at} title={formatDateTime(m.last_sign_in_at)}>{lastSeen(m.last_sign_in_at, tz)}</time> : "Never"}</TableCell>
                     <TableCell className="tw:hidden tw:lg:table-cell">{m.two_step === true ? <StatusBadge tone="success">On</StatusBadge> : m.two_step === false ? <StatusBadge tone="warning">Off</StatusBadge> : <span className="tw:text-muted-foreground">Not known</span>}</TableCell>
                   </>}
                   {canManage && (
                     // one small action (the everyday one, Change role) plus the row's more menu; the destructive action is
                     // last. An owner has no Change role (ownership transfer, D-115); the only active owner has no
                     // Deactivate either (the database refuses it, LAST_OWNER), so it says why.
-                    <TableCell className="tw:pe-6">
-                      <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:gap-2">
-                        {m.role === "admin" && <span className="tw:text-sm tw:text-muted-foreground" title="Only the business owner can change an Admin's role.">Set by the owner</span>}
-                        {roleChoices(m).length > 0 && <Button type="button" variant="outline" size="sm" onClick={() => openRole(m)}>Change role</Button>}
-                        {onlyActiveOwner(data.members, m) && <span className="tw:text-sm tw:text-muted-foreground" title="A business always keeps one active owner. An owner can only be changed through an ownership transfer.">Only owner</span>}
-                        <RowMenu label={`More for ${m.name || "this member"}`} items={memberMenu(m)} />
-                      </div>
+                    <TableCell className="tw:pe-6 tw:text-end">
+                      <RowMenu label={`More for ${m.name || "this member"}`} items={memberMenu(m)} />
                     </TableCell>
                   )}
                 </TableRow>
@@ -188,55 +192,50 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
         )}
       </Section>
 
-      <Section flush={invitations.length > 0} title="Invitations"
-        description={invitations.length ? `${invitations.length} sent.` : "No invitations sent yet."}
-        action={
-          canManage && invitation && invitation.status !== "accepted" && !isCancelled && (
-            <>
-              {/* D-168: Send again. D-187: while invitation emails are off it changes nothing and a pop-up says so */}
-              <Button type="button" variant="outline" size="sm" onClick={() => (inviteEmailsLive === false ? setOffPopup(true) : setPending("resend"))} disabled={busy || Boolean(retryAt)}
-                title={retryAt ? `Can be sent again at ${formatDateTime(retryAt)}` : undefined}>
-                Send again
-              </Button>
-              <Button type="button" variant="ghost" size="sm" className="tw:text-[var(--zella-danger)]" onClick={() => setDialog("cancel")} disabled={busy}>Cancel invitation</Button>
-            </>
-          )
-        }
-      >
-        {(inviteEmailsLive === false || (retryAt && canManage)) && (
-          <div className="tw:flex tw:flex-col tw:gap-2 tw:px-6 tw:py-3">
+      <Section flush={waiting.length > 0} title="Invitations"
+        description={waiting.length ? `${waiting.length} waiting.` : invitations.length ? "None waiting." : "No invitations sent yet."}>
+        {(invitations.length > 0 && inviteEmailsLive === false) || (retryAt && canManage) ? (
+          <div className="tw:flex tw:flex-col tw:gap-1 tw:px-6 tw:pb-3 tw:text-sm">
             {/* owner review M2 on #704: the card says the switch is off, next to the invitations it is about (UX-1) */}
-            {inviteEmailsLive === false && <p role="status" className="tw:m-0 tw:text-sm"><strong>{OFF_LEAD}</strong> {OFF_REST}</p>}
-            {retryAt && canManage && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">An invitation went out a few minutes ago. It can be sent again at {formatDateTime(retryAt)}.</p>}
+            {invitations.length > 0 && inviteEmailsLive === false && <p role="status" className="tw:m-0 tw:text-muted-foreground"><strong className="tw:text-foreground">{OFF_LEAD}</strong> {OFF_REST}</p>}
+            {retryAt && canManage && <p className="tw:m-0 tw:text-muted-foreground">An invitation went out a few minutes ago. It can be sent again at {formatDateTime(retryAt)}.</p>}
           </div>
-        )}
-        {invitations.length > 0 && (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="tw:ps-6">Invited</TableHead><TableHead>Role</TableHead><TableHead>Status</TableHead>
-                <TableHead className="tw:hidden tw:md:table-cell">Sent</TableHead><TableHead className="tw:hidden tw:md:table-cell">Expires</TableHead>
-                <TableHead className="tw:hidden tw:lg:table-cell tw:pe-6">Last problem</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {invitations.map((i) => (
-                <TableRow key={i.id}>
-                  <TableCell className="tw:ps-6 tw:py-3">
-                    <div className="tw:font-medium">{i.owner_name || <span className="tw:text-muted-foreground">No name</span>}</div>
-                    <div className="tw:text-sm tw:text-muted-foreground">{emailOf("invitations", i.id, i.email) || "Email not known"}</div>
-                  </TableCell>
-                  <TableCell>{i.role === "owner" || !i.role ? "Owner" : i.role[0].toUpperCase() + i.role.slice(1)}</TableCell>
-                  <TableCell><StatusBadge tone={INVITE_TONE[i.status] ?? "neutral"}>{invitationStatusWord(i.status)}</StatusBadge></TableCell>
-                  <TableCell className="tw:hidden tw:md:table-cell tw:text-muted-foreground">{formatDateTime(i.invited_at)}</TableCell>
-                  <TableCell className="tw:hidden tw:md:table-cell tw:text-muted-foreground">{formatDate(i.expires_at)}</TableCell>
-                  <TableCell className="tw:hidden tw:lg:table-cell tw:pe-6 tw:whitespace-normal tw:text-muted-foreground">{i.last_error ? "Didn't go through. Use Send again to try again." : "No problems"}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+        ) : null}
+        {waiting.length > 0 && (
+          <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:divide-y tw:border-t tw:p-0" aria-label="Waiting invitations">
+            {waiting.map((i) => (
+              <li key={i.id} className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:px-6 tw:py-3 tw:text-sm">
+                <span className="tw:min-w-0 tw:flex-[1_1_220px]">
+                  <span className="tw:block tw:font-medium tw:break-words">{emailOf("invitations", i.id, i.email) || i.owner_name || "Email not known"}</span>
+                  <span className="tw:block tw:text-muted-foreground">
+                    {i.role === "owner" || !i.role ? "Owner" : i.role[0].toUpperCase() + i.role.slice(1)}, sent {formatDate(i.invited_at)}{i.expires_at ? `, expires ${formatDate(i.expires_at)}` : ""}
+                  </span>
+                  {i.last_error && <span className="tw:block tw:text-[var(--zella-danger)]">Didn't go through. Use Send again to try again.</span>}
+                </span>
+                <StatusBadge tone={i.status === "failed" || i.status === "expired" ? "danger" : "warning"}>{invitationStatusWord(i.status)}</StatusBadge>
+                {i.id === invitation?.id && canResend && (
+                  <span className="tw:flex tw:flex-wrap tw:gap-2">
+                    {/* D-168: Send again. D-187: while invitation emails are off it changes nothing and a pop-up says so */}
+                    <Button type="button" variant="outline" size="sm" onClick={() => (inviteEmailsLive === false ? setOffPopup(true) : setPending("resend"))} disabled={busy || Boolean(retryAt)}
+                      title={retryAt ? `Can be sent again at ${formatDateTime(retryAt)}` : undefined}>Send again</Button>
+                    <Button type="button" variant="ghost" size="sm" className="tw:text-[var(--zella-danger)]" onClick={() => setDialog("cancel")} disabled={busy}>Cancel invitation</Button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </Section>
+      {accepted.length > 0 && (
+        <Details title={`Accepted invitations (${accepted.length})`} note="They are members now">
+          <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0 tw:text-sm">
+            {accepted.map((i) => (
+              <li key={i.id}><span className="tw:font-medium">{emailOf("invitations", i.id, i.email) || i.owner_name || "Email not known"}</span>
+                <span className="tw:text-muted-foreground">, {i.role === "owner" || !i.role ? "Owner" : i.role[0].toUpperCase() + i.role.slice(1)}, sent {formatDate(i.invited_at)}</span></li>
+            ))}
+          </ul>
+        </Details>
+      )}
     </div>
   );
 }

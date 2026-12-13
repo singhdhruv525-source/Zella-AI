@@ -98,12 +98,11 @@ test("role changed notice names the person and never shows a blank role", async 
   assert.equal(roleChangedNotice("Ari Test", undefined), "Ari Test's role changed.");
 });
 
-test("Members rows: one small button plus the more_horiz menu, everyday action first, and no Deactivate for the only owner", () => {
+test("Members rows: every action in the row's more_horiz menu, everyday action first, and no Deactivate for the only owner", () => {
   const t = src("business/PeopleTab.jsx");
-  // the kit's table and buttons (owner-approved mock-up, 13 Dec 2026): Change role is the row's small outline button and
-  // the rest sit in the kit's row menu (business/kit.jsx RowMenu, the header's dropdown pattern)
-  assert.match(t, /<TableCell className="tw:pe-6">\s*<div className="tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:gap-2">/);
-  assert.match(t, /<Button type="button" variant="outline" size="sm" onClick=\{\(\) => openRole\(m\)\}>Change role<\/Button>/);
+  // the owner-approved density (compare/differences.md, 13 Dec 2026): Change role, the only owner's and an Admin's
+  // reasons and the Added date move into the kit's row menu; the destructive item stays last
+  assert.match(t, /\.\.\.\(roleChoices\(m\)\.length > 0 \? \[\{ key: "role", label: "Change role"[^\n]*run: \(\) => openRole\(m\) \}\] : \[\]\)/);
   assert.match(t, /<RowMenu label=\{`More for \$\{m\.name \|\| "this member"\}`\} items=\{memberMenu\(m\)\} \/>/);
   assert.match(t, /Only owner/);
   const kit = src("business/kit.jsx");
@@ -129,6 +128,7 @@ test("Members states are a word in the kit's status badge (UX-14), never colour 
 
 test("an Admin row has no Change role and says why (only the business owner changes an Admin)", () => {
   const t = src("business/PeopleTab.jsx");
-  assert.match(t, /m\.role === "admin" && <span className="tw:text-sm tw:text-muted-foreground" title="Only the business owner can change an Admin's role\.">Set by the owner<\/span>/);
+  // in the row menu now: a disabled item with the reason (owner-approved density, 13 Dec 2026)
+  assert.match(t, /m\.role === "admin" \? \[\{ key: "admin", label: "Set by the owner", detail: "Only the business owner can change an Admin's role\.", disabled: true \}\] : \[\]/);
   assert.match(t, /Only the business owner can make someone an Admin or change an Admin's role\./);
 });

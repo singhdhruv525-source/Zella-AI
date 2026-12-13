@@ -308,11 +308,11 @@ test("People tab: kit tables, emails as the server sent them, the same dialogs a
   const tab = src("business/PeopleTab.jsx");
   // emails arrive masked from the server; the page never unmasks them itself (only the audited reveal answers it)
   assert.match(tab, /const emailOf = \(kind, id, masked\) => revealed\?\.\[kind\]\?\.find\(\(x\) => \(x\.user_id \?\? x\.id\) === id\)\?\.email \?\? masked;/);
-  assert.match(tab, /canManage && data\.contactsMasked && \(/);
+  assert.match(tab, /canManage && data\.contactsMasked && members\.length > 0 && \(/);
   assert.match(tab, /run: call\("business_contacts_reveal"\)/);
   // the dialogs are the ones they were
   for (const f of ['"member_set_role"', 'call("member_set_status"', '"member_mfa_reset"', 'call("invitation_cancel"', "<EmailsOffPopup ", "<RolePicker "]) assert.ok(tab.includes(f), f);
-  assert.match(tab, /canManage && invitation && invitation\.status !== "accepted" && !isCancelled && \(/);
+  assert.match(tab, /const canResend = canManage && invitation && invitation\.status !== "accepted" && !isCancelled;/);
   assert.match(tab, /inviteEmailsLive === false \? setOffPopup\(true\) : setPending\("resend"\)/);
   assert.match(tab, /disabled=\{busy \|\| Boolean\(retryAt\)\}/);
   // the sign in facts only when the server sent them (businesses.manage), and actions only with businesses.manage
@@ -320,9 +320,10 @@ test("People tab: kit tables, emails as the server sent them, the same dialogs a
   assert.match(tab, /\{signIn && <>/);
   assert.match(tab, /\{canManage && <TableHead/);
   // before live: the strip and an empty block that names the one step; never a made up invite
-  assert.match(tab, /\{!wentLive\(b\) && <ToDo todo=\{sectionTodo\(checks, "people"\)\} \/>\}/);
+  // the empty card says it all before live (the strip was a duplicate); one step opens the owner step
+  assert.doesNotMatch(tab, /<ToDo /);
   assert.match(tab, /<EmptyBlock icon="person_add" title=\{invitation \? "The owner hasn't joined yet" : "No owner yet"\}/);
-  assert.match(tab, /setupDone \? edit\("owner", "Add the owner in setup", true\)/);
+  assert.match(tab, /onClick=\{\(\) => onOpenSetup\(b\.id, "owner"\)\}><Icon name="person_add" size="sm" \/>Invite the owner<\/Button>/);
   assert.doesNotMatch(tab, /owner-table|owner-secondary-button|className="op-|wiz-link-danger|banner-info/);
 });
 
@@ -692,4 +693,16 @@ test("AI receptionist density: six sections and Details, hours in one sentence, 
   assert.match(src("business/ReceptionistCards.jsx"), /\["Transfer number", phone\(routing\.transfer_number\)\]/);
   const kit = src("business/kit.jsx");
   assert.match(kit, /<Missing badge=\{missingBadge && flag === true\} \/>/);
+});
+
+test("People density: last sign in as Today or the date, waiting invitations as a list with Send again, accepted ones folded", () => {
+  const tab = src("business/PeopleTab.jsx");
+  assert.match(tab, /lastSeen\(m\.last_sign_in_at, tz\)/);
+  assert.doesNotMatch(tab, />Added<\/TableHead>/);
+  assert.match(tab, /const waiting = invitations\.filter\(\(i\) => i\.status !== "accepted"\);/);
+  assert.match(tab, /<Details title=\{`Accepted invitations \(\$\{accepted\.length\}\)`\}/);
+  assert.match(tab, /i\.id === invitation\?\.id && canResend/);
+  assert.match(tab, /\{i\.last_error && <span/);
+  // Show contact details only when there is someone to show
+  assert.match(tab, /canManage && data\.contactsMasked && members\.length > 0 && \(revealed/);
 });
