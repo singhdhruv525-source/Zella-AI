@@ -29,6 +29,10 @@ test("no calls anywhere is a real zero; an unreadable answer is null, never zero
 test("shares are whole percents that add up to 100", () => {
   const r = callsByIndustry([ind("A", 1), ind("B", 1), ind("C", 1)], 4);
   assert.equal(r.slices.reduce((a, s) => a + s.share, 0), 100);
+  // CodeAnt on #802: the sum alone would pass 100, 0, 0; each share is its own count's share, rounded
+  assert.deepEqual(r.slices.map((s) => s.share).sort((a, b) => b - a), [34, 33, 33]);
+  assert.deepEqual(callsByIndustry([ind("A", 3), ind("B", 1)], 4).slices.map((s) => s.share), [75, 25]);
+  assert.deepEqual(callsByIndustry([ind("A", 2), ind("B", 1)], 4).slices.map((s) => s.share), [67, 33]);
 });
 
 // owner, 13 Dec 2026 (CodeAnt on #802): the other industries' bars are a medium grey token of at least 3:1 against
