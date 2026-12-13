@@ -53,7 +53,8 @@ Deno.test("the endpoint runs the filter and the credential check before the body
   const allow = at("if (!gate.allow(ip, Date.now()))");
   at("const ip = callerAddress(req.headers);");
   const noCred = at("if (!hasCredential(headers))");
-  const body = at("raw = await readBodyLimited(req, MAX_BODY)");
+  const body = at("raw = await readBodyLimited(req, MAX_BODY, BODY_MS)");
+  at("gate.failed(ip, Date.now());\n    return respond({ error: \"Bad request\" }, 400, t, started, \"bad_body\")");
   const dbAuth = at('call(db, "zella_vapi_authenticate"');
   if (!(allow < body && noCred < body && body < dbAuth)) throw new Error("the filter runs too late");
   at("if (gate.failed(ip, Date.now())) recordRefusal(");

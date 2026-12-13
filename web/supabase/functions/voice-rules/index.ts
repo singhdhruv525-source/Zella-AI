@@ -26,6 +26,7 @@ import { callerAddress, createRefusalGate, hasCredential } from "./gate.ts";
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const MAX_BODY = 256 * 1024;
+const BODY_MS = Number(Deno.env.get("ZELLA_VOICE_BODY_MS") ?? 5000);   // Vapi sends its body at once
 const RPC_MS = Number(Deno.env.get("ZELLA_VOICE_RPC_MS") ?? 4000);
 const BUDGET_MS = Number(Deno.env.get("ZELLA_VOICE_BUDGET_MS") ?? 12000);
 // deno-lint-ignore no-explicit-any
@@ -83,7 +84,11 @@ Deno.serve(async (req: Request) => {
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return json({ error: "Too large" }, 413);
   // the exact bytes are needed for the signature, so the body is read as text first
   let raw: string | null;
-  try { raw = await readBodyLimited(req, MAX_BODY); } catch { return json({ error: "Bad request" }, 400); }
+  // a body still arriving after BODY_MS is given up and counted as a failure: a slow sender can't hold this open
+  try { raw = await readBodyLimited(req, MAX_BODY, BODY_MS); } catch {
+    gate.failed(ip, Date.now());
+    return respond({ error: "Bad request" }, 400, t, started, "bad_body");
+  }
   if (raw === null) return json({ error: "Too large" }, 413);
 
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
