@@ -75,3 +75,13 @@ test("CodeAnt on #809: the Sidebar choice is a radio group with one tab stop and
   const css = readFileSync(new URL("../src/settings/settings.css", import.meta.url), "utf8");
   assert.match(css, /\.zs-look:focus-visible \{ outline: none; box-shadow: var\(--zella-focus\); \}/);
 });
+
+test("CodeAnt on #809: a failed kit stylesheet load can be tried again (the promise isn't kept rejected)", () => {
+  const src = readFileSync(new URL("../src/kitLoad.js", import.meta.url), "utf8");
+  assert.match(src, /loading \?\?= import\("\.\/styles\/kit\.css"\)\.catch\(\(error\) => \{ loading = null; throw error; \}\);/);
+});
+
+test("CodeAnt on #809: a shots run clears the old dark-look captures (the Glass look is gone)", () => {
+  const src = readFileSync(new URL("../../tests/browser/admin-top-tabs.cjs", import.meta.url), "utf8");
+  assert.match(src, /for \(const f of fs\.readdirSync\(SHOTS\)\) if \(f\.endsWith\("-dark\.png"\)\) fs\.unlinkSync\(path\.join\(SHOTS, f\)\);/);
+});
