@@ -129,3 +129,9 @@ test("All businesses opens the unfiltered list", () => {
   assert.match(o, /onClick=\{links\.businesses\?\.onClick \?\? \(\(\) => onNavigate\("Businesses"\)\)\}>All businesses</);
   assert.match(src("admin/overview/AiShareCard.jsx"), /aria-label=\{pct === null \? \(known \? "No calls yet, so no share handled by AI receptionists" : /);
 });
+
+test("CodeAnt on #802: the Canceling number is the full count, not the eight names the panel lists", () => {
+  const ov = src("OwnerOverview.jsx");
+  assert.match(ov, /label: "Canceling", value: show\(s\?\.cancelling\)/);
+  assert.doesNotMatch(ov, /count\(list\("upcomingCancellations"\)\.length\)/);
+});

@@ -11,6 +11,7 @@ test("busiest first, the rest in one slice, shares add up", () => {
   assert.deepEqual(r.slices.map((s) => [s.label, s.calls]), [["Plumbing", 50], ["Dental", 20], ["Legal", 15], ["Other industries", 15]]);
   assert.equal(r.total, 100);
   assert.equal(r.slices.reduce((a, s) => a + s.share, 0), 100);
+  for (const s of r.slices) assert.ok(Number.isInteger(s.share), `${s.label} share ${s.share} is a whole percent`);
 });
 
 test("industries with no calls today are left out of the chart, not shown as empty slices", () => {

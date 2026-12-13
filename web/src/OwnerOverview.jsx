@@ -180,7 +180,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
           { label: "Live businesses", value: show(s?.live), note: `of ${show(s?.totalBusinesses)}` },
           { label: "Waiting for you", value: needsComplete ? count(needsYouCount) : "Not available", note: "Needs you, below" },
           { label: "Blocked from going live", value: list("attention") ? count(list("attention").length) : show(undefined) },
-          { label: "Canceling", value: list("upcomingCancellations") ? count(list("upcomingCancellations").length) : show(undefined), note: "at the end of their month" },
+          { label: "Canceling", value: show(s?.cancelling), note: "at the end of their month" },
         ]} />
         <AiShareCard calls={s?.callsLast30Days} aiCalls={s?.aiCallsLast30Days} answering={s?.receptionistsAnswering} show={show} />
       </div>
