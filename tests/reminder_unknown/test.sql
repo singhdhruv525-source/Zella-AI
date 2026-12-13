@@ -4,6 +4,15 @@
 \set ON_ERROR_STOP 1
 begin;
 insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-000000000001', 'Test Unknown A'), ('d6770000-0000-0000-0000-000000000002', 'Test Unknown B');
+-- since 9 Dec 2026 production texts only from a business's own number with an approved texting registration
+-- (sql/zella_texting_registration.sql, sql/zella_texting_sender.sql): business A has both, so a resend is a real send
+insert into public.business_phone_numbers (business_id, e164, status) values ('d6770000-0000-0000-0000-000000000001', '+15555550699', 'active');
+do $$ begin   -- only where the texting registration exists (the "before" base predates it)
+  if to_regclass('public.texting_registrations') is not null then
+    execute $q$insert into public.texting_registrations (business_id, status, submitted_at, approved_at)
+      values ('d6770000-0000-0000-0000-000000000001', 'approved', now(), now())$q$;
+  end if;
+end $$;
 -- a zone where it is now midday, and one where it is now 23:00 (night)
 create temp table zt_tz on commit drop as
   select (select name from pg_timezone_names where name ~ '^Etc/GMT[+-][0-9]+$' and extract(hour from now() at time zone name) = 12 limit 1) day_tz,
@@ -227,7 +236,13 @@ insert into public.automations (business_id, name, trigger_type, status, trigger
 select public.zella_replace_reminders('d6770000-0000-0000-0000-0000000000c1', false, 'moved');
 select public.zella_resync_reminders('d6770000-0000-0000-0000-000000000003');
 do $$ begin
-  if (select count(*) from public.appointment_reminders where business_id = 'd6770000-0000-0000-0000-000000000003' and kind = 'reminder' and hours_before = 24 and status <> 'unknown') <> 0
+  -- no second 24 hour reminder that could go out (pending or sending) beside an unknown one. Since 9 Dec 2026 production's
+  -- planner (sql/zella_reminder_times.sql) also writes a skipped row with 'no_time_before_visit' when a reminder can't
+  -- fit before the visit: a record that never sends, so it is allowed, and nothing else is
+  if (select count(*) from public.appointment_reminders where business_id = 'd6770000-0000-0000-0000-000000000003' and kind = 'reminder' and hours_before = 24
+        and status in ('pending', 'sending')) <> 0
+     or (select count(*) from public.appointment_reminders where business_id = 'd6770000-0000-0000-0000-000000000003' and kind = 'reminder' and hours_before = 24
+        and status not in ('unknown', 'pending', 'sending') and not (status = 'skipped' and error = 'no_time_before_visit')) <> 0
      or (select count(*) from public.appointment_reminders where business_id = 'd6770000-0000-0000-0000-000000000003' and status = 'unknown') <> 5 then
     raise exception 'FAIL a replan scheduled a second 24 hour reminder beside an unknown one';
   end if;
