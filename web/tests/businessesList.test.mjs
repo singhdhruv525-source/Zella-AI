@@ -315,3 +315,13 @@ test("the next step while the resume read runs, and when it fails", () => {
   assert.match(page, /rows: markResume\(next\.rows, drafts, "loading"\)/);
   assert.match(page, /setList\(\(l\) => \(l && l\.key === key \? \{ \.\.\.l, rows: markResume\(l\.rows, drafts, "failed"\) \} : l\)\);/);
 });
+
+test("CodeAnt on #814: Settings, Onboarding offers no Continue setup for a suspended draft (the server refuses it)", () => {
+  const panel = readFileSync(new URL("../src/settings/panels/Onboarding.jsx", import.meta.url), "utf8");
+  assert.match(panel, /\{!b\.suspended_at && <button type="button" className="zs-btn sm" onClick=\{\(\) => openSetup\(b\.id\)\}>Continue setup<\/button>\}/);
+  // onboarding_overview sends whether each draft is suspended
+  const edge = readFileSync(new URL("../supabase/functions/owner-provision-business/settings.ts", import.meta.url), "utf8");
+  const fn = edge.slice(edge.indexOf("onboarding_overview: async"), edge.indexOf("billing_overview: async"));
+  assert.match(fn, /select\("id, name, onboarding_status, suspended_at, industry_id,/);
+  assert.match(fn, /return \{ id, name: b\.name, onboarding_status: b\.onboarding_status, suspended_at: b\.suspended_at \?\? null,/);
+});

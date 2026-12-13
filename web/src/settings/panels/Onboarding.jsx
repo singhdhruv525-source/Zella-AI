@@ -85,7 +85,8 @@ export default function Onboarding({ me, openSetup, openBusiness }) {
             }) : "None")],
             ["", (b) => can(me, "businesses.manage") ? (
               <span className="zs-actions">
-                <button type="button" className="zs-btn sm" onClick={() => openSetup(b.id)}>Continue setup</button>
+                {/* a suspended business's setup can't be finished (the server refuses it), so no Continue setup */}
+                {!b.suspended_at && <button type="button" className="zs-btn sm" onClick={() => openSetup(b.id)}>Continue setup</button>}
                 {!b.checks.owner_invited && <button type="button" className="zs-btn sm" disabled={Boolean(working[b.id])} onClick={() => resend(b.id)}>{working[b.id] === "resend" ? "Sending…" : "Send owner invite"}</button>}
                 {mayDelete && DELETABLE(b) && <button type="button" className="zs-btn sm danger-outline" onClick={() => setDeleting(b)}>Delete draft</button>}
               </span>) : null],
