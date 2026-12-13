@@ -59,17 +59,17 @@ declare s text; d text;
     "public.zella_plan_change_code_wipe(uuid)": "b32628ec29cdfc90ec0bfc4c125dc5f5",
     "public.zella_plan_change_codes_sweep(uuid)": "c354fb8af983411301dfec7a2664faa4",
     "public.zella_plan_change_email(uuid,uuid,text,text,text,text,text)": "3d125bf6b9ba01647163b175f81b6902",
-    "public.zella_plan_change_text(uuid,uuid,uuid,text,text)": "774c4df916decac68a8cd1cbd4247059",
+    "public.zella_plan_change_text(uuid,uuid,uuid,text,text)": "6a613cea12bb8925c23ff93b07eae54c",
     "public.zella_plan_code_email_trg()": "ce7ab7030e315236f1573a5d2dcb7cb0",
     "public.zella_plan_code_sms_trg()": "b405b13ee1c20822126a2fc4d611fa18",
-    "public.zella_plan_code_note_trg()": "90a66fbab7861b7792bbb810329627aa",
+    "public.zella_plan_code_note_trg()": "8ae80132bf19fe371f9891b5f8fce114",
     "public.zella_owner_plan_options(uuid)": "895e64561c2343ede3dcdb0dd33d00d6",
     "public.zella_owner_plan_change_start(uuid,text)": "14cef55f189e5783c06fb55d5e578da1",
     "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "24763a1b87da33ec340e5d792b5bbfe5",
     "public.zella_owner_plan_change_refresh(uuid,uuid)": "d6acd44568c5a38333e292a87491d7c6",
     "public.zella_owner_plan_change_cancel(uuid,uuid)": "fb95b0d115ebd185e99bad58f07cbcd8",
     "public.zella_admin_plan_change_caller(uuid)": "984c477631a74867e79628a22831cef6",
-    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "9d443c7ac2572bfb1d411b41329f580e",
+    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "0d14fd639b1f7424cd3dfe2f1da11244",
     "public.zella_admin_plan_change_code_check(uuid,text)": "4991baf798ad3fe3e4a09832a2509367",
     "public.zella_admin_phone_plan_change_start(uuid,text)": "d4f346b1122fd1af4c7b0d44372dc513",
     "public.zella_admin_plan_change_send_link(uuid)": "5d4f2f56b6e7214ebb3b5ce1285aaf32",
@@ -186,7 +186,7 @@ create trigger zella_plan_code_sms before insert on public.sms_messages for each
 create or replace function public.zella_plan_code_note_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.kind = 'plan_change_code' and new.sms_status in ('done', 'skipped') then new.body := public.zella_plan_code_mask(new.body); end if;
+  if new.kind = 'plan_change_code' and new.sms_status in ('done', 'skipped', 'dry_run') then new.body := public.zella_plan_code_mask(new.body); end if;
   return new;
 end $$;
 drop trigger if exists zella_plan_code_note on public.staff_notifications;
@@ -261,6 +261,10 @@ begin
   perform set_config('zella.notify_via', 'sms', true);
   v := public.zella_notify(p_business_id, p_kind, 'Plan change', p_words, 'urgent', null, p_entity, p_owner);
   perform set_config('zella.notify_via', '', true);
+  -- not waiting to be sent (texts off: recorded as a dry run, sql/zella_staff_sms_dry_run.sql): a code is masked now
+  if p_kind = 'plan_change_code' then
+    update public.staff_notifications set body = public.zella_plan_code_mask(body) where id = v and coalesce(sms_status, '') not in ('pending', 'sending');
+  end if;
   return v;
 end $$;
 
@@ -408,7 +412,7 @@ end $$;
 
 create or replace function public.zella_admin_plan_change_code_send(p_business_id uuid, p_owner uuid, p_channel text, p_name_confirmed boolean) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare c jsonb; v_code text; ver public.plan_change_verifications; v_prev uuid; v_delivery text; v_id uuid := gen_random_uuid();
+declare c jsonb; v_code text; ver public.plan_change_verifications; v_prev uuid; v_delivery text; v_id uuid := gen_random_uuid(); v_note uuid;
 begin
   perform public.zella_admin_require('billing.manage');
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
@@ -439,9 +443,11 @@ begin
       'Your Zella Voice code is ' || v_code || E'.\nRead it to the Zella Voice team member on your call. It works for 10 minutes.\nIf you are not on a call with Zella Voice, do not share it, and tell us.', null);
     v_delivery := case when coalesce((select value::text = 'true' from public.platform_settings where key = 'email_live'), false) then 'queued' else 'dry_run' end;
   else
-    perform public.zella_plan_change_text(p_business_id, p_owner, ver.id, 'plan_change_code',
+    v_note := public.zella_plan_change_text(p_business_id, p_owner, ver.id, 'plan_change_code',
       'Your code is ' || v_code || '. Read it to the Zella Voice team member on your call. It works for 10 minutes.');
-    v_delivery := case when coalesce(public.zella_setting('sms_live', 'false'::jsonb) = 'true'::jsonb, false) then 'queued' else 'dry_run' end;
+    -- what the text path recorded: waiting for the sender, or a dry run while texts are off
+    v_delivery := case when (select sms_status from public.staff_notifications where id = v_note) in ('pending', 'sending')
+                            and coalesce(public.zella_setting('sms_live', 'false'::jsonb) = 'true'::jsonb, false) then 'queued' else 'dry_run' end;
   end if;
   v_code := null;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
@@ -625,17 +631,17 @@ declare s text;
     "public.zella_plan_change_code_wipe(uuid)": "b32628ec29cdfc90ec0bfc4c125dc5f5",
     "public.zella_plan_change_codes_sweep(uuid)": "c354fb8af983411301dfec7a2664faa4",
     "public.zella_plan_change_email(uuid,uuid,text,text,text,text,text)": "3d125bf6b9ba01647163b175f81b6902",
-    "public.zella_plan_change_text(uuid,uuid,uuid,text,text)": "774c4df916decac68a8cd1cbd4247059",
+    "public.zella_plan_change_text(uuid,uuid,uuid,text,text)": "6a613cea12bb8925c23ff93b07eae54c",
     "public.zella_plan_code_email_trg()": "ce7ab7030e315236f1573a5d2dcb7cb0",
     "public.zella_plan_code_sms_trg()": "b405b13ee1c20822126a2fc4d611fa18",
-    "public.zella_plan_code_note_trg()": "90a66fbab7861b7792bbb810329627aa",
+    "public.zella_plan_code_note_trg()": "8ae80132bf19fe371f9891b5f8fce114",
     "public.zella_owner_plan_options(uuid)": "895e64561c2343ede3dcdb0dd33d00d6",
     "public.zella_owner_plan_change_start(uuid,text)": "14cef55f189e5783c06fb55d5e578da1",
     "public.zella_owner_plan_change_pay(uuid,uuid,bigint)": "24763a1b87da33ec340e5d792b5bbfe5",
     "public.zella_owner_plan_change_refresh(uuid,uuid)": "d6acd44568c5a38333e292a87491d7c6",
     "public.zella_owner_plan_change_cancel(uuid,uuid)": "fb95b0d115ebd185e99bad58f07cbcd8",
     "public.zella_admin_plan_change_caller(uuid)": "984c477631a74867e79628a22831cef6",
-    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "9d443c7ac2572bfb1d411b41329f580e",
+    "public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)": "0d14fd639b1f7424cd3dfe2f1da11244",
     "public.zella_admin_plan_change_code_check(uuid,text)": "4991baf798ad3fe3e4a09832a2509367",
     "public.zella_admin_phone_plan_change_start(uuid,text)": "d4f346b1122fd1af4c7b0d44372dc513",
     "public.zella_admin_plan_change_send_link(uuid)": "5d4f2f56b6e7214ebb3b5ce1285aaf32",

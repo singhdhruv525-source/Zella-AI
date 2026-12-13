@@ -1,0 +1,93 @@
+// The words of the plan change (web/src/lib/planChange.js): every price and amount is the server's, Custom is never
+// a plan to pick, only the owner gets actions, and nothing is said as done before the server confirms.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { planCards, openChangeView, switchConfirmView, refusedWords, codeResultWords, deliveryWords, validCode, waitingView, tierName, PAYING_WORDS } from "../src/lib/planChange.js";
+
+const Z = "America/New_York";
+const opts = (o = {}) => ({ can_change: true, interval: "monthly", custom_from_cents: 249900, period_end: "2027-01-01T05:00:00Z",
+  current: { tier: "nova", price_cents: 49900, minutes: 600 },
+  plans: [{ tier: "core", price_cents: 23900, minutes: 200, locations: 1 }, { tier: "nova", price_cents: 49900, minutes: 600, locations: 1 }, { tier: "apex", price_cents: 109900, minutes: 1750, locations: 3 }], ...o });
+
+test("the owner's cards: upgrade, switch, current and Custom to talk about, with the server's prices", () => {
+  const c = planCards(opts());
+  assert.deepEqual(c.map((x) => [x.name, x.price, x.action?.label ?? null]), [
+    ["Core", "$239.00 a month", "Switch to Core"], ["Nova", "$499.00 a month", "Current plan"], ["Apex", "$1,099.00 a month", "Upgrade to Apex"],
+    ["Custom", "From $2,499.00 a month", "Talk to Zella Voice"]]);
+  assert.equal(c[2].facts, "1,750 AI minutes, 3 locations");
+  assert.equal(c[1].action.disabled, true);
+  assert.equal(c[3].action.kind, "talk");
+});
+
+test("not the owner: no change actions, and no amounts when the server sends none", () => {
+  const c = planCards(opts({ can_change: false, plans: [{ tier: "core", price_cents: null, minutes: 200 }], current: { tier: "nova", price_cents: null }, custom_from_cents: null }));
+  assert.equal(c[0].action, null);
+  assert.equal(c[0].price, null);
+  assert.equal(c[1].price, null);
+});
+
+test("an open change disables the other cards, with the reason", () => {
+  const c = planCards(opts({ open: { status: "previewed" } }));
+  assert.equal(c[2].action.disabled, true);
+  assert.equal(c[2].action.why, "Another plan change is open.");
+});
+
+test("an upgrade waiting to be paid: Pay the exact amount, charged to the saved card", () => {
+  const v = openChangeView({ direction: "up", status: "previewed", amount_today_minor: 36774, plan: { tier: "apex", price_cents: 109900, billing_interval: "monthly" }, from: { tier: "nova" } }, Z);
+  assert.equal(v.payLabel, "Pay $367.74 and upgrade");
+  assert.equal(v.amountMinor, 36774);
+  assert.match(v.note, /saved card/);
+  assert.deepEqual(v.rows[1], ["Then Apex", "$1,099.00 a month"]);
+  assert.equal(v.canCancel, true);
+});
+
+test("after paying, cancel is gone and the screen says the payment is being taken; Pay now when the bank asks", () => {
+  const v = openChangeView({ direction: "up", status: "confirmed", plan: { tier: "apex" }, from: { tier: "nova" } }, Z);
+  assert.equal(v.canCancel, false);
+  assert.equal(v.text, PAYING_WORDS);
+  assert.equal(v.bankText, "");
+  assert.match(openChangeView({ direction: "up", status: "confirmed", pay_invoice_id: "i1", plan: { tier: "apex" }, from: { tier: "nova" } }, Z).bankText, /Invoices and payments/);
+});
+
+test("a stale amount offers a refresh, never a Pay", () => {
+  const v = openChangeView({ direction: "up", status: "expired", plan: { tier: "apex" }, from: { tier: "nova" } }, Z);
+  assert.equal(v.refresh, true);
+  assert.equal(v.payLabel, undefined);
+});
+
+test("a scheduled switch shows its date and can be cancelled before then", () => {
+  const v = openChangeView({ direction: "down", status: "scheduled", starts_at: "2027-01-01T05:00:00Z", plan: { tier: "core" }, from: { tier: "nova" } }, Z);
+  assert.equal(v.title, "Switching to Core on Jan 1, 2027");
+  assert.equal(v.canCancel, true);
+  const s = switchConfirmView(planCards(opts())[0], opts(), Z);
+  assert.equal(s.confirmLabel, "Switch on Jan 1, 2027");
+  assert.deepEqual(s.rows[0], ["Due now", "Nothing"]);
+});
+
+test("refusals say what happened and that nothing changed", () => {
+  assert.equal(refusedWords(new Error("NOT_ALLOWED")), "Only the owner can change the plan. Nothing changed.");
+  assert.match(refusedWords(new Error("AMOUNT_CHANGED")), /Nothing was charged/);
+  assert.match(refusedWords(new Error("CUSTOM_IS_QUOTED")), /Talk to Zella Voice/);
+  assert.equal(refusedWords(new Error("whatever")), "That didn't work. Nothing changed. Try again.");
+});
+
+test("the phone dialog's code words", () => {
+  assert.equal(codeResultWords({ result: "wrong", tries_left: 1 }), "That code is wrong. 1 try left.");
+  assert.equal(codeResultWords({ result: "wrong", tries_left: 2 }), "That code is wrong. 2 tries left.");
+  assert.match(codeResultWords({ result: "locked" }), /owner has been told/);
+  assert.match(deliveryWords("dry_run", "text"), /texts are switched off/);
+  assert.equal(deliveryWords("queued", "email"), "Code sent by email. It works for 10 minutes.");
+  assert.equal(validCode("012345"), true);
+  assert.equal(validCode("12345"), false);
+  assert.equal(validCode("12a456"), false);
+});
+
+test("the waiting card: send again and cancel only while waiting for the owner", () => {
+  const w = waitingView({ direction: "up", from_tier: "nova", to_tier: "apex", amount_today_minor: 36774, link_sent_at: "2026-12-13T23:44:00Z", link_sent_by: "Sam Lee", can_send_again: true, can_cancel: true }, Z);
+  assert.equal(w.title, "Plan change waiting for payment: Nova to Apex");
+  assert.match(w.text, /by Sam Lee\. \$367\.74 due now\./);
+  assert.equal(w.sendLabel, "Send link again");
+  const t = waitingView({ direction: "up", from_tier: "nova", to_tier: "apex", payment_taking: true }, Z);
+  assert.deepEqual([t.canSend, t.canCancel], [false, false]);
+  assert.equal(tierName("zzz"), "Unknown plan");
+});

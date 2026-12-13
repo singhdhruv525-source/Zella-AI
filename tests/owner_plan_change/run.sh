@@ -113,7 +113,8 @@ q "update public.plan_change_verifications set expires_at = now() - interval '1 
 q "update public.business_members set sms_alerts = true where business_id = '$b3' and user_id = '$u3';
    update public.plan_change_verifications set created_at = created_at - interval '2 minutes' where business_id = '$b3'" > /dev/null
 ver3=$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_send('$b3', '$u3', 'text', true) ->> 'verification_id'")
-[ "$(q "select count(*) from public.staff_notifications where entity_id = '$ver3' and user_id = '$u3' and sms_status = 'pending'")" = "1" ] && ok "texts allowed: a code text waits for the owner's phone only" || bad "text queued"
+[ "$(q "select count(*) from public.staff_notifications where entity_id = '$ver3' and user_id = '$u3' and sms_status = 'pending'")" = "1" ] \
+  && [ "$(q "select new_data ->> 'delivery' from public.audit_logs where entity_id = '$ver3' and action = 'billing.plan_change_code_sent'")" = "dry_run" ] && ok "texts allowed: a code text waits for the owner's phone only (reported as a dry run while texts are off)" || bad "text queued"
 q "insert into public.platform_settings (key, value) values ('sms_from_number', '\"+15555550100\"') on conflict (key) do update set value = excluded.value;
    update public.platform_settings set value = 'true' where key = 'sms_live'" > /dev/null
 q "insert into public.platform_settings (key, value) select 'sms_live', 'true' where not exists (select 1 from public.platform_settings where key = 'sms_live')" > /dev/null
@@ -173,5 +174,19 @@ k5=$(q "select substring(text_body from '([0-9]{6})') from public.platform_email
 as_user "$za" aal2 "select public.zella_admin_plan_change_code_check('$v5c', '$k5')" > /dev/null
 [ "$(as_user "$za" aal2 "select public.zella_admin_phone_plan_change_start('$v5c', 'core') ->> 'status'")" = "dry_run" ] && [ "$(q "select count(*) from public.billing_plan_changes where business_id = '$b5'")" = "0" ] \
   && ok "payments off: the phone change is a dry run" || bad "phone dry"
+# with the pending texting dry run applied (sql/zella_staff_sms_dry_run.sql): a code text while texts are off is a dry
+# run at once, and its stored words are masked at once
+q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
+read -r b6 v6 <<< "$(opc_biz "Phone Six" P6)"; u6=$(owner_of "$b6")
+q "update public.profiles set phone = '+15555550199' where id = '$u6'; insert into public.profiles (id, phone) select '$u6', '+15555550199' where not exists (select 1 from public.profiles where id = '$u6')" > /dev/null
+if "${P[@]}" -d "$DB" -f "$ZF_REPO/sql/zella_staff_sms_dry_run.sql" > /dev/null 2>&1; then
+  r6=$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_send('$b6', '$u6', 'text', true)")
+  v6c=$(echo "$r6" | python3 -c "import json,sys; print(json.load(sys.stdin)['verification_id'])")
+  [ "$(echo "$r6" | python3 -c "import json,sys; print(json.load(sys.stdin)['delivery'])")" = "dry_run" ] \
+    && [ "$(q "select sms_status || ':' || (body !~ '[0-9]{6}') from public.staff_notifications where entity_id = '$v6c'")" = "dry_run:true" ] \
+    && ok "texts off (with the texting dry run file): the code text is a dry run, its words masked at once" || bad "sms dry run: $r6 $(q "select sms_status, body from public.staff_notifications where entity_id = '$v6c'")"
+else
+  echo "NOTE sql/zella_staff_sms_dry_run.sql does not apply on this copy alone; its case is covered by the release rehearsal only"
+fi
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while verifications exist" || bad "rollback data"
 echo "$fails failed"; [ "$fails" = 0 ]
