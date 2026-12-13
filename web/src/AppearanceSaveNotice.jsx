@@ -9,7 +9,7 @@ export function AppearanceSaveNotice() {
   if (save.status !== "failed" || /\/appearance$/.test(path)) return null;
   return (
     <div className="zella-save-notice" role="alert">
-      <span>Your sidebar changed on this device only: it wasn't saved to your account ({save.error}).</span>
+      <span>Your sidebar changed on this device. We couldn't confirm it was saved to your account ({save.error}).</span>
       <button type="button" onClick={retryAppearanceSave}>Try again</button>
     </div>
   );

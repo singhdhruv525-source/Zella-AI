@@ -32,7 +32,8 @@
   html[data-zella-sidebar="compact"] .ba-sidebar .ba-brand { justify-content: center; padding: 4px 0 14px; }
   html[data-zella-sidebar="compact"] .ba-nav-section.folded .ba-nav { display: flex; }
   html[data-zella-sidebar="compact"] .ba-nav-section + .ba-nav-section { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--zella-border); }
-  html[data-zella-sidebar="compact"] .ba-nav-item.active { box-shadow: none; }
+  /* outranks the look's side mark (zella-theme.css, html:root:has(...) :is(...)), which loads later */
+  html[data-zella-sidebar="compact"]:root:has(.ba-root) .ba-nav-item.active { box-shadow: none; }
 }
 @media (min-width: 601px) {
   html[data-zella-sidebar="compact"] .owner-sidebar { width: 76px; min-width: 76px; padding: 18px 10px; }

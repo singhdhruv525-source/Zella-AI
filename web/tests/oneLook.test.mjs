@@ -85,3 +85,25 @@ test("CodeAnt on #809: a shots run clears the old dark-look captures (the Glass 
   const src = readFileSync(new URL("../../tests/browser/admin-top-tabs.cjs", import.meta.url), "utf8");
   assert.match(src, /for \(const f of fs\.readdirSync\(SHOTS\)\) if \(f\.endsWith\("-dark\.png"\)\) fs\.unlinkSync\(path\.join\(SHOTS, f\)\);/);
 });
+
+test("CodeAnt on #812: account saves of the sidebar run one at a time, and a superseded one never writes", () => {
+  const src = readFileSync(new URL("../src/appearance.js", import.meta.url), "utf8");
+  // a slower older write can't land after a newer one: each write waits for the one before it
+  assert.match(src, /const run = saveRun;\n  saveTimer = setTimeout\(\(\) => \{ saveTimer = null; writing = writing\.then\(\(\) => writeAccount\(\{ \.\.\.p \}, run\)\); \}, now \? 0 : 600\);/);
+  assert.match(src, /async function writeAccount\(p, run\) \{\n  if \(run !== saveRun\) return;/);
+  // and one that a newer change has replaced while it waited stops before it writes
+  assert.match(src, /if \(run !== saveRun\) return;   \/\/ replaced while it read: the newer change writes instead\n    const \{ error \} = await supabase\.auth\.updateUser/);
+});
+
+test("CodeAnt on #812: a sidebar save that failed says it may not have been saved, never that it wasn't", () => {
+  const notice = readFileSync(new URL("../src/AppearanceSaveNotice.jsx", import.meta.url), "utf8");
+  // the answer can be lost after the account was written
+  assert.match(notice, /Your sidebar changed on this device\. We couldn't confirm it was saved to your account \(\{save\.error\}\)\./);
+  assert.doesNotMatch(notice, /it wasn't saved/);
+});
+
+test("CodeAnt on #812: the compact sidebar drops the selected item's side mark over the look's own rule", () => {
+  // the look's rule (zella-theme.css, loaded later) is html:root:has(...) :is(...active): the dock's must outrank it
+  const dock = readFileSync(new URL("../src/styles/sidebar-dock.css", import.meta.url), "utf8");
+  assert.match(dock, /html\[data-zella-sidebar="compact"\]:root:has\(\.ba-root\) \.ba-nav-item\.active \{ box-shadow: none; \}/);
+});

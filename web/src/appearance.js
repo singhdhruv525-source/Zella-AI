@@ -80,6 +80,8 @@ export function useAppearanceSave() {
 
 let saveTimer = null;
 let saveRun = 0;
+// account writes run one at a time, in order, so a slower older write never lands after a newer one
+let writing = Promise.resolve();
 function saveToAccount(p, { now = false } = {}) {
   clearTimeout(saveTimer);
   if (!owner) return;   // not signed in yet: only this browser keeps it
@@ -88,12 +90,12 @@ function saveToAccount(p, { now = false } = {}) {
   writeLocal(current);
   setSaveState({ status: "pending", error: "" });
   // quick changes in a row: only the last one is saved
-  saveTimer = setTimeout(() => writeAccount({ ...p }), now ? 0 : 600);
+  const run = saveRun;
+  saveTimer = setTimeout(() => { saveTimer = null; writing = writing.then(() => writeAccount({ ...p }, run)); }, now ? 0 : 600);
 }
 
-async function writeAccount(p) {
-  const run = ++saveRun;
-  saveTimer = null;
+async function writeAccount(p, run) {
+  if (run !== saveRun) return;   // a newer change came while this one waited its turn
   setSaveState({ status: "saving", error: "" });
   try {
     // The account's current copy, fresh from the server (not this tab's cached one): the other app may have just
@@ -112,6 +114,7 @@ async function writeAccount(p) {
     const theirs = saved && ("admin" in saved || "crm" in saved) ? saved[other] : saved && ("theme" in saved || "sidebar" in saved) ? saved : null;
     const both = { [APP_SCOPE]: p };
     if (theirs) both[other] = normaliseAppearance(theirs);
+    if (run !== saveRun) return;   // replaced while it read: the newer change writes instead
     const { error } = await supabase.auth.updateUser({ data: { zella_appearance: both } });
     if (error) throw error;
     if (run !== saveRun) return;   // a newer change is on its way; it reports for itself
