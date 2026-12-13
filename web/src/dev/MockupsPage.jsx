@@ -250,7 +250,7 @@ function Businesses() {
         <Select defaultValue="all"><SelectTrigger aria-label="Industry" className="tw:w-48"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">All industries</SelectItem><SelectItem value="dental">Dental</SelectItem><SelectItem value="plumbing">Plumbing</SelectItem></SelectContent></Select>
         <Select defaultValue="all"><SelectTrigger aria-label="Plan" className="tw:w-40"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">All plans</SelectItem><SelectItem value="pro">Pro</SelectItem><SelectItem value="starter">Starter</SelectItem></SelectContent></Select>
+          <SelectContent><SelectItem value="all">All plans</SelectItem><SelectItem value="core">Core</SelectItem><SelectItem value="nova">Nova</SelectItem><SelectItem value="apex">Apex</SelectItem><SelectItem value="custom">Custom</SelectItem></SelectContent></Select>
       </div>
       <DataTable
         label="Businesses"
