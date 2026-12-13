@@ -3,7 +3,6 @@ import {
   SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton,
   SidebarMenuSubItem, SidebarProvider, SidebarTrigger,
 } from "@/components/ui/sidebar";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { Icon } from "@/Icon";
 
 // The page frame for the admin dashboard and the CRM, built on the shadcn sidebar: a sidebar from 1024px, a sheet
@@ -13,7 +12,6 @@ import { Icon } from "@/Icon";
 // industry check in code (BIZ-10).
 export function AppShell({ nav = [], current, brand, header, footer, children }) {
   return (
-    <TooltipProvider delayDuration={300}>
       <SidebarProvider>
         <a
           href="#zv-main"
@@ -50,7 +48,11 @@ export function AppShell({ nav = [], current, brand, header, footer, children })
                             {item.children.map((c) => (
                               <SidebarMenuSubItem key={c.id}>
                                 <SidebarMenuSubButton asChild isActive={c.id === current}>
-                                  <a href={c.href ?? "#"} onClick={c.onSelect} aria-current={c.id === current ? "page" : undefined}>{c.label}</a>
+                                  {c.href ? (
+                                    <a href={c.href} onClick={c.onSelect} aria-current={c.id === current ? "page" : undefined}>{c.label}</a>
+                                  ) : (
+                                    <button type="button" onClick={c.onSelect} aria-current={c.id === current ? "page" : undefined}>{c.label}</button>
+                                  )}
                                 </SidebarMenuSubButton>
                               </SidebarMenuSubItem>
                             ))}
@@ -75,6 +77,5 @@ export function AppShell({ nav = [], current, brand, header, footer, children })
           </main>
         </SidebarInset>
       </SidebarProvider>
-    </TooltipProvider>
   );
 }

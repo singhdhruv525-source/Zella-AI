@@ -65,7 +65,7 @@ function DropdownMenuItem({
   return (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
-      data-inset={inset}
+      data-inset={inset || undefined}
       data-variant={variant}
       className={cn(
         "tw:relative tw:flex tw:cursor-default tw:items-center tw:gap-2 tw:rounded-sm tw:px-2 tw:py-1.5 tw:text-sm tw:outline-hidden tw:select-none tw:focus:bg-accent tw:focus:text-accent-foreground tw:data-[disabled]:pointer-events-none tw:data-[disabled]:opacity-50 tw:data-[inset]:pl-8 tw:data-[variant=destructive]:text-destructive tw:data-[variant=destructive]:focus:bg-destructive/10 tw:data-[variant=destructive]:focus:text-destructive tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4 tw:[&_svg:not([class*=text-])]:text-muted-foreground tw:data-[variant=destructive]:*:[svg]:text-destructive!",
@@ -145,7 +145,7 @@ function DropdownMenuLabel({
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
-      data-inset={inset}
+      data-inset={inset || undefined}
       className={cn(
         "tw:px-2 tw:py-1.5 tw:text-sm tw:font-medium tw:data-[inset]:pl-8",
         className
@@ -199,7 +199,7 @@ function DropdownMenuSubTrigger({
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
-      data-inset={inset}
+      data-inset={inset || undefined}
       className={cn(
         "tw:flex tw:cursor-default tw:items-center tw:gap-2 tw:rounded-sm tw:px-2 tw:py-1.5 tw:text-sm tw:outline-hidden tw:select-none tw:focus:bg-accent tw:focus:text-accent-foreground tw:data-[inset]:pl-8 tw:data-[state=open]:bg-accent tw:data-[state=open]:text-accent-foreground tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4 tw:[&_svg:not([class*=text-])]:text-muted-foreground",
         className
@@ -220,7 +220,7 @@ function DropdownMenuSubContent({
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
       className={cn(
-        "tw:z-50 tw:min-w-[8rem] tw:origin-(--radix-dropdown-menu-content-transform-origin) tw:overflow-hidden tw:rounded-md tw:border tw:bg-popover tw:p-1 tw:text-popover-foreground tw:shadow-lg tw:motion-safe:data-[side=bottom]:slide-in-from-top-2 tw:motion-safe:data-[side=left]:slide-in-from-right-2 tw:motion-safe:data-[side=right]:slide-in-from-left-2 tw:motion-safe:data-[side=top]:slide-in-from-bottom-2 tw:motion-safe:data-[state=closed]:animate-out tw:motion-safe:data-[state=closed]:fade-out-0 tw:motion-safe:data-[state=closed]:zoom-out-95 tw:motion-safe:data-[state=open]:animate-in tw:motion-safe:data-[state=open]:fade-in-0 tw:motion-safe:data-[state=open]:zoom-in-95",
+        "tw:max-h-(--radix-dropdown-menu-content-available-height) tw:overflow-y-auto tw:z-50 tw:min-w-[8rem] tw:origin-(--radix-dropdown-menu-content-transform-origin) tw:overflow-hidden tw:rounded-md tw:border tw:bg-popover tw:p-1 tw:text-popover-foreground tw:shadow-lg tw:motion-safe:data-[side=bottom]:slide-in-from-top-2 tw:motion-safe:data-[side=left]:slide-in-from-right-2 tw:motion-safe:data-[side=right]:slide-in-from-left-2 tw:motion-safe:data-[side=top]:slide-in-from-bottom-2 tw:motion-safe:data-[state=closed]:animate-out tw:motion-safe:data-[state=closed]:fade-out-0 tw:motion-safe:data-[state=closed]:zoom-out-95 tw:motion-safe:data-[state=open]:animate-in tw:motion-safe:data-[state=open]:fade-in-0 tw:motion-safe:data-[state=open]:zoom-in-95",
         className
       )}
       {...props}

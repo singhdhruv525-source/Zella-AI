@@ -162,7 +162,7 @@ export default function ComponentsPage() {
 
           <Block id="form-fields" title="Form">
             <form className="tw:grid tw:max-w-[560px] tw:gap-4" onSubmit={(e) => e.preventDefault()}>
-              <FormField id="ex-email" label="Owner email" hint="We send the sign in link here." error={email.includes(".") ? undefined : "Enter an email address like name@example.com."}>
+              <FormField id="ex-email" label="Owner email" hint="We send the sign in link here." error={/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? undefined : "Enter an email address like name@example.com."}>
                 <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
               </FormField>
               <FormField id="ex-notes" label="Notes for the receptionist" hint="Optional.">
