@@ -264,7 +264,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
               <Icon name="refresh" size="sm" /> {loading ? "Loading…" : "Refresh"}
             </Button>
             {canManage && (
-              <Button type="button" onClick={onCreate}>
+              <Button type="button" data-pn-page-action onClick={onCreate}>
                 <Icon name="add" size="sm" /> Create business
               </Button>
             )}

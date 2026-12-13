@@ -29,7 +29,7 @@ test("pageNeeds: drafts, problems and waiting invitations, each with its filter;
 test("the page: one primary action, the summary, Needs you chips, industry chips, no number cards", () => {
   const p = src("BusinessesPage.jsx");
   // the kit's primary button (D-283): Create business, a Button with no variant
-  assert.match(p, /<Button type="button" onClick=\{onCreate\}>\s*<Icon name="add" size="sm" \/> Create business/);
+  assert.match(p, /<Button type="button" data-pn-page-action onClick=\{onCreate\}>\s*<Icon name="add" size="sm" \/> Create business/);
   assert.match(p, /listSummary\(stats\)/);
   // Needs you became the stage chips' "Need you" (owner decision, Desk with preview)
   assert.match(p, /stageChips\(stats\)/);

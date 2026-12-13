@@ -178,7 +178,7 @@ test("the Businesses page has no marketing banner and gates its write buttons (U
   assert.ok(!page.includes("owner-info-banner") && !shell.includes("owner-info-banner"));
   assert.ok(!page.includes("One platform. Separate business workspaces."));
   // the kit's primary button (D-283): a Button with no variant is the midnight primary
-  assert.match(page, /\{canManage && \(\s*<Button type="button" onClick=\{onCreate\}>/);
+  assert.match(page, /\{canManage && \(\s*<Button type="button" data-pn-page-action onClick=\{onCreate\}>/);
   assert.match(shell, /canManage=\{can\("businesses\.manage"\)\}/);
   assert.match(shell, /onCreateBusiness=\{can\("businesses\.manage"\) \?/);
   assert.match(shell, /can=\{can\}/);

@@ -157,7 +157,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
             {anyLoading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}
           </Button>
           {onCreateBusiness && (
-            <Button onClick={onCreateBusiness}>
+            <Button data-pn-page-action onClick={onCreateBusiness}>
               <Icon name="add" size="sm" />Create business
             </Button>
           )}
