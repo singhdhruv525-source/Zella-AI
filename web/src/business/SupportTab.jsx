@@ -14,8 +14,13 @@ function Conversation({ businessId, ticketId }) {
   const t = r.data.tickets.find((x) => x.id === ticketId);
   if (!t) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">This ticket isn't in the Support list any more. Open Support to find it.</p>;
   const msgs = Array.isArray(t.messages) ? t.messages : [];
-  if (!msgs.length) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No replies yet. The business sees everything in this conversation.</p>;
+  // what the business first asked: tickets_list (support.manage) sends it, business_detail doesn't, so nothing widens
+  const asked = typeof t.description === "string" && t.description.trim() ? t.description.trim() : null;
+  const first = asked && <div className="tw:rounded-[var(--zella-radius-control)] tw:border tw:bg-card tw:px-3 tw:py-2 tw:text-sm"><p className="tw:m-0 tw:whitespace-pre-wrap tw:break-words">{asked}</p>
+    <span className="tw:text-xs tw:text-muted-foreground">What the business asked, {formatDateTime(t.created_at)}</span></div>;
+  if (!msgs.length) return <>{first}<p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No replies yet. The business sees everything in this conversation.</p></>;
   return (
+    <>{first}
     <ol className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0 tw:text-sm" aria-label="Conversation">
       {msgs.map((m, i) => (
         <li key={i} className={`tw:rounded-[var(--zella-radius-control)] tw:border tw:px-3 tw:py-2 ${m.side === "zella" ? "tw:bg-[var(--zella-alt)]" : "tw:bg-card"}`}>
@@ -23,7 +28,7 @@ function Conversation({ businessId, ticketId }) {
           <span className="tw:text-xs tw:text-muted-foreground">{m.side === "zella" ? `Zella Voice (${m.author ?? "support"})` : "The business"}, {formatDateTime(m.created_at)}</span>
         </li>
       ))}
-    </ol>
+    </ol></>
   );
 }
 

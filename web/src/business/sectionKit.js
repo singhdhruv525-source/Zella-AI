@@ -139,6 +139,8 @@ export function listState(read, key = "rows") {
 // Previous, so the earlier rows stay reachable. null: nothing to page.
 export function pagerView(total, offset = 0, pageSize = 25) {
   const n = Number(total);
+  // calls that went away while a later page was open: say so and keep the way back
+  if (Number.isFinite(n) && n <= 0 && offset > 0) return { text: "Nothing on this page", prev: true, next: false, paged: true };
   if (!Number.isFinite(n) || n <= 0) return null;
   if (n <= pageSize && offset === 0) return { text: `${formatCount(n)} shown`, prev: false, next: false, paged: false };
   const last = Math.min(offset + pageSize, n);

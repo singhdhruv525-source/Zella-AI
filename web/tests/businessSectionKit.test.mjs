@@ -876,3 +876,22 @@ test("CodeAnt on #816: with more than 500 bookings, the closing page offers no c
   assert.match(close, /\{partial && <Muted>More than 500 \{terms\.appointments\} wait here, so not every clash could be shown\. Move the ones that fit first, then come back to cancel the rest\.<\/Muted>\}/);
   assert.match(close, /onClick=\{\(\) => moveItems\(!partial\)\}/);
 });
+
+test("CodeAnt on #816: the ticket panel shows what the business first asked, from the same support read as the replies", () => {
+  const tab = readFileSync(new URL("../src/business/SupportTab.jsx", import.meta.url), "utf8");
+  // tickets_list (support.manage) sends the description; business_detail doesn't, so nothing widens
+  assert.match(tab, /const asked = typeof t\.description === "string" && t\.description\.trim\(\) \? t\.description\.trim\(\) : null;/);
+  assert.match(tab, /const first = asked && <div className="tw:rounded-\[var\(--zella-radius-control\)\] tw:border tw:bg-card tw:px-3 tw:py-2 tw:text-sm"><p className="tw:m-0 tw:whitespace-pre-wrap tw:break-words">\{asked\}<\/p>/);
+});
+
+test("CodeAnt on #816: an empty later page of calls still offers Previous", () => {
+  assert.deepEqual(pagerView(0, 25, 25), { text: "Nothing on this page", prev: true, next: false, paged: true });
+  assert.equal(pagerView(0, 0, 25), null);
+});
+
+test("CodeAnt on #816: a service's length shows from duration_minutes too, and a saved voice no longer offered is said as such", () => {
+  const rc = readFileSync(new URL("../src/business/ReceptionistTab.jsx", import.meta.url), "utf8");
+  assert.match(rc, /<TableCell>\{s\.duration \|\| \(s\.duration_minutes \? `\$\{s\.duration_minutes\} min` : ""\) \|\| <Missing \/>\}<\/TableCell>/);
+  const vp = readFileSync(new URL("../src/settings/VoicePanel.jsx", import.meta.url), "utf8");
+  assert.match(vp, /\{chosen \? voiceLabel\(chosen\) : form\.values\.voice \? "The saved voice isn't offered any more\. Choose one to replace it\." : defaultName/);
+});

@@ -72,7 +72,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
                   <TableRow key={i}>
                     <TableCell className="tw:ps-6 tw:font-medium">{s.name}</TableCell>
                     <TableCell>{s.price || <Missing />}</TableCell>
-                    <TableCell>{s.duration || <Missing />}</TableCell>
+                    <TableCell>{s.duration || (s.duration_minutes ? `${s.duration_minutes} min` : "") || <Missing />}</TableCell>
                     <TableCell className="tw:pe-6 tw:min-w-56 tw:whitespace-normal">{s.description || <Missing>No description</Missing>}</TableCell>
                   </TableRow>
                 ))}
