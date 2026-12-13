@@ -24,7 +24,7 @@ import LiveLight from "./admin/spaces/LiveLight.jsx";
 import { displayIdentity } from "./admin/spaces/identity.js";
 import { useSettled } from "./crm/paging";
 import {
-  EMPTY_FILTERS, PAGE_SIZE, filterIndustries, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
+  EMPTY_FILTERS, PAGE_SIZE, filterIndustries, planDetail, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
   legacyIgnores, legacyList, listRequest, listSummary, ownerCell, planCell, problemSummary, readList, rowActions, stageCell, unavailableNote, withResume, markResume,
 } from "./businessList";
 import { formatDate, setupDone } from "./ownerFormat.js";
@@ -345,7 +345,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
             </div>
           )}
 
-          <div className="tw:mt-auto tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:px-5 tw:py-3">
+          <div data-list-footer className="tw:mt-auto tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:px-5 tw:py-3">
             <span className="tw:text-sm tw:text-muted-foreground tw:tabular-nums">{footerText({ list, loading, loadedAt, filtered, stats, stale })}</span>
             {loadedAt && list.total > PAGE_SIZE && (
               <div className="tw:flex tw:items-center tw:gap-1">
@@ -413,10 +413,13 @@ function BusinessRow({ b, loc, canManage, onOpen, onSetup }) {
         </button>
       </TableCell>
       <TableCell className="tw:hidden tw:md:table-cell">{industry}</TableCell>
-      <TableCell className="tw:hidden tw:md:table-cell">{planText}</TableCell>
+      <TableCell className="tw:hidden tw:whitespace-normal tw:md:table-cell">
+        {planText}
+        {planDetail(plan) && <small className="tw:block tw:text-sm tw:text-muted-foreground">{planDetail(plan)}</small>}
+      </TableCell>
       <TableCell className="tw:whitespace-normal">
-        {b.stage === "live" && !b.cancelling && loc?.notLive ? <StatusBadge tone="warning">{humanize(loc.statusText)}</StatusBadge>
-          : b.stage === "live" && !b.cancelling ? <LiveLight live label={stage.label} /> : <StatusBadge tone={stage.tone}>{humanize(stage.label)}</StatusBadge>}
+        {b.stage === "live" && !b.cancelling && loc?.notLive ? <StatusBadge tone="warning" className="tw:max-w-full tw:whitespace-normal">{humanize(loc.statusText)}</StatusBadge>
+          : b.stage === "live" && !b.cancelling ? <LiveLight live label={stage.label} /> : <StatusBadge tone={stage.tone} className="tw:max-w-full tw:whitespace-normal">{humanize(stage.label)}</StatusBadge>}
         {stage.note && <small className="tw:mt-1 tw:hidden tw:text-sm tw:text-muted-foreground tw:md:block">{stage.note}</small>}
       </TableCell>
       <TableCell className="tw:hidden tw:text-muted-foreground tw:xl:table-cell">{call}</TableCell>

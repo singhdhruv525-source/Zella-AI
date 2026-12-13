@@ -201,3 +201,20 @@ test("owner, 13 Dec 2026: the industry chips left with the Businesses rebuild (D
   assert.equal(existsSync(new URL("../src/admin/spaces/BusinessPreview.jsx", import.meta.url)), false);
   assert.doesNotMatch(src("business/locations.js"), /export function previewLocations/);
 });
+
+test("CodeAnt on #803: the Plan column says the billing interval and the subscription's state under the plan", async () => {
+  const { planCell, planDetail } = await import("../src/businessList.js");
+  assert.equal(planDetail(planCell({ tier: "pro", version: 2, billing_interval: "monthly" }, { status: "active" })), "Monthly, Active");
+  assert.equal(planDetail(planCell({ tier: "pro", version: 2, billing_interval: "yearly" }, null)), "Yearly");
+  assert.equal(planDetail(planCell(null, { status: "past_due" })), "Past due");
+  assert.equal(planDetail(planCell(undefined, null)), "");
+  assert.match(src("BusinessesPage.jsx"), /planDetail\(plan\)/);
+});
+
+test("CodeAnt on #803: on a phone a long stage badge wraps inside its 92px column, never into the actions", () => {
+  const p = src("BusinessesPage.jsx");
+  const cell = p.slice(p.indexOf('<TableCell className="tw:whitespace-normal">'), p.indexOf("{stage.note && <small className=\"tw:mt-1"));
+  const badges = cell.match(/<StatusBadge [^>]*>/g) ?? [];
+  assert.equal(badges.length, 2);
+  for (const b of badges) assert.match(b, /className="tw:max-w-full tw:whitespace-normal"/, b);
+});

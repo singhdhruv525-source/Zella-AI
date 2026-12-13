@@ -172,3 +172,11 @@ test("owner, 13 Dec 2026: Overview's empty state Create button is outline, so th
 test("the Overview shows the five number cards DESIGN_SYSTEM.md names", () => {
   assert.equal((src("OwnerOverview.jsx").match(/<StatCard label=/g) ?? []).length, 5);
 });
+
+test("an industry summary that isn't an answer is a failed read, never a crash (UX-1)", () => {
+  // a null or shapeless answer reached `industries.length` and took the whole Overview down (found by the browser run)
+  const o = src("OwnerOverview.jsx");
+  const fn = o.slice(o.indexOf("const loadIndustries"), o.indexOf("const loadHappening"));
+  assert.match(fn, /Array\.isArray\(\w+\?\.industries\)/);
+  assert.match(fn, /throw new Error\("Industry spaces could not be read\."\)/);
+});
