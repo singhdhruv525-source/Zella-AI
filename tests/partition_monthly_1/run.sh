@@ -35,12 +35,20 @@ if echo "$out" | grep -q DUPLICATE_ID && [ "$($P -d "$DB" -c "select count(*) fr
   echo "PASS two sessions inserting one id at once: the second waits and is refused (DUPLICATE_ID)"
 else echo "FAIL concurrent duplicate id: $(echo "$out" | head -1)"; fails=$((fails + 1)); fi
 $P -d "$DB" -c "delete from public.notifications where type = 'race'" > /dev/null
-# a row written after the migration must survive the rollback
+# a row written after the migration must survive the rollback, and a row deleted after it (a retention purge) must
+# stay deleted
 $P -d "$DB" -c "insert into public.notifications (business_id, type, title) values ('b3000000-0000-0000-0000-0000000000a1', 'after', 'Written after the migration')" > /dev/null
+purged=$($P -d "$DB" -c "select id from public.audit_logs order by created_at limit 1")
+purged_row=$($P -d "$DB" -c "select to_jsonb(a) from public.audit_logs a where id = '$purged'")
+$P -d "$DB" -c "delete from public.audit_logs where id = '$purged'" > /dev/null
 for i in 1 2; do out=$($P -d "$DB" -f "$REPO/sql/rollback/zella_partition_monthly_1_rollback.sql" 2>&1) || { echo "FAIL rollback run $i: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); }; done
 if [ "$($P -d "$DB" -c "select count(*) from public.notifications where type = 'after'")" = 1 ]; then echo "PASS a row written after the migration survives the rollback";
 else echo "FAIL the row written after the migration was lost"; fails=$((fails + 1)); fi
 $P -d "$DB" -c "delete from public.notifications where type = 'after'" > /dev/null
+if [ -n "$purged" ] && [ "$($P -d "$DB" -c "select count(*) from public.audit_logs where id = '$purged'")" = 0 ]; then echo "PASS a row deleted after the migration stays deleted after the rollback";
+else echo "FAIL a row deleted after the migration came back with the rollback"; fails=$((fails + 1)); fi
+# put it back (on the restored plain table) so the exact comparison below still holds
+$P -d "$DB" -c "insert into public.audit_logs select * from jsonb_populate_record(null::public.audit_logs, \$j\$$purged_row\$j\$::jsonb)" > /dev/null
 after=$(fp plain)
 [ "$before" = "$after" ] && echo "PASS the rollback runs twice and restores the three tables exactly" \
   || { echo "FAIL rollback differs:"; diff <(echo "$before") <(echo "$after"); fails=$((fails + 1)); }

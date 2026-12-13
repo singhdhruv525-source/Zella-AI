@@ -2,7 +2,8 @@
 -- keys, row security, policies, grants, triggers, comment, and the rows themselves. Pass -v mode=parent to compare the
 -- partitioned parent with the plain table (its primary key and relkind differ by design and are left out then).
 select t, md5(concat_ws(' | ',
-  (select string_agg(attname || ':' || format_type(atttypid, atttypmod) || ':' || attnotnull || ':' || coalesce(pg_get_expr(d.adbin, d.adrelid), ''), ',' order by attnum)
+  (select string_agg(attname || ':' || format_type(atttypid, atttypmod) || ':' || attnotnull || ':' || coalesce(pg_get_expr(d.adbin, d.adrelid), '')
+                     || ':' || coalesce(col_description(c.oid, attnum), ''), ',' order by attnum)
      from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
     where a.attrelid = c.oid and attnum > 0 and not attisdropped),
   (select string_agg(regexp_replace(pg_get_indexdef(indexrelid), ' ON ONLY ', ' ON '), ',' order by 1) from pg_index where indrelid = c.oid and not indisprimary),

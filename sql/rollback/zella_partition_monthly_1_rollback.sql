@@ -1,6 +1,6 @@
 -- Exact rollback of sql/zella_partition_monthly_1.sql: audit_logs, notifications and automation_runs become plain tables
--- again, as before. Every row in the partitioned table (including rows written after the migration) is copied back into
--- the kept backup first, so no data is lost (DB-4); then the partitioned table and its partitions are dropped and the
+-- again, as before. The kept backup first becomes exactly the partitioned table's current rows (rows written after the
+-- migration kept, rows deleted after it, such as a retention purge, not brought back), so no data is lost (DB-4); then the partitioned table and its partitions are dropped and the
 -- backup takes its old names, indexes, foreign keys, grants and comment back. Drops zella_partitions_extend and zella_partition_id_guard. Safe to run
 -- twice; refuses an unexpected state.
 begin;
@@ -22,11 +22,12 @@ begin
       raise exception 'VERSION_MISMATCH: public.% is neither partitioned with its backup nor a plain table', t;
     end if;
     execute format('lock table public.%I, public.%I in access exclusive mode', t, old);
-    -- every row back into the backup: the partitioned table is the current truth
-    execute format('delete from public.%I where id in (select id from public.%I)', old, t);
+    -- the backup becomes exactly the partitioned table, the current truth: rows written since are kept, and rows
+    -- deleted since (a retention purge, an erasure) stay deleted
+    execute format('delete from public.%I', old);
     execute format('insert into public.%I select * from public.%I', old, t);
     execute format('select count(*) from public.%I', t) into n_new;
-    execute format('select count(*) from public.%I where id in (select id from public.%I)', old, t) into n_old;
+    execute format('select count(*) from public.%I', old) into n_old;
     if n_new <> n_old then raise exception 'COPY_MISMATCH: % (% rows, copied back %)', t, n_new, n_old; end if;
     -- the grants and comment the table had (the partitioned table kept them)
     execute format('revoke all on public.%I from public, anon, authenticated, service_role', old);
