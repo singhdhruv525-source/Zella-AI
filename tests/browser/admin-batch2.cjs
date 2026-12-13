@@ -271,7 +271,7 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     });
     await p.waitForSelector("[data-dialog=verify]", { state: "detached" });
     check(log.n.document_review === 1, `B2-06 Confirm sends exactly one review request (got ${log.n.document_review})`);
-    await p.waitForSelector("text=Nothing waiting for review.");
+    await p.waitForSelector("text=Nothing is waiting for review");   // the kit's empty list (VerificationKit.jsx), the desk's words
     check(log.n.documents_queue > before && await p.isVisible("text=marked verified"), "B2-06 successful review refreshes the queue");
     check(await p.evaluate(() => document.activeElement?.tagName === "H1" && document.activeElement.textContent === "Verification"), "B2-06 successful Verify focuses persistent heading");
     await ctx.close(); }
@@ -304,7 +304,7 @@ const AUTO = (dispatchEnabled) => ({ json: { workflows: [], deadLetters: 0, disp
     await p.fill(".zp-dialog input", "Name doesn't match"); await p.click(".zp-dialog >> button:has-text('Reject document')");
     await p.waitForSelector(".zp-dialog", { state: "detached" });
     check(log.n.document_review === 1, "B2-06 rejection with a reason still works");
-    await p.waitForSelector("text=Nothing waiting for review.");
+    await p.waitForSelector("text=Nothing is waiting for review");   // the kit's empty list (VerificationKit.jsx), the desk's words
     await p.waitForFunction(() => document.activeElement?.tagName === "H1");
     check(await p.evaluate(() => document.activeElement?.textContent) === "Verification", "B2-06 successful Reject focuses persistent heading");
     await ctx.close(); }

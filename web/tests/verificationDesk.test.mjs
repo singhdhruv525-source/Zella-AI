@@ -3,19 +3,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ageTone, ageWords, CHECKS, checksComplete, decidedWords, decideError, kindLabel, previewKind } from "../src/admin/verification.js";
+import { ageWords, CHECKS, checksComplete, decidedWords, decideError, kindLabel, previewKind } from "../src/admin/verification.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
-test("how long a document has waited, in words, and its tone (grey under a day, amber to 3 days, red after)", () => {
+test("how long a document has waited, in words (the kit table shows it as plain text, owner approved mock-up 13 Dec 2026)", () => {
   assert.equal(ageWords(40 * 60), "40 minutes");
   assert.equal(ageWords(3 * 3600), "3 hours");
   assert.equal(ageWords(86400), "1 day");
   assert.equal(ageWords(5 * 86400), "5 days");
   assert.equal(ageWords(null), "");
-  assert.equal(ageTone(3 * 3600), "neutral");
-  assert.equal(ageTone(2 * 86400), "warning");
-  assert.equal(ageTone(4 * 86400), "danger");
 });
 
 test("the checklist: the three keys the database requires, all ticked before Verify", () => {
@@ -64,6 +61,7 @@ test("a document that can't be shown says so in its own words, with Try again (n
 
 // review fix pass (screen 2): I1 to I7, M1 to M5
 import { deskState, outcomeUnknown } from "../src/admin/verification.js";
+import { tabKeyTarget } from "../src/business/tabs.js";
 
 test("I1: a failed first load is an error, never 'Nothing is waiting'; an older server's Unknown action is the fallback", () => {
   assert.equal(deskState({ answer: null, error: "x", loading: false }), "error");
@@ -81,8 +79,14 @@ test("M1: rows from the previous list can't be opened while the next one loads",
   assert.match(d, /const rows = current && Array\.isArray\(answer\?\.rows\) \? answer\.rows : \[\];/);
 });
 
-test("I2: the list chips move with the arrow keys, Home and End", () => {
-  assert.match(src("admin/VerificationDesk.jsx"), /onKeyDown=\{chipKeys\}/);
+test("I2: the list tabs move with the arrow keys, Home and End", () => {
+  // the kit tabs (admin/VerificationKit.jsx, DocumentTabs) move with tabKeyTarget; the desk passes its tab choice to them
+  assert.match(src("admin/VerificationDesk.jsx"), /<DocumentTabs status=\{status\} totals=\{answer\?\.totals\} onPick=\{pick\} idBase="verif" \/>/);
+  assert.match(src("admin/VerificationKit.jsx"), /onKeyDown=\{\(e\) => \{\s*const next = tabKeyTarget\(e\.key, i, tabs\.length, "horizontal"\);/);
+  assert.equal(tabKeyTarget("ArrowRight", 4, 5, "horizontal"), 0);
+  assert.equal(tabKeyTarget("ArrowLeft", 0, 5, "horizontal"), 4);
+  assert.equal(tabKeyTarget("Home", 3, 5, "horizontal"), 0);
+  assert.equal(tabKeyTarget("End", 1, 5, "horizontal"), 4);
 });
 
 test("I3: the panel isn't sticky; the decision bar stays in view", () => {
@@ -172,7 +176,7 @@ test("a link with ?business=<id> shows that business only, with Show all; an ans
   assert.match(d, /new URLSearchParams\(window\.location\.search\)\.get\("business"\)/);
   assert.match(d, /callOwnerFunction\("documents_page", \{ status: status === "missing" \? "pending_review" : status, page, size: SIZE, \.\.\.\(business \? \{ businessId: business \} : \{\}\) \}\)/);
   assert.match(d, /const answer = sameBusiness\(reply, business\) \? reply : null;/);
-  assert.match(d, />Show all<\/button>/);
+  assert.match(d, /onClick=\{showAll\}>Show all<\/Button>/);
 });
 
 test("a decision that ends after the admin changed the list reloads the list now chosen, not the one it started on", () => {
@@ -202,7 +206,9 @@ test("feedback for an open document stays inside its pop-up; the page notice sho
   assert.match(d, /const tell = \(message\) => setNotice\(message\);/, "no focus move while the pop-up is open");
   assert.match(d, /const say = \(message\) => \{ focusNotice\.current = true; setNotice\(message\); \};/);
   assert.match(d, /onDecided=\{decided\} onUnsure=\{unsure\} onNotice=\{tell\} notice=\{notice\} \/>/);
-  assert.match(d, /\{notice && !shown && <div className="ic-notice op-gap" role="status" tabIndex=\{-1\} ref=\{noticeRef\}>\{notice\}<\/div>\}/);
+  assert.match(d, /\{notice && !shown && <Notice icon="info" tabIndex=\{-1\} ref=\{noticeRef\}>\{notice\}<\/Notice>\}/);
+  // the kit notice is a status that can take focus (components/zv/Notice.jsx passes role, tabIndex and ref through)
+  assert.match(src("components/zv/Notice.jsx"), /<div role="status" \{\.\.\.rest\}/);
   assert.match(d, /function DocumentPanel\(\{ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNotice, notice \}\)/);
   assert.match(d, /\{notice && <div tabIndex=\{-1\} ref=\{noticeBox\}><Alert tone="n" role="status">\{notice\}<\/Alert><\/div>\}/);
   // the button that asked waits while saving and loses focus; focus goes to the notice inside the pop-up, never the page

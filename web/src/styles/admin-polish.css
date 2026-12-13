@@ -138,15 +138,9 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
 }
 .owner-app .vq-stat-icon .ba-icon { font-size: 22px; }
 
-/* ---------- A39: the selected count card is quiet, like the selected tab ---------- */
+/* ---------- A39: count cards are quiet ---------- */
 .owner-app .vq-stat { border-color: var(--zella-border); box-shadow: var(--zella-shadow-sm); }
 .owner-app .vq-stat:not(.sa-stat):hover { border-color: var(--zella-border-strong); box-shadow: var(--zella-shadow-sm); }
-.owner-app .vq-stat.active,
-.owner-app .vq-stat.active:hover {
-  border-color: var(--zella-primary-border);
-  background: var(--zella-primary-soft);
-  box-shadow: inset 0 0 0 1px var(--zella-primary-border);
-}
 .owner-app .vq-stat strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 
 /* ---------- A12: danger actions on a row are quiet buttons with red text; full red only on the confirm button ---------- */

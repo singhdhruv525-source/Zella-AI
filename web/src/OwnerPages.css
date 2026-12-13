@@ -981,7 +981,7 @@
 /* Verification queue */
 .vq-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .vq-stat { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-surface); text-align: left; font: inherit; cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-.vq-stat:hover, .vq-stat.active { border-color: var(--color-primary); box-shadow: 0 6px 18px rgba(60, 40, 20, 0.07); }
+.vq-stat:hover { border-color: var(--color-primary); box-shadow: 0 6px 18px rgba(60, 40, 20, 0.07); }
 .vq-stat > span:last-child { display: flex; flex-direction: column; }
 .vq-stat strong { font-size: 22px; line-height: 1.1; }
 .vq-stat small { color: var(--text-secondary); font-size: 12px; }
@@ -989,10 +989,8 @@
 .vq-stat-icon.warning { background: var(--status-warning-bg); color: var(--status-warning); }
 .vq-stat-icon.success { background: var(--status-success-bg); color: var(--status-success); }
 .vq-stat-icon.danger { background: var(--status-danger-bg); color: var(--status-danger); }
-.vq-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .vq-link { padding: 0; border: 0; background: none; color: var(--text-primary); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
 .vq-link:hover { color: var(--color-primary); text-decoration: underline; }
-.vq-note { margin-top: 4px; font-size: 12px; }
 .vq-notice { padding: 10px 14px; border: 1px solid var(--status-success); border-radius: var(--radius-md); background: var(--status-success-bg); color: var(--text-primary); font-size: 13px; }
 
 /* Industry records editor */

@@ -2,16 +2,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Popup, Saving } from "./ui/Popup";
 import { Alert, BeforeAfter, CheckRow, Field, Fill, IconRow, IconRows, Tag, What } from "./ui/PopupParts";
 import "./OwnerPages.css";
-import "./admin/spaces/spaces.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
-import { Pill } from "./OwnerOverview";
-import { Icon } from "./BusinessUI";
-import { humanize } from "./copy/labels";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Notice } from "@/components/zv/Notice.jsx";
+import { PageHeader } from "@/components/zv/PageHeader.jsx";
+import { StateView } from "@/components/zv/StateView.jsx";
 import { friendlyError } from "./admin/adminOps";
+import { isCount } from "./admin/loadStatus";
 import MissingDocuments from "./MissingDocuments";
-import { formatInstant, viewerZone } from "./lib/time";
-import { CHECKS, checksComplete, decideError, listOutdated } from "./admin/verification.js";
+import { DocumentsTable, DocumentTabs, ListFooter, ListMessage, ListToolbar, VerificationStats } from "./admin/VerificationKit.jsx";
+import { CHECKS, checksComplete, decideError, emptyWords, listFooter, listOutdated, matchesDocument, PAGE_SUMMARY, queueTotals, statCells } from "./admin/verification.js";
 
+// The earlier Verification screen, shown when the server has no documents_page (admin/VerificationDesk.jsx falls back to
+// it), laid out with the same kit parts as the desk (admin/VerificationKit.jsx, the kit's Orders page, owner approved
+// mock-up 13 Dec 2026); its reads, actions and dialogs are unchanged.
 // Every business's verification documents in one place: the business registration and the owner's photo ID
 // collected in the Create Business wizard. Files are private; "View" asks the server for a link that works for one
 // minute and is written to the audit log. Verifying and rejecting are audited too; a rejection needs a reason, which
@@ -23,13 +28,6 @@ const KIND = {
   tax_registration: "Tax registration",
   professional_license: "Professional license",
 };
-const STATUS = {
-  pending_review: ["warning", "Waiting for review"],
-  verified: ["success", "Verified"],
-  rejected: ["danger", "Rejected"],
-};
-const TABS = [["pending_review", "Waiting"], ["rejected", "Rejected"], ["verified", "Verified"], ["all", "All"], ["missing", "Missing documents"]];
-const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : "None");   // the viewer's zone, labelled (AA23)
 
 export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
   const [status, setStatus] = useState("pending_review");
@@ -47,6 +45,9 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
   const [dialogError, setDialogError] = useState("");
   // the checklist the server requires before a verify (document_review refuses one without all three)
   const [checks, setChecks] = useState({});
+  // search and the kind filter work on the list loaded (documents_queue doesn't search)
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("");
   const inFlight = useRef(false);
   const returnFocus = useRef(null);
   const heading = useRef(null);
@@ -127,107 +128,88 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
   // the filter: its list and totals are for every business, so they are not shown as this business's.
   const scopeUnsupported = Boolean(business && data?.available && data.businessId !== business);
   const docs = scopeUnsupported ? [] : data?.documents ?? [];
-  const totals = scopeUnsupported ? {} : data?.totals ?? {};
+  const totals = scopeUnsupported ? {} : queueTotals(data?.totals);
+  const missing = status === "missing";
+  // this read has no stale state: a failed load clears the list, so it is an error, never an empty list (UX-1)
+  const state = data ? "ready" : error && !loading ? "error" : "loading";
+  // waiting documents come oldest first, so the first one is the oldest (when this list is the Waiting one)
+  const oldest = status === "pending_review" && docs.length ? docs[0].created_at : null;
+  const cells = statCells({ totals, oldestPendingAt: oldest });
+  const filtering = Boolean(query.trim() || kind);
+  const visible = docs.filter((d) => matchesDocument(d, { query, kind }));
+  const clear = () => { setQuery(""); setKind(""); };
+  const pick = (key) => { setStatus(key); setNotice(""); };
 
   return (
-    <section className="owner-page">
-      <div className="owner-page-heading">
-        <div>
-          <div className="owner-eyebrow">Businesses</div>
-          <h1 ref={heading} tabIndex={-1}>Verification</h1>
-          <p>Documents that prove each business is real and that the person who registered it may act for it.</p>
-        </div>
-        <div className="op-heading-actions">
-          <button type="button" className="owner-secondary-button" onClick={() => { setRefreshes((n) => n + 1); load(); }} disabled={loading}>{loading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}</button>
-        </div>
-      </div>
-
-      {data && !data.available && (
-        <div className="wiz-note op-gap" title="Needs sql/zella_onboarding.sql applied">
-          Document review isn't switched on yet. Documents uploaded during setup appear here once it is.
-        </div>
-      )}
-      {error && <div className="owner-form-error op-gap" role="alert">{error}</div>}
-      {notice && <div className="vq-notice op-gap" role="status">{notice}</div>}
-      {/* The one business filter, with Show all, on every view and also when the list failed to load, so it can always be
-          cleared. The text says what is scoped: the queue and the counts, never Missing documents (every business). */}
-      {business && (
-        <div className="ic-notice op-gap" role="status">
-          <span>{status === "missing"
-            ? "The counts are for one business. Missing documents lists every business."
-            : data?.available && !scopeUnsupported ? `Showing one business: ${docs[0]?.business_name ?? "this business"}.` : "Filtered to one business."}</span>{" "}
-          <button type="button" className="owner-secondary-button op-small" onClick={() => {
+    <section className="owner-page zv tw:flex tw:flex-col">
+      <PageHeader title="Verification" summary={PAGE_SUMMARY} titleRef={heading} />
+      <div className="tw:flex tw:flex-col tw:gap-4">
+        {data && !data.available && (
+          <Notice icon="info"><span title="Needs sql/zella_onboarding.sql applied">Document review isn&apos;t switched on yet. Documents uploaded during setup appear here once it is.</span></Notice>
+        )}
+        {/* The one business filter, with Show all, on every view and also when the list failed to load, so it can always be
+            cleared. The text says what is scoped: the queue and the counts, never Missing documents (every business). */}
+        {business && (
+          <Notice icon="filter_alt" action={<Button type="button" variant="outline" size="sm" onClick={() => {
             setBusiness(null);
             window.history.replaceState(null, "", window.location.pathname);
-          }}>Show all</button>
-        </div>
-      )}
+          }}>Show all</Button>}>
+            <span>{missing
+              ? "The counts are for one business. Missing documents lists every business."
+              : data?.available && !scopeUnsupported ? `Showing one business: ${docs[0]?.business_name ?? "this business"}.` : "Filtered to one business."}</span>
+          </Notice>
+        )}
 
-      {data?.available && (
-        <>
-          <div className="vq-stats op-gap">
-            {[["pending_review", "pending_actions"], ["rejected", "block"], ["verified", "verified"]].map(([key, icon]) => (
-              <button key={key} type="button" className={`vq-stat ${status === key ? "active" : ""}`} onClick={() => setStatus(key)}>
-                <span className={`vq-stat-icon ${STATUS[key][0]}`}><Icon name={icon} /></span>
-                <span><strong>{scopeUnsupported ? "?" : totals[key] ?? 0}</strong><small>{STATUS[key][1]}</small></span>
-              </button>
-            ))}
-          </div>
+        {!(data && !data.available) && (
+          <>
+            <VerificationStats cells={cells} loading={!data && loading} />
 
-          <div className="op-tabs" role="tablist">
-            {TABS.map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={status === key} className={status === key ? "active" : ""} onClick={() => setStatus(key)}>{label}</button>
-            ))}
-          </div>
+            <Card className="zv tw:gap-0 tw:overflow-clip tw:py-0 tw:shadow-[var(--zella-shadow-md)]">
+              <ListToolbar tabs={<DocumentTabs status={status} totals={totals} onPick={pick} idBase="vq" />}
+                query={query} onQuery={setQuery} searchLabel={missing ? "Search businesses" : "Search this list"}
+                kind={kind} onKind={setKind} filterHint={missing ? "Shows the businesses still missing that kind." : "Filters the documents loaded in this list."}
+                onRefresh={() => { setRefreshes((n) => n + 1); load(); }} loading={loading} />
 
-          {status === "missing" ? <MissingDocuments onOpenBusiness={onOpenBusiness} refreshKey={refreshes} /> : (
-          <section className="owner-panel">
-            <div className="owner-table-wrap" tabIndex={0}>
-              <table className="owner-table">
-                <thead><tr><th>Business</th><th>Document</th><th>Uploaded</th><th>Status</th><th aria-label="Actions" /></tr></thead>
-                <tbody>
-                  {docs.map((doc) => {
-                    const [tone, label] = STATUS[doc.status] ?? ["neutral", doc.status];
-                    return (
-                      <tr key={doc.id}>
-                        <td>
-                          <div className="owner-business-cell">
-                            <button type="button" className="vq-link" onClick={() => onOpenBusiness(doc.business_id)}>{doc.business_name}</button>
-                            <span>{doc.business_status ? humanize(doc.business_status) : ""}</span>
+              <div id="vq-panel" role="tabpanel" aria-labelledby={`vq-tab-${status}`} className="tw:flex tw:min-w-0 tw:flex-col tw:border-t tw:border-border">
+                {/* an error with a list on screen (a failed View, a refused decision), or on Missing documents, whose own list
+                    is separate: said above it. A first load that failed is the error state below instead. */}
+                {((error && (data || missing)) || notice) && (
+                  <div className="tw:flex tw:flex-col tw:gap-3 tw:px-5 tw:py-4">
+                    {error && (data || missing) && <Notice tone="warning" icon="error" role="alert">{error}</Notice>}
+                    {notice && <Notice icon="info">{notice}</Notice>}
+                  </div>
+                )}
+
+                {missing ? <MissingDocuments onOpenBusiness={onOpenBusiness} refreshKey={refreshes} query={query} kind={kind} onClear={clear} />
+                  : state === "loading" ? <StateView state="loading" rows={5} />
+                  : state === "error" ? <StateView state="error" title="Documents didn't load" detail={error || undefined} onRetry={load} retrying={loading} />
+                  : scopeUnsupported ? <ListMessage icon="filter_alt_off" title="Showing one business's documents isn't switched on yet" detail="Use Show all for now." />
+                  : !visible.length ? (
+                    <ListMessage icon="inbox" {...emptyWords(status, filtering)}
+                      action={filtering ? <Button type="button" variant="outline" className="tw:mt-2" onClick={clear}>Clear search and filters</Button> : null} />
+                  ) : (
+                    <DocumentsTable rows={visible} status={status} onOpenBusiness={onOpenBusiness} showNote actionClass="tw:w-[124px]"
+                      renderAction={(doc) => {
+                        const what = `${KIND[doc.kind] ?? doc.kind} for ${doc.business_name}`;
+                        return (
+                          <div className="tw:flex tw:flex-col tw:items-end tw:gap-2">
+                            <Button type="button" variant="outline" size="sm" aria-label={`View ${what}`} onClick={() => view(doc)}>View</Button>
+                            {doc.status !== "verified" && <Button type="button" variant="outline" size="sm" aria-label={`Verify ${what}`} disabled={busy === doc.id} onClick={() => openDialog(setVerifying, doc)}>Verify</Button>}
+                            {doc.status !== "rejected" && <Button type="button" variant="outline" size="sm" className="tw:text-[var(--zella-danger)]" aria-label={`Reject ${what}`} disabled={busy === doc.id} onClick={() => { openDialog(setRejecting, doc); setReason(""); }}>Reject</Button>}
+                            {doc.status === "rejected" && <Button type="button" variant="outline" size="sm" aria-label={`Ask for a new copy of ${what}`} onClick={() => onOpenSetup(doc.business_id)}>New copy</Button>}
                           </div>
-                        </td>
-                        <td>
-                          <div className="owner-business-cell">
-                            <strong>{KIND[doc.kind] ?? doc.kind}</strong>
-                            <span>{doc.file_name}, {Math.max(1, Math.round(doc.size_bytes / 1024))} KB</span>
-                          </div>
-                        </td>
-                        <td>{when(doc.created_at)}</td>
-                        <td>
-                          <Pill tone={tone}>{label}</Pill>
-                          {doc.status === "rejected" && doc.review_note && <div className="op-muted vq-note">{doc.review_note}</div>}
-                        </td>
-                        <td>
-                          <div className="vq-actions">
-                            <button type="button" className="owner-secondary-button" onClick={() => view(doc)}>View</button>
-                            {doc.status !== "verified" && <button type="button" className="owner-primary-button" disabled={busy === doc.id} onClick={() => openDialog(setVerifying, doc)}>Verify</button>}
-                            {doc.status !== "rejected" && <button type="button" className="bd-danger-button" disabled={busy === doc.id} onClick={() => { openDialog(setRejecting, doc); setReason(""); }}>Reject</button>}
-                            {doc.status === "rejected" && <button type="button" className="owner-secondary-button" onClick={() => onOpenSetup(doc.business_id)}>Ask for a new copy</button>}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {!docs.length && (
-                    <tr><td colSpan={5}><div className="op-empty">{loading ? "Loading documents…" : !data ? "Couldn't load this list. Try again with Refresh, or reload the page." : scopeUnsupported ? "Showing one business's documents isn't switched on yet. Use Show all for now." : status === "pending_review" ? "Nothing waiting for review." : "No documents here."}</div></td></tr>
+                        );
+                      }} />
                   )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-          )}
-        </>
-      )}
+
+                {!missing && state === "ready" && docs.length > 0 && (
+                  <ListFooter text={listFooter({ status, total: isCount(totals[status]) ? totals[status] : null, from: 1, pageRows: docs.length, shown: visible.length, filtering })} />
+                )}
+              </div>
+            </Card>
+          </>
+        )}
+      </div>
 
       {/* the pop-up system (Popup): focus, Tab, Escape and the scrim; nothing closes while a review is saving */}
       {rejecting && (
