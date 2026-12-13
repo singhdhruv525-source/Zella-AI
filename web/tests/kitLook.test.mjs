@@ -45,3 +45,14 @@ test("the phone menu's marker follows the kit look, not coral", () => {
   assert.doesNotMatch(phone, /data-zella-theme="zella"\][^{]*\{[^}]*--pn-mark:\s*#FF4F2E/i);
   assert.match(phone, /html\.pn-phone\[data-zella-theme="zella"\] \{ --pn-mark: var\(--zella-primary\); \}/);
 });
+
+// CodeAnt on pull request 801: old buttons draw keyboard focus with --zella-primary-ring (motion.css), and the old
+// search fields use the hairline. Both must reach 3:1 against white (WCAG 2.4.13, 1.4.11).
+test("focus ring and search field edges are visible in the kit look", () => {
+  const m = (token("--zella-primary-ring") ?? "").match(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/);
+  assert.ok(m, "primary ring is an rgba colour");
+  const [r, g, b, a] = m.slice(1).map(Number);
+  const blend = "#" + [r, g, b].map((c) => Math.round(c * a + 255 * (1 - a)).toString(16).padStart(2, "0")).join("");
+  assert.ok(ratio(blend, "#FFFFFF") >= 3, `focus ring ${blend} on white`);
+  assert.match(css, /:is\(\.owner-search, \.ba-search\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);/);
+});

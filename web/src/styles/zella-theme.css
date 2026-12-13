@@ -24,7 +24,7 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) {
   --zella-primary-soft: #F5F5F5;
   --zella-live: #15803D;
   --zella-primary-border: #D4D4D4;
-  --zella-primary-ring: rgba(23, 23, 23, 0.2);
+  --zella-primary-ring: rgba(23, 23, 23, 0.55);   /* the focus ring on older buttons: 4.3:1 on white */
   --zella-nav-active: #F5F5F5;
   --zella-nav-hover: rgba(0, 0, 0, 0.04);
   --zella-nav-marker: transparent;
@@ -104,3 +104,6 @@ html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-topbar, .ba-
   background: rgba(255, 255, 255, 0.92);
 }
 
+
+/* Search fields are controls: their edge uses the strong line (3:1, WCAG 1.4.11), not the hairline */
+html[data-zella-theme="zella"]:has(.ba-root, .owner-app) :is(.owner-search, .ba-search) { border-color: var(--zella-border-strong); }
