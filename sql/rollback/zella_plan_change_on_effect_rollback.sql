@@ -54,6 +54,9 @@ declare s text; v_has boolean; a record;
   }';
 begin
   if to_regclass('public.plan_change_verifications') is not null then raise exception 'ROLLBACK_ORDER: roll back sql/zella_owner_plan_change.sql first'; end if;
+  if exists (select 1 from public.zella_function_archive where migration = 'zella_plan_limits_upgrade_now') then
+    raise exception 'ROLLBACK_ORDER: roll back sql/zella_plan_limits_upgrade_now.sql first';
+  end if;
   if not exists (select 1 from public.zella_function_archive where migration = 'zella_plan_change_on_effect') then
     -- already rolled back (or never applied): nothing of this file is left
     if to_regprocedure('public.zella_plan_change_begin(uuid,text,text,text,uuid)') is null then return; end if;

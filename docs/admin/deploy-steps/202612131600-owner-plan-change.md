@@ -24,19 +24,24 @@ with them off, every owner or phone change is a recorded dry run (`billing.plan_
    is `d891abdcc0487c96f1371c2e31c3ca7d` and
    `select md5(pg_get_functiondef('public.zella_admin_platform_email_detail(uuid)'::regprocedure));` is
    `39eeef47063fc7ebc41e11457d794dc8`. Record as in step 1.
-3. **The web app** (Cloudflare), only after step 2: the CRM's Settings, Billing, Plan changes page calls the owner's new
+3. **`sql/zella_plan_limits_upgrade_now.sql`** (deploy order `202612131602`, after step 1; owner decision on CodeAnt
+   thread 4905926826, D-290): a paid upgrade raises the seat, phone number and location limits at once. Replaces
+   production's `zella_plan_limits` (md5 `e4eeff5513172db1ace23dfec64ecfc8`, archived first) and adds one index.
+   Verify: `select md5(pg_get_functiondef('public.zella_plan_limits(uuid)'::regprocedure));` is `3949098db2b0d6d130baa1e554685d39`.
+   Record as in step 1.
+4. **The web app** (Cloudflare), only after step 2: the CRM's Settings, Billing, Plan changes page calls the owner's new
    functions, and the admin's Billing tab opens the phone dialog. Deploy the reviewed build only (`REL-7`). Before step
    2 the page would show "That didn't work" (the functions don't exist yet), never a wrong amount.
-4. **Before any real change (not part of this deploy; each its own approval):**
+5. **Before any real change (not part of this deploy; each its own approval):**
    - the Stripe sandbox proofs (`docs/PAYMENTS_ARCHITECTURE.md` §16.8) for this flow, on the test business only (D-280),
      including the length of Stripe's pending update window (§6.6b: it could not be read here);
    - `app_base_url` set (the phone link refuses without it, `APP_URL_MISSING`);
    - `email_live` on (the codes and links are emailed; off, they are dry runs) and, for codes by text, `sms_live` and
      `sms_from_number` with US texting registration done (`COM-10`);
    - `payments_live` on through `zella_payments_switch`, one business first.
-5. **Rollback** (`NN-10`), newest first, web app first: `sql/rollback/zella_owner_plan_change_rollback.sql`, then
-   `sql/rollback/zella_plan_change_on_effect_rollback.sql` (this order: the second refuses while the first's table,
-   `plan_change_verifications`, still exists, `ROLLBACK_ORDER`). Each restores production's functions exactly and
+6. **Rollback** (`NN-10`), newest first, web app first: `sql/rollback/zella_owner_plan_change_rollback.sql` and
+   `sql/rollback/zella_plan_limits_upgrade_now_rollback.sql` (either order), then
+   `sql/rollback/zella_plan_change_on_effect_rollback.sql`, which refuses while either is still applied (`ROLLBACK_ORDER`). Each restores production's functions exactly and
    refuses (`ROLLBACK_HAS_DATA`) once a verification, a change by tier or a plan version written by this flow exists,
    so no customer data is deleted (`DB-4`); refused, a person decides what to keep. The first rollback checks the
    second's data too, at its start (CodeAnt on #811), so the two roll back together or not at all: a release is never

@@ -1453,6 +1453,9 @@ used on other branches). Recorded as the main session relayed them (`DEC-3`):
   counts as allowing texts). Never readable: hashed for checking; the sent words are masked or wiped; no admin screen
   shows it.
 - **App-only owners (Core, Nova):** the phone path covers them; the mobile app's screen is not in this repository.
+- **Limits after a paid upgrade** (owner, 13 Dec 2026, on CodeAnt thread 4905926826 of #811): once a paid upgrade takes
+  effect, the seat, phone number and location limits rise at once to the new plan's, as the prorated minutes and texts
+  do; downgrades keep their period-end timing (`sql/zella_plan_limits_upgrade_now.sql`).
 
 **Built** (switched off, not applied): `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`, their
 rollbacks, `tests/plan_change_on_effect/run.sh`, `tests/owner_plan_change/run.sh`, the CRM page
