@@ -19,7 +19,7 @@ export default function AiShareCard({ calls, aiCalls, answering, show }) {
         <div className="tw:grid tw:place-items-center">
           <svg width="150" height="150" viewBox="0 0 120 120" role="img" aria-label={pct === null ? (known ? "No calls yet, so no share handled by AI receptionists" : "Share handled by AI receptionists not available") : `${pct}% of calls handled by AI receptionists`}>
             <circle cx="60" cy="60" r={r} fill="none" stroke="var(--zella-subtle)" strokeWidth="12" />
-            {pct !== null ? <circle cx="60" cy="60" r={r} fill="none" stroke="var(--zella-primary)" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${(c * pct) / 100} ${c}`} transform="rotate(-90 60 60)" /> : null}
+            {pct > 0 ? <circle cx="60" cy="60" r={r} fill="none" stroke="var(--zella-primary)" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${(c * pct) / 100} ${c}`} transform="rotate(-90 60 60)" /> : null}
             <text x="60" y="55" textAnchor="middle" fontSize="10" fill="var(--zella-text-secondary)">Handled by AI</text>
             <text x="60" y="72" textAnchor="middle" fontSize={pct === null ? 11 : 18} fontWeight="600" fill="var(--zella-text)">{pct === null ? (known ? "No calls yet" : "Not available") : `${pct}%`}</text>
           </svg>

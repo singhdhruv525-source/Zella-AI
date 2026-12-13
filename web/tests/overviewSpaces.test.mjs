@@ -199,3 +199,12 @@ test("owner, 13 Dec 2026 (CodeAnt on #812): with the Locations pilot switched of
   const hook = src("business/locationsApi.js").slice(src("business/locationsApi.js").indexOf("export function usePilotLocations"));
   assert.match(hook, /if \(!p\?\.business_id \|\| p\.switch_on === false\) \{ if \(current\(\)\) setS\(null\); return; \}/);
 });
+
+test("CodeAnt on #812: Refresh reads the setups' next steps again, even when the same setups are in progress", () => {
+  // the read follows each overview answer (a new object after every reload), not only a change in which setups
+  assert.match(src("OwnerOverview.jsx"), /rpc\("zella_admin_setup_resume", \{ p_ids: ids \}\)[\s\S]*?\}, \[idsKey, data\]\);/);
+});
+
+test("CodeAnt on #812: a 0% share draws no arc (a round cap would paint a dot)", () => {
+  assert.match(src("admin/overview/AiShareCard.jsx"), /\{pct > 0 \? <circle cx="60" cy="60" r=\{r\}/);
+});

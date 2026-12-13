@@ -16,7 +16,7 @@ const SIDEBAR = [
 function NotificationSound() {
   const [on, setOn] = useState(() => deviceAlerts().sound);
   return (
-    <Card title="Notification sound">
+    <Card title="Notification sound" sub="On this device only.">
       <ul className="zs-rows"><li><div><strong>Play a sound for new notifications</strong><small>A soft chime. Urgent alerts sound different.</small></div>
         <Toggle on={on} label="Notification sound" onChange={(v) => { setOn(setDeviceAlerts({ sound: v }).sound); if (v) chime("info"); }} /></li></ul>
     </Card>
@@ -53,7 +53,7 @@ export function AppearancePanel() {
   return (
     <>
       <Banner>
-        These settings change how {APP_SCOPE === "crm" ? "the CRM" : "the admin dashboard"} is laid out for you only, on every device you sign in on.
+        The sidebar setting changes how {APP_SCOPE === "crm" ? "the CRM" : "the admin dashboard"} is laid out for you only, on every device you sign in on.
         {APP_SCOPE === "crm" ? " The admin dashboard" : " The CRM"} has its own setting, and everyone else keeps their own. Changes show here
         straight away and are then saved to your account.
       </Banner>

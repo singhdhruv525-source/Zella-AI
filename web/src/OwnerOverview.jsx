@@ -122,7 +122,8 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
       (answers) => on && setResume({ key: idsKey, byId: Object.fromEntries((Array.isArray(answers) ? answers : []).map((a) => [a.id, a])), failed: false }),
       (e) => { console.error("Setup steps didn't load:", e); if (on) setResume({ key: idsKey, byId: {}, failed: true }); });
     return () => { on = false; };
-  }, [idsKey]);
+    // data: each overview answer, so Refresh reads the next steps again even for the same setups
+  }, [idsKey, data]);
 
   const s = data?.stats;
   // a missing or unloaded number shows "Not available", never a made-up 0; counts get the locale's separator (3,182)

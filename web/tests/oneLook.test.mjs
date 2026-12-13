@@ -107,3 +107,10 @@ test("CodeAnt on #812: the compact sidebar drops the selected item's side mark o
   const dock = readFileSync(new URL("../src/styles/sidebar-dock.css", import.meta.url), "utf8");
   assert.match(dock, /html\[data-zella-sidebar="compact"\]:root:has\(\.ba-root\) \.ba-nav-item\.active \{ box-shadow: none; \}/);
 });
+
+test("CodeAnt on #812: Appearance says the sidebar follows the account and the notification sound stays on this device", () => {
+  const panel = readFileSync(new URL("../src/settings/AppearancePanel.jsx", import.meta.url), "utf8");
+  // the sound is kept in this browser only (deviceAlerts), so the account wording covers the sidebar alone
+  assert.match(panel, /The sidebar setting changes how \{APP_SCOPE === "crm" \? "the CRM" : "the admin dashboard"\} is laid out for you only, on every device you sign in on\./);
+  assert.match(panel, /<Card title="Notification sound" sub="On this device only\.">/);
+});

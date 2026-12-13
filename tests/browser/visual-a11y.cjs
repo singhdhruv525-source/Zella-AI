@@ -1,7 +1,7 @@
 // Real-browser look and accessibility pass, STUBBED backend. Screenshots in tests/browser/out/shots/.
 // Needs the app (vite on 5199) and axe-core:  AXE=/path/to/axe.min.js node tests/browser/visual-a11y.cjs
 //   (axe-core is not a project dependency; install it anywhere outside the repo, e.g. npm i --prefix /tmp/axe axe-core)
-// For Classic and Glass, at 1366 (desktop), 820 (tablet) and 390 (phone) wide: axe rules (contrast, names, labels,
+// For the Zella Voice look (the one look since D-283), at 1366 (desktop), 820 (tablet) and 390 (phone) wide: axe rules (contrast, names, labels,
 // ARIA), horizontal page overflow, visible keyboard focus, reduced motion, and pages with Google Fonts blocked.
 const { chromium } = require("playwright");
 const fs = require("fs");
