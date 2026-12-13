@@ -66,7 +66,7 @@ From the kit's dashboard shell (`components/zv/AppShell.jsx` on the shadcn sideb
 
 | Pattern | Kit source | Shape |
 | --- | --- | --- |
-| Admin home | Website Analytics | Title, date range and one primary action; a row of 4 number cards with their change; a wide chart card beside a ring card; lists below |
+| Admin home | Website Analytics | Title, date range and one primary action; a row of 5 number cards with their change (Live businesses, Setups in progress, Calls in the last 30 days, AI receptionists live, Open support tickets); a wide chart card beside a ring card; lists below |
 | CRM home | CRM Dashboard | Title, date range; a performance strip; tasks, pipeline and sources cards; the leads table |
 | List page | Users list, Orders | Status tabs with counts, search and filters, a paged table, row actions |
 | Detail page | User profile, Project detail | A header card with the record's name and status, tabs for its sections |

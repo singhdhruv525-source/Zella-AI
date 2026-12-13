@@ -102,7 +102,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
     return () => refreshRef?.(undefined);
   }, [refreshRef, reloadOverview, reloadAttention, reloadIndustries, reloadHappening, reloadLocations]);
   const load = () => { reloadAttention(); reloadIndustries(); reloadHappening(); reloadLocations(); return reloadOverview(); };
-  const anyLoading = loading || att.loading || ind.loading || now.loading;
+  const anyLoading = loading || att.loading || ind.loading || now.loading || pilotLocs.loading;
 
   // the next step of each setup in progress: the same read and words as the Setups page (zella_admin_setup_resume,
   // savedResume; owner decision 4 Dec 2026). Checking until it answers; a failed read says so (UX-1)
