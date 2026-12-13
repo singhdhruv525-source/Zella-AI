@@ -48,3 +48,13 @@ test("the editor's key differs from its sibling's, so React never duplicates it"
   assert.ok(key("IdentityEditor"), "the editor is keyed by industry");
   assert.notEqual(key("IdentityEditor"), key("IndustryRecords"));
 });
+
+test("CodeAnt on #812: the picture follows the saved one until the admin picks another, so a refresh never looks like a change", () => {
+  const ed = readFileSync(new URL("../src/admin/spaces/IdentityEditor.jsx", import.meta.url), "utf8");
+  assert.match(ed, /const \[picked, setPicked\] = useState\(null\);/);
+  assert.match(ed, /const art = picked \?\? saved\.art;/);
+  assert.match(ed, /const changed = picked !== null && picked !== saved\.art;/);
+  assert.match(ed, /onChange=\{\(e\) => setPicked\(e\.target\.value\)\}/);
+  // once saved, the editor follows the saved picture again
+  assert.match(ed, /onSaved\?\.\(r\?\.identity \?\? draft\);\n      setPicked\(null\);/);
+});
