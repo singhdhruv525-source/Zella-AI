@@ -1051,3 +1051,10 @@ test("Billing and Overview: no setup shortcut for a suspended business that isn'
   assert.match(bill, /choosePlan=\{canManage && !isCancelled && !\(b \?\? data\?\.business\)\?\.suspended_at && !setupDone \?/);
   assert.match(ov, /\?\? \(canManage && !isCancelled && !b\?\.suspended_at && !isSetupDone\(b\.onboarding_status\)\n/);
 });
+
+test("Billing: a page refresh reads the add ons quote again, so a save never starts from an old quantity (CodeAnt on #816)", () => {
+  const bill = src("business/BillingTab.jsx"), addons = src("admin/BusinessAddons.jsx");
+  assert.match(bill, /<BusinessAddons businessId=\{businessId\} refresh=\{refresh\} canManage=\{manager\}/);
+  assert.match(addons, /export default function BusinessAddons\(\{ businessId, canManage, canTelephony = false, refresh = null \}\)/);
+  assert.match(addons, /\}, \[businessId, refresh\]\);\n  useEffect\(\(\) => \{ Promise\.resolve\(\)\.then\(load\); \}, \[load\]\);/);
+});

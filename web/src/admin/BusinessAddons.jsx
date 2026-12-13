@@ -32,7 +32,9 @@ function Confirm({ id, title, children }) {
 
 const newKey = () => `addonsset.${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
 
-export default function BusinessAddons({ businessId, canManage, canTelephony = false }) {
+// refresh: the business page's latest read; when it changes (Refresh, a save elsewhere) the quote is read again, so a
+// save never starts from a quantity another admin has since changed (CodeAnt on #816)
+export default function BusinessAddons({ businessId, canManage, canTelephony = false, refresh = null }) {
   const [quote, setQuote] = useState(undefined);
   const [catalog, setCatalog] = useState(null);
   const [error, setError] = useState("");
@@ -65,7 +67,9 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
       if (e?.code === "PLAN_REQUIRED") { setQuote(false); setError("No plan is saved yet, so there are no add ons."); return; }
       setQuote(false); setError(addonRefusal(e).replace(" Nothing was changed.", ""));
     } finally { if (mine === asked.current) setRetrying(false); }
-  }, [businessId]);
+    // refresh is read only to start a new read when the page refreshes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [businessId, refresh]);
   useEffect(() => { Promise.resolve().then(load); }, [load]);
 
   const lines = useMemo(() => (quote ? (quote.monthly_addons ?? []).filter((l) => !l.included_in_plan) : []), [quote]);
