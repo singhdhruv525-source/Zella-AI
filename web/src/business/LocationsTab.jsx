@@ -524,10 +524,11 @@ function History({ l, abbr, gen }) {
   const fold = useRef(null);
   const asked = useRef(0);
   const load = (before) => {
-    const mine = ++asked.current;
+    // g: the refresh this read was asked for; an answer that arrives after a newer one is dropped
+    const mine = ++asked.current, g = gen;
     setState((x) => ({ ...x, status: "loading" }));
-    api.history(l.id, before).then((r) => { if (mine === asked.current) setState((x) => ({ ...x, items: before ? [...x.items, ...(r?.items ?? [])] : (r?.items ?? []), next: historyCursor(r), status: "ready", error: "" })); },
-      (e) => { if (mine === asked.current) setState((x) => ({ ...x, status: "error", error: readErrorWords(e.code) })); });
+    api.history(l.id, before).then((r) => { if (mine === asked.current) setState((x) => (x.gen !== g ? x : { ...x, items: before ? [...x.items, ...(r?.items ?? [])] : (r?.items ?? []), next: historyCursor(r), status: "ready", error: "" })); },
+      (e) => { if (mine === asked.current) setState((x) => (x.gen !== g ? x : { ...x, status: "error", error: readErrorWords(e.code) })); });
   };
   if (state.gen !== gen) setState({ items: [], next: null, status: "idle", error: "", gen });
   useEffect(() => {

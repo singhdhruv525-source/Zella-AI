@@ -914,3 +914,11 @@ test("CodeAnt on #816: People says 100 or more at business_detail's member limit
   // one unsupported answer turns the filter off for that read only; each page reload asks again
   assert.match(calls, /if \(!filterOn \|\| !filterUnsupported\(e\)\) throw e;\n      setFilterOffFor\(data\); setFilter\(null\);/);
 });
+
+test("CodeAnt on #816: a history answer from before a refresh never lands on the newer history", () => {
+  const tab = readFileSync(new URL("../src/business/LocationsTab.jsx", import.meta.url), "utf8");
+  // the read remembers the refresh it was asked for; an answer for an older one is dropped
+  assert.match(tab, /const mine = \+\+asked\.current, g = gen;/);
+  assert.match(tab, /if \(mine === asked\.current\) setState\(\(x\) => \(x\.gen !== g \? x : \{ \.\.\.x, items: before/);
+  assert.match(tab, /if \(mine === asked\.current\) setState\(\(x\) => \(x\.gen !== g \? x : \{ \.\.\.x, status: "error"/);
+});
