@@ -380,7 +380,7 @@ flowchart TB
   subgraph DB["Postgres: the rules engine and the data"]
     fn["SECURITY DEFINER function:<br/>pinned search_path, first statement<br/>authorizes the caller against the row's business<br/>(it runs as the owner, so row security<br/>does not do this check for it)"]
     rls["Row security on every table:<br/>membership policy on tenant tables,<br/>two step sign in policy zella_mfa_required<br/>(most tables; the 60-table gap fix is built, not applied)"]
-    fk["Composite foreign keys (business_id, id)<br/>required on every link (TEN-5); most tenant<br/>links use a single column key today (audit F-10)"]
+    fk["Composite foreign keys (business_id, id)<br/>required on every link (TEN-5); every tenant<br/>link gets one in zella_same_business_links.sql"]
     trg["Guard triggers as a backstop:<br/>refuse with a stable code,<br/>for example TENANT_MISMATCH"]
     tbl[("Tenant owned tables:<br/>business_id NOT NULL,<br/>unique rules include business_id")]
     plat[("Platform owned tables:<br/>no business_id, platform writes only")]
@@ -1110,7 +1110,7 @@ erDiagram
   businesses |o--o{ audit_logs : "audited in (null for platform actions and deleted businesses)"
 ```
 
-Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied.
+Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied. Every existing single-column link between two business-owned tables gets a composite same-business key next to it, NO ACTION, validated (`sql/zella_same_business_links.sql`, backend check 13 Dec 2026, built, not applied; 130 links, 0 crossing rows on production); a new link needs its own composite key, and `tests/same_business_links` checks that every link has one.
 
 | Entity | Key fields | Notes |
 |---|---|---|
