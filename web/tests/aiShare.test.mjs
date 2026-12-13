@@ -11,6 +11,8 @@ test("the share is a whole percent, never over 100, and unknown without both cou
   assert.equal(aiSharePct(0, 0), null);
   assert.equal(aiSharePct(undefined, 5), null);
   assert.equal(aiSharePct(10, null), null);
+  // CodeAnt on #802: calls read 0 while the separate AI read already counts some: every call counted was the AI's
+  assert.equal(aiSharePct(0, 2), 100);
 });
 
 test("the ring and the number card both use it", () => {
