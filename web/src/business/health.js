@@ -63,7 +63,10 @@ function transfers(data) {
   if (!r || typeof r.transfer_enabled !== "boolean") return unknown("transfers", title);
   if (!r.transfer_enabled) return { key: "transfers", title, tone: "warning", text: "Off. Callers can't be put through to a person" };
   if (!r.transfer_number) return { key: "transfers", title, tone: "warning", text: "On, but no transfer number is saved" };
-  return { key: "transfers", title, tone: "ok", text: r.transfer_open_hours_only === false ? "On, at any time" : "On, during opening hours" };
+  if (r.transfer_open_hours_only === false) return { key: "transfers", title, tone: "ok", text: "On, at any time" };
+  // during opening hours with none saved: no time a call can be put through (CodeAnt on #804)
+  if (r.has_hours === false) return { key: "transfers", title, tone: "warning", text: "On during opening hours, but no opening hours are saved" };
+  return { key: "transfers", title, tone: "ok", text: "On, during opening hours" };
 }
 
 function numbers(data) {
