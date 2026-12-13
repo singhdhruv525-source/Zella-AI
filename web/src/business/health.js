@@ -108,6 +108,8 @@ function testCall(data) {
   const title = "Last test call";
   const a = data?.activation;
   if (!a?.available || a.notAllowed) return unknown("test_call", title);
+  // lastTestAvailable false (business_detail since #810): the latest test couldn't be read, so its state is unknown
+  if (a.lastTestAvailable === false) return unknown("test_call", title);
   const t = a.lastTest;
   if (t && t.created_at) return t.ok === true
     ? { key: "test_call", title, tone: "ok", text: `Passed ${formatDateTime(t.created_at)}` }
