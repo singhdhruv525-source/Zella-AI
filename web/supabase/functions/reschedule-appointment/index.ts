@@ -21,6 +21,7 @@ import { createClient } from "@supabase/supabase-js";
 import { fetchWithTimeout } from "../_shared/timeout_fetch.ts";
 import { readBodyLimited } from "../_shared/body.ts";
 import { clientIp } from "../_shared/client_ip.ts";
+import { errorTag } from "../_shared/error_tag.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -66,7 +67,7 @@ export const handler = withCors(async (req: Request) => {
   for (const [key, max] of [[`resched:ip:${ip}`, 60], [`resched:token:${token.slice(0, 16)}`, writes ? 10 : 40]] as const) {
     const { data: ok, error: limitError } = await admin.rpc("zella_rate_limit", { p_key: key, p_max: max, p_window_seconds: 60 });
     if (limitError || typeof ok !== "boolean") {
-      console.error("rate limit check failed", limitError?.message?.slice(0, 120) ?? "no answer");
+      console.error("rate limit check failed", limitError ? errorTag(limitError) : "no answer");
       return respond({ ok: false, reason: "busy", error: "This page is busy right now. Please try again in a minute." }, 503);
     }
     if (ok === false) return respond({ ok: false, reason: "busy", error: "Too many tries. Please wait a minute and try again." }, 429);
@@ -90,7 +91,7 @@ export const handler = withCors(async (req: Request) => {
   }
 
   if (result.error) {
-    console.error("reschedule-appointment failed", result.error.message);
+    console.error("reschedule-appointment failed", errorTag(result.error));   // never the message: it can quote row values (PRV-7)
     return respond({ error: "Something went wrong. Please try again." }, 500);
   }
   return respond(result.data);

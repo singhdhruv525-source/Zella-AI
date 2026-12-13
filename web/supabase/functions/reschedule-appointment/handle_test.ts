@@ -52,3 +52,20 @@ Deno.test("email buttons: an unknown action is a lookup, never a change", async 
   const r = await run(() => json(true), {}, { action: "attend_delete" });
   assertEquals(r.rpcs[0].name, "zella_reschedule_lookup");
 });
+
+// PRV-7, BE-7: a database refusal is logged by its code only, never its message or details (they can quote row values)
+Deno.test("a database error is logged by its code, never by message text that can hold customer details", async () => {
+  const logged: unknown[][] = []; const realError = console.error;
+  console.error = (...args: unknown[]) => { logged.push(args); };
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const u = String(url instanceof Request ? url.url : url);
+    if (u.endsWith("/rpc/zella_rate_limit")) return json(true);
+    return json({ code: "23505", message: "Key (phone)=(+15555550100) already exists", details: "owner@example.com", hint: null }, 409);
+  }) as typeof fetch;
+  try {
+    const r = await handler(new Request("http://fn/reschedule-appointment", { method: "POST", body: JSON.stringify({ token: TOKEN, action: "lookup" }), headers: { "content-type": "application/json" } }));
+    assertEquals(r.status, 500);
+    const text = JSON.stringify(logged);
+    assertEquals([text.includes("+15555550100"), text.includes("owner@example.com"), text.includes("23505")], [false, false, true]);
+  } finally { globalThis.fetch = realFetch; console.error = realError; }
+});
