@@ -143,3 +143,12 @@ test("CodeAnt on #804: only an active integration counts as connected; any other
   // a broken one still leads
   assert.deepEqual(r([{ status: "inactive" }, { status: "error" }]).text, "1 of 2 need attention");
 });
+
+test("CodeAnt on #804: transfers during opening hours with no hours saved is a warning, never On", () => {
+  const r = (routing) => row({ routing }, "transfers");
+  const base = { transfer_enabled: true, transfer_number: "+15555550100" };
+  assert.deepEqual([r({ ...base, has_hours: false }).tone, r({ ...base, has_hours: false }).text], ["warning", "On during opening hours, but no opening hours are saved"]);
+  assert.equal(r({ ...base, has_hours: true }).text, "On, during opening hours");
+  // at any time needs no hours
+  assert.deepEqual([r({ ...base, transfer_open_hours_only: false, has_hours: false }).tone, r({ ...base, transfer_open_hours_only: false, has_hours: false }).text], ["ok", "On, at any time"]);
+});
