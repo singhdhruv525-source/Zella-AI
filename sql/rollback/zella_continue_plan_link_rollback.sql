@@ -14,7 +14,7 @@ declare v text;
 begin
   select md5(prosrc) into v from pg_proc where oid = to_regprocedure('public.zella_continue_plan_link(uuid,timestamptz,boolean,text)');
   if v is null then return; end if;
-  if v <> 'e411a69f97a62109d87795cac010bdb8' then raise exception 'VERSION_MISMATCH: public.zella_continue_plan_link'; end if;
+  if v not in ('e411a69f97a62109d87795cac010bdb8', '28f75322ed799271950c270092454639') then raise exception 'VERSION_MISMATCH: public.zella_continue_plan_link'; end if;
   drop function public.zella_continue_plan_link(uuid, timestamptz, boolean, text);
 end $$;
 commit;

@@ -27,7 +27,8 @@ do $$
 declare v text;
 begin
   select md5(prosrc) into v from pg_proc where oid = to_regprocedure('public.zella_continue_plan_link(uuid,timestamptz,boolean,text)');
-  if v is not null and v <> 'e411a69f97a62109d87795cac010bdb8' then raise exception 'VERSION_MISMATCH: public.zella_continue_plan_link'; end if;
+  -- e411a69f…: this file's first version (never applied to production), replaced; 28f75322…: this version (a second run)
+  if v is not null and v not in ('e411a69f97a62109d87795cac010bdb8', '28f75322ed799271950c270092454639') then raise exception 'VERSION_MISMATCH: public.zella_continue_plan_link'; end if;
 end $$;
 
 create or replace function public.zella_continue_plan_link(p_business_id uuid, p_cancel_at timestamptz, p_continue boolean,
@@ -48,7 +49,8 @@ begin
   if b.cancel_at is null then return jsonb_build_object('status', 'already_continued', 'businessName', b.name); end if;
   if b.cancel_at <> p_cancel_at then return jsonb_build_object('status', 'outdated', 'businessName', b.name); end if;
   -- the date has passed: the plan has ended even if the cancellation job hasn't run yet (Stripe ended it already)
-  if b.cancel_at <= now() then return jsonb_build_object('status', 'ended', 'businessName', b.name); end if;
+  -- clock_timestamp(), not now(): now() is when the call started, which can be before a wait for the row lock
+  if b.cancel_at <= clock_timestamp() then return jsonb_build_object('status', 'ended', 'businessName', b.name); end if;
   if not p_continue then
     -- the business's zone, so the page says the end on the business's clock and names it
     return jsonb_build_object('status', 'scheduled', 'businessName', b.name, 'cancelAt', b.cancel_at, 'timeZone', b.timezone);
