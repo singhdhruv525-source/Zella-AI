@@ -1,4 +1,0 @@
-# Backend check 13 Dec 2026, small fixes 11, 12, 24, 25, 26 and 27. After zella_same_business_links (its file comes
-# earlier in this order) so the same-business keys it adds get their indexes here too; it indexes every foreign key
-# that exists when it runs.
-sql: sql/zella_db_small_fixes.sql

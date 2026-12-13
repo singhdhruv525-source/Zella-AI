@@ -54,7 +54,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
         })}
       </div>
       <p className="op-muted bd-hint bd-golive-foot">
-        Last test call: {activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
+        Last test call: {activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : activation?.lastTestAvailable === false ? "not available" : "none yet"}.
         {" "}The voice connection is ticked once the first call connection is recorded.
       </p>
     </section>
