@@ -364,3 +364,11 @@ test("CodeAnt on #804: Refresh reads the Calls tab's own list again (each page r
   const calls = src("business/CallsTab.jsx");
   assert.match(calls, /p_limit: PAGE, p_offset: offset,\n  \}\), \[businessId, offset, data\]\);/);
 });
+
+test("CodeAnt on #804: a paused business (setup finished, not live) says Paused, never Setting up, and Edit setup isn't primary", () => {
+  const h = headerView(detail({ status: "paused" }), can);
+  assert.equal(h.badges[0].label, "Paused");
+  assert.ok(!h.badges.some((x) => x.label === "Setting up"));
+  assert.equal(h.edit.label, "Edit setup");
+  assert.equal(h.edit.primary, false);
+});
