@@ -49,3 +49,16 @@ export function displayIdentity(industry) {
     && ART_KEYS.includes(i.art);
   return { ...PALETTE, art: drawn ? i.art : identityOf(industry).art };
 }
+
+// The Material Symbols icon for each industry picture (D-283: industries are told apart by an icon, not a colour).
+const ICONS = Object.freeze({
+  salon: "content_cut", spa: "spa", dental: "dentistry", health: "medical_services", plumbing: "plumbing",
+  electrical: "electrical_services", hvac: "hvac", cleaning: "cleaning_services", home: "home_repair_service",
+  landscaping: "yard", pest: "pest_control", vet: "pets", fitness: "fitness_center", legal: "gavel",
+  finance: "account_balance", insurance: "shield", realestate: "real_estate_agent", property: "apartment",
+  restaurant: "restaurant", hospitality: "hotel", travel: "flight", auto: "directions_car", education: "school",
+  childcare: "child_care", photo: "photo_camera", retail: "storefront", professional: "work", generic: "category",
+});
+export function industryIcon(art) {
+  return Object.hasOwn(ICONS, art) ? ICONS[art] : "category";
+}
