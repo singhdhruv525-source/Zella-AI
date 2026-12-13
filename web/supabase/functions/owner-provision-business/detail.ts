@@ -670,7 +670,8 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
     },
     numbers,
     alerts,
-    activation: { ...activation, lastTest: lastTest.available ? lastTest.test : null },
+    // lastTestAvailable: false when the read failed, so the page says "not available" instead of "none yet"
+    activation: { ...activation, lastTest: lastTest.available ? lastTest.test : null, lastTestAvailable: lastTest.available },
     routing: routingFrom(rules, {
       timezone: (setup.business?.timezone as string) ?? null, hasAgent: Boolean(agentId),
       hasHours: hours.available ? hours.any : null, onCall: onCall.available ? onCall.row : null,

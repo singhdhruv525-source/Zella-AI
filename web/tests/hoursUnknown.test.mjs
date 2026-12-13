@@ -10,3 +10,8 @@ test("Opening hours saved: Yes, No, or Not available when it couldn't be read", 
   assert.match(c, /const yesNo = \(v\) => \(v === null \|\| v === undefined \? "Not available" : v \? "Yes" : "No"\);/);
   assert.match(c, /\["Opening hours saved", yesNo\(routing\.has_hours\)\]/);
 });
+
+test("Last test call: 'not available' when it couldn't be read, 'none yet' only when there was none", () => {
+  const c = src("business/OverviewCards.jsx");
+  assert.match(c, /activation\?\.lastTestAvailable === false \? "not available"/);
+});

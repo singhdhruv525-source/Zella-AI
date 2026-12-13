@@ -343,3 +343,12 @@ Deno.test("routingFrom: an unknown hasHours stays null", () => {
   const r = routingFrom({}, { timezone: null, hasAgent: false, hasHours: null, onCall: null });
   assertEquals(r.has_hours, null);
 });
+// A failed activation_tests read is unknown, never "no test yet": lastTestAvailable says which (CodeAnt on #804).
+Deno.test("business_detail: lastTestAvailable is false when the last test call couldn't be read, true when it could", async () => {
+  const can = new Set(["businesses.view", "businesses.manage", "billing.view", "audit.view"]);
+  const failed = await businessDetail(fakeAdmin(V2_ROWS, ["activation_tests"]).client, BIZ, can, deps);
+  assertEquals((failed as Record<string, any>).activation.lastTest, null);
+  assertEquals((failed as Record<string, any>).activation.lastTestAvailable, false);
+  const ok = await businessDetail(fakeAdmin(V2_ROWS).client, BIZ, can, deps);
+  assertEquals((ok as Record<string, any>).activation.lastTestAvailable, true);
+});
