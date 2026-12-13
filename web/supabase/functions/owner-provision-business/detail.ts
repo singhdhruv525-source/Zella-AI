@@ -449,6 +449,12 @@ export function usageSummary(buckets: Row[]) {
 
 // Call routing as the Voice page's zella_admin_routing_get works it out, from the receptionist's escalation rules
 // (that function refuses the server key, which has no admin behind it). routing_test checks both agree.
+// The open alerts and their count: countExact says the database counted them; false means the count fell back to the
+// rows sent, which stop at the read's limit, so the page says "10+" rather than a number it can't know.
+export function alertsView(rows: Row[], count: number | null) {
+  return { rows, count: count ?? rows.length, countExact: count !== null && count !== undefined };
+}
+
 export function routingFrom(rules: Row, extra: { timezone: string | null; hasAgent: boolean; hasHours: boolean | null; onCall: Row | null }) {
   const str = (v: unknown) => (typeof v === "string" && v !== "" ? v : null);
   const flag = (v: unknown) => (typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : true);
@@ -621,7 +627,7 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
         .order("created_at", { ascending: false }).limit(DETAIL_LIMITS.numbers), (d) => ({ rows: (d as Row[]) ?? [] })),
       optional(() => admin.from("platform_alerts").select("id, kind, severity, title, status, occurrences, last_seen_at", { count: "exact" })
         .eq("business_id", businessId).neq("status", "resolved").order("last_seen_at", { ascending: false }).limit(DETAIL_LIMITS.alerts),
-        (d, count) => ({ rows: (d as Row[]) ?? [], count: count ?? ((d as Row[]) ?? []).length })),
+        (d, count) => alertsView((d as Row[]) ?? [], count)),
       can.has(ACTIVATION_PERMISSION)
         ? optional(() => admin.rpc("zella_activation_report", { p_business_id: businessId }), (d) => ({ report: d }))
         : Promise.resolve({ available: false as const, notAllowed: true }),

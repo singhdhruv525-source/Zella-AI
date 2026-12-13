@@ -1,7 +1,7 @@
 import { accessRole } from "./owner_flag.ts";
 import { assert, assertEquals, assertFalse } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DETAIL_PERMISSIONS, adminPermissions, businessDetail, type DetailDeps } from "./detail.ts";
+import { DETAIL_PERMISSIONS, adminPermissions, businessDetail, type DetailDeps, alertsView } from "./detail.ts";
 import { PERMISSIONS, PERMISSION_CATALOG, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
 
 // A stand in for the server's database client: each table answers with its fixture rows, and every query is recorded.
@@ -351,4 +351,14 @@ Deno.test("business_detail: lastTestAvailable is false when the last test call c
   assertEquals((failed as Record<string, any>).activation.lastTestAvailable, false);
   const ok = await businessDetail(fakeAdmin(V2_ROWS).client, BIZ, can, deps);
   assertEquals((ok as Record<string, any>).activation.lastTestAvailable, true);
+});
+// The alerts count says whether the database counted it (exact) or it fell back to the rows sent (capped at the limit).
+Deno.test("business_detail: alerts.countExact is true when the database counted, false on the rows fallback", async () => {
+  const can = new Set(["businesses.view", "businesses.manage", "billing.view", "audit.view"]);
+  const out = await businessDetail(fakeAdmin(V2_ROWS).client, BIZ, can, deps);
+  const alerts = (out as Record<string, any>).alerts;
+  assertEquals(alerts.countExact, true);
+  assertEquals(alertsView([{ id: "a" }], null).countExact, false);
+  assertEquals(alertsView([{ id: "a" }], null).count, 1);
+  assertEquals(alertsView([{ id: "a" }], 7), { rows: [{ id: "a" }], count: 7, countExact: true });
 });
