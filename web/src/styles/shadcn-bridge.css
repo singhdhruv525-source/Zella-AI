@@ -14,7 +14,7 @@
   --foreground: var(--zella-text);
   --card: var(--zella-card);
   --card-foreground: var(--zella-text);
-  --popover: var(--zella-card);
+  --popover: var(--zella-surface-solid);
   --popover-foreground: var(--zella-text);
   --primary: var(--zella-primary);
   --primary-foreground: var(--zella-on-primary);
@@ -29,7 +29,7 @@
   --overlay: var(--zella-overlay);
   --border: var(--zella-border);
   --input: var(--zella-border-strong);
-  --ring: var(--zella-primary-ring);
+  --ring: var(--zella-primary);
   --radius: var(--zella-radius-md);
   --sidebar: var(--zella-sidebar);
   --sidebar-foreground: var(--zella-text);

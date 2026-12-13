@@ -56,7 +56,7 @@ function SheetContent({
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          "tw:fixed tw:z-50 tw:flex tw:flex-col tw:gap-4 tw:bg-background tw:shadow-lg tw:motion-safe:transition tw:ease-in-out tw:motion-safe:data-[state=closed]:animate-out tw:data-[state=closed]:duration-300 tw:motion-safe:data-[state=open]:animate-in tw:data-[state=open]:duration-500",
+          "tw:fixed tw:z-50 tw:flex tw:flex-col tw:gap-4 tw:bg-popover tw:text-popover-foreground tw:shadow-lg tw:motion-safe:transition tw:ease-in-out tw:motion-safe:data-[state=closed]:animate-out tw:data-[state=closed]:duration-300 tw:motion-safe:data-[state=open]:animate-in tw:data-[state=open]:duration-500",
           side === "right" &&
             "tw:inset-y-0 tw:right-0 tw:h-full tw:w-3/4 tw:border-l tw:motion-safe:data-[state=closed]:slide-out-to-right tw:motion-safe:data-[state=open]:slide-in-from-right tw:sm:max-w-sm",
           side === "left" &&
@@ -71,7 +71,7 @@ function SheetContent({
       >
         {children}
         {showCloseButton && (
-          <SheetPrimitive.Close className="tw:absolute tw:top-4 tw:right-4 tw:rounded-xs tw:opacity-70 tw:ring-offset-background tw:motion-safe:transition-opacity tw:hover:opacity-100 tw:focus:ring-2 tw:focus:ring-ring tw:focus:ring-offset-2 tw:focus:outline-hidden tw:disabled:pointer-events-none tw:data-[state=open]:bg-secondary">
+          <SheetPrimitive.Close data-slot="sheet-close" className="tw:absolute tw:top-2 tw:right-2 tw:grid tw:size-[var(--zella-tap-min)] tw:place-items-center tw:rounded-[var(--zella-radius-control)] tw:opacity-70 tw:ring-offset-background tw:motion-safe:transition-opacity tw:hover:opacity-100 tw:focus:ring-2 tw:focus:ring-ring tw:focus:ring-offset-2 tw:focus:outline-hidden tw:disabled:pointer-events-none tw:data-[state=open]:bg-secondary">
             <Icon name="close" size="sm" />
             <span className="tw:sr-only">Close</span>
           </SheetPrimitive.Close>

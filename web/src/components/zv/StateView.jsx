@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Icon } from "@/Icon";
+import { stateKind } from "./states.js";
 
 const DEFAULTS = {
   empty: { icon: "inbox", title: "Nothing here yet", detail: "" },
@@ -11,7 +12,9 @@ const DEFAULTS = {
 
 // The states a screen shows instead of its content (UX-1): loading, empty, error, stale and denied each look different,
 // and a failed load is never shown as empty.
-export function StateView({ state, title, detail, onRetry, rows = 3 }) {
+export function StateView({ state: asked, title, detail, onRetry, rows = 3 }) {
+  const state = stateKind(asked);
+  if (state !== asked && import.meta.env?.DEV) console.warn(`StateView: unknown state "${asked}", shown as an error`);
   if (state === "loading") {
     return (
       <div role="status" aria-live="polite" className="zv tw:flex tw:flex-col tw:gap-3 tw:py-4">
@@ -22,7 +25,7 @@ export function StateView({ state, title, detail, onRetry, rows = 3 }) {
       </div>
     );
   }
-  const d = DEFAULTS[state] ?? DEFAULTS.empty;
+  const d = DEFAULTS[state];
   const alert = state === "error" || state === "stale";
   return (
     <div

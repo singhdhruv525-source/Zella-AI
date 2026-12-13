@@ -58,6 +58,14 @@ const CONTRAST = (sel) => {
           return bad;
         });
         check(`${tag} browser defaults cleared`, defaults.length === 0, [...new Set(defaults)].slice(0, 4).join("; "));
+        // the scoped reset must not reach content inside the frame: a plain link still looks like a link (WCAG 1.4.1)
+        const link = await page.evaluate(() => {
+          const a = document.querySelector('[data-check="plain-link"]'), p = a?.parentElement;
+          if (!a) return "missing";
+          const ca = getComputedStyle(a), cp = getComputedStyle(p);
+          return ca.textDecorationLine.includes("underline") || ca.color !== cp.color ? "ok" : `looks like text (${ca.color}, ${ca.textDecorationLine})`;
+        });
+        check(`${tag} plain link keeps its look`, link === "ok", link);
         // The approved Zella Voice look (zella-theme.css, 1 Dec "industry spaces"): pill buttons, Inter Tight page
         // headings, the selected menu item marked with a bar, cards lifted with the theme's shadow, controls drawn with
         // the strong line. Checked in every look where the look defines it.
@@ -116,6 +124,18 @@ const CONTRAST = (sel) => {
           const sheetOpen = await page.locator('[role="dialog"][data-layer="sheet"]').isVisible().catch(() => false);
           const dialogOpen = await page.locator('[role="dialog"][data-layer="dialog"]').isVisible().catch(() => false);
           const backOnDialogOpener = await page.evaluate(() => document.activeElement?.dataset?.open === "dialog");
+          // the sheet is still open: its close button and surface (UX-19 touch size; Glass surfaces never see-through)
+          const sheet = await page.evaluate(() => {
+            const s = document.querySelector('[role="dialog"][data-layer="sheet"]');
+            const close = s?.querySelector('button:has(.ba-icon), [data-slot="sheet-close"]');
+            const r = close?.getBoundingClientRect();
+            const bg = s ? getComputedStyle(s).backgroundColor : "";
+            const n = bg.match(/-?[\d.]+/g) ?? [];
+            const alpha = bg === "transparent" ? 0 : n.length >= 4 ? Number(n[n.length - 1]) : n.length ? 1 : 0;
+            return { close: r ? Math.min(r.width, r.height) : 0, alpha };
+          });
+          check(`${tag} close button size`, sheet.close >= 44, `${sheet.close}px`);
+          check(`${tag} sheet surface solid`, sheet.alpha >= 0.9, String(sheet.alpha));
           await page.keyboard.press("Escape");
           // focus returns when the sheet's exit animation ends: wait for the layer to go, never a fixed time
           await page.locator('[role="dialog"][data-layer="sheet"]').waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
@@ -134,6 +154,9 @@ const CONTRAST = (sel) => {
     await page.locator('[data-open="sheet"]').click().catch(() => {});
     const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length);
     check("reduced motion: no running animations", running === 0, String(running));
+    // stronger than the page-wide rule that shortens animations: the parts must not ask for one at all
+    const named = await page.evaluate(() => getComputedStyle(document.querySelector('[role="dialog"][data-layer="sheet"]') ?? document.body).animationName);
+    check("reduced motion: the sheet asks for no animation", named === "none", named);
     await ctx.close();
   } finally {
     await browser.close();

@@ -9,6 +9,12 @@ const path = require("path");
 
 const APP = process.env.APP ?? "http://localhost:5190";
 const BACKEND = process.env.BACKEND ?? "http://localhost:54341";
+// Only this machine: the harness signs in with test passwords and forwards requests to BACKEND (QA-1).
+for (const [name, value] of [["APP", APP], ["BACKEND", BACKEND]]) {
+  let host = "";
+  try { host = new URL(value).hostname; } catch { /* not a URL */ }
+  if (!["localhost", "127.0.0.1"].includes(host)) throw new Error(`${name} ${value} is not local; browser tests run only against this machine`);
+}
 const PEOPLE = {
   admin: { email: "admin@zella.test", password: "Test-pass-1" },
 };
