@@ -3,6 +3,7 @@
 // verify_jwt is off (config.toml): the server key is not a JWT.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { runExport } from "./logic.ts";
+import { sameText } from "../_shared/same_text.ts";
 
 const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const TIMEOUT_MS = 20_000;
@@ -11,7 +12,7 @@ export async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
   const base = Deno.env.get("SUPABASE_URL"), server = Deno.env.get("ZELLA_SERVER_SECRET_KEY");
   if (!base || !server) return json({ ok: false, error: "try_again" }, 503);
-  if (req.headers.get("authorization") !== `Bearer ${server}`) return json({ ok: false, error: "server_only" }, 403);
+  if (!sameText(req.headers.get("authorization") ?? "", `Bearer ${server}`)) return json({ ok: false, error: "server_only" }, 403);   // constant time
   const headers = { apikey: server, Authorization: `Bearer ${server}` };
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
   try {

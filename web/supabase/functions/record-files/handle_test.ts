@@ -1,5 +1,5 @@
 // The record-files function with the database and storage mocked: who can call it, what it does with each verdict.
-import { assertEquals } from "jsr:@std/assert@1";
+import { assert, assertEquals } from "jsr:@std/assert@1";
 import { handle } from "./index.ts";
 
 Deno.env.set("SUPABASE_URL", "http://db.test");
@@ -152,3 +152,10 @@ Deno.test("CORS: a known origin is answered with its own origin, an unknown one 
   const pre = await ask("https://evil.example", "OPTIONS"), preKnown = await ask("http://localhost:5173", "OPTIONS");
   assertEquals([pre.headers.get("access-control-allow-origin"), preKnown.headers.get("access-control-allow-origin")], [null, "http://localhost:5173"]);
 }));
+
+// The server key is compared in constant time (_shared/same_text.ts), never with === or !==
+Deno.test("cleanup and documents_cleanup compare the server key with sameText, not a plain comparison", () => {
+  const src = Deno.readTextFileSync(new URL("./index.ts", import.meta.url));
+  assert(!/[!=]==\s*`Bearer \$\{server\}`/.test(src), "plain comparison of the server key");
+  assertEquals(src.match(/!sameText\(userAuth, `Bearer \$\{server\}`\)/g)?.length, 2);
+});

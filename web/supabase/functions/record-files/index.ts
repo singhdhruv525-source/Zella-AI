@@ -11,6 +11,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { withCors } from "../_shared/cors.ts";
+import { sameText } from "../_shared/same_text.ts";
 import { inspect, sha256 } from "./inspect.ts";
 
 const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -68,7 +69,7 @@ async function route(req: Request): Promise<Response> {
   }
 
   if (body.action === "cleanup") {
-    if (userAuth !== `Bearer ${server}`) return json({ ok: false, error: "server_only" }, 403);
+    if (!sameText(userAuth, `Bearer ${server}`)) return json({ ok: false, error: "server_only" }, 403);
     const list = await rpc("zella_record_file_cleanup", { p_limit: 500 }, asServer);
     if (!list.ok) return json({ ok: false, error: "try_again" }, 503);
     const paths: string[] = await list.json();
@@ -81,7 +82,7 @@ async function route(req: Request): Promise<Response> {
     return json({ ok: true, deleted: paths.length }, 200);
   }
   if (body.action === "documents_cleanup") {
-    if (userAuth !== `Bearer ${server}`) return json({ ok: false, error: "server_only" }, 403);
+    if (!sameText(userAuth, `Bearer ${server}`)) return json({ ok: false, error: "server_only" }, 403);
     const list = await rpc("zella_document_orphans", { p_limit: 500 }, asServer);
     if (!list.ok) return json({ ok: false, error: "try_again" }, 503);
     // only paths in a business's folder: <business id>/<kind>/<file>
