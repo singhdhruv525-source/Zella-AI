@@ -4,7 +4,7 @@
 // The right column has four stat cards, Recent calls (live only), Latest activity, Open alerts and Staff notes, then
 // Phone numbers and Business size. Every fact is one business_detail already sent (the page shell passes it) or the
 // Calls tab's own read (zella_admin_calls); nothing is made up, and a read that failed says so (UX-1).
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { friendlyError, rpc, useLoad } from "../admin/adminOps";
 import { navigate } from "../router";
@@ -19,8 +19,8 @@ import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { cn } from "@/lib/utils";
-import { Card } from "./shared";
-import { AlertsCard, GoLiveReadinessCard, H2, NumbersCard } from "./OverviewCards";
+import { AlertsCard, GoLiveReadinessCard, NumbersCard } from "./OverviewCards";
+import { H2, Section } from "./kit";
 import NotesCard from "./NotesCard";
 import { firstChecks } from "./journey.js";
 import { HEALTH_TONES, healthRows, planUsageView } from "./health.js";
@@ -31,6 +31,7 @@ import { liveTiles, setupTiles } from "./vitals.js";
 // Small, Medium or Large: set by a Zella Voice admin, never guessed from the industry. Offers can target it.
 // Saved through the admin function (business_size_save: businesses.manage, two step checked, audited; BIZ-08, UI-05).
 function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
+  const fieldId = useId();
   const [value, setValue] = useState(size ?? "");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -52,27 +53,28 @@ function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
     }
   }
   return (
-    <Card title="Business size" description="Used to decide which offers this business can get.">
-      <label className="owner-field">
-        <span>Size</span>
-        <select value={value} onChange={(e) => setValue(e.target.value)} disabled={!canEdit || busy}>
-          <option value="">Not set</option>
-          <option value="small">Small</option>
-          <option value="medium">Medium</option>
-          <option value="large">Large</option>
-        </select>
-      </label>
-      {canEdit && (
-        <div className="ic-actions">
-          {/* secondary: the page's one primary action is in the header (UX-7) */}
-          <button type="button" className="owner-secondary-button" onClick={save} disabled={busy || value === (size ?? "")}>
-            {busy ? "Saving…" : "Save size"}
-          </button>
+    <Section title="Business size" description="Used to decide which offers this business can get.">
+      <div className="tw:flex tw:flex-wrap tw:items-end tw:gap-3">
+        <div className="tw:flex tw:min-w-0 tw:flex-[1_1_180px] tw:flex-col tw:gap-2">
+          <label htmlFor={fieldId} className="tw:text-sm tw:font-medium">Size</label>
+          <select id={fieldId} value={value} onChange={(e) => setValue(e.target.value)} disabled={!canEdit || busy}
+            className="tw:h-[var(--zella-tap-min)] tw:w-full tw:rounded-[var(--zella-radius-control)] tw:border tw:border-input tw:bg-background tw:px-3 tw:text-sm tw:text-foreground tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:disabled:opacity-50">
+            <option value="">Not set</option>
+            <option value="small">Small</option>
+            <option value="medium">Medium</option>
+            <option value="large">Large</option>
+          </select>
         </div>
-      )}
-      {notice && <div className="ic-notice op-gap-top" role="status">{notice}</div>}
-      {error && <div className="owner-form-error op-gap-top" role="alert">{error}</div>}
-    </Card>
+        {canEdit && (
+          // outline: the page's one primary action is in the header (UX-7)
+          <Button type="button" variant="outline" onClick={save} disabled={busy || value === (size ?? "")}>
+            {busy ? "Saving…" : "Save size"}
+          </Button>
+        )}
+      </div>
+      {notice && <p role="status" className="tw:m-0 tw:mt-3 tw:text-sm tw:text-[var(--zella-success)]">{notice}</p>}
+      {error && <p role="alert" className="tw:m-0 tw:mt-3 tw:text-sm tw:text-[var(--zella-danger)]">{error}</p>}
+    </Section>
   );
 }
 

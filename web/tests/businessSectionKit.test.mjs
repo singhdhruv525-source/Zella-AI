@@ -316,3 +316,22 @@ test("People tab: kit tables, emails as the server sent them, the same dialogs a
   assert.match(tab, /setupDone \? edit\("owner", "Add the owner in setup", true\)/);
   assert.doesNotMatch(tab, /owner-table|owner-secondary-button|className="op-|wiz-link-danger|banner-info/);
 });
+
+// ---------------------------------------------------------------- the last old cards: Staff notes and Business size
+test("Staff notes and Business size are kit cards with the same reads, writes, gates and honest states", () => {
+  const notes = src("business/NotesCard.jsx");
+  assert.match(notes, /<Section title="Staff notes"/);
+  assert.match(notes, /<BodyState state="loading"/);
+  assert.match(notes, /<BodyState state="error" title="Staff notes didn't load"[^>]*onRetry=\{list\.reload\}/);
+  assert.match(notes, /<Textarea id=\{fieldId\}/);
+  assert.match(notes, /<Button type="button" variant="outline" size="sm" onClick=\{add\} disabled=\{busy \|\| !draft\.trim\(\)\}>/);
+  assert.doesNotMatch(notes, /owner-secondary-button|owner-form-error|className="op-|wiz-textarea/);
+  const ov = src("business/OverviewTab.jsx");
+  const size = ov.slice(ov.indexOf("function BusinessSizeCard"), ov.indexOf("// ---------------------------------------------------------------- left column"));
+  assert.match(size, /<Section title="Business size"/);
+  assert.match(size, /callOwnerFunction\("business_size_save", \{ businessId, size: value \|\| null, expectedSize: size \?\? null \}\)/);
+  assert.match(size, /disabled=\{!canEdit \|\| busy\}/);
+  assert.match(size, /\{canEdit && \(/);
+  assert.match(size, /disabled=\{busy \|\| value === \(size \?\? ""\)\}/);
+  assert.doesNotMatch(size, /owner-secondary-button|owner-form-error|owner-field|ic-notice/);
+});
