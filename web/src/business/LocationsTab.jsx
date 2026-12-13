@@ -130,6 +130,8 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
   const cardFailed = open.some((l) => reads[l.id] && (reads[l.id].cardError || !reads[l.id].card));
   const openNow = Object.values(cardsById).filter((c) => c.status === "active" && c.open_now?.open).length;
   const waits = Object.values(cardsById).map((c) => waitingView(c.waiting)).filter(Boolean);
+  // a location whose count the server didn't send leaves the total unknown, never a short sum (UX-1)
+  const waitsKnown = Object.values(cardsById).every((c) => waitingView(c.waiting));
   const waitTotal = waits.reduce((n, w) => n + w.total, 0), overdue = waits.reduce((n, w) => n + w.overdue, 0);
   const backfill = waits.find((w) => w.backfill)?.backfill ?? "";
   const pending = (locs.requests?.items ?? []).filter((r) => r.status === "requested");
@@ -181,7 +183,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
         <StatCard label="Live" value={live} note={[setup ? `${setup} setting up` : "", paused ? `${paused} paused` : ""].filter(Boolean).join(", ") || "All live"} />
         {!allRead ? <StatCard label="Open now" value="…" note="Loading" /> : cardFailed ? <StatCard label="Open now" value="Not available" note="Couldn't load" />
           : <StatCard label="Open now" value={openNow} note="Each on its own clock" />}
-        {!allRead ? <StatCard label="Waiting" value="…" note="Loading" /> : cardFailed ? <StatCard label="Waiting" value="Not available" note="Couldn't load" />
+        {!allRead ? <StatCard label="Waiting" value="…" note="Loading" /> : cardFailed || !waitsKnown ? <StatCard label="Waiting" value="Not available" note={cardFailed ? "Couldn't load" : "Not sent for every location"} />
           : <StatCard label="Waiting" value={waitTotal} tone={overdue > 0 ? "danger" : undefined} note={overdue ? `${overdue} overdue` : "Callbacks due and calls needing a person"}>
             {backfill && <span className="tw:text-xs tw:text-muted-foreground">{backfill}</span>}
           </StatCard>}

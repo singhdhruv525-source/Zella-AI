@@ -990,3 +990,9 @@ test("Locations: a field the server didn't send reads Not available, never Not s
   assert.match(t, /if \(!row\) return <span className="tw:text-muted-foreground">Not available<\/span>;/);
   assert.match(t, /<P quiet>\{cardBad \? "Staff couldn't load\." : card \? "Staff isn't available\." : "Loading staff"\}<\/P>/);
 });
+
+test("Locations: the Waiting total is Not available when any location's count wasn't sent, never a short sum (CodeAnt on #816, UX-1)", () => {
+  const t = src("business/LocationsTab.jsx");
+  assert.match(t, /const waitsKnown = Object\.values\(cardsById\)\.every\(\(c\) => waitingView\(c\.waiting\)\);/);
+  assert.match(t, /: cardFailed \|\| !waitsKnown \? <StatCard label="Waiting" value="Not available" note=\{cardFailed \? "Couldn't load" : "Not sent for every location"\} \/>/);
+});
