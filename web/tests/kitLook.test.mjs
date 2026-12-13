@@ -55,7 +55,7 @@ test("focus ring and search field edges are visible in the kit look", () => {
   const [r, g, b, a] = m.slice(1).map(Number);
   const blend = "#" + [r, g, b].map((c) => Math.round(c * a + 255 * (1 - a)).toString(16).padStart(2, "0")).join("");
   assert.ok(ratio(blend, "#FFFFFF") >= 3, `focus ring ${blend} on white`);
-  assert.match(css, /:is\(\.owner-search, \.ba-search\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);/);
+  assert.match(css, /:is\(\.owner-search, \.ba-search, \.zs-search\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);/);
 });
 
 // CodeAnt nitpicks on pull request 801: menu hover is the quiet hover, not the selected fill; older buttons take the
@@ -88,4 +88,11 @@ test("D-285: a tab's count badge is midnight with white text, readable in every 
     const v = (n) => (s.match(new RegExp(`${n}:\\s*(#[0-9A-Fa-f]{6})`)) ?? [])[1];
     assert.ok(ratio(v(fg), v(bg)) >= 4.5, f);
   }
+});
+
+test("CodeAnt on #801: every search field's edge is the control line, Settings' too", () => {
+  // .zs-search (Settings, alert rules) kept the #D9DCE1 hairline, under the 3:1 a control's edge needs (WCAG 1.4.11)
+  const rule = css.match(/:is\(([^)]*)\)\s*\{\s*border-color:\s*var\(--zella-border-strong\);\s*\}/);
+  assert.ok(rule, "the search edge rule");
+  for (const c of [".owner-search", ".ba-search", ".zs-search"]) assert.ok(rule[1].split(",").map((s) => s.trim()).includes(c), c);
 });
