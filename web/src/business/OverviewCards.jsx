@@ -41,9 +41,11 @@ export function GoLiveReadinessCard({ readiness, activation }) {
         </div>
         <div className="bd-golive-progress">
           <strong>{partial ? `${g.done} of the ${g.total} shown done` : `${g.done} of ${g.total} done`}</strong>
-          <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
-            <div style={{ width: `${pct}%` }} />
-          </div>
+          {!partial && (
+            <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
+              <div style={{ width: `${pct}%` }} />
+            </div>
+          )}
         </div>
       </div>
       <div className="op-card-body bd-golive-groups">

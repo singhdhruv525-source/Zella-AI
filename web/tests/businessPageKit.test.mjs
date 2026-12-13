@@ -372,3 +372,8 @@ test("CodeAnt on #804: a paused business (setup finished, not live) says Paused,
   assert.equal(h.edit.label, "Edit setup");
   assert.equal(h.edit.primary, false);
 });
+
+test("CodeAnt on #804: the readiness card shows no progress bar for a partial list", () => {
+  const cards = src("business/OverviewCards.jsx");
+  assert.match(cards, /\{!partial && \(\n\s+<div className="bd-progress" role="progressbar"/);
+});
