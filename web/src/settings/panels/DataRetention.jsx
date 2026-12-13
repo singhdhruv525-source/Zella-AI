@@ -27,7 +27,10 @@ export default function DataRetention({ me }) {
     try { setPreview({ dataClass, data: await call("retention_preview", { dataClass }) }); } catch (e) { setPreview({ dataClass, error: e.message }); }
   }
   return (
-    <LoadState state={state}>{(o) => (
+    <LoadState state={state}>{(o) => {
+      // the periods the policies hold now (owners change them after legal review), never fixed numbers
+      const kept = (c) => { const p = o.policies.find((x) => x.data_class === c); return p ? periodWords(p.days) : "their set period"; };
+      return (
       <>
         <Card title="Retention periods" sub="Proposed from the architecture and pending legal review. While purges are switched on, the daily job removes recordings and transcripts past their period, for kinds that are legally approved.">
           <Table rows={o.policies} rowKey={(p) => p.data_class} columns={[
@@ -88,7 +91,7 @@ export default function DataRetention({ me }) {
           <Confirm title={dialog.switchOn ? "Switch purges on?" : "Switch purges off?"} reason danger={dialog.switchOn} word={dialog.switchOn ? "ENABLE PURGES" : undefined}
             confirmLabel={dialog.switchOn ? "Switch on" : "Switch off"} onClose={() => setDialog(null)}
             onConfirm={async (reason) => { await call("retention_switch_set", { on: dialog.switchOn, reason, confirm: "ENABLE PURGES" }); state.reload(); }}>
-            <p>{dialog.switchOn ? "Manual purge runs still need legal approval of the period and one Zella Voice owner who didn't ask for it to approve each run. The daily job will also remove recordings past 30 days and transcripts past 90 days and purge confirmed account deletions past their 30 days, for kinds that are legally approved." : "No purge can run until it is switched on again."}</p>
+            <p>{dialog.switchOn ? `Manual purge runs still need legal approval of the period and one Zella Voice owner who didn't ask for it to approve each run. The daily job will also remove recordings past ${kept("call_recordings")} and transcripts past ${kept("call_transcripts")} and purge confirmed account deletions past their 30 days, for kinds that are legally approved.` : "No purge can run until it is switched on again."}</p>
           </Confirm>
         )}
         {dialog && "hold" in dialog && (
@@ -105,6 +108,7 @@ export default function DataRetention({ me }) {
           </Confirm>
         )}
       </>
-    )}</LoadState>
+    );
+    }}</LoadState>
   );
 }

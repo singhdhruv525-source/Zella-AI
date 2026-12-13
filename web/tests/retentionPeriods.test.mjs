@@ -16,7 +16,13 @@ test("canceling says records are kept 30 days", () => {
 test("recordings are kept 30 days and transcripts 90 days, said separately", () => {
   assert.match(settings, /\["Call recordings", "Kept 30 days after the call, then deleted automatically once Zella Voice switches automatic deletion on \(after legal review\)"\]/);
   assert.match(settings, /\["Call transcripts", "Kept 90 days after the call, then deleted automatically once Zella Voice switches automatic deletion on \(after legal review\)"\]/);
-  assert.match(retention, /remove recordings past 30 days and transcripts past 90 days/);
+});
+
+test("the purge switch states the periods the policies hold now, not fixed numbers (CodeAnt on #813)", () => {
+  // the owners can change a period after legal review, so the confirmation reads it from the loaded policies
+  assert.match(retention, /const kept = \(c\) => \{ const p = o\.policies\.find\(\(x\) => x\.data_class === c\); return p \? periodWords\(p\.days\) : "their set period"; \};/);
+  assert.match(retention, /remove recordings past \$\{kept\("call_recordings"\)\} and transcripts past \$\{kept\("call_transcripts"\)\}/);
+  assert.doesNotMatch(retention, /remove recordings past 30 days and transcripts past 90 days/);
 });
 
 test("no screen still says a canceled business or a recording is kept 90 days", () => {
