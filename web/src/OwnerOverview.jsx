@@ -181,7 +181,9 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
       </GlanceCard>
 
       <div className="zv tw:grid tw:items-start tw:gap-6 tw:xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <NeedsChips rows={needsYou} status={needsStatus} />
+        <Card className="zv tw:rounded-[var(--zella-radius-lg)] tw:shadow-[var(--zella-shadow-md)]">
+          <CardContent><NeedsChips rows={needsYou} status={needsStatus} /></CardContent>
+        </Card>
         <CallsByIndustry data={ind.status === "ok" ? callsByIndustry(industries, 4) : null} status={industriesState} />
       </div>
       <LocationsOverview s={pilotLocs} onOpenBusiness={onOpenBusiness} />
