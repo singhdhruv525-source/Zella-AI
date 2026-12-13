@@ -2388,3 +2388,15 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
 /* Today's table layout while a refresh reads it again: the last plan, dimmed, marked busy (never shown as current) */
 .td-layout-busy { opacity: 0.6; }
 @media (prefers-reduced-motion: no-preference) { .td-layout-busy { transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1); } }
+
+/* ---------- Touch screens (UX-19): every button and link-button is at least 44px tall and wide ----------
+   The way the shadcn Button does it (pointer-coarse:min-h-[var(--zella-tap-min)]): only (pointer: coarse) changes, so
+   the desktop look stays as it is. html:root:has(.ba-root) keeps it to the CRM (pop-ups it opens outside its root
+   included, the admin dashboard never) and outweighs the smaller sizes it replaces (.ba-btn.sm's 32px, Today's 28px
+   row actions). The phone's sticky main action and the call sheet's primary button keep their 48px. */
+@media (pointer: coarse) {
+  html:root:has(.ba-root) :is(.ba-btn, .ba-icon-btn, .zs-btn, button.ba-link, button.zs-link, .ba-segment button, .td-tabs button, .op-tabs button, .ba-panel-tabs button):not(.pn-action *, .ba-call-primary) {
+    min-height: var(--zella-tap-min);
+    min-width: var(--zella-tap-min);
+  }
+}

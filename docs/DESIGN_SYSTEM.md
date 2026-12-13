@@ -89,7 +89,7 @@ Pages import Zella Voice blocks from `web/src/components/zv/` and shadcn and kit
 | `FormField` | Label, hint, an error that is announced and tied to the control (`UX-18`) |
 | Number card | Label, figure, a change that says what it compares with; a number that didn't load says so, never 0 |
 | Charts (`recharts` via `ui/chart`) | Midnight leads, greys support, coral only for "now"; numbers also shown as text. Supporting bars are the control line grey (`--zella-border-strong`), at least 3:1 on the card (WCAG 1.4.11), never mist (owner, 13 Dec 2026) |
-| Buttons | Primary (midnight), outline, ghost, destructive. 44px on touch screens (`UX-19`) |
+| Buttons | Primary (midnight), outline, ghost, destructive. 44px tall and wide on touch screens (`UX-19`): shadcn buttons with `tw:pointer-coarse:min-h-[var(--zella-tap-min)]`, the CRM's own buttons with one `@media (pointer: coarse)` rule at the end of `BusinessApp.css` |
 
 ## 7. Industries
 
@@ -126,6 +126,7 @@ colours stored per industry (`sql/zella_industry_identity.sql`) are kept as data
 | `web/tests/oneIconSet.test.mjs` | One icon set; animations behind motion-safe |
 | `web/tests/twPrefix.test.mjs` | Every Tailwind class carries `tw:` |
 | `web/tests/industryOnePalette.test.mjs` | Industries drawn in the shared palette |
+| `web/tests/crmTapTargets.test.mjs` | Every CRM button and link-button (`.ba-btn`, `.zs-btn`, link-buttons, segmented and Today tabs) is 44px tall and wide on touch screens (`@media (pointer: coarse)`, `--zella-tap-min`); the desktop sizes stay |
 | `web/tests/oneLook.test.mjs` | One look: no theme attribute, Glass token or Glass stylesheet; every `--zella-*` token read is defined |
 | `tests/browser/foundation.cjs` | The parts rendered: axe, contrast, focus, states, 360px, reduced motion, an old saved look opening in the Zella Voice look |
 
