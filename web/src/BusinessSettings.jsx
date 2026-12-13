@@ -499,7 +499,7 @@ function CurrentPlan({ w, onReload }) {
       {w.cancel_at && !w.cancelled_at && (
         <Card title="Your plan is scheduled to end" sub={`It ends ${when(w.cancel_at)}.`}>
           {w.role === "owner" && <button type="button" className="zs-btn primary" disabled={busy}
-            onClick={async () => { setBusy(true); setKeepError(""); try { const kept = await rpc("zella_owner_continue_plan", { p_business_id: w.id }); if (kept === false) setKeepError("Your plan could not be continued. Please try again."); onReload?.(); } catch (err) { setKeepError(say(err)); } finally { setBusy(false); } }}>Keep my plan</button>}
+            onClick={async () => { setBusy(true); setKeepError(""); try { const kept = await rpc("zella_owner_continue_plan", { p_business_id: w.id }); if (kept !== true) setKeepError("Nothing changed: your plan has no scheduled end any more."); onReload?.(); } catch (err) { setKeepError(say(err)); } finally { setBusy(false); } }}>Keep my plan</button>}
           <Banner tone="error">{keepError}</Banner>
         </Card>
       )}
