@@ -17,7 +17,9 @@ test("Overview reads the three database answers, each with its own loading state
 
 test("Overview is built from the shared parts, top to bottom", () => {
   const o = src("OwnerOverview.jsx");
-  const order = ["<GreetingBand", "\"owner-stat-grid", "<NeedsChips", ">Your industries<", 'title="Blocked from going live"', 'title="Setups in progress"', 'title="Upcoming cancellations"', "<HappeningNow"];
+  // rebuilt from the owner's shadcn UI Kit CRM dashboard (D-281): the numbers in one glance card, calls by industry
+  // beside Needs you, every list in a kit card
+  const order = ["<GreetingBand", "<GlanceCard", "<NeedsChips", "<CallsByIndustry", ">Your industries<", 'title="Blocked from going live"', 'title="Setups in progress"', 'title="Upcoming cancellations"', "<HappeningNow"];
   const at = order.map((s) => o.indexOf(s));
   at.forEach((i, k) => assert.ok(i > 0, `${order[k]} is on the page`));
   assert.deepEqual([...at].sort((a, b) => a - b), at, "in the planned order");
@@ -101,4 +103,15 @@ test("Overview: each setup in progress names the step the wizard opens, as the S
   assert.match(page, /<span className="op-next">\{nextStepNote\(b\.status, resumeFor\(resume, idsKey, b\.id\)\)\}<\/span>/);
   // one next step only: the stage word for a draft is "Draft", never the status ladder's own "next step" beside it
   assert.match(page, /<span>\{b\.industry\}, \{setupDone\(b\.status\) \? stageLabel\(b\.status\) : "Draft"\}, updated \{timeAgo\(b\.updatedAt\)\}<\/span>/);
+});
+
+test("Overview in the shadcn UI Kit layout keeps every read and honest state", () => {
+  const o = src("OwnerOverview.jsx");
+  // the panels are kit cards; the five numbers sit in one card, each still a link only when allowed
+  assert.match(o, /from "@\/components\/ui\/card"/);
+  assert.match(o, /<GlanceCard title="Platform at a glance"/);
+  assert.match(src("admin/overview/Glance.jsx"), /data-section="glance"/);
+  assert.equal((o.match(/<GlanceMetric /g) ?? []).length, 5, "the five numbers");
+  // calls by industry only from a current industry read: a failed or stale read is never today's numbers
+  assert.match(o, /<CallsByIndustry data=\{ind\.status === "ok" \? callsByIndustry\(industries, 4\) : null\} status=\{industriesState\} \/>/);
 });

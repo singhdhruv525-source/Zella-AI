@@ -11,7 +11,12 @@ import { attentionAnswer, needsYouRows, needsYouTotal } from "./admin/needsYou";
 import { LoadNotice, UpdatedAt, useRefreshable } from "./admin/loadState";
 import { emptyText, metric } from "./admin/loadStatus";
 // The one KPI card shared by every admin page (docs/DESIGN_SYSTEM.md).
-import { Metric, rpc } from "./admin/adminOps";
+import { rpc } from "./admin/adminOps";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { GlanceCard, GlanceMetric } from "./admin/overview/Glance.jsx";
+import CallsByIndustry from "./admin/overview/CallsByIndustry.jsx";
+import { callsByIndustry } from "./admin/overview/callsByIndustry.js";
 import { Icon } from "./BusinessUI";
 import GreetingBand from "./admin/spaces/GreetingBand.jsx";
 import NeedsChips from "./admin/spaces/NeedsChips.jsx";
@@ -28,18 +33,17 @@ const ATTENTION_LABELS = {
   setup_failed: "Setup failed",
 };
 
+// A list on the Overview, as a shadcn UI Kit card (D-281). The lists inside keep their shared op-list styles.
 function Panel({ id, title, description, action, children }) {
   return (
-    <section className="owner-panel" id={id}>
-      <div className="owner-panel-heading">
-        <div>
-          <h2>{title}</h2>
-          {description && <p>{description}</p>}
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
+    <Card id={id} className="zv tw:rounded-[var(--zella-radius-lg)] tw:shadow-[var(--zella-shadow-md)]">
+      <CardHeader>
+        <CardTitle className="tw:text-lg"><h2 className="tw:text-lg tw:font-semibold">{title}</h2></CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+        {action && <CardAction>{action}</CardAction>}
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
   );
 }
 
@@ -147,18 +151,18 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   const happeningState = readState(now, "Happening now needs");
 
   return (
-    <section className="owner-page sp-overview">
+    <section className="owner-page sp-overview zv tw:flex tw:flex-col tw:gap-6">
       <div className="owner-page-heading sp-overview-heading">
         <h1>Overview</h1>
         <div className="op-heading-actions">
           <UpdatedAt r={r} />
-          <button type="button" className="owner-secondary-button" onClick={load} disabled={anyLoading}>
+          <Button variant="outline" onClick={load} disabled={anyLoading}>
             {anyLoading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}
-          </button>
+          </Button>
           {onCreateBusiness && (
-            <button type="button" className="owner-primary-button" onClick={onCreateBusiness}>
+            <Button onClick={onCreateBusiness}>
               <Icon name="add" size="sm" />Create business
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -167,16 +171,19 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
 
       <GreetingBand date={shownAt} timeZone={viewerZone()} live={s?.live ?? null} callsToday={ind.status === "ok" ? callsToday : null} waiting={needsComplete ? needsYouCount : null} events={events ?? []} />
 
-      <div className="owner-stat-grid owner-stat-grid--five sp-kpis">
-        <Metric label="Live businesses" value={show(s?.live)} note={`of ${show(s?.totalBusinesses)} businesses`} {...links.businesses} />
-        <Metric label="Setups in progress" value={show(s?.setupsInProgress)} note={`${show(s?.setupComplete)} setup complete`} {...links.drafts} />
-        <Metric label="Calls, last 30 days" value={show(s?.callsLast30Days)} note={aiShare} {...links.calls} />
+      <GlanceCard title="Platform at a glance" description="Every business on Zella Voice. Select a number to open its page.">
+        <GlanceMetric label="Live businesses" value={show(s?.live)} note={`of ${show(s?.totalBusinesses)} businesses`} {...links.businesses} />
+        <GlanceMetric label="Setups in progress" value={show(s?.setupsInProgress)} note={`${show(s?.setupComplete)} setup complete`} {...links.drafts} />
+        <GlanceMetric label="Calls, last 30 days" value={show(s?.callsLast30Days)} note={aiShare} {...links.calls} />
         {/* the one server definition (docs/PRODUCT.md §9.1): live and answering are separate states */}
-        <Metric label="AI receptionists live" value={show(s?.receptionistsLive)} note={typeof s?.receptionistsAnswering === "number" ? `${count(s.receptionistsAnswering)} answered a call in 7 days` : "Answering not available"} {...links.receptionists} />
-        <Metric label="Open support tickets" value={show(s?.openTickets)} note="Open or in progress" {...links.support} />
-      </div>
+        <GlanceMetric label="AI receptionists live" value={show(s?.receptionistsLive)} note={typeof s?.receptionistsAnswering === "number" ? `${count(s.receptionistsAnswering)} answered a call in 7 days` : "Answering not available"} {...links.receptionists} />
+        <GlanceMetric label="Open support tickets" value={show(s?.openTickets)} note="Open or in progress" {...links.support} />
+      </GlanceCard>
 
-      <NeedsChips rows={needsYou} status={needsStatus} />
+      <div className="zv tw:grid tw:items-start tw:gap-6 tw:xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <NeedsChips rows={needsYou} status={needsStatus} />
+        <CallsByIndustry data={ind.status === "ok" ? callsByIndustry(industries, 4) : null} status={industriesState} />
+      </div>
       <LocationsOverview s={pilotLocs} onOpenBusiness={onOpenBusiness} />
 
       <section className="sp-spaces" aria-labelledby="sp-spaces-title">
@@ -199,7 +206,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
           )}
       </section>
 
-      <div className="op-grid">
+      <div className="zv tw:grid tw:items-start tw:gap-6 tw:lg:grid-cols-2">
         <Panel id="blocked-from-going-live" title="Blocked from going live" description="Businesses that can't go live until this is fixed">
           {data?.attention?.length ? (
             <ul className="op-list">
@@ -222,7 +229,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
         <Panel
           title="Setups in progress"
           description="Drafts that still need steps completed"
-          action={<button type="button" className="owner-secondary-button" onClick={() => onNavigate("Businesses")}>All businesses</button>}
+          action={<Button variant="outline" size="sm" className="tw:min-h-[var(--zella-tap-min)]" onClick={() => onNavigate("Businesses")}>All businesses</Button>}
         >
           {data?.inProgress?.length ? (
             <ul className="op-list">
@@ -234,7 +241,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
                     <span className="op-next">{nextStepNote(b.status, resumeFor(resume, idsKey, b.id))}</span>
                   </div>
                   {onContinueSetup ? (
-                    <button type="button" className="owner-secondary-button op-small" onClick={() => onContinueSetup(b.id)}>Continue setup</button>
+                    <Button variant="outline" size="sm" className="tw:min-h-[var(--zella-tap-min)]" onClick={() => onContinueSetup(b.id)}>Continue setup</Button>
                   ) : (
                     <button type="button" className="op-link" onClick={() => onOpenBusiness(b.id)}>View</button>
                   )}
@@ -246,9 +253,9 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
               {emptyText(r, list("inProgress") ? "No setups in progress." : "Not reported.", "the overview")}
               {/* only after an answer that really counts no businesses at all */}
               {onCreateBusiness && s?.totalBusinesses === 0 && (
-                <button type="button" className="owner-primary-button op-gap-top" onClick={onCreateBusiness}>
+                <Button className="tw:mt-3" onClick={onCreateBusiness}>
                   <Icon name="add" size="sm" />Create your first business
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -256,7 +263,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
         </Panel>
       </div>
 
-      <div className="op-grid">
+      <div className="zv tw:grid tw:items-start tw:gap-6 tw:lg:grid-cols-2">
         <Panel title="Upcoming cancellations" description="Memberships that end when the business's current month is over">
           {data?.upcomingCancellations?.length ? (
             <ul className="op-list">
