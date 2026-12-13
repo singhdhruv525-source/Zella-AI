@@ -107,3 +107,14 @@ test("CodeAnt on #811: the Billing tab's time zone reaches the plan change, a fa
   assert.match(dialog, /guard=\{sent \? SENT_GUARD : null\}/);
   assert.match(dialog, /text: "A code was already sent to the owner\. Closing doesn't take it back, and nothing else changes\."/);
 });
+
+test("CodeAnt on #811: the plan options show the subscription's own interval, and dates fall back to the viewer's chosen zone", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const dialog = read("business/PlanChangeDialog.jsx");
+  assert.match(dialog, /setBilling\(data\?\.plan\?\.billing_interval === "yearly" \? "yearly" : "monthly"\)/);
+  assert.match(dialog, /\{usdCents\(p\[billing\]\?\.price_cents\)\} \{billing === "yearly" \? "a year" : "a month"\}/);
+  const lib = read("lib/planChange.js");
+  assert.match(lib, /const zone = zoneIn \?\? viewerZone\(\);/);
+  assert.doesNotMatch(lib, /Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)/);
+});

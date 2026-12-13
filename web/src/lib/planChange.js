@@ -3,6 +3,7 @@
 // state and "who may act" comes from the server's answer (NN-6, BIZ-7). Never a typed price, never Custom offered, and
 // success is said only after the server confirms (UX-2). Tested in web/tests/planChange.test.mjs.
 import { usdCents, zonedText } from "./extraLines.js";
+import { viewerZone } from "./time.js";
 
 const TIER_NAME = { core: "Core", nova: "Nova", apex: "Apex", custom: "Custom" };
 export const tierName = (t) => TIER_NAME[t] ?? "Unknown plan";
@@ -131,7 +132,7 @@ export const validCode = (s) => /^\d{6}$/.test(String(s ?? "").trim());
 export function waitingView(w, zoneIn) {
   if (!w) return null;
   // the business's zone when the caller has it; else the viewer's own, so the time is never dropped
-  const zone = zoneIn ?? (typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : null);
+  const zone = zoneIn ?? viewerZone();
   const from = tierName(w.from_tier), to = tierName(w.to_tier);
   const amount = w.amount_today_minor != null ? usdCents(w.amount_today_minor) : null;
   if (w.direction === "down") return { tone: "info", title: `Switch scheduled: ${from} to ${to}`, text: w.starts_at ? `Starts ${zonedText(w.starts_at, zone)}. Nothing is due now.` : "Nothing is due now.", canSend: false, canCancel: false };

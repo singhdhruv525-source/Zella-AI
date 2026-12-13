@@ -38,6 +38,8 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
   const [plans, setPlans] = useState(null);
   const [plansError, setPlansError] = useState(false);
   const [currentTier, setCurrentTier] = useState("");
+  // the subscription's own billing interval: a tier change keeps it, so the options are priced for it
+  const [billing, setBilling] = useState("monthly");
   const [tier, setTier] = useState("");
   const [started, setStarted] = useState(null); // the phone start's answer
   const [waiting, setWaiting] = useState(null);
@@ -63,6 +65,7 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
       if (!isLive()) return;
       if (error) { setPlansError(true); setPlans([]); setCurrentTier(""); return; }
       setPlans(data?.options?.plans ?? []); setCurrentTier(data?.plan?.tier ?? "");
+      setBilling(data?.plan?.billing_interval === "yearly" ? "yearly" : "monthly");
     });
   }
 
@@ -154,7 +157,7 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
                   <span className="zp-oi" aria-hidden="true"><Icon name="workspace_premium" /></span>
                   <b>{tierName(p.tier)} {p.tier === currentTier && <Tag>Current</Tag>}</b>
                   <input type="radio" name="plan-tier" value={p.tier} checked={tier === p.tier} disabled={p.tier === currentTier} onChange={() => setTier(p.tier)} />
-                  <small>{usdCents(p.monthly?.price_cents)} a month, {Number(p.monthly?.minutes ?? 0).toLocaleString("en-US")} AI minutes</small>
+                  <small>{usdCents(p[billing]?.price_cents)} {billing === "yearly" ? "a year" : "a month"}, {Number(p[billing]?.minutes ?? 0).toLocaleString("en-US")} AI minutes a month</small>
                 </label>
               ))}
             </div>
