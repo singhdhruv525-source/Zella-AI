@@ -3281,6 +3281,8 @@ flowchart LR
 - **REQ-WEB-04** Every page has distinct loading, empty, error, stale, unauthorized and success states.
 - **REQ-WEB-05** Accessibility at WCAG 2.2 AA; 360 px and 1280 px layouts; performance budget per the rulebook (UX-22).
 - **REQ-WEB-06** Design tokens only; one component library; industry terminology everywhere.
+  Since 13 Dec 2026 (D-281) the component library is shadcn/ui with the owner's shadcn UI Kit, mapped to the `--zella-*`
+  tokens through `web/src/styles/shadcn-bridge.css`; see `docs/DESIGN_SYSTEM.md`, "shadcn and the owner's shadcn UI Kit".
 
 ### 18.2 Page specification format
 

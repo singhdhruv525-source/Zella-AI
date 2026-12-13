@@ -1400,6 +1400,22 @@ owner, edge function deploys, the webhook, `zella_payments_switch`) needs the ow
 of #776 are applied, `billing-api`, `billing-webhook` and `billing-worker` have every database function they call
 (35, 18 and 19 calls, by name).
 
+### D-281
+
+**shadcn and the shadcn UI Kit** (owner, 13 Dec 2026: "use our design rule but shadcn plus design skill", "admin
+first", "start"; then "I want you to use shadcn ui kit, I have taken premium of that" and "complete remodel according
+to shadcn ui kit"). New admin and CRM pages are built with shadcn/ui and the owner's shadcn UI Kit (shadcnuikit.com),
+styled only by the Zella Voice tokens through one bridge file, in the approved Zella Voice look. Trade-off (`ARC-10`):
+adds Tailwind CSS 4 and the shadcn parts (one more styling system while older pages keep their CSS) in exchange for a
+complete, maintained component set and the kit's ready-made dashboards. Packages approved by the owner: tailwindcss
+and @tailwindcss/vite 4.3.5, clsx 2.1.1, tailwind-merge 3.7.0, radix-ui 1.8.1, sonner 2.0.8, class-variance-authority
+0.7.1, tw-animate-css 1.4.0; for the kit: recharts 3.11.2, @tanstack/react-table 9.3.1, react-day-picker 10.0.2,
+date-fns 4.4.0, cmdk 1.1.1, vaul 1.1.2. Not taken from the kit: lucide-react (Material Symbols stay, `UX-15`),
+next-themes and the theme customizer (the Appearance setting already chooses the look), its `cn` package, maps and
+flags. Other choices the owner made that day: settings as one row of category tabs with the category's pages in a
+dropdown (D-222, D-225, now to be built); industry words in American English (Color cards, Enrollments, Counselors,
+Travelers), a reviewed database change still to write.
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
