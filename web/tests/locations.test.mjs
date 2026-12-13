@@ -556,7 +556,9 @@ test("Overview: a kept list of fewer than 2 locations whose refresh failed says 
 test("one location's page says when the list couldn't refresh, with Try again, like the list does", () => {
   const tab = src189("business/LocationsTab.jsx");
   const detail = tab.slice(tab.indexOf("export function LocationDetail"), tab.indexOf("function History("));
-  assert.match(detail, /locs\.status === "stale" && \(\s*<div className="lc-warnline" role="status">Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\. <button type="button" className="lc-link" onClick=\{refresh\}>Try again<\/button><\/div>/);
+  // the kit's Notice (owner-approved mock-up, 13 Dec 2026): role status by default, the same words and Try again
+  assert.match(detail, /locs\.status === "stale" && \(\s*<Notice tone="warning" icon="history" action=\{<Button type="button" variant="outline" size="sm" onClick=\{refresh\}>Try again<\/Button>\}>Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\.<\/Notice>/);
+  assert.match(src189("business/kit.jsx"), /<Card role=\{alert \? "alert" : "status"\}/);
 });
 
 // review 6176877194 (major): a Locations eligibility refresh that fails keeps the last confirmed answer, and a confirmed
@@ -922,8 +924,10 @@ test("one location's page says when the list couldn't refresh, with Try again, l
   const { readFileSync } = await import("node:fs");
   const tab = readFileSync(new URL("../src/business/LocationsTab.jsx", import.meta.url), "utf8");
   const detail = tab.slice(tab.indexOf("export function LocationDetail"), tab.indexOf("function History("));
-  assert.match(detail, /locs\.status === "stale" && \(\s*<div className="lc-warnline" role="status">Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\. <button type="button" className="lc-link" onClick=\{refresh\}>Try again<\/button><\/div>/);
-  assert.ok(detail.indexOf('locs.status === "stale"') < detail.indexOf('className={`lc-hero'), "above the location's name");
+  // the kit's Notice (owner-approved mock-up, 13 Dec 2026): role status by default, the same words and Try again
+  assert.match(detail, /locs\.status === "stale" && \(\s*<Notice tone="warning" icon="history" action=\{<Button type="button" variant="outline" size="sm" onClick=\{refresh\}>Try again<\/Button>\}>Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\.<\/Notice>/);
+  assert.match(src189("business/kit.jsx"), /<Card role=\{alert \? "alert" : "status"\}/);
+  assert.ok(detail.indexOf('locs.status === "stale"') < detail.indexOf('data-part="location-hero"'), "above the location's name");
 });
 
 // review thread 4794445581 (PR #189, the same helper): the total stays the same on every page and each page holds what

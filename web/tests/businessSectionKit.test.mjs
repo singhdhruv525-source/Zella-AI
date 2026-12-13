@@ -368,3 +368,44 @@ test("Billing tab: every section and read kept, in kit cards; Needs attention, t
   assert.match(tab, /const Failed = \(\{ what, onRetry \}\) => <BodyState state="error" title=\{what\} detail=\{SECTION_ERROR\} onRetry=\{onRetry\} \/>;/);
   assert.doesNotMatch(tab, /billingTab\.css|className="bt|bt-/);
 });
+
+// ---------------------------------------------------------------- Locations tab
+test("Locations list: a kit table sorted by what needs action, every read state said, the same gates, requests, holds and fold", () => {
+  const tab = src("business/LocationsTab.jsx");
+  const list = tab.slice(tab.indexOf("function LocationRow"), tab.indexOf("function HoldDialog"));
+  assert.match(list, /const shown = sortCards\(open, cardsById\);/);
+  assert.match(list, /<TableHead[^>]*>Location<\/TableHead>/);
+  for (const head of ["Status", "Number", "Today", "Staff", "Go live", "Waiting"]) assert.match(list, new RegExp(`>${head}</TableHead>`), head);
+  // loading, failed and stale each look different; a figure that didn't load says so, never 0 (UX-1)
+  assert.match(list, /locs\.status === "loading"/);
+  assert.match(list, /<BodyState state="error" title="Locations couldn't load" detail="Nothing has changed\." onRetry=\{locs\.reload\}/);
+  assert.match(list, /locs\.status === "stale" && \(/);
+  assert.match(list, /value="Not available" note="Couldn't load"/);
+  // Add location only when the server's allowance says so and the admin can manage; otherwise the server's reason
+  assert.match(list, /\(add\.mode === "included" \|\| add\.mode === "paid"\) && <Button /);
+  assert.match(list, /add\.text &&/);
+  // a row opens its location; the name is the real link for keyboards and new tabs
+  assert.match(list, /const href = `\/businesses\/\$\{businessId\}\/locations\/\$\{l\.id\}`;/);
+  assert.match(list, /href=\{href\}\s*onClick=\{\(e\) => \{ if \(!plainClick\(e\)\) return; e\.preventDefault\(\); onOpen\(l\.id\); \}\}/);
+  assert.match(list, /<details /);
+  assert.match(list, /Closed locations \(\{closed\.length\}\)/);
+  assert.match(list, /canManage && <Button [^>]*onClick=\{\(\) => setCancelReq\(r\)\}>Cancel request<\/Button>/);
+  assert.match(list, /canManage && <Button [^>]*onClick=\{\(\) => setHoldOpen\(h\)\}>Choose for the owner<\/Button>/);
+  assert.doesNotMatch(list, /className="lc-/);
+});
+
+test("One location: kit cards for its page, the same Manage items, next step, settings editors, history and close flow", () => {
+  const tab = src("business/LocationsTab.jsx");
+  const detail = tab.slice(tab.indexOf("export function LocationDetail"), tab.indexOf("function History("));
+  assert.match(detail, /<RowMenu text="Manage" label=\{`Manage \$\{l\.name\}`\} items=\{manage\} \/>/);
+  for (const k of ['"rename"', '"main"', '"pause"', '"resume"', '"close"']) assert.ok(detail.includes(`key: ${k}`), k);
+  assert.match(detail, /run: \(\) => onCloseFlow\(l\.id\)/);
+  assert.match(detail, /const canEdit = canManage && read\?\.settings\?\.can_edit === true && st !== "closed";/);
+  for (const t of ["Hours", "Number and texting", "Greeting", "Transfers", "Location knowledge", "Staff", "Address and time zone"]) assert.match(detail, new RegExp(`title="${t}"`), t);
+  assert.match(detail, /read\?\.goLiveError && <Notice tone="danger" alert/);
+  assert.match(detail, /read\?\.settingsError && <Notice tone="danger" alert/);
+  const history = tab.slice(tab.indexOf("function History("), tab.indexOf("function StaffDialog"));
+  assert.match(history, /<details ref=\{fold\}/);
+  assert.match(history, /The history couldn't load\./);
+  assert.doesNotMatch(detail + history, /className="lc-|className=\{`lc-/);
+});

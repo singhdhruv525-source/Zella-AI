@@ -199,13 +199,16 @@ export function IconRow({ icon, title, badge, children, action }) {
 }
 
 // A row's "more" menu, the kit's dropdown (the header's Manage menu pattern, UX-15): items [{ key, label, detail, danger,
-// disabled, run }], the destructive one last. No items: no button.
-export function RowMenu({ label, items, busy = false }) {
+// disabled, run }], the destructive one last. No items: no button. text: a visible word on the button ("Manage") instead
+// of the icon alone; label is still its accessible name.
+export function RowMenu({ label, items, busy = false, text }) {
   if (!items?.length) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label={label}><Icon name="more_horiz" size="sm" /></Button>
+        {text
+          ? <Button type="button" variant="outline" aria-label={label}>{text}<Icon name="expand_more" size="sm" /></Button>
+          : <Button type="button" variant="ghost" size="icon" aria-label={label}><Icon name="more_horiz" size="sm" /></Button>}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="tw:w-72 tw:max-w-[calc(100vw-32px)]">
         {items.map((it) => (

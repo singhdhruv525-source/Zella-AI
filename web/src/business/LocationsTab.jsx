@@ -3,12 +3,11 @@
 // the small dialogs from Manage. Every number and state comes from the database functions in locationsApi.js; the
 // screens never decide (NN-6, ARC-2). What the server doesn't send yet shows as "Not available yet", never 0 (UX-1).
 // Words: locations.js (pure, tested in web/tests/locations.test.mjs).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Children, useEffect, useMemo, useRef, useState } from "react";
 import { callOwnerFunction } from "../wizard/api";
 import { Icon } from "../BusinessUI";
 import { formatPhone } from "../lib/format.js";
 import { moneyText } from "../lib/money.js";
-import ManageMenu from "./ManageMenu";
 import { AddLocationPopup, LocConfirm, PausePopup } from "./LocationPopups";
 import { Alert, Field } from "../ui/PopupParts";
 import { api, useLocationReads } from "./locationsApi";
@@ -20,27 +19,25 @@ import {
 } from "./locations.js";
 import "./locations.css";
 import { screenZone } from "../lib/time";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { cn } from "@/lib/utils";
+import { BodyState, EmptyBlock, Facts, Notice, RowMenu, Section, StatCard, Timeline } from "./kit";
+import { wentLive } from "./sectionKit.js";
 
 const addressText = (a) => (a ? [a.line1, a.line2, a.city, [a.state, a.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "");
 const timeAt = (ms) => new Date(ms).toLocaleTimeString("en-US", { timeZone: screenZone(), hour: "numeric", minute: "2-digit" });
 
 export function StateTag({ state }) {
-  return <span className={`lc-tag is-${STATE_TONE[state] ?? "neutral"}`}>{STATE_WORD[state] ?? STATE_WORD.unknown}</span>;
+  return <StatusBadge tone={STATE_TONE[state] ?? "neutral"}>{STATE_WORD[state] ?? STATE_WORD.unknown}</StatusBadge>;
 }
 
-function Tile({ label, value, note, need, quiet, small }) {
-  return (
-    <div className={`lc-num${need ? " is-need" : ""}`}>
-      <span>{label}</span>
-      {quiet ? <b className="lc-num-quiet">{value}</b> : <b>{value}</b>}
-      {note && <small>{note}</small>}
-      {small && <small className="lc-small">{small}</small>}
-    </div>
-  );
-}
-
+// the go live steps as a small bar (each step's word is in the cell's text and on the location's page, UX-14)
+const STEP_BAR = { done: "tw:bg-primary", next: "tw:bg-[var(--zella-danger)]", warn: "tw:bg-[var(--zella-warning)]", blocked: "tw:bg-[var(--zella-warning)]" };
 function GoBar({ steps }) {
-  return <span className="lc-gob" aria-hidden="true">{steps.map((s) => <i key={s.key} className={`is-${s.tone}`} />)}</span>;
+  return <span className="tw:mb-1 tw:flex tw:gap-0.5" aria-hidden="true">{steps.map((s) => <i key={s.key} className={cn("tw:h-1.5 tw:min-w-2 tw:flex-1 tw:rounded-full", STEP_BAR[s.tone] ?? "tw:bg-border")} />)}</span>;
 }
 
 // the number's words: how it was chosen (the go-live number step's detail), else whether it is active
@@ -53,34 +50,50 @@ const numberWords = (num, goLive) => {
 // actions (copy, open in a new tab) use its real address
 const plainClick = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
-function LocationCard({ businessId, l, read, mainTz, several, onOpen }) {
+// one row's cell from the location's card read (locations.js cardRows): its words, or "Couldn't load" (UX-1)
+function RowCell({ row, loading }) {
+  if (loading) return <span className="tw:text-muted-foreground">Loading…</span>;
+  if (!row) return <span className="tw:text-muted-foreground">Not set</span>;
+  return (
+    <span className={cn("tw:block tw:min-w-36 tw:whitespace-normal", row.tone === "error" && "tw:font-medium tw:text-[var(--zella-danger)]", row.tone === "hot" && "tw:font-medium tw:text-[var(--zella-danger)]")}>
+      {row.bar && <GoBar steps={row.bar} />}{row.text}{row.small && <span className="tw:block tw:text-xs tw:text-muted-foreground">{row.small}</span>}
+    </span>
+  );
+}
+
+function LocationRow({ businessId, l, read, mainTz, several, onOpen }) {
   const st = stateOf(l);
   // a card read that came back empty is a failed read too: its rows say "Couldn't load", never left out (UX-1)
-  const rows = cardRows({ loc: l, goLive: read?.goLive, goLiveError: Boolean(read?.goLiveError), card: read?.card, cardError: Boolean(read && (read.cardError || !read.card)), mainTz });
+  const rows = read ? cardRows({ loc: l, goLive: read.goLive, goLiveError: Boolean(read.goLiveError), card: read.card, cardError: Boolean(read.cardError || !read.card), mainTz }) : [];
+  const by = Object.fromEntries(rows.map((r) => [r.label, r]));
   const num = l.numbers?.[0];
   const mode = numberWords(num, read?.goLive);
+  const href = `/businesses/${businessId}/locations/${l.id}`;
   return (
-    <article className={`lc-card is-${st}`}>
-      <div className="lc-card-top">
-        <div className="lc-card-chips">
-          <span className="lc-chips"><StateTag state={st} />{several && l.is_main && <span className="lc-tag is-plain">Main</span>}</span>
-          {zoneDiffers(l.time_zone, mainTz) && <span className="lc-tag is-plain">{zoneWord(l.time_zone)}</span>}
-        </div>
-        <a className="lc-card-open" href={`/businesses/${businessId}/locations/${l.id}`} onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); onOpen(l.id); }}>{l.name}</a>
-        <div className="lc-card-num">
-          {num ? <><b>{formatPhone(num.e164)}</b> <span>{mode}</span></> : <span>{mode || "No number yet"}</span>}
-        </div>
-      </div>
-      <dl className="lc-rows">
-        {!read && <div className="lc-row"><dt>Go live</dt><dd><span className="lc-sk" /></dd></div>}
-        {read && rows.map((r) => (
-          <div key={r.label} className="lc-row">
-            <dt>{r.label}</dt>
-            <dd className={r.tone ? `is-${r.tone}` : undefined}>{r.bar && <GoBar steps={r.bar} />}{r.text}{r.small && <small className="lc-small">{r.small}</small>}</dd>
-          </div>
-        ))}
-      </dl>
-    </article>
+    <TableRow className="tw:cursor-pointer" onClick={(e) => { if (e.target.closest("a")) return; onOpen(l.id); }}>
+      <TableCell className="tw:ps-6 tw:py-3 tw:whitespace-normal">
+        <a className="tw:font-medium tw:text-foreground tw:underline-offset-4 tw:hover:underline tw:rounded-sm tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring" href={href}
+          onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); onOpen(l.id); }}>{l.name}</a>
+        <span className="tw:mt-1 tw:flex tw:flex-wrap tw:gap-1">
+          {several && l.is_main && <StatusBadge tone="neutral">Main</StatusBadge>}
+          {zoneDiffers(l.time_zone, mainTz) && <StatusBadge tone="neutral">{zoneWord(l.time_zone)}</StatusBadge>}
+        </span>
+        {/* on a phone the number folds under the name (UX-21) */}
+        <span className="tw:block tw:text-sm tw:text-muted-foreground tw:md:hidden">{num ? formatPhone(num.e164) : mode || "No number yet"}</span>
+      </TableCell>
+      <TableCell><StateTag state={st} /></TableCell>
+      <TableCell className="tw:hidden tw:md:table-cell">
+        {num ? <><span className="tw:block tw:tabular-nums">{formatPhone(num.e164)}</span><span className="tw:block tw:text-sm tw:text-muted-foreground">{mode}</span></> : <span className="tw:text-muted-foreground">{mode || "No number yet"}</span>}
+      </TableCell>
+      <TableCell className="tw:hidden tw:lg:table-cell"><RowCell row={by.Today} loading={!read} /></TableCell>
+      <TableCell className="tw:hidden tw:lg:table-cell"><RowCell row={by.Staff} loading={!read} /></TableCell>
+      <TableCell className="tw:hidden tw:xl:table-cell">
+        <RowCell row={by["Go live"]} loading={!read} />
+        {by.Texting && <span className="tw:block tw:text-sm tw:text-muted-foreground">Texting: {by.Texting.text}</span>}
+      </TableCell>
+      <TableCell className="tw:hidden tw:xl:table-cell"><RowCell row={by.Waiting} loading={!read} /></TableCell>
+      <TableCell className="tw:pe-6"><Icon name="chevron_right" size="sm" className="tw:text-muted-foreground" /></TableCell>
+    </TableRow>
   );
 }
 
@@ -116,98 +129,120 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
   const backfill = waits.find((w) => w.backfill)?.backfill ?? "";
   const pending = (locs.requests?.items ?? []).filter((r) => r.status === "requested");
   const due = (locs.holds?.items ?? []).filter((h) => h.status === "decision_due");
+  // before live the header's Continue setup is the one primary action (UX-7); after live, Add location is
+  const afterLive = wentLive(b);
 
-  const head = (
-    <div className="lc-head">
-      <h2>Locations</h2>
-      <p className="lc-head-sub">
-        {locs.list ? <><b>{open.length} location{open.length === 1 ? "" : "s"}, {live} live.</b> {av ? `${av.plan} includes ${al.included}.` : ""} Sorted by what needs action first.</> : "The business's locations, sorted by what needs action first."}
-      </p>
-      {(add.mode === "included" || add.mode === "paid") && <button type="button" className="owner-primary-button" onClick={() => setAdding(true)}>Add location</button>}
-      {add.text && <p className="lc-head-why">{add.text}{add.mode === "limit" && <> <a className="lc-link" href={`/businesses/${businessId}/billing`}>Open Billing</a></>}</p>}
-    </div>
+  const addButton = (add.mode === "included" || add.mode === "paid") && <Button type="button" size="sm" variant={afterLive ? "default" : "outline"} onClick={() => setAdding(true)}><Icon name="add" size="sm" />Add location</Button>;
+  const description = locs.list
+    ? `${open.length} location${open.length === 1 ? "" : "s"}, ${live} live.${av ? ` ${av.plan} includes ${al.included}.` : ""} Sorted by what needs action first.`
+    : "The business's locations, sorted by what needs action first.";
+  const why = add.text && (
+    <p className="tw:m-0 tw:border-t tw:px-6 tw:py-3 tw:text-sm tw:text-muted-foreground">{add.text}{add.mode === "limit" && <> <a className="tw:font-medium tw:text-foreground tw:underline tw:underline-offset-4" href={`/businesses/${businessId}/billing`}>Open Billing</a></>}</p>
   );
+  const tiles = (cells) => <div className="tw:grid tw:grid-cols-2 tw:gap-4 tw:xl:grid-cols-4">{cells}</div>;
 
   if (locs.status === "loading") {
     return (
-      <div className="lc-stack" aria-busy="true">
-        {head}
-        <div className="lc-nums">{[1, 2, 3, 4].map((i) => <div key={i} className="lc-num"><span className="lc-sk" style={{ width: "60%" }} /><span className="lc-sk lc-sk-big" /></div>)}</div>
-        <div className="lc-grid">{[1, 2].map((i) => <div key={i} className="lc-card lc-card-sk"><span className="lc-sk" style={{ width: "50%" }} /><span className="lc-sk" /><span className="lc-sk" style={{ width: "80%" }} /></div>)}</div>
-        <p className="lc-muted" role="status">Loading locations</p>
+      <div className="tw:flex tw:flex-col tw:gap-4" aria-busy="true">
+        {tiles(["Locations", "Live", "Open now", "Waiting"].map((t) => <StatCard key={t} label={t} value="…" note="Loading" />))}
+        <Section flush title="Locations" description={description}><BodyState state="loading" rows={3} /></Section>
       </div>
     );
   }
   if (locs.status === "error") {
     return (
-      <div className="lc-stack">
-        {head}
-        <div className="lc-nums">{["Locations", "Live", "Open now", "Waiting"].map((t) => <Tile key={t} label={t} value="?" note="Couldn't load" />)}</div>
-        <div className="lc-errline" role="alert">Locations couldn't load. Nothing has changed. <button type="button" className="lc-link" onClick={locs.reload}>Try again</button></div>
+      <div className="tw:flex tw:flex-col tw:gap-4">
+        {tiles(["Locations", "Live", "Open now", "Waiting"].map((t) => <StatCard key={t} label={t} value="Not available" note="Couldn't load" />))}
+        <Section flush title="Locations" description={description}>
+          <BodyState state="error" title="Locations couldn't load" detail="Nothing has changed." onRetry={locs.reload} />
+        </Section>
       </div>
     );
   }
 
   return (
-    <div className="lc-stack">
-      {notice && <div className="lc-toast" role="status"><span>{notice}</span><button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
-      {head}
-      {canManage && requestsNotice(locs.requests) && <div className="lc-warnline" role="status">{requestsNotice(locs.requests)} <button type="button" className="lc-link" onClick={locs.reload}>Try again</button></div>}
-      {locs.status === "stale" && (
-        <div className="lc-warnline" role="status">Couldn't refresh at {timeAt(locs.failedAt)}. Showing what loaded at {timeAt(locs.at)}. <button type="button" className="lc-link" onClick={locs.reload}>Try again</button></div>
+    <div className="tw:flex tw:flex-col tw:gap-4">
+      {notice && <Notice tone="success" action={<Button type="button" variant="ghost" size="sm" onClick={() => setNotice("")}>Dismiss</Button>}>{notice}</Notice>}
+      {canManage && requestsNotice(locs.requests) && (
+        <Notice tone="warning" icon="warning" action={<Button type="button" variant="outline" size="sm" onClick={locs.reload}>Try again</Button>}>{requestsNotice(locs.requests)}</Notice>
       )}
-      <div className="lc-nums">
-        <Tile label="Locations" value={av?.value ?? "?"} note={av?.note ?? "Couldn't load"} />
-        <Tile label="Live" value={live} note={[setup ? `${setup} setting up` : "", paused ? `${paused} paused` : ""].filter(Boolean).join(", ") || "All live"} />
-        {!allRead ? <Tile label="Open now" value="…" note="Loading" /> : cardFailed ? <Tile label="Open now" value="?" note="Couldn't load" />
-          : <Tile label="Open now" value={openNow} note="Each on its own clock" />}
-        {!allRead ? <Tile label="Waiting" value="…" note="Loading" /> : cardFailed ? <Tile label="Waiting" value="?" note="Couldn't load" />
-          : <Tile label="Waiting" value={waitTotal} need={overdue > 0} note={overdue ? `${overdue} overdue` : "Callbacks due and calls needing a person"} small={backfill} />}
-      </div>
+      {locs.status === "stale" && (
+        <Notice tone="warning" icon="history" action={<Button type="button" variant="outline" size="sm" onClick={locs.reload}>Try again</Button>}>
+          Couldn't refresh at {timeAt(locs.failedAt)}. Showing what loaded at {timeAt(locs.at)}.
+        </Notice>
+      )}
+      {tiles(<>
+        <StatCard label="Locations" value={av?.value ?? "Not available"} note={av?.note ?? "Couldn't load"} />
+        <StatCard label="Live" value={live} note={[setup ? `${setup} setting up` : "", paused ? `${paused} paused` : ""].filter(Boolean).join(", ") || "All live"} />
+        {!allRead ? <StatCard label="Open now" value="…" note="Loading" /> : cardFailed ? <StatCard label="Open now" value="Not available" note="Couldn't load" />
+          : <StatCard label="Open now" value={openNow} note="Each on its own clock" />}
+        {!allRead ? <StatCard label="Waiting" value="…" note="Loading" /> : cardFailed ? <StatCard label="Waiting" value="Not available" note="Couldn't load" />
+          : <StatCard label="Waiting" value={waitTotal} tone={overdue > 0 ? "danger" : undefined} note={overdue ? `${overdue} overdue` : "Callbacks due and calls needing a person"}>
+            {backfill && <span className="tw:text-xs tw:text-muted-foreground">{backfill}</span>}
+          </StatCard>}
+      </>)}
       {av && (
-        <div className="lc-allow">
+        <Card className="tw:flex-row tw:flex-wrap tw:items-center tw:gap-3 tw:px-6 tw:py-4 tw:text-sm">
           <b>{av.plan}</b>
-          <span className="lc-slots" aria-hidden="true">
-            {slots.slots.map((s, i) => <i key={i} className={`is-${s}`} />)}
-            {slots.more && <span className="lc-more">{slots.more}</span>}
+          <span className="tw:flex tw:flex-wrap tw:items-center tw:gap-1" aria-hidden="true">
+            {slots.slots.map((s, i) => <i key={i} className={cn("tw:size-3 tw:rounded-sm tw:border", s === "used" ? "tw:border-primary tw:bg-primary" : s === "extra" ? "tw:border-[var(--zella-warning)] tw:bg-[var(--zella-warning)]" : "tw:border-[var(--zella-border-strong)]")} />)}
+            {slots.more && <span className="tw:text-xs tw:text-muted-foreground">{slots.more}</span>}
           </span>
-          <span>{av.strip}</span>
-        </div>
+          <span className="tw:text-muted-foreground">{av.strip}</span>
+        </Card>
       )}
       {pending.map((r) => (
-        <div key={r.id} className="lc-next is-calm">
-          <div><h3>{r.name}: sent for approval</h3>
-            <p>Paid extra location, {moneyText(r.price_cents, r.currency ?? "USD").replace(/\.00$/, "")} a month. Waiting for either Zella Voice owner. Nothing is added or charged until then.</p></div>
-          <div className="lc-next-side"><span className="lc-tag is-warning">Sent for approval</span>
-            {canManage && <button type="button" className="lc-link" onClick={() => setCancelReq(r)}>Cancel request</button>}</div>
-        </div>
+        <Notice key={r.id} tone="info" icon="schedule" title={`${r.name}: sent for approval.`}
+          action={<><StatusBadge tone="warning">Sent for approval</StatusBadge>{canManage && <Button type="button" variant="ghost" size="sm" onClick={() => setCancelReq(r)}>Cancel request</Button>}</>}>
+          Paid extra location, {moneyText(r.price_cents, r.currency ?? "USD").replace(/\.00$/, "")} a month. Waiting for either Zella Voice owner. Nothing is added or charged until then.
+        </Notice>
       ))}
       {due.map((h) => (
-        <div key={h.id} className="lc-next">
-          <div><h3>{h.location_name}'s number: the owner chooses</h3><p>{holdLine(h)}</p></div>
-          {canManage && <button type="button" className="owner-secondary-button" onClick={() => setHoldOpen(h)}>Choose for the owner</button>}
-        </div>
+        <Notice key={h.id} tone="warning" icon="call" title={`${h.location_name}'s number: the owner chooses.`}
+          action={canManage && <Button type="button" variant="outline" size="sm" onClick={() => setHoldOpen(h)}>Choose for the owner</Button>}>
+          {holdLine(h)}
+        </Notice>
       ))}
-      <div className="lc-grid">
-        {shown.map((l) => <LocationCard key={l.id} businessId={businessId} l={l} read={reads[l.id]} mainTz={mainTz} several={open.length > 1} onOpen={onOpen} />)}
-      </div>
-      {open.length === 0 && <p className="lc-muted">No open locations. A business always has one; if none shows, try again.</p>}
-      <details className="lc-fold">
-        <summary>Closed locations ({closed.length})</summary>
-        <div className="lc-list">
-          {closed.length === 0 && <p className="lc-muted">None closed. A closed location's history stays here.</p>}
-          {closed.map((c) => {
-            const hs = (locs.holds?.items ?? []).filter((h) => h.location_id === c.id);
-            return (
-              <div key={c.id} className="lc-li">
-                <div><button type="button" className="lc-link" onClick={() => onOpen(c.id)}><b>{c.name}</b></button>
-                  <small>Closed {c.closed_at ? new Date(c.closed_at).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric" }) : ""}.{" "}
-                    {hs.length ? hs.map(holdLine).join(" ") : locs.holds ? "No number held." : "Number holds couldn't load."}</small></div>
-              </div>
-            );
-          })}
-        </div>
-      </details>
+      <Section flush title="Locations" description={description} action={addButton}>
+        {open.length === 0 ? (
+          <EmptyBlock icon="store" title="No open locations">A business always has one; if none shows, try again.</EmptyBlock>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="tw:ps-6">Location</TableHead><TableHead>Status</TableHead><TableHead className="tw:hidden tw:md:table-cell">Number</TableHead>
+                <TableHead className="tw:hidden tw:lg:table-cell">Today</TableHead><TableHead className="tw:hidden tw:lg:table-cell">Staff</TableHead>
+                <TableHead className="tw:hidden tw:xl:table-cell">Go live</TableHead><TableHead className="tw:hidden tw:xl:table-cell">Waiting</TableHead>
+                <TableHead className="tw:w-14 tw:pe-6"><span className="tw:sr-only">Open</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shown.map((l) => <LocationRow key={l.id} businessId={businessId} l={l} read={reads[l.id]} mainTz={mainTz} several={open.length > 1} onOpen={onOpen} />)}
+            </TableBody>
+          </Table>
+        )}
+        {why}
+      </Section>
+      <Card className="tw:gap-0 tw:py-0">
+        <details className="tw:group">
+          <summary className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:list-none tw:items-center tw:justify-between tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:px-6 tw:py-3 tw:text-sm tw:font-semibold tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:[&::-webkit-details-marker]:hidden">
+            Closed locations ({closed.length})<Icon name="expand_more" size="sm" className="tw:motion-safe:transition-transform tw:group-open:rotate-180" />
+          </summary>
+          <div className="tw:flex tw:flex-col tw:divide-y tw:border-t tw:px-6 tw:py-2 tw:text-sm">
+            {closed.length === 0 && <p className="tw:m-0 tw:py-2 tw:text-muted-foreground">None closed. A closed location's history stays here.</p>}
+            {closed.map((c) => {
+              const hs = (locs.holds?.items ?? []).filter((h) => h.location_id === c.id);
+              return (
+                <div key={c.id} className="tw:py-2">
+                  <Button type="button" variant="link" size="sm" className="tw:h-auto tw:px-0 tw:font-semibold" onClick={() => onOpen(c.id)}>{c.name}</Button>
+                  <span className="tw:block tw:text-muted-foreground">Closed {c.closed_at ? new Date(c.closed_at).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric" }) : ""}.{" "}
+                    {hs.length ? hs.map(holdLine).join(" ") : locs.holds ? "No number held." : "Number holds couldn't load."}</span>
+                </div>
+              );
+            })}
+          </div>
+        </details>
+      </Card>
       {adding && <AddLocationPopup businessId={businessId} b={b} al={al} main={main} open={open} reads={reads} terms={terms}
         onClose={() => setAdding(false)} onDone={() => locs.reload()} check={locs.addCheck ?? null} setCheck={locs.setAddCheck} />}
       {cancelReq && <LocConfirm title={`Cancel the request for ${cancelReq.name}?`} lines={["Nothing was added or charged for it. Canceling ends the request."]} button="Cancel request"
@@ -276,6 +311,10 @@ function SettingDialog({ l, kind, value, terms, onClose, onDone, onUnknown }) {
   );
 }
 
+// a line of a location card's text, and its actions row (only when there is one)
+const P = ({ children, quiet }) => <p className={cn("tw:m-0 tw:mt-2 tw:text-sm tw:first:mt-0", quiet && "tw:text-muted-foreground")}>{children}</p>;
+const Acts = ({ children }) => (Children.toArray(children).length ? <div className="tw:mt-3 tw:flex tw:flex-wrap tw:gap-2">{children}</div> : null);
+
 // ---------------------------------------------------------------------------------------------------------------------
 // One location
 // ---------------------------------------------------------------------------------------------------------------------
@@ -308,6 +347,8 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
   const canEdit = canManage && read?.settings?.can_edit === true && st !== "closed";
   const refresh = () => { setTick(Date.now()); locs.reload(); };
   const done = (text) => { setDialog(null); setNotice(text); refresh(); };
+  // before the business goes live the header's Continue setup is the one primary action (UX-7)
+  const mainVariant = wentLive(b) ? "default" : "outline";
 
   const manage = canManage && st !== "closed" ? [
     { key: "rename", label: "Rename", detail: "Change the name callers and the team see.", run: () => setDialog({ kind: "rename" }) },
@@ -329,18 +370,19 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
       knowledge: () => setDialog({ kind: "knowledge" }), test_call: () => setDialog({ kind: "test_call" }), go_live: () => setDialog({ kind: "go_live" }),
       choose: () => setDialog({ kind: "choose" }), order: () => setDialog({ kind: "order" }) }[v.action];
     const showBtn = act && (v.action === "phone" || canEdit || (canManage && ["test_call", "go_live", "order", "choose"].includes(v.action)));
-    next = <div className="lc-next"><div><h3>{v.title}</h3><p>{v.body}</p></div>{showBtn && <button type="button" className="owner-primary-button" onClick={act}>{v.button}</button>}</div>;
+    next = <Notice tone="warning" icon="flag" title={`${v.title}.`.replace(/\.\.$/, ".")} action={showBtn && <Button type="button" variant={mainVariant} size="sm" onClick={act}>{v.button}</Button>}>{v.body}</Notice>;
   } else if (st === "paused") {
-    next = <div className="lc-next"><div><h3>Paused{l.paused_until ? ` until ${new Date(l.paused_until).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric" })}` : ""}</h3>
-      <p>Callers hear {l.name} is closed for now and can leave a message. No new {terms.appointments}.</p></div>
-      {canManage && <button type="button" className="owner-primary-button" onClick={() => setDialog({ kind: "resume" })}>Resume {l.name}</button>}</div>;
+    next = <Notice tone="warning" icon="pause_circle" title={`Paused${l.paused_until ? ` until ${new Date(l.paused_until).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric" })}` : ""}.`}
+      action={canManage && <Button type="button" variant={mainVariant} size="sm" onClick={() => setDialog({ kind: "resume" })}>Resume {l.name}</Button>}>
+      Callers hear {l.name} is closed for now and can leave a message. No new {terms.appointments}.
+    </Notice>;
   } else if (st === "live") {
-    next = <div className="lc-next is-calm"><div><h3>Answering as {l.name}</h3><p>{l.is_main ? "Main uses the business's own go live checks, on Overview." : "All go live checks are done, including the owner's sign off."}</p></div></div>;
+    next = <Notice tone="success" title={`Answering as ${l.name}.`}>{l.is_main ? "Main uses the business's own go live checks, on Overview." : "All go live checks are done, including the owner's sign off."}</Notice>;
   }
-  const chip = (k) => { const c = settingChip(setting(k)?.state); return c ? <span className={`lc-tag ${c.changed ? "is-changed" : "is-plain-mute"}`}>{c.text}</span> : null; };
+  const chip = (k) => { const c = settingChip(setting(k)?.state); return c ? <StatusBadge tone={c.changed ? "info" : "neutral"}>{c.text}</StatusBadge> : null; };
   const bizLink = (k) => canEdit && setting(k)?.state === "changed_here"
-    ? <button type="button" className="lc-link" onClick={() => setDialog({ kind: "reset", key: k })}>Use the business's setting</button> : null;
-  const editBtn = (k, text) => canEdit ? <button type="button" className="lc-link" onClick={() => setDialog({ kind: k })}>{text}</button> : null;
+    ? <Button type="button" variant="outline" size="sm" onClick={() => setDialog({ kind: "reset", key: k })}>Use the business's setting</Button> : null;
+  const editBtn = (k, text) => canEdit ? <Button type="button" variant="outline" size="sm" onClick={() => setDialog({ kind: k })}>{text}</Button> : null;
   const today = weekdayIn(l.time_zone, now);
   const texting = gl?.steps?.find((s) => s.key === "texting");
   const hoursV = setting("hours")?.value;
@@ -351,89 +393,108 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
   const addr = setting("address")?.value;
 
   return (
-    <div className="lc-stack">
-      <button type="button" className="op-back lc-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Locations</button>
-      {notice && <div className="lc-toast" role="status"><span>{notice}</span><button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
+    <div className="tw:flex tw:flex-col tw:gap-4">
+      <div><Button type="button" variant="ghost" size="sm" className="tw:-ms-2 tw:text-muted-foreground" onClick={onBack}><Icon name="arrow_back" size="sm" />Locations</Button></div>
+      {notice && <Notice tone="success" action={<Button type="button" variant="ghost" size="sm" onClick={() => setNotice("")}>Dismiss</Button>}>{notice}</Notice>}
       {/* the name, state and number here come from the list: a refresh of it that failed is said here too (UX-1) */}
       {locs.status === "stale" && (
-        <div className="lc-warnline" role="status">Couldn't refresh at {timeAt(locs.failedAt)}. Showing what loaded at {timeAt(locs.at)}. <button type="button" className="lc-link" onClick={refresh}>Try again</button></div>
+        <Notice tone="warning" icon="history" action={<Button type="button" variant="outline" size="sm" onClick={refresh}>Try again</Button>}>Couldn't refresh at {timeAt(locs.failedAt)}. Showing what loaded at {timeAt(locs.at)}.</Notice>
       )}
-      <div className={`lc-hero is-${st}`}>
-        <div>
-          <span className="lc-eye">Location</span>
-          <h2>{l.name}</h2>
-          <div className="lc-chips"><StateTag state={st} />{several && l.is_main && <span className="lc-tag is-plain">Main</span>}<span className="lc-tag is-plain">{zoneWord(l.time_zone)}</span></div>
-          <div className="lc-bign">{num ? formatPhone(num.e164) : "No number yet"}</div>
-          {(num || numberChoice) && <div className="lc-hero-sub">{numberWords(num, read?.goLive)}</div>}
+      <Card data-part="location-hero" className="tw:flex-row tw:flex-wrap tw:items-start tw:justify-between tw:gap-4 tw:px-6">
+        <div className="tw:min-w-0 tw:flex-[1_1_260px]">
+          <span className="tw:text-sm tw:text-muted-foreground">Location</span>
+          <h2 className="tw:m-0 tw:text-2xl tw:font-semibold tw:tracking-[-0.025em] tw:break-words">{l.name}</h2>
+          <div className="tw:mt-2 tw:flex tw:flex-wrap tw:gap-1.5"><StateTag state={st} />{several && l.is_main && <StatusBadge tone="neutral">Main</StatusBadge>}<StatusBadge tone="neutral">{zoneWord(l.time_zone)}</StatusBadge></div>
+          <div className="tw:mt-3 tw:text-lg tw:font-semibold tw:tabular-nums">{num ? formatPhone(num.e164) : "No number yet"}</div>
+          {(num || numberChoice) && <div className="tw:text-sm tw:text-muted-foreground">{numberWords(num, read?.goLive)}</div>}
         </div>
-        <div className="lc-hero-acts">
-          <button type="button" className="owner-secondary-button" onClick={refresh}><Icon name="refresh" size="sm" />Refresh</button>
-          <ManageMenu items={manage} id="lc-manage-list" label={`Manage ${l.name}`} />
+        <div className="tw:flex tw:flex-wrap tw:gap-2">
+          <Button type="button" variant="outline" onClick={refresh}><Icon name="refresh" size="sm" />Refresh</Button>
+          <RowMenu text="Manage" label={`Manage ${l.name}`} items={manage} />
         </div>
-      </div>
-      {!read && <div className="lc-stepper" aria-busy="true"><span className="lc-sk" /><p className="lc-muted" role="status">Loading {l.name}</p></div>}
-      {read?.goLiveError && <div className="lc-errline" role="alert">The go live checks couldn't load. Nothing has changed. <button type="button" className="lc-link" onClick={refresh}>Try again</button></div>}
+      </Card>
+      {!read && <Card className="tw:px-6"><BodyState state="loading" rows={2} /><span className="tw:sr-only" role="status">Loading {l.name}</span></Card>}
+      {read?.goLiveError && <Notice tone="danger" alert action={<Button type="button" variant="outline" size="sm" onClick={refresh}>Try again</Button>}>The go live checks couldn't load. Nothing has changed.</Notice>}
       {gl && !gl.main && (
-        <ol className="lc-stepper" aria-label={`Go live checks, ${gl.label}`}>
-          {gl.steps.map((s) => <li key={s.key} className={`is-${s.tone}`}><i /><b>{s.label}</b><span>{s.word}</span></li>)}
-        </ol>
+        <Card className="tw:px-6">
+          <ol className="tw:m-0 tw:grid tw:list-none tw:grid-cols-2 tw:gap-3 tw:p-0 tw:sm:grid-cols-5" aria-label={`Go live checks, ${gl.label}`}>
+            {gl.steps.map((s) => (
+              <li key={s.key} className="tw:flex tw:min-w-0 tw:flex-col tw:gap-1 tw:text-sm">
+                <i className={cn("tw:h-1.5 tw:rounded-full", STEP_BAR[s.tone] ?? "tw:bg-border")} aria-hidden="true" />
+                <b className="tw:font-semibold">{s.label}</b>
+                <span className={cn("tw:text-xs", s.tone === "next" ? "tw:font-semibold tw:text-[var(--zella-danger)]" : s.tone === "warn" || s.tone === "blocked" ? "tw:font-semibold tw:text-[var(--zella-warning)]" : "tw:text-muted-foreground")}>{s.word}</span>
+              </li>
+            ))}
+          </ol>
+        </Card>
       )}
       {next}
-      {st === "setup" && gl && !gl.main && !gl.testCallsOn && gl.next !== "test_call" && !(gl.next === "number" && numberChoice === "forward_unverified") && <div className="lc-warnline">Test call: blocked. The Setup test calls switch is off, so no test call can be placed to {num ? formatPhone(num.e164) : "its number"}. {l.name} can't go live until it's on. Only the two Zella Voice owners switch it on.</div>}
-      {st === "setup" && card?.staff && Number(card.staff.bookable) === 0 && <div className="lc-warnline">No one can be booked at {l.name} yet. It can still go live: it answers and takes messages, with no {terms.appointments} until staff are added.</div>}
-      <div className="lc-nums">
+      {st === "setup" && gl && !gl.main && !gl.testCallsOn && gl.next !== "test_call" && !(gl.next === "number" && numberChoice === "forward_unverified") && <Notice tone="warning" icon="block">Test call: blocked. The Setup test calls switch is off, so no test call can be placed to {num ? formatPhone(num.e164) : "its number"}. {l.name} can't go live until it's on. Only the two Zella Voice owners switch it on.</Notice>}
+      {st === "setup" && card?.staff && Number(card.staff.bookable) === 0 && <Notice tone="warning" icon="person_off">No one can be booked at {l.name} yet. It can still go live: it answers and takes messages, with no {terms.appointments} until staff are added.</Notice>}
+      <div className="tw:grid tw:grid-cols-2 tw:gap-4 tw:xl:grid-cols-4">
         {[["Open now", openV && { value: openV.value, note: openV.note }],
           ["Calls today", callsV && { value: callsV.value, note: st === "setup" ? "Not live yet" : callsV.note }],
           ["Waiting", waitV && { value: waitV.total, note: waitV.overdue ? waitV.overdueText : waitV.text, need: waitV.overdue > 0, small: waitV.backfill }],
           ["Staff", staffV && { value: staffV.value, note: staffV.note }]].map(([label, v]) => (v
-          ? <Tile key={label} label={label} value={v.value} note={v.note} need={v.need} small={v.small} />
-          : <Tile key={label} label={label} value={cardBad ? "?" : "…"} note={cardBad ? "Couldn't load" : "Loading"} />))}
+          ? <StatCard key={label} label={label} value={v.value} note={v.note} tone={v.need ? "danger" : undefined}>{v.small && <span className="tw:text-xs tw:text-muted-foreground">{v.small}</span>}</StatCard>
+          : <StatCard key={label} label={label} value={cardBad ? "Not available" : "…"} note={cardBad ? "Couldn't load" : "Loading"} />))}
       </div>
-      {read?.settingsError && <div className="lc-errline" role="alert">{l.name}'s settings couldn't load. Nothing has changed. <button type="button" className="lc-link" onClick={refresh}>Try again</button></div>}
+      {read?.settingsError && <Notice tone="danger" alert action={<Button type="button" variant="outline" size="sm" onClick={refresh}>Try again</Button>}>{l.name}'s settings couldn't load. Nothing has changed.</Notice>}
       {settings && (
-        <div className="lc-two">
-          <section className="lc-scard"><div className="lc-scard-h"><h3>Hours</h3>{chip("hours")}</div>
-            <div className="lc-week">{weekRows(hoursV, abbr).map((r) => <div key={r.day} className={r.weekday === today ? "is-today" : ""}><span>{r.day}</span>{r.text}{r.weekday === today ? ", today" : ""}</div>)}</div>
-            <p className="lc-muted">Closed days: {closures.length ? closures.map((c) => `${c.starts_on}${c.ends_on !== c.starts_on ? ` to ${c.ends_on}` : ""}${c.label ? ` (${c.label})` : ""}`).join(", ") : "none"}.</p>
-            <p className="lc-muted">When {l.name} is closed, callers hear which location is open nearest and can leave a message for {l.name}.</p>
-            <div className="lc-acts">{bizLink("hours")}</div></section>
-          <section className="lc-scard"><div className="lc-scard-h"><h3>Number and texting</h3></div>
-            <dl className="lc-kv">
-              <div><dt>Number</dt><dd>{num ? formatPhone(num.e164) : "Not yet"}</dd></div>
-              <div><dt>State</dt><dd>{num ? (num.status === "active" ? "Active" : "Not active yet") : "No number"}</dd></div>
-              <div><dt>Texting</dt><dd>{texting ? textingWord({ state: texting.tone === "done" ? "done" : "to_do", detail: texting.detail }) : l.is_main ? "The business's registration" : "Couldn't load"}</dd></div>
-            </dl>
-            <p className="lc-muted">Every location answers on its own number. One texting registration covers all of the business's numbers.</p></section>
-          <section className="lc-scard"><div className="lc-scard-h"><h3>Greeting</h3>{chip("greeting")}</div>
-            {greet ? <p className="lc-bubble">"{greet}"</p> : <p className="lc-muted">No greeting yet.</p>}
-            {l.is_main && <p className="lc-muted">Changing a setting here changes only the Main location. The business's settings are on Configuration.</p>}
-            <div className="lc-acts">{bizLink("greeting")}{editBtn("greeting", "Edit greeting")}</div></section>
-          <section className="lc-scard"><div className="lc-scard-h"><h3>Transfers</h3>{chip("transfers")}</div>
-            {trans?.transfer_number ? <ol className="lc-ol"><li>{formatPhone(trans.transfer_number)}</li>{trans.fallback_number && <li>{formatPhone(trans.fallback_number)}, if nobody answers</li>}</ol> : <p className="lc-muted">No transfer number yet.</p>}
-            <p className="lc-muted">If nobody answers: take a message and create 1 urgent callback.</p>
-            <div className="lc-acts">{bizLink("transfers")}{editBtn("transfers", "Edit transfers")}</div></section>
-          <section className="lc-scard"><div className="lc-scard-h"><h3>Location knowledge</h3>{chip("knowledge")}</div>
-            {Array.isArray(know) && know.length ? <dl className="lc-kv is-stack">{know.map((k) => <div key={k.question}><dt>{k.question}</dt><dd>{k.answer}</dd></div>)}</dl> : <p className="lc-muted">No answers about {l.name} yet. Only answers written here are used for this location.</p>}
-            <div className="lc-acts">{editBtn("knowledge", Array.isArray(know) && know.length ? "Edit location knowledge" : "Add location knowledge")}</div></section>
-          <section className="lc-scard"><div className="lc-scard-h"><h3>Staff</h3></div>
+        <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-2 tw:[&>*]:min-w-0">
+          <Section title="Hours" action={chip("hours")}>
+            <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-1 tw:p-0 tw:text-sm">
+              {weekRows(hoursV, abbr).map((r) => <li key={r.day} className={cn("tw:flex tw:justify-between tw:gap-3", r.weekday === today && "tw:font-semibold")}><span>{r.day}</span><span>{r.text}{r.weekday === today ? ", today" : ""}</span></li>)}
+            </ul>
+            <P quiet>Closed days: {closures.length ? closures.map((c) => `${c.starts_on}${c.ends_on !== c.starts_on ? ` to ${c.ends_on}` : ""}${c.label ? ` (${c.label})` : ""}`).join(", ") : "none"}.</P>
+            <P quiet>When {l.name} is closed, callers hear which location is open nearest and can leave a message for {l.name}.</P>
+            <Acts>{bizLink("hours")}</Acts>
+          </Section>
+          <Section title="Number and texting">
+            <Facts rows={[
+              ["Number", num ? formatPhone(num.e164) : "Not yet"],
+              ["State", num ? (num.status === "active" ? "Active" : "Not active yet") : "No number"],
+              ["Texting", texting ? textingWord({ state: texting.tone === "done" ? "done" : "to_do", detail: texting.detail }) : l.is_main ? "The business's registration" : "Couldn't load"],
+            ]} />
+            <P quiet>Every location answers on its own number. One texting registration covers all of the business's numbers.</P>
+          </Section>
+          <Section title="Greeting" action={chip("greeting")}>
+            {greet ? <blockquote className="tw:m-0 tw:rounded-[var(--zella-radius-control)] tw:border tw:bg-[var(--zella-subtle)] tw:px-3 tw:py-2 tw:text-sm tw:break-words">"{greet}"</blockquote> : <P quiet>No greeting yet.</P>}
+            {l.is_main && <P quiet>Changing a setting here changes only the Main location. The business's settings are on Configuration.</P>}
+            <Acts>{bizLink("greeting")}{editBtn("greeting", "Edit greeting")}</Acts>
+          </Section>
+          <Section title="Transfers" action={chip("transfers")}>
+            {trans?.transfer_number ? <ol className="tw:m-0 tw:ps-5 tw:text-sm"><li>{formatPhone(trans.transfer_number)}</li>{trans.fallback_number && <li>{formatPhone(trans.fallback_number)}, if nobody answers</li>}</ol> : <P quiet>No transfer number yet.</P>}
+            <P quiet>If nobody answers: take a message and create 1 urgent callback.</P>
+            <Acts>{bizLink("transfers")}{editBtn("transfers", "Edit transfers")}</Acts>
+          </Section>
+          <Section title="Location knowledge" action={chip("knowledge")}>
+            {Array.isArray(know) && know.length
+              ? <dl className="tw:m-0 tw:flex tw:flex-col tw:gap-2 tw:text-sm">{know.map((k) => <div key={k.question}><dt className="tw:font-medium">{k.question}</dt><dd className="tw:m-0 tw:break-words tw:text-muted-foreground">{k.answer}</dd></div>)}</dl>
+              : <P quiet>No answers about {l.name} yet. Only answers written here are used for this location.</P>}
+            <Acts>{editBtn("knowledge", Array.isArray(know) && know.length ? "Edit location knowledge" : "Add location knowledge")}</Acts>
+          </Section>
+          <Section title="Staff">
             {staffV ? <>
-              <p>{staffV.text}.{staffV.onlyHere ? ` ${staffV.onlyHere} work only here; the others work at every location.` : " Everyone works at every location."}</p>
-              <p className="lc-muted">Someone who works at two locations can't be booked at both at once.</p>
-            </> : <p className="lc-muted">{cardBad ? "Staff couldn't load." : "Loading staff"}</p>}
-            <div className="lc-acts">{canEdit && <button type="button" className="lc-link" onClick={() => setDialog({ kind: "staff" })}>Change who works here</button>}</div></section>
-          <section className="lc-scard"><div className="lc-scard-h"><h3>Address and time zone</h3>{chip("address")}</div>
-            <p>{addressText(addr) || "No address saved"}</p><p>{zoneWord(l.time_zone)}</p>
-            {differs && <p className="lc-warnline">{zoneWord(l.time_zone)}, not Main's {zoneWord(mainTz)}. Times for {l.name} show {abbr} on admin screens.</p>}
-            <div className="lc-acts">{bizLink("address")}</div></section>
+              <P>{staffV.text}.{staffV.onlyHere ? ` ${staffV.onlyHere} work only here; the others work at every location.` : " Everyone works at every location."}</P>
+              <P quiet>Someone who works at two locations can't be booked at both at once.</P>
+            </> : <P quiet>{cardBad ? "Staff couldn't load." : "Loading staff"}</P>}
+            <Acts>{canEdit && <Button key="staff" type="button" variant="outline" size="sm" onClick={() => setDialog({ kind: "staff" })}>Change who works here</Button>}</Acts>
+          </Section>
+          <Section title="Address and time zone" action={chip("address")}>
+            <P>{addressText(addr) || "No address saved"}</P><P>{zoneWord(l.time_zone)}</P>
+            {differs && <P quiet>{zoneWord(l.time_zone)}, not Main's {zoneWord(mainTz)}. Times for {l.name} show {abbr} on admin screens.</P>}
+            <Acts>{bizLink("address")}</Acts>
+          </Section>
         </div>
       )}
-      <section className="lc-scard"><div className="lc-scard-h"><h3>Waiting at {l.name}</h3></div>
+      <Section title={`Waiting at ${l.name}`} action={<Button type="button" variant="outline" size="sm" onClick={() => onTab("calls")}>See them in Calls</Button>}>
         {waitV ? <>
-          <p className={waitV.overdue ? "lc-hot" : undefined}>{waitV.text}{waitV.overdue ? `, ${waitV.overdueText}` : ""}.</p>
-          {waitV.backfill && <p className="lc-small">{waitV.backfill}</p>}
-          {waitV.total === 0 && st === "setup" && <p className="lc-muted">Callbacks and calls that need a person show here once {l.name} is live.</p>}
-        </> : <p className="lc-muted">{cardBad ? "Couldn't load what's waiting. Nothing has changed." : "Loading"}</p>}
-        <div><button type="button" className="lc-link" onClick={() => onTab("calls")}>See them in Calls</button></div></section>
+          <P><span className={waitV.overdue ? "tw:font-semibold tw:text-[var(--zella-danger)]" : undefined}>{waitV.text}{waitV.overdue ? `, ${waitV.overdueText}` : ""}.</span></P>
+          {waitV.backfill && <P quiet>{waitV.backfill}</P>}
+          {waitV.total === 0 && st === "setup" && <P quiet>Callbacks and calls that need a person show here once {l.name} is live.</P>}
+        </> : <P quiet>{cardBad ? "Couldn't load what's waiting. Nothing has changed." : "Loading"}</P>}
+      </Section>
       <History l={l} abbr={abbr} gen={`${locs.at}:${tick}`} />
 
       {dialog?.kind === "pause" && <PausePopup l={l} b={b} al={locs.allowance} terms={terms} onClose={() => setDialog(null)} onDone={done} onUnknown={refresh} />}
@@ -475,16 +536,20 @@ function History({ l, abbr, gen }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.status, gen]);
   return (
-    <details ref={fold} className="lc-fold" onToggle={(e) => { if (e.currentTarget.open && state.status === "idle") load(null); }}>
-      <summary>History of changes</summary>
-      <div className="lc-list">
-        {state.status === "loading" && !state.items.length && <p className="lc-muted" role="status">Loading the history</p>}
-        {state.status === "error" && <p className="lc-errline" role="alert">The history couldn't load. {state.error} <button type="button" className="lc-link" onClick={() => load(null)}>Try again</button></p>}
-        {state.status === "ready" && !state.items.length && <p className="lc-muted">No changes recorded for {l.name} yet.</p>}
-        {state.items.map((h, i) => { const r = historyRow(h, l.time_zone, abbr); return <div key={`${h.at}${i}`} className="lc-li"><div><b>{r.title}</b><small>{r.meta}</small></div></div>; })}
-        {state.next && <div><button type="button" className="lc-link" disabled={state.status === "loading"} onClick={() => load(state.next)}>{state.status === "loading" ? "Loading…" : "Show older changes"}</button></div>}
-      </div>
-    </details>
+    <Card className="tw:gap-0 tw:py-0">
+      <details ref={fold} className="tw:group" onToggle={(e) => { if (e.currentTarget.open && state.status === "idle") load(null); }}>
+        <summary className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:list-none tw:items-center tw:justify-between tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:px-6 tw:py-3 tw:text-sm tw:font-semibold tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:[&::-webkit-details-marker]:hidden">
+          History of changes<Icon name="expand_more" size="sm" className="tw:motion-safe:transition-transform tw:group-open:rotate-180" />
+        </summary>
+        <div className="tw:flex tw:flex-col tw:gap-2 tw:border-t tw:px-6 tw:py-3 tw:text-sm">
+          {state.status === "loading" && !state.items.length && <p className="tw:m-0 tw:text-muted-foreground" role="status">Loading the history</p>}
+          {state.status === "error" && <p className="tw:m-0 tw:text-[var(--zella-danger)]" role="alert">The history couldn't load. {state.error} <Button type="button" variant="outline" size="sm" onClick={() => load(null)}>Try again</Button></p>}
+          {state.status === "ready" && !state.items.length && <p className="tw:m-0 tw:text-muted-foreground">No changes recorded for {l.name} yet.</p>}
+          {state.items.length > 0 && <Timeline items={state.items.map((h, i) => { const r = historyRow(h, l.time_zone, abbr); return { key: `${h.at}${i}`, title: r.title, meta: r.meta }; })} />}
+          {state.next && <div><Button type="button" variant="outline" size="sm" disabled={state.status === "loading"} onClick={() => load(state.next)}>{state.status === "loading" ? "Loading…" : "Show older changes"}</Button></div>}
+        </div>
+      </details>
+    </Card>
   );
 }
 
