@@ -40,6 +40,16 @@ function SaveStatus() {
 
 export function AppearancePanel() {
   const look = useAppearance();
+  // WAI-ARIA radio group: one tab stop (the chosen one); arrow keys move and choose, wrapping at the ends
+  const radioKeys = (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const radios = [...e.currentTarget.parentElement.querySelectorAll("[role=radio]")];
+    const next = radios[(radios.indexOf(e.currentTarget) + step + radios.length) % radios.length];
+    next.focus();
+    updateAppearance({ sidebar: next.dataset.value });
+  };
   return (
     <>
       <Banner>
@@ -53,6 +63,7 @@ export function AppearancePanel() {
         <div className="zs-look-grid" role="radiogroup" aria-label="Sidebar">
           {SIDEBAR.map((o) => (
             <button key={o.key} type="button" role="radio" aria-checked={sidebarMode(look) === o.key}
+              tabIndex={sidebarMode(look) === o.key ? 0 : -1} onKeyDown={radioKeys} data-value={o.key}
               className={`zs-look ${sidebarMode(look) === o.key ? "on" : ""}`} onClick={() => updateAppearance({ sidebar: o.key })}>
               <strong>{o.label}</strong>
               <small>{o.text}</small>

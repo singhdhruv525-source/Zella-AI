@@ -79,8 +79,9 @@ From the kit's dashboard shell (`components/zv/AppShell.jsx` on the shadcn sideb
 
 Pages import Zella Voice blocks from `web/src/components/zv/` and shadcn and kit parts from `web/src/components/ui/`.
 Tailwind and the shadcn bridge are one stylesheet, `web/src/styles/kit.css`, loaded only for the admin dashboard and the
-CRM (`web/src/kitLoad.js`; `<KitStyles>` in `web/src/KitStyles.jsx` waits for it), so customer link pages ship without
-it (`UX-22`). A page that uses `tw:` classes must render inside one of those two apps.
+CRM (`web/src/kitLoad.js`; `<KitStyles>` in `web/src/KitStyles.jsx` waits for it), and for the `/dev/` pages in
+development only, so customer link pages ship without it (`UX-22`). A page that uses `tw:` classes must render inside
+one of those two apps (or a `/dev/` page).
 
 | Part | Rule |
 | --- | --- |

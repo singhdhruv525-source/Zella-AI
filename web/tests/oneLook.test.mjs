@@ -50,3 +50,28 @@ test("CodeAnt on #809: the coral accent and the top bar's fill come from the Zel
   assert.match(read("styles/crm-look.css"), /html:root:has\(\.ba-root\) \{ --crm-accent: var\(--zella-live\); \}/);
   assert.match(read("styles/phone-nav.css"), /html:root \.pn-top \{ background: color-mix\(in srgb, var\(--zella-bg\) 92%, transparent\);/);
 });
+
+test("CodeAnt on #809: CRM link buttons, name buttons, picker results and sidebar items are 44px on touch screens too", () => {
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  const rule = css.match(/@media \(pointer: coarse\) \{\n  html:root:has\(\.ba-root\) :is\(([^)]*)\)/)[1];
+  for (const sel of ["a.ba-link", ".ba-namebtn", ".ba-picklist button", ".ba-nav-item", ".ba-nav-group"]) assert.ok(rule.includes(sel), sel);
+});
+
+test("CodeAnt on #809: inline link and name buttons get a box on touch screens so their 44px height applies", () => {
+  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
+  assert.match(css, /html:root:has\(\.ba-root\) :is\(a\.ba-link, \.ba-namebtn:not\(\.strong\)\) \{ display: inline-flex; align-items: center; \}/);
+});
+
+test("CodeAnt on #809: a newer appearance change invalidates the save already on its way, so it can't clear unsynced", () => {
+  const src = readFileSync(new URL("../src/appearance.js", import.meta.url), "utf8");
+  const fn = src.slice(src.indexOf("function saveToAccount("), src.indexOf("async function writeAccount("));
+  assert.match(fn, /saveRun\+\+;/);
+});
+
+test("CodeAnt on #809: the Sidebar choice is a radio group with one tab stop and arrow keys, and a visible focus ring", () => {
+  const panel = readFileSync(new URL("../src/settings/AppearancePanel.jsx", import.meta.url), "utf8");
+  assert.match(panel, /tabIndex=\{sidebarMode\(look\) === o\.key \? 0 : -1\}/);
+  assert.match(panel, /onKeyDown=\{radioKeys\}/);
+  const css = readFileSync(new URL("../src/settings/settings.css", import.meta.url), "utf8");
+  assert.match(css, /\.zs-look:focus-visible \{ outline: none; box-shadow: var\(--zella-focus\); \}/);
+});

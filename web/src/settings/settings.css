@@ -189,7 +189,7 @@
 .zs-look { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--zs-border); border-radius: 12px; background: transparent; color: var(--zs-text); text-align: left; font: inherit; cursor: pointer; }
 .zs-look:hover { border-color: var(--zs-border-strong); }
 .zs-look.on { border-color: var(--zs-accent); box-shadow: 0 0 0 2px var(--zs-accent-soft); }
-.zs-look:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--zs-accent-soft); }
+.zs-look:focus-visible { outline: none; box-shadow: var(--zella-focus); }
 .zs-look small { color: var(--zs-muted); font-size: 12px; }
 .zs-bg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .zs-bg-actions .zs-hint { margin: 0; }

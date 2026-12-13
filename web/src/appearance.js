@@ -84,6 +84,7 @@ function saveToAccount(p, { now = false } = {}) {
   clearTimeout(saveTimer);
   if (!owner) return;   // not signed in yet: only this browser keeps it
   unsynced = true;
+  saveRun++;   // a save already on its way is now stale: it can't mark this newer choice saved (CodeAnt on #809)
   writeLocal(current);
   setSaveState({ status: "pending", error: "" });
   // quick changes in a row: only the last one is saved

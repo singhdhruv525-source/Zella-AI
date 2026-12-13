@@ -96,7 +96,7 @@ async function review(browser, name) {
     await page.waitForTimeout(2500);
   }
   const results = [];
-  const dir = path.join(OUT, `${name}${process.env.BUSINESS ? "-" + process.env.BUSINESS.slice(-1) : ""}${MOBILE ? "-mobile" : ""}`);
+  const dir = path.join(OUT, `${name}${process.env.BUSINESS ? "-" + process.env.BUSINESS.replace(/[^\w-]/g, "") : ""}${MOBILE ? "-mobile" : ""}`);
   fs.mkdirSync(dir, { recursive: true });
   for (const route of persona.routes()) {
     if (ONLY && !route.includes(ONLY)) continue;
