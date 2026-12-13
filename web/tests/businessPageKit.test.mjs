@@ -333,3 +333,16 @@ test("CodeAnt on #804: an alert's badge follows its saved severity (info is neut
   assert.match(cards, /const ALERT_TONE = \{ urgent: "danger", warning: "warning", info: "neutral" \};/);
   assert.match(cards, /<StatusBadge tone=\{ALERT_TONE\[a\.severity\] \?\? "neutral"\}>\{humanize\(a\.severity\)\}<\/StatusBadge>/);
 });
+
+test("CodeAnt on #804: the See all dialog says a partial list is only the checks shown to this admin", () => {
+  const ov = src("business/OverviewTab.jsx");
+  assert.match(ov, /<DialogDescription className="tw:sr-only">\{partial \? "Only the go live checks shown to you, as the server reported them\. Some aren't shown to you\." : "Every go live check for this business, as the server reported it\."\}<\/DialogDescription>/);
+});
+
+test("CodeAnt on #804: the Go live readiness card in the dialog never counts a partial list as the whole", () => {
+  const cards = src("business/OverviewCards.jsx");
+  const card = cards.slice(cards.indexOf("export function GoLiveReadinessCard("), cards.indexOf("export function GoLiveReadinessCard(") + 2200);
+  assert.match(card, /const partial = !list;/);
+  assert.match(card, /<p>\{partial \? "Some go live checks aren't shown to you, so this isn't the full list\." : goLiveSummary\(g\)\}/);
+  assert.match(card, /<strong>\{partial \? `\$\{g\.done\} of the \$\{g\.total\} shown done` : `\$\{g\.done\} of \$\{g\.total\} done`\}<\/strong>/);
+});
