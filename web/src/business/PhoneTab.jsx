@@ -24,7 +24,7 @@ export function ConnectionsCard({ connections, numbers, calendar, fallback, acti
   if (!connections || !connections.available || !connections.state) {
     return (
       <Section title="Connections">
-        <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Connection checks aren't switched on yet. Ask the Zella Voice team.</p>
+        <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Connection checks didn't load, or aren't switched on yet. Refresh to try again, or ask the Zella Voice team.</p>
       </Section>
     );
   }

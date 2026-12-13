@@ -269,7 +269,7 @@ test("AI receptionist tab: the kit's Settings layout, Edit in setup on each card
   assert.match(tab, /<ToDo todo=\{sectionTodo\(checks, "receptionist"\)\}/);
   assert.match(tab, /canManage && !isCancelled && !setupDone && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => onOpenSetup\(b\.id\)\}>Continue setup<\/Button>/);
   assert.match(tab, /<Facts missingBadge=\{before\}/);
-  assert.match(tab, /<StatusBadge key="status" tone=\{r\.status === "active" \? "success" : "neutral"\}>\{r\.status === "active" \? "Live" : "Off, not connected"\}<\/StatusBadge>/);
+  assert.match(tab, /<StatusBadge key="status" tone=\{r\.status === "active" \? "success" : "neutral"\}>\{r\.status === "active" \? "Live" : r\.status === "missing" \? "Not set up" : "Off, not connected"\}<\/StatusBadge>/);
   // the language and voice panels stay the Settings panels they are (shared with the business's Settings)
   assert.match(tab, /<LanguagesCard businessId=\{businessId\} onSaved=\{\(\) => setLanguagesSaved\(\(n\) => n \+ 1\)\} \/>/);
   assert.match(tab, /<VoicePanel key=\{languagesSaved\} businessId=\{businessId\} \/>/);
@@ -801,4 +801,26 @@ test("CodeAnt on #816: small fixes on the Billing, automations, add ons and clos
   assert.match(src("admin/BusinessAddons.jsx"), /onClick=\{\(\) => \{ setWant\(\{\}\); setKeep\(\[\]\); setReason\(""\); setNumbers\(\[\]\); \}\}/);
   // moving callbacks needs businesses.manage, like every other step of closing
   assert.match(src("business/LocationClose.jsx"), /disabled=\{busy \|\| !canManage \|\| moveReason\.trim\(\)\.length < 3\} onClick=\{\(\) => moveItems\(false\)\}/);
+});
+
+test("CodeAnt on #816: Yesterday is the calendar day before, even across a clock change", async () => {
+  const { callWhen } = await import("../src/business/sectionKit.js");
+  // Nov 1, 2026 in New York is 25 hours long (fall back). Late that evening, 24 hours earlier is still Nov 1, yet a call
+  // on Oct 31 is yesterday
+  const now = Date.parse("2026-11-02T04:30:00Z");   // 11:30 PM EST, Nov 1
+  assert.equal(callWhen("2026-11-01T03:00:00Z", "America/New_York", now), "Yesterday, 11:00 PM");   // Oct 31, 11 PM EDT
+  assert.equal(callWhen("2026-11-01T05:00:00Z", "America/New_York", now), "Today, 1:00 AM");
+  // a sign in on Oct 31 is yesterday too
+  const { lastSeen } = await import("../src/business/sectionKit.js");
+  assert.equal(lastSeen("2026-11-01T03:00:00Z", "America/New_York", now), "Yesterday");
+});
+
+test("CodeAnt on #816: a failed read is said as not loaded, and a receptionist not set up says so", () => {
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const close = src("business/LocationClose.jsx");
+  assert.match(close, /locs\.status === "error" \? "The location didn't load\. Nothing was changed\."/);
+  assert.match(close, /\{locs\.status === "error" && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => locs\.reload\(\)\}>Try again<\/Button>\}/);
+  // business_detail can't tell a failed connections read from one not switched on: the words cover both
+  assert.match(src("business/PhoneTab.jsx"), /Connection checks didn't load, or aren't switched on yet\. Refresh to try again, or ask the Zella Voice team\./);
+  assert.match(src("business/ReceptionistTab.jsx"), /r\.status === "active" \? "Live" : r\.status === "missing" \? "Not set up" : "Off, not connected"/);
 });

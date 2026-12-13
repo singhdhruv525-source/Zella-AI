@@ -97,7 +97,8 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
 
   if (!l) {
     return <section className="owner-page zv"><Notice tone={locs.status === "loading" ? "info" : "danger"} alert={locs.status !== "loading"}
-      action={<Button type="button" variant="outline" size="sm" onClick={onBack}>Back</Button>}>{locs.status === "loading" ? "Loading the location…" : "This location isn't open, or you can't see it. Nothing was changed."}</Notice></section>;
+      action={<span className="tw:flex tw:gap-2">{locs.status === "error" && <Button type="button" variant="outline" size="sm" onClick={() => locs.reload()}>Try again</Button>}<Button type="button" variant="outline" size="sm" onClick={onBack}>Back</Button></span>}>
+      {locs.status === "loading" ? "Loading the location…" : locs.status === "error" ? "The location didn't load. Nothing was changed." : "This location isn't open, or you can't see it. Nothing was changed."}</Notice></section>;
   }
   const word = l.name;
   // text: words for the toast, or a function of what the server answered

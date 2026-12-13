@@ -46,7 +46,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
       <SettingsLayout sections={sections} label="AI receptionist sections" note="Changes are made in setup and reach the next call.">
         <Section id="bd-rc-identity" title="Identity and voice" description="How the AI receptionist introduces itself." action={edit("receptionist", "Edit in setup", true)}>
           <Facts missingBadge={before} rows={[
-            ["Status", <StatusBadge key="status" tone={r.status === "active" ? "success" : "neutral"}>{r.status === "active" ? "Live" : "Off, not connected"}</StatusBadge>],
+            ["Status", <StatusBadge key="status" tone={r.status === "active" ? "success" : "neutral"}>{r.status === "active" ? "Live" : r.status === "missing" ? "Not set up" : "Off, not connected"}</StatusBadge>],
             ["Name", r.name, true],
             ["Personality", cap(r.personality)],
             ["Language", voice.language ? label(voice.language) : ""],

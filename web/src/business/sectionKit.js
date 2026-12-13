@@ -68,6 +68,8 @@ export function sectionTodo(checks, section) {
 // what happened as a sentence, the status as Answered, Transferred, Missed or No answer, the length in whole minutes.
 const dayKey = (ms, tz) => new Date(ms).toLocaleDateString("en-CA", { timeZone: tz });
 const clockText = (ms, tz) => new Date(ms).toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+// the calendar day before a YYYY-MM-DD key (a day can be 23 or 25 hours, so never "24 hours ago")
+const dayBefore = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10); };
 const zoneOf = (tz) => { try { new Date().toLocaleString("en-US", { timeZone: tz }); return tz; } catch { return "America/New_York"; } };
 export function callWhen(at, tz = "America/New_York", now = Date.now()) {
   const t = at ? new Date(at).getTime() : NaN;
@@ -75,7 +77,7 @@ export function callWhen(at, tz = "America/New_York", now = Date.now()) {
   const z = zoneOf(tz || "America/New_York");
   const day = dayKey(t, z);
   if (day === dayKey(now, z)) return `Today, ${clockText(t, z)}`;
-  if (day === dayKey(now - 864e5, z)) return `Yesterday, ${clockText(t, z)}`;
+  if (day === dayBefore(dayKey(now, z))) return `Yesterday, ${clockText(t, z)}`;
   const sameYear = day.slice(0, 4) === dayKey(now, z).slice(0, 4);
   const date = new Date(t).toLocaleDateString("en-US", { timeZone: z, month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
   return `${date}, ${clockText(t, z)}`;
@@ -327,7 +329,7 @@ export function lastSeen(at, tz = "America/New_York", now = Date.now()) {
   if (!Number.isFinite(t)) return "Never";
   const z = zoneOf(tz || "America/New_York");
   if (dayKey(t, z) === dayKey(now, z)) return "Today";
-  if (dayKey(t, z) === dayKey(now - 864e5, z)) return "Yesterday";
+  if (dayKey(t, z) === dayBefore(dayKey(now, z))) return "Yesterday";
   return new Date(t).toLocaleDateString("en-US", { timeZone: z, month: "short", day: "numeric", year: "numeric" });
 }
 
