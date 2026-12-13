@@ -111,3 +111,15 @@ test("the Admin home row names five number cards (owner, 13 Dec 2026: Open suppo
   assert.match(row, /a row of 5 number cards/);
   assert.match(row, /Open support tickets/);
 });
+
+test("CodeAnt on #801: shadcn fields take the 10px control corner, not rounded-md's 8px", () => {
+  // DESIGN_SYSTEM.md: 10px for buttons, fields and menus; rounded-md is var(--radius) - 2px, so 8px in this look
+  const rule = css.match(/:is\(([^)]*\[data-slot=input\][^)]*)\)\s*\{\s*border-radius:\s*var\(--zella-radius-control\);/);
+  assert.ok(rule, "a rule for the shadcn fields");
+  for (const s of ["[data-slot=input]", "[data-slot=select-trigger]", "[data-slot=textarea]"]) assert.ok(rule[1].includes(s), s);
+});
+
+test("CodeAnt on #801: the moodboard's chart is an image to screen readers, so its label is read", () => {
+  const html = readFileSync(new URL("../../docs/superpowers/specs/moodboard-kit-zella.html", import.meta.url), "utf8");
+  assert.match(html, /<div class="chart" role="img" aria-label="Calls by day, Sunday highest">/);
+});
