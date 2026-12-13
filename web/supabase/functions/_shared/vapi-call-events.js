@@ -32,6 +32,23 @@ function seconds(m) {
   return Number.isFinite(a) && Number.isFinite(b) && b >= a ? Math.round((b - a) / 1000) : null;
 }
 
+// Whether the caller said anything (D-286): true when the provider's message list has a caller ("user") turn with words,
+// false when it has turns but none from the caller, null (unknown) when there is no message list. Read from
+// artifact.messages (UserMessage.message) and artifact.messagesOpenAIFormatted (role "user", content), and the same lists
+// on the message or the call object; the transcript is not parsed (its format is not part of the schema). Only this
+// boolean leaves the function: never any words. The database's zella_caller_spoke(jsonb) applies the same rule to the
+// provider's call record when a lost report is reconciled.
+export function callerSpoke(...holders) {
+  const lists = [];
+  for (const h of holders) {
+    if (!isObj(h)) continue;
+    for (const l of [h.messages, h.messagesOpenAIFormatted]) if (Array.isArray(l)) lists.push(l);
+  }
+  const words = (v) => (typeof v === 'string' ? /\S/.test(v) : Array.isArray(v) ? v.length > 0 : false);
+  if (lists.some((l) => l.some((e) => isObj(e) && e.role === 'user' && (words(e.message) || words(e.content))))) return true;
+  return lists.some((l) => l.length > 0) ? false : null;
+}
+
 export function planCallEvent(message) {
   const m = o(message);
   const call = o(m.call);
@@ -75,7 +92,8 @@ export function planCallEvent(message) {
       p_started_at: iso(m.startedAt || call.startedAt), p_ended_at: iso(m.endedAt || call.endedAt),
       p_seconds: secs, p_reason: reasonRaw.slice(0, 80), p_summary: sum || null,
       p_recording_url: typeof rec === 'string' && /^https:\/\//.test(rec) ? rec.slice(0, 1000) : null,
-      p_transcript: typeof tr === 'string' ? tr.slice(0, 60000) : null, p_wants_callback: ask } };
+      p_transcript: typeof tr === 'string' ? tr.slice(0, 60000) : null, p_wants_callback: ask,
+      p_caller_spoke: callerSpoke(art, m, o(call.artifact), call) } };
   }
 
   // a call Zella Voice placed (a callback or a follow-up task)

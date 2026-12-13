@@ -286,6 +286,7 @@ Not found (no record anywhere).
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
 | [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
 | [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
+| [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
 | [D-290](#d-290) | 13 Dec 2026 | Decided (built, switched off, not applied) | Only the business owner changes the plan, in the web CRM or by phone after a code check; upgrades start when paid (the provider's prorated amount, no setup fee difference); downgrades from the period end, cancellable; a plan version is written only when it takes effect | `claude/owner-plan-change`: `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`; `docs/PAYMENTS_ARCHITECTURE.md` §6.6b; `docs/ARCHITECTURE.md` §17.1b |
 
 ## Each decision
@@ -1464,6 +1465,32 @@ unchanged: one server-paged read, `zella_admin_businesses_page`.
 midnight text on coral). A tab's count badge (`.zt-badge.is-count`) is small text, and white on coral read only about
 3.3:1, under the 4.5:1 it needs. It now uses the midnight action token behind the text on primary token, in every look.
 Coral (`--zella-live`) stays for what is selected or live.
+
+### D-286
+
+**"A call counts as answered when a person answered it, or when the AI actually handled it"** (owner, 13 Dec 2026),
+with the owner's answers the same day: record whether the caller spoke and never count a silent caller; a system error
+after a real conversation is not answered (it gets a callback); "yes, fix all three" (the answer rate, the CRM's
+Answered filter and labels, the health and KPI functions). The Overview counted every inbound call (`ai_handled` is
+set when a call row is made; `answered_at` is only the AI's pickup), and `zella_business_metrics` and
+`zella_check_kpis` could never see a missed call (`NN-11`, `UX-1`). Built: one function, `zella_call_answered`
+(`ARC-7`): inbound, ended, `completed`, the caller not silent, and either the transfer put through or the AI handled it
+(the caller spoke, longer than the missed-call line, an end reason that is missing or one of the provider's normal
+endings). Unknown is not answered. The fact `calls.caller_spoke` is a boolean from the provider's message list (never
+the words), written by a 13 argument `zella_record_inbound_call` and by reconciliation; older rows without it count
+only when a transfer was put through. Part 2 puts every reader on it, the CRM and admin web labels included. Built and
+tested on isolated copies only; applying the two files and deploying `voice-rules` and the n8n Call Results workflow
+each need the owner's approval (`NN-4`, `DEC-1`). Details: `docs/superpowers/specs/2026-12-13-answered-call-definition.md`.
+Number: D-281 to D-285 are not in this file on `main` but are in use or reserved by other open work, so this is D-286.
+Then, also 13 Dec 2026, the owner's answers to the two remaining questions:
+- **greeting hang-ups count as missed; silent calls don't.** A greeting hang-up is a call the caller ended
+  (`customer-ended-call`) within twice the missed-call line, without a word. It becomes `missed` through the existing
+  missed-call trigger, so it takes the usual missed-call path, with every check. A caller who never spoke but did not
+  hang up quickly starts no automatic contact. A hidden number gets a staff note, never a callback; this also fixed a
+  hidden-number missed call making its report fail;
+- **the answer rate counts only finished calls.**
+
+`sql/zella_business_clock.sql` stays before part 2 in the order (a technical choice).
 
 ### D-287
 

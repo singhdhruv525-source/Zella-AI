@@ -249,8 +249,12 @@ test("emergency acknowledgement within 15 minutes (AP9)", () => {
 });
 
 test("a call's result in words; failure reasons read as words, never codes", () => {
-  assert.deepEqual(callResult({ status: "completed" }), { word: "Answered", tone: "ok" });
-  assert.deepEqual(callResult({ status: "answered" }), { word: "Answered", tone: "ok" });
+  // "Answered" only from the server's flag (D-286, owner 13 Dec 2026): a completed call without it never claims it, and
+  // status "answered" is a picked-up call still going
+  assert.deepEqual(callResult({ status: "completed", answered: true }), { word: "Answered", tone: "ok" });
+  assert.deepEqual(callResult({ status: "completed", answered: false }), { word: "Not answered", tone: "grey" });
+  assert.deepEqual(callResult({ status: "completed" }), { word: "Ended", tone: "grey" });
+  assert.deepEqual(callResult({ status: "answered" }), { word: "In progress", tone: "grey" });
   assert.deepEqual(callResult({ status: "failed" }), { word: "Failed", tone: "red" });
   assert.deepEqual(callResult({ status: "missed" }), { word: "Missed", tone: "amb" });
   assert.deepEqual(callResult({ status: "completed", transfer_status: "failed" }), { word: "Transfer didn't connect", tone: "amb" });
