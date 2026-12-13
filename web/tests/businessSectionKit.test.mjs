@@ -335,3 +335,36 @@ test("Staff notes and Business size are kit cards with the same reads, writes, g
   assert.match(size, /disabled=\{busy \|\| value === \(size \?\? ""\)\}/);
   assert.doesNotMatch(size, /owner-secondary-button|owner-form-error|owner-field|ic-notice/);
 });
+
+// ---------------------------------------------------------------- Billing tab
+test("Billing tab: every section and read kept, in kit cards; Needs attention, the pop ups, the phone folds and owner only costs", () => {
+  const tab = src("business/BillingTab.jsx");
+  // the same reads, each with its own loading and error
+  for (const r of ["zella_admin_business_billing", "zella_billing_overview", "zella_admin_billing_next_bill", "zella_payments_live", "zella_admin_disputes",
+    "zella_admin_billing_payments", "zella_owner_billing_costs", "zella_admin_billing_timeline", "zella_admin_card_reminder", "zella_admin_document_link"]) assert.ok(tab.includes(`"${r}"`), r);
+  // every section, in the approved order
+  const order = ["<Standing ", "<Attention ", "<MonthlyBill ", "<BusinessAddons ", "<Usage ", "<OwnerCosts ", "<Payments ", "<Extras ", "<Timeline "];
+  const at = order.map((x) => tab.indexOf(x));
+  assert.ok(at.every((i, k) => i > 0 && (k === 0 || i > at[k - 1])), `sections in order: ${at}`);
+  // the pop ups and their gates
+  assert.match(tab, /<ConfirmPopup title="Queue the card reminder\?"/);
+  assert.match(tab, /\{p\.reminder && manager && /);
+  assert.match(tab, /<ConfirmPopup title=\{`Open \$\{doc\.label\.toLowerCase\(\)\} \$\{doc\.ref\}\?`\}/);
+  assert.match(tab, /\{deciding && <Decide /);
+  // the owner only box: no box at all for anyone the server refuses (O3)
+  assert.match(tab, /if \(c\.data\?\.notAllowed\) return null;/);
+  assert.match(tab, /Zella Voice owners only/);
+  // phones: the sections below the band and Needs attention fold (MA5)
+  assert.match(tab, /const q = "\(max-width: 640px\)";/);
+  assert.match(tab, /collapsible && narrow/);
+  assert.match(tab, /<details /);
+  // plan names from the one list, never written here; Change plan opens the setup step as before
+  assert.match(tab, /tierLabel\(plan\.tier\)/);
+  assert.doesNotMatch(tab, /charAt\(0\)\.toUpperCase\(\)/);
+  assert.match(tab, /edit\("plan", hasPlan \? "Change plan" : "Choose a plan", true\)/);
+  // before live: the strip says nothing is charged yet, from the server's payment check only
+  assert.match(tab, /\{!afterLive && <ToDo todo=\{sectionTodo\(checks, "billing"\)\}/);
+  // a failed part says what failed, that nothing changed, with Try again; never the server's text
+  assert.match(tab, /const Failed = \(\{ what, onRetry \}\) => <BodyState state="error" title=\{what\} detail=\{SECTION_ERROR\} onRetry=\{onRetry\} \/>;/);
+  assert.doesNotMatch(tab, /billingTab\.css|className="bt|bt-/);
+});

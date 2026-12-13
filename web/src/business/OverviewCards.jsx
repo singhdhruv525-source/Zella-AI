@@ -165,8 +165,8 @@ export function GrantPack({ businessId, onGranted }) {
   }
   return (
     <>
-      {done && <span className="op-muted" role="status">{done}</span>}
-      <button type="button" className="owner-secondary-button op-small" onClick={start}>Grant a pack</button>
+      {done && <span className="tw:text-sm tw:text-muted-foreground" role="status">{done}</span>}
+      <Button type="button" variant="outline" size="sm" onClick={start}>Grant a pack</Button>
       {open && (
         <ActionConfirm title="Grant a pack?" body="The pack's allowance is added to this period's balances. It isn't charged." button="Grant pack"
           reason={{ min: 5, max: 500 }} ready={Boolean(code)}
