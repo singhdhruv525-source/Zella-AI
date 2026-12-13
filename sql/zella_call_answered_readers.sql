@@ -165,7 +165,11 @@ declare
    ],
    [
     "round(100.0 * (select count(*) from public.calls where direction = 'inbound' and created_at >= v_from and created_at < v_to\n                                                                       and (answered_at is not null or status = 'completed')) / (r ->> 'inbound')::int, 1)",
-    "round(100.0 * (r ->> 'answered')::int / (r ->> 'inbound')::int, 1)"
+    "round(100.0 * (r ->> 'answered')::int / nullif((r ->> 'inbound_ended')::int, 0), 1)"
+   ],
+   [
+    "'inbound', count(*) filter (where direction = 'inbound'),",
+    "'inbound', count(*) filter (where direction = 'inbound'),\n    'inbound_ended', count(*) filter (where direction = 'inbound' and ended_at is not null),"
    ]
   ]
  },
@@ -176,6 +180,14 @@ declare
   ],
   "optional": false,
   "edits": [
+   [
+    "select count(*) filter (where c.created_at >= now() - interval '24 hours'),",
+    "select count(*) filter (where c.created_at >= now() - interval '24 hours' and c.ended_at is not null),   /* D-286: ended calls only */"
+   ],
+   [
+    "count(*) filter (where c.created_at < now() - interval '24 hours'),",
+    "count(*) filter (where c.created_at < now() - interval '24 hours' and c.ended_at is not null),"
+   ],
    [
     "count(*) filter (where c.created_at >= now() - interval '24 hours' and c.status in ('answered', 'completed')),",
     "count(*) filter (where c.created_at >= now() - interval '24 hours' and public.zella_call_answered(c.direction, c.status, c.ended_at, c.duration_seconds, c.transfer_status, c.ai_handled, c.metadata ->> 'ended_reason', c.caller_spoke, (select public.zella_call_answered_min_seconds()))),"

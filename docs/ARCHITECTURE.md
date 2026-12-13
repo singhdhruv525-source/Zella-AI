@@ -1743,7 +1743,10 @@ reads it from the provider's message list and passes only the boolean to the 13 
 `zella_reconcile_call` takes it from the provider's record through `zella_caller_spoke(jsonb)`. Readers:
 `calls_view.answered` (the CRM's labels and "Answered" filter, `zella_calls_page`, `zella_inbox_page`), the admin
 Overview, the AI and phone call list, detail, search and answer rate, `zella_business_metrics`, `zella_check_kpis`,
-`zella_check_milestones` and the performance review. Details, edge cases, speed and owner questions:
+`zella_check_milestones` and the performance review. The answer rate is answered out of ended calls. A greeting
+hang-up (the caller ended it within twice the missed-call line without a word) is `missed` through the missed-call
+trigger, so it takes the usual missed-call path; a caller who never spoke otherwise starts no automatic contact; a
+hidden number gets a staff note, never a callback. Details, edge cases and speed:
 `docs/superpowers/specs/2026-12-13-answered-call-definition.md`.
 
 ### 12.2 Missed-call journey

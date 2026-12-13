@@ -243,7 +243,10 @@ begin
   select (e ->> 'calls_today')::int into c from jsonb_array_elements(z.summary -> 'industries') e where (e ->> 'industry_id')::uuid = (select industry_id from public.businesses where id = 'cccccccc-0000-4000-8000-0000000000c3');
   if a is distinct from 6 or b is distinct from 1 or c is distinct from 0 then raise exception 'Overview answered today: A %, B %, C % (want 6, 1, 0)', a, b, c; end if;
   if (z.voice ->> 'answered')::int <> 7 then raise exception 'voice overview answered %', z.voice ->> 'answered'; end if;
-  if (z.voice ->> 'answer_rate')::numeric <> round(100.0 * 7 / (select count(*) from public.calls where direction = 'inbound'), 1) then raise exception 'answer rate %', z.voice ->> 'answer_rate'; end if;
+  -- the rate is answered out of ended calls (owner, 13 Dec 2026): the call still in progress (a9) is left out
+  if (z.voice ->> 'inbound_ended')::int <> (select count(*) from public.calls where direction = 'inbound' and ended_at is not null)
+     or (z.voice ->> 'inbound_ended')::int >= (z.voice ->> 'inbound')::int
+     or (z.voice ->> 'answer_rate')::numeric <> round(100.0 * 7 / (select count(*) from public.calls where direction = 'inbound' and ended_at is not null), 1) then raise exception 'answer rate %', z.voice ->> 'answer_rate'; end if;
   if exists (select 1 from jsonb_array_elements(z.calls -> 'rows') e where (e ->> 'answered')::boolean is distinct from pg_temp.answered((select external_call_id from public.calls where id = (e ->> 'id')::uuid))) then
     raise exception 'zella_admin_calls answered flag wrong';
   end if;
@@ -256,7 +259,7 @@ begin
   end if;
   if (z.detail8 #>> '{call,answered}')::boolean is not false or (z.detail2 #>> '{call,answered}')::boolean is not true then raise exception 'call detail answered flag'; end if;
 end $$;
-select 'PASS admin: Overview answered today A 6, B 1, C 0; AI and phone answered 7 and the answer rate from it; the call list and detail carry the definition''s answered flag; the list also says when each call started';
+select 'PASS admin: Overview answered today A 6, B 1, C 0; AI and phone answered 7 and the answer rate from it, out of ended calls only; the call list and detail carry the definition''s answered flag; the list also says when each call started';
 do $$
 declare s jsonb; h jsonb;
 begin
@@ -266,8 +269,14 @@ begin
   end if;
   h := public.zella_aiphone_today('c4000000-0000-0000-0000-000000000001');
   if (h #>> '{hero,answer_rate,answered}')::int <> 7 then raise exception 'aiphone today answered %', h #>> '{hero,answer_rate,answered}'; end if;
+  -- its denominator: ended calls only; a9 (still in progress) is not one of them
+  if (h #>> '{hero,answer_rate,calls}')::int <> (select count(*) from public.calls where direction = 'inbound' and created_at >= now() - interval '24 hours'
+                                                    and ended_at is not null and status in ('answered', 'completed', 'missed', 'failed'))
+     or exists (select 1 from public.calls where external_call_id = 'a9' and ended_at is not null) then
+    raise exception 'aiphone today calls %', h #>> '{hero,answer_rate,calls}';
+  end if;
 end $$;
-select 'PASS AI and phone Today counts 7 answered in the last 24 hours, and the call search carries the flag';
+select 'PASS AI and phone Today counts 7 answered in the last 24 hours out of ended calls only, and the call search carries the flag';
 
 -- the business page's Calls tabs: zella_admin_calls(..., p_filter) answered, transferred or missed; the earlier
 -- argument list still works unchanged (BE-8)
@@ -357,6 +366,70 @@ do $$ begin
   end if;
 end $$;
 select 'PASS "answered its first call" is for a business with an answered call (A), not one whose only call was a greeting hang-up (C)';
+
+-- greeting hang-ups are missed (owner, 13 Dec 2026) and take the usual missed-call path; silent calls are not
+select set_config('request.jwt.claims', '', true);
+do $$
+declare greet int; silent int;
+begin
+  -- the fixture's greeting hang-ups (a3 4 s, b2 2 s, c1 3 s: caller ended, never spoke) are missed now, with a callback
+  if exists (select 1 from public.calls where external_call_id in ('a3', 'b2', 'c1') and status <> 'missed') then
+    raise exception 'a greeting hang-up is not missed: %', (select string_agg(external_call_id || '=' || status, ', ') from public.calls where external_call_id in ('a3', 'b2', 'c1'));
+  end if;
+  if (select count(*) from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id in ('a3', 'b2', 'c1') and b.reason = 'missed_call' and b.created_by = 'system') <> 3 then
+    raise exception 'greeting hang-ups without their missed-call callback';
+  end if;
+  -- the silent caller ended by the assistant (a8) and the provider's silence timeout (a18) are not missed and get nothing
+  if exists (select 1 from public.calls c where c.external_call_id in ('a8', 'a18') and (c.status = 'missed' or exists (select 1 from public.callbacks b where b.call_id = c.id))) then
+    raise exception 'a silent call was made missed or got a callback';
+  end if;
+  -- the change in counts on the fixture: missed calls with the old rule (nothing spoken, at most 6 s, no transcript) and now
+  select count(*) into greet from public.calls where status = 'missed' and caller_spoke is false and metadata ->> 'ended_reason' = 'customer-ended-call';
+  if greet <> 3 then raise exception 'greeting hang-ups made missed: %', greet; end if;
+end $$;
+select 'PASS greeting hang-ups (a3, b2, c1) are missed with their missed-call callback; silent calls (a8 assistant goodbye, a18 provider timeout) are not and get nothing';
+select 'PASS fixture counts: missed ' || (select count(*) from public.calls where status = 'missed' and direction = 'inbound') || ' (was '
+       || (select count(*) from public.calls where status = 'missed' and direction = 'inbound') - 3 || ' before the greeting rule: + a3, b2, c1); answered unchanged at 7';
+-- the checks still apply: a new greeting hang-up from a caller who opted out of calls, one from a hidden number, one in range
+insert into public.automations (business_id, name, trigger_type, status, trigger_config) values
+  ('aaaaaaaa-0000-4000-8000-0000000000a1', 'Missed-call follow-up', 'missed_call_follow_up', 'active', '{"channel": "call"}');
+insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source)
+values ('aaaaaaaa-0000-4000-8000-0000000000a1', public.zella_digits('+15555550190'), 'call', 'transactional', 'opted_out', 'staff');
+do $$
+declare t0 timestamptz := now() - interval '3 minutes'; n text := '+15550001000'; pn text := 'vapi-pn-A'; v jsonb; sms_before int := (select count(*) from public.sms_messages);
+begin
+  perform pg_temp.picked('g1', n, pn, '+15555550190', t0);   -- opted out of calls
+  perform pg_temp.report('g1', n, pn, '+15555550190', t0, 5, 'customer-ended-call', null, 'AI: Thank you for calling.', false);
+  perform pg_temp.picked('g2', n, pn, '+15555550191', t0);   -- may be called
+  perform pg_temp.report('g2', n, pn, '+15555550191', t0, 9, 'customer-ended-call', null, 'AI: Thank you for calling.', false);
+  perform pg_temp.picked('g3', n, pn, null, t0);   -- hidden number
+  perform pg_temp.report('g3', n, pn, null, t0, 4, 'customer-ended-call', null, 'AI: Thank you for calling.', false);
+  perform pg_temp.picked('g4', n, pn, '+15555550192', t0);   -- 30 s: not a greeting hang-up, the caller just never spoke
+  perform pg_temp.report('g4', n, pn, '+15555550192', t0, 30, 'customer-ended-call', null, 'AI: Thank you for calling.', false);
+  if exists (select 1 from public.calls where external_call_id in ('g1', 'g2', 'g3') and status <> 'missed')
+     or (select status from public.calls where external_call_id = 'g4') = 'missed' then
+    raise exception 'greeting hang-ups: %', (select string_agg(external_call_id || '=' || status, ', ') from public.calls where external_call_id like 'g_');
+  end if;
+  -- the hidden number: no callback, a staff note only, and the report recorded (before, the callback refused and took it down)
+  if exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'g3')
+     or not exists (select 1 from public.staff_notifications x join public.calls c on c.id = x.entity_id where c.external_call_id = 'g3' and x.kind = 'missed_call_hidden_number') then
+    raise exception 'hidden number: a callback or no staff note';
+  end if;
+  -- the callbacks are the usual work items, scheduled through the contact window (never "now"), and the claim checks consent
+  update public.callbacks b set due_at = now() - interval '1 minute' from public.calls c where c.id = b.call_id and c.external_call_id in ('g1', 'g2');
+  v := public.zella_claim_callbacks(10);
+  if (select b.status || '/' || b.outcome from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'g1') <> 'cancelled/do_not_contact'
+     or exists (select 1 from jsonb_array_elements(v) e where e ->> 'contact_number' = '+15555550190') then
+    raise exception 'the opted-out caller was not stopped: %', (select b.status || '/' || coalesce(b.outcome, '') from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'g1');
+  end if;
+  if (select b.status from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'g2') = 'cancelled' then
+    raise exception 'the caller who may be called was cancelled';
+  end if;
+  if (select count(*) from public.sms_messages) <> sms_before then raise exception 'a text was sent outside the usual path'; end if;
+end $$;
+select 'PASS a greeting hang-up (5 s, 9 s) is missed and gets the usual missed-call work item; 30 s without a word is not a greeting hang-up';
+select 'PASS the checks still apply: the opted-out caller''s callback is cancelled at claim (do_not_contact, never dialled; NN-8), the other is kept for the contact window; no text outside the usual path';
+select 'PASS a hidden number''s hang-up: no callback, a staff note only, and its report is recorded (it used to fail with NO_CONTACT)';
 
 -- who may run what
 set local role authenticated;

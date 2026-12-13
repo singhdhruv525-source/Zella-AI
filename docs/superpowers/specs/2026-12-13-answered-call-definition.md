@@ -129,7 +129,7 @@ the database files.
 | A failed transfer, then the AI carried on and took a callback | yes |
 | A lost report reconciled from the provider's record, whose list has the caller's words | yes |
 | No end reason, the caller spoke | yes |
-| Greeting hang-up (4 s, never spoke) | no |
+| Greeting hang-up (4 s, never spoke) | no; it is missed and gets the missed-call callback |
 | A silent caller ended by the assistant's own goodbye (`assistant-ended-call`, 66 s, never spoke) | no |
 | A 3-minute conversation dropped by a system error (`pipeline-error-...`) | no; it has a callback |
 | A line the provider closed (`phone-call-provider-closed-websocket`), 40 s | no |
@@ -161,8 +161,8 @@ the database files.
 | Admin `zella_admin_calls` | `created_at` only (when the call was recorded) | also `started_at` (when it started); fields added, none renamed (`BE-8`); the web will prefer it (another branch) |
 | Admin `zella_admin_calls` filters | none for answered | new last argument `p_filter` (default null, so every earlier call works unchanged): `answered` (the definition), `transferred` (`transfer_status = 'connected'`), `missed` (`status = 'missed'`); anything else is `BAD_FILTER`. For the business page's Calls tabs (All, Answered, Transferred, Missed) |
 | Admin `aiPhone.js` `callResult` | completed = "Answered" | the flag; the "completed" chip says "Completed" |
-| `zella_admin_voice_overview` `answered`, `answer_rate` | `answered_at is not null or status = 'completed'` | the definition; the rate reuses the count (one scan instead of two) |
-| `zella_aiphone_today` answer rate | status `answered` or `completed` | the definition |
+| `zella_admin_voice_overview` `answered`, `answer_rate` | `answered_at is not null or status = 'completed'`, out of all inbound calls | the definition, out of ended inbound calls (`inbound_ended`, new); one scan instead of two |
+| `zella_aiphone_today` answer rate | status `answered` or `completed`, out of all calls | the definition, out of ended calls |
 | `zella_business_metrics` `missed` | `answered_at is null and not ai_handled` (never true) | `status = 'missed'` |
 | `zella_business_metrics` `handled_by_ai` | `ai_handled` (every call) | `ai_handled` and answered |
 | `zella_check_kpis` missed calls | the same never-true filter | `status = 'missed'` (production's version or `sql/zella_business_clock.sql`'s) |
@@ -210,23 +210,68 @@ This leaves the rest of each function byte for byte, and lets `zella_check_kpis`
 `calls_view` can't lose a column in place. Its rollback makes it again from its earlier text, with its options, grants
 and comment, and makes `zella_call_row` (whose argument is the view's row) again exactly.
 
+## Greeting hang-ups are missed; silent calls are not (owner, 13 Dec 2026)
+
+A **greeting hang-up** is an inbound call where all of these hold:
+- the report has arrived;
+- the caller ended it (end reason exactly `customer-ended-call`);
+- the caller never said a word (`caller_spoke` false, from the provider's message list);
+- it lasted at most twice the missed-call line (12 s by default);
+- it was not put through to a person and nobody was asked for.
+
+The greeting ("Thank you for calling {business}. How can I help you?") takes about 3 to 5 seconds, so 12 seconds
+covers a hang-up during it or right after, before the AI could help. Twice the line keeps one setting in charge.
+
+**How:** the missed-call trigger (`zella_call_integrity_trg`) now also sets `status = 'missed'` for these calls. That
+is the existing classification, so the call takes the usual COM-13 path:
+- `zella_calls_to_callbacks` makes the missed-call callback work item, its time moved into the contact window;
+- `zella_claim_callbacks` applies every check at call time: business active, do-not-contact and the call opt-out
+  (`NN-8`), message-only mode, the contact window.
+
+There is no new contact path. The trigger catches the call when its fact arrives, because the report's writer records
+`caller_spoke` in a second update of the same row.
+
+**Not missed:**
+- a call where the caller never spoke but did not hang up quickly: the assistant's silence goodbye, the provider's
+  silence timeout, or a caller who stayed silent 30 seconds and hung up. These start no automatic contact;
+- a call whose fact is unknown (older reports). Calling someone because of a guess would break `P4`.
+
+**Hidden numbers:** a missed call with no digits and no customer gets no automated callback; the team gets a note
+(`missed_call_hidden_number`). The same applies to a caller with a hidden number who asked for a person
+(`needs_person_hidden_number`). Before this, `zella_create_callback` refused such a call (`NO_CONTACT`), and the error
+took the whole call report down with it: the report was lost, and reconciliation failed the same way. That was found
+while testing this rule and is fixed in the same edit.
+
+**Counts on the test fixture:**
+- missed calls: 9, 3 more than under the old rule (the greeting hang-ups a3, b2 and c1);
+- answered: unchanged at 7;
+- the 30-second silent caller (g4), the assistant's silence goodbye (a8) and the provider's silence timeout (a18) stay
+  not missed, with no callback.
+
+**What the tests do not show:**
+- *The missed-call text (REQ-MC-10).* No applied database code sends it today: its automation
+  (`sql/zella_automation_foundation.sql`) is not applied. So a greeting hang-up gets exactly what any missed call gets
+  today, the callback work item, and no text is sent outside that (tested).
+- *Spam and "verify before calling back".* These are not checks in `zella_claim_callbacks`; they apply as they do to
+  every missed call.
+
+## The answer rate counts only finished calls (owner, 13 Dec 2026)
+
+`zella_admin_voice_overview` adds `inbound_ended` (a new field; BE-8), and `answer_rate` is answered divided by it.
+`zella_aiphone_today`'s `calls` and its rate count only ended calls. Calls ringing or in progress are left out.
+
 ## The Calls tabs: why Missed is the missed status
 
 "Missed" is `status = 'missed'`, the missed-call rule's own classification (`zella_call_integrity_trg`, the report's
 no-answer, the sweep): a call nobody picked up, or one that ended within the missed-call line with nothing said. It is
 what starts the missed-call callback (`COM-13`) and what every other "missed" count reads. "Inbound, ended and not
 answered" would also take in a conversation dropped by a system error (already handed to a person with an urgent
-callback), a silent caller, voicemail and a greeting hang-up that the rule left `completed`: calling all of those
-"missed" would disagree with the callbacks the system actually starts. Missed and Answered can never overlap: answered
+callback), a silent caller and voicemail: calling all of those "missed" would disagree with the callbacks the system
+actually starts. Greeting hang-ups are now `missed` themselves (above). Missed and Answered can never overlap: answered
 needs status `completed`, missed is status `missed`. Transferred overlaps Answered by design (a transfer put through is
 an answered call); a call that is neither answered nor missed shows only under All.
 
-## Owner questions
+## Order
 
-1. `sql/zella_business_clock.sql` (pending) refuses `zella_check_kpis` and `zella_performance_review` once part 2 has
-   changed them. Apply it first (the deploy order says so), or have it accept part 2's versions when it is rebuilt.
-2. The answer rate's denominator still includes calls in progress (all inbound calls in the window). Keep that, or
-   count only finished calls?
-3. A greeting hang-up or a silent caller is neither Answered nor Missed (it shows only under All). Should the
-   missed-call rule treat "the caller never spoke" as missed? That would start missed-call callbacks for them
-   (`COM-13`), a contact decision, so it is not in this change.
+`sql/zella_business_clock.sql` comes before part 2 in the deploy order: part 2 accepts its versions of
+`zella_check_kpis` and `zella_performance_review`, but it does not accept part 2's. That is the technical choice.

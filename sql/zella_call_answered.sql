@@ -162,6 +162,36 @@ do $patch$
 declare
   patches constant jsonb := $j$[
  {
+  "fn": "public.zella_call_integrity_trg()",
+  "known": [
+   "79b62c2de4daf780e909ff2cdd063e0e"
+  ],
+  "optional": false,
+  "edits": [
+   [
+    "    new.status := 'missed';\n  end if;\n",
+    "    new.status := 'missed';\n  end if;\n  /* zella_greeting_hang_up (D-286): the caller hung up during or right after the greeting, before saying anything */\n  if new.status in ('completed', 'answered') and new.ended_at is not null and coalesce(new.metadata ->> 'awaiting_report', 'false') <> 'true'\n     and new.caller_spoke is false and v_reason = 'customer-ended-call' and new.duration_seconds is not null and new.duration_seconds <= 2 * v_max\n     and coalesce(new.transfer_status, '') <> 'connected' and not coalesce(new.needs_human, false) then\n    new.status := 'missed';\n  end if;\n"
+   ]
+  ]
+ },
+ {
+  "fn": "public.zella_calls_to_callbacks()",
+  "known": [
+   "d806852d3bbdfa0a6e8e99e80ac7f370"
+  ],
+  "optional": false,
+  "edits": [
+   [
+    "  if (v_row ->> 'status') = 'missed' and coalesce(v_old ->> 'status', '') <> 'missed' then\n    perform public.zella_create_callback(new.business_id, v_phone, 'missed_call', 'normal', 'Missed call. Call them back.', null, new.customer_id, new.id, null, 'system');\n  end if;\n",
+    "  if (v_row ->> 'status') = 'missed' and coalesce(v_old ->> 'status', '') <> 'missed' then\n    if public.zella_digits(v_phone) is null and new.customer_id is null then   /* D-286, COM-13: a hidden number: no automated callback, the team is told */\n      perform public.zella_notify(new.business_id, 'missed_call_hidden_number', 'Missed call from a hidden number',\n        'Someone called from a hidden number and hung up before anyone could help. There is no number to call back.', 'info', 'calls', new.id);\n    else\n      perform public.zella_create_callback(new.business_id, v_phone, 'missed_call', 'normal', 'Missed call. Call them back.', null, new.customer_id, new.id, null, 'system');\n    end if;\n  end if;\n"
+   ],
+   [
+    "  if coalesce((v_row ->> 'transfer_status'), '') in ('failed', 'no_one_available') and coalesce(v_old ->> 'transfer_status', '') not in ('failed', 'no_one_available') then\n",
+    "  if public.zella_digits(v_phone) is null and new.customer_id is null then   /* D-286: a hidden number who needs a person: the team is told, nothing to call */\n    if (coalesce((v_row ->> 'transfer_status'), '') in ('failed', 'no_one_available') and coalesce(v_old ->> 'transfer_status', '') not in ('failed', 'no_one_available'))\n       or (coalesce((v_row ->> 'needs_human')::boolean, false) and not coalesce((v_old ->> 'needs_human')::boolean, false) and coalesce(v_row ->> 'transfer_status', '') <> 'connected') then\n      perform public.zella_notify(new.business_id, 'needs_person_hidden_number', 'A caller with a hidden number needs a person',\n        coalesce(nullif(v_row ->> 'escalation_reason', ''), 'The caller needs a person.') || ' There is no number to call back.', 'urgent', 'calls', new.id);\n    end if;\n  elsif coalesce((v_row ->> 'transfer_status'), '') in ('failed', 'no_one_available') and coalesce(v_old ->> 'transfer_status', '') not in ('failed', 'no_one_available') then\n"
+   ]
+  ]
+ },
+ {
   "fn": "public.zella_reconcile_call(text,integer,jsonb)",
   "known": [
    "3ce8361c504180cd05c1def66c7914a1"

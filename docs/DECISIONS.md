@@ -1417,6 +1417,15 @@ only when a transfer was put through. Part 2 puts every reader on it, the CRM an
 tested on isolated copies only; applying the two files and deploying `voice-rules` and the n8n Call Results workflow
 each need the owner's approval (`NN-4`, `DEC-1`). Details: `docs/superpowers/specs/2026-12-13-answered-call-definition.md`.
 Number: D-281 to D-285 are not in this file on `main` but are in use or reserved by other open work, so this is D-286.
+Then, also 13 Dec 2026, the owner's answers to the two remaining questions:
+- **greeting hang-ups count as missed; silent calls don't.** A greeting hang-up is a call the caller ended
+  (`customer-ended-call`) within twice the missed-call line, without a word. It becomes `missed` through the existing
+  missed-call trigger, so it takes the usual missed-call path, with every check. A caller who never spoke but did not
+  hang up quickly starts no automatic contact. A hidden number gets a staff note, never a callback; this also fixed a
+  hidden-number missed call making its report fail;
+- **the answer rate counts only finished calls.**
+
+`sql/zella_business_clock.sql` stays before part 2 in the order (a technical choice).
 
 ## Needs a number or conflicts
 

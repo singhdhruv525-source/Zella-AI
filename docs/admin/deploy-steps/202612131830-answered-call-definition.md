@@ -15,9 +15,11 @@ do steps 5 and 6 right after step 2.
    - `select name, after_md5 from public.zella_call_answered_record;` lists the two edited functions;
    - `select md5(pg_get_functiondef('public.zella_call_answered(text,text,timestamptz,integer,text,boolean,text,boolean,integer)'::regprocedure));`
      equals the md5 in the file's guard;
-   - `select public.zella_call_answered_min_seconds();` is 6, or the owner's setting.
-3. If `sql/zella_business_clock.sql` is to go in, apply it before step 4 (it does not accept part 2's
-   `zella_check_kpis` and `zella_performance_review`).
+   - `select public.zella_call_answered_min_seconds();` is 6, or the owner's setting;
+   - from now on a greeting hang-up is `missed` and gets the usual missed-call callback (its checks at claim time), and a
+     hidden number's missed call gets a staff note and no callback (before, that call's report failed with `NO_CONTACT`).
+3. `sql/zella_business_clock.sql` comes before part 2 in the deploy order (it does not accept part 2's
+   `zella_check_kpis` and `zella_performance_review`; part 2 accepts its versions).
 4. Apply `sql/zella_call_answered_readers.sql` the same way. Verify:
    - `select kind, name from public.zella_call_answered_readers_record order by seq;` lists calls_view and the edited
      functions;
