@@ -1728,18 +1728,23 @@ or from the last 90 days count (4a).
 
 "Missed" = `abandoned_before_answer`, `not_answered`, and `failed` with a known number.
 
-**"Answered", one shared definition (D-286, 13 Dec 2026; built, not applied: `sql/zella_call_answered.sql`).** Until
-the classification above is stored per call, "answered" (`answered_ai_resolved`, `answered_ai_unresolved`,
-`answered_human`) is decided by one server-only function, `zella_call_answered(direction, status, ended_at,
-duration_seconds, transfer_status, ai_handled, ended_reason, min_seconds)`, with `min_seconds` always
-`zella_call_answered_min_seconds()` (the missed-call line `missed_call_max_seconds`, 6 by default). A call is answered
-only when it is inbound, has ended, has status `completed`, and either a person took it (`transfer_status =
-'connected'`) or the AI handled it (the provider's duration is longer than the line and its end reason is not silence,
-voicemail, no answer, busy or an assistant failure). Anything unknown is not answered. `answered_at` is the AI's pickup
-time and never counts on its own. The admin Overview's "Answered today" (`zella_admin_industry_summary`) uses it; the
-other places that say answered, missed or handled, and the known limits (a silent caller ended by the assistant's own
-silence goodbye cannot yet be told apart), are listed in `docs/superpowers/specs/2026-12-13-answered-call-definition.md`
-for the owner to decide.
+**"Answered", one shared definition (D-286, 13 Dec 2026; built, not applied: `sql/zella_call_answered.sql` and
+`sql/zella_call_answered_readers.sql`).** Until the classification above is stored per call, "answered"
+(`answered_ai_resolved`, `answered_ai_unresolved`, `answered_human`) is decided by one function,
+`zella_call_answered(direction, status, ended_at, duration_seconds, transfer_status, ai_handled, ended_reason,
+caller_spoke, min_seconds)`, with `min_seconds` always `zella_call_answered_min_seconds()` (the missed-call line
+`missed_call_max_seconds`, 6 by default). A call is answered only when it is inbound, has ended, has status
+`completed`, the caller did not stay silent, and either a person took it (`transfer_status = 'connected'`) or the AI
+handled it (the caller spoke, the provider's duration is longer than the line, and its end reason is missing or one of
+the provider's normal endings; a dropped line or a system error is not answered and gets its callback). Anything unknown
+is not answered; `answered_at` (the AI's pickup) never counts on its own. `calls.caller_spoke` (nullable, new) is
+whether the caller said anything: the report parser (`_shared/vapi-call-events.js`, `voice-rules` and n8n Call Results)
+reads it from the provider's message list and passes only the boolean to the 13 argument `zella_record_inbound_call`;
+`zella_reconcile_call` takes it from the provider's record through `zella_caller_spoke(jsonb)`. Readers:
+`calls_view.answered` (the CRM's labels and "Answered" filter, `zella_calls_page`, `zella_inbox_page`), the admin
+Overview, the AI and phone call list, detail, search and answer rate, `zella_business_metrics`, `zella_check_kpis`,
+`zella_check_milestones` and the performance review. Details, edge cases, speed and owner questions:
+`docs/superpowers/specs/2026-12-13-answered-call-definition.md`.
 
 ### 12.2 Missed-call journey
 

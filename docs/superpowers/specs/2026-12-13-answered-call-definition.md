@@ -1,185 +1,215 @@
 # One definition of an "answered" call
 
-Design note, 13 Dec 2026. Decision D-286. Built, not applied: `sql/zella_call_answered.sql`, rollback
-`sql/rollback/zella_call_answered_rollback.sql`, tests `tests/call_answered/run.sh`. Only the owner approves applying it
-to production (`NN-4`).
+Design note, 13 Dec 2026. Decision D-286. Built, not applied, in two files:
+
+- part 1: `sql/zella_call_answered.sql`, the fact and the definition, rolled back by
+  `sql/rollback/zella_call_answered_rollback.sql`;
+- part 2: `sql/zella_call_answered_readers.sql`, every reader, rolled back by
+  `sql/rollback/zella_call_answered_readers_rollback.sql`.
+
+Also built: the report parser (`web/supabase/functions/_shared/vapi-call-events.js`, used by `voice-rules` and the n8n
+Call Results workflow) and the web labels. Tests: `tests/call_answered/run.sh`, `tests/call_answered/scale.sh`,
+`web/src/callAnswered.test.mjs`, `voice-rules/logic_test.ts`, `n8n/test.mjs`. Only the owner approves applying or
+deploying any of it (`NN-4`).
 
 ## The problem
 
-The admin Overview shows "Answered today" (`zella_admin_industry_summary`, `sql/zella_admin_industry_reads.sql:114`,
-applied 9 Dec 2026). It counts a call as answered when `answered_at is not null or ai_handled`. Both parts are true for
-almost every inbound call:
+The admin Overview's "Answered today" counted `answered_at is not null or ai_handled`. That is every inbound call:
 
-- `ai_handled` is `true` on every inbound row from the moment it is created. All three functions that create call rows
-  set it: `zella_record_call_status` (`sql/baseline/05_functions_3.sql:3009`), `zella_record_inbound_call`
-  (`:3248`) and `zella_ai_voice` (`sql/zella_voice_rules.sql:151`).
-- `answered_at` is the moment the AI picked up the line: the provider's `in-progress` (or `forwarding`) status event
-  (`sql/baseline/05_functions_3.sql:3023`). It is not proof that a person or the AI talked with the caller.
+- every creator of a call row sets `ai_handled = true` (`zella_record_call_status`, `zella_record_inbound_call`,
+  `zella_ai_voice`);
+- `answered_at` is the moment the AI picked up (the provider's `in-progress`), not proof that anyone was helped.
 
-So a caller who hung up during the greeting, a dropped call, a silent caller, and even a call the missed-call rule
-marked `missed` all count as answered. The number can claim what did not happen (`NN-11`, `UX-1`).
+So a greeting hang-up, a dropped call, a silent caller and even a call marked missed counted as answered (`NN-11`,
+`UX-1`). The CRM's "Answered" label and filter, the AI and phone answer rate, and the business health numbers had the
+same flaw or worse: "missed" in `zella_business_metrics` and `zella_check_kpis` could never be true.
 
-## The owner's rule
+## The owner's rules
 
-A call counts as answered when a person answered it, or when the AI actually handled it. When unsure, it is not
-answered.
+1. A call counts as answered when a person answered it, or when the AI actually handled it. When unsure, not answered.
+2. Record whether the caller spoke, as a boolean only, and use it: a call where the caller never spoke is never
+   answered (13 Dec 2026).
+3. A call dropped by a system error after a real conversation is not answered, so it gets a callback.
+4. Every place that says answered, missed or handled uses the one definition ("yes, fix all three"). Labels that say
+   who took a call (AI receptionist or team) stay.
 
 ## The definition
 
-In words: an inbound call that has **ended**, whose status is **completed** (not missed, failed or still going), and
-where either
+In words: an inbound call that has ended with status `completed`, where the caller did not stay silent, and either
 
-1. **a person took it**: the call was put through to the business's transfer number, or
-2. **the AI handled it**: the provider's own duration is **longer than the missed-call line** (6 seconds unless the
-   owner changed `missed_call_max_seconds`), and the provider's end reason does not say that no conversation happened
-   or that the assistant failed.
+1. **a person took it**: the transfer was put through, or
+2. **the AI handled it**: the caller spoke, the provider's duration is longer than the missed-call line (6 seconds
+   unless the owner changed `missed_call_max_seconds`), and the provider's end reason is missing or one of the normal
+   endings.
 
-In SQL (`public.zella_call_answered`, immutable, `search_path` empty, server only):
+In SQL (`public.zella_call_answered`, immutable, inlined by Postgres):
 
 ```sql
 coalesce(
   p_direction = 'inbound' and p_status = 'completed' and p_ended_at is not null
+  and p_caller_spoke is not false
   and (p_transfer_status = 'connected'
-       or (p_ai_handled and p_duration_seconds > p_min_seconds
-           and lower(coalesce(p_ended_reason, '')) !~ '(silence|voicemail|did-not|no-answer|busy|error|failed|exceeded)')),
+       or (p_ai_handled and p_caller_spoke and p_duration_seconds > p_min_seconds
+           and (nullif(p_ended_reason, '') is null or p_ended_reason = any (<normal endings>)))),
   false)
 ```
 
-`p_min_seconds` is always `public.zella_call_answered_min_seconds()`: the setting `missed_call_max_seconds`, 6 when it
-is unset or not a number from 0 to 3600. A caller reads it once per query and passes it in. Reading the setting inside
-`zella_call_answered` for every call row made the Overview about 5 times too slow for its budget (747 to 838 ms for
-10,000 rows, against 42 to 46 ms with the line passed in), so the line is a parameter. A missing line (null) means
-not answered.
+(In the file every operator is written `operator(pg_catalog.=)` and so on; see "Speed".)
 
-The calls are read with `calls.metadata ->> 'ended_reason'` as `p_ended_reason`.
+**The normal endings** are the provider's end reasons (`CallEndedReason` in `@vapi-ai/server-sdk` 3.0.0, 604 values)
+for a call that ended the ordinary way:
 
-## Why each part can be trusted (where it is written)
+- the assistant ended it: `assistant-ended-call`, `assistant-ended-call-after-message-spoken`,
+  `assistant-ended-call-with-hangup-task`, `assistant-said-end-call-phrase`;
+- it was transferred: `assistant-forwarded-call`;
+- the caller ended it: `customer-ended-call`, `customer-ended-call-after-warm-transfer-attempt`,
+  `customer-ended-call-before-warm-transfer`, `customer-ended-call-during-transfer`;
+- the carrier completed it: `call.in-progress.sip-completed-call`, `call.in-progress.twilio-completed-call`,
+  `vonage-completed`;
+- an end-of-call hook ran: `call.ending.hook-executed-say`, `call.ending.hook-executed-transfer`.
 
-Members cannot write the calls table: `authenticated` has `SELECT` only, on listed columns. Every column below is
-written by server functions that the voice webhook (`voice-rules`, `web/supabase/functions/_shared/vapi-call-events.js`)
-and the n8n Call Results workflow (`n8n/src/build.mjs:398-409`) call with the provider's own events.
+Every other reason is not answered. That includes:
 
-| Column | Written by | Meaning used |
+- dropped lines: `phone-call-provider-closed-websocket`, `vonage-disconnected`, `worker-shutdown`;
+- the `...error...` and `...failed...` families;
+- silence and voicemail endings, and `exceeded-max-duration`;
+- `manually-canceled`;
+- a reason the provider adds later.
+
+An allow-list rather than a deny-list means a new or misspelled reason is "unknown", so not answered. The reason is
+compared exactly as the provider writes it (the schema's values are lowercase).
+
+**A missing end reason** is unknown: it never proves anything. When the caller spoke, that fact is the proof of a
+conversation; when the fact is also unknown, the call is not answered.
+
+**The line**: `p_min_seconds` is always `public.zella_call_answered_min_seconds()`, which is `missed_call_max_seconds`
+(the line the missed-call trigger uses), or 6 when that is unset or not a number from 0 to 3600. Each query reads it
+once (a scalar sub-select or a variable).
+
+`answered_at`, `outcome` (staff can edit it), `summary` and `transcript` (written even when nobody spoke, and deleted
+by retention) are not used.
+
+## The fact: did the caller speak?
+
+`calls.caller_spoke boolean` is new and nullable (expand, `DB-6`). Earlier rows stay null. Where it comes from:
+
+- **The end-of-call report.** `callerSpoke()` in `vapi-call-events.js` reads the provider's message lists:
+  `artifact.messages` (`UserMessage`: `role`, `message`) and `artifact.messagesOpenAIFormatted` (`role` `"user"`,
+  `content`), on the message or on its call object. The result is:
+  - `true` when there is a `user` turn with words;
+  - `false` when there are turns but none with words from the caller;
+  - `null` when there is no list, or the list is empty.
+
+  The transcript is not parsed: its format is not part of the provider's schema. Only the boolean leaves the parser,
+  never the words (`PRV-1`; tested in both runtimes). It goes to the database as `p_caller_spoke`.
+- **The writer.** The new 13-argument `zella_record_inbound_call(..., p_caller_spoke boolean)` records the report
+  through the unchanged 12-argument function, then the fact. Once `true`, it stays `true`. The argument is required, so
+  a report without it (an edge function or workflow not yet redeployed) still reaches the old 12-argument signature,
+  and PostgREST never sees two matching functions.
+- **A lost report.** `zella_reconcile_call` passes `zella_caller_spoke(the provider's call record)`. That function
+  applies the same rule in SQL, to the record's `artifact` lists and its own `messages`. The two implementations
+  (JavaScript for the webhook, SQL for the provider record) are kept aligned by tests that use the same cases.
+
+**Old rows (fact null), honestly:** no combination of duration and end reason proves the caller spoke. The silence
+goodbye (`sql/zella_silence_timeout.sql`) ends a silent call with an ordinary `assistant-ended-call` after 60 to 1,000
+seconds, depending on a setting. So unknown means not answered. The one exception is a transfer put through: the
+provider's `assistant-forwarded-call` proves the AI took a request, because the AI only transfers when the caller asks.
+Production had no businesses on 7 Dec 2026 (D-252), so this affects few or no real calls.
+
+**Between the database apply and the redeploy** of `voice-rules` and the n8n Call Results workflow, reports carry no
+fact. In that window new AI-handled calls count as not answered (only transfers count), so deploy them right after
+the database files.
+
+## Edge cases (each is a test in `tests/call_answered/test.sql`)
+
+| Case | Answered? |
+|---|---|
+| A transfer put through (also from a report without the fact) | yes |
+| A 95 s conversation; the caller spoke | yes |
+| A failed transfer, then the AI carried on and took a callback | yes |
+| A lost report reconciled from the provider's record, whose list has the caller's words | yes |
+| No end reason, the caller spoke | yes |
+| Greeting hang-up (4 s, never spoke) | no |
+| A silent caller ended by the assistant's own goodbye (`assistant-ended-call`, 66 s, never spoke) | no |
+| A 3-minute conversation dropped by a system error (`pipeline-error-...`) | no; it has a callback |
+| A line the provider closed (`phone-call-provider-closed-websocket`), 40 s | no |
+| Voicemail end reason; the provider's silence timeout | no |
+| An end reason not on the list (`some-new-provider-reason`), or a different case | no |
+| No end reason and no fact | no |
+| A report without the fact (before the redeploy), 95 s, normal end | no (unknown) |
+| Missed, then the caller texted | no; the text is a separate message |
+| In progress; ended without its report; closed by the sweep with no report | no |
+| Outbound | never |
+| A staff outcome "resolved" on a greeting hang-up | still no |
+
+## Where it is used now
+
+**Part 1:**
+
+- `zella_admin_industry_summary`: the admin Overview's "Answered today".
+- `zella_reconcile_call`: passes the fact.
+
+**Part 2:**
+
+| Place | Before | After |
 |---|---|---|
-| `direction` | the three creators, always `'inbound'`; `zella_record_call_status` ignores outbound events | inbound only |
-| `status` | `zella_record_call_status` (`ringing`, `answered`); `zella_record_inbound_call` (`completed`, or `missed` for a 0 second no-answer, `05_functions_3.sql:3289`); `zella_call_integrity_trg` (`missed` when the call lasted at most `missed_call_max_seconds` with no transcript, no summary and no escalation, `05_functions_1.sql:4659`); `zella_sweep_open_calls` (`completed` or `missed` after 2 hours, `05_functions_4.sql:2945`) | `completed` = ended and not classified missed or failed |
-| `ended_at` | the provider's end time (status `ended` or the end-of-call report), else the time the report arrived | the call is over |
-| `duration_seconds` | only from the provider's report: its own duration, or its start and end times (`vapi-call-events.js` `seconds()`; `zella_reconcile_call` the same from the provider's call record). Never set by a status event or the sweep | how long the line was open; null until the report arrives |
-| `transfer_status` | `attempted` when a transfer is approved or the provider reports `forwarding`; `connected` only when the provider's end reason is `assistant-forwarded-call` (`05_functions_3.sql:3292`); `failed` when an attempted transfer ended any other way; `no_one_available` / `not_needed` from `zella_ai_voice` | `connected` = put through to a person |
-| `ai_handled` | `true` at creation, by every creator | the AI receptionist took the call |
-| `metadata ->> 'ended_reason'` | the provider's end reason, from the status `ended` event and the end-of-call report | why the call ended |
+| `calls_view` | no answered field | new column `answered` (the definition, its line read once per query); its options, grants and comment kept |
+| CRM `zella_calls_page` "answered" filter | `status in ('answered', 'completed')` | `v.answered`; each row carries `answered` (through `zella_call_row`) |
+| CRM inbox rows (`zella_inbox_page`) | — | carry `answered` (through `zella_call_row`) |
+| Web `labels.js` `callResult`, `isAnswered` and the five screens (BookingPanel, BusinessProfile, BusinessToday, BusinessLeads, BusinessInbox), BusinessCalls, BusinessMore | status `answered` or `completed` = "Answered" | only `answered === true` is "Answered"; a completed call the definition doesn't count is "Not answered"; a missing flag is "Ended"; status `answered` is "In progress" |
+| Admin `zella_admin_calls`, `zella_admin_call_detail`, `zella_aiphone_call_search` | no flag | `answered` on each call |
+| Admin `aiPhone.js` `callResult` | completed = "Answered" | the flag; the "completed" chip says "Completed" |
+| `zella_admin_voice_overview` `answered`, `answer_rate` | `answered_at is not null or status = 'completed'` | the definition; the rate reuses the count (one scan instead of two) |
+| `zella_aiphone_today` answer rate | status `answered` or `completed` | the definition |
+| `zella_business_metrics` `missed` | `answered_at is null and not ai_handled` (never true) | `status = 'missed'` |
+| `zella_business_metrics` `handled_by_ai` | `ai_handled` (every call) | `ai_handled` and answered |
+| `zella_check_kpis` missed calls | the same never-true filter | `status = 'missed'` (production's version or `sql/zella_business_clock.sql`'s) |
+| `zella_check_milestones` "answered its first call" | `ai_handled` | answered (the exact count runs only when it could reach the next milestone not given; otherwise the cheap upper bound is enough) |
+| `zella_performance_review` "AI handled" | `ai_handled` | `ai_handled` and answered (or in `zella_performance_review_range` once `zella_business_clock.sql` is applied) |
 
-What is **not** used, and why:
+Unchanged on purpose:
 
-- `answered_at`: the AI's pickup time, set for every call the AI picked up, including greeting hang-ups.
-- `outcome`: set from the report, but staff can change or clear it (`zella_call_update`), so it is a person's note,
-  not a provider fact. A staff "resolved" on a 4 second call does not make it answered (tested).
-- `summary`, `transcript`: written by the provider's AI, also for calls where nobody spoke (the greeting is in the
-  transcript), their format is not fixed in this repository, and retention removes them (transcripts after 90 days,
-  `PRV-4`), so a count based on them would change as calls age.
-- Tool calls (`ai_tool_calls`): the assistant calls `call_rules` at the start of every call, whoever is on the line.
+- "missed" readers that already used `status = 'missed'`.
+- Who took a call (AI receptionist or team, `ai_handled`).
+- Usage, billing and sampling scopes (`ai_handled`).
+- `zella_location_calls_today` (it counts all calls and claims nothing).
+- `web/src/business/CallsTab.jsx`. Another branch is rebuilding it, and it shows the raw status word, not "Answered".
+  Its green tone for `completed` should read `r.answered`, which `zella_admin_calls` now returns.
 
-## Edge cases
+## Speed (`tests/call_answered/scale.sh`, 300,000 calls, 1,000 businesses; best of 3, ms)
 
-| Case | What the writers record | Answered? |
+The definition has no `SET search_path`. A SET clause stops Postgres inlining a function: a count over 300,000 rows
+took 1,603 ms with it and 68 ms without. `SEC-5` is about security definer functions; this one runs as its caller and
+reads no table. Every operator and function in it is schema-qualified, so a caller's search_path can't change what it
+means. Reading the extra columns (`caller_spoke`, the end reason in `metadata`) costs about 0.3 µs per call.
+
+| Read | Before | After |
 |---|---|---|
-| A person took it (transfer put through) | `transfer_status = 'connected'`, `completed` | yes |
-| The AI handled it (a real conversation, ended by either side) | `completed`, duration above the line, normal end reason | yes |
-| The caller hung up during the greeting (4 s) | `completed` (the greeting is in the transcript, so the missed-call rule leaves it), 4 s | no |
-| Dropped call: the line closed after 3 s | `missed` (missed-call rule) | no |
-| Dropped call: the assistant failed (`pipeline-error-...`, `...-failed`, `exceeded-max-duration`) | `completed`, needs a person | no |
-| Voicemail (provider end reason `voicemail`) | `completed` | no |
-| Failed transfer, then the AI carried on (took a callback) | `transfer_status = 'failed'`, `completed`, long call | yes, the AI handled it |
-| Silent caller, timed out by the provider (`silence-timed-out`) | `completed` | no |
-| Outbound call | not stored as an answered inbound call; a direct row with `direction = 'outbound'` | never |
-| A call still in progress | `answered`, no end time | not yet; it counts once its report arrives |
-| Ended, report not in yet | `ended_at` set, no duration | not yet |
-| Picked up, report never arrived, closed by the sweep | `completed` by the sweep, no duration | no (no provider fact) |
-| Missed call followed by a text from the caller | the call stays `missed`; the text is a separate message | no |
-| A message left with the AI receptionist | a normal AI conversation (a `call_messages` row) | yes, by its length and end reason |
+| voice overview, 30 days | 191 | 186 (the rate no longer re-reads the calls) |
+| AI and phone Today | 14 | 21 |
+| admin Overview summary | 50 | 47 (budget 120; `tests/admin_industry_reads/scale.sh` 63) |
+| admin call list, 30 days | 284 | 293 |
+| business metrics, 30 days | 3 | 2 |
+| milestones, every business, steady state | 362 | 430 |
+| KPI checks, every business | 79 | 62 |
 
-## Known limits (owner questions)
+The test fails a read that gets more than 50% and more than 30 ms slower. Single runs vary by about 30% on this
+machine.
 
-1. **A silent caller ended by the assistant's own silence goodbye counts as answered.** With
-   `sql/zella_silence_timeout.sql` (applied), the assistant says goodbye after 60 seconds of silence and ends the call
-   itself (an `endCall` tool). The provider then reports an ordinary assistant end reason and about 65 seconds, the
-   same as a short real conversation. No stored fact tells them apart. Only `silence-timed-out` (the provider's own
-   timeout) is excluded. REQ-VOX-13 says a silent call is "never counted as answered"; today the data cannot fully
-   keep that. Proposed follow-up (not built): record from the end-of-call report whether the caller spoke (the
-   provider's message list has the caller's turns), as one more column written by `zella_record_inbound_call`, and
-   add it to this function in a new migration.
-2. **Assistant failures after a real conversation are not counted.** A call that ran 3 minutes and then hit a pipeline
-   error, or reached the maximum call length (`exceeded-max-duration`), is not answered under this definition, in line
-   with the missed-call rule, which treats those end reasons as assistant failures. Conservative; the owner may decide
-   that a conversation of some length counts whatever the end reason.
-3. **The line.** The definition reuses the platform's missed-call line (6 seconds). A greeting ("Thank you for calling
-   ... How can I help you?") takes about 3 seconds, so a caller who hangs up right after it, between about 6 and 10
-   seconds, still counts. The owner may want a separate, higher line (a new setting) for "the AI handled it".
-4. **A person answering is only seen through a transfer.** There is no other way a person answers a call that reaches
-   Zella Voice. `connected` means the provider forwarded the call; whether the person at the transfer number picked up
-   is not reported back. Such calls count either way, because the AI handled the caller up to the transfer.
-5. **Voicemail as a feature** (REQ-VOX-11, the caller leaves a recorded voicemail) is not built. If it is built, it
-   needs its own classification (`voicemail_left`, architecture §12.1); under this definition a voicemail end reason
-   is not answered.
+## How the files change functions
 
-## Where "answered", "missed" or "handled" is decided today
+Each function is changed by exact text edits on the version named in the file, by md5. Each piece of old code must
+occur exactly once; the edit is recorded with the md5 before and after. A second run finds the recorded result and
+changes nothing. The rollback reverses the edits, newest first, and checks each function is back to its md5 before.
+This leaves the rest of each function byte for byte, and lets `zella_check_kpis` be either production's version or
+`sql/zella_business_clock.sql`'s (pending, earlier in the order, which also changes it).
 
-Read from an isolated copy of production (`tests/lib/build_live.sh`, the baseline plus `sql/MANIFEST`). "Agrees" means
-it agrees with the owner's rule.
-
-SQL (live function, source line):
-
-| Place | Rule | Agrees? | Uses the shared function |
-|---|---|---|---|
-| `zella_admin_industry_summary`, admin Overview "Answered today" (`sql/zella_admin_industry_reads.sql:114`) | `answered_at is not null or ai_handled` | no: counts every inbound call | **yes, after this file** |
-| `zella_admin_voice_overview` `answered` and `answer_rate` (`sql/zella_voice_admin.sql:111`, `:119`) | `answered_at is not null or status = 'completed'` | no for "answered" (counts greeting hang-ups); it is really a pickup rate | no (owner question 6) |
-| `zella_admin_voice_overview` `missed` (`sql/zella_voice_admin.sql`) | `status = 'missed'` | yes (missed = the missed-call rule) | not needed |
-| `zella_admin_voice_alerts` missed-call rate (`sql/zella_voice_admin.sql:184-187`) | `status = 'missed'` share | yes | not needed |
-| `zella_business_metrics` `missed`, `handled_by_ai` (`sql/baseline/05_functions_1.sql:4167-4168`) | missed = inbound with `answered_at` null and not `ai_handled`; handled = `ai_handled` | no: missed is always 0 (every row has `ai_handled`), handled counts every call | no (owner question 7) |
-| `zella_check_kpis` "Missed calls are up" (`sql/baseline/05_functions_2.sql:38`) | same as above | no: never fires | no (owner question 7) |
-| `zella_check_milestones` "answered its first call" (`sql/baseline/05_functions_2.sql:78`) | `ai_handled` | no: counts every call | no (owner question 7) |
-| `zella_performance_review` (`sql/baseline/05_functions_3.sql:1621`) | missed = `status = 'missed'`; AI = `ai_handled` | missed yes; "AI handled" counts every call | no |
-| `zella_call_usage_summary` pending (`sql/baseline/05_functions_1.sql:4858`), `zella_voice_usage_summary`, `zella_reconcile_call_usage`, `zella_sample_ai_responses` | `ai_handled` | billing and sampling scope, not "answered" | not applicable |
-| `zella_report_build` (`sql/zella_report_schedules.sql:86`) | missed = `missed` or `failed` | yes | not needed |
-| `zella_calls_page` filter "answered" (`sql/zella_batch3_pagination.sql:191`) | `status in ('answered', 'completed')` | no: includes greeting hang-ups and calls in progress | no (owner question 8) |
-| `zella_calls_page`, `zella_inbox_page` filter "missed" (`sql/zella_batch3_pagination.sql:189`, `:248`) | `status = 'missed'` | yes | not needed |
-| `zella_platform_weekly_summary` missed (`sql/zella_weekly_platform_report.sql:96`) | `status = 'missed'` | yes | not needed |
-| `zella_aiphone_today` answer rate (`sql/zella_aiphone_today.sql:83`, `:85`) | `status in ('answered', 'completed')` | pickup rate, not the owner's "answered" | no (owner question 6) |
-| `zella_call_samples_build` (`sql/zella_call_samples.sql:100`) | `ai_handled` and answered or completed | sampling scope | not applicable |
-| `zella_location_calls_today` (`sql/zella_location_screens.sql:283`) | every call | makes no "answered" claim | not applicable |
-| `zella_call_integrity_trg` (`sql/baseline/05_functions_1.sql:4647`) | writes `missed` | the missed-call rule this definition builds on | it shares the line (`missed_call_max_seconds`) |
-| `zella_record_inbound_call`, `zella_record_call_status`, `zella_sweep_open_calls` | write status, transfer, times | writers | not applicable |
-
-Web app (all read `status` and `ai_handled` from `calls_view`; none uses the shared function):
-
-| Place | Rule | Agrees? |
-|---|---|---|
-| `web/src/copy/labels.js:105`, `:108` (`isAnswered`), used by `BookingPanel.jsx:292`, `BusinessProfile.jsx:405`, `BusinessLeads.jsx:518`, `BusinessToday.jsx:631`, `BusinessInbox.jsx:384` | `answered` or `completed` = "Answered" | no for greeting hang-ups |
-| `web/src/business/CallsTab.jsx:13`, `web/src/admin/aiPhone.js:346` | same, as a colour or word | same |
-| `web/src/BusinessToday.jsx:405`, `:408`, `:424`; `BusinessPages.jsx:741`; `BusinessMore.jsx:281` | "AI calls" = `ai_handled` | counts every call |
-| `web/src/BusinessInbox.jsx:247`, `:384`; `callCard.js:40`; `BusinessCalls.jsx:313`; `BusinessProfile.jsx:134`; `SpamPage.jsx:481`; `admin/aiphone/CallsView.jsx:130` | "Answered by AI receptionist / Team" from `ai_handled` | who took the call, not whether it was answered |
-| `web/src/BusinessCalls.jsx:239` filters | the server's `zella_calls_page` filters | as above |
-| `web/src/admin/spaces/IndustrySpaceCard.jsx:20`, `web/src/OwnerOverview.jsx:144` | show `calls_today` from the summary | **yes, after this file** (no web change needed) |
-
-n8n and edge functions decide nothing about "answered" for inbound calls; they pass provider events to the database
-(`ARC-3`). The outbound callback classification in `vapi-call-events.js` (`connected` when 8 seconds or more) is about
-Zella Voice's own calls, a different record.
-
-## What changes
-
-Only `zella_admin_industry_summary` uses the shared function in this file. The other places are listed for the owner
-to decide (questions 6 to 8 below), each as its own later change, so this one stays small (`AGT-3`).
+`calls_view` can't lose a column in place. Its rollback makes it again from its earlier text, with its options, grants
+and comment, and makes `zella_call_row` (whose argument is the view's row) again exactly.
 
 ## Owner questions
 
-1. Silent callers (limit 1): accept for now, and approve the follow-up that records whether the caller spoke?
-2. Assistant failures after a real conversation (limit 2): keep "not answered", or count them past some length?
-3. The line (limit 3): keep the missed-call line (6 s), or set a separate, higher line for "the AI handled it"?
-4. Is a transfer put through enough for "a person answered" (limit 4)?
-5. Should the Overview's label stay "Answered today"?
-6. The AI phone page's answer rate (`zella_admin_voice_overview`, `zella_aiphone_today`) measures pickups. Keep it as a
-   pickup rate under its own name, or move it to this definition?
-7. The business reports' "missed" and "handled by AI" (`zella_business_metrics`, `zella_check_kpis`,
-   `zella_check_milestones`) never show a missed call today. Fix them to `status = 'missed'` and this definition?
-8. The CRM's "Answered" filter and labels (`zella_calls_page`, `isAnswered`) include greeting hang-ups. Move them to
-   this definition?
+1. `sql/zella_business_clock.sql` (pending) refuses `zella_check_kpis` and `zella_performance_review` once part 2 has
+   changed them. Apply it first (the deploy order says so), or have it accept part 2's versions when it is rebuilt.
+2. The answer rate's denominator still includes calls in progress (all inbound calls in the window). Keep that, or
+   count only finished calls?

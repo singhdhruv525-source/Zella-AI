@@ -286,7 +286,7 @@ Not found (no record anywhere).
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
 | [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
 | [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
-| [D-286](#d-286) | 13 Dec 2026 | Rule decided; definition proposed (built, not applied; waiting for the owner's review) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (ended, completed, longer than the missed-call line, no silence, voicemail, no-answer or failure end reason); the admin Overview counts with it | `sql/zella_call_answered.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, branch `claude/answered-calls-definition` |
+| [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
 
 ## Each decision
 
@@ -1403,18 +1403,20 @@ of #776 are applied, `billing-api`, `billing-webhook` and `billing-worker` have 
 
 ### D-286
 
-**"A call counts as answered when a person answered it, or when the AI actually handled it"** (owner, 13 Dec 2026).
-The admin Overview's "Answered today" counted every inbound call: it used `answered_at is not null or ai_handled`, and
-every inbound row has `ai_handled` from the start, while `answered_at` is only the AI's pickup time. So a greeting
-hang-up, a dropped call or a call marked missed counted as answered (`NN-11`, `UX-1`). Proposed definition (one
-server-only function, `zella_call_answered`, `ARC-7`): inbound, ended, status `completed`, and either the transfer was
-put through (`transfer_status = 'connected'`) or the provider's duration is longer than the missed-call line
-(`missed_call_max_seconds`, 6 seconds) with no silence, voicemail, no-answer, busy or assistant-failure end reason.
-When unsure, not answered. Only the Overview changes in this step; the other places that say answered, missed or
-handled, the known limits (a silent caller ended by the assistant's own goodbye still counts) and eight owner
-questions are in `docs/superpowers/specs/2026-12-13-answered-call-definition.md`. Built and tested on isolated
-copies only; applying it to production needs the owner's approval (`NN-4`). Number: D-281 to D-285 are not in this
-file on `main` but are in use or reserved by other open work, so this is D-286.
+**"A call counts as answered when a person answered it, or when the AI actually handled it"** (owner, 13 Dec 2026),
+with the owner's answers the same day: record whether the caller spoke and never count a silent caller; a system error
+after a real conversation is not answered (it gets a callback); "yes, fix all three" (the answer rate, the CRM's
+Answered filter and labels, the health and KPI functions). The Overview counted every inbound call (`ai_handled` is
+set when a call row is made; `answered_at` is only the AI's pickup), and `zella_business_metrics` and
+`zella_check_kpis` could never see a missed call (`NN-11`, `UX-1`). Built: one function, `zella_call_answered`
+(`ARC-7`): inbound, ended, `completed`, the caller not silent, and either the transfer put through or the AI handled it
+(the caller spoke, longer than the missed-call line, an end reason that is missing or one of the provider's normal
+endings). Unknown is not answered. The fact `calls.caller_spoke` is a boolean from the provider's message list (never
+the words), written by a 13 argument `zella_record_inbound_call` and by reconciliation; older rows without it count
+only when a transfer was put through. Part 2 puts every reader on it, the CRM and admin web labels included. Built and
+tested on isolated copies only; applying the two files and deploying `voice-rules` and the n8n Call Results workflow
+each need the owner's approval (`NN-4`, `DEC-1`). Details: `docs/superpowers/specs/2026-12-13-answered-call-definition.md`.
+Number: D-281 to D-285 are not in this file on `main` but are in use or reserved by other open work, so this is D-286.
 
 ## Needs a number or conflicts
 

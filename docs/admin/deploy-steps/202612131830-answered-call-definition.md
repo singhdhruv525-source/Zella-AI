@@ -1,33 +1,54 @@
 ## One shared definition of an answered call (D-286, 13 Dec 2026)
 
-`sql/zella_call_answered.sql` adds the server only `zella_call_answered` and `zella_call_answered_min_seconds`, and
-changes one line of `zella_admin_industry_summary` (the admin Overview's "Answered today") to count with them. It needs
-only applied files (`sql/zella_admin_industry_reads.sql`, applied 9 Dec 2026); no other pending file changes
-`zella_admin_industry_summary`. No table, row or grant of a table changes; no edge function, workflow or web deploy is
-needed (the web app already shows `calls_today`). One approval (`NN-4`, `DEC-1`):
+Two database files, then two redeploys, each with its own approval (`NN-4`, `DEC-1`), in this order. Between step 2
+and step 5, reports carry no "caller spoke" fact, so new AI-handled calls count as not answered (only transfers count):
+do steps 5 and 6 right after step 2.
 
-1. Before (read only, the backup): save the output of
-   `select pg_get_functiondef('public.zella_admin_industry_summary()'::regprocedure);` and check that
-   `select md5(pg_get_functiondef('public.zella_admin_industry_summary()'::regprocedure));` is
-   `771fb8fa8101544c0bf7605a1ceef6a0` and that
-   `select count(*) from pg_proc where proname in ('zella_call_answered', 'zella_call_answered_min_seconds');` is 0.
-   The file checks both itself and refuses with `VERSION_MISMATCH` otherwise, changing nothing.
-2. Apply the file at read committed, as one transaction (`psql -X -v ON_ERROR_STOP=1 -f sql/zella_call_answered.sql`,
-   or the SQL editor with the whole file).
-3. Verify (read only):
-   - `select md5(pg_get_functiondef('public.zella_admin_industry_summary()'::regprocedure));` is
-     `9a11c9cf9c599090202f26db35045383`;
-   - `select md5(pg_get_functiondef('public.zella_call_answered(text,text,timestamptz,integer,text,boolean,text,integer)'::regprocedure));`
-     is `166a8edd96ba46c47a85069c5c11abde`, and for `public.zella_call_answered_min_seconds()` it is
-     `33fc6ea91e3e2f18768a590f3c3c9088`;
-   - `select has_function_privilege('authenticated', 'public.zella_call_answered_min_seconds()', 'execute');` is false;
-   - a harmless real read: open the admin Overview as a platform admin; "Answered today" loads. For the record, how
-     many of today's calls each rule counts (counts only, no personal data):
-     `select count(*) filter (where answered_at is not null or ai_handled) as old_rule, count(*) filter (where public.zella_call_answered(direction, status, ended_at, duration_seconds, transfer_status, ai_handled, metadata ->> 'ended_reason', public.zella_call_answered_min_seconds())) as new_rule from public.calls where direction = 'inbound' and created_at >= date_trunc('day', now());`
-4. Record it: append `zella_call_answered` to `sql/MANIFEST`, refresh `sql/live/production.fingerprint` read only,
-   move the row of `docs/schema-status.d/202612131830-zella_call_answered.md` into `docs/SCHEMA_STATUS.md` as applied,
-   and remove `docs/admin/deploy-order.d/202612131830-zella_call_answered.txt`.
-5. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_call_answered_rollback.sql ...` puts the applied summary
-   back byte for byte (it checks md5 `771fb8fa8101544c0bf7605a1ceef6a0` itself) and drops both functions. It refuses
-   (`ROLLBACK_DRIFT`, nothing changed) if the summary or either function has changed, or while another function calls
-   them. No data to restore.
+1. Before (read only, the backup): save `pg_get_functiondef` of `zella_admin_industry_summary()`,
+   `zella_reconcile_call(text,integer,jsonb)` and the ten functions part 2 edits (listed in its header), and
+   `select pg_get_viewdef('public.calls_view'::regclass);`. Check `zella_admin_industry_summary()` is md5
+   `771fb8fa8101544c0bf7605a1ceef6a0`, `zella_reconcile_call` `3ce8361c504180cd05c1def66c7914a1`, and calls_view's
+   definition `c989772614930589957e2a0196ef9e22`. The files check each version themselves and refuse with
+   `VERSION_MISMATCH` otherwise, changing nothing.
+2. Apply `sql/zella_call_answered.sql` at read committed, as one transaction (`psql -X -v ON_ERROR_STOP=1 -f`, or the
+   SQL editor with the whole file). Verify:
+   - `select name, after_md5 from public.zella_call_answered_record;` lists the two edited functions;
+   - `select md5(pg_get_functiondef('public.zella_call_answered(text,text,timestamptz,integer,text,boolean,text,boolean,integer)'::regprocedure));`
+     equals the md5 in the file's guard;
+   - `select public.zella_call_answered_min_seconds();` is 6, or the owner's setting.
+3. If `sql/zella_business_clock.sql` is to go in, apply it before step 4 (it does not accept part 2's
+   `zella_check_kpis` and `zella_performance_review`).
+4. Apply `sql/zella_call_answered_readers.sql` the same way. Verify:
+   - `select kind, name from public.zella_call_answered_readers_record order by seq;` lists calls_view and the edited
+     functions;
+   - `select reloptions, relacl from pg_class where oid = 'public.calls_view'::regclass;` is unchanged from step 1;
+   - a harmless read: the admin Overview and AI and phone load.
+5. With its own approval, deploy the `voice-rules` edge function from this pull request. Its report now sends
+   `p_caller_spoke`. Then make one test call that speaks and one that stays silent, and check
+   `select caller_spoke from public.calls order by created_at desc limit 2;` shows true and false (never null for
+   these two: if null, the provider sent no message list, so stop and report).
+6. With its own approval, import the n8n workflow `n8n/workflows/zella-call-results.json` (generated from `n8n/src`;
+   only its Plan code changed), keeping its credentials, webhook ID and published state (`AUT-7`).
+7. For the record, read only: today's inbound calls under each rule, each business on its own day (its time zone,
+   UTC when unset or unknown, as the Overview does; `DB-10`). Counts only, no personal data:
+
+   ```sql
+   select count(*) filter (where c.answered_at is not null or c.ai_handled) as old_rule,
+          count(*) filter (where public.zella_call_answered(c.direction, c.status, c.ended_at, c.duration_seconds, c.transfer_status, c.ai_handled, c.metadata ->> 'ended_reason', c.caller_spoke, (select public.zella_call_answered_min_seconds()))) as new_rule
+     from public.businesses b
+     cross join lateral (select case when exists (select 1 from pg_timezone_names z where z.name = b.timezone) then b.timezone else 'UTC' end as tz) z
+     join public.calls c on c.business_id = b.id and c.direction = 'inbound' and c.created_at >= (date_trunc('day', now() at time zone z.tz) at time zone z.tz)
+    where b.cancelled_at is null;
+   ```
+8. Record it: append `zella_call_answered` and then `zella_call_answered_readers` to `sql/MANIFEST`, refresh
+   `sql/live/production.fingerprint` read only, move both `docs/schema-status.d/` rows into `docs/SCHEMA_STATUS.md` as
+   applied, and remove both `docs/admin/deploy-order.d/` files.
+9. Rollback, if needed, newest first:
+   - redeploy the earlier `voice-rules` and Call Results. The old 12 argument writer stays, so that order is safe
+     either way;
+   - `sql/rollback/run.sh sql/rollback/zella_call_answered_readers_rollback.sql ...`;
+   - `sql/rollback/run.sh sql/rollback/zella_call_answered_rollback.sql ...`.
+
+   Each puts back exactly what was there and refuses (`ROLLBACK_DRIFT`, nothing changed) if anything changed since.
+   `calls.caller_spoke` stays, with its values (`DB-4`); dropping it later is a separate change with the owner's
+   approval.
