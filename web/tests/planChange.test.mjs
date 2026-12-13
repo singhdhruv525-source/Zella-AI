@@ -93,3 +93,17 @@ test("the waiting card: send again and cancel only while waiting for the owner",
   // no zone given (the Billing tab's minimal wiring): the viewer's own zone, never a dropped time
   assert.match(waitingView({ direction: "up", from_tier: "nova", to_tier: "apex", link_sent_at: "2026-12-13T23:44:00Z", can_send_again: true }, null).text, /^Link sent to the owner Dec 1[34], 2026/);
 });
+
+test("CodeAnt on #811: the Billing tab's time zone reaches the plan change, a failed plan list says so with Try again, and closing after a code was sent never says nothing was sent", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const billing = read("business/BillingTab.jsx");
+  assert.match(billing, /function PlanAction\(\{ businessId, edit, zone \}\)/);
+  assert.match(billing, /<PlanChangeAction businessId=\{businessId\} zone=\{zone\} \/>/);
+  assert.match(billing, /<PlanAction key=\{businessId\} businessId=\{businessId\} edit=\{edit\} zone=\{zone\} \/>/);
+  const dialog = read("business/PlanChangeDialog.jsx");
+  assert.match(dialog, /const \[plansError, setPlansError\] = useState\(false\);/);
+  assert.match(dialog, /plansError \? <Alert tone="d" title="The plans didn't load">/);
+  assert.match(dialog, /guard=\{sent \? SENT_GUARD : null\}/);
+  assert.match(dialog, /text: "A code was already sent to the owner\. Closing doesn't take it back, and nothing else changes\."/);
+});

@@ -23,6 +23,9 @@ async function call(name, args) {
 }
 const STEPS = [{ label: "Verify the caller", icon: "verified_user" }, { label: "Choose the plan", icon: "workspace_premium" }, { label: "Send the payment link", icon: "send" }];
 
+// closing after a code went out: the code can't be taken back, so the guard never says "Nothing was sent"
+const SENT_GUARD = { title: "Close the plan change?", text: "A code was already sent to the owner. Closing doesn't take it back, and nothing else changes.", leave: "Close" };
+
 export default function PlanChangeDialog({ businessId, businessName = "", onClose, onDone }) {
   const [step, setStep] = useState(0);
   const [caller, setCaller] = useState(null);
@@ -33,6 +36,7 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
   const [code, setCode] = useState("");
   const [check, setCheck] = useState(null);     // the last check's result
   const [plans, setPlans] = useState(null);
+  const [plansError, setPlansError] = useState(false);
   const [currentTier, setCurrentTier] = useState("");
   const [tier, setTier] = useState("");
   const [started, setStarted] = useState(null); // the phone start's answer
@@ -49,9 +53,18 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
       if (c?.verification?.status === "sent") setSent({ verification_id: c.verification.id, channel: c.verification.channel, destination: c.verification.destination });
     }, (e) => live && setLoadError(e.message));
     // the plans and prices from the price list, as the plan step's own read prices them (never typed)
-    supabase.rpc("zella_admin_plan_get", { p_business_id: businessId }).then(({ data, error }) => { if (!live) return; setPlans(error ? [] : data?.options?.plans ?? []); setCurrentTier(error ? "" : data?.plan?.tier ?? ""); });
+    readPlans(() => live);
     return () => { live = false; };
   }, [businessId]);
+  // a failed read is said as failed with Try again, never as an empty plan list
+  function readPlans(isLive = () => true) {
+    setPlans(null); setPlansError(false);
+    supabase.rpc("zella_admin_plan_get", { p_business_id: businessId }).then(({ data, error }) => {
+      if (!isLive()) return;
+      if (error) { setPlansError(true); setPlans([]); setCurrentTier(""); return; }
+      setPlans(data?.options?.plans ?? []); setCurrentTier(data?.plan?.tier ?? "");
+    });
+  }
 
   const run = async (fn) => { setBusy(true); setError(""); try { return await fn(); } catch (e) { setError(e.message); return null; } finally { setBusy(false); } };
 
@@ -98,7 +111,7 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
 
   return (
     <Popup size="dialog" tint="biz" icon="swap_horiz" title="Change plan by phone" sub={businessName || null} steps={STEPS} step={step} busy={busy}
-      dirty={step < 2 && Boolean(sent)} onClose={onClose} footer={footer}>
+      dirty={step < 2 && Boolean(sent)} guard={sent ? SENT_GUARD : null} onClose={onClose} footer={footer}>
       {loadError && <Alert tone="d" title="The owner's details didn't load">{loadError}</Alert>}
       {step === 0 && caller && (
         <>
@@ -133,7 +146,8 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
       {step === 1 && (
         <>
           <p className="zp-p"><Tag tone="ok">Owner verified</Tag> {owner?.name}, by {byPhone} code</p>
-          {plans === null ? <Saving>Loading the plans</Saving> : (
+          {plansError ? <Alert tone="d" title="The plans didn't load">Nothing was changed. <button type="button" className="zp-btn quiet" onClick={() => readPlans()}>Try again</button></Alert>
+            : plans === null ? <Saving>Loading the plans</Saving> : (
             <div className="zp-opts" role="radiogroup" aria-label="New plan">
               {options.map((p) => (
                 <label key={p.tier} className="zp-opt">

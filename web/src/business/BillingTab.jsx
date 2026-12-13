@@ -27,7 +27,7 @@ import {
   planInfoView, reminderText, rolloverText, spendView, standingView, timelineRow, usageView,
 } from "./billingTab.js";
 
-function PlanAction({ businessId, edit }) {
+function PlanAction({ businessId, edit, zone }) {
   const [info, setInfo] = useState(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -44,7 +44,7 @@ function PlanAction({ businessId, edit }) {
   if (view.kind === "unavailable") {
     return <span className="bt-muted">Plan details didn&apos;t load. <button type="button" className="bt-link" onClick={() => { setInfo(null); setAttempt((n) => n + 1); }}>Try again</button></span>;
   }
-  if (view.kind === "stripe") return <PlanChangeAction businessId={businessId} />;
+  if (view.kind === "stripe") return <PlanChangeAction businessId={businessId} zone={zone} />;
   return view.kind === "edit" ? edit("plan", "Change plan") : null;
 }
 
@@ -133,7 +133,7 @@ function BillingPage({ businessId, zone, manager, can, load, edit, narrow }) {
       <Attention bill={bill} failed={failed} open={open} disputes={disputes} zone={zone} paymentsOff={paymentsOff} manager={manager} businessId={businessId} onDecide={setDeciding} />
       <div className="bt-two">
         <div className="bt-col">
-          <MonthlyBill bill={bill} next={next} zone={zone} narrow={narrow} action={manager && <PlanAction key={businessId} businessId={businessId} edit={edit} />} />
+          <MonthlyBill bill={bill} next={next} zone={zone} narrow={narrow} action={manager && <PlanAction key={businessId} businessId={businessId} edit={edit} zone={zone} />} />
           <BusinessAddons businessId={businessId} canManage={manager} canTelephony={Boolean(can?.("telephony.manage"))} />
         </div>
         <div className="bt-col">
