@@ -58,3 +58,21 @@ test("sizes do not depend on the root font size", () => {
 test("tw-animate-css is loaded for shadcn's enter and exit animations", () => {
   assert.match(read("../src/index.css"), /@import\s+["']tw-animate-css["'];/);
 });
+
+// Review fixes (PR #800). Focus rings must be visible (UX-17, WCAG 2.4.13): the ring is the solid primary colour,
+// never a faint tint at half strength.
+test("focus rings use the solid primary colour", () => {
+  assert.match(read(BRIDGE), /--ring:\s*var\(--zella-primary\);/);
+  const ui = ["button", "input", "textarea", "select", "checkbox", "switch", "badge", "tabs"].map((n) => read(`../src/components/ui/${n}.jsx`)).join("\n");
+  assert.doesNotMatch(ui, /ring-ring\/\d+/);
+});
+
+// Glass draws see-through surfaces; menus, dialogs, sheets and the phone menu sit on a solid surface token so text never
+// shows through text (glass.css: "menus and dialogs: almost opaque").
+test("floating surfaces are solid in every look", () => {
+  assert.match(read(BRIDGE), /--popover:\s*var\(--zella-surface-solid\);/);
+  assert.match(read("../src/styles/tokens.css"), /--zella-surface-solid:\s*var\(--zella-card\);/);
+  assert.match(read("../src/styles/glass.css"), /--zella-surface-solid:\s*var\(--glass-solid\);/);
+  for (const f of ["dialog", "sheet"]) assert.match(read(`../src/components/ui/${f}.jsx`), /tw:bg-popover/, f);
+  assert.match(read("../src/components/ui/sidebar.jsx"), /className="tw:w-\(--sidebar-width\) tw:bg-popover/, "the phone menu sheet");
+});

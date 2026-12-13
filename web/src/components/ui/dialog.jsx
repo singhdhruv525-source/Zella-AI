@@ -57,7 +57,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "tw:fixed tw:top-[50%] tw:left-[50%] tw:z-50 tw:grid tw:w-full tw:max-w-[calc(100%-2rem)] tw:translate-x-[-50%] tw:translate-y-[-50%] tw:gap-4 tw:rounded-lg tw:border tw:bg-background tw:p-6 tw:shadow-lg tw:duration-200 tw:outline-none tw:motion-safe:data-[state=closed]:animate-out tw:motion-safe:data-[state=closed]:fade-out-0 tw:motion-safe:data-[state=closed]:zoom-out-95 tw:motion-safe:data-[state=open]:animate-in tw:motion-safe:data-[state=open]:fade-in-0 tw:motion-safe:data-[state=open]:zoom-in-95 tw:sm:max-w-lg",
+          "tw:fixed tw:top-[50%] tw:left-[50%] tw:z-50 tw:grid tw:w-full tw:max-w-[calc(100%-2rem)] tw:translate-x-[-50%] tw:translate-y-[-50%] tw:gap-4 tw:rounded-lg tw:border tw:bg-popover tw:text-popover-foreground tw:p-6 tw:shadow-lg tw:duration-200 tw:outline-none tw:motion-safe:data-[state=closed]:animate-out tw:motion-safe:data-[state=closed]:fade-out-0 tw:motion-safe:data-[state=closed]:zoom-out-95 tw:motion-safe:data-[state=open]:animate-in tw:motion-safe:data-[state=open]:fade-in-0 tw:motion-safe:data-[state=open]:zoom-in-95 tw:sm:max-w-lg",
           className
         )}
         {...props}
@@ -66,7 +66,7 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="tw:absolute tw:top-4 tw:right-4 tw:rounded-xs tw:opacity-70 tw:ring-offset-background tw:motion-safe:transition-opacity tw:hover:opacity-100 tw:focus:ring-2 tw:focus:ring-ring tw:focus:ring-offset-2 tw:focus:outline-hidden tw:disabled:pointer-events-none tw:data-[state=open]:bg-accent tw:data-[state=open]:text-muted-foreground tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4"
+            className="tw:absolute tw:top-2 tw:right-2 tw:grid tw:size-[var(--zella-tap-min)] tw:place-items-center tw:rounded-[var(--zella-radius-control)] tw:opacity-70 tw:ring-offset-background tw:motion-safe:transition-opacity tw:hover:opacity-100 tw:focus:ring-2 tw:focus:ring-ring tw:focus:ring-offset-2 tw:focus:outline-hidden tw:disabled:pointer-events-none tw:data-[state=open]:bg-accent tw:data-[state=open]:text-muted-foreground tw:[&_svg]:pointer-events-none tw:[&_svg]:shrink-0 tw:[&_svg:not([class*=size-])]:size-4"
           >
             <Icon name="close" size="sm" />
             <span className="tw:sr-only">Close</span>

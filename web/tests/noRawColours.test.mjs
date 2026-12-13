@@ -24,9 +24,9 @@ test("no raw colours in components", () => {
   const bad = [];
   for (const f of files(DIR)) {
     readFileSync(f, "utf8").split("\n").forEach((line, i) => {
-      // [stroke=#ccc] matches the chart library's own default colour in order to replace it with a token: a selector,
+      // [stroke='#ccc'] (quoted, so the selector is valid CSS) matches the chart library's own default colour in order to replace it with a token: a selector,
       // not a colour this code paints
-      const code = line.replace(/\[(?:stroke|fill)=#[0-9a-fA-F]{3,8}\]/g, "");
+      const code = line.replace(/\[(?:stroke|fill)='#[0-9a-fA-F]{3,8}'\]/g, "");
       for (const [name, re] of RULES) if (re.test(code)) bad.push(`${f.slice(DIR.length)}:${i + 1} ${name}`);
     });
   }

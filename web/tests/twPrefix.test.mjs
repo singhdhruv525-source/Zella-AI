@@ -26,3 +26,18 @@ test("class names used as object keys carry the tw prefix", () => {
   }
   assert.deepEqual(bad, []);
 });
+
+// The same for class strings: a className="..." or cn("...") / cva("...") string whose utility words lack the prefix
+// styles nothing.
+test("class strings carry the tw prefix", () => {
+  const bad = [];
+  for (const f of files(DIR)) {
+    readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+      for (const m of line.matchAll(/(?:className=|cn\(|cva\(|\b(?:default|outline|secondary|ghost|link|destructive|sm|lg|icon|xs):\s*)["`]([^"`$]+)["`]/g)) {
+        const plain = m[1].trim().split(/\s+/).filter((t) => UTIL.test(t) && !t.includes("tw:") && !t.startsWith("zv") && !t.startsWith("ba-"));
+        if (plain.length) bad.push(`${f.slice(DIR.length)}:${i + 1} ${plain.join(" ")}`);
+      }
+    });
+  }
+  assert.deepEqual(bad, []);
+});

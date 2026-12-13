@@ -106,6 +106,7 @@ export default function ComponentsPage() {
           </div>
         }
       >
+        <p data-check="plain-link-host">Existing page content inside the frame keeps its own look, like <a href="#plain" data-check="plain-link">this plain link</a>.</p>
         <div data-block="app-shell" className="zv tw:mx-auto tw:max-w-[1120px]">
           <div data-block="page-header">
             <PageHeader
