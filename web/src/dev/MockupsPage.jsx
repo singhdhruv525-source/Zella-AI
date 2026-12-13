@@ -224,12 +224,12 @@ function Overview() {
 }
 
 const ROWS = [
-  { id: 1, name: "Example Dental Studio", owner: "Jordan Lee", industry: "Dental", plan: "Pro", status: "Live", tone: "success", calls: 214, updated: "Dec 12" },
-  { id: 2, name: "Example Plumbing Co", owner: "Sam Patel", industry: "Plumbing", plan: "Starter", status: "Setting up", tone: "info", calls: 0, updated: "Dec 12" },
-  { id: 3, name: "Example Salon", owner: "Riley Chen", industry: "Beauty & Salon", plan: "Pro", status: "Payment overdue", tone: "warning", calls: 87, updated: "Dec 11" },
-  { id: 4, name: "Example Bistro", owner: "Morgan Diaz", industry: "Restaurant", plan: "Starter", status: "Suspended", tone: "danger", calls: 12, updated: "Dec 10" },
-  { id: 5, name: "Example HVAC Pros", owner: "Casey Kim", industry: "HVAC", plan: "Pro", status: "Live", tone: "success", calls: 133, updated: "Dec 9" },
-  { id: 6, name: "Example Fitness Club", owner: "Avery Brooks", industry: "Fitness", plan: "Starter", status: "Live", tone: "success", calls: 58, updated: "Dec 9" },
+  { id: 1, name: "Example Dental Studio", owner: "Jordan Lee", industry: "Dental", plan: "Nova", status: "Live", tone: "success", calls: 214, updated: "Dec 12" },
+  { id: 2, name: "Example Plumbing Co", owner: "Sam Patel", industry: "Plumbing", plan: "Core", status: "Setting up", tone: "info", calls: 0, updated: "Dec 12" },
+  { id: 3, name: "Example Salon", owner: "Riley Chen", industry: "Beauty & Salon", plan: "Nova", status: "Payment overdue", tone: "warning", calls: 87, updated: "Dec 11" },
+  { id: 4, name: "Example Bistro", owner: "Morgan Diaz", industry: "Restaurant", plan: "Core", status: "Suspended", tone: "danger", calls: 12, updated: "Dec 10" },
+  { id: 5, name: "Example HVAC Pros", owner: "Casey Kim", industry: "HVAC", plan: "Nova", status: "Live", tone: "success", calls: 133, updated: "Dec 9" },
+  { id: 6, name: "Example Fitness Club", owner: "Avery Brooks", industry: "Fitness", plan: "Core", status: "Live", tone: "success", calls: 58, updated: "Dec 9" },
 ];
 
 function Businesses() {
