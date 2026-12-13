@@ -50,7 +50,7 @@ test("review fixes: the waiting count comes only from a complete Needs you list,
   assert.match(o, /The latest refresh failed/);
   for (const r of ["ind", "now", "att"]) assert.match(o, new RegExp(`staleNote\\(${r}\\)`), r);
   // the card counts answered calls, the same thing the greeting says
-  assert.match(src("admin/spaces/IndustrySpaceCard.jsx"), /<dt>Answered today<\/dt>/);
+  assert.match(src("admin/spaces/IndustrySpaceCard.jsx"), /<dt[^>]*>Answered today<\/dt>/);
 });
 
 test("review fixes: saving colors keeps the rest of the industry form as the admin left it (UX-5)", () => {
