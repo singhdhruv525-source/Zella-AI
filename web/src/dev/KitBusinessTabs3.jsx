@@ -37,7 +37,18 @@ const TIMELINE = [["Paid December's bill", "Dec 1, 2026"], ["Renewed the Growth 
 function BillingLive() {
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
-      <Band icon="check_circle" tone="success" title="Paid up" text="Growth plan, monthly. Next bill on Jan 1, 2027. Nothing needs attention." />
+      <Band icon="check_circle" tone="success" title="Paid up" text="Growth plan, monthly. Next bill on Jan 1, 2027."
+        action={<Button variant="outline" size="sm"><Icon name="swap_horiz" size="sm" /> Change plan</Button>} />
+      <Card className="tw:gap-3 tw:border-[var(--zella-warning-border)] tw:px-6">
+        <div className="tw:flex tw:items-center tw:gap-2"><Icon name="priority_high" className="tw:text-[var(--zella-warning)]" /><H2>Needs attention</H2><span className="tw:text-sm tw:text-muted-foreground">1 item</span></div>
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-control)] tw:border tw:px-4 tw:py-3">
+          <div className="tw:min-w-0 tw:flex-[1_1_260px]">
+            <div className="tw:font-medium">Plan change requested: Growth to Pro</div>
+            <div className="tw:text-sm tw:text-muted-foreground">Asked by the owner from their Settings on Dec 12, 2026. Nothing changes until you confirm the price, any proration and the start date.</div>
+          </div>
+          <div className="tw:flex tw:gap-2"><Button variant="outline" size="sm">Open request</Button><Button size="sm">Change plan</Button></div>
+        </div>
+      </Card>
       <div className="tw:grid tw:gap-4 tw:md:grid-cols-3">
         <Stat label="Next bill" value="$154.00" note="Jan 1, 2027: plan $149.00, extra number $5.00" />
         <Stat label="AI minutes this period" value="312 of 1,000">
