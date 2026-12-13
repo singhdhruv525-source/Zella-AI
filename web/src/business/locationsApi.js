@@ -133,7 +133,8 @@ export function usePilotLocations() {
       let p;
       // a pilot that can't be read at all is unknown: nothing shown at first, the last list marked out of date after
       try { p = await api.pilot(); } catch (e) { if (current()) setS((x) => (x?.pilot ? { ...x, error: e?.code || "error" } : { pilot: null, list: null, error: e?.code || "error", unknown: true })); return; }
-      if (!p?.business_id) { if (current()) setS(null); return; }
+      // switched off: nothing shown, the named pilot business included (owner, 13 Dec 2026)
+      if (!p?.business_id || p.switch_on === false) { if (current()) setS(null); return; }
       try {
         const list = await api.list(p.business_id);
         if (current()) setS({ pilot: p, list, error: "", at: Date.now() });
