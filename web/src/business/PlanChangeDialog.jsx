@@ -79,7 +79,6 @@ export default function PlanChangeDialog({ businessId, businessName = "", onClos
     onDone?.(); refresh();
   });
 
-  const verified = check?.result === "verified";
   const options = (plans ?? []).filter((p) => p.tier !== "custom");
   const byPhone = sent?.channel === "text" ? "text" : "email";
   let footer;
