@@ -12,6 +12,9 @@ import StatusPage from "./StatusPage";
 import LegalPage from "./LegalPage";
 import WaitlistOffer from "./WaitlistOffer";
 import BusinessApp from "./BusinessApp";
+import { KitStyles } from "./KitStyles";
+import { loadKitStyles } from "./kitLoad";
+import { ZellaLoader } from "./ui/ZellaLoader";
 // the document page loads on its own, without the dashboards (UX-22)
 const DocumentPage = lazy(() => import("./DocumentPage"));
 import { checkEmail, passwordProblems } from "./formValidation";
@@ -24,6 +27,11 @@ import { Icon, loadBusinessFonts } from "./BusinessUI";
 
 loadBusinessFonts();
 
+
+// The admin dashboard and the CRM draw with the kit's stylesheet (Tailwind and shadcn, styles/kit.css); customer link
+// pages never load it (UX-22). It starts downloading as the app starts, so it is normally in before either app draws.
+if (typeof window !== "undefined" && (["admin", "business"].includes(publicRoute(window.location.pathname, window.location.hostname))
+  || (import.meta.env.DEV && window.location.pathname.startsWith("/dev/")))) loadKitStyles();
 
 const DevComponents = import.meta.env.DEV ? lazy(() => import("./dev/ComponentsPage.jsx")) : null;
 const DevMockups = import.meta.env.DEV ? lazy(() => import("./dev/MockupsPage.jsx")) : null;
@@ -38,10 +46,10 @@ export default function App() {
   // Development only: the building blocks reference page. import.meta.env.DEV is false in production builds, so the
   // page and its import are dropped from the bundle.
   if (import.meta.env.DEV && DevComponents && window.location.pathname === "/dev/components") {
-    return <Suspense fallback={null}><DevComponents /></Suspense>;
+    return <KitStyles><DevComponents /></KitStyles>;
   }
   if (import.meta.env.DEV && DevMockups && /^\/dev\/mockups(\/[\w-]*)?\/?$/.test(window.location.pathname)) {
-    return <Suspense fallback={null}><DevMockups /></Suspense>;
+    return <KitStyles><DevMockups /></KitStyles>;
   }
   // Which page the address opens: publicRoute.js (tested in publicRoute.test.mjs).
   const route = publicRoute(window.location.pathname, window.location.hostname);
@@ -67,7 +75,7 @@ export default function App() {
   // Waitlist offer button from a text (customers, not signed in).
   if (route === "waitlist") return <WaitlistOffer />;
   // The client businesses' own CRM.
-  if (route === "business") return <BusinessApp />;
+  if (route === "business") return <KitStyles fallback={<ZellaLoader size="page" />}><BusinessApp /></KitStyles>;
   // An address that matches no page: "Page not found" for someone signed out, never the admin sign in.
   if (route === "unknown") return <UnknownAddress />;
   return <AdminApp />;
@@ -432,7 +440,7 @@ function AdminApp() {
   }
 
   if (isAuthorized) {
-    return <OwnerDashboard onSignOut={handleSignOut} />;
+    return <KitStyles fallback={<ZellaLoader size="page" />}><OwnerDashboard onSignOut={handleSignOut} /></KitStyles>;
   }
 
   return (
