@@ -569,6 +569,13 @@ blocked (that address could be shared with Vapi's own requests).
 after 20 seconds (`_shared/timeout_fetch.ts`, passed to supabase-js as its fetch), answered as a failure, instead of
 waiting until the platform stops the function. voice-rules and document-link keep their own shorter limits.
 
+**The "Continue my plan" email link decides in the database (`ARC-2`, `NN-6`, backend check 13 Dec 2026).** The
+continue-plan edge function checks the signed link and the rate limits, then calls one server-only function,
+`zella_continue_plan_link(business, cancellation date, continue?, user agent)` (`sql/zella_continue_plan_link.sql`,
+built, not applied). It reads the business, refuses a link whose cancellation is no longer the scheduled one, and on
+continue clears the cancellation and writes the audit row in the same transaction. Stripe follows through the trigger on
+`businesses`, as for every other change of `cancel_at`.
+
 ### 6.8 Appointment isolation and double-booking protection
 
 ```mermaid
