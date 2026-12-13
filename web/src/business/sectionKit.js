@@ -4,7 +4,7 @@
 // tab counts, the connection cards and the pager's words. Every fact comes from what business_detail or a tab's own read
 // already sent; nothing here decides a rule (NN-6), and a read that failed or wasn't sent is never shown as empty or 0
 // (UX-1). Pure: web/tests/businessSectionKit.test.mjs.
-import { humanize } from "../copy/labels.js";
+import { humanize, isAnswered } from "../copy/labels.js";
 import { formatCount, formatDateTime, formatPhone, formatRelative } from "../lib/format.js";
 import { actionLabel } from "../copy/auditActions.js";
 import { usdCents } from "../lib/extraLines.js";
@@ -247,7 +247,8 @@ export function callDetailView(d, tz = "America/New_York") {
   const opened = d.content && typeof d.content === "object";
   return {
     ...row,
-    answeredBy: c.ai_handled === true ? "The AI receptionist" : c.ai_handled === false ? "A person" : "Not recorded",
+    // who answered, only for a call that was answered: ai_handled is set on calls no one answered too (CodeAnt on #816)
+    answeredBy: !isAnswered(c.status) ? "Not answered" : c.ai_handled === true ? "The AI receptionist" : c.ai_handled === false ? "A person" : "Not recorded",
     transfer: c.transfer_status ? humanize(c.transfer_status) : "No transfer",
     summary: opened && typeof d.content.summary === "string" && d.content.summary.trim() ? d.content.summary.trim() : null,
     canOpenSummary: !opened && d.content_allowed === true && c.has_transcript === true,

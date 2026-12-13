@@ -1066,3 +1066,14 @@ test("Close a location: with more than 500 waiting, the fit count says or more a
   assert.match(c, /: partial \? `Move all that fit to \$\{toName\}` : `Move \$\{tiles\.fits\} to \$\{toName\}`/);
   assert.match(c, /\["swap_horiz", `\$\{fitsText\} \$\{terms\.appointments\} move to/);
 });
+
+test("Call detail: a missed or failed call is never said to be answered, whatever ai_handled says (CodeAnt on #816)", () => {
+  const base = { id: "c2", direction: "inbound", duration_seconds: 0, started_at: "2026-12-13T15:00:00Z", created_at: "2026-12-13T15:00:00Z" };
+  for (const status of ["missed", "failed", "ringing"]) {
+    for (const ai of [true, false, null]) {
+      assert.equal(callDetailView({ call: { ...base, status, ai_handled: ai } }).answeredBy, "Not answered", `${status} ${ai}`);
+    }
+  }
+  assert.equal(callDetailView({ call: { ...base, status: "answered", ai_handled: false } }).answeredBy, "A person");
+  assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true } }).answeredBy, "The AI receptionist");
+});
