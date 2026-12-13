@@ -5,7 +5,7 @@
 // already sent; nothing here decides a rule (NN-6), and a read that failed or wasn't sent is never shown as empty or 0
 // (UX-1). Pure: web/tests/businessSectionKit.test.mjs.
 import { humanize } from "../copy/labels.js";
-import { formatCount, formatDateTime } from "../lib/format.js";
+import { formatCount, formatDateTime, formatPhone, formatRelative } from "../lib/format.js";
 import { actionLabel } from "../copy/auditActions.js";
 import { usdCents } from "../lib/extraLines.js";
 
@@ -167,29 +167,36 @@ export const countWords = (slug, n) => (COUNT_WORDS[slug] ?? ((x) => formatCount
 // ---------------------------------------------------------------- Phone & integrations
 const SOURCE_WORDS = { website: "Website form", meta: "Facebook and Instagram", google: "Google" };
 // The connection cards from business_detail's `connections` (sql/zella_connection_state.sql, the one definition of
-// connected, answering and live). needed: required before go live; a missing optional one is Not connected, never a
-// problem. Returns null when the server didn't send the state (an older server): the tab says so.
-export function connectionCards(connections) {
+// connected, answering and live): the phone number (with the business's own numbers), the voice connection (with the
+// last call it answered), the calendar and the lead sources, as the owner-approved mock-up. The business and AI
+// receptionist states are the header's, so they have no card. needed: required before go live; a missing optional one
+// is Not connected, never a problem. Returns null when the server didn't send the state (an older server).
+// more: { numbers: business_detail numbers rows, calendar: the setup's calendar choice, now }
+const CALENDAR = { google: "Google Calendar", outlook: "Outlook Calendar" };
+export function connectionCards(connections, more = {}) {
   const c = connections?.available ? connections.state : null;
   if (!c) return null;
   const sources = (Array.isArray(c.lead_sources) ? c.lead_sources : []).map((k) => SOURCE_WORDS[k] ?? humanize(k));
-  const card = (key, icon, name, ok, needed, text, okWord = "Connected", offWord) => ({
+  const nums = Array.isArray(more.numbers) ? more.numbers : [];
+  const first = nums[0];
+  const card = (key, icon, name, ok, needed, text, okWord = "Connected", offWord, offTone) => ({
     key, icon, name, ok: Boolean(ok), needed, text,
     word: ok ? okWord : offWord ?? (needed ? "Not set up" : "Not connected"),
-    tone: ok ? "success" : needed ? "warning" : "neutral",
+    tone: ok ? "success" : offTone ?? (needed ? "warning" : "neutral"),
   });
+  const phoneText = first ? `${formatPhone(first.e164) || first.e164}${first.label ? `, ${first.label}` : ""}${nums.length > 1 ? `, and ${nums.length - 1} more` : ""}`
+    : c.phone ? (formatCount(c.phone_numbers) ? `${formatCount(c.phone_numbers)} active` : "Active") : "Choose a new Zella Voice number or forward the business's own number";
+  const last = c.last_served_at ? formatRelative(c.last_served_at, more.now ?? Date.now()).toLowerCase() : "";
+  const voiceText = c.vapi_linked ? (c.answering || last ? `Answering calls${last ? `, last call ${last}` : ""}` : "Linked, no call answered yet")
+    : c.phone ? "No number is linked to the AI receptionist yet" : "Connects once the phone number is set up";
+  const cal = CALENDAR[more.calendar] ?? "";
   return [
-    card("business", "power_settings_new", "Business switched on", c.business_state === "active", true,
-      c.business_state === "active" ? "Active" : `${humanize(c.business_state ?? "unknown")}: live needs setup finished and the business switched on`, "Active", "Not active"),
-    card("phone", "call", "Phone number", c.phone, true, c.phone ? (formatCount(c.phone_numbers) ? `${formatCount(c.phone_numbers)} active` : "Active") : "No active number"),
-    card("voice", "settings_voice", "Voice connection", c.vapi_linked, true,
-      c.vapi_linked ? "A number is linked to the AI receptionist" : "No number is linked to the AI receptionist yet", "Connected", "Not linked"),
-    card("receptionist", "support_agent", "AI receptionist", c.receptionist === "active", true,
-      c.receptionist === "none" || !c.receptionist ? "Not set up" : humanize(c.receptionist), "On", c.receptionist === "none" || !c.receptionist ? "Not set up" : "Off"),
-    card("answering", "phone_in_talk", "Answering calls", c.answering, false,
-      c.last_served_at ? `Last call answered ${formatDateTime(c.last_served_at)}` : "No call answered yet", "Answering", "No call yet"),
-    card("calendar", "calendar_month", "Calendar", c.calendar, false, c.calendar ? "Connected" : "Not connected"),
-    card("leads", "person_add", "Lead sources", c.leads, false, sources.length ? sources.join(", ") : "None connected"),
+    card("phone", "call", "Phone number", c.phone, true, phoneText),
+    // the voice line waits on the number: before it, it is Waiting, not a problem of its own
+    card("voice", "settings_voice", "Voice connection", c.vapi_linked, true, voiceText, "Connected", c.phone ? "Not linked" : "Waiting", c.phone ? "warning" : "neutral"),
+    card("calendar", "calendar_month", "Calendar", c.calendar, false,
+      c.calendar ? `${cal || "Connected"}${cal ? ", bookings go on the owner's calendar" : ""}` : "Connect Google or Outlook so bookings land on the owner's calendar"),
+    card("leads", "person_add", "Lead sources", c.leads, false, sources.length ? sources.join(", ") : "Optional: new leads from the website form and other sources"),
   ];
 }
 // connections the server counts as disconnected or in error (c.problems); null when not sent

@@ -121,23 +121,24 @@ test("the tab row carries a count only where one was sent, in the tab's accessib
 });
 
 // ---------------------------------------------------------------- Phone & integrations
-test("connection cards from the one definition of connected; needed ones say Not set up, optional ones Not connected", () => {
+test("connection cards: phone number (with the numbers), voice (with the last call), calendar and lead sources", () => {
   const state = { business_state: "active", phone: false, phone_numbers: 0, vapi_linked: false, receptionist: "none", answering: false, calendar: false,
     leads: true, lead_sources: ["website", "google"], problems: 0, live: false };
   const cards = connectionCards({ available: true, state });
-  assert.deepEqual(cards.map((c) => c.key), ["business", "phone", "voice", "receptionist", "answering", "calendar", "leads"]);
+  // the business and receptionist states are in the header; answering is the voice card's line (compare/differences.md)
+  assert.deepEqual(cards.map((c) => c.key), ["phone", "voice", "calendar", "leads"]);
   const by = Object.fromEntries(cards.map((c) => [c.key, c]));
-  assert.deepEqual([by.business.word, by.business.tone], ["Active", "success"]);
-  assert.deepEqual([by.phone.word, by.phone.tone, by.phone.text], ["Not set up", "warning", "No active number"]);
-  assert.deepEqual([by.voice.word, by.voice.tone], ["Not linked", "warning"]);
-  assert.deepEqual([by.receptionist.word, by.receptionist.text], ["Not set up", "Not set up"]);
+  assert.deepEqual([by.phone.word, by.phone.tone], ["Not set up", "warning"]);
+  assert.equal(by.phone.text, "Choose a new Zella Voice number or forward the business's own number");
+  assert.deepEqual([by.voice.word, by.voice.tone, by.voice.text], ["Waiting", "neutral", "Connects once the phone number is set up"]);
   assert.deepEqual([by.calendar.word, by.calendar.tone], ["Not connected", "neutral"]);
-  assert.deepEqual([by.answering.word, by.answering.text], ["No call yet", "No call answered yet"]);
   assert.deepEqual([by.leads.word, by.leads.text], ["Connected", "Website form, Google"]);
   for (const c of cards) assert.ok(c.word, `${c.key} has a word (UX-14)`);
-  const live = connectionCards({ available: true, state: { ...state, phone: true, phone_numbers: 2, vapi_linked: true, receptionist: "active" } });
-  assert.equal(live.find((c) => c.key === "phone").text, "2 active");
-  assert.equal(live.find((c) => c.key === "receptionist").word, "On");
+  const live = connectionCards({ available: true, state: { ...state, phone: true, phone_numbers: 2, vapi_linked: true, answering: true, last_served_at: "2026-12-13T19:46:00Z", calendar: true } },
+    { numbers: [{ e164: "+15555550142", label: "Main line", status: "active" }], calendar: "google", now: Date.parse("2026-12-13T20:00:00Z") });
+  assert.equal(live.find((c) => c.key === "phone").text, "(555) 555 0142, Main line");
+  assert.equal(live.find((c) => c.key === "voice").text, "Answering calls, last call 14 minutes ago");
+  assert.equal(live.find((c) => c.key === "calendar").text, "Google Calendar, bookings go on the owner's calendar");
   // not sent, or not available: no cards (the tab says so), never all "Not set up"
   assert.equal(connectionCards(null), null);
   assert.equal(connectionCards({ available: false }), null);
@@ -145,6 +146,7 @@ test("connection cards from the one definition of connected; needed ones say Not
   assert.equal(connectionProblems({ available: true, state: { problems: 2 } }), 2);
   assert.equal(connectionProblems({ available: false }), null);
 });
+
 
 // ---------------------------------------------------------------- Calls tab
 test("Calls tab: no caller numbers at all, no search by digits, the same read, rows from callRows", () => {
@@ -280,23 +282,25 @@ test("AI receptionist tab: the kit's Settings layout, Edit in setup on each card
 // ---------------------------------------------------------------- Phone & integrations tab
 test("Phone tab: connection cards from the one definition, the strip before live, attention after, same actions and gates", () => {
   const tab = src("business/PhoneTab.jsx");
-  assert.match(tab, /const cards = connectionCards\(connections\);/);
+  assert.match(tab, /const cards = connectionCards\(connections, \{ numbers: numbers\?\.available \? numbers\.rows : \[\], calendar \}\);/);
   assert.match(tab, /\{!wentLive\(b\) && \(\s*<ToDo todo=\{sectionTodo\(checks, "phone"\)\}/);
   assert.match(tab, /canManage && !isCancelled && !setupDone && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => onOpenSetup\(b\.id\)\}>Continue setup<\/Button>/);
   // after live: connections the server counts as disconnected or in error lead the tab
   assert.match(tab, /wentLive\(b\) && problems > 0 && \(/);
   // a card's action opens the setup step that changes it (Phone & integrations), only where edit allows it
   assert.match(tab, /edit\("integrations", c\.ok \? "Manage" : c\.key === "phone" \? "Set up" : "Connect", true\)/);
+  // before setup is finished, the same cards resume setup (owner-approved mock-up: an action on every card)
+  assert.match(tab, /onClick=\{\(\) => onOpenSetup\(b\.id\)\}>\{c\.key === "phone" \? "Set up" : "Connect"\}<\/Button>/);
+  // the numbers, the fallback and Assign a number are on the Phone number card; Setup choices and provider records fold
+  assert.match(tab, /canAssign && c\.key === "phone" && <Button/);
+  assert.match(tab, /Fallback number/);
+  assert.match(tab, /<Details title="Details" note=/);
+  assert.doesNotMatch(tab, /<NumbersCard /);
   assert.match(tab, /<StatusBadge tone=\{c\.tone\}>\{c\.word\}<\/StatusBadge>/);
   assert.match(tab, /edit\("integrations", "Edit in setup", true\)/);
-  assert.match(tab, /<NumbersCard numbers=\{data\.numbers\} canAssign=\{can\?\.\("telephony\.manage"\)\} businessId=\{businessId\} fallback=\{esc \? esc\.fallback_number \?\? "" : undefined\} \/>/);
   assert.doesNotMatch(tab, /owner-table|className="op-|<Check /);
-  const cards = src("business/OverviewCards.jsx");
-  const numbers = cards.slice(cards.indexOf("export function NumbersCard"), cards.indexOf("export function AlertsCard"));
-  assert.match(numbers, /<Section /);
-  assert.match(numbers, /canAssign && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => navigate\(`\/ai-phone\/numbers\?assign=\$\{businessId\}`\)\}>Assign a number<\/Button>/);
-  assert.match(numbers, /Fallback number/);
-  assert.match(numbers, /<BodyState state="error"/);
+  // the Phone numbers card is gone: its numbers, fallback and Assign a number are on the Phone number card
+  assert.doesNotMatch(src("business/OverviewCards.jsx"), /export function NumbersCard/);
 });
 
 // ---------------------------------------------------------------- People tab

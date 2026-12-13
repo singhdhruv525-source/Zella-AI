@@ -32,15 +32,16 @@ test("Overview: five numbers lead somewhere, each only when the admin may open t
 test("Phone tab: the Connections card reads business_detail's connections, says when it isn't available", () => {
   const tab = src("business/PhoneTab.jsx");
   // edit: each kit connection card's action opens the Phone & integrations setup step (owner-approved mock-up, 13 Dec 2026)
-  assert.match(tab, /<ConnectionsCard connections=\{data\.connections\} edit=\{edit\} \/>/);
+  // the density pass (13 Dec 2026): the cards also take the business's numbers and the card actions come from the tab
+  assert.match(tab, /<ConnectionsCard connections=\{data\.connections\} numbers=\{data\.numbers\}/);
   // a missing connections answer (an older server) shows the unavailable card, never nothing
   assert.match(tab, /if \(!connections \|\| !connections\.available \|\| !connections\.state\)/);
   // live also needs the business itself switched on (zella_connection_state.sql), so the cards show that one too; the
   // kit's connection cards (owner-approved mock-up, 13 Dec 2026) come from sectionKit.js connectionCards
   const kit = src("business/sectionKit.js");
-  assert.match(kit, /card\("business", "power_settings_new", "Business switched on", c\.business_state === "active", true,/);
-  for (const f of ["c.phone", "c.vapi_linked", "c.receptionist", "c.answering", "c.calendar", "c.leads", "c.problems"]) assert.ok(kit.includes(f), f);
-  assert.ok(tab.includes("c.live"), "c.live");
+  // the density pass (compare/differences.md, 13 Dec 2026): the business and AI receptionist states are the header's,
+  // so their cards are dropped; answering is the voice card's line, the problems lead the tab
+  for (const f of ["c.phone", "c.vapi_linked", "c.answering", "c.calendar", "c.leads", "c.problems"]) assert.ok(kit.includes(f), f);
   assert.match(tab, /Email isn't tracked/);
   // the integrations table no longer speaks for every connection: only other provider records, and only when there are some
   assert.match(tab, /\{data\.integrations\.length > 0 && \(/);

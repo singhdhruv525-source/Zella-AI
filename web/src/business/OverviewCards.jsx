@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Card as KitCard, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { BodyState, CheckRow, H2, Section } from "./kit";
 import { Progress } from "@/components/ui/progress";
-import { formatPhone } from "../lib/format.js";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 
 // a kit card's title as the section's heading: one H2 for every section (business/kit.jsx, ARC-7)
@@ -70,44 +69,6 @@ export function GoLiveReadinessCard({ readiness, activation }) {
 }
 
 const money = (cents) => (typeof cents === "number" ? `$${(cents / 100).toFixed(2)}` : null);
-
-// The business's own Zella Voice numbers, in the kit's section card (Overview and Phone & integrations). fallback: on the
-// Phone & integrations tab, the fallback number ("Not set" when empty) is the card's last row. A read that failed says
-// so, never "no number" (UX-1).
-export function NumbersCard({ numbers, title = "Phone numbers", canAssign, businessId, fallback }) {
-  if (!numbers) return null;
-  const fallbackRow = fallback !== undefined && (
-    <li className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:py-3 tw:first:pt-0 tw:last:pb-0">
-      <span className="tw:min-w-0"><span className="tw:block tw:font-medium tw:text-foreground">Fallback number</span>
-        <span className="tw:block tw:text-sm tw:text-muted-foreground">Where calls go when the AI receptionist can't take them</span></span>
-      <span className={fallback ? "tw:tabular-nums" : "tw:text-muted-foreground"}>{fallback ? formatPhone(fallback) || fallback : "Not set"}</span>
-    </li>
-  );
-  if (!numbers.available) {
-    return (
-      <Section flush title={title}>
-        <BodyState state="error" title="Phone numbers didn't load" detail={NOT_AVAILABLE} />
-        {fallbackRow && <ul className="tw:m-0 tw:list-none tw:border-t tw:px-6 tw:py-3">{fallbackRow}</ul>}
-      </Section>
-    );
-  }
-  return (
-    <Section title={title} description="Numbers Zella Voice assigned to this business."
-      action={canAssign && <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}>Assign a number</Button>}>
-      <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:divide-y tw:p-0 tw:text-sm">
-        {numbers.rows.map((n) => (
-          <li key={n.id} className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:py-3 tw:first:pt-0 tw:last:pb-0">
-            <span className="tw:min-w-0"><span className="tw:block tw:font-medium tw:tabular-nums tw:text-foreground">{formatPhone(n.e164) || n.e164}</span>
-              <span className="tw:block tw:text-muted-foreground">{n.label || "No label"}</span></span>
-            <StatusBadge tone={n.status === "active" ? "success" : "neutral"}>{humanize(n.status) || "Not known"}</StatusBadge>
-          </li>
-        ))}
-        {!numbers.rows.length && <li className="tw:py-3 tw:text-muted-foreground tw:first:pt-0">No number assigned yet.</li>}
-        {fallbackRow}
-      </ul>
-    </Section>
-  );
-}
 
 // a saved alert severity as its badge tone: info is never shown as a warning (CodeAnt on #804)
 const ALERT_TONE = { urgent: "danger", warning: "warning", info: "neutral" };
