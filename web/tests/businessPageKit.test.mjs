@@ -413,3 +413,8 @@ test("CodeAnt on #804: the readiness card also says a failed readiness read as n
   const cards = src("business/OverviewCards.jsx");
   assert.match(cards, /const failed = \(Boolean\(activation\) && activation\.available === false && activation\.notAllowed !== true\) \|\| \(Boolean\(readiness\) && readiness\.available === false\);/);
 });
+
+test("CodeAnt on #804: Refresh also reads the invitation email switch again", () => {
+  const page = src("BusinessDetails.jsx");
+  assert.match(page, /const refresh = \(\) => \{ load\(\); locs\.reload\(\); billRead\.reload\(\); switchRead\.reload\?\.\(\); \};/);
+});
