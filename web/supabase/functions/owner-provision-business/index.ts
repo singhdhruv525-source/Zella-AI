@@ -2694,17 +2694,23 @@ async function continuePlanUrl(businessId: string, cancelAt: string) {
 
 // Sends an event to n8n, which sends the emails. Never throws: a failed email
 // must not undo the admin's action, but the result is reported back.
-async function sendToN8n(event: string, payload: Json) {
+// The payload holds the owner's email, so it is only sent with the shared secret: without N8N_WEBHOOK_SECRET nothing
+// is sent (fails closed) and the event is reported as not sent.
+export async function sendToN8n(event: string, payload: Json) {
   const url = Deno.env.get("N8N_WEBHOOK_URL");
   if (!url) return { sent: false, reason: "Email sending isn't switched on yet." };
 
   const secret = Deno.env.get("N8N_WEBHOOK_SECRET");
+  if (!secret) {
+    console.warn("n8n event not sent: N8N_WEBHOOK_SECRET is not set");
+    return { sent: false, reason: "Email sending isn't fully set up yet." };
+  }
   try {
     const response = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+        Authorization: `Bearer ${secret}`,
       },
       body: JSON.stringify({ event, sent_at: new Date().toISOString(), ...payload }),
       signal: AbortSignal.timeout(8000),
