@@ -779,7 +779,7 @@ added). The screen must show:
 8. a business admin or anyone else gets no screen (the read refuses: NOT_ALLOWED).
 
 **The screens (branch claude/billing-screens; words in `web/src/lib/extraLines.js`, tested in
-`web/tests/extraLines.test.mjs`; screenshots in `docs/admin/screenshots/billing/`).** Only additions inside the three
+`web/tests/extraLines.test.mjs`; screenshots removed on 9 Dec 2026, in git history at `docs/admin/screenshots/billing/`).** Only additions inside the three
 existing screens. CRM, Current plan: a "Please confirm a charge" card per previewed line with the card from
 `zella_owner_billing_card`, a card for each line that needs the owner (pay again, finish with the bank, get a new
 amount), the extra lines and monthly total on the plan card, the other lines with what happens next, and Documents

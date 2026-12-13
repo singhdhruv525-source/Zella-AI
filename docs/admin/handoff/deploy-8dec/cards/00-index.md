@@ -5,7 +5,7 @@ DEC-1). "Deploy everything" is the goal, not an approval of any card. No card tu
 `sms_live`, `email_live`, `payments_live`, `payment_stop_live` and the rest stay off (turning one on needs both owners
 and is out of scope).
 
-Format: the 7 Dec deploy's (`docs/admin/handoff/deploy-7dec/cards/` on #729): what changes in plain words, the exact file
+Format: the 7 Dec deploy's (`docs/archive/admin/handoff/deploy-7dec/cards/` on #729): what changes in plain words, the exact file
 and md5, read-only pre-check with expected values, backup, apply, post-check with expected values, exact rollback and
 when to use it, risk to live calls, time. Apply = Supabase `apply_migration` with the exact file text, after an escape
 scan (none of these files has a `\u` escape; the 7 Dec lesson). Rollback = the exact rollback file through

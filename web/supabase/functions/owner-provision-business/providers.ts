@@ -1,5 +1,5 @@
 // Admin dashboard: buying and releasing phone numbers through Telnyx and Vapi, and the providers' own error logs
-// (docs/ADMIN_AUDIT_2026-11-16.md VOICE-PROVIDERS).
+// (docs/archive/ADMIN_AUDIT_2026-11-16.md VOICE-PROVIDERS).
 //
 // Every action runs after index.ts has checked the caller's sign in, two step sign in, platform role and the
 // permission listed in PROVIDER_PERMISSIONS. The order itself lives in the database (sql/zella_number_orders.sql),
