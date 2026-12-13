@@ -1,5 +1,7 @@
 # One shared definition of an answered call, part 1 (D-286; owner, 13 Dec 2026): the fact calls.caller_spoke and its
 # writer, zella_call_answered and its line, the reconcile path, and the admin Overview's "Answered today". Depends only
-# on applied files. Its rollback keeps calls.caller_spoke on purpose (DB-4).
+# on applied files; after zella_emergency_callback_late_failure, which also changes zella_calls_to_callbacks and accepts
+# only production's (this file accepts both). Its rollback keeps calls.caller_spoke on purpose (DB-4).
 sql: sql/zella_call_answered.sql
+after: zella_emergency_callback_late_failure
 keeps: calls.caller_spoke; recorded facts are never deleted by a rollback (DB-4); unread, the column changes nothing

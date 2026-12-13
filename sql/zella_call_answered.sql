@@ -177,7 +177,8 @@ declare
  {
   "fn": "public.zella_calls_to_callbacks()",
   "known": [
-   "d806852d3bbdfa0a6e8e99e80ac7f370"
+   "d806852d3bbdfa0a6e8e99e80ac7f370",
+   "0c55bd05c3063df786fc7606814b6faa"
   ],
   "optional": false,
   "edits": [
