@@ -1,0 +1,5 @@
+# One shared definition of an answered call (D-286; owner, 13 Dec 2026): zella_call_answered and its line, and the
+# admin Overview's "Answered today" (zella_admin_industry_summary) counting with it. Depends only on applied files
+# (zella_admin_industry_reads, applied 9 Dec 2026); no pending file changes zella_admin_industry_summary, so its place
+# in the order is free. Last, by date.
+sql: sql/zella_call_answered.sql
