@@ -38,3 +38,10 @@ test("the kit's colours pass the rulebook's contrast minimums", () => {
   }
   assert.ok(ratio(t("--zella-on-primary"), t("--zella-primary")) >= 4.5, "button text");
 });
+
+// CodeAnt on pull request 801: the phone menu had its own coral marker for this look.
+test("the phone menu's marker follows the kit look, not coral", () => {
+  const phone = readFileSync(new URL("../src/styles/phone-nav.css", import.meta.url), "utf8");
+  assert.doesNotMatch(phone, /data-zella-theme="zella"\][^{]*\{[^}]*--pn-mark:\s*#FF4F2E/i);
+  assert.match(phone, /html\.pn-phone\[data-zella-theme="zella"\] \{ --pn-mark: var\(--zella-primary\); \}/);
+});
