@@ -7,7 +7,9 @@ export const DB_TIMEOUT_MS = 20_000;
 export function fetchWithTimeout(ms = DB_TIMEOUT_MS, base: typeof fetch = fetch): typeof fetch {
   return ((input: RequestInfo | URL, init?: RequestInit) => {
     const limit = AbortSignal.timeout(ms);
-    const signal = init?.signal ? AbortSignal.any([init.signal, limit]) : limit;
+    // the caller's own signal (in init, or on a Request passed as input) still cancels the call
+    const own = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const signal = own ? AbortSignal.any([own, limit]) : limit;
     return base(input, { ...init, signal });
   }) as typeof fetch;
 }

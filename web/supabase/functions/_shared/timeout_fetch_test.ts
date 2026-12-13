@@ -45,3 +45,14 @@ Deno.test("every database client these functions make has the time limit (BE-3)"
     });
   }
 });
+
+Deno.test("a Request's own signal still cancels the call", async () => {
+  const seen: { init?: RequestInit } = {};
+  const own = new AbortController();
+  const f = fetchWithTimeout(3_000, hanging(seen));
+  const started = Date.now();
+  const p = f(new Request("https://db.example/x", { signal: own.signal })).then(() => "answered", () => "cancelled");
+  own.abort();
+  eq(await p, "cancelled", "request signal");
+  eq(Date.now() - started < 2000, true, "cancelled at once, not at the time limit");
+});
