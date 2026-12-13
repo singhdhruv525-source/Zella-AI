@@ -4,6 +4,7 @@
 // in a cascade layer or only declares variables, so loading it after the page's own stylesheets changes nothing else.
 let loading = null;
 export function loadKitStyles() {
-  loading ??= import("./styles/kit.css");
+  // a failed load (a dropped connection) isn't kept: the next call tries again
+  loading ??= import("./styles/kit.css").catch((error) => { loading = null; throw error; });
   return loading;
 }
