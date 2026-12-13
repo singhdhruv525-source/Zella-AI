@@ -175,6 +175,8 @@ Shape: 163 tables (plus three `backup_20261104_*` tables from the 4 Nov industry
 340 policies, 861 functions, 111 triggers. Full reference: `docs/BACKEND_SCHEMA.md`. Data: 4 businesses, 3 record
 types, no plans.
 
+**13 Dec 2026 (owner approved each; `docs/admin/deploy-steps/202612131155-voice-rules-v17-and-dashboard-steps.md`):** `voice-rules` v17 deployed from `main` `6dce506d5` (files checked equal, a request with no credential answers 401 without a database call); `smart-action` and `zella-admin-check-v2` deleted by the owner (22 functions left); the project and the organization renamed "Zella Voice"; `reschedule-appointment` held until `sql/zella_email_action_buttons.sql` is applied. The table below is older.
+
 **Edge functions deployed** (read from Supabase on 16 Nov 2026: version and last deploy date; setting a secret raises every function's version by one without changing its files):
 
 | Function | Version, last deploy |
