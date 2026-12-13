@@ -500,9 +500,9 @@ function CurrentPlan({ w, onReload }) {
         <Card title="Your plan is scheduled to end" sub={`It ends ${when(w.cancel_at)}.`}>
           {w.role === "owner" && <button type="button" className="zs-btn primary" disabled={busy}
             onClick={async () => { setBusy(true); setKeepError(""); try { const kept = await rpc("zella_owner_continue_plan", { p_business_id: w.id }); if (kept !== true) setKeepError("Nothing changed: your plan has no scheduled end any more."); onReload?.(); } catch (err) { setKeepError(say(err)); } finally { setBusy(false); } }}>Keep my plan</button>}
-          <Banner tone="error">{keepError}</Banner>
         </Card>
       )}
+      <Banner tone="error">{keepError}</Banner>
       <BillingPlanPanel w={w} />
     </>
   );

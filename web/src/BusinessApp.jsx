@@ -558,7 +558,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
               </button>
             </div>
           )}
-          {error && <div className="ba-banner error">{error}</div>}
+          {error && <div className="ba-banner error" role="alert">{error}</div>}
           <InviteBanner status={invites} email={email} onRetry={onReload} />
           {workspace.role === "owner" && (
             // if the banner's code can't load, say so without blocking the CRM (a new page load fetches it again)

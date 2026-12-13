@@ -20,3 +20,12 @@ test("Settings' Keep my plan says the same when nothing was continued", () => {
   const settings = readFileSync(new URL("../src/BusinessSettings.jsx", import.meta.url), "utf8");
   assert.match(settings, /if \(kept !== true\) setKeepError\("Nothing changed: your plan has no scheduled end any more\."\);/);
 });
+
+test("the app's error banner is announced to screen readers", () => {
+  assert.match(app, /\{error && <div className="ba-banner error" role="alert">\{error\}<\/div>\}/);
+});
+
+test("Settings keeps the Keep my plan message on screen after the reload removes the scheduled-end card", () => {
+  const settings = readFileSync(new URL("../src/BusinessSettings.jsx", import.meta.url), "utf8");
+  assert.match(settings, /\n\s+<\/Card>\n\s+\)\}\n\s+<Banner tone="error">\{keepError\}<\/Banner>\n\s+<BillingPlanPanel w=\{w\} \/>/);
+});
