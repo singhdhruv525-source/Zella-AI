@@ -18,7 +18,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { initials } from "./vitals.js";
 import { Details, EmptyBlock, Notice, RowMenu, Section } from "./kit";
 import { Icon } from "@/Icon";
-import { lastSeen, wentLive } from "./sectionKit.js";
+import { SHOWN_MEMBERS, lastSeen, wentLive } from "./sectionKit.js";
 
 // inviteEmailsLive: the invitation emails switch as the page read it (true, false, or null when unknown; R6, D-145)
 // the lead phrase in bold, the rest in body text
@@ -135,7 +135,7 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
       )}
       <Section flush title="Members"
         description={members.length
-          ? `${members.length} ${members.length === 1 ? "person" : "people"} with access to this business's workspace.${data.contactsMasked && !revealed ? " Emails are partly hidden." : ""}`
+          ? `${members.length >= SHOWN_MEMBERS ? `${SHOWN_MEMBERS} or more people` : `${members.length} ${members.length === 1 ? "person" : "people"}`} with access to this business's workspace.${data.contactsMasked && !revealed ? " Emails are partly hidden." : ""}`
           : "No one has joined yet."}
         action={canManage && data.contactsMasked && members.length > 0 && (revealed
           ? <span className="tw:text-sm tw:text-muted-foreground">Contact details shown for this visit. Leaving the page hides them again.</span>

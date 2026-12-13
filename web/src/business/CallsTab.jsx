@@ -66,7 +66,9 @@ export default function CallsTab({ data, b, businessId, setTab }) {
   const [offset, setOffset] = useState(0);
   const [filter, setFilter] = useState(null);
   // false once the server answered that it has no p_filter (before #805): the tabs hide and the plain list shows
-  const [filterOn, setFilterOn] = useState(true);
+  // one unsupported answer turns the filter off for that page load only; each reload (Refresh) asks the server again
+  const [filterOffFor, setFilterOffFor] = useState(null);
+  const filterOn = filterOffFor === null || filterOffFor !== data;
   const [picked, setPicked] = useState(null);
   const list = useLoad(async () => {
     const base = { offset, from: since(CALL_DAYS), limit: CALLS_PAGE };
@@ -75,7 +77,7 @@ export default function CallsTab({ data, b, businessId, setTab }) {
       return await rpc("zella_admin_calls", callArgs(businessId, { ...base, filter }));
     } catch (e) {
       if (!filterOn || !filterUnsupported(e)) throw e;
-      setFilterOn(false); setFilter(null);
+      setFilterOffFor(data); setFilter(null);
       return rpc("zella_admin_calls", callArgs(businessId, { ...base, filter: null, withFilter: false }));
     }
   }, [businessId, offset, filter, data]);   // data: each reload of the page (Refresh included) reads the calls again

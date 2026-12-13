@@ -181,7 +181,7 @@ function BillingPage({ businessId, refresh, zone, manager, can, load, edit, narr
         <Timeline businessId={businessId} zone={zone} narrow={narrow} refresh={timelineRefresh} />
         <OwnerCosts businessId={businessId} zone={zone} narrow={narrow} />
       </div>
-      <Details title="Details" note={detailsNote}>
+      <Details title="Details" note={detailsNote} lazy>
         {hasPlan && <MonthlyBill bill={bill} next={next} zone={zone} narrow={false} />}
         {hasPlan && <BusinessAddons businessId={businessId} canManage={manager} canTelephony={Boolean(can?.("telephony.manage"))} />}
         {hasPlan && <Usage ov={ov} zone={zone} narrow={false} action={manager && <GrantPack businessId={businessId} onGranted={() => { load?.(); ov.reload(); }} />} />}

@@ -524,10 +524,11 @@ test("Calls filter: a server without p_filter (PGRST202 or an unknown argument) 
 
 test("Calls tab: the tabs send p_filter; without #805 they hide and the plain list shows, never an error or an empty list", () => {
   const tab = src("business/CallsTab.jsx");
-  assert.match(tab, /const \[filterOn, setFilterOn\] = useState\(true\);/);
+  // the filter is off only for the page load it failed on; Refresh (a new detail answer) asks again
+  assert.match(tab, /const \[filterOffFor, setFilterOffFor\] = useState\(null\);\n  const filterOn = filterOffFor === null \|\| filterOffFor !== data;/);
   // the read tries with p_filter, and on an unsupported answer reads again without it and hides the tabs
   assert.match(tab, /if \(!filterOn \|\| !filterUnsupported\(e\)\) throw e;/);
-  assert.match(tab, /setFilterOn\(false\); setFilter\(null\);/);
+  assert.match(tab, /setFilterOffFor\(data\); setFilter\(null\);/);
   assert.match(tab, /return rpc\("zella_admin_calls", callArgs\(businessId, \{ \.\.\.base, filter: null, withFilter: false \}\)\);/);
   assert.match(tab, /\{filterOn && <div role="tablist" aria-label="Show calls"/);
   assert.match(tab, /role="tab" aria-selected=\{filter === k\}/);
@@ -751,7 +752,7 @@ test("Billing density: one band, three number cards, attention only when needed,
   // filters only when there is something to filter
   assert.match(tab, /\{\(total > 0 \|\| state\) && <div role="group" aria-label="Show"/);
   // the monthly bill, add ons, usage details, card and extras in Details; with no plan, the plan parts wait
-  assert.match(tab, /<Details title="Details" note=\{detailsNote\}>/);
+  assert.match(tab, /<Details title="Details" note=\{detailsNote\} lazy>/);
   assert.match(tab, /\{hasPlan && <MonthlyBill /);
   assert.match(tab, /\{hasPlan && <BusinessAddons /);
 });
@@ -894,4 +895,22 @@ test("CodeAnt on #816: a service's length shows from duration_minutes too, and a
   assert.match(rc, /<TableCell>\{s\.duration \|\| \(s\.duration_minutes \? `\$\{s\.duration_minutes\} min` : ""\) \|\| <Missing \/>\}<\/TableCell>/);
   const vp = readFileSync(new URL("../src/settings/VoicePanel.jsx", import.meta.url), "utf8");
   assert.match(vp, /\{chosen \? voiceLabel\(chosen\) : form\.values\.voice \? "The saved voice isn't offered any more\. Choose one to replace it\." : defaultName/);
+});
+
+test("CodeAnt on #816: Details can wait to draw its contents until it is opened (the Billing add ons card reads nothing on a plain visit)", () => {
+  const kit = readFileSync(new URL("../src/business/kit.jsx", import.meta.url), "utf8");
+  assert.match(kit, /export function Details\(\{ title = "Details", note, children, defaultOpen = false, lazy = false \}\)/);
+  assert.match(kit, /const \[seen, setSeen\] = useState\(defaultOpen\);/);
+  assert.match(kit, /onToggle=\{\(e\) => \{ if \(e\.currentTarget\.open\) setSeen\(true\); \}\}/);
+  assert.match(kit, /\{lazy && !seen \? null : children\}/);
+  const billing = readFileSync(new URL("../src/business/BillingTab.jsx", import.meta.url), "utf8");
+  assert.match(billing, /<Details title="Details" note=\{detailsNote\} lazy>/);
+});
+
+test("CodeAnt on #816: People says 100 or more at business_detail's member limit, and Calls tries its filter again on Refresh", () => {
+  const people = readFileSync(new URL("../src/business/PeopleTab.jsx", import.meta.url), "utf8");
+  assert.match(people, /members\.length >= SHOWN_MEMBERS \? `\$\{SHOWN_MEMBERS\} or more people` : `\$\{members\.length\} \$\{members\.length === 1 \? "person" : "people"\}`/);
+  const calls = readFileSync(new URL("../src/business/CallsTab.jsx", import.meta.url), "utf8");
+  // one unsupported answer turns the filter off for that read only; each page reload asks again
+  assert.match(calls, /if \(!filterOn \|\| !filterUnsupported\(e\)\) throw e;\n      setFilterOffFor\(data\); setFilter\(null\);/);
 });
