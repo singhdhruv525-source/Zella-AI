@@ -49,7 +49,9 @@ export function createRefusalGate({ maxFailures = 30, windowMs = 60_000, maxKeys
       if (e) { e.n++; return false; }
       if (seen.size >= maxKeys) {
         for (const [k, v] of seen) if (now - v.start >= windowMs) seen.delete(k);
-        if (seen.size >= maxKeys) seen.clear();   // memory stays bounded; the database check still guards every request
+        // still full: the new address is not tracked (its request still meets the database check) and not recorded;
+        // the counters already kept, blocked addresses included, stay until their minute ends
+        if (seen.size >= maxKeys) return false;
       }
       seen.set(keyOf(ip), { start: now, n: 1 });
       return true;
