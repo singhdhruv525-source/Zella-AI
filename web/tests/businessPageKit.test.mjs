@@ -397,7 +397,7 @@ test("Recent calls and the Calls tab say when a call started, and fall back to w
   assert.equal(recorded.whenIso, "2026-12-01T10:05:00.000Z");
   // the Calls tab's kit table (owner-approved mock-up, 13 Dec 2026) takes its rows from sectionKit.js callRows, which
   // prefers started_at the same way
-  assert.match(src("business/CallsTab.jsx"), /callRows\(list\.data\?\.rows\)/);
+  assert.match(src("business/CallsTab.jsx"), /callRows\(list\.data\?\.rows, tz\)/);
   assert.match(src("business/sectionKit.js"), /const at = r\?\.started_at \?\? r\?\.created_at \?\? null;/);
   const { callRows } = await import("../src/business/sectionKit.js");
   assert.equal(callRows([{ id: "c1", started_at: "2026-12-01T10:00:00Z", created_at: "2026-12-01T10:05:00Z" }])[0].whenIso, "2026-12-01T10:00:00.000Z");

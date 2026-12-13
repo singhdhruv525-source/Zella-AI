@@ -13,7 +13,7 @@ import { Notice, Section, ToDo } from "./kit";
 import { sectionTodo, wentLive } from "./sectionKit.js";
 import { ActionConfirm } from "../ui/ConfirmPopup";
 
-export default function AutomationsTab({ data, b, term, enabledAutomations, can, canManage, onOpenSetup, isCancelled, load, setupDone, checks }) {
+export default function AutomationsTab({ data, b, term, can, canManage, onOpenSetup, isCancelled, load, setupDone, checks }) {
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState("");
   // BIZ-07: live = went live, not suspended, not cancelled. Resume only then (the Automations page still treats drafts as
@@ -21,6 +21,8 @@ export default function AutomationsTab({ data, b, term, enabledAutomations, can,
   const live = b.onboarding_status === "active" && !b.suspended_at && !b.cancelled_at;
   const canPause = can?.("integrations.manage") && !isCancelled;
   const setUp = (data.automations ?? []).length;
+  // turned on means active: a paused one isn't (the old count included it)
+  const on = (data.automations ?? []).filter((a) => a.status === "active").length;
   // Set up opens the Automations step once setup is finished; before that, setup resumes in order (no skipping)
   const action = (row) => {
     if (!row) return canManage && !isCancelled ? <Button type="button" variant="outline" size="sm" onClick={() => (setupDone ? onOpenSetup(b.id, "automations") : onOpenSetup(b.id))}>Set up</Button> : null;
@@ -35,13 +37,13 @@ export default function AutomationsTab({ data, b, term, enabledAutomations, can,
       {notice && <Notice tone="success">{notice}</Notice>}
       <Section title="Automations"
         description={live
-          ? "What this business sends automatically. Turning one on starts it. Messages go out only while texting and email are switched on for Zella Voice."
+          ? "What this business sends automatically. Messages go out only while texting and email are switched on for Zella Voice."
           : `What this business sends automatically. ${setUp} set up so far.`}
         action={<Button type="button" variant="outline" size="sm" onClick={() => navigate("/automations")}>Manage in Automations</Button>}>
         <AutomationOverview rows={data.automations} industryName={data.industryName} appointmentWord={String(term("appointment")).toLowerCase()}
           describeSettings={describeSettings} renderAction={action} />
         <p className="tw:m-0 tw:mt-4 tw:border-t tw:pt-4 tw:text-sm tw:text-muted-foreground">
-          {enabledAutomations.length > 0 ? `${enabledAutomations.length} turned on. ` : ""}Pausing or resuming asks for a reason, kept in the activity log.
+          {on > 0 ? `${on} turned on. ` : ""}Pausing or resuming asks for a reason, kept in the activity log.
         </p>
       </Section>
       {dialog && (

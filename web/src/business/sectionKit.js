@@ -306,8 +306,9 @@ const READY_WORDS = { owner: "Invite the owner", hours: "Add opening hours", pho
   automations: "Switch on an automation", payment: "Take the first payment" };
 export function readyChecks(rows) {
   const rank = (k) => { const i = READY_ORDER.indexOf(k); return i === -1 ? 99 : i; };
-  return (Array.isArray(rows) ? rows : []).map((r, i) => ({ ...r, i, title: READY_WORDS[r.key] ?? r.title }))
-    .sort((a, b) => rank(a.key) - rank(b.key) || a.i - b.i).map(({ i, ...r }) => r);
+  // a stable sort keeps the server's order inside one rank
+  return (Array.isArray(rows) ? rows : []).map((r) => ({ ...r, title: READY_WORDS[r.key] ?? r.title }))
+    .sort((a, b) => rank(a.key) - rank(b.key));
 }
 
 // a last sign in as Today, Yesterday or its date, on the business's clock

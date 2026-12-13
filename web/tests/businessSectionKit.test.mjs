@@ -153,11 +153,11 @@ test("Calls tab: no caller numbers at all, no search by digits, the same read, r
   // status or outcome only, so All, Answered, Transferred and Missed can't be asked for honestly (left out, reported)
   // the arguments are callArgs (tested above): no search text, p_filter only where the server has it (owner, 13 Dec 2026)
   assert.match(tab, /rpc\("zella_admin_calls", callArgs\(businessId, \{ \.\.\.base, filter \}\)\)/);
-  assert.match(tab, /const base = \{ offset, from: since\(CALL_DAYS\), limit: PAGE \};/);
+  assert.match(tab, /const base = \{ offset, from: since\(CALL_DAYS\), limit: CALLS_PAGE \};/);
   assert.doesNotMatch(tab, /r\.caller|r\.number|\.e164|numbers\?\.rows/, "no caller and no number reaches the table");
   assert.doesNotMatch(tab, />Caller<|>Number<|"Caller"|"Number"/);
   assert.doesNotMatch(code("business/CallsTab.jsx"), /masked/i);
-  assert.match(tab, /callRows\(list\.data\?\.rows\)/);
+  assert.match(tab, /callRows\(list\.data\?\.rows, tz\)/);
   for (const head of ["When", "What happened", "Status", "Length"]) assert.match(tab, new RegExp(`<TableHead[^>]*>${head}</TableHead>`), head);
   assert.match(tab, /Callers' numbers are never shown here\./);
 });
@@ -174,7 +174,7 @@ test("Calls tab: loading, error with Try again, and an empty list each look diff
   assert.match(tab, /onClick=\{\(\) => setTab\("phone"\)\}>Go to Phone & integrations<\/Button>/);
   // the description counts what the read found, never "recorded", and never a number that didn't load
   assert.doesNotMatch(tab, /recorded in all/);
-  assert.match(tab, /<Pager view=\{pagerView\(list\.data\?\.total, offset, PAGE\)\}/);
+  assert.match(tab, /<Pager view=\{pagerView\(list\.data\?\.total, offset, CALLS_PAGE\)\}/);
 });
 
 // ---------------------------------------------------------------- Automations tab
@@ -634,4 +634,30 @@ test("a section's strip is short: a lead and a count, never a run on list of eve
   assert.equal(t.text, "1 of 3 go live checks done. It answers calls only after this business goes live.");
   const a = sectionTodo({ rows: [{ key: "automations", title: "x", ok: false }] }, "automations");
   assert.equal(a.title, "Nothing is sent before go live.");
+});
+
+test("Calls tab density: ten a page, the business's clock with the exact time on hover, a short line before any call", () => {
+  const tab = src("business/CallsTab.jsx");
+  assert.match(tab, /const CALLS_PAGE = 10;/);
+  assert.match(tab, /callRows\(list\.data\?\.rows, tz\)/);
+  assert.match(tab, /title=\{r\.exact\}/);
+  assert.match(tab, /No calls yet\. Callers' numbers are never shown here\./);
+  assert.match(tab, /<Pager view=\{pagerView\(list\.data\?\.total, offset, CALLS_PAGE\)\}/);
+});
+
+test("Automations density: set up rows first, the rest folded, one badge, no 'Not in use', a true count of those on", () => {
+  const list = src("AutomationOverview.jsx");
+  assert.doesNotMatch(list, /Preferred for this business/);
+  assert.doesNotMatch(list, /Not in use\./);
+  assert.match(list, /const setUp = items\.filter\(\(i\) => i\.row\);/);
+  assert.match(list, /<details className="tw:group/);
+  assert.match(list, /Not set up \(\{notSet\.length\}\)/);
+  const tab = src("business/AutomationsTab.jsx");
+  // paused ones are not "turned on" (the old count included them)
+  assert.match(tab, /const on = \(data\.automations \?\? \[\]\)\.filter\(\(a\) => a\.status === "active"\)\.length;/);
+  assert.doesNotMatch(tab, /Turning one on starts it\./);
+});
+
+test("each automation row's action gets its own row (Pause, Resume, Set up)", () => {
+  assert.match(src("AutomationOverview.jsx"), /action=\{renderAction \? renderAction\(row, type\) : null\}/);
 });

@@ -9,7 +9,7 @@
 // may opens it, which the server records. Refresh reads the list again (data in the read's dependencies).
 import { useRef, useState } from "react";
 import { navigate } from "../router";
-import { PAGE, rpc, useLoad } from "../admin/adminOps";
+import { rpc, useLoad } from "../admin/adminOps";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -20,14 +20,15 @@ import { BodyState, EmptyBlock, Facts, Pager, Section } from "./kit";
 import { CALL_FILTERS, callArgs, callDetailView, callRows, filterUnsupported, listState, pagerView, wentLive } from "./sectionKit.js";
 
 const CALL_DAYS = 365;   // the tab's window; older calls are on AI and phone, Calls
+const CALLS_PAGE = 10;   // ten a page, near the owner-approved mock-up's five (compare/differences.md, 13 Dec 2026)
 const since = (days) => new Date(Date.now() - days * 864e5).toISOString();
 
 // One call in the kit's Sheet: focus stays inside, Escape and Close shut it and focus goes back to the row's button
-function CallPanel({ id, onClose }) {
+function CallPanel({ id, tz, onClose }) {
   const [content, setContent] = useState(false);
   const picked = id;
   const r = useLoad(() => rpc("zella_admin_call_detail", { p_call_id: picked, p_with_content: content }), [picked, content]);
-  const v = callDetailView(r.data);
+  const v = callDetailView(r.data, tz);
   return (
     <SheetContent side="right" className="zv tw:w-full tw:gap-0 tw:overflow-y-auto tw:sm:max-w-md">
       <SheetHeader className="tw:border-b tw:p-6 tw:pe-14">
@@ -68,7 +69,7 @@ export default function CallsTab({ data, b, businessId, setTab }) {
   const [filterOn, setFilterOn] = useState(true);
   const [picked, setPicked] = useState(null);
   const list = useLoad(async () => {
-    const base = { offset, from: since(CALL_DAYS), limit: PAGE };
+    const base = { offset, from: since(CALL_DAYS), limit: CALLS_PAGE };
     if (!filterOn) return rpc("zella_admin_calls", callArgs(businessId, { ...base, filter: null, withFilter: false }));
     try {
       return await rpc("zella_admin_calls", callArgs(businessId, { ...base, filter }));
@@ -79,7 +80,9 @@ export default function CallsTab({ data, b, businessId, setTab }) {
     }
   }, [businessId, offset, filter, data]);   // data: each reload of the page (Refresh included) reads the calls again
   const state = listState(list);
-  const rows = state === "ready" ? callRows(list.data?.rows) : [];
+  // the business's own clock (DB-10): "Today, 10:42 AM", with the exact time on hover
+  const tz = data?.business?.timezone ?? b?.timezone ?? "America/New_York";
+  const rows = state === "ready" ? callRows(list.data?.rows, tz) : [];
   const total = Number(list.data?.total);
   const found = state === "ready" || state === "empty" ? (Number.isFinite(total) ? `, ${formatCount(total)} in all` : "") : "";
   const label = CALL_FILTERS.find(([k]) => k === filter)?.[1] ?? "All";
@@ -89,7 +92,8 @@ export default function CallsTab({ data, b, businessId, setTab }) {
   const close = () => { setPicked(null); const el = opener.current; requestAnimationFrame(() => el?.isConnected && el.focus()); };
   return (
     <Section flush title="Calls"
-      description={`Calls from the last year${filter ? `, ${label.toLowerCase()}` : ""}${found}. Callers' numbers are never shown here.`}
+      description={state === "empty" && !filter && offset === 0 && !wentLive(b) ? "No calls yet. Callers' numbers are never shown here."
+        : `Calls from the last year${filter ? `, ${label.toLowerCase()}` : ""}${found}. Callers' numbers are never shown here.`}
       action={<Button type="button" variant="outline" size="sm" onClick={() => navigate("/ai-phone/calls")}>See all in AI and phone</Button>}>
       {filterOn && <div role="tablist" aria-label="Show calls" className="tw:m-0 tw:flex tw:flex-wrap tw:gap-1 tw:border-b tw:px-6 tw:py-3">
         <div className="tw:inline-flex tw:max-w-full tw:flex-wrap tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:bg-muted tw:p-1">
@@ -127,7 +131,7 @@ export default function CallsTab({ data, b, businessId, setTab }) {
                 <TableCell className="tw:ps-6 tw:py-3 tw:whitespace-normal">
                   {/* the row's own button, so the keyboard opens the call too (UX-17) */}
                   <button type="button" className="tw:rounded-sm tw:text-start tw:font-medium tw:text-foreground tw:underline-offset-4 tw:outline-none tw:hover:underline tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring" onClick={(e) => open(r.id, e.currentTarget)}
-                    aria-label={`Open the call of ${r.when}`}>{r.whenIso ? <time dateTime={r.whenIso}>{r.when}</time> : r.when}</button>
+                    aria-label={`Open the call of ${r.when}`}>{r.whenIso ? <time dateTime={r.whenIso} title={r.exact}>{r.when}</time> : r.when}</button>
                   <div className="tw:text-sm tw:text-muted-foreground">{r.direction}</div>
                   {/* on a phone the status column folds under the time, still as a word (UX-14, UX-21) */}
                   <div className="tw:mt-1 tw:sm:hidden"><StatusBadge tone={r.status.tone}>{r.status.word}</StatusBadge></div>
@@ -140,10 +144,10 @@ export default function CallsTab({ data, b, businessId, setTab }) {
           </TableBody>
         </Table>
       )}
-      {(state === "ready" || state === "empty") && <Pager view={pagerView(list.data?.total, offset, PAGE)} busy={list.loading}
-        onPrev={() => setOffset(Math.max(0, offset - PAGE))} onNext={() => setOffset(offset + PAGE)} />}
+      {(state === "ready" || state === "empty") && <Pager view={pagerView(list.data?.total, offset, CALLS_PAGE)} busy={list.loading}
+        onPrev={() => setOffset(Math.max(0, offset - CALLS_PAGE))} onNext={() => setOffset(offset + CALLS_PAGE)} />}
       <Sheet open={Boolean(picked)} onOpenChange={(o) => { if (!o) close(); }}>
-        {picked && <CallPanel key={picked} id={picked} onClose={close} />}
+        {picked && <CallPanel key={picked} id={picked} tz={tz} onClose={close} />}
       </Sheet>
     </Section>
   );
