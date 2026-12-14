@@ -19,6 +19,6 @@ export function groupView(group) {
 export function groupNote(g) {
   if (g.failed) return "Needs you";
   if (g.settled) return "Done";   // every step done or optional: the words agree with the tick
-  if (g.total === 1) return g.done ? "Done" : "Not yet";
+  if (g.total === 1) return g.done ? "Done" : "1 step";   // the approved mock-up's words
   return `${g.done} of ${g.total} done`;
 }

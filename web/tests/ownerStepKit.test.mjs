@@ -20,7 +20,9 @@ test("the owner fields have hints and US only phones", () => {
   assert.match(src, /They sign in with this; the invitation goes here/);
   assert.match(src, /label="Owner phone" hint="Optional\. For urgent alerts"/);
   assert.match(src, /label="Owner phone" usOnly/);
-  assert.match(read("../src/wizard/BusinessStep.jsx"), /label="Business phone" usOnly/);
+  // the business phone is one plain US box (step 1 mock-up; tests/step1Mockup.test.mjs)
+  assert.match(read("../src/wizard/BusinessStep.jsx"), /aria-label="Business phone" type="tel"/);
+  assert.match(read("../src/wizard/BusinessStep.jsx"), /usPhoneValue\(e\.target\.value\)/);
 });
 
 test("the phone field shows +1 without a country list when US only", () => {

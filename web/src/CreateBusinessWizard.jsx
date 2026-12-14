@@ -308,6 +308,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     if (key === "business") {
       if (!setup.business.name.trim()) return "Enter the business name.";
       if (!setup.business.industryId) return "Select an industry.";
+      if (!setup.business.timezone) return "Choose a time zone.";
       if (checkEmail(setup.business.email)) return `Business email: ${checkEmail(setup.business.email)}`;
       if (validatePhone(setup.business.phone)) return `Business phone: ${validatePhone(setup.business.phone)}`;
       if (checkUrl(setup.business.website)) return `Website: ${checkUrl(setup.business.website)}`;
@@ -663,6 +664,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     servicesWord: termFor(terminology, "services"),
   });
   const shownName = setup.business.name.trim() || "New business";
+  // a new business's Create draft button looks unavailable until step 1's required answers are in (approved mock-up);
+  // it can still be pressed, and then says what is missing (UX-10)
+  const firstIncomplete = step === 0 && !businessId && (!setup.business.name.trim() || !setup.business.industryId || !setup.business.timezone);
 
   return (
     <section className="wiz wiz-builder" ref={top}>
@@ -676,12 +680,17 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{businessId ? "Business setup" : "Create a business"}</p>
             <h1 className="tw:m-0 tw:text-lg tw:font-semibold">{businessId ? setupTitle(persisted.business.name, true) : shownName}</h1>
             <p className="tw:m-0 tw:flex tw:flex-wrap tw:gap-x-2 tw:text-sm tw:text-muted-foreground">
-              <span>{industry?.name ?? "No industry yet"}{persisted.business.city?.trim() ? `, ${persisted.business.city.trim()}` : ""}</span>
+              <span>{businessId ? (industry?.name ?? "No industry yet") : "Nothing saved yet"}{businessId && persisted.business.city?.trim() ? `, ${persisted.business.city.trim()}` : ""}</span>
               {headerSaved && <span className={`wiz-head-saved${saveFailed && !saving ? (saveFailed === "refused" ? " is-failed" : " is-unconfirmed") : ""}`} role="status">{headerSaved}</span>}
             </p>
           </div>
-          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
-            {businessId && <span className="wiz-head-count tw:text-sm tw:text-muted-foreground">{doneCount(STEPS, progress)}</span>}
+          <div className={`tw:flex tw:flex-wrap tw:items-center tw:gap-2${businessId ? "" : " tw:self-end"}`}>
+            {/* a new business (approved mock-up): only how many steps are done; Cancel in the footer closes it, and there is
+                nothing to preview before the draft exists */}
+            {!businessId ? (
+              <span className="wiz-head-count is-new tw:text-sm tw:text-muted-foreground">{STEPS.filter((s) => progress[s.key] === "done").length} of {STEPS.length} steps done</span>
+            ) : <>
+            <span className="wiz-head-count tw:text-sm tw:text-muted-foreground">{doneCount(STEPS, progress)}</span>
             <Button type="button" variant="outline" onClick={() => setPreviewOpen(true)}><Icon name="visibility" size="sm" />Preview</Button>
             {!isLast && businessId && (
               <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => run(() => onClose(true))}>
@@ -691,6 +700,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
               Close
             </button>
+            </>}
           </div>
         </div>
         <div className="tw:px-3 tw:sm:px-5">
@@ -824,7 +834,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                     {saving ? "Finishing…" : setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save and finish" : "Finish and send invitation"}
                   </button>
                 ) : STEPS[step].key === "plan" ? null : (
-                  <button type="button" className="owner-primary-button" disabled={saving} onClick={() => run(() => setStep(step + 1))}>
+                  <button type="button" className={`owner-primary-button${firstIncomplete ? " is-muted" : ""}`} disabled={saving}
+                    aria-disabled={firstIncomplete || undefined} onClick={() => run(() => setStep(step + 1))}>
                     {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft and continue" : "Save and continue"}<Icon name="arrow_forward" size="sm" /></>}
                   </button>
                 )}

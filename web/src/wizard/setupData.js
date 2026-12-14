@@ -10,7 +10,7 @@ export function emptySetup() {
     business: {
       name: "", legalName: "", industryId: "", email: "", phone: "",
       website: "", addressLine1: "", addressLine2: "", city: "", state: "",
-      postalCode: "", country: "US", timezone: "America/New_York",
+      postalCode: "", country: "US", timezone: "",
     },
     owner: { name: "", email: "", phone: "" },
     invitation: null,
@@ -79,7 +79,7 @@ export function fromServer(data, industries = []) {
     email: b.email || "", phone: b.phone || "", website: b.website || "",
     addressLine1: b.address_line_1 || "", addressLine2: b.address_line_2 || "",
     city: b.city || "", state: b.state || "", postalCode: b.postal_code || "",
-    country: b.country || "US", timezone: b.timezone || "America/New_York",
+    country: b.country || "US", timezone: b.timezone || "",
   };
 
   setup.invitation = data.invitation;

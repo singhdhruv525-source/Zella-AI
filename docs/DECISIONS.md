@@ -1629,6 +1629,24 @@ and the business can't go live before it is verified (the go live checks are unc
 invitation is the next piece, built switched off; Persona becomes a sub-processor (PRV-8) when the owner turns it on.
 _(14 Dec 2026; Decided; rules: PRV-1, PRV-8, BIZ-3; built, not applied)_
 
+### D-298
+
+**Create Business step 1: the database keeps businesses in the United States, and the screen matches its mock-up
+(owner, 14 Dec 2026: "start again from step 1", "match the mockup").** `BIZ-8` was enforced only on the screen; now
+Create Business's save (`zella_setup_save_business`) refuses a country, state or time zone outside the one list
+`zella_launch_place_problem` holds (country US; the 50 state codes and DC; the eight US zones step 1 offers), with
+`COUNTRY_NOT_OFFERED`, `STATE_NOT_OFFERED` or `TIMEZONE_NOT_OFFERED`, and saves nothing. Only a value the save sets or
+changes is checked, so a business saved before (one production business has Asia/Calcutta) keeps working until its
+place is changed. Not a trigger on `businesses`: 277 test files and the Canada billing tests write other places, and the
+platform stays multi-country ready; a new country is a reviewed change to the list. The CRM settings save
+(`zella_save_business_profile`) adopts the list when that screen is rebuilt (agent's call, named here). The screen:
+no time zone assumed (step 1 asks for one), one plain US phone box, one street line (a saved second line stays shown),
+no asterisks, "1 step" under a one-step group, "0 of 11 steps done" in place of Preview and Close for a new business,
+"Nothing saved yet", a muted Create draft button that still says what is missing, the breadcrumb "Platform /
+Businesses / Create a business". The kit's corners are the Zella Voice tokens (controls 10px, cards 14px). Built in
+`sql/zella_us_places.sql` and `owner-provision-business` (built, not applied or deployed).
+_(14 Dec 2026; Decided; rules: BIZ-8, ARC-2, NN-6, ARC-7, DB-12, UX-13; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

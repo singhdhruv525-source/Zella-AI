@@ -943,6 +943,7 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
 .wiz-head-saved { font-size: 13px; color: var(--text-muted); }
 .wiz-head-saved.is-failed { color: var(--status-danger); font-weight: 600; }
 .wiz-head-count { font-size: var(--zella-text-xs); font-weight: 600; }
+.wiz-head-count.is-new { font-size: var(--zella-text-sm); font-weight: 400; }   /* a new business: as the mock-up */
 .wiz-head-saved.is-unconfirmed { color: var(--status-warning); font-weight: 600; }
 .wiz-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .wiz-load-error { display: grid; gap: 10px; justify-items: start; }
@@ -1082,3 +1083,7 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 /* the kit's inputs and selects at one height in the setup rows: 44 px, the touch target (UX-19) */
 .wiz-builder [data-slot="wiz-row"] :is([data-slot="input"], [data-slot="native-select"]) { height: 44px; }
 .wiz-owner-invite { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+
+/* Create draft and continue before step 1's required answers are in (approved mock-up, 14 Dec 2026): it looks
+   unavailable but still answers a press with what is missing. White on #626B7B is 5.3:1 (UX-19). */
+.wiz .owner-primary-button.is-muted { background: var(--zella-text-faint); border-color: var(--zella-text-faint); }

@@ -22,7 +22,7 @@ test("a group is current when its step is open, needs you when a step failed, do
 
 test("each group says what is done in words, never only a color", () => {
   assert.equal(groupNote(groupView({ name: "Business", items: [item("business", "done")] })), "Done");
-  assert.equal(groupNote(groupView({ name: "Business", items: [item("business", "todo")] })), "Not yet");
+  assert.equal(groupNote(groupView({ name: "Business", items: [item("business", "todo")] })), "1 step");   // the approved mock-up (owner, 14 Dec 2026)
   assert.equal(groupNote(groupView({ name: "AI", items: [item("a", "done"), item("b", "todo"), item("c", "optional")] })), "1 of 3 done");
   assert.equal(groupNote(groupView({ name: "Owner", items: [item("owner", "failed")] })), "Needs you");
   // done with only optional steps left: the tick and the words agree

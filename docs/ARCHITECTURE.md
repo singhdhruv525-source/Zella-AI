@@ -3846,6 +3846,13 @@ flowchart TD
   act -- yes --> inv[Invite owner → email sent] --> test[Activation tests REQ-LC-14] --> live[Go live]
 ```
 
+**Step 1 places (D-298; `sql/zella_us_places.sql`, built, not applied).** The United States only at launch (`BIZ-8`) is a
+database rule: `zella_setup_save_business` asks `zella_launch_place_problem(country, state, time zone)`, the one list
+of places Create Business offers, for every place the save sets or changes, and refuses with `COUNTRY_NOT_OFFERED`,
+`STATE_NOT_OFFERED` or `TIMEZONE_NOT_OFFERED` (nothing saved). A place saved before the rule is kept while unchanged.
+The screen offers the same list (`web/src/wizard/usPlaces.js`; `web/tests/usPlacesDb.test.mjs` keeps them equal).
+The list is not callable by signed in people or the public (`SEC-6`).
+
 | Concern | Requirement |
 |---|---|
 | Save, resume, duplicates | Every step is saved server-side; the draft resumes at the first incomplete step. A creation key prevents a second business on a double submit. A duplicate name, phone or domain shows a warning. |
