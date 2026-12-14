@@ -6,8 +6,12 @@ Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1
 numbers outside the US, a fallback that is the forwarded line, and forwarding without the business's number. No row is
 written. `owner-provision-business` puts the refusals in words; deploy it in the same window, after the database file.
 
-1. Before (read only): saved choices the rule would refuse on their next save (0 on 14 Dec 2026):
-   `select count(*) from public.businesses where jsonb_typeof(setup_data->'integrations') = 'object' and (coalesce(setup_data#>>'{integrations,phone,mode}','') not in ('new_number','call_forwarding') or coalesce(setup_data->'integrations'->>'fallback_number','') !~ '^(\+1[2-9][0-9]{2}[2-9][0-9]{6})?$' or coalesce(setup_data->'integrations'->>'transfer_number','') !~ '^(\+1[2-9][0-9]{2}[2-9][0-9]{6})?$');`
+1. Before (read only): saved choices any of the file's rules would refuse on their next save. It mirrors every rule
+   in `zella_setup_save_integrations` (the choice, the area code, the forwarded number and when, a number set without
+   forwarding, the fallback and its line, the transfer number, the calendar, the email and the lead sources), and
+   `tests/phone_save_rules/run.sh` runs this exact text against one saved choice of each kind. Expect 0; any other
+   count is businesses whose next step 3 save is refused until their choice is corrected, so look at them first:
+   `select count(*) from public.businesses b cross join lateral (select b.setup_data->'integrations' as c, coalesce(b.setup_data#>>'{integrations,phone,mode}','') as m, coalesce(b.setup_data#>>'{integrations,phone,forward_from}','') as f, coalesce(b.setup_data#>>'{integrations,phone,forward_when}','') as w, coalesce(b.setup_data#>>'{integrations,fallback_number}','') as fb) x where jsonb_typeof(x.c) = 'object' and (x.m not in ('new_number','call_forwarding') or coalesce(x.c#>>'{phone,area_code}','') !~ '^([2-9][0-9]{2})?$' or (x.m = 'call_forwarding' and (x.f !~ '^\+1[2-9][0-9]{2}[2-9][0-9]{6}$' or x.w not in ('always','no_answer','busy_or_no_answer','after_hours'))) or (x.m <> 'call_forwarding' and (x.f <> '' or x.w <> '')) or (x.fb <> '' and (x.fb !~ '^\+1[2-9][0-9]{2}[2-9][0-9]{6}$' or x.fb = x.f)) or coalesce(x.c->>'transfer_number','') !~ '^(\+1[2-9][0-9]{2}[2-9][0-9]{6})?$' or coalesce(x.c->>'calendar','') not in ('google','outlook','none') or coalesce(x.c->>'email','') not in ('gmail','outlook','none') or jsonb_typeof(x.c->'lead_sources') is distinct from 'object' or exists (select 1 from jsonb_each(case when jsonb_typeof(x.c->'lead_sources') = 'object' then x.c->'lead_sources' else '{}'::jsonb end) e where e.key not in ('meta','website','google') or jsonb_typeof(e.value) <> 'boolean'));`
 2. Apply at read committed. Verify:
    `select md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure));`
    gives `2e8c418f68676b895e9e9cd1d2454524`. Then record it in `sql/MANIFEST`, remove
