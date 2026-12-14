@@ -62,6 +62,16 @@ chk "nothing was saved by the refused saves" "$(st "$A")" "none"
 chk "a draft saves with gaps" "$(save "$A" llc '' '["appointments"]' '' false)" "draft"
 chk "asking to submit with gaps is refused" "$(save "$A" llc '' '["appointments"]' "$SAMPLE" true)" "TEXTING_DETAILS_INCOMPLETE"
 chk "a tax ID typed as 9 digits is kept as NN-NNNNNNN" "$(save "$A" llc 123456789 '["appointments","replies"]' "$SAMPLE" false) $(q "select tax_id from public.texting_registration_details where business_id = '$A'")" "draft 12-3456789"
+# the saved tax ID is kept in the same locked save (no read and send back by the edge, so no replace can be undone):
+# no tax_id key, or keep_tax_id true, keeps it; an explicit empty tax_id clears it
+raw() { srv "select public.zella_setup_save_texting('${U}1', '$1', '$2'::jsonb, $CTX) ->> 'requestStatus'"; }
+taxa() { q "select coalesce(tax_id, 'none') from public.texting_registration_details where business_id = '$A'"; }
+chk "a save without a tax_id keeps the saved one" "$(raw "$A" '{"business_type":"llc","use_cases":["appointments"]}') $(taxa)" "draft 12-3456789"
+chk "keep_tax_id keeps the saved one whatever tax_id says" "$(raw "$A" '{"business_type":"llc","tax_id":"","keep_tax_id":true,"use_cases":["appointments"]}') $(taxa)" "draft 12-3456789"
+chk "keep_tax_id must be a yes or no" "$(raw "$A" '{"business_type":"llc","keep_tax_id":"yes","use_cases":["appointments"]}')" "INVALID_INPUT"
+chk "an empty tax_id still clears it" "$(raw "$A" '{"business_type":"llc","tax_id":"","use_cases":["appointments"]}') $(taxa)" "draft none"
+chk "a kept tax ID counts when asking to submit" "$(save "$A" llc 123456789 '["appointments","replies"]' "$SAMPLE" false) $(raw "$A" "{\"business_type\":\"llc\",\"keep_tax_id\":true,\"use_cases\":[\"appointments\"],\"opt_in\":\"$OPTIN\",\"sample_text\":\"$SAMPLE\",\"ask_to_submit\":true}") $(taxa)" "draft waiting_approval 12-3456789"
+q "update public.texting_registration_details set request_status = 'draft', requested_by = null, requested_at = null where business_id = '$A'" > /dev/null
 chk "a sole proprietor can ask without a tax ID" "$(save "$B" sole_proprietor '' '["missed_calls"]' "${SAMPLE/Example Texting Plumbing/Example Other Plumbing}" true)" "waiting_approval"
 q "update public.businesses set setup_data = jsonb_set(setup_data, '{integrations}', '{\"texts_customers\":false}') where id = '$A'" > /dev/null
 chk "a business that won't text customers can't ask to submit" "$(save "$A" llc 12-3456789 '["appointments","replies"]' "$SAMPLE" true)" "TEXTING_NOT_CHOSEN"

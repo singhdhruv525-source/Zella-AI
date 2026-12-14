@@ -3879,7 +3879,8 @@ save with no part works as before.
 declined. `zella_setup_save_texting` (server only) checks and saves them, and with ask_to_submit needs every detail and
 locks them: the legal name and address, the business type, the tax ID (not for a sole proprietor), the kinds of texts,
 how customers agree and a sample text. The website goes with the registration when the business has one; it is
-optional in step 1, so it is not required. `zella_admin_texting_request_decide` (comms.manage and an approver, never the one who asked) decides.
+optional in step 1, so it is not required. The saved tax ID never goes back to the screen whole; a save keeps it, under
+the same row lock, when the input has no `tax_id` or `keep_tax_id` is true, and an explicit empty `tax_id` clears it. `zella_admin_texting_request_decide` (comms.manage and an approver, never the one who asked) decides.
 Nothing is sent to Telnyx yet; `texting_registrations` keeps the phone networks' answers as before.
 
 | Concern | Requirement |
