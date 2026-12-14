@@ -18,7 +18,8 @@
 #     and approving refused at approval, and between approving and buying refused at the claim (nothing is placed);
 #     add-on numbers fit once the add-on counts; a business with no subscription is not limited;
 #   - only an admin with businesses.view reads the list; signed in users and the public can't call these functions;
-#   - applies twice; the rollback refuses at repeatable read and on a function changed or dropped since, restores every
+#   - applies twice; the rollback refuses at repeatable read, on a function changed or dropped since and on the trigger
+#     replaced, switched off or dropped since, restores every
 #     definition, grant, the column and the constraint exactly, keeps every order row, and runs twice; applies again.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
@@ -47,7 +48,7 @@ SIGS="'public.zella_number_orders_list(uuid,integer)', 'public.zella_number_orde
 defs() { q "select md5(string_agg(s || ':' || coalesce(md5(pg_get_functiondef(to_regprocedure(s))) || ':' || coalesce((select proacl::text from pg_proc where oid = to_regprocedure(s)), 'default'), 'absent'), '|' order by s))
   || ':' || (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'number_orders' and column_name = 'purpose')
   || ':' || (select count(*) from pg_constraint where conrelid = 'public.number_orders'::regclass and conname = 'number_orders_purpose_check')
-  || ':' || (select count(*) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved')
+  || ':' || coalesce((select md5(pg_get_triggerdef(oid)) || tgenabled::text from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved'), 'no trigger')
   from unnest(array[$SIGS]) s"; }
 
 OWNER=e9200000-0000-4000-8000-000000000001; OPS=e9200000-0000-4000-8000-000000000002; SUPPORT=e9200000-0000-4000-8000-000000000003
@@ -344,6 +345,18 @@ if [ "$applied" = 1 ]; then
   "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && bad "the file applies over a changed function" || ok "the file refuses a function changed since (VERSION_MISMATCH)"
   "${P[@]}" -d "$DB" -f "$saved" > /dev/null 2>&1; rm -f "$saved"
   chk "the test put it back again" "$(defs)" "$pre"
+  # CodeAnt on #832: the trigger replaced, switched off or dropped since: refused, nothing undone
+  TRG="create or replace trigger zella_number_orders_reserved before insert or update of status, business_id on public.business_phone_numbers for each row execute function public.zella_number_orders_reserved_trg()"
+  for change in "create or replace trigger zella_number_orders_reserved before insert or update of status, business_id on public.business_phone_numbers for each row when (new.status = 'active') execute function public.zella_number_orders_reserved_trg()" \
+                "alter table public.business_phone_numbers disable trigger zella_number_orders_reserved" \
+                "drop trigger zella_number_orders_reserved on public.business_phone_numbers"; do
+    q "$change" > /dev/null; changed=$(defs)
+    out=$("${P[@]}" -d "$DB" -f "$RB" 2>&1)
+    case "$out" in *ROLLBACK_DRIFT*) ok "the rollback stops on the trigger changed since (${change%% zella*})";; *) bad "the rollback stops on the trigger changed since (${change%% zella*}) (got: ${out:0:160})";; esac
+    chk "nothing undone (${change%% zella*})" "$(defs)" "$changed"
+    q "$TRG; alter table public.business_phone_numbers enable trigger zella_number_orders_reserved" > /dev/null
+  done
+  chk "the test put the trigger back" "$(defs)" "$pre"
 
   # ---- rollback
   out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"

@@ -70,6 +70,10 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_number_orders_reserved_trg()'))) <> '0b90face54642d96749099b3e486e95f' then
     raise exception 'VERSION_MISMATCH: zella_number_orders_reserved_trg exists and is not this file''s version';
   end if;
+  if exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved'
+               and (md5(pg_get_triggerdef(oid)) <> '84c1045c14b9b2211aab22a1dbead7e0' or tgenabled <> 'O')) then
+    raise exception 'VERSION_MISMATCH: the trigger zella_number_orders_reserved exists and is not this file''s';
+  end if;
   -- the capacity lock it runs after (sql/zella_admin_number_assign.sql, applied)
   if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_capacity_lock' and tgenabled = 'O') then
     raise exception 'VERSION_MISMATCH: the trigger zella_number_capacity_lock is missing or not enabled';
@@ -431,7 +435,8 @@ begin
     raise exception 'VERSION_MISMATCH: an old signature is still there after applying this file';
   end if;
   if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved'
-                   and tgenabled = 'O' and tgfoid = 'public.zella_number_orders_reserved_trg()'::regprocedure) then
+                   and tgenabled = 'O' and tgfoid = 'public.zella_number_orders_reserved_trg()'::regprocedure
+                   and md5(pg_get_triggerdef(oid)) = '84c1045c14b9b2211aab22a1dbead7e0') then
     raise exception 'VERSION_MISMATCH: the trigger zella_number_orders_reserved is missing after applying this file';
   end if;
   for f in select * from (values

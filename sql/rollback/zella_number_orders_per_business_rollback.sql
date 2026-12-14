@@ -5,8 +5,9 @@
 -- zella_addons_request_numbers and zella_location_number_order come back in place (their grants are kept); the
 -- number_orders_purpose_check constraint and the number_orders.purpose column are dropped (the only data lost is that
 -- marker; every order row stays). A function changed or dropped after that file, or an old signature made again
--- meanwhile, is not overwritten (ROLLBACK_DRIFT, nothing undone). Roll the owner-provision-business edge function and the
--- web app back first: the old list doesn't take a business. Safe to run twice.
+-- meanwhile, or the trigger replaced, switched off or dropped since, is not overwritten (ROLLBACK_DRIFT, nothing
+-- undone). Roll the owner-provision-business edge function and the web app back first: the old list doesn't take a
+-- business. Safe to run twice.
 begin;
 set local client_min_messages = warning;
 do $$ begin
@@ -24,7 +25,8 @@ begin
     -- nothing archived: the file was never applied, or this rollback already ran. Its functions without the archive are drift
     if to_regprocedure('public.zella_number_order_fits(uuid,uuid)') is not null or to_regprocedure('public.zella_number_orders_list(uuid,integer,uuid)') is not null
        or to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)') is not null
-       or to_regprocedure('public.zella_number_orders_reserved_trg()') is not null then
+       or to_regprocedure('public.zella_number_orders_reserved_trg()') is not null
+       or exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved') then
       raise exception 'ROLLBACK_DRIFT: zella_number_orders_per_business''s functions exist without their archived originals; nothing was undone';
     end if;
     return;
@@ -47,6 +49,13 @@ begin
      or to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)') is not null then
     raise exception 'ROLLBACK_DRIFT: an old signature was made again after zella_number_orders_per_business; nothing was undone';
   end if;
+  -- the trigger must be exactly the file's: on business_phone_numbers, enabled, calling its function, the same definition
+  -- (one replaced, switched off or dropped since is drift; CodeAnt on #832)
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved'
+                   and tgenabled = 'O' and tgfoid = 'public.zella_number_orders_reserved_trg()'::regprocedure
+                   and md5(pg_get_triggerdef(oid)) = '84c1045c14b9b2211aab22a1dbead7e0') then
+    raise exception 'ROLLBACK_DRIFT: the trigger zella_number_orders_reserved changed after zella_number_orders_per_business; nothing was undone';
+  end if;
   -- the new signatures first, so an old one coming back is never ambiguous beside them
   drop function public.zella_number_orders_list(uuid, integer, uuid);
   drop function public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid, text);
@@ -63,7 +72,7 @@ begin
   drop function public.zella_number_order_fits(uuid, uuid);
   -- business_phone_numbers routes every inbound call (AI-12): wait at most 2 seconds for it
   set local lock_timeout = '2s';
-  drop trigger if exists zella_number_orders_reserved on public.business_phone_numbers;
+  drop trigger zella_number_orders_reserved on public.business_phone_numbers;
   drop function public.zella_number_orders_reserved_trg();
   alter table public.number_orders drop constraint if exists number_orders_purpose_check;
   alter table public.number_orders drop column if exists purpose;

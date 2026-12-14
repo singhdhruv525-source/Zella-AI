@@ -52,7 +52,9 @@ and says the two new refusals in plain words; deploy it, and the web app, in the
    gives `e94da648b3d0f15ecab65c64d67e2768`, `8feb35f6a87a60f22d435ede732d6dc3`, `eb896d8384ac2a7e83ef27f131b7ac0b`,
    `db1219f6573fb4d9a2d82b56e384d58b`, `bdf882e763def918120b1d4ff7b6dc91`, `603007060db9ac2099c12e9655127600`,
    `7ad690bfbdf14f324c7ab877f1d4e060`, `0b90face54642d96749099b3e486e95f`; the trigger `zella_number_orders_reserved`
-   is on `business_phone_numbers` and enabled; and `select count(*) from public.number_orders where kind = 'purchase' and purpose is null;`
+   is on `business_phone_numbers` and enabled, and
+   `select md5(pg_get_triggerdef(oid)) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved';`
+   gives `84c1045c14b9b2211aab22a1dbead7e0`; and `select count(*) from public.number_orders where kind = 'purchase' and purpose is null;`
    gives 0. Then record it in `sql/MANIFEST`, remove
    `docs/admin/deploy-order.d/202612142100-zella_number_orders_per_business.txt`, refresh
    `sql/live/production.fingerprint` read only.
@@ -61,4 +63,5 @@ and says the two new refusals in plain words; deploy it, and the web app, in the
 4. Rollback if needed: redeploy the previous `owner-provision-business` and web app first (the old list doesn't take a
    business), then run `sql/rollback/zella_number_orders_per_business_rollback.sql`, which restores the six functions
    and their grants exactly drops the trigger `zella_number_orders_reserved` and its function, and drops the column and its check (only that marker is lost; every order row stays). It
-   refuses (`ROLLBACK_DRIFT`) if a function changed or was dropped since.
+   refuses (`ROLLBACK_DRIFT`) if a function changed or was dropped since, or the trigger was replaced, switched off or
+   dropped since.
