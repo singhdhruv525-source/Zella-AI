@@ -1,6 +1,7 @@
 # Owner, 14 Dec 2026 (D-294; PRV-4): call recording and transcripts follow the plan, with the approved opening.
 # Replaces zella_recording_effective, zella_call_greeting, zella_assistant_config (one line), zella_recording_legal_set,
 # zella_recording_setting_guard and zella_recording_policies (one line) at production's versions, and adds the empty
-# Spanish wording setting recording_disclosure_text_es (owner, 14 Dec 2026). Recording stays off until the owner separately turns
+# Spanish wording setting recording_disclosure_text_es and the call_recording_optouts table with
+# zella_call_recording_optout for a caller who asks not to be recorded (owner, 14 Dec 2026). Recording stays off until the owner separately turns
 # on recording_legal_approved.
 sql: sql/zella_recording_per_plan.sql

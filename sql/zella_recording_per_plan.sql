@@ -34,8 +34,8 @@
 --      closing question, so the caller hears them before being asked anything. The language list's own default opening
 --      (zella_language_catalog, which the call path passes when nothing was saved) counts as nothing saved. Other
 --      languages: as before.
---   5. zella_assistant_config (replaced, one line): Vapi's transcriptPlan.enabled follows the same rule as recording
---      (Vapi keeps a transcript by default).
+--   5. zella_assistant_config (replaced, one line, and the tool in 9): Vapi's transcriptPlan.enabled follows the same
+--      rule as recording (Vapi keeps a transcript by default).
 --   6. zella_calls_recording_plan trigger on calls (new): a transcript or a recording link is first stored only while
 --      recording is on for the call's business. Otherwise the transcript becomes "Not kept. Call transcripts are off for
 --      this business." (under 60 characters: no AI summary is queued from it, and missed call detection, which reads
@@ -54,7 +54,16 @@
 --      (replaced) protects it like the English one (and a key renamed to or from one of them). Saved only through
 --      zella_recording_legal_set(actor, approved, English, Spanish, reason) (new; the same owner check and reason; a null
 --      Spanish wording leaves it as saved), audited before and after like the English one. zella_recording_policies
---      (replaced, one line) shows it on the admin Recording policy panel.
+--      (replaced) shows it on the admin Recording policy panel, and now says live_call_path true: calls follow it.
+--   9. A caller who asks not to be recorded (owner, 14 Dec 2026, option a; Vapi can't stop a recording part way): while
+--      recording is on, zella_assistant_config (one more block) gives the receptionist a do_not_record tool, answered by
+--      voice-rules through zella_call_recording_optout(provider call, business) (new, server only). It marks only the
+--      call voice-rules verified (signed call id, business of the number called) and only one Zella Voice served this
+--      business's assistant to, or that is already recorded for it; never another business's. Idempotent (table
+--      call_recording_optouts, new, server only, one row per call), audited with no content. The trigger (6) then
+--      keeps no transcript or recording link for that call, whenever its report arrives ("Not kept. The caller asked
+--      not to be recorded.", under 60 characters as before), and the mark removes any already kept, with an AI summary
+--      still waiting for it. The receptionist tells the caller and offers a call back from a person.
 -- Every replaced function must be exactly the version this file was written against, or already this file's;
 -- otherwise VERSION_MISMATCH. Each is archived first (zella_function_archive). Safe to run twice. Rows it writes:
 -- the archive rows (and its note that this file added the Spanish setting) and the empty Spanish wording setting, when
@@ -86,24 +95,29 @@ begin
   -- new functions: absent, or exactly this file's
   for f in select * from (values
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'),
-      ('public.zella_recording_calls_trg()', '6158b776a3680d097d8fc081e36d8e1a'),
+      ('public.zella_recording_calls_trg()', '4e7fb6f672e171ab3b8ba0cff4d8551c'),
       ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'),
       ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'),
       ('public.zella_recording_disclosure_gaps(uuid)', '6575eedaf3b92f89cfc76fa629c5c73f'),
-      ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5')) v(sig, want) loop
+      ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5'),
+      ('public.zella_call_recording_optout(text,uuid)', 'a0636a989a6335ca437b25d9d3265d9c')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
   end loop;
+  if to_regclass('public.call_recording_optouts') is not null and (select count(*) from information_schema.columns
+       where table_schema = 'public' and table_name = 'call_recording_optouts' and column_name in ('business_id', 'provider_call_id', 'created_at')) <> 3 then
+    raise exception 'VERSION_MISMATCH: a different call_recording_optouts table already exists';
+  end if;
   -- replaced functions: the version this file was written against, or already this file's
   for f in select * from (values
       ('public.zella_recording_effective(uuid)', '104511e50db0dc4c549ce555d2578b74', '2cc00ed075753beeecaf4cd9bca80cfc'),
       ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', 'b4c0ae6fb53cb56800e53590264ac697'),
-      ('public.zella_assistant_config(uuid)', '36ba71051bc6382c08e782d0a9754e20', '7de86d2928777381c5bc9f4758229541'),
+      ('public.zella_assistant_config(uuid)', '36ba71051bc6382c08e782d0a9754e20', 'd6d47cd18bb7965063cd2d296c6b2acd'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '675ef5b4b57a97652cdf55f2984fb2cb', '094b114e5a1eb19fc3e6c8e78b28b9e5'),
       ('public.zella_recording_setting_guard()', '6d3ebb3ae696080e27205a1f6d326e77', '3afcbcb428b092af5bb5aab69bda972d'),
-      ('public.zella_recording_policies(uuid)', '24008889cb73a40039aff433a86b53b8', 'b248d01bb88cf0b64cfd12d8e96ba9ab')) v(sig, was, want) loop
+      ('public.zella_recording_policies(uuid)', '24008889cb73a40039aff433a86b53b8', '50ae7f5ab6a9ef4e3e2f7d388c0903bb')) v(sig, was, want) loop
     if to_regprocedure(f.sig) is null or md5(pg_get_functiondef(to_regprocedure(f.sig))) not in (f.was, f.want) then
       raise exception 'VERSION_MISMATCH: % is missing or not the version this file was written against', f.sig;
     end if;
@@ -130,6 +144,18 @@ on conflict (migration, signature) do nothing;
 select set_config('zella.recording_legal', 'on', true);
 insert into public.platform_settings (key, value) values ('recording_disclosure_text_es', '""'::jsonb) on conflict (key) do nothing;
 select set_config('zella.recording_legal', '', true);
+
+-- 9. the calls whose caller asked not to be recorded (owner, 14 Dec 2026): server only, one row per call, never deleted
+-- by the rollback while it holds a request (DB-4)
+create table if not exists public.call_recording_optouts (
+  business_id uuid not null references public.businesses(id) on delete cascade,
+  provider_call_id text not null check (length(provider_call_id) between 1 and 200),
+  created_at timestamptz not null default now(),
+  primary key (business_id, provider_call_id)
+);
+alter table public.call_recording_optouts enable row level security;
+revoke all on table public.call_recording_optouts from public, anon, authenticated;
+grant all on table public.call_recording_optouts to service_role;
 
 -- 8. only zella_recording_legal_set changes the legal switch and the wording, English and Spanish
 CREATE OR REPLACE FUNCTION public.zella_recording_setting_guard()
@@ -363,6 +389,30 @@ $n$;
                                      'transcriptPlan', jsonb_build_object('enabled', public.zella_recording_effective(p_business_id))),$n$;
   if position(v_old in d) > 0 then execute replace(d, v_old, v_new);
   elsif position(v_new in d) = 0 then raise exception 'VERSION_MISMATCH: % does not hold the line this file replaces', s; end if;
+
+  -- 9. the do_not_record tool, only while recording is on
+  d := pg_get_functiondef(to_regprocedure(s));
+  v_old := $o$    union all
+    -- no destinations: Vapi asks the assistant server$o$;
+  v_new := $n$    union all
+    -- the caller asks not to be recorded (zella_recording_per_plan, owner 14 Dec 2026): only while recording is on
+    select 1, jsonb_build_object('type', 'function', 'async', false, 'server', v_server, 'function', jsonb_build_object(
+             'name', 'do_not_record',
+             'description', 'Call this as soon as the caller asks not to be recorded, or asks that the call not be recorded or transcribed. Then follow its instruction. Never call it otherwise.',
+             'parameters', jsonb_build_object('type', 'object', 'properties', '{}'::jsonb)))
+     where public.zella_recording_effective(p_business_id)
+    union all
+    -- no destinations: Vapi asks the assistant server$n$;
+  if position(v_old in d) > 0 and position(v_new in d) = 0 then execute replace(d, v_old, v_new);
+  elsif position(v_new in d) = 0 then raise exception 'VERSION_MISMATCH: % does not hold the lines this file replaces', s; end if;
+
+  -- the platform read: calls now follow the policy (zella_assistant_config and zella_call_greeting read it)
+  s := 'public.zella_recording_policies(uuid)';
+  d := pg_get_functiondef(to_regprocedure(s));
+  v_old := $o$    'live_call_path', false);$o$;
+  v_new := $n$    'live_call_path', true);   /* zella_recording_per_plan: calls follow the policy */$n$;
+  if position(v_old in d) > 0 then execute replace(d, v_old, v_new);
+  elsif position(v_new in d) = 0 then raise exception 'VERSION_MISMATCH: % does not hold the line this file replaces', s; end if;
 end $$;
 
 -- 6. what is kept from a call
@@ -373,14 +423,23 @@ CREATE OR REPLACE FUNCTION public.zella_recording_calls_trg()
  SET search_path TO 'public'
 AS $function$
 declare v_t boolean; v_r boolean; v_not_kept constant text := 'Not kept. Call transcripts are off for this business.';
+        v_asked constant text := 'Not kept. The caller asked not to be recorded.';
 begin
   -- a transcript or a recording link is first stored only while recording is on (zella_recording_per_plan, D-294);
   -- replacing one already kept (retention, erasure) is never blocked
   if new.business_id is null then return new; end if;
-  v_t := nullif(btrim(coalesce(new.transcript, '')), '') is not null and new.transcript <> v_not_kept;
+  -- the caller asked not to be recorded (zella_call_recording_optout, owner 14 Dec 2026): nothing of this call is kept,
+  -- whenever its report arrives; a short placeholder stays, so missed call detection and AI summaries behave as before
+  if nullif(btrim(coalesce(new.external_call_id, '')), '') is not null
+     and exists (select 1 from public.call_recording_optouts o where o.business_id = new.business_id and o.provider_call_id = new.external_call_id) then
+    if nullif(btrim(coalesce(new.transcript, '')), '') is not null and new.transcript not in (v_not_kept, v_asked) then new.transcript := v_asked; end if;
+    new.recording_url := null;
+    return new;
+  end if;
+  v_t := nullif(btrim(coalesce(new.transcript, '')), '') is not null and new.transcript not in (v_not_kept, v_asked);
   v_r := nullif(btrim(coalesce(new.recording_url, '')), '') is not null;
   if tg_op = 'UPDATE' then
-    v_t := v_t and (nullif(btrim(coalesce(old.transcript, '')), '') is null or old.transcript = v_not_kept);
+    v_t := v_t and (nullif(btrim(coalesce(old.transcript, '')), '') is null or old.transcript in (v_not_kept, v_asked));
     v_r := v_r and nullif(btrim(coalesce(old.recording_url, '')), '') is null;
   end if;
   if (v_t or v_r) and not public.zella_recording_effective(new.business_id) then
@@ -390,8 +449,53 @@ begin
   return new;
 end $function$;
 drop trigger if exists zella_calls_recording_plan on public.calls;
-create trigger zella_calls_recording_plan before insert or update of transcript, recording_url on public.calls
+create trigger zella_calls_recording_plan before insert or update of transcript, recording_url, external_call_id on public.calls
   for each row execute function public.zella_recording_calls_trg();
+
+-- 9. the caller asks not to be recorded (owner, 14 Dec 2026, option a): the receptionist's do_not_record tool, answered
+-- by voice-rules for the call it verified (signed request; business by its registered number)
+CREATE OR REPLACE FUNCTION public.zella_call_recording_optout(p_provider_call_id text, p_business_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_call text := btrim(coalesce(p_provider_call_id, '')); v_new boolean; v_ids uuid[];
+        v_not_kept constant text := 'Not kept. Call transcripts are off for this business.';
+        v_asked constant text := 'Not kept. The caller asked not to be recorded.';
+        v_no constant text := 'This could not be noted. Tell the caller you cannot stop the recording on this call, and offer to have a person from the team call them back instead.';
+begin
+  -- bound to the verified call: Zella Voice served this business's assistant to this call (assistant_deliveries), or the
+  -- call is already recorded for this business; never a call recorded for another business. Nothing from the model's
+  -- arguments is used (zella_recording_per_plan, owner 14 Dec 2026)
+  if v_call = '' or length(v_call) > 200 or p_business_id is null
+     or not exists (select 1 from public.businesses b where b.id = p_business_id)
+     or exists (select 1 from public.calls c where c.external_call_id = v_call and c.business_id is distinct from p_business_id)
+     or not (exists (select 1 from public.assistant_deliveries d where d.business_id = p_business_id and d.provider_call_id = left(v_call, 120) and d.outcome = 'served')
+             or exists (select 1 from public.calls c where c.external_call_id = v_call and c.business_id = p_business_id)) then
+    return jsonb_build_object('ok', false, 'status', 'not_verified', 'say', v_no);
+  end if;
+  insert into public.call_recording_optouts (business_id, provider_call_id) values (p_business_id, v_call) on conflict do nothing;
+  v_new := found;
+  -- anything this call already kept goes (zella_recording_calls_trg puts the placeholder in), and an AI summary still
+  -- waiting to read its transcript is not made
+  with u as (
+    update public.calls c set transcript = case when nullif(btrim(coalesce(c.transcript, '')), '') is null then c.transcript else v_asked end, recording_url = null
+     where c.business_id = p_business_id and c.external_call_id = v_call
+       and (c.recording_url is not null or (nullif(btrim(coalesce(c.transcript, '')), '') is not null and c.transcript not in (v_not_kept, v_asked)))
+    returning c.id)
+  select coalesce(array_agg(id), '{}') into v_ids from u;
+  delete from public.call_insights i where i.call_id = any (v_ids) and i.status = 'pending' and i.claimed_at is null;
+  -- audited with no content (DB-13, PRV-2): which call, and whether something already kept was removed
+  if v_new or cardinality(v_ids) > 0 then
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (p_business_id, null, 'call.recording_optout', 'call',
+            (select c.id from public.calls c where c.business_id = p_business_id and c.external_call_id = v_call limit 1), null,
+            jsonb_build_object('provider_call_id', v_call, 'first_request', v_new, 'removed_from_call', cardinality(v_ids) > 0));
+  end if;
+  return jsonb_build_object('ok', true, 'status', 'noted', 'repeated', not v_new,
+    'say', 'Noted. This call''s recording and transcript will not be kept. Tell the caller that, and offer to have a person from the team call them back. If they want that, use request_follow_up or take_message. Then carry on helping them.');
+end $function$;
 
 -- 7. the status, for the CRM and the admin dashboard
 CREATE OR REPLACE FUNCTION public.zella_recording_status_body(p_business uuid, p_offer boolean)
@@ -463,6 +567,8 @@ revoke all on function public.zella_recording_status_body(uuid, boolean) from pu
 revoke all on function public.zella_recording_status(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.zella_business_recording_status(uuid) from public, anon;
 revoke all on function public.zella_recording_disclosure_gaps(uuid) from public, anon, authenticated;
+revoke all on function public.zella_call_recording_optout(text, uuid) from public, anon, authenticated;
+grant execute on function public.zella_call_recording_optout(text, uuid) to service_role;
 revoke all on function public.zella_recording_legal_set(uuid, boolean, text, text, text) from public, anon, authenticated;
 grant execute on function public.zella_recording_legal_set(uuid, boolean, text, text, text) to service_role;
 grant execute on function public.zella_recording_in_plan(uuid) to service_role;
@@ -474,13 +580,14 @@ do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '6158b776a3680d097d8fc081e36d8e1a'),
+      ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '4e7fb6f672e171ab3b8ba0cff4d8551c'),
       ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '2cc00ed075753beeecaf4cd9bca80cfc'),
-      ('public.zella_call_greeting(uuid,text)', 'b4c0ae6fb53cb56800e53590264ac697'), ('public.zella_assistant_config(uuid)', '7de86d2928777381c5bc9f4758229541'),
+      ('public.zella_call_greeting(uuid,text)', 'b4c0ae6fb53cb56800e53590264ac697'), ('public.zella_assistant_config(uuid)', 'd6d47cd18bb7965063cd2d296c6b2acd'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '094b114e5a1eb19fc3e6c8e78b28b9e5'), ('public.zella_recording_setting_guard()', '3afcbcb428b092af5bb5aab69bda972d'),
-      ('public.zella_recording_policies(uuid)', 'b248d01bb88cf0b64cfd12d8e96ba9ab'), ('public.zella_recording_disclosure_gaps(uuid)', '6575eedaf3b92f89cfc76fa629c5c73f'),
-      ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5')) v(sig, want) loop
+      ('public.zella_recording_policies(uuid)', '50ae7f5ab6a9ef4e3e2f7d388c0903bb'), ('public.zella_recording_disclosure_gaps(uuid)', '6575eedaf3b92f89cfc76fa629c5c73f'),
+      ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5'),
+      ('public.zella_call_recording_optout(text,uuid)', 'a0636a989a6335ca437b25d9d3265d9c')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not this file''s version after applying it', f.sig;
     end if;

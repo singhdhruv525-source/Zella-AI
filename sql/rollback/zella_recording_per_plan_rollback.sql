@@ -1,10 +1,12 @@
--- Undoes sql/zella_recording_per_plan.sql exactly: the trigger and the seven new functions go, and the six replaced
+-- Undoes sql/zella_recording_per_plan.sql exactly: the trigger and the eight new functions go, and the six replaced
 -- functions come back from zella_function_archive. A replaced function changed after that file is not overwritten
 -- (ROLLBACK_DRIFT, nothing undone). No business data is touched: transcripts already replaced by the "Not kept" line stay
 -- as they are (nothing was kept to bring back). The Spanish wording setting (recording_disclosure_text_es) goes only
 -- when that file added it (its note in the archive) and it is still empty; wording counsel approved and the owner saved
 -- is never deleted: it stays, unread by anything that remains, and is used again if the file is applied again (its
--- before and after values are also in audit_logs). Safe to run twice.
+-- before and after values are also in audit_logs). The table of callers' requests not to be recorded
+-- (call_recording_optouts) goes only while it is empty: a request is never deleted (DB-4); kept, nothing reads it.
+-- Safe to run twice.
 begin;
 set local client_min_messages = warning;
 do $$ begin
@@ -23,8 +25,8 @@ begin
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
     -- a function dropped since (v_now null) is drift too: never recreated by the loop below
     if v_now is distinct from a.definition_md5 and (v_now is null or v_now not in ('2cc00ed075753beeecaf4cd9bca80cfc', 'b4c0ae6fb53cb56800e53590264ac697',
-                                                                 '7de86d2928777381c5bc9f4758229541', '094b114e5a1eb19fc3e6c8e78b28b9e5',
-                                                                 '3afcbcb428b092af5bb5aab69bda972d', 'b248d01bb88cf0b64cfd12d8e96ba9ab')) then
+                                                                 'd6d47cd18bb7965063cd2d296c6b2acd', '094b114e5a1eb19fc3e6c8e78b28b9e5',
+                                                                 '3afcbcb428b092af5bb5aab69bda972d', '50ae7f5ab6a9ef4e3e2f7d388c0903bb')) then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_recording_per_plan; nothing was undone', a.signature;
     end if;
   end loop;
@@ -46,6 +48,16 @@ drop function if exists public.zella_recording_status(uuid, uuid);
 drop function if exists public.zella_business_recording_status(uuid);
 drop function if exists public.zella_recording_status_body(uuid, boolean);
 drop function if exists public.zella_recording_calls_trg();
+drop function if exists public.zella_call_recording_optout(text, uuid);
+do $$ begin
+  if to_regclass('public.call_recording_optouts') is not null then
+    if exists (select 1 from public.call_recording_optouts) then
+      raise notice 'KEPT call_recording_optouts: callers'' requests not to be recorded are never deleted by a rollback (DB-4); nothing reads them now';
+    else
+      drop table public.call_recording_optouts;
+    end if;
+  end if;
+end $$;
 do $$ begin
   if to_regprocedure('public.zella_recording_effective(uuid)') is not null
      and (position('zella_recording_in_plan' in pg_get_functiondef('public.zella_recording_effective(uuid)'::regprocedure)) > 0

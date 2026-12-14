@@ -27,3 +27,11 @@ export function legalPayload(dialog, p, reason) {
   if (hasSpanish(p)) payload.disclosureEs = dialog.legal ? (dialog.disclosureEs ?? "") : p.disclosure_es;
   return { ...payload, reason, confirm: "APPROVED" };
 }
+
+// whether calls read this policy (zella_recording_policies live_call_path; true once sql/zella_recording_per_plan.sql is
+// applied, where the assistant and the opening follow it)
+export function phoneAssistantLine(p) {
+  return p?.live_call_path
+    ? "Calls follow this policy. A call is recorded, and its transcript kept, only with legal approval, a plan that includes call recording, the business's own choice, and approved wording for every language its AI receptionist speaks. A caller who asks not to be recorded has nothing of that call kept."
+    : "Doesn't read this policy yet. Connecting it to live calls is a separate change that needs its own approval; until then Vapi's own settings decide.";
+}

@@ -1599,7 +1599,12 @@ legal switch is turned on in production no new transcript is kept for any busine
 opening says "This is the AI receptionist." / "Le atiende la recepcionista de inteligencia artificial."; (4) a
 withdrawal of the legal approval no longer rewrites each business's own choice to off; (5) Vapi cannot stop a recording
 part way through a call (its live call controls have no such command, checked 14 Dec 2026), so "don't record me" is a
-follow-up: the receptionist offers a callback from a person, and that call's recording and transcript are not kept. (6)
+follow-up: the receptionist offers a callback from a person, and that call's recording and transcript are not kept
+(owner, 14 Dec 2026, option a: while recording is on the receptionist has a do_not_record tool; voice-rules marks the
+call it verified, `zella_call_recording_optout`, bound to the call Zella Voice served this business's assistant to,
+audited with no content; the database then keeps no transcript or recording link for that call whenever its report
+arrives, and removes any already kept, leaving "Not kept. The caller asked not to be recorded."; Vapi's own copy is
+deleted by the retention job like any other, which the owner may want sooner). (6)
 `zella_recording_policy_guard` still only refuses a switch on before the legal approval and the English wording: a
 business's choice is its wish, as with the plan, and `zella_recording_effective` alone decides, including the wording
 for each language (a guard could not, because a later language or wording change would need it to rewrite choices);

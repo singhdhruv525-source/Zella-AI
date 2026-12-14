@@ -3,12 +3,12 @@ import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, Table, useAsync, when } from "../SettingsKit";
 import BusinessPicker from "./BusinessPicker";
 import { isPlatformOwner } from "../../lib/platformOwner.js";
-import { disclosureFacts, hasSpanish, legalDialog, legalPayload } from "./recordingWording.js";
+import { disclosureFacts, hasSpanish, legalDialog, legalPayload, phoneAssistantLine } from "./recordingWording.js";
 
 // Settings > Legal > Policy configuration: recording on or off per business
 // (owner-provision-business retention.ts, sql/zella_recording_policy.sql). Off for every business until a Zella Voice
 // owner records legal approval with the caller disclosure line (D-27), in English and, beside it, Spanish (owner,
-// 14 Dec 2026). The phone assistant doesn't read this yet.
+// 14 Dec 2026). Calls follow it once sql/zella_recording_per_plan.sql is applied (live_call_path).
 
 const call = (action, payload) => callOwnerFunction(action, payload);
 
@@ -28,7 +28,7 @@ export default function RecordingPolicy({ me }) {
             ["Legal review", p.legal_approved ? <Pill key="l" tone="success">Approved</Pill> : <Pill key="l" tone="warning">Pending legal review</Pill>],
             ...disclosureFacts(p),
             ["Businesses the policy allows to record", p.businesses.filter((b) => b.effective).length],
-            ["Phone assistant", "Doesn't read this policy yet. Connecting it to live calls is a separate change that needs its own approval; until then Vapi's own settings decide."],
+            ["Phone assistant", phoneAssistantLine(p)],
           ]} />
           {!owner && <p className="zs-muted">Only a Zella Voice owner records the legal review.</p>}
         </Card>
