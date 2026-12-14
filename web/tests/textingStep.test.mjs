@@ -84,3 +84,12 @@ test("a failed details read shows no form and saves nothing", () => {
   const w = src("CreateBusinessWizard.jsx");
   assert.match(w, /if \(key === "texting" && setup\.textingInfo\?\.readFailed\) return "The texting details couldn't be read, so nothing was saved on this step\. Reload the page to try again\.";/);
 });
+
+// CodeAnt 4921457907: when texting registration isn't available (no details table or save function: textingInfo null)
+// or the business won't text, Continue skips the texting save instead of failing on it
+test("Continue skips the texting save when texting isn't available or not chosen", () => {
+  const w = src("CreateBusinessWizard.jsx");
+  const branch = w.slice(w.indexOf('if (key === "texting") {'), w.indexOf('if (key === "connections") {'));
+  assert.match(branch, /if \(!setup\.textingInfo \|\| setup\.integrations\.textsCustomers !== true\) return;/);
+  assert.ok(branch.indexOf("return;") < branch.indexOf('write("setup_save_texting"'), "skipped before the save");
+});

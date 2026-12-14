@@ -493,6 +493,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
     if (key === "texting") {
       // step 3's texting registration (D-303): the details, as a draft; asking to submit is its own button on the step
+      // not available on this server (no details table or save function) or the business won't text: nothing to save
+      // (CodeAnt 4921457907); a failed read is stopped by validate, so nothing is written over the saved details
+      if (!setup.textingInfo || setup.integrations.textsCustomers !== true) return;
       await write("setup_save_texting", { businessId, texting: setup.texting });
       return;
     }
