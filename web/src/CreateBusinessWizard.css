@@ -1043,3 +1043,11 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
   .wiz-builder .wiz-footer { margin: 0 -16px; padding: 12px 16px; }
   .wiz-builder .wiz-footer-row { flex-wrap: wrap; }
 }
+
+/* More settings (step 3): the settings the approved mock-up leaves out, closed until opened */
+.wiz-more { border-top: 1px solid var(--zella-border); padding-top: 16px; display: grid; gap: 16px; }
+.wiz-more > summary { cursor: pointer; font-weight: 600; color: var(--text-primary); min-height: 44px; display: flex; align-items: center; gap: 8px; }
+.wiz-more > summary::marker { color: var(--text-muted); }
+.wiz-more:not([open]) { gap: 0; }
+/* the chosen card in the setup builder: a dark outline on white, as in the approved mock-ups (14 Dec 2026) */
+.wiz-builder .wiz-choice.selected { border: 2px solid var(--zella-primary); background: var(--bg-surface); box-shadow: none; }

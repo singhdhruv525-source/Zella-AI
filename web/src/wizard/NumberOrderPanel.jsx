@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "./api";
 import { businessNumberProgress, ordersBlocked } from "../admin/numberOrders";
 import { formatPhone } from "../lib/format.js";
+import { Field } from "./fields";
 import "./NumberOrderPanel.css";
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
@@ -28,7 +29,9 @@ export function NumberSteps({ steps }) {
   );
 }
 
-export default function NumberOrderPanel({ businessId, areaCode = "", numbers, forwarding = false }) {
+// rows: Create Business's label-left rows (owner-approved mock-ups create-phone-new and create-phone-forward, 14 Dec
+// 2026): the pick and the status are each their own row; onArea saves the area code with the step
+export default function NumberOrderPanel({ businessId, areaCode = "", numbers, forwarding = false, rows = false, onArea }) {
   const [load, setLoad] = useState({ loading: true });
   // follows the setup field until the admin types here (then their own entry stays)
   const [typed, setArea] = useState(null);
@@ -54,10 +57,12 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
   }, [businessId, tick]);
   const reload = () => { setLoad((l) => ({ ...l, loading: true, error: "" })); setTick((t) => t + 1); };
 
-  if (!businessId) return <p className="op-muted">Save this step first. Then a number can be picked and asked for here.</p>;
-  if (load.loading && !load.data) return <p className="op-muted" role="status">Checking this business's number…</p>;
+  // in rows, a state before the number is known still sits in its own row
+  const one = (el) => (rows ? <Field label={forwarding ? "Zella Voice number to forward to" : "Pick a number"} bare>{el}</Field> : el);
+  if (!businessId) return one(<p className="op-muted">Save this step first. Then a number can be picked and asked for here.</p>);
+  if (load.loading && !load.data) return one(<p className="op-muted" role="status">Checking this business's number…</p>);
   if (load.error) {
-    return <p className="op-error" role="alert">This business's number couldn't be checked: {load.error} Nothing was changed. <button type="button" className="owner-secondary-button" onClick={reload}>Try again</button></p>;
+    return one(<p className="op-error" role="alert">This business's number couldn't be checked: {load.error} Nothing was changed. <button type="button" className="owner-secondary-button" onClick={reload}>Try again</button></p>);
   }
   const o = load.data;
   const blocked = ordersBlocked(o);
@@ -85,6 +90,69 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
     } finally { setBusy(false); }
   }
 
+  const status = (
+    <>
+      <NumberSteps steps={p.steps} />
+      {p.note && <p className="op-muted">{p.note}</p>}
+      {rows && forwarding && <p className="op-muted">The instructions to the owner, their forwarding and the test call are shown here once the forwarding check is built. Finishing setup waits for the Zella Voice number.</p>}
+      {!p.canAsk && p.stage !== "assigned" && <p className="op-muted">Setup can carry on meanwhile.</p>}
+    </>
+  );
+  const picker = (
+    <>
+      {p.canAsk && blocked && (
+        <p className="op-muted" role="note">{blocked} The choice is saved; the number can be asked for here once ordering is on.</p>
+      )}
+      {p.canAsk && !blocked && !load.loading && (
+        <div className="nop-pick">
+          <div className="ao-actions">
+            <label className="owner-field nop-area"><span>Area code</span>
+              <input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
+            <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || searching === "Searching…"}>Search area code</button>
+          </div>
+          {searching && <p className="op-muted" role="status">{searching}</p>}
+          {shown?.length > 0 && (
+            <fieldset className="nop-list">
+              <legend>Free numbers at Telnyx</legend>
+              {shown.map((n) => (
+                <label key={n.e164} className={`nop-option ${pick === n.e164 ? "selected" : ""}`}>
+                  <input type="radio" name={`nop-${businessId}`} checked={pick === n.e164} onChange={() => setPick(n.e164)} />
+                  <span><strong>{formatPhone(n.e164)}</strong>{n.region ? <><br /><span className="op-muted">{n.region}</span></> : null}</span>
+                  <span className="op-muted">{price(n)}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {shown?.length > 0 && (
+            <>
+              <label className="owner-field"><span>Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
+              <button type="button" className="owner-primary-button nop-ask" onClick={ask} disabled={busy || !pick || reason.trim().length < 3}>
+                {busy ? "Asking…" : `Ask to buy ${formatPhone(pick)}`}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {!p.canAsk && <p className="op-muted">{p.stage === "assigned" ? "This business has its number." : "Asked for; see where it is below."}</p>}
+      {said.text && <p className={said.tone === "error" ? "op-error" : "nop-said-ok"} role={said.tone === "error" ? "alert" : "status"}>{said.text}</p>}
+    </>
+  );
+
+  if (rows) {
+    return (
+      <>
+        <Field label={forwarding ? "Zella Voice number to forward to" : "Pick a number"} bare
+          hint="Free numbers at Telnyx that take calls and texts. Nothing is bought until a second Zella Voice owner approves.">
+          <div className="nop">{picker}</div>
+        </Field>
+        <Field label={forwarding ? "Forwarding" : "Number status"} bare
+          hint={forwarding ? "Go live waits until a test call proves it works" : "Each step is recorded with who did it"}>
+          <div className="nop">{status}</div>
+        </Field>
+      </>
+    );
+  }
+
   return (
     <div className="nop">
       {forwarding && <p className="op-muted">The business keeps its own number and forwards its calls to this Zella Voice number.</p>}
@@ -97,7 +165,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
         <div className="nop-pick">
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>
-              <input value={area} onChange={(e) => setArea(e.target.value.replace(/\D/g, "").slice(0, 3))} inputMode="numeric" maxLength={3} placeholder="415" /></label>
+              <input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
             <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || searching === "Searching…"}>Search area code</button>
           </div>
           {searching && <p className="op-muted" role="status">{searching}</p>}

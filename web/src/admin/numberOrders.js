@@ -14,7 +14,8 @@ export const ORDER_KIND = { purchase: "Buy", release: "Release" };
 export function ordersBlocked(o) {
   if (!o) return "";
   if (!o.telnyx || !o.vapi) return "Not connected yet. The Telnyx and Vapi keys aren't both added on the server.";
-  if (!o.enabled) return "Number orders are switched off. A Zella Voice owner switches them on (number_orders_enabled).";
+  // the switch's own name stays in the hover tip of the Numbers page, never in the sentence (UX-10)
+  if (!o.enabled) return "Buying numbers is switched off. A Zella Voice owner switches it on in AI and phone, Numbers.";
   return "";
 }
 

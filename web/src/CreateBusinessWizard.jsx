@@ -43,6 +43,7 @@ import { displayIdentity } from "./admin/spaces/identity.js";
 // own sections' words instead
 const STEP_INTRO = {
   business: "Who the business is. The industry decides its words, modules and AI receptionist wording.",
+  integrations: "The number callers reach the AI receptionist on, and where calls go when it can't take them.",
   owner: "Who owns the business, and proof it is real. The owner gets their own sign in to the business's workspace.",
 };
 import { WIZARD_HELD } from "./copy/inviteOutcome";
@@ -758,8 +759,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} />}
             {STEPS[step].key === "integrations" && (
               <>
-                <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} businessId={businessId} />
-                <SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} />
+                <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} businessId={businessId}
+                  more={<SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} />} />
               </>
             )}
             {STEPS[step].key === "automations" && (

@@ -108,7 +108,8 @@ test("words for the business, not for the admin, and the business's own words (U
   assert.match(biz, /"Can't be changed after setup is finished\."/);
   const integrations = src("wizard/IntegrationsStep.jsx");
   assert.doesNotMatch(integrations, /\(Telnyx\)/, "provider names stay off the screen");
-  assert.match(integrations, /title="Calendar and email"/);
+  // the approved mock-up splits it: Calendar is its own row, the mailbox sits under More settings (step 3, 14 Dec 2026)
+  assert.match(integrations, /<Field label="Calendar" hint="Optional">/);
   assert.match(src("wizard/ModulesStep.jsx"), /Modules a selected feature needs are switched on automatically\./);
 });
 

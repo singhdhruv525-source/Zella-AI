@@ -1,0 +1,54 @@
+// Create a business, step 3 (owner, 14 Dec 2026: "i like the second one", the approved mock-ups create-phone-new and
+// create-phone-forward): label-left rows in the mock-up's order and words; the settings the mock-up leaves out stay,
+// closed under More settings, so nothing that works today is lost.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+const step = () => read("../src/wizard/IntegrationsStep.jsx");
+
+test("the rows follow the mock-up, in order", () => {
+  const s = step();
+  const order = ['label="Phone setup"', 'label="Their number"', "<NumberOrderPanel", 'label="Fallback number"', 'label="Calendar"', "<summary>More settings"];
+  let at = -1;
+  for (const w of order) { const i = s.indexOf(w); assert.ok(i > at, `${w} after the row before it`); at = i; }
+  assert.match(s, /"Every business gets its own Zella Voice number, never shared"/);
+  assert.match(s, /\["new_number", "New Zella Voice number", "Customers call a new number"\]/);
+  assert.match(s, /\["call_forwarding", "Keep their number", "Their calls are forwarded to a Zella Voice number"\]/);
+  assert.match(s, /"Where calls go when the AI receptionist can't take them\. A line a person answers, not the number that forwards to Zella Voice\."/);
+});
+
+test("pick and status are their own rows, with the mock-up's names for each way", () => {
+  const p = read("../src/wizard/NumberOrderPanel.jsx");
+  assert.match(p, /forwarding \? "Zella Voice number to forward to" : "Pick a number"/);
+  assert.match(p, /"Free numbers at Telnyx that take calls and texts\. Nothing is bought until a second Zella Voice owner approves\."/);
+  assert.match(p, /forwarding \? "Forwarding" : "Number status"/);
+  assert.match(p, /forwarding \? "Go live waits until a test call proves it works" : "Each step is recorded with who did it"/);
+});
+
+test("the other settings are kept, closed, under More settings", () => {
+  const s = step();
+  const more = s.slice(s.indexOf("<summary>More settings"));
+  for (const w of ['label="Call transfer number"', '"Mailbox the business uses"', 'title="Business email address"', 'title="Lead sources"', "{more}"]) {
+    assert.ok(more.includes(w), `${w} under More settings`);
+  }
+  assert.match(s, /<details className="wiz-more"/);
+  assert.match(read("../src/CreateBusinessWizard.jsx"), /more=\{<SpamSection /);
+});
+
+test("the step's purpose line is the mock-up's", () => {
+  assert.match(read("../src/CreateBusinessWizard.jsx"), /integrations: "The number callers reach the AI receptionist on, and where calls go when it can't take them\."/);
+});
+
+test("keeping their number still buys a Zella Voice number for the business (owner, 14 Dec 2026)", () => {
+  // forwarding goes to the business's own bought number: the same pick, ask and second owner approval as a new number
+  const s = step();
+  assert.match(s, /<NumberOrderPanel businessId=\{businessId\} areaCode=\{value\.phone\.areaCode\} forwarding=\{forwarding\} rows/);
+  assert.doesNotMatch(read("../src/wizard/NumberOrderPanel.jsx").slice(0, 400000), /if \(forwarding\) return null/);
+});
+
+test("the switched off note has no internal setting name, and the chosen card is outlined", () => {
+  assert.doesNotMatch(read("../src/admin/numberOrders.js"), /return "[^"]*number_orders_enabled/);
+  assert.match(read("../src/CreateBusinessWizard.css"), /\.wiz-builder \.wiz-choice\.selected \{ border: 2px solid var\(--zella-primary\)/);
+});
