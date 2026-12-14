@@ -17,6 +17,7 @@ import { BusinessStep } from "./wizard/BusinessStep";
 import { CrmSetupStep } from "./wizard/CrmSetupStep";
 import { ConnectionsStep, IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
 import { TextingStep } from "./wizard/TextingStep";
+import { areaCodeProblem } from "./wizard/usPhone.js";
 import { keepTyped, textingCommitted } from "./wizard/textingSteps.js";
 import { OperationsStep } from "./wizard/OperationsStep";
 import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
@@ -376,6 +377,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (setup.integrations.phone.mode === "call_forwarding" && digits(setup.integrations.fallbackNumber) === digits(setup.integrations.phone.existingNumber)) {
         return "Fallback number: use a different line from the business number that forwards to Zella Voice, or calls would loop.";
       }
+      if (areaCodeProblem(setup.integrations.phone.areaCode)) return `Area code: ${areaCodeProblem(setup.integrations.phone.areaCode)}`;
       if (setup.integrations.phone.mode === "call_forwarding") {
         if (!setup.integrations.phone.existingNumber.trim()) return "Enter the business number that will be forwarded to Zella Voice.";
         const bad = validatePhone(setup.integrations.phone.existingNumber, { required: true });

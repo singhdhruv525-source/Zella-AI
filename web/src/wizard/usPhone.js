@@ -35,3 +35,7 @@ export function usPhoneProblem(text, kept = "") {
   const problem = value ? usDestinationProblem(value) : null;
   return problem ? `This number ${US_NUMBER_WORDS[problem]}.` : "";
 }
+
+// The area code a Zella Voice number is searched in: empty, or 3 digits that start 2 to 9, as the save checks it
+// (sql/zella_setup_parts.sql AREA_CODE_INVALID), in the same words (setup_saves.ts)
+export const areaCodeProblem = (v) => (String(v ?? "") === "" || /^[2-9]\d{2}$/.test(String(v)) ? "" : "Enter a 3 digit US area code, or leave it empty.");

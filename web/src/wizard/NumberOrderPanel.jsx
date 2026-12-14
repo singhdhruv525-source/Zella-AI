@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "./api";
 import { businessNumberProgress, forwardingSteps, ordersBlocked, panelNumbers } from "../admin/numberOrders";
 import { formatPhone } from "../lib/format.js";
+import { areaCodeProblem } from "./usPhone.js";
 import { isPlatformOwner } from "../lib/platformOwner.js";
 import { KitField as Field } from "./kitField";
 import ForwardingGuide from "./ForwardingGuide";
@@ -147,8 +148,9 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>
               <Input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
-            <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || searching === "Searching…"}>Search area code</button>
+            <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || Boolean(areaCodeProblem(area)) || searching === "Searching…"}>Search area code</button>
           </div>
+          {area.length === 3 && areaCodeProblem(area) && <p className="op-error" role="alert">{areaCodeProblem(area)}</p>}
           {searching && <p className="op-muted" role="status">{searching}</p>}
           {shown?.length > 0 && (
             <fieldset className="nop-list">
@@ -217,8 +219,9 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>
               <Input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
-            <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || searching === "Searching…"}>Search area code</button>
+            <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || Boolean(areaCodeProblem(area)) || searching === "Searching…"}>Search area code</button>
           </div>
+          {area.length === 3 && areaCodeProblem(area) && <p className="op-error" role="alert">{areaCodeProblem(area)}</p>}
           {searching && <p className="op-muted" role="status">{searching}</p>}
           {shown?.length > 0 && (
             <fieldset className="nop-list">
