@@ -672,10 +672,27 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
 
   // each number says whether it is the main location's (the business's own number, CodeAnt on #829): a number of another
   // location is not. Without the main location read, every number counts as before.
-  if (numbers.available && numbers.rows.some((r) => r.location_id)) {
+  const capped = numbers.available && numbers.rows.length >= DETAIL_LIMITS.numbers;
+  if (numbers.available && (capped || numbers.rows.some((r) => r.location_id))) {
     const main = await optional(() => admin.from("locations").select("id").eq("business_id", businessId).eq("is_main", true).maybeSingle(),
       (d) => ({ id: ((d as Row | null)?.id as string | undefined) ?? null }));
-    numbers.rows = numbers.rows.map((r) => ({ ...r, main: !r.location_id || !main.available || !main.id || r.location_id === main.id }));
+    const isMain = (r: Row) => !r.location_id || !main.available || !main.id || r.location_id === main.id;
+    // whether the business has its own active number never depends on a cap (CodeAnt 4921443128): past the cap, the main
+    // location's active number (no location, or the main one) is read on its own, one row each
+    if (capped && !numbers.rows.some((r) => r.status === "active" && isMain(r))) {
+      const cols = "id, e164, label, status, created_at, location_id";
+      const own = await Promise.all([
+        optional(() => admin.from("business_phone_numbers").select(cols).eq("business_id", businessId).eq("status", "active")
+          .is("location_id", null).order("created_at", { ascending: false }).limit(1), (d) => ({ rows: (d as Row[]) ?? [] })),
+        main.available && main.id
+          ? optional(() => admin.from("business_phone_numbers").select(cols).eq("business_id", businessId).eq("status", "active")
+            .eq("location_id", main.id).order("created_at", { ascending: false }).limit(1), (d) => ({ rows: (d as Row[]) ?? [] }))
+          : Promise.resolve({ available: false as const }),
+      ]);
+      const seen = new Set(numbers.rows.map((r) => r.id));
+      for (const o of own) if (o.available) numbers.rows = [...numbers.rows, ...o.rows.filter((r) => !seen.has(r.id))];
+    }
+    numbers.rows = numbers.rows.map((r) => ({ ...r, main: isMain(r) }));
   } else if (numbers.available) {
     numbers.rows = numbers.rows.map((r) => ({ ...r, main: true }));
   }
