@@ -46,21 +46,23 @@ export default function ApprovalPopup({ me }) {
     if (!item) return;
     const ids = [...later, item.id]; setLater(ids); saveLater(ids);
   }, [item, later]);
-  if (!item) return toastNode;
-  const card = waitingCard(item, { me, now: readAt });
+  if (!item && !confirm) return toastNode;
+  const card = item ? waitingCard(item, { me, now: readAt }) : null;
 
-  const decide = async (approve, { reason, word }) => {
-    const body = { id: card.id, approve, reason };
-    if (card.decide === "live_switch_decide") body.confirm = word;
-    const r = await callOwnerFunction(card.decide, body);
-    say(resultText(card, approve, r));
+  // the confirm keeps the request it was opened for (a reread can't change it), and a decided one leaves at once
+  const decide = async (c, approve, { reason, word }) => {
+    const body = { id: c.id, approve, reason };
+    if (c.decide === "live_switch_decide") body.confirm = word;
+    const r = await callOwnerFunction(c.decide, body);
+    say(resultText(c, approve, r));
+    setItems((xs) => (xs ?? []).filter((x) => x?.id !== c.id));
     setConfirm(null); setTick((t) => t + 1);
   };
 
   return (
     <>
       {toastNode}
-      <Dialog open={!confirm} onOpenChange={(open) => { if (!open) putOff(); }}>
+      {card && <Dialog open={!confirm} onOpenChange={(open) => { if (!open) putOff(); }}>
         <DialogContent aria-describedby="approval-popup-why">
           <DialogHeader>
             <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
@@ -79,18 +81,18 @@ export default function ApprovalPopup({ me }) {
           <DialogFooter className="tw:gap-2 tw:sm:justify-between">
             <Button variant="ghost" onClick={putOff}>Later</Button>
             <div className="tw:flex tw:flex-wrap tw:gap-2">
-              <Button variant="outline" onClick={() => setConfirm({ approve: false })}>Decline</Button>
-              <Button onClick={() => setConfirm({ approve: true })}>Approve</Button>
+              <Button variant="outline" onClick={() => setConfirm({ approve: false, card })}>Decline</Button>
+              <Button onClick={() => setConfirm({ approve: true, card })}>Approve</Button>
             </div>
           </DialogFooter>
         </DialogContent>
-      </Dialog>
+      </Dialog>}
       {confirm && (
-        <GuardConfirm tint="calm" icon={confirm.approve ? "task_alt" : "block"} title={confirm.approve ? `Approve: ${card.title}` : `Decline: ${card.title}`}
-          tone={confirm.approve ? "" : "danger"} what={[["person", card.asked]]}
-          word={confirm.approve ? card.word : ""} reasonRequired={!confirm.approve || card.decide === "number_move_decide"}
+        <GuardConfirm tint="calm" icon={confirm.approve ? "task_alt" : "block"} title={confirm.approve ? `Approve: ${confirm.card.title}` : `Decline: ${confirm.card.title}`}
+          tone={confirm.approve ? "" : "danger"} what={[["person", confirm.card.asked]]}
+          word={confirm.approve ? confirm.card.word : ""} reasonRequired={!confirm.approve || confirm.card.decide === "number_move_decide"}
           reasonLabel={confirm.approve ? "Note" : "Why not"} confirmLabel={confirm.approve ? "Approve" : "Decline"}
-          onClose={() => setConfirm(null)} onConfirm={(v) => decide(confirm.approve, v)} />
+          onClose={() => setConfirm(null)} onConfirm={(v) => decide(confirm.card, confirm.approve, v)} />
       )}
     </>
   );
