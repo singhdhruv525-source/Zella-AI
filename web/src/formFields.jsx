@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   checkEmail, checkPhone, checkUrl, countryByIso, countryList, defaultCountryFromBrowser, flag,
-  passwordProblems, passwordRules, PASSWORD_MAX, splitPhone, timeZoneGroups,
+  passwordProblems, passwordRules, PASSWORD_MAX, savedCountryAfter, splitPhone, timeZoneGroups,
 } from "./formValidation";
 import "./formFields.css";
 
@@ -28,7 +28,7 @@ export function PhoneField({ value, onChange, required = false, disabled = false
   const [touched, setTouched] = useState(false);
   const last = useRef(value ?? "");
   // the country of the number saved before stays offered beside +1, even after +1 is picked (CodeAnt on #829)
-  const [savedIso] = useState(iso);
+  const [savedIso, setSavedIso] = useState(iso);
   const countries = useMemo(() => (usOnly ? countryList().filter((c) => c.iso === "US" || c.iso === savedIso) : countryList()), [usOnly, savedIso]);
 
   // When the saved value is replaced from outside (for example after a reload), show it.
@@ -38,6 +38,8 @@ export function PhoneField({ value, onChange, required = false, disabled = false
     const next = splitPhone(value, iso);
     setIso(next.iso);
     setText(next.national);
+    // a saved number that arrives later (the wizard's load) keeps its own country offered (CodeAnt on #832)
+    setSavedIso((s) => savedCountryAfter(s, value));
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const emit = (nextIso, nextText) => {
