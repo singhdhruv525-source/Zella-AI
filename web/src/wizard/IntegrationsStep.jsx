@@ -1,6 +1,7 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
-import { PhoneField } from "../formFields";
+import { UsPhone } from "./UsPhone.jsx";
+import { Icon } from "@/Icon";
 import { Badge, ConnectionRow, Section, Toggle } from "./fields";
 import { KitField as Field } from "./kitField";
 import BusinessEmailSetup from "../BusinessEmailSetup";
@@ -40,9 +41,9 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
           </div>
         </Field>
         {forwarding && (
-          <Field label="Their number" hint="The number customers already call" required bare>
+          <Field label="Their number" hint="The number customers already call" bare>
             <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2 tw:items-start">
-              <PhoneField value={value.phone.existingNumber} onChange={(existingNumber) => setPhone({ existingNumber })} required showErrors={showErrors} label="Their number" usOnly />
+              <UsPhone label="Their number" placeholder="(555) 555-0160" value={value.phone.existingNumber} onChange={(existingNumber) => setPhone({ existingNumber })} showErrors={showErrors} />
               <NativeSelect aria-label="Forward calls" value={value.phone.forwardWhen} onChange={(e) => setPhone({ forwardWhen: e.target.value })}>
                 <NativeSelectOption value="always">Always</NativeSelectOption>
                 <NativeSelectOption value="no_answer">Only when nobody answers</NativeSelectOption>
@@ -54,8 +55,8 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
         )}
         <NumberOrderPanel businessId={businessId} areaCode={value.phone.areaCode} forwarding={forwarding} rows
           onArea={(areaCode) => setPhone({ areaCode })} forwardWhen={value.phone.forwardWhen} theirNumber={value.phone.existingNumber} />
-        <Field label="Fallback number" hint="Where calls go when the AI receptionist can't take them. A line a person answers, not the number that forwards to Zella Voice." required bare>
-          <PhoneField value={value.fallbackNumber} onChange={(fallbackNumber) => onChange({ ...value, fallbackNumber })} showErrors={showErrors} label="Fallback number" required usOnly />
+        <Field label="Fallback number" hint="Where calls go when the AI receptionist can't take them. A line a person answers, not the number that forwards to Zella Voice." bare>
+          <UsPhone label="Fallback number" placeholder="(555) 555-0150" value={value.fallbackNumber} onChange={(fallbackNumber) => onChange({ ...value, fallbackNumber })} showErrors={showErrors} />
         </Field>
         <Field label="Calendar" hint="Optional">
           <NativeSelect value={value.calendar} onChange={(e) => onChange({ ...value, calendar: e.target.value })}>
@@ -67,7 +68,7 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
       </div>
 
       <details className="wiz-more">
-        <summary>More settings</summary>
+        <summary>More settings<Icon name="expand_more" size="sm" className="wiz-more-sign" /></summary>
         <div className="wiz-note">
           These record what the business needs. Each service shows <strong>Not connected</strong> until
           it's connected and verified after setup.

@@ -3857,6 +3857,11 @@ The list is not callable by signed in people or the public (`SEC-6`).
 owner email that isn't an email address (`OWNER_EMAIL_INVALID`) and an owner phone that isn't empty or a US number
 (`OWNER_PHONE_NOT_US`); a phone saved before is kept while unchanged. Nothing is saved on a refusal.
 
+**Step 3 phone (D-300; `sql/zella_phone_save_rules.sql`, built, not applied).** `zella_setup_save_integrations` checks
+the step's choices before writing: the phone choice and forwarding rule, the area code, the forwarded number (required
+and US when forwarding), US fallback and transfer numbers, a fallback that is never the forwarded line, and the offered
+calendar, email and lead sources. Nothing is saved on a refusal.
+
 | Concern | Requirement |
 |---|---|
 | Save, resume, duplicates | Every step is saved server-side; the draft resumes at the first incomplete step. A creation key prevents a second business on a double submit. A duplicate name, phone or domain shows a warning. |

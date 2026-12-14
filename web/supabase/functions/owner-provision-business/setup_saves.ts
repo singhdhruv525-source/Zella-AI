@@ -42,6 +42,14 @@ const REFUSALS: Record<string, [string, number]> = {
   // step 2's owner (sql/zella_owner_save_rules.sql)
   OWNER_EMAIL_INVALID: ["Enter the owner's email address, like owner@example.com. Nothing was saved.", 400],
   OWNER_PHONE_NOT_US: ["Enter a US phone number for the owner, or leave it empty. Nothing was saved.", 400],
+  // step 3's phone choices (sql/zella_phone_save_rules.sql)
+  PHONE_CHOICE_INVALID: ["Choose a new Zella Voice number or call forwarding, and when calls forward. Nothing was saved.", 400],
+  AREA_CODE_INVALID: ["Enter a 3 digit US area code, or leave it empty. Nothing was saved.", 400],
+  FORWARD_NUMBER_REQUIRED: ["Enter the business number that will forward to Zella Voice. Nothing was saved.", 400],
+  FORWARD_NUMBER_NOT_US: ["The number that forwards to Zella Voice must be a US number. Nothing was saved.", 400],
+  FALLBACK_NOT_US: ["Enter a US fallback number. Nothing was saved.", 400],
+  FALLBACK_SAME_LINE: ["The fallback number must be a different line from the number that forwards to Zella Voice, or calls would loop. Nothing was saved.", 400],
+  TRANSFER_NOT_US: ["Enter a US transfer number, or leave it empty. Nothing was saved.", 400],
 };
 const NOT_INSTALLED = "Setup saves need the latest Zella Voice database update. Nothing was saved.";
 const SAVE_UNCONFIRMED = "The save couldn't be confirmed. Reload the page to check what was saved before you try again.";

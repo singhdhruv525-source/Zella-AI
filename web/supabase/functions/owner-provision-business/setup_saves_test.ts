@@ -41,6 +41,13 @@ Deno.test("the database's refusals are answered in words with their stable code;
     ["STATE_NOT_OFFERED", 400, /^Choose a US state\. Nothing was saved\.$/],
     ["TIMEZONE_NOT_OFFERED", 400, /^Choose a US time zone\. Nothing was saved\.$/],
     ["OWNER_EMAIL_INVALID", 400, /^Enter the owner's email address, like owner@example\.com\. Nothing was saved\.$/],
+    ["PHONE_CHOICE_INVALID", 400, /^Choose a new Zella Voice number or call forwarding, and when calls forward\. Nothing was saved\.$/],
+    ["AREA_CODE_INVALID", 400, /^Enter a 3 digit US area code, or leave it empty\. Nothing was saved\.$/],
+    ["FORWARD_NUMBER_REQUIRED", 400, /^Enter the business number that will forward to Zella Voice\. Nothing was saved\.$/],
+    ["FORWARD_NUMBER_NOT_US", 400, /^The number that forwards to Zella Voice must be a US number\. Nothing was saved\.$/],
+    ["FALLBACK_NOT_US", 400, /^Enter a US fallback number\. Nothing was saved\.$/],
+    ["FALLBACK_SAME_LINE", 400, /^The fallback number must be a different line from the number that forwards to Zella Voice, or calls would loop\. Nothing was saved\.$/],
+    ["TRANSFER_NOT_US", 400, /^Enter a US transfer number, or leave it empty\. Nothing was saved\.$/],
     ["OWNER_PHONE_NOT_US", 400, /^Enter a US phone number for the owner, or leave it empty\. Nothing was saved\.$/],
   ];
   for (const [code, status, words] of cases) {

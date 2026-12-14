@@ -1051,7 +1051,7 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 .wiz-more > summary::marker { color: var(--text-muted); }
 .wiz-more:not([open]) { gap: 0; }
 /* the chosen card in the setup builder: a dark outline on white, as in the approved mock-ups (14 Dec 2026) */
-.wiz-builder .wiz-choice.selected { border: 2px solid var(--zella-primary); background: var(--bg-surface); box-shadow: none; }
+.wiz-builder .wiz-choice.selected { border: 2px solid var(--zella-live); background: var(--bg-surface); box-shadow: none; }
 
 /* step 4 (AI receptionist): the recording line, the tones in one row on wide screens, a capability not built yet */
 .wiz-rec { display: grid; gap: 4px; }
@@ -1089,3 +1089,10 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 /* Create draft and continue before step 1's required answers are in (approved mock-up, 14 Dec 2026): it looks
    unavailable but still answers a press with what is missing. White on #626B7B is 5.3:1 (UX-19). */
 .wiz .owner-primary-button.is-muted { background: var(--zella-text-faint); border-color: var(--zella-text-faint); }
+
+/* More settings reads as something to open: a sign that turns when it is open (step 3 mock-up, UX-17) */
+.wiz-more > summary { list-style: none; }
+.wiz-more > summary::-webkit-details-marker { display: none; }
+.wiz-more-sign { color: var(--text-muted); }
+@media (prefers-reduced-motion: no-preference) { .wiz-more-sign { transition: transform 150ms ease; } }
+.wiz-more[open] > summary .wiz-more-sign { transform: rotate(180deg); }

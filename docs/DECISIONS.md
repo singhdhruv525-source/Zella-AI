@@ -1661,6 +1661,22 @@ license stay as optional rows too, so nothing that worked is taken away (agent's
 `sql/zella_owner_save_rules.sql` and `owner-provision-business` (built, not applied or deployed).
 _(14 Dec 2026; Decided; rules: ARC-2, NN-6, BIZ-8, DB-12, UX-14; built, not applied)_
 
+### D-300
+
+**Create Business step 3: the database checks the phone choices, and the screen matches its mock-ups (owner, 14 Dec
+2026, steps redone with the full checklist).** Every step 3 check was in the edge function only (`ARC-2`, `NN-6`). Now
+`zella_setup_save_integrations` refuses, before anything is written: a phone choice or forwarding rule the screen never
+offers (`PHONE_CHOICE_INVALID`), an area code that isn't 3 digits (`AREA_CODE_INVALID`), call forwarding without the
+business's own US number (`FORWARD_NUMBER_REQUIRED`, `FORWARD_NUMBER_NOT_US`), a fallback or transfer number outside
+the US (`FALLBACK_NOT_US`, `TRANSFER_NOT_US`, `BIZ-8`), a fallback that is the forwarded line, so calls would loop
+(`FALLBACK_SAME_LINE`), and a calendar, email or lead source the screen never offers (`INVALID_INPUT`). Saved values all
+pass (production, read only, 14 Dec 2026). The screen (mock-ups `create-phone-new` and `create-phone-forward`): plain
+US phone boxes with no asterisks (`wizard/UsPhone.jsx`), the chosen card in coral (the palette), the number's progress
+as numbered steps with a word on each (`UX-14`), and More settings with an open and close sign. The option's name stays
+"Call forwarding" (owner, 14 Dec 2026). Built in `sql/zella_phone_save_rules.sql` and `owner-provision-business`
+(built, not applied or deployed).
+_(14 Dec 2026; Decided; rules: ARC-2, NN-6, BIZ-8, DB-12, UX-14; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

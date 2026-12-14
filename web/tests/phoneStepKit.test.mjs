@@ -52,5 +52,6 @@ test("keeping their number still buys a Zella Voice number for the business (own
 
 test("the switched off note has no internal setting name, and the chosen card is outlined", () => {
   assert.doesNotMatch(read("../src/admin/numberOrders.js"), /return "[^"]*number_orders_enabled/);
-  assert.match(read("../src/CreateBusinessWizard.css"), /\.wiz-builder \.wiz-choice\.selected \{ border: 2px solid var\(--zella-primary\)/);
+  // coral: what is selected (owner, 14 Dec 2026: "Keep zella voice pallet")
+  assert.match(read("../src/CreateBusinessWizard.css"), /\.wiz-builder \.wiz-choice\.selected \{ border: 2px solid var\(--zella-live\)/);
 });

@@ -12,19 +12,26 @@ import { KitField as Field } from "./kitField";
 import ForwardingGuide from "./ForwardingGuide";
 import "./NumberOrderPanel.css";
 import { Input } from "@/components/ui/input";
+import { Icon } from "@/Icon";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
 // Telnyx's own price for the number, as it sent it (never computed here); dollars shown as $1.00
 const price = (n) => (!n.monthly ? "Price shown at approval" : n.currency === "USD" ? `$${Number(n.monthly).toFixed(2)} a month` : `${n.monthly} ${n.currency ?? ""} a month`);
 const WORD = { done: "Done", current: "Now", attention: "Needs a person", todo: "Not yet" };
+const TONE = { done: "success", current: "info", attention: "warning", todo: "neutral" };
 
 export function NumberSteps({ steps }) {
   return (
+    // numbered steps joined by a line (approved mock-ups): a tick when done, a coral ring now, and a word on each (UX-14)
     <ol className="nop-steps">
-      {steps.map(([title, detail, state]) => (
+      {steps.map(([title, detail, state], i) => (
         <li key={title} className={`nop-step nop-${state}`}>
-          <span className="nop-dot" aria-hidden="true" />
-          <span><strong>{title}</strong> <span className={`nop-word nop-word-${state}`}>{WORD[state]}</span><br /><span className="op-muted">{detail}</span></span>
+          <span className="nop-mark" aria-hidden="true">{state === "done" ? <Icon name="check" size="sm" /> : state === "attention" ? "!" : i + 1}</span>
+          <span className="nop-text">
+            <span className="nop-title"><strong>{title}</strong> <StatusBadge tone={TONE[state]}>{WORD[state]}</StatusBadge></span>
+            <span className="op-muted">{detail}</span>
+          </span>
         </li>
       ))}
     </ol>
