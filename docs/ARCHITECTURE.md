@@ -3876,7 +3876,10 @@ number, Texting registration and Connections. `zella_setup_save_integrations` ta
 (private, row security on) holds the 10DLC details and the request: draft, waiting for approval, approved to submit,
 declined. `zella_setup_save_texting` (server only) checks and saves them, and with ask_to_submit needs every detail and
 locks them. `zella_admin_texting_request_decide` (comms.manage and an approver, never the one who asked) decides.
-Nothing is sent to Telnyx yet; `texting_registrations` keeps the phone networks' answers as before.
+Nothing is sent to Telnyx yet; `texting_registrations` keeps the phone networks' answers as before. The setup reads
+(`setup_load`, `business_detail`, both `businesses.view`) return the tax ID only as saved or not and its last 4 digits
+(PRV-2); a save without a new tax ID keeps the saved one (the edge function sends it again: `texting.ts`
+`keepSavedTaxId`). The form is offered only when `texting_registration_details` can be read.
 
 | Concern | Requirement |
 |---|---|

@@ -31,14 +31,16 @@ function fakeAdmin(rows: Rows, failing: string[] = [], rpcs: Record<string, unkn
         select: (cols: string) => ((q.select = cols), chain),
         maybeSingle: () => Promise.resolve({ ...result, data: (result.data ?? [])[0] ?? null }),
         // an outcome filter narrows the rows (the delivery counts are read per outcome)
-        // a status filter and a limit narrow them too (the numbers read, CodeAnt on #832)
+        // a status filter and a limit narrow them too (the numbers read, CodeAnt on #832), and a location (eq or is null)
         then: (resolve: (v: unknown) => unknown) => {
           const outcome = q.filters.find((f) => f[0] === "eq" && f[1] === "outcome")?.[2];
           const status = q.filters.find((f) => f[0] === "eq" && f[1] === "status")?.[2];
           const limit = q.filters.find((f) => f[0] === "limit")?.[1] as number | undefined;
-          if ((outcome === undefined && status === undefined && limit === undefined) || !result.data) return resolve(result);
-          let kept = (result.data as { outcome?: unknown; status?: unknown }[]).filter((r) =>
-            (outcome === undefined || r.outcome === outcome) && (status === undefined || r.status === status));
+          const loc = q.filters.find((f) => (f[0] === "eq" || f[0] === "is") && f[1] === "location_id");
+          if ((outcome === undefined && status === undefined && limit === undefined && !loc) || !result.data) return resolve(result);
+          let kept = (result.data as { outcome?: unknown; status?: unknown; location_id?: unknown }[]).filter((r) =>
+            (outcome === undefined || r.outcome === outcome) && (status === undefined || r.status === status) &&
+            (!loc || (r.location_id ?? null) === loc[2]));
           if (limit !== undefined) kept = kept.slice(0, limit);
           return resolve({ ...result, data: kept, count: outcome === undefined && status === undefined ? result.count : kept.length });
         },
@@ -395,4 +397,20 @@ Deno.test("business_detail: an active number older than the newest 20 is still t
   const rows = out.numbers.rows as Record<string, unknown>[];
   assert(rows.some((r) => r.id === "n24" && r.status === "active" && r.main === true), "the active number is read");
   assertEquals(new Set(rows.map((r) => r.id)).size, rows.length);
+});
+
+// CodeAnt 4921443128: the extra active read is capped too, so with more than 20 newer active numbers at other locations an
+// older active main number was left out and setup offered to buy another. Whether the business has its own active number
+// doesn't depend on any cap: the main location's active number is read on its own.
+Deno.test("business_detail: an older active main number is there behind 21 newer active numbers at other locations", async () => {
+  const day = (i: number) => `2026-12-${String(28 - Math.floor(i / 2)).padStart(2, "0")}T${String(i % 24).padStart(2, "0")}:00:00Z`;
+  const others = Array.from({ length: 25 }, (_, i) => ({ id: `o${i}`, e164: `+1555010${String(2000 + i)}`, status: "active", location_id: "loc-b", created_at: day(i) }));
+  for (const [main, loc] of [["m-main", "loc-main"], ["m-null", null]] as const) {
+    const rows: Rows = { ...V2_ROWS, locations: [{ id: "loc-main" }],
+      business_phone_numbers: [...others, { id: main, e164: "+15550109999", status: "active", location_id: loc, created_at: "2026-01-01T00:00:00Z" }] };
+    const out = await businessDetail(fakeAdmin(rows).client, BIZ, new Set(["businesses.view"]), deps);
+    const got = out.numbers.rows as Record<string, unknown>[];
+    assert(got.some((r) => r.id === main && r.status === "active" && r.main === true), `${main}: the main active number is read`);
+    assertEquals(new Set(got.map((r) => r.id)).size, got.length);
+  }
 });

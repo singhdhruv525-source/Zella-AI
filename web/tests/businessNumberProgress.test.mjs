@@ -99,3 +99,20 @@ test("a number that belongs to another location doesn't make the business's own 
   // an older server sends no main flag: counted as before
   assert.equal(businessNumberProgress({ businessId: BIZ, orders: [], numbers: [{ e164: "+14155550100", status: "active" }] }).stage, "assigned");
 });
+
+// CodeAnt (numberOrders ~46): with an active number and a newer purchase for a different number, the steps named the
+// purchase's number as the one asked for while the assigned number is another. The steps speak of the active number:
+// its own purchase when there is one, else assigned by hand.
+test("an active number's steps name it, not a purchase for another number", () => {
+  const other = order("failed", { id: "other", e164: "+14155550199", created_at: "2026-12-14T12:00:00Z" });
+  const p = businessNumberProgress({ businessId: BIZ, orders: [other], numbers: [{ e164: "+14155550142", status: "active" }] });
+  assert.equal(p.stage, "assigned");
+  assert.doesNotMatch(p.steps.map((s) => s[1]).join(" "), /0199/);
+  assert.match(p.steps[0][1], /assigned on Numbers/i);
+  assert.equal(p.order, null);
+  // its own purchase, older than the other one, is the one named
+  const own = order("completed", { id: "own", created_at: "2026-12-13T12:00:00Z" });
+  const q = businessNumberProgress({ businessId: BIZ, orders: [other, own], numbers: [{ e164: "+14155550142", status: "active" }] });
+  assert.match(q.steps[0][1], /\(415\) 555 0142 asked for/);
+  assert.equal(q.order.id, "own");
+});

@@ -54,3 +54,14 @@ test("Texting registration shows only when the answer is yes", () => {
   assert.match(src("CreateBusinessWizard.jsx"), /visibleSteps\(ALL_STEPS, \{ locations: locationsOn, texting: textingOn \}\)/);
   assert.match(src("CreateBusinessWizard.jsx"), /const textingOn = setup\.integrations\.textsCustomers === true;/);
 });
+
+// CodeAnt (CreateBusinessWizard.css ~1102): on phones the switch's track is its ::before (the button is a clear 44 px hit
+// area), so an on switch is coral there too: the track, not the button
+test("on phones a switch that is on has a coral track and a clear hit area", () => {
+  const css = src("CreateBusinessWizard.css");
+  const at = css.indexOf(".wiz-builder .wiz-toggle.on { background: var(--zella-live)");
+  const after = css.slice(at);
+  const phone = after.match(/@media \(max-width: 699px\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.match(phone, /\.wiz-builder \.wiz-toggle\.on \{ background: transparent; border-color: transparent; \}/);
+  assert.match(phone, /\.wiz-builder \.wiz-toggle\.on::before \{ background: var\(--zella-live\); \}/);
+});

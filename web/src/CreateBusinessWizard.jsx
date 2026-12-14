@@ -17,6 +17,7 @@ import { BusinessStep } from "./wizard/BusinessStep";
 import { CrmSetupStep } from "./wizard/CrmSetupStep";
 import { ConnectionsStep, IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
 import { TextingStep } from "./wizard/TextingStep";
+import { textingCommitted } from "./wizard/textingSteps.js";
 import { OperationsStep } from "./wizard/OperationsStep";
 import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
@@ -32,7 +33,7 @@ import { api as locationsApi } from "./business/locationsApi";
 import { locationsAfterRead, locationsNotice, locationsStepShown, locationsStepState } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
 import { fallbackSaved } from "./wizard/fallback.js";
-import { agreedRows, doneCount, finishBlockers, liveUpdateWords, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
+import { agreedRows, doneCount, finishBlockers, liveUpdateWords, pendingAfterCheck, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
 import { Button } from "@/components/ui/button";
@@ -220,9 +221,14 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId, planStepKey, savedLanguage]);
 
-  // Each step opens at its top, not where the previous step's Save button was.
+  // Each step opens at its top, not where the previous step's Save button was. A step the admin moves to (showStep) takes
+  // focus on its heading, so a screen reader says where they are (CodeAnt 4921352924); the step opened on load doesn't.
+  const stepHead = useRef(null);
+  const focusStep = useRef(false);
+  const showStep = (index) => { if (index !== step) focusStep.current = true; setStep(index); };
   useEffect(() => {
     top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (focusStep.current) { focusStep.current = false; stepHead.current?.focus({ preventScroll: true }); }
   }, [step]);
 
   // current: whether this load is still the newest; an older answer that arrives last changes nothing (null).
@@ -312,6 +318,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const docsReady = docsReadyOf(setup);
   function validate() {
     const key = STEPS[step].key;
+    // the saved texting details couldn't be read: nothing is saved over them (CodeAnt 4921442135)
+    if (key === "texting" && setup.textingInfo?.readFailed) return "The texting details couldn't be read, so nothing was saved on this step. Reload the page to try again.";
     if (key === "business") {
       if (!setup.business.name.trim()) return "Enter the business name.";
       if (!setup.business.industryId) return "Select an industry.";
@@ -485,6 +493,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
     if (key === "texting") {
       // step 3's texting registration (D-303): the details, as a draft; asking to submit is its own button on the step
+      // not available on this server (no details table or save function) or the business won't text: nothing to save
+      // (CodeAnt 4921457907); a failed read is stopped by validate, so nothing is written over the saved details
+      if (!setup.textingInfo || setup.integrations.textsCustomers !== true) return;
       await write("setup_save_texting", { businessId, texting: setup.texting });
       return;
     }
@@ -569,7 +580,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     setPlanDirty(false);   // the plan, add ons and locations forms go with their step
     setAddonsDirty(false);
     setLocationsDirty(false);
-    setStep(index);
+    showStep(index);
     setShowErrors(false);
   };
 
@@ -593,6 +604,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     leaveTo(to);
   };
   const saveAndLeave = () => {
+    // the step's checks first: one that stops the save keeps the dialog open, with where the admin was going and why
+    const problem = validate();
+    const next = pendingAfterCheck(pending, problem);
+    if (next) { setShowErrors(true); setPending(next); return; }
     const to = pendingIndex(pending);
     setPending(null);
     // A new business gets its id from the first save; "close" then goes back to the list.
@@ -742,7 +757,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           {/* the open step's own heading (owner-approved mock-up, 14 Dec 2026): where the admin is, its name, what it is for */}
           <header className="wiz-step-head">
             <p>Step {step + 1} of {STEPS.length}</p>
-            <h2>{STEPS[step].label}</h2>
+            <h2 ref={stepHead} tabIndex={-1}>{STEPS[step].label}</h2>
             {STEP_INTRO[STEPS[step].key] && <p>{STEP_INTRO[STEPS[step].key]}</p>}
           </header>
           {duplicates && STEPS[step].key === "business" && !businessId && (
@@ -766,7 +781,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               <div className="wiz-footer-right">
                 <button type="button" className="owner-secondary-button" onClick={() => setDuplicates(null)}>Change details</button>
                 <button type="button" className="owner-primary-button" disabled={saving}
-                  onClick={() => { createAnyway.current = true; run(() => setStep(step + 1)); }}>
+                  onClick={() => { createAnyway.current = true; run(() => showStep(step + 1)); }}>
                   {duplicates.unchecked ? "Create without the check" : "Create anyway"}
                 </button>
               </div>
@@ -795,7 +810,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "texting" && (
               <TextingStep value={setup.texting} onChange={update("texting")} business={setup.business} businessId={businessId}
-                info={setup.textingInfo} onInfo={update("textingInfo")} />
+                info={setup.textingInfo}
+                onInfo={(info, texting) => { setSetup((s) => textingCommitted(s, info, texting)); setSaved((s) => (s ? textingCommitted(s, info, texting) : s)); }} />
             )}
             {STEPS[step].key === "connections" && (
               <ConnectionsStep value={setup.integrations} onChange={update("integrations")} businessId={businessId}
@@ -820,7 +836,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
           {dirty && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
           {pending && (
-            <UnsavedConfirm stepLabel={STEPS[step].label} closing={pending.to === "close"}
+            <UnsavedConfirm stepLabel={STEPS[step].label} closing={pending.to === "close"} problem={pending.problem}
               onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
           )}
 
@@ -862,7 +878,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                   </button>
                 ) : STEPS[step].key === "plan" ? null : (
                   <button type="button" className={`owner-primary-button${firstIncomplete ? " is-muted" : ""}`} disabled={saving}
-                    aria-disabled={firstIncomplete || undefined} onClick={() => run(() => setStep(step + 1))}>
+                    aria-disabled={firstIncomplete || undefined} onClick={() => run(() => showStep(step + 1))}>
                     {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft and continue" : "Save and continue"}<Icon name="arrow_forward" size="sm" /></>}
                   </button>
                 )}

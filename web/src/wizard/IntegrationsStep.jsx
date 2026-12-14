@@ -1,8 +1,7 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
 import { UsPhone } from "./UsPhone.jsx";
-import { Icon } from "@/Icon";
-import { Badge, ConnectionRow, Section, Toggle } from "./fields";
+import { Badge, Section, Toggle } from "./fields";
 import { KitField as Field } from "./kitField";
 import BusinessEmailSetup from "../BusinessEmailSetup";
 import NumberOrderPanel from "./NumberOrderPanel";
@@ -116,11 +115,11 @@ export function ConnectionsStep({ value, onChange, businessId, spam }) {
   );
 }
 
-// Spam protection inside a labelled row: the on and off switch first, then its settings
-function BareSpam({ aside, children }) {
+// Spam protection inside a labelled row: the on and off switch first, with words that follow it, then its settings
+function BareSpam({ aside, enabled, children }) {
   return (
     <div className="tw:flex tw:flex-col tw:gap-3">
-      {aside && <div className="wiz-spam-row"><div><strong>Spam protection on</strong></div>{aside}</div>}
+      {aside && <div className="wiz-spam-row"><div><strong>{enabled ? "Spam protection on" : "Spam protection off"}</strong></div>{aside}</div>}
       {children}
     </div>
   );
@@ -150,6 +149,7 @@ export function SpamSection({ value, onChange, modules, config, available, bare 
       title="Spam protection"
       description="On by default with safe settings. Zella Voice's platform rules and limits always apply, whatever is chosen here."
       aside={<Toggle checked={value.enabled} label="Spam protection" onChange={(v) => set("enabled", v)} />}
+      enabled={value.enabled}
     >
       {!value.enabled && <div className="wiz-note">Off: only Zella Voice's platform wide rules and limits will protect this business.</div>}
       {value.enabled && (

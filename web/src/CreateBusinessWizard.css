@@ -1103,5 +1103,10 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 /* step 3's Connections (D-302): a switch that is on is coral, as the palette says; a choice in a spam row is the kit's
    select with its arrow inside its box */
 .wiz-builder .wiz-toggle.on { background: var(--zella-live); border-color: var(--zella-live); }
+/* on phones the button is a clear 44 px hit area and the track is its ::before: the track is coral, not the button */
+@media (max-width: 699px) {
+  .wiz-builder .wiz-toggle.on { background: transparent; border-color: transparent; }
+  .wiz-builder .wiz-toggle.on::before { background: var(--zella-live); }
+}
 .wiz-spam-row [data-slot="native-select-wrapper"] { flex-shrink: 0; width: min(260px, 100%); }
 .wiz-spam-row [data-slot="native-select-wrapper"] select { max-width: none; width: 100%; }

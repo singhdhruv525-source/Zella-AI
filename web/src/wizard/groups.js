@@ -104,3 +104,8 @@ export function saveProblem(text, { checked = false, partly = false, unconfirmed
     : partly ? "Only part of this step was saved." : unconfirmed ? "Save not confirmed." : "Not saved.";
   return `${head} Your changes are still here. ${text}`;
 }
+
+// The unsaved changes dialog's Save changes (CodeAnt 4921312133): the step's checks run before the dialog closes. When
+// one stops the save, the dialog stays open with where the admin was going and why (pending: { to, at }); else null
+// (the dialog closes and the save goes on).
+export const pendingAfterCheck = (pending, problem) => (problem ? { ...pending, problem } : null);

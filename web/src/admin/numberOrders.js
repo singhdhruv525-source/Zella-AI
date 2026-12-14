@@ -30,6 +30,17 @@ export function orderActions(row, { you, owner, manage, blocked }) {
   return { approve: decide && !blocked, reject: decide, cancel: Boolean(manage) && (row.requested_by === you || Boolean(owner)), resolve };
 }
 
+// The business's own numbers for the number panel: given by the page (the Phone tab), or read by the panel itself in
+// setup (business_detail), which can finish after the order read or fail. Only a read that succeeded for this business
+// and this reread (at) makes them known; until then the panel never offers a main number, and a failed read (or numbers
+// that weren't available) says so (CodeAnt 4921430245; the same as #832).
+export function panelNumbers({ given, read, at }) {
+  if (given !== undefined) return { known: true, failed: false, rows: given };
+  if (!read || read.at !== at) return { known: false, failed: false, rows: undefined };
+  if (read.failed || !Array.isArray(read.rows)) return { known: false, failed: true, rows: undefined };
+  return { known: true, failed: false, rows: read.rows };
+}
+
 // One business's way to its own Zella Voice number, for Create Business (Phone and integrations) and the business's
 // Phone tab (owner, 14 Dec 2026): picked and asked, approved by a second Zella Voice owner, then bought, linked to the AI
 // receptionist and assigned (sql/zella_number_order_assign.sql). The newest purchase for this business decides; an
@@ -43,15 +54,18 @@ export function businessNumberProgress({ businessId, orders, numbers }) {
     .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
   const o = mine[0] ?? null;
   const num = (e) => formatPhone(e) || "the number";
-  const step = (state1, state2, state3, d3 = "Added to the AI receptionist and to this business") => [
-    ["Picked and asked", o ? `${num(o.e164)} asked for` : "Pick a free number and ask to buy it", state1],
+  const step = (state1, state2, state3, d3 = "Added to the AI receptionist and to this business", asked = o) => [
+    ["Picked and asked", asked ? `${num(asked.e164)} asked for` : "Pick a free number and ask to buy it", state1],
     ["Approved", "By a second Zella Voice owner, never the one who asked", state2],
     ["Bought, linked and assigned", d3, state3],
   ];
   if (active) {
-    const s = step("done", "done", "done", `${num(active.e164)} is this business's number`);
-    if (!o) { s[0][1] = "Assigned on Numbers by an admin"; s[1][1] = "Not needed for a number assigned by hand"; }
-    return { stage: "assigned", canAsk: false, order: o, number: active, note: "", steps: s };
+    // the steps speak of the active number: its own purchase (newest first), never one for another number (CodeAnt on
+    // numberOrders.js); without one it was assigned by hand
+    const own = mine.find((x) => x.e164 === active.e164) ?? null;
+    const s = step("done", "done", "done", `${num(active.e164)} is this business's number`, own);
+    if (!own) { s[0][1] = "Assigned on Numbers by an admin"; s[1][1] = "Not needed for a number assigned by hand"; }
+    return { stage: "assigned", canAsk: false, order: own, number: active, note: "", steps: s };
   }
   if (nums.length > 0) {
     return { stage: "attention", canAsk: false, order: o, note: "",

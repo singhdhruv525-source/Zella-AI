@@ -6,7 +6,7 @@
 // the server checks telephony.manage, the switch and the keys again, whatever this shows (UX-3).
 import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "./api";
-import { businessNumberProgress, forwardingSteps, ordersBlocked } from "../admin/numberOrders";
+import { businessNumberProgress, forwardingSteps, ordersBlocked, panelNumbers } from "../admin/numberOrders";
 import { formatPhone } from "../lib/format.js";
 import { isPlatformOwner } from "../lib/platformOwner.js";
 import { KitField as Field } from "./kitField";
@@ -60,14 +60,18 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
   const [tick, setTick] = useState(0);
   // searching and asking need telephony.manage (providers.ts), which setup's own permission doesn't imply (CodeAnt on #829)
   const [canOrder, setCanOrder] = useState(null);
-  // in setup no numbers are given: the business's own are read here, so a number assigned by hand is seen (CodeAnt on #829)
-  const [readNumbers, setReadNumbers] = useState(undefined);
+  // in setup no numbers are given: the business's own are read here, so a number assigned by hand is seen (CodeAnt on
+  // #829). Each read is marked with the business and reread it answers; until one has succeeded, no main number is
+  // offered, and a failed read says so (CodeAnt 4921430245)
+  const at = `${businessId}:${tick}`;
+  const [readNumbers, setReadNumbers] = useState(null);
   useEffect(() => {
     if (!businessId || numbers !== undefined) return undefined;
     let off = false;
-    callOwnerFunction("business_detail", { businessId }).then((d) => { if (!off) setReadNumbers(d?.numbers?.available && Array.isArray(d.numbers.rows) ? d.numbers.rows : undefined); }, () => {});
+    callOwnerFunction("business_detail", { businessId }).then((d) => { if (!off) setReadNumbers(d?.numbers?.available && Array.isArray(d.numbers.rows) ? { at, rows: d.numbers.rows } : { at, failed: true }); },
+      () => { if (!off) setReadNumbers({ at, failed: true }); });
     return () => { off = true; };
-  }, [businessId, numbers, tick]);
+  }, [businessId, numbers, tick, at]);
   useEffect(() => {
     let off = false;
     callOwnerFunction("me_admin").then((m) => { if (!off) setCanOrder(isPlatformOwner(m) || Boolean(m?.permissions?.includes("telephony.manage"))); }, () => { if (!off) setCanOrder(false); });
@@ -91,7 +95,10 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
   }
   const o = load.data;
   const blocked = ordersBlocked(o);
-  const p = businessNumberProgress({ businessId, orders: o?.orders, numbers: numbers ?? readNumbers });
+  const nums = panelNumbers({ given: numbers, read: readNumbers, at });
+  const p = businessNumberProgress({ businessId, orders: o?.orders, numbers: nums.rows });
+  // a main number is offered only once the business's own numbers are known (one assigned by hand is never bought twice)
+  const askable = p.canAsk && nums.known;
   const shown = found && found.area === area ? found.rows : null;
 
   async function search() {
@@ -126,13 +133,16 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
   );
   const picker = (
     <>
-      {p.canAsk && blocked && (
+      {askable && blocked && (
         <p className="op-muted" role="note">{blocked} The choice is saved; the number can be asked for here once ordering is on.</p>
       )}
-      {p.canAsk && !blocked && canOrder === false && (
+      {askable && !blocked && canOrder === false && (
         <p className="op-muted" role="note">An admin who can manage phone numbers asks for the number here. Setup can carry on meanwhile.</p>
       )}
-      {p.canAsk && !blocked && !load.loading && canOrder && (
+      {p.canAsk && !nums.known && (nums.failed
+        ? <p className="op-error" role="alert">This business's numbers couldn't be read, so no number is offered yet. Nothing was asked. <button type="button" className="owner-secondary-button" onClick={reload}>Try again</button></p>
+        : <p className="op-muted" role="status">Checking this business's numbers…</p>)}
+      {askable && !blocked && !load.loading && canOrder && (
         <div className="nop-pick">
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>
@@ -193,13 +203,16 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
       {forwarding && <p className="op-muted">The business keeps its own number and forwards its calls to this Zella Voice number.</p>}
       <NumberSteps steps={p.steps} />
       {p.note && <p className="op-muted">{p.note}</p>}
-      {p.canAsk && blocked && (
+      {askable && blocked && (
         <p className="op-muted" role="note">{blocked} The choice is saved; the number can be asked for here once ordering is on.</p>
       )}
-      {p.canAsk && !blocked && canOrder === false && (
+      {askable && !blocked && canOrder === false && (
         <p className="op-muted" role="note">An admin who can manage phone numbers asks for the number here. Setup can carry on meanwhile.</p>
       )}
-      {p.canAsk && !blocked && !load.loading && canOrder && (
+      {p.canAsk && !nums.known && (nums.failed
+        ? <p className="op-error" role="alert">This business's numbers couldn't be read, so no number is offered yet. Nothing was asked. <button type="button" className="owner-secondary-button" onClick={reload}>Try again</button></p>
+        : <p className="op-muted" role="status">Checking this business's numbers…</p>)}
+      {askable && !blocked && !load.loading && canOrder && (
         <div className="nop-pick">
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>

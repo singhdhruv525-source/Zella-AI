@@ -64,3 +64,7 @@ export function providerName(data) {
   const p = String(data?.provider ?? "").trim();
   return PROVIDERS[p.toLowerCase()] ?? (p || "Not set");
 }
+
+// Whether Save is offered: a model other than the saved one (the save refuses the same one as UNCHANGED) and a reason of
+// at least 3 characters. values: the card's form ({ model, reason }, "" is the platform default); chosen: the saved one.
+export const modelSaveReady = (values, chosen) => (values.model || "") !== (chosen ?? "") && values.reason.trim().length >= 3;

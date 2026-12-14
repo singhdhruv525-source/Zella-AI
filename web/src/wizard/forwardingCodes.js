@@ -43,12 +43,22 @@ export function forwardingPlan(carrier, when, e164) {
   const note = when === "after_hours"
     ? "Phone companies don't switch forwarding by the clock: the owner dials the code at closing time, and the stop code when they open."
     : "";
-  if (digits.length !== 10) return { dial: [], stop: [], ask: "", note, waiting: true };
+  if (digits.length !== 10) return { dial: [], stop: [], ask: "", note, waiting: true, choose: !carrier };
+  // no phone company chosen yet: no codes, never another company's (CodeAnt 4921430260)
+  if (!carrier) return { dial: [], stop: [], ask: "Choose their phone company to see the code.", note, waiting: false, choose: true };
   const c = CODES[carrier];
   const make = c?.[mode];
   if (!make) {
     const who = carrier === "other" || !c ? "their phone company" : name;
-    return { dial: [], stop: [], ask: `Ask ${who} to forward ${WORDS[when] ?? "all calls"} to ${shown}.`, note, waiting: false };
+    return { dial: [], stop: [], ask: `Ask ${who} to forward ${WORDS[when] ?? "all calls"} to ${shown}.`, note, waiting: false, choose: false };
   }
-  return { dial: make(digits), stop: c.stop[mode] ?? [], ask: "", note, waiting: false };
+  return { dial: make(digits), stop: c.stop[mode] ?? [], ask: "", note, waiting: false, choose: false };
+}
+
+// The guide's Test it step. Before the Zella Voice number is bought (plan.waiting) there is nothing to forward to, so it
+// says the call comes later. theirs: the business number as shown, or "" when not given.
+export function testStepWords(plan, theirs) {
+  const number = theirs || "their number";
+  if (plan.waiting) return `Not yet. Once the Zella Voice number is bought and forwarding is on, call ${number} from another phone.`;
+  return `Call ${number} from another phone. The AI receptionist should answer.`;
 }

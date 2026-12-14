@@ -14,3 +14,47 @@ export function cleanTexting(input: Json) {
     ask_to_submit: input.askToSubmit === true,
   };
 }
+
+// The setup reads (setup_load, business_detail) need only businesses.view, so the saved tax ID (EIN) leaves the server
+// only as whether one is saved and its last 4 digits, for every reader (PRV-2; CodeAnt 4921287754). The screen shows
+// "Saved, ending 6789" with a way to replace it; a save without a new one keeps it (keepSavedTaxId).
+export function taxIdView(details: Json | null): Json | null {
+  if (!details) return null;
+  const { tax_id, ...rest } = details;
+  const digits = typeof tax_id === "string" ? tax_id.replace(/\D/g, "") : "";
+  return { ...rest, tax_id_saved: digits.length > 0, tax_id_last4: digits ? digits.slice(-4) : null };
+}
+
+// step 3's texting registration (D-303): the saved details and the phone networks' status. null (the form isn't offered)
+// unless the details table exists; { readFailed: true } when it is there but couldn't be read: texting_registrations is older than sql/zella_texting_details.sql, whose save
+// function the form needs (CodeAnt 4921287764).
+// deno-lint-ignore no-explicit-any
+export async function loadTexting(admin: any, businessId: string) {
+  const [details, registration] = await Promise.all([
+    admin.from("texting_registration_details")
+      .select("business_type, tax_id, use_cases, opt_in, sample_text, request_status, requested_by, requested_at, decided_at, decline_reason")
+      .eq("business_id", businessId).maybeSingle(),
+    admin.from("texting_registrations").select("status, submitted_at, approved_at, rejected_at, rejection_reason").eq("business_id", businessId).maybeSingle(),
+  ]);
+  if (details.error) {
+    // the file isn't applied: the screen says it can't be set up yet
+    if (["42P01", "PGRST205"].includes(details.error.code ?? "")) return null;
+    // the table is there but the read failed: never "nothing saved yet", so the screen shows no form a save would write
+    // over the saved details with (CodeAnt 4921442135)
+    console.error("Texting details read failed", details.error);
+    return { readFailed: true, details: null, registration: null };
+  }
+  return { details: taxIdView(details.data ?? null), registration: registration.error ? null : registration.data ?? null };
+}
+
+// The screen never holds the saved tax ID, so it sends none (or the masked one) when it isn't being replaced: the saved
+// one is read here and sent again, as zella_setup_save_texting writes the tax ID it is given (an empty one clears it).
+// A failed read saves nothing.
+const MASKED = /[•*]/;
+// deno-lint-ignore no-explicit-any
+export async function keepSavedTaxId(admin: any, businessId: string, input: ReturnType<typeof cleanTexting>) {
+  if (input.tax_id && !MASKED.test(input.tax_id)) return input;
+  const { data, error } = await admin.from("texting_registration_details").select("tax_id").eq("business_id", businessId).maybeSingle();
+  if (error) throw error;
+  return { ...input, tax_id: typeof data?.tax_id === "string" ? data.tax_id : "" };
+}

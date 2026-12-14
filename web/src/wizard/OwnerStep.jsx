@@ -36,7 +36,7 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
         <EmailField label="Owner email" value={value.email} onChange={(email) => onChange({ ...value, email })} placeholder="owner@example.com" disabled={sent} required showErrors={showErrors} />
       </Field>
       <Field label="Owner phone" hint="Optional. For urgent alerts" bare>
-        <UsPhone label="Owner phone" placeholder="(555) 555-0141" value={value.phone} onChange={(phone) => onChange({ ...value, phone })} showErrors={showErrors} />
+        <UsPhone label="Owner phone" placeholder="(555) 555-0141" keepSaved value={value.phone} onChange={(phone) => onChange({ ...value, phone })} showErrors={showErrors} />
       </Field>
       <Field label="Invitation" hint={sent ? "Sent to the owner's email" : "Sent when you finish setup on the Review step, not now"} bare>
         <div className="tw:flex tw:min-h-11 tw:flex-wrap tw:items-center tw:gap-2">
