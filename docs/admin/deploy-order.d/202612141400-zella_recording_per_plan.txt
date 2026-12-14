@@ -1,0 +1,5 @@
+# Owner, 14 Dec 2026 (D-294; PRV-4): call recording and transcripts follow the plan, with the approved opening.
+# Replaces zella_recording_effective, zella_call_greeting, zella_assistant_config (one line) and
+# zella_recording_legal_set (one block) at production's versions. Recording stays off until the owner separately turns
+# on recording_legal_approved.
+sql: sql/zella_recording_per_plan.sql
