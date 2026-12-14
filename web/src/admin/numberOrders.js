@@ -43,15 +43,18 @@ export function businessNumberProgress({ businessId, orders, numbers }) {
     .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
   const o = mine[0] ?? null;
   const num = (e) => formatPhone(e) || "the number";
-  const step = (state1, state2, state3, d3 = "Added to the AI receptionist and to this business") => [
-    ["Picked and asked", o ? `${num(o.e164)} asked for` : "Pick a free number and ask to buy it", state1],
+  const step = (state1, state2, state3, d3 = "Added to the AI receptionist and to this business", asked = o) => [
+    ["Picked and asked", asked ? `${num(asked.e164)} asked for` : "Pick a free number and ask to buy it", state1],
     ["Approved", "By a second Zella Voice owner, never the one who asked", state2],
     ["Bought, linked and assigned", d3, state3],
   ];
   if (active) {
-    const s = step("done", "done", "done", `${num(active.e164)} is this business's number`);
-    if (!o) { s[0][1] = "Assigned on Numbers by an admin"; s[1][1] = "Not needed for a number assigned by hand"; }
-    return { stage: "assigned", canAsk: false, order: o, number: active, note: "", steps: s };
+    // the steps speak of the active number: its own purchase (newest first), never one for another number (CodeAnt on
+    // numberOrders.js); without one it was assigned by hand
+    const own = mine.find((x) => x.e164 === active.e164) ?? null;
+    const s = step("done", "done", "done", `${num(active.e164)} is this business's number`, own);
+    if (!own) { s[0][1] = "Assigned on Numbers by an admin"; s[1][1] = "Not needed for a number assigned by hand"; }
+    return { stage: "assigned", canAsk: false, order: own, number: active, note: "", steps: s };
   }
   if (nums.length > 0) {
     return { stage: "attention", canAsk: false, order: o, note: "",
