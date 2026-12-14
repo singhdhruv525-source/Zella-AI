@@ -96,7 +96,7 @@ export function ConnectionsStep({ value, onChange, businessId, spam }) {
           <NativeSelectOption value="outlook">Outlook</NativeSelectOption>
         </NativeSelect>
       </Field>
-      <Field label="Business email address" hint="Emails to customers come from the business's own name and address once set up; until then from its name at Zella Voice's address, with replies to the business" bare>
+      <Field label="Business email address" hint="Customer emails are not sent until the business's own address is set up" bare>
         <BusinessEmailSetup businessId={businessId} Badge={Badge} />
       </Field>
       <Field label="Lead sources" hint="New leads go into the CRM. If New lead callback is on, the AI receptionist calls each lead that passes the consent checks" bare>

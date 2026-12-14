@@ -141,3 +141,14 @@ test("the copy deck for the redesigned builder exists, has every part and follow
   houseBans(deck.replace(/`[^`]*`/g, ""), "SETUP_COPY_DECK.md");
   assert.doesNotMatch(deck.replace(/`[^`]*`/g, ""), /[A-Za-z] & [A-Za-z]/);
 });
+
+test("step 4 and Connections hints say what is true (CodeAnt on #835)", () => {
+  const rec = shown(src("wizard/ReceptionistStep.jsx"));
+  // test calls are recorded per model, not per industry
+  assert.doesNotMatch(rec, /passed this industry's test calls/);
+  assert.match(rec, /Only models whose latest test calls passed/);
+  const conn = shown(src("wizard/IntegrationsStep.jsx"));
+  // D-263: customer email is not sent until the business's own address is connected; no Zella Voice address fallback
+  assert.doesNotMatch(conn, /until then from its name at Zella Voice's address/);
+  assert.match(conn, /Customer emails are not sent until the business's own address is set up/);
+});
