@@ -140,6 +140,7 @@ chk "the test put the function back" "$(defs)" "$after"
 . "$REPO/tests/lib/rollback_archive_missing.sh"
 rollback_archive_missing_checks "$RB" zella_photo_id_only 'public.zella_onboarding_identity(uuid)'
 rollback_archive_changed_check "$RB" zella_photo_id_only 'public.zella_onboarding_identity(uuid)'
+rollback_archive_row_missing_check "$RB" zella_photo_id_only 'public.zella_admin_documents_page(jsonb)' 'public.zella_onboarding_identity(uuid)'
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores every definition exactly" "$(defs)" "$before"

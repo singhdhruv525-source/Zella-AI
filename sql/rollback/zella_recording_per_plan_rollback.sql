@@ -19,6 +19,31 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
+-- every function that file replaced (its fixed list, not only the rows the archive holds) has its archived original,
+-- or is exactly the version before that file; otherwise nothing is restored or dropped (ROLLBACK_ARCHIVE_MISSING,
+-- naming it; CodeAnt 4921774385). Nothing of that file left at all (a run after a full rollback): fine
+do $$
+declare f record; v_live text; v_any boolean;
+begin
+  if to_regclass('public.zella_function_archive') is null then v_any := false;
+  else v_any := exists (select 1 from public.zella_function_archive where migration = 'zella_recording_per_plan'); end if;
+  for f in select * from (values
+      ('public.zella_recording_effective(uuid)', array['104511e50db0dc4c549ce555d2578b74'], '2cc00ed075753beeecaf4cd9bca80cfc'),
+      ('public.zella_call_greeting(uuid,text)', array['8d458c39b5d6f69f5d51f1891a56cc8d'], 'a399adfa1e2d372fa90c24fc6f05abe5'),
+      ('public.zella_assistant_config(uuid)', array['36ba71051bc6382c08e782d0a9754e20', 'c7a61f718834af4aa822f26e294d1f14'], '8855b416528f1a50618d982fb5ac77cf'),
+      ('public.zella_recording_legal_set(uuid,boolean,text,text)', array['675ef5b4b57a97652cdf55f2984fb2cb'], '094b114e5a1eb19fc3e6c8e78b28b9e5'),
+      ('public.zella_recording_setting_guard()', array['6d3ebb3ae696080e27205a1f6d326e77'], '3afcbcb428b092af5bb5aab69bda972d'),
+      ('public.zella_recording_policies(uuid)', array['24008889cb73a40039aff433a86b53b8'], '50ae7f5ab6a9ef4e3e2f7d388c0903bb')) v(sig, was, want) loop
+    if v_any then
+      if exists (select 1 from public.zella_function_archive where migration = 'zella_recording_per_plan' and signature = f.sig) then continue; end if;
+    end if;
+    v_live := case when to_regprocedure(f.sig) is not null then md5(pg_get_functiondef(to_regprocedure(f.sig))) end;
+    if v_live = any (f.was) then continue; end if;
+    if v_live is not distinct from f.want or v_any then
+      raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived % is missing; nothing was undone', f.sig;
+    end if;
+  end loop;
+end $$;
 do $$
 declare a record; v_now text;
 begin

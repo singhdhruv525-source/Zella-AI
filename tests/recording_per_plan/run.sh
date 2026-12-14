@@ -478,6 +478,8 @@ chk "the test put the function back" "$(defs)" "$pre"
 # an archived definition changed since: refused, never executed (CodeAnt 4921390861)
 . "$REPO/tests/lib/rollback_archive_missing.sh"
 rollback_archive_changed_check "$RB" zella_recording_per_plan 'public.zella_call_greeting(uuid,text)'
+rollback_archive_row_missing_check "$RB" zella_recording_per_plan 'public.zella_call_greeting(uuid,text)' 'public.zella_recording_effective(uuid)'
+chk "nothing undone with one archived function missing" "$(defs)" "$pre"
 chk "nothing undone from a changed archive" "$(defs)" "$pre"
 
 # ---- rollback (the Spanish wording cleared first: the setting this file added goes only while it is empty)
