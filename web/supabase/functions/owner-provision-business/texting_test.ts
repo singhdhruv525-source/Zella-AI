@@ -71,6 +71,8 @@ Deno.test("a save without a new tax ID asks the database to keep the saved one",
   // the masked value the screen shows is not a new tax ID either
   assertEquals(withTaxIdChoice(cleanTexting({ taxId: "•••••6789" })).keep_tax_id, true);
   assertEquals(withTaxIdChoice(cleanTexting({ taxId: "**-***6789" })).keep_tax_id, true);
+  // text with no digits (a stray hyphen or spaces) is not a new tax ID either, so it never clears the saved one
+  for (const taxId of ["-", " - ", "--", "  "]) assertEquals(withTaxIdChoice(cleanTexting({ taxId })).keep_tax_id, true, taxId);
   // a new one replaces it
   const fresh = withTaxIdChoice(cleanTexting({ taxId: "98-7654321" }));
   assertEquals([fresh.keep_tax_id, fresh.tax_id], [false, "98-7654321"]);

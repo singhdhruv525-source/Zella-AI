@@ -52,7 +52,8 @@ export async function loadTexting(admin: any, businessId: string) {
 // so a replace made at the same moment is never undone by sending an old value back.
 const MASKED = /[•*]/;
 export function withTaxIdChoice(input: ReturnType<typeof cleanTexting>) {
-  if (input.tax_id && !MASKED.test(input.tax_id)) return { ...input, keep_tax_id: false };
+  // a new tax ID has digits and no mask; anything else (empty, masked, a stray hyphen) keeps the saved one (CodeAnt on #837)
+  if (input.tax_id && /\d/.test(input.tax_id) && !MASKED.test(input.tax_id)) return { ...input, keep_tax_id: false };
   const { tax_id: _unused, ...rest } = input;
   return { ...rest, keep_tax_id: true };
 }
