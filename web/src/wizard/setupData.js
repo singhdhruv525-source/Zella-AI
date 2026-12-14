@@ -250,14 +250,16 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
   // the documents uploaded so far; none is needed to finish (D-296): the owner verifies their photo ID after the invitation
   const docs = DOCUMENT_KINDS.map((k) => ({ ...k, doc: setup.documents.find((d) => d.kind === k.kind && d.status !== "replaced") })).filter((d) => d.doc);
   const verified = docs.every((d) => d.doc.status === "verified");  // true with none uploaded: nothing waits for review
+  // a rejected document is never shown as done, though none is needed to finish (CodeAnt on #828)
+  const rejected = docs.some((d) => d.doc?.status === "rejected");
 
   const rows = [
     { key: "business", title: "Business", ok: Boolean(setup.business.name && industry), required: true,
       detail: [setup.business.name, industry?.name, setup.business.city, setup.business.timezone].filter(Boolean).join(", ") },
     { key: "owner", title: "Owner", ok: Boolean(setup.owner.name && setup.owner.email), required: true,
       detail: setup.owner.email ? `${setup.owner.name}, ${setup.owner.email}` : "Not added" },
-    { key: "owner", title: "Verification documents", ok: true, required: false,
-      failed: docs.some((d) => d.doc?.status === "rejected"),
+    { key: "owner", title: "Verification documents", ok: !rejected, required: false,
+      failed: rejected,
       detail: !setup.documentsAvailable ? "Document storage isn't switched on yet"
         : !docs.length ? "None uploaded. The owner verifies their photo ID after the invitation"
         : docs.map((d) => `${d.label}: ${({ pending_review: "waiting for review", verified: "verified", rejected: "rejected" })[d.doc.status] ?? d.doc.status}`).join(", ") },

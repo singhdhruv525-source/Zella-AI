@@ -23,6 +23,6 @@ test("the step says no document is needed to finish", () => {
 test("Review lists documents without blocking on them", () => {
   // setupData.js can't be loaded in node (its imports have no extensions), so its words are read from the source
   const src = readFileSync(new URL("../src/wizard/setupData.js", import.meta.url), "utf8");
-  assert.match(src, /title: "Verification documents", ok: true, required: false,/);
+  assert.match(src, /title: "Verification documents", ok: !rejected, required: false,/);   // never required; done unless one was rejected (CodeAnt on #828)
   assert.match(src, /"None uploaded\. The owner verifies their photo ID after the invitation"/);
 });

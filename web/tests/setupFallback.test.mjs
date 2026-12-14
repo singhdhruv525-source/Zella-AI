@@ -31,3 +31,11 @@ test("Finish says to save the fallback number, and takes the admin to Phone and 
   assert.match(wiz, /import \{ fallbackSaved \} from "\.\/wizard\/fallback\.js";/);
   assert.match(wiz, /finishBlockers\(\{ ownerEmail: persisted\.owner\.email, docsReady, dirty, planStatus, fallback: fallbackSaved\(persisted\.integrations\) \}\)/);
 });
+
+// CodeAnt on #828: a rejected document is never shown as done (agreedRows puts ok before failed), even though no
+// document is needed to finish (D-296)
+test("Review's documents row isn't done while an uploaded document is rejected", () => {
+  const src = readFileSync(new URL("../src/wizard/setupData.js", import.meta.url), "utf8");
+  assert.match(src, /const rejected = docs\.some\(\(d\) => d\.doc\?\.status === "rejected"\);/);
+  assert.match(src, /\{ key: "owner", title: "Verification documents", ok: !rejected, required: false,\s+failed: rejected,/);
+});
