@@ -59,7 +59,7 @@ function VoiceField({ value, onChange, voice }) {
 // has it saved keeps it ticked, and can untick it.
 const LATER = { handle_sms: "Coming later" };
 
-export function ReceptionistStep({ value, onChange, terminology, showErrors, faqPrompts = [], voice, businessId, businessName }) {
+export function ReceptionistStep({ value, onChange, terminology, showErrors, faqPrompts = [], voice, businessId, businessName, onModelDirty }) {
   const set = (key) => (event) => onChange({ ...value, [key]: event.target.value });
   const asked = new Set(value.faqs.map((f) => f.question.trim().toLowerCase()));
   const prompts = faqPrompts.filter((q) => !asked.has(q.toLowerCase()));
@@ -83,7 +83,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
             placeholder={openingPreview(businessName, value.name, false)} />
         </Field>
         <Field label="AI model" hint="Only models that passed this industry's test calls. The platform default unless one is chosen." bare>
-          {businessId ? <ModelCard businessId={businessId} bare /> : <span className="op-muted">Shown once the business is saved.</span>}
+          {businessId ? <ModelCard businessId={businessId} bare onDirty={onModelDirty} /> : <span className="op-muted">Shown once the business is saved.</span>}
         </Field>
         <Field label="Tone" bare>
           <div className="wiz-choice-row wiz-choice-tones" role="radiogroup" aria-label="Tone">
