@@ -43,3 +43,14 @@ test("a failed action says nothing was changed only when the server refused befo
     assert.doesNotMatch(t, /Nothing was changed/); assert.match(t, /isn't known/); assert.match(t, /read again/);
   }
 });
+
+test("a profile stuck being made for over 5 minutes can be tried again; a younger one offers Check again (CodeAnt on #823)", () => {
+  const now = Date.parse("2026-12-14T12:00:00Z");
+  const old = textingProfileView({ status: "creating", updated_at: "2026-12-14T11:54:00Z" }, { manage: true, now });
+  assert.equal(old.word, "Stopped"); assert.equal(old.action, "Try again");
+  assert.equal(textingProfileView({ status: "creating", updated_at: "2026-12-14T11:54:00Z" }, { manage: false, now }).action, null);
+  for (const p of [{ status: "creating", updated_at: "2026-12-14T11:57:00Z" }, { status: "creating" }]) {
+    const v = textingProfileView(p, { manage: true, now });
+    assert.equal(v.word, "Being made"); assert.equal(v.action, null); assert.equal(v.refresh, true);
+  }
+});

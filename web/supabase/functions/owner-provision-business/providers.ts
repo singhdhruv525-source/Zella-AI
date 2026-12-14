@@ -99,6 +99,7 @@ const REFUSALS: Record<string, [string, number]> = {
   NOT_PLACING: ["This order isn't being placed.", 409],
   NOT_NEEDS_CHECK: ["This order isn't waiting for a check.", 409],
   INVALID_OUTCOME: ["Choose what the provider shows: done or not done.", 400],
+  PROFILE_BUSY: ["This business's messaging profile is already being made. Check again in a minute.", 409],
   NUMBER_RELEASE_OPEN: ["A release of this number is open, so it can't be assigned now.", 409],
 };
 

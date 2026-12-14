@@ -275,7 +275,7 @@ Deno.test("the overview never returns a key", async () => {
 
 
 // ---- each business's own messaging profile (owner, 14 Dec 2026), against the fake Telnyx ----
-function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[] } = {}) {
+function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?: boolean } = {}) {
   const calls: [string, Json][] = [];
   let row: Json = opts.state ?? { status: "none", profile_id: null };
   const admin = {
@@ -283,6 +283,7 @@ function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[] } = {}
     rpc: async (fn: string, args: Json) => {
       calls.push([fn, args]);
       if (fn === "zella_messaging_profile_claim") {
+        if (opts.busy) return { data: null, error: { message: "PROFILE_BUSY" } };
         if (row.status === "ready") return { data: { state: "ready" }, error: null };
         row = { ...row, status: "creating", claim: "claim-1" };
         return { data: { state: "claimed", claim: "claim-1", business_name: "Rivera Plumbing", profile_id: row.profile_id }, error: null };
@@ -389,6 +390,13 @@ Deno.test("messaging profile: the name carries the business, so two businesses w
   assertEquals(out.status, "failed");
   assertEquals(seen.filter((x) => x.method === "POST").length, 0);
   assert(String(d.row().error).includes("couldn't check"), String(d.row().error));
+});
+
+Deno.test("messaging profile: a second click while it's being made says so (409), and nothing is sent", async () => {
+  reset();
+  const err = await assertRejects(() => createProfile(pdb({ busy: true })), InputError);
+  assertEquals([err.message, (err as InputError).status], ["This business's messaging profile is already being made. Check again in a minute.", 409]);
+  assertEquals(seen.length, 0);
 });
 
 Deno.test("messaging profile: the read needs no keys and never calls Telnyx", async () => {

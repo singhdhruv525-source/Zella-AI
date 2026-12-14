@@ -8,16 +8,17 @@ import { failedText, textingProfileView } from "./textingProfile.js";
 
 export default function TextingProfileCard({ businessId, manage }) {
   const [p, setP] = useState(undefined);
+  const [readAt, setReadAt] = useState(0);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   useEffect(() => {
     let off = false;
-    callOwnerFunction("messaging_profile_get", { businessId }).then((r) => { if (!off) setP(r); }, () => { if (!off) setP(null); });
+    callOwnerFunction("messaging_profile_get", { businessId }).then((r) => { if (!off) { setP(r); setReadAt(Date.now()); } }, () => { if (!off) setP(null); });
     return () => { off = true; };
   }, [businessId, tick]);
   if (p === undefined) return <Card title="Texting"><p className="op-muted" role="status">Checking the texting profile…</p></Card>;
-  const v = textingProfileView(p, { manage });
+  const v = textingProfileView(p, { manage, now: readAt });
   async function make() {
     setBusy(true); setSaid("");
     try {
@@ -36,6 +37,7 @@ export default function TextingProfileCard({ businessId, manage }) {
       <p><Pill tone={v.tone}>{v.word}</Pill></p>
       <p className="op-muted">{v.detail}</p>
       {v.numbers && <p>{v.numbers}</p>}
+      {v.refresh && <button type="button" className="owner-secondary-button op-small" onClick={() => { setP(undefined); setTick((t) => t + 1); }}>Check again</button>}
       {v.retry && <button type="button" className="owner-secondary-button op-small" onClick={() => { setP(undefined); setTick((t) => t + 1); }}>Try again</button>}
       {said && <p className="op-muted" role="status">{said}</p>}
     </Card>

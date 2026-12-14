@@ -1,6 +1,8 @@
 // A business's own Telnyx messaging profile in words (owner, 14 Dec 2026: each business has its own, made from the
 // dashboard, so a STOP to one business never blocks another). Pure: tested in tests/textingProfile.test.mjs.
-export function textingProfileView(p, { manage = false } = {}) {
+// a claim older than this can be taken again (zella_messaging_profile_claim, PROFILE_BUSY for 5 minutes)
+const CLAIM_MS = 5 * 60 * 1000;
+export function textingProfileView(p, { manage = false, now = 0 } = {}) {
   if (!p || typeof p.status !== "string") {
     return { tone: "neutral", word: "Couldn't check", detail: "The texting profile couldn't be read. Nothing was changed.", action: null, retry: true };
   }
@@ -12,8 +14,14 @@ export function textingProfileView(p, { manage = false } = {}) {
       return { tone: "success", word: "Ready", numbers, action: manage && on < active ? "Put numbers on the profile" : null,
         detail: "Its own messaging profile at Telnyx: texts to the United States only, STOP and START replies name this business, and a daily spend limit." };
     }
-    case "creating":
-      return { tone: "neutral", word: "Being made", action: null, detail: "Telnyx is making it. Check again in a minute." };
+    case "creating": {
+      const since = Date.parse(p.updated_at ?? "");
+      if (now && Number.isFinite(since) && now - since > CLAIM_MS) {
+        return { tone: "danger", word: "Stopped", action: manage ? "Try again" : null,
+          detail: "It was being made but didn't finish. Trying again finds a profile Telnyx already made and finishes it; it never makes a second one." };
+      }
+      return { tone: "neutral", word: "Being made", action: null, refresh: true, detail: "Telnyx is making it. Check again in a minute." };
+    }
     case "failed":
       return { tone: "danger", word: "Not made", action: manage ? "Try again" : null,
         detail: `${p.error || "Telnyx didn't finish it."} Trying again finds a profile Telnyx already made and finishes it; it never makes a second one.` };
