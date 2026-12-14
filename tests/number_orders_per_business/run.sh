@@ -7,7 +7,8 @@
 #     business is accepted; a purchase beyond the plan's number allowance is accepted;
 #   - the list: with a business only its orders, newest first, however many newer orders others have; without one exactly
 #     as before (the 50 newest, at most 200 with 230 orders there); each row says what the purchase is for;
-#   - one open main purchase per business (BUSINESS_MAIN_ORDER_OPEN); an add-on number and a location number can be
+#   - one open main purchase per business (BUSINESS_MAIN_ORDER_OPEN), also at approval and at the claim for two that were
+#     open before the file (only one is approved and bought); an add-on number and a location number can be
 #     ordered alongside it; a rejected or cancelled one doesn't block; another business is unaffected; the old seven
 #     argument call still works (a main purchase); existing purchases are classified once (main, extra, location);
 #   - a request key used again for another purpose, business, reason or (a release) Vapi number id is refused (KEY_REUSED);
@@ -87,6 +88,15 @@ q "insert into public.subscriptions (business_id, status) values ('$L', 'active'
 plan "$L" 1 2
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$L', '+15125550600', 'active')" > /dev/null || bad "Lima's number"
 
+# Delta and Foxtrot: two main purchases each, both open before the file (it keeps them; only a new one is refused).
+# Delta's are asked for, Foxtrot's approved already; Golf has an open main one beside an extra one
+D=$(biz "Delta Salon"); F=$(biz "Foxtrot Salon"); GB=$(biz "Golf Salon")
+mkopen() { q "insert into public.number_orders (kind, e164, business_id, idempotency_key, requested_by, request_reason, status, decided_by, decided_at, created_at)
+  values ('purchase', '$2', '$1', gen_random_uuid(), '$OPS', '$3', '$4', case when '$4' = 'approved' then '$OWNER'::uuid end,
+          case when '$4' = 'approved' then now() end, now() - interval '3 hours') returning id" | head -1; }
+OD1=$(mkopen "$D" "+15125550901" "New business number" requested); OD2=$(mkopen "$D" "+15125550902" "New business number" requested)
+OF1=$(mkopen "$F" "+15125550903" "New business number" approved); OF2=$(mkopen "$F" "+15125550904" "New business number" approved)
+OGM=$(mkopen "$GB" "+15125550905" "New business number" requested); OGX=$(mkopen "$GB" "+15125550906" "Extra phone number add on" approved)
 # ---- before the file (the gaps: these must fail)
 before=0
 [ "$(has "$(ids "'$OPS', 50")" "$OA")" = yes ] || before=$((before + 1))
@@ -178,6 +188,22 @@ chk "a release's key with another reason: refused" \
   "$(srv "select public.zella_number_order_request('$OPS', 'release', '+15125550418', '$C', 'vapi-test-1', 'Moved away', '$KR') ->> 'id'")" KEY_REUSED
 chk "a release's key and the same request: still the same order" \
   "$(srv "select public.zella_number_order_request('$OPS', 'release', '+15125550418', '$C', ' vapi-test-1 ', 'Not needed', '$KR') ->> 'repeated'")" true
+
+# ---- two main purchases open before the file: only one is approved and bought (CodeAnt on #832)
+decide() { srv "select public.zella_number_order_decide('$OWNER', '$1', true, 'Checked') ->> 'status'"; }
+claim() { srv "select public.zella_number_order_claim('$OWNER', '$1') ->> 'status'"; }
+chk "Delta's two old main purchases are both main" "$(purpose "$OD1")/$(purpose "$OD2")" main/main
+chk "the first is approved" "$(decide "$OD1")" approved
+chk "the second, while the first is approved: refused" "$(decide "$OD2")" BUSINESS_MAIN_ORDER_OPEN
+q "update public.number_orders set status = 'completed' where id = '$OD1'" > /dev/null
+chk "the second, while the first is bought and its number not in Zella Voice yet: refused" "$(decide "$OD2")" BUSINESS_MAIN_ORDER_OPEN
+chk "the second is still asked for (nothing changed)" "$(st "$OD2")" requested
+q "update public.number_orders set status = 'failed' where id = '$OD1'" > /dev/null
+chk "once the first failed, the second can be approved" "$(decide "$OD2")" approved
+chk "Foxtrot's two old main purchases, both approved before the file: the first is bought" "$(claim "$OF1")" placing
+chk "the second, while the first is being bought: refused before anything is sent" "$(claim "$OF2")/$(st "$OF2")" BUSINESS_MAIN_ORDER_OPEN/approved
+chk "an approved extra number doesn't block the main one's approval" "$(purpose "$OGX")/$(decide "$OGM")" extra/approved
+chk "and the main one doesn't block the extra one being bought" "$(claim "$OGX")" placing
 
 # ---- the plan's number allowance (Lima: a plan with 2 numbers, 1 active)
 OLm=$(req "$L" "+15125550601")

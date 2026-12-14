@@ -31,8 +31,8 @@ begin
   for f in select * from (values
       ('public.zella_number_order_fits(uuid,uuid)', 'e94da648b3d0f15ecab65c64d67e2768'),
       ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '86a038913874714cad1ea9e74dd2fce0'),
-      ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'd1bf8540df8eadc123e29e83129d39dd'),
-      ('public.zella_number_order_claim(uuid,uuid)', '866cbed598fd09855d30ac50d30b64fb'),
+      ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'eb896d8384ac2a7e83ef27f131b7ac0b'),
+      ('public.zella_number_order_claim(uuid,uuid)', 'db1219f6573fb4d9a2d82b56e384d58b'),
       ('public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'bdf882e763def918120b1d4ff7b6dc91'),
       ('public.zella_location_number_order(uuid,text,text,uuid)', '603007060db9ac2099c12e9655127600'),
       ('public.zella_number_orders_list(uuid,integer,uuid)', '7ad690bfbdf14f324c7ab877f1d4e060')) v(sig, want) loop

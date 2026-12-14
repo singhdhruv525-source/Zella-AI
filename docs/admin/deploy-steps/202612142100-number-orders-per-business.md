@@ -10,7 +10,9 @@ Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1
   before (the AI and phone pages). Each row now also says what the purchase is for (`purpose`).
 - **One open main number order per business.** A second open (requested, approved, placing, needs check) purchase of
   the business's main number is refused (`BUSINESS_MAIN_ORDER_OPEN`). Extra numbers (the add-on) and each location's
-  own number are ordered alongside it.
+  own number are ordered alongside it. Two main purchases already open before the file are kept, but only one is
+  approved and bought: approving or buying the other is refused (`BUSINESS_MAIN_ORDER_OPEN`) while the first is
+  approved, being bought, needs a check, or is bought and its number not in Zella Voice yet.
 - **The plan's number allowance.** A purchase must fit the plan plus add-ons (`zella_entitlement_allows`, the same rule
   that makes a number active): active numbers plus purchases on their way (open ones, and completed ones whose number
   isn't in Zella Voice yet) plus this one. Checked when it is asked for, when it is approved and just before it is
@@ -32,14 +34,14 @@ and says the two new refusals in plain words; deploy it, and the web app, in the
      `select s, md5(pg_get_functiondef(s::regprocedure)) from unnest(array['public.zella_number_orders_list(uuid,integer)', 'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)', 'public.zella_number_order_decide(uuid,uuid,boolean,text)', 'public.zella_number_order_claim(uuid,uuid)', 'public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'public.zella_location_number_order(uuid,text,text,uuid)']) s;`
      gives `c25a1977dc4dad1a8457a033e24baa96`, `6b077df156b56b6b2f12e89b926ff295`, `87881845d2ef72610b9784522a970e9a`,
      `a1a434572c60e6295af080c577150026`, `f0b8d2bcf3aaffeca28fd1a0de901e7a`, `3cb0211e8dd2c342fcb2171ff2c730d0`;
-   - businesses that already have more than one open main purchase (they keep them; only a new one is refused), with
+   - businesses that already have more than one open main purchase (they keep them; only a new one is refused, and only one of them is approved and bought), with
      exactly the file's classification (extra by the add-on's reason, location by `location_number_choices` or a
      `location.number_ordered` audit row, otherwise main):
      `select o.business_id, count(*) from public.number_orders o where o.kind = 'purchase' and o.status in ('requested','approved','placing','needs_check') and o.business_id is not null and o.request_reason not like 'Extra phone number add on%' and not exists (select 1 from public.location_number_choices c where c.number_order_id = o.id) and not exists (select 1 from public.audit_logs a where a.business_id = o.business_id and a.action = 'location.number_ordered' and a.new_data ->> 'number_order_id' = o.id::text) group by 1 having count(*) > 1;`
 2. Apply at read committed. Verify:
    `select s, md5(pg_get_functiondef(s::regprocedure)) from unnest(array['public.zella_number_order_fits(uuid,uuid)', 'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', 'public.zella_number_order_decide(uuid,uuid,boolean,text)', 'public.zella_number_order_claim(uuid,uuid)', 'public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'public.zella_location_number_order(uuid,text,text,uuid)', 'public.zella_number_orders_list(uuid,integer,uuid)']) s;`
-   gives `e94da648b3d0f15ecab65c64d67e2768`, `86a038913874714cad1ea9e74dd2fce0`, `d1bf8540df8eadc123e29e83129d39dd`,
-   `866cbed598fd09855d30ac50d30b64fb`, `bdf882e763def918120b1d4ff7b6dc91`, `603007060db9ac2099c12e9655127600`,
+   gives `e94da648b3d0f15ecab65c64d67e2768`, `86a038913874714cad1ea9e74dd2fce0`, `eb896d8384ac2a7e83ef27f131b7ac0b`,
+   `db1219f6573fb4d9a2d82b56e384d58b`, `bdf882e763def918120b1d4ff7b6dc91`, `603007060db9ac2099c12e9655127600`,
    `7ad690bfbdf14f324c7ab877f1d4e060`, and `select count(*) from public.number_orders where kind = 'purchase' and purpose is null;`
    gives 0. Then record it in `sql/MANIFEST`, remove
    `docs/admin/deploy-order.d/202612142100-zella_number_orders_per_business.txt`, refresh
