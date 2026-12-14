@@ -4,6 +4,13 @@
 -- silently, DB-4), and refuses if zella_assistant_config changed after that file (ROLLBACK_DRIFT). Safe to run twice.
 begin;
 set local client_min_messages = warning;
+-- read committed only: at repeatable read the count below could use a snapshot taken before the lock waits, miss a save
+-- that commits meanwhile and drop it with the table (CodeAnt on #834)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$
