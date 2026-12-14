@@ -73,3 +73,21 @@ export function businessNumberProgress({ businessId, orders, numbers }) {
   const why = o.status === "needs_check" ? "Check at Telnyx: an owner records what happened" : "Bought, but not assigned to this business yet";
   return { stage: "attention", canAsk: false, order: o, note: "", steps: step("done", "done", "attention", why) };
 }
+
+// Keep their number (owner-approved mock-up create-phone-forward, 14 Dec 2026): the forwarding steps. The first follows
+// the business's own Zella Voice number (p: businessNumberProgress); the owner's instructions, their forwarding and the
+// test call come with the forwarding check and stay "Not yet" until it is built: nothing here claims more.
+export function forwardingSteps(p) {
+  const o = p?.order;
+  const picked = o?.e164 ? formatPhone(o.e164) : "";
+  const first = p?.stage === "assigned" ? ["done", p.steps[2][1]]
+    : p?.stage === "none" ? ["current", "Pick a free number above and ask to buy it"]
+    : p?.stage === "waiting" ? ["current", `${picked || "The number"} picked, waiting for approval`]
+    : [p?.stage === "attention" ? "attention" : "current", p?.steps?.[2]?.[1] ?? ""];
+  return [
+    ["Zella Voice number", first[1], first[0]],
+    ["Instructions to the owner", "The codes for their phone company", "todo"],
+    ["Owner turns on forwarding", "At their phone company", "todo"],
+    ["Test call passed", "A setup test call to their own number; then forwarding is verified", "todo"],
+  ];
+}

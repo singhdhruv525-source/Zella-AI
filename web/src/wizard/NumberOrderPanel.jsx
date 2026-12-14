@@ -6,7 +6,7 @@
 // the server checks telephony.manage, the switch and the keys again, whatever this shows (UX-3).
 import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "./api";
-import { businessNumberProgress, ordersBlocked } from "../admin/numberOrders";
+import { businessNumberProgress, forwardingSteps, ordersBlocked } from "../admin/numberOrders";
 import { formatPhone } from "../lib/format.js";
 import { Field } from "./fields";
 import "./NumberOrderPanel.css";
@@ -92,10 +92,11 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
 
   const status = (
     <>
-      <NumberSteps steps={p.steps} />
+      <NumberSteps steps={rows && forwarding ? forwardingSteps(p) : p.steps} />
       {p.note && <p className="op-muted">{p.note}</p>}
-      {rows && forwarding && <p className="op-muted">The instructions to the owner, their forwarding and the test call are shown here once the forwarding check is built. Finishing setup waits for the Zella Voice number.</p>}
-      {!p.canAsk && p.stage !== "assigned" && <p className="op-muted">Setup can carry on meanwhile.</p>}
+      {rows && forwarding
+        ? <p className="op-muted">Finishing setup waits for the Zella Voice number. Steps 2 to 4 come with the forwarding check.</p>
+        : !p.canAsk && p.stage !== "assigned" && <p className="op-muted">Setup can carry on meanwhile.</p>}
     </>
   );
   const picker = (

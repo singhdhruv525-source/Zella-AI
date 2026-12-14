@@ -73,3 +73,19 @@ test("a number an admin assigned by hand (no order): says so, never 'pick a numb
   assert.doesNotMatch(p.steps.map((s) => s[1]).join(" "), /Pick a free number/);
   assert.match(p.steps[0][1], /assigned on Numbers/i);
 });
+
+// Keep their number (owner, 14 Dec 2026: the approved mock-up create-phone-forward): the forwarding steps, the first one
+// following the number's own progress, the others "Not yet" until the forwarding check is built
+test("forwarding shows the mock-up's four steps; the first follows the number", async () => {
+  const { forwardingSteps } = await import("../src/admin/numberOrders.js");
+  const titles = (s) => s.map(([t]) => t);
+  const none = forwardingSteps(businessNumberProgress({ businessId: "b1", orders: [] }));
+  assert.deepEqual(titles(none), ["Zella Voice number", "Instructions to the owner", "Owner turns on forwarding", "Test call passed"]);
+  assert.deepEqual(none.map(([, , st]) => st), ["current", "todo", "todo", "todo"]);
+  assert.equal(none[0][1], "Pick a free number above and ask to buy it");
+  const waiting = forwardingSteps(businessNumberProgress({ businessId: "b1", orders: [{ kind: "purchase", business_id: "b1", status: "requested", e164: "+14155550142", created_at: "2026-12-14" }] }));
+  assert.equal(waiting[0][1], "(415) 555 0142 picked, waiting for approval");
+  assert.equal(waiting[0][2], "current");
+  const done = forwardingSteps(businessNumberProgress({ businessId: "b1", orders: [], numbers: [{ status: "active", e164: "+14155550142" }] }));
+  assert.equal(done[0][2], "done");
+});
