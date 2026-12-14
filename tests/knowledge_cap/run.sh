@@ -12,7 +12,12 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zkcap_tpl_$ZSFX}
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
-for f in sql/zella_admin_plans_page.sql sql/zella_pricing_v11.sql tests/tenant_isolation/suite/fixture.sql tests/knowledge_cap/fixtures.sql; do
+# The price list files are applied only where the copy doesn't have them yet (the production-equal copy already has them, so applying them again is refused).
+have() { [ "$("${P[@]}" -d "$DB" -c "$1")" = "t" ]; }
+setup=()
+have "select to_regprocedure('public.zella_admin_plans_page(jsonb)') is not null" || setup+=(sql/zella_admin_plans_page.sql)
+have "select to_regclass('public.pricing_plans') is not null" || setup+=(sql/zella_pricing_v11.sql)
+for f in "${setup[@]}" tests/tenant_isolation/suite/fixture.sql tests/knowledge_cap/fixtures.sql; do
   "${P[@]}" -d "$DB" -f "$REPO/$f" > /dev/null 2>&1 || { echo "FAIL setup $f"; ZCLAIM_STATUS=1; exit 1; }
 done
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }

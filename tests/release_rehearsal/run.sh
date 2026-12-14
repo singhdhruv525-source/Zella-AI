@@ -6,10 +6,11 @@
 #   tests/release_rehearsal/run.sh [--keep-going]
 #
 # Steps (each reported per file, PASS, FAIL or SKIP, with the error):
-#   order     docs/admin/deploy-order.txt lists every pending file exactly once, nothing applied (sql/MANIFEST), nothing
+#   order     the deploy order (docs/admin/deploy-order.d/, one file per pending migration, assembled by
+#             scripts/deploy_order.mjs) lists every pending file exactly once, nothing applied (sql/MANIFEST), nothing
 #             from before the baseline (docs/admin/before-baseline.txt), no unknown file, each with its rollback, and
 #             every skip and keep with a reason. Pending = sql/*.sql not in either list. Checked before any database
-#             exists. Its format: docs/admin/deploy-order.txt's header.
+#             exists. Its format: docs/admin/deploy-order.d/README.md.
 #   base      a fresh database of this run: sql/baseline plus sql/MANIFEST (tests/lib/build_live.sh), whose fingerprint
 #             must equal production's (sql/live/production.fingerprint)
 #   apply     each file in order, in its own read committed transaction (psql -X, ON_ERROR_STOP), as production gets it:
@@ -48,7 +49,8 @@
 # Every database is this run's own: its name starts with the run id printed first (zrr<pid><random>), it must not exist
 # before, and on exit (trap) only the databases this run created are dropped, each checked by its oid.
 # Settings for this script's own tests (tests/release_rehearsal/test.sh) only; each is reported when used:
-#   ZRR_SQL (migrations directory, default sql), ZRR_ORDER, ZRR_BEFORE_BASELINE, ZRR_MANIFEST (default $ZRR_SQL/MANIFEST),
+#   ZRR_SQL (migrations directory, default sql), ZRR_ORDER (an assembled order file) or ZRR_ORDER_DIR (a folder in
+#   docs/admin/deploy-order.d's layout, the default), ZRR_BEFORE_BASELINE, ZRR_MANIFEST (default $ZRR_SQL/MANIFEST),
 #   ZRR_BASE=empty (an empty database instead of production's), ZRR_SECURITY=0 (security suite not run; 1, the default,
 #   runs it), ZRR_SECURITY_SUITE (another suite). Any other value, or a path that isn't there, stops the run (exit 2).
 set -uo pipefail
@@ -63,7 +65,7 @@ FINAL=""; early_exit() { local rc=$?; echo "RESULT: ${FINAL:-FAILED}"; exit $rc;
 trap early_exit EXIT; trap 'exit 130' INT TERM
 KEEP_GOING=0
 for a in "$@"; do case "$a" in --keep-going) KEEP_GOING=1;; *) echo "usage: $0 [--keep-going]" >&2; exit 2;; esac; done
-SQL=${ZRR_SQL:-$REPO/sql}; ORDER=${ZRR_ORDER:-$REPO/docs/admin/deploy-order.txt}
+SQL=${ZRR_SQL:-$REPO/sql}; ORDER=${ZRR_ORDER:-}; ORDER_DIR=${ZRR_ORDER_DIR:-$REPO/docs/admin/deploy-order.d}
 BEFORE=${ZRR_BEFORE_BASELINE:-$REPO/docs/admin/before-baseline.txt}; MANIFEST=${ZRR_MANIFEST:-$SQL/MANIFEST}
 BASE=${ZRR_BASE:-production}; SECURITY=${ZRR_SECURITY-1}
 # every switch takes only what it documents, checked before anything runs: a typo never silently skips a check or
@@ -71,7 +73,8 @@ BASE=${ZRR_BASE:-production}; SECURITY=${ZRR_SECURITY-1}
 [ "$BASE" = production ] || [ "$BASE" = empty ] || { echo "ZRR_BASE must be production or empty" >&2; exit 2; }
 [ "$SECURITY" = 0 ] || [ "$SECURITY" = 1 ] || { echo "ZRR_SECURITY must be 0 or 1 (got '$SECURITY')" >&2; exit 2; }
 [ -d "$SQL" ] || { echo "ZRR_SQL: $SQL is not a directory" >&2; exit 2; }
-for f in "$ORDER" "$BEFORE" "$MANIFEST"; do [ -f "$f" ] || { echo "ZRR_ORDER, ZRR_BEFORE_BASELINE, ZRR_MANIFEST: $f is not a file" >&2; exit 2; }; done
+for f in ${ORDER:+"$ORDER"} "$BEFORE" "$MANIFEST"; do [ -f "$f" ] || { echo "ZRR_ORDER, ZRR_BEFORE_BASELINE, ZRR_MANIFEST: $f is not a file" >&2; exit 2; }; done
+[ -n "$ORDER" ] || [ -d "$ORDER_DIR" ] || { echo "ZRR_ORDER_DIR: $ORDER_DIR is not a directory" >&2; exit 2; }
 if [ -n "${ZRR_SECURITY_SUITE+x}" ]; then [ -x "$ZRR_SECURITY_SUITE" ] || { echo "ZRR_SECURITY_SUITE: '$ZRR_SECURITY_SUITE' is not an executable file" >&2; exit 2; }; fi
 
 RID="zrr$$$(printf '%04d' $((RANDOM % 10000)))"
@@ -101,7 +104,14 @@ PENDING=(); SKIPPED=(); APPLIED=(); FINAL=""
 
 # ---- order: before any database ---------------------------------------------------------------------------------
 names_of() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$1" | grep -v '^$'; }   # a list file: one name per line
-[ -f "$ORDER" ] || { fail "order: $ORDER does not exist"; result; exit 1; }
+# the order's lines: the file given (ZRR_ORDER), else the folder assembled (a cycle, an unknown after: or a name listed
+# twice fails the order step here, before any database)
+if [ -n "$ORDER" ]; then
+  [ -f "$ORDER" ] || { fail "order: $ORDER does not exist"; result; exit 1; }
+  ORDER_LINES=$(cat "$ORDER")
+elif ! ORDER_LINES=$(node "$REPO/scripts/deploy_order.mjs" --dir "$ORDER_DIR" --manifest "$MANIFEST" 2>&1); then
+  fail "order: $ORDER_LINES"; result; exit 1
+fi
 [ -f "$MANIFEST" ] || { fail "order: $MANIFEST does not exist"; result; exit 1; }
 [ -f "$BEFORE" ] || { fail "order: $BEFORE does not exist"; result; exit 1; }
 declare -A IN_MANIFEST=() IN_BEFORE=() LISTED=() SKIP_REASON=() KEEPS=() KEEPS_TEXT=() KEEP_REASON=() RENAMES=()
@@ -144,7 +154,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   else fail "order: line $lineno is not '<file>', '<file>  skip: <reason>' or '<file>  keeps: <tables>; <reason>': $line"; continue; fi
   LISTED[$n]=$(( ${LISTED[$n]:-0} + 1 ))
   [ "${LISTED[$n]}" = 1 ] && ORDERED+=("$n")
-done < "$ORDER"
+done <<< "$ORDER_LINES"
 for n in "${ORDERED[@]}"; do
   [ "${LISTED[$n]}" -gt 1 ] && fail "order: $n is listed ${LISTED[$n]} times"
   if [ ! -f "$SQL/$n.sql" ]; then fail "order: $n is listed but has no file ($SQL/$n.sql)"

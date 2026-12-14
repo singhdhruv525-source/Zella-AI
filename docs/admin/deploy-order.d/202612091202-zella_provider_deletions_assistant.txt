@@ -1,0 +1,2 @@
+# Dedicated receptionist (D-276), step 2 of docs/admin/deploy-steps/202612091200-dedicated-receptionist.md.
+sql: sql/zella_provider_deletions_assistant.sql

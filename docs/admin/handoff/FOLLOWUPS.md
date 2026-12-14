@@ -89,7 +89,7 @@
 - #672 timeout P2: "owner decision pending (ARC-4 vs D-129)", when to time out a stuck reminder (6 Dec).
 - #279 optional: keep D-186 date rule for old model-name trailers (agent recommends) or a fixed SHA list (6 Dec).
 - #603 P3 held (D-227): admin number orders page should show Expired only for release requests (numberOrders.js). Mock-up first.
-- DEPLOY BLOCKER (6 Dec, from #698): main pending sql/zella_record_suggestion_tenant.sql trigger restores the stored suggestion on any update, so customer erasure cannot clear it. Fix (small follow-up PR, tenant group): allow clearing a suggestion to null. Must land before that file is applied to production.
+- FIXED 12 Dec (branch claude/held-db-fixes): was DEPLOY BLOCKER (6 Dec, from #698): main pending sql/zella_record_suggestion_tenant.sql trigger restored the stored suggestion on any update, so customer erasure could not clear it. Now clearing a suggestion to null is allowed; setting a value is still refused.
 - #268 held words (D-227, with #271 mock-up): Reviews page should say "some profiles were not listed" when google-profile returns complete:false (10 accounts / 100 locations cap).
 - #274 held words (D-227): supportAccess.js:32 should not imply ending this grant blocks all future support access. Mock-up first.
 - #401 held (D-227): keep Reject available while ordering is off (ProviderOrders.jsx:52); orders chip count must read the same data as the table. Mock-up first. #401 stays open until done.

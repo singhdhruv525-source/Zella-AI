@@ -1700,6 +1700,11 @@ test('inbound calls: a customer call becomes a wrap-up record, an outbound or un
   assert.equal(r.inbound.p_provider_call_id, 'call_in_1'); assert.equal(r.inbound.p_seconds, 61); assert.equal(r.inbound.p_from_number, '+14155550111');
   assert.equal(r.inbound.p_wants_callback, true); assert.equal(r.inbound.p_called_number, '+14155550100');
   assert.equal(inb({ summary: 'Asked about prices.' }).inbound.p_wants_callback, false);
+  // whether the caller spoke (D-286): a boolean from the provider's message list, never the words; unknown without a list
+  assert.equal(r.inbound.p_caller_spoke, null);
+  assert.equal(inb({ artifact: { messages: [{ role: 'bot', message: 'Hi' }, { role: 'user', message: 'Hello' }] } }).inbound.p_caller_spoke, true);
+  assert.equal(inb({ artifact: { messages: [{ role: 'bot', message: 'Hi' }, { role: 'bot', message: 'Are you still there?' }] } }).inbound.p_caller_spoke, false);
+  assert.ok(!JSON.stringify(inb({ artifact: { messages: [{ role: 'user', message: 'Secret words' }] } }).inbound).includes('Secret words'));
   assert.equal(inb({ recordingUrl: 'http://x' }).inbound.p_recording_url, null);
   assert.equal(inb({}, { type: 'outboundPhoneCall' }).inbound, null);
   assert.equal(inb({}, { id: undefined }).inbound, null);

@@ -80,8 +80,10 @@ insert into public.profiles (id) values ('d6770000-0000-0000-0000-0000000000e1')
 insert into public.platform_admins (user_id, role, is_active) values ('d6770000-0000-0000-0000-0000000000e1', 'super_admin', true);
 insert into public.business_members (business_id, user_id, role, status) values ('d6770000-0000-0000-0000-000000000001', 'd6770000-0000-0000-0000-0000000000e2', 'owner', 'active');
 -- the lost attempt's message, logged under the reminder's key
-insert into public.sms_messages (business_id, direction, status, to_number, message_body, metadata)
-values ('d6770000-0000-0000-0000-000000000001', 'outbound', 'queued', '+15555550601', 'Reminder', jsonb_build_object('dedupe_key', 'reminder:d6770000-0000-0000-0000-000000000101'));
+-- to the reminder's customer's own number (the dispatch destination rule, applied 8 Dec 2026)
+insert into public.customers (id, business_id, first_name, phone) values ('d6770000-0000-0000-0000-0000000000c1', 'd6770000-0000-0000-0000-000000000001', 'Rena', '+15555550601');
+insert into public.sms_messages (business_id, customer_id, direction, status, to_number, message_body, metadata)
+values ('d6770000-0000-0000-0000-000000000001', 'd6770000-0000-0000-0000-0000000000c1', 'outbound', 'queued', '+15555550601', 'Reminder', jsonb_build_object('dedupe_key', 'reminder:d6770000-0000-0000-0000-000000000101'));
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e2","role":"authenticated","aal":"aal2"}', true);
 do $$ begin
@@ -115,7 +117,7 @@ begin
     raise exception 'FAIL not sent: the reminder is not due again';
   end if;
   -- the resend logs under the same key: it is queued again, never a duplicate
-  l := public.zella_log_outbound_sms('d6770000-0000-0000-0000-000000000001', null, '+15555550601', '+15555550699', 'Reminder', 'reminder:d6770000-0000-0000-0000-000000000101', 'queued', '{}'::jsonb);
+  l := public.zella_log_outbound_sms('d6770000-0000-0000-0000-000000000001', 'd6770000-0000-0000-0000-0000000000c1', '+15555550601', '+15555550699', 'Reminder', 'reminder:d6770000-0000-0000-0000-000000000101', 'queued', '{}'::jsonb);
   if (l ->> 'duplicate')::boolean then raise exception 'FAIL the resend was a duplicate: %', l; end if;
   if (select count(*) from public.audit_logs where business_id = 'd6770000-0000-0000-0000-000000000001' and action = 'reminder.reconciled'
         and new_data ->> 'status' = 'pending' and (new_data ->> 'note_given')::boolean

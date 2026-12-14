@@ -1,0 +1,5 @@
+# Owner, 13 Dec 2026 (D-291; PRV-4): no own copy of recordings; Vapi's copy deleted when the business's recording
+# period passes (30 days by default, the plan's or add-on's longer period otherwise). After zella_retention_30_days,
+# which sets the 30 day call_recordings period this file reads.
+sql: sql/zella_vapi_recording_30_days.sql
+after: zella_retention_30_days

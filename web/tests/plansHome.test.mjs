@@ -12,6 +12,10 @@ import {
   readApprovalsPage, waitingCards,
 } from "../src/admin/plansHome.js";
 
+// the dates below are days in one zone: the check must not depend on the machine's time zone (UTC+14 or UTC-11)
+import { setViewerZone } from "../src/lib/time.js";
+const inNewYork = (fn) => () => { setViewerZone("America/New_York"); try { fn(); } finally { setViewerZone(null); } };
+
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const discount = (o = {}) => ({ kind: "discount", id: "a1", business_id: "b1", business_name: "Bright Smile Dental", requested_at: "2026-11-30T15:00:00Z",
   expires_at: "2026-12-14T15:00:00Z", requested_by: { id: "u2", email: "dana@example.com" }, mine: false, can_decide: true,
@@ -28,7 +32,7 @@ test("the approvers' queue is read strictly: not on this server is null, a broke
   assert.equal(r.rows.length, 2);
 });
 
-test("a waiting discount says the percent big, the plan fee only, who asked and that it stays at list price until approved", () => {
+test("a waiting discount says the percent big, the plan fee only, who asked and that it stays at list price until approved", inNewYork(() => {
   const [c] = waitingCards({ rows: [discount()], can_approve: true });
   assert.equal(c.big, "15% off");
   assert.equal(c.kind, "Setup discount above 10%");
@@ -39,7 +43,7 @@ test("a waiting discount says the percent big, the plan fee only, who asked and 
   const [o] = waitingCards({ rows: [discount({ detail: { source: "offer", percent_bp: null, amount_off_minor: 10000, currency: "USD" } })] });
   assert.equal(o.big, "$100.00 off");
   assert.equal(o.kind, "Offer claim above 10%");
-});
+}));
 
 test("a waiting Custom price shows the price from cents and never the owner's estimate (O3 stays off this card)", () => {
   const [c] = waitingCards({ rows: [custom()], can_approve: true });

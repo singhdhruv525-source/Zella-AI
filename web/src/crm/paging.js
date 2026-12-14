@@ -43,6 +43,8 @@ export function useServerPages(fn, args, pageSize) {
     data: state.data,
     total: Number(state.data?.total) || 0,
     page: state.page,
+    // the page the rows on screen came from: after a failed page load it is still the earlier one (pagingState dataPage)
+    shownPage: state.data ? state.dataPage : state.page,
     pages: pageCount(state, pageSize),
     hasNext: Boolean(state.data?.next),
     loading: state.loading,

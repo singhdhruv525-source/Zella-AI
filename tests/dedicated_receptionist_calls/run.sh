@@ -36,7 +36,7 @@ FILE="$REPO/sql/zella_dedicated_receptionist_calls.sql"; RB="$REPO/sql/rollback/
 call() { srv "select public.zella_assistant_for_call('+1555555011$1', 'zti-suite-vapi-$2', '$3')" "${4:-UTC}"; }
 desired() { srv "select public.zella_assistant_desired('$1') ->> 'hash'" "${2:-UTC}"; }
 built_md5() { srv "select md5((public.zella_assistant_config('$1') -> 'assistant')::text)" "${2:-UTC}"; }
-FORCALL0=c53f11fc73208b85bde7d9bc35ae0b87
+FORCALL0=86d2f66d46f0626718765e594c87ff5c
 fcmd5() { q "select md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure))"; }
 dsmd5() { q "select md5(pg_get_functiondef('public.zella_assistant_desired(uuid)'::regprocedure))"; }
 DESIRED0=$(dsmd5)
@@ -44,7 +44,7 @@ DESIRED0=$(dsmd5)
 # a closure on DAY1's date only, and a live notice: both change by date and must stay out of the saved assistant
 q "insert into public.business_closures (business_id, starts_on, ends_on, label) select '$A', d, d, 'Staff training' from (select (now() at time zone (select timezone from public.businesses where id = '$A'))::date d) x;
    insert into public.live_notices (business_id, kind, message, ends_at) values ('$A', 'closing_early', 'Closed early today for a staff event.', now() + interval '1 day')" > /dev/null
-[ "$(fcmd5)" = "$FORCALL0" ] && ok "before: zella_assistant_for_call is production's version (c53f11fc)" || bad "before for_call $(fcmd5)"
+[ "$(fcmd5)" = "$FORCALL0" ] && ok "before: zella_assistant_for_call is production's version (86d2f66d)" || bad "before for_call $(fcmd5)"
 v=$(q "select md5(pg_get_functiondef('public.zella_brain_prompt(uuid)'::regprocedure)) || '|' || md5(pg_get_functiondef('public.zella_brain_context(uuid)'::regprocedure))")
 [ "$v" = "291dd344249d98c486c88edde1327297|dc1b2a0247fd05cffd11698fccd9ea9b" ] && ok "the base is production's: its prompt (payment rule last) and its closures by the business's own date" || bad "base prompt $v"
 [ "$(built_md5 $A $DAY1)" != "$(built_md5 $A $DAY2)" ] && ok "precondition: today's per-call assistant differs from tomorrow's (the closure ends today; the notice ends tonight)" || bad "precondition"
@@ -155,7 +155,7 @@ q "drop function public.zella_assistant_parts(uuid)" > /dev/null; "${P[@]}" -d "
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback, then rollback again" || bad "rollback $("${P[@]}" -d "$DB" -f "$RB" 2>&1 | grep -m1 ERROR)"
 [ "$(fcmd5)" = "$FORCALL0" ] && [ "$(dsmd5)" = "$DESIRED0" ] && [ "$(q "select count(*) from pg_proc where proname in ('zella_assistant_parts', 'zella_assistant_saved_answer')")" = 0 ] \
   && [ "$(q "select count(*) from pg_attribute where attrelid = 'public.assistant_deliveries'::regclass and attname in ('delivery_mode', 'assistant_row') and not attisdropped")" = 0 ] \
-  && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_dedicated_receptionist_calls'")" = 0 ] && ok "rollback is exact: production's for_call (c53f11fc) and part 2's desired back, new functions and columns gone" || bad "after rb $(fcmd5) $(dsmd5)"
+  && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_dedicated_receptionist_calls'")" = 0 ] && ok "rollback is exact: production's for_call (86d2f66d) and part 2's desired back, new functions and columns gone" || bad "after rb $(fcmd5) $(dsmd5)"
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_assistant_sync_queue_rollback.sql" 2>&1); [ -z "$(echo "$v" | grep ERROR)" ] && "${P[@]}" -d "$DB" -f "$REPO/sql/zella_assistant_sync_queue.sql" > /dev/null 2>&1 && ok "after it, part 2 rolls back and applies again" || bad "part2 rb $v"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(fcmd5)" = "$FORCALL1" ] && [ "$(dsmd5)" = "$DESIRED1" ] && ok "applies again after the rollback, the same versions" || bad "final apply"
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_assistant_sync_queue_rollback.sql" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && ok "part 2's rollback refuses while this file is applied" || bad "order $v"

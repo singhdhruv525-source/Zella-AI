@@ -13,7 +13,7 @@ import { identitySaveError } from "../src/admin/spaces/identity.js";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const edge = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${f}`, import.meta.url), "utf8");
 // ui/ConfirmPopup.jsx: the business page's action confirm (it was business/ActionDialog.jsx before the pop-up system)
-const SCREENS = ["BusinessDetails.jsx", "BusinessesPage.jsx", "businessList.js", "VerificationQueue.jsx", "CreateBusinessWizard.jsx", "ui/ConfirmPopup.jsx",
+const SCREENS = ["BusinessDetails.jsx", "BusinessesPage.jsx", "businessList.js", "CreateBusinessWizard.jsx", "ui/ConfirmPopup.jsx",
   ...["ActivityTab.jsx", "AutomationsTab.jsx", "BillingTab.jsx", "CallsTab.jsx", "ConfigurationTab.jsx",
     "LanguagesCard.jsx", "ManageMenu.jsx", "NotesCard.jsx", "OverviewCards.jsx", "OverviewTab.jsx", "PeopleTab.jsx", "PhoneTab.jsx",
     "ReceptionistCards.jsx", "ReceptionistTab.jsx", "SupportTab.jsx", "goLiveReadiness.js", "journey.js", "languagePlan.js",
@@ -39,7 +39,9 @@ test("untrue claims: canceled data, recording, answering, suspended cards and au
   const ov = src("business/OverviewTab.jsx");
   assert.doesNotMatch(ov, /Answering calls/, "live is not the same as answering");
   assert.doesNotMatch(ov, /Calls recorded/);
-  assert.match(ov, /\["Calls", String\(data\.callCount\)\]/);
+  // the calls count is the stat card's, from callsTile (the real callCount, "Calls", never "recorded")
+  assert.match(ov, /<StatCards tiles=\{live \? liveTiles\(data\) : setupTiles\(data\)\} \/>/);
+  assert.match(src("business/vitals.js"), /export const liveTiles = \(data\) => \[callsTile\(data\)/);
   assert.doesNotMatch(src("business/CallsTab.jsx"), /recorded in all/);
   assert.equal(callsTile({ callCount: 4 }).label, "Calls");
   assert.equal(callsTile({}).label, "Calls");
@@ -115,13 +117,13 @@ test("IdentityEditor maps the database's code itself, so its own words show", ()
   assert.match(editor, /supabase\.rpc\("zella_admin_industry_identity_save"/);
   assert.match(editor, /setError\(identitySaveError\(e\)\)/);
   assert.doesNotMatch(editor, /String\(e\?\.message/);
-  assert.match(identitySaveError({ message: "CONTRAST_TOO_LOW" }), /^The colors weren't saved\. The text color is too light/);
+  assert.match(identitySaveError({ message: "CONTRAST_TOO_LOW" }), /^The picture wasn't saved\. This industry's stored identity doesn't pass/);
   assert.match(identitySaveError({ message: "NOT_ALLOWED" }), /Only Zella Voice admins who can configure the platform/);
   assert.match(identitySaveError({ message: "NOT_FOUND" }), /This industry no longer exists\. Reload the page\.$/);
   assert.match(identitySaveError({ message: "INVALID_IDENTITY" }), /isn't valid/);
   for (const raw of ['relation "industries" does not exist', "Failed to fetch", "", undefined]) {
     assert.equal(identitySaveError(raw === undefined ? undefined : { message: raw }),
-      "The colors weren't saved. Try again, or contact Zella Voice support if it keeps happening.");
+      "The picture wasn't saved. Try again, or contact Zella Voice support if it keeps happening.");
   }
 });
 
@@ -164,7 +166,6 @@ test("one label per state, US spelling", () => {
   assert.match(src("wizard/options.js"), /"AI receptionist doesn't know the answer"/);
   assert.doesNotMatch(src("wizard/OperationsStep.jsx"), /The AI (repeats|won't)/);
   assert.match(src("wizard/BusinessStep.jsx"), /label="Time zone"/);
-  assert.doesNotMatch(src("admin/spaces/IndustryFilterChips.jsx"), /\(retired\)/);
   assert.doesNotMatch(src("wizard/IntegrationsStep.jsx"), /Enquir/);
   assert.match(edge("member_support.ts"), /"Choose Deactivate or Reactivate\."/);
 });

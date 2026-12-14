@@ -1,0 +1,1 @@
+sql: sql/zella_industry_launch_gate.sql

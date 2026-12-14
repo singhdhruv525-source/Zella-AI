@@ -18,18 +18,19 @@ insert into public.business_members (business_id, user_id, role, status) values
   ('e2000000-0000-0000-0000-00000000000a', 'e1000000-0000-0000-0000-0000000000a4', 'staff', 'active'),
   ('e2000000-0000-0000-0000-00000000000a', 'e1000000-0000-0000-0000-0000000000a5', 'staff', 'suspended');
 insert into auth.mfa_factors (id, user_id, factor_type, status) values (gen_random_uuid(), 'e1000000-0000-0000-0000-0000000000a4', 'totp', 'verified');
-insert into public.customers (id, business_id, first_name) values
-  ('e3000000-0000-0000-0000-00000000000a', 'e2000000-0000-0000-0000-00000000000a', 'Ana'),
-  ('e3000000-0000-0000-0000-00000000000b', 'e2000000-0000-0000-0000-00000000000b', 'Ben');
-insert into public.sms_messages (id, business_id, customer_id, direction, status, message_body, metadata) values
-  ('e4000000-0000-0000-0000-0000000000a1', 'e2000000-0000-0000-0000-00000000000a', 'e3000000-0000-0000-0000-00000000000a', 'outbound', 'sent',
+-- each outgoing row goes to its own customer's number or address (the dispatch destination rule, applied 8 Dec 2026)
+insert into public.customers (id, business_id, first_name, phone, email) values
+  ('e3000000-0000-0000-0000-00000000000a', 'e2000000-0000-0000-0000-00000000000a', 'Ana', '+15550100201', 'ana@example.com'),
+  ('e3000000-0000-0000-0000-00000000000b', 'e2000000-0000-0000-0000-00000000000b', 'Ben', '+15550100202', 'ben@example.com');
+insert into public.sms_messages (id, business_id, customer_id, direction, status, to_number, message_body, metadata) values
+  ('e4000000-0000-0000-0000-0000000000a1', 'e2000000-0000-0000-0000-00000000000a', 'e3000000-0000-0000-0000-00000000000a', 'outbound', 'sent', '+15550100201',
    'See you Friday at 3. Your confirmation code is K7Q2MP. Reply STOP to stop.', '{"body": "Your confirmation code is K7Q2MP.", "dedupe_key": "zt-1"}'),
-  ('e4000000-0000-0000-0000-0000000000a2', 'e2000000-0000-0000-0000-00000000000a', 'e3000000-0000-0000-0000-00000000000a', 'inbound', 'received',
+  ('e4000000-0000-0000-0000-0000000000a2', 'e2000000-0000-0000-0000-00000000000a', 'e3000000-0000-0000-0000-00000000000a', 'inbound', 'received', null,
    'Thanks, see you then', '{}'),
-  ('e4000000-0000-0000-0000-0000000000b1', 'e2000000-0000-0000-0000-00000000000b', 'e3000000-0000-0000-0000-00000000000b', 'outbound', 'sent',
+  ('e4000000-0000-0000-0000-0000000000b1', 'e2000000-0000-0000-0000-00000000000b', 'e3000000-0000-0000-0000-00000000000b', 'outbound', 'sent', '+15550100202',
    'Booked. Your confirmation code is ZX9W4H.', '{}');
-insert into public.email_messages (id, business_id, customer_id, direction, status, subject, body_text, body_html) values
-  ('e5000000-0000-0000-0000-0000000000a1', 'e2000000-0000-0000-0000-00000000000a', 'e3000000-0000-0000-0000-00000000000a', 'outbound', 'sent',
+insert into public.email_messages (id, business_id, customer_id, direction, status, to_email, subject, body_text, body_html) values
+  ('e5000000-0000-0000-0000-0000000000a1', 'e2000000-0000-0000-0000-00000000000a', 'e3000000-0000-0000-0000-00000000000a', 'outbound', 'sent', 'ana@example.com',
    'Your booking', 'Friday at 3. Your confirmation code is K7Q2MP.', '<p>Friday at 3. Your confirmation code is K7Q2MP.</p>');
 create temp table raw_before as select 's' k, md5(row(s.*)::text) h from public.sms_messages s where id::text like 'e4%' union all
   select 'e', md5(row(e.*)::text) from public.email_messages e where id::text like 'e5%';

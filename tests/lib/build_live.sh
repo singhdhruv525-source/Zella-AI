@@ -100,6 +100,14 @@ if [ "$have" != "$inputs" ]; then
   "$REPO/sql/baseline/restore.sh" $TPL > /dev/null 2>&1 || { zrec $TPL; echo "build_live: restore failed" >&2; exit 1; }
   zrec $TPL || exit 1
   apply_files $TPL || { drop $TPL; exit 1; }
+  # production holds 11 functions with their comments removed: their exact text, so md5 version guards see what
+  # production has (sql/live/production_text.sql; a full build only, never a past state)
+  out=$("${P[@]}" -d $TPL -f "$REPO/sql/live/production_text.sql" 2>&1) \
+    || { echo "build_live: production_text failed: $(echo "$out" | grep -m1 ERROR)" >&2; drop $TPL; exit 1; }
+  # production's three backup tables (owner decision S1), protected as production's were (a full build only: suites
+  # that need other backup fixtures build a past state)
+  out=$("${P[@]}" -d $TPL -f "$REPO/sql/live/production_backups.sql" 2>&1) \
+    || { echo "build_live: production_backups failed: $(echo "$out" | grep -m1 ERROR)" >&2; drop $TPL; exit 1; }
   "${P[@]}" -d postgres -c "comment on database \"$TPL\" is '$inputs'" > /dev/null
 fi
 [ "$DB" = $TPL ] && exit 0

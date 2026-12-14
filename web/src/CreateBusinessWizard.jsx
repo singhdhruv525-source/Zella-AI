@@ -35,7 +35,7 @@ import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
 import IndustryArt from "./admin/spaces/IndustryArt.jsx";
 import TopTabs from "./ui/TopTabs";
-import { identityOf } from "./admin/spaces/identity.js";
+import { displayIdentity } from "./admin/spaces/identity.js";
 import { WIZARD_HELD } from "./copy/inviteOutcome";
 
 // callOwnerFunction is imported from here by many admin pages; it lives in wizard/api.js.
@@ -661,7 +661,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           scrolls; compact on scroll, numbered dots and the open step's name. */}
       <TopTabs
         tint="ind"
-        tintStyle={{ "--zt-t": identityOf(industry).tint, "--zt-k": identityOf(industry).ink, "--zt-d": identityOf(industry).deep }}
+        tintStyle={{ "--zt-t": displayIdentity(industry).tint, "--zt-k": displayIdentity(industry).ink, "--zt-d": displayIdentity(industry).deep }}
         label="Business setup"
         mark={<IndustryArt identity={industry?.identity} className="zt-art" />}
         eyebrow={`${industry?.name ?? "No industry yet"}${persisted.business.city?.trim() ? `, ${persisted.business.city.trim()}` : ""}`}
@@ -821,7 +821,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             {previewOpen ? "Hide preview" : "Preview"}
           </button>
           <div className="wiz-live-body" id="wiz-live-body">
-            <div className="wiz-live-card" style={{ "--ind-tint": identityOf(industry).tint, "--ind-ink": identityOf(industry).ink }}>
+            <div className="wiz-live-card" style={{ "--ind-tint": displayIdentity(industry).tint, "--ind-ink": displayIdentity(industry).ink }}>
               <IndustryBadge identity={industry?.identity} name={shownName} />
               <div>
                 <small>{industry?.name ?? "No industry yet"}</small>

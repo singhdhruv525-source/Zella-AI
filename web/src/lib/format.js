@@ -1,4 +1,4 @@
-// One place for how numbers, times, phone numbers and time zones read on screen (docs/DESIGN_SYSTEM.md, Writing).
+// One place for how numbers, times, phone numbers and time zones read on screen (docs/WRITING.md, Writing).
 // Each helper returns plain text, or "" when there is no value, so callers choose the empty word
 // (EmptyValue: "None", "Not set" or "Never").
 
