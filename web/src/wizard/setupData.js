@@ -1,6 +1,7 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
 import { emptyTexting, textingFromServer } from "./textingSteps.js";
+import { documentState } from "./ownerDocs.js";
 import { automationDefaultsFor } from "../industryAutomations";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "../onboardingConfig";
 import { voiceSummary } from "../settings/voiceChoices";
@@ -262,6 +263,7 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
   // the documents uploaded so far; none is needed to finish (D-296): the owner verifies their photo ID after the invitation
   const docs = DOCUMENT_KINDS.map((k) => ({ ...k, doc: setup.documents.find((d) => d.kind === k.kind && d.status !== "replaced") })).filter((d) => d.doc);
   const verified = docs.every((d) => d.doc.status === "verified");  // true with none uploaded: nothing waits for review
+  const documents = documentState(docs);
   // a rejected document is never shown as done, though none is needed to finish (CodeAnt on #828)
   const rejected = docs.some((d) => d.doc?.status === "rejected");
 
@@ -298,5 +300,5 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
         : setup.planStatus.state === "error" ? "The saved plan couldn't be checked. Select Try again below."
         : setup.planStatus.saved ? `Version ${setup.planStatus.version} saved` : "Not saved yet: a billing admin reviews and saves it" },
   ];
-  return { rows, verified };
+  return { rows, verified, documents };
 }

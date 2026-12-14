@@ -49,7 +49,7 @@ export function Readiness({ businessId }) {
 
 // progress: stepProgress(...), the same source as the setup rail, so the two agree
 export function ReviewStep({ businessId, setup, industries, goTo, config, docsReady, onRetryPlan, voice, progress = null }) {
-  const { verified } = reviewRows(setup, industries, config, docsReady, voice);
+  const { documents: docState } = reviewRows(setup, industries, config, docsReady, voice);
   const rows = agreedRows(reviewRows(setup, industries, config, docsReady, voice).rows, progress);
   const blocking = rows.filter((row) => row.required && row.state !== "done");
 
@@ -83,7 +83,8 @@ export function ReviewStep({ businessId, setup, industries, goTo, config, docsRe
       <Readiness businessId={businessId} />
       <div className="wiz-note">
         Finishing sends the owner their invitation email. Once it's sent, the workspace becomes active with its industry's modules and words.
-        {setup.documentsAvailable && !verified && <> The documents stay <strong>waiting for review</strong> until an admin marks them verified.</>}
+        {setup.documentsAvailable && docState === "rejected" && <> A document was <strong>rejected</strong>: upload a new one on the Owner step.</>}
+        {setup.documentsAvailable && docState === "waiting" && <> The documents stay <strong>waiting for review</strong> until an admin marks them verified.</>}
         {" "}The AI receptionist stays <strong>off</strong> until its phone number and voice connection are set up and tested,
         and automations stay paused until the business goes live.
       </div>

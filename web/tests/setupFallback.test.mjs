@@ -39,3 +39,19 @@ test("Review's documents row isn't done while an uploaded document is rejected",
   assert.match(src, /const rejected = docs\.some\(\(d\) => d\.doc\?\.status === "rejected"\);/);
   assert.match(src, /\{ key: "owner", title: "Verification documents", ok: !rejected, required: false,\s+failed: rejected,/);
 });
+
+// CodeAnt nitpick on #837 (setupData.js ~264): a rejected document made Review say the documents wait for review. Review
+// says which: rejected, waiting for review, or verified
+test("Review says a rejected document is rejected, not waiting for review", async () => {
+  const { documentState } = await import("../src/wizard/ownerDocs.js");
+  const doc = (status) => ({ doc: { status } });
+  assert.equal(documentState([]), "verified");
+  assert.equal(documentState([doc("verified")]), "verified");
+  assert.equal(documentState([doc("pending_review"), doc("verified")]), "waiting");
+  assert.equal(documentState([doc("pending_review"), doc("rejected")]), "rejected");
+  const review = readFileSync(new URL("../src/wizard/ReviewStep.jsx", import.meta.url), "utf8");
+  assert.match(review, /const \{ documents: docState \} = reviewRows\(/);
+  assert.match(review, /docState === "rejected" && <> A document was <strong>rejected<\/strong>: upload a new one on the Owner step\.<\/>/);
+  assert.match(review, /docState === "waiting" && <> The documents stay <strong>waiting for review<\/strong> until an admin marks them verified\.<\/>/);
+  assert.doesNotMatch(review, /!verified &&/);
+});

@@ -19,3 +19,10 @@ export function docRowStatus(row, doc) {
   if (doc) return STATUS[doc.status] ?? ["neutral", "Status unknown"];
   return row.needed ? ["warning", "Not uploaded yet"] : ["neutral", "Not uploaded"];
 }
+
+// What Review says about the uploaded documents: rejected when one is (never "waiting for review"; CodeAnt nitpick on
+// #837), waiting while one is, else verified (also with none uploaded: nothing waits). docs: [{ doc: { status } }]
+export function documentState(docs) {
+  if (docs.some((d) => d.doc?.status === "rejected")) return "rejected";
+  return docs.every((d) => d.doc?.status === "verified") ? "verified" : "waiting";
+}

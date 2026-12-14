@@ -110,8 +110,10 @@ test("Review never calls a required step Optional: an unsaved required step is N
   assert.deepEqual(agreedRows(rows, progress).map((r) => [r.key, r.state, r.word]), [
     ["receptionist", "notyet", "Not yet"], ["automations", "notyet", "Not yet"], ["team", "optional", "Optional"], ["crm", "optional", "Optional"],
   ]);
-  // a required row of an optional step still follows the rail's word for its step
-  assert.equal(agreedRows([{ key: "integrations", ok: false, required: true }], { integrations: "optional" })[0].state, "optional");
+  // a required row of an optional step (the fallback number) is Not yet when missing, never Optional (CodeAnt nitpick on
+  // #837: finishing needs it); an optional row of that step still follows the rail
+  assert.equal(agreedRows([{ key: "integrations", ok: false, required: true }], { integrations: "optional" })[0].state, "notyet");
+  assert.equal(agreedRows([{ key: "integrations", ok: false }], { integrations: "optional" })[0].state, "optional");
   // without progress the row's own flag decides, as before
   assert.deepEqual(agreedRows([{ key: "receptionist", ok: false }, { key: "plan", ok: false, required: true }], null).map((r) => r.state), ["optional", "notyet"]);
 });

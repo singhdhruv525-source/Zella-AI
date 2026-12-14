@@ -61,7 +61,8 @@ export function agreedRows(rows, progress) {
     const allOk = rows.filter((r) => r.key === row.key).every((r) => r.ok);
     const unsaved = Boolean(progress) && allOk && progress[row.key] !== "done";
     // with progress, Optional only for a step the rail calls optional; a required step not saved yet is Not yet
-    const pending = progress ? (progress[row.key] === "optional" ? "optional" : "notyet") : row.required ? "notyet" : "optional";
+    // a required row is Not yet when missing, even on an optional step (the fallback number; CodeAnt nitpick on #837)
+    const pending = row.required ? "notyet" : progress ? (progress[row.key] === "optional" ? "optional" : "notyet") : "optional";
     const state = row.ok && !unsaved ? "done" : row.failed ? "failed" : pending;
     return { ...row, state, word: ROW_WORD[state] };
   });
