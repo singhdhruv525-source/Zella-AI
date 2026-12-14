@@ -45,3 +45,10 @@ test("the setup screen draws the stepper with a nav named Setup steps, buttons w
   const wiz = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
   assert.match(wiz, /<SetupStepper groups=\{groups\} disabled=\{saving\} onPick=\{\(it\) => request\(it\.index\)\} \/>/);
 });
+
+test("Setup steps: on a narrow screen each step stays in its column, so a long name never overlaps the next one (CodeAnt on #819)", () => {
+  const s = readFileSync(new URL("../src/wizard/SetupStepper.jsx", import.meta.url), "utf8");
+  // the button fills its column and no wider; a word longer than the column wraps inside it
+  assert.match(s, /className="tw:relative tw:flex tw:w-full tw:min-w-0 tw:min-h-11 tw:flex-col/);
+  assert.match(s, /tw:text-sm tw:leading-tight tw:\[overflow-wrap:anywhere\] tw:hyphens-auto/);
+});

@@ -25,11 +25,11 @@ export default function SetupStepper({ groups, onPick, disabled }) {
             )}
             <button type="button" disabled={disabled || g.locked} onClick={() => g.target && onPick(g.target)}
               aria-current={g.state === "current" ? "step" : undefined} aria-label={`${g.name}: ${groupNote(g)}`}
-              className="tw:relative tw:flex tw:min-h-11 tw:flex-col tw:items-center tw:gap-1.5 tw:rounded-[var(--zella-radius-control)] tw:bg-transparent tw:px-1 tw:py-1.5 tw:disabled:cursor-default">
+              className="tw:relative tw:flex tw:w-full tw:min-w-0 tw:min-h-11 tw:flex-col tw:items-center tw:gap-1.5 tw:rounded-[var(--zella-radius-control)] tw:bg-transparent tw:px-1 tw:py-1.5 tw:disabled:cursor-default">
               <span aria-hidden="true" className={`tw:flex tw:size-7 tw:items-center tw:justify-center tw:rounded-full tw:text-xs tw:font-semibold ${DOT[g.state]}`}>
                 {g.state === "done" ? <Icon name="check" size="sm" /> : g.state === "attention" ? "!" : i + 1}
               </span>
-              <span className={`tw:text-sm tw:leading-tight ${g.state === "todo" ? "tw:text-muted-foreground" : "tw:font-medium tw:text-foreground"}`}>{g.name}</span>
+              <span className={`tw:text-sm tw:leading-tight tw:[overflow-wrap:anywhere] tw:hyphens-auto ${g.state === "todo" ? "tw:text-muted-foreground" : "tw:font-medium tw:text-foreground"}`}>{g.name}</span>
               <span className="tw:text-xs tw:text-muted-foreground tw:max-sm:hidden">{groupNote(g)}</span>
             </button>
           </li>
