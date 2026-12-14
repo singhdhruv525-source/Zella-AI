@@ -36,7 +36,8 @@ export function orderActions(row, { you, owner, manage, blocked }) {
 // active number of its own is done whatever the orders say. Each step is [title, detail, done|current|attention|todo].
 const CLOSED = { rejected: "The last request was rejected.", cancelled: "The last request was canceled.", failed: "The last purchase failed at Telnyx." };
 export function businessNumberProgress({ businessId, orders, numbers }) {
-  const nums = Array.isArray(numbers) ? numbers : [];
+  // only the business's own (main location's) numbers: one of another location says main: false (CodeAnt on #829)
+  const nums = (Array.isArray(numbers) ? numbers : []).filter((n) => n?.main !== false);
   const active = nums.find((n) => n?.status === "active");
   const mine = (Array.isArray(orders) ? orders : []).filter((o) => o?.kind === "purchase" && o.business_id === businessId)
     .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));

@@ -29,3 +29,11 @@ test("the picker is offered only to an admin who can order numbers, and says so 
   assert.match(src, /\{p\.canAsk && !blocked && canOrder === false && \(/);
   assert.match(src, /An admin who can manage phone numbers asks for the number here\./);
 });
+
+// CodeAnt on #829: in setup (no numbers given), the panel reads the business's numbers itself, so a number assigned by
+// hand is seen and no second one is asked for
+test("without numbers given, the panel reads the business's own numbers", () => {
+  assert.match(src, /callOwnerFunction\("business_detail", \{ businessId \}\)/);
+  assert.match(src, /setReadNumbers\(d\?\.numbers\?\.available && Array\.isArray\(d\.numbers\.rows\) \? d\.numbers\.rows : undefined\)/);
+  assert.match(src, /businessNumberProgress\(\{ businessId, orders: o\?\.orders, numbers: numbers \?\? readNumbers \}\)/);
+});

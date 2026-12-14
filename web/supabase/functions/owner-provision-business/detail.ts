@@ -623,7 +623,7 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
         (d) => ({ plan: planView(((d as Row[]) ?? [])[0] ?? null, can.has(PRICES_PERMISSION)), pricesShown: can.has(PRICES_PERMISSION) })),
       optional(() => admin.from("billing_periods").select("id, period_start, period_end, is_trial").eq("business_id", businessId)
         .order("period_start", { ascending: false }).limit(3), (d) => ({ rows: (d as Row[]) ?? [] })),
-      optional(() => admin.from("business_phone_numbers").select("id, e164, label, status, created_at").eq("business_id", businessId)
+      optional(() => admin.from("business_phone_numbers").select("id, e164, label, status, created_at, location_id").eq("business_id", businessId)
         .order("created_at", { ascending: false }).limit(DETAIL_LIMITS.numbers), (d) => ({ rows: (d as Row[]) ?? [] })),
       optional(() => admin.from("platform_alerts").select("id, kind, severity, title, status, occurrences, last_seen_at", { count: "exact" })
         .eq("business_id", businessId).neq("status", "resolved").order("last_seen_at", { ascending: false }).limit(DETAIL_LIMITS.alerts),
@@ -657,6 +657,16 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
       optional(() => admin.rpc("zella_business_connections", { p_business_ids: [businessId] }),
         (d) => ({ state: (Array.isArray(d) ? d[0] : null) ?? null })),
     ]);
+
+  // each number says whether it is the main location's (the business's own number, CodeAnt on #829): a number of another
+  // location is not. Without the main location read, every number counts as before.
+  if (numbers.available && numbers.rows.some((r) => r.location_id)) {
+    const main = await optional(() => admin.from("locations").select("id").eq("business_id", businessId).eq("is_main", true).maybeSingle(),
+      (d) => ({ id: ((d as Row | null)?.id as string | undefined) ?? null }));
+    numbers.rows = numbers.rows.map((r) => ({ ...r, main: !r.location_id || !main.available || !main.id || r.location_id === main.id }));
+  } else if (numbers.available) {
+    numbers.rows = numbers.rows.map((r) => ({ ...r, main: true }));
+  }
 
   const period = periods.available ? currentPeriod(periods.rows, now) : null;
   const buckets = period

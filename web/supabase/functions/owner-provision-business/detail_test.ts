@@ -362,3 +362,21 @@ Deno.test("business_detail: alerts.countExact is true when the database counted,
   assertEquals(alertsView([{ id: "a" }], null).count, 1);
   assertEquals(alertsView([{ id: "a" }], 7), { rows: [{ id: "a" }], count: 7, countExact: true });
 });
+
+// CodeAnt on #829: a number that belongs to another location is not the business's own (main) number
+Deno.test("business_detail: each number says whether it is the main location's", async () => {
+  const rows: Rows = { ...V2_ROWS, business_phone_numbers: [
+    { id: "n1", e164: "+15550100100", status: "active", location_id: "loc-b" },
+    { id: "n2", e164: "+15550100111", status: "active", location_id: "loc-main" },
+    { id: "n3", e164: "+15550100122", status: "pending", location_id: null },
+  ], locations: [{ id: "loc-main" }] };
+  const { client, queries } = fakeAdmin(rows);
+  const out = await businessDetail(client, BIZ, new Set(["businesses.view"]), deps);
+  assertEquals(out.numbers.rows.map((r: Record<string, unknown>) => [r.id, r.main]), [["n1", false], ["n2", true], ["n3", true]]);
+  assert(queries.find((q) => q.table === "business_phone_numbers")?.select?.includes("location_id"));
+  const loc = queries.find((q) => q.table === "locations");
+  assert(loc?.filters.some((f) => f[0] === "eq" && f[1] === "is_main" && f[2] === true));
+  // without the main location read, every number counts as before
+  const blind = await businessDetail(fakeAdmin(rows, ["locations"]).client, BIZ, new Set(["businesses.view"]), deps);
+  assertEquals(blind.numbers.rows.map((r: Record<string, unknown>) => r.main), [true, true, true]);
+});

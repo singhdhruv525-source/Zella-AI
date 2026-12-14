@@ -52,6 +52,14 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
   const [tick, setTick] = useState(0);
   // searching and asking need telephony.manage (providers.ts), which setup's own permission doesn't imply (CodeAnt on #829)
   const [canOrder, setCanOrder] = useState(null);
+  // in setup no numbers are given: the business's own are read here, so a number assigned by hand is seen (CodeAnt on #829)
+  const [readNumbers, setReadNumbers] = useState(undefined);
+  useEffect(() => {
+    if (!businessId || numbers !== undefined) return undefined;
+    let off = false;
+    callOwnerFunction("business_detail", { businessId }).then((d) => { if (!off) setReadNumbers(d?.numbers?.available && Array.isArray(d.numbers.rows) ? d.numbers.rows : undefined); }, () => {});
+    return () => { off = true; };
+  }, [businessId, numbers, tick]);
   useEffect(() => {
     let off = false;
     callOwnerFunction("me_admin").then((m) => { if (!off) setCanOrder(isPlatformOwner(m) || Boolean(m?.permissions?.includes("telephony.manage"))); }, () => { if (!off) setCanOrder(false); });
@@ -75,7 +83,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
   }
   const o = load.data;
   const blocked = ordersBlocked(o);
-  const p = businessNumberProgress({ businessId, orders: o?.orders, numbers });
+  const p = businessNumberProgress({ businessId, orders: o?.orders, numbers: numbers ?? readNumbers });
   const shown = found && found.area === area ? found.rows : null;
 
   async function search() {
