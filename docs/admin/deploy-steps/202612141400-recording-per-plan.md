@@ -27,7 +27,10 @@ answered "not available", and nothing is marked).
 **What changes the moment it is applied:** while `recording_legal_approved` is off (production today), no business
 records, as now, and **no new call transcript is kept for any business**: each new call's transcript is replaced by
 "Not kept. Call transcripts are off for this business." and no AI call summary is queued from it. The opening changes
-for every business at once to the approved wording (without the recording sentence). Apply it together with, or just
+at once to the approved wording (without the recording sentence) for every English or Spanish business with no saved
+greeting of its own (the language list's default opening counts as none). A business with a saved greeting keeps its
+own words: any recording line in it is removed, the AI sentence is added when missing, and the recording sentence
+counsel approved is added only while recording is on (`zella_call_greeting`). Apply it together with, or just
 before, the separate step that turns on the legal switch, if transcripts should keep flowing.
 
 1. Before (read only): `select md5(pg_get_functiondef(p)) from unnest(array['public.zella_recording_effective(uuid)'::regprocedure, 'public.zella_call_greeting(uuid,text)'::regprocedure, 'public.zella_assistant_config(uuid)'::regprocedure, 'public.zella_recording_legal_set(uuid,boolean,text,text)'::regprocedure, 'public.zella_recording_setting_guard()'::regprocedure, 'public.zella_recording_policies(uuid)'::regprocedure]) p;`

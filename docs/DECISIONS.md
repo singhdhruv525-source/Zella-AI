@@ -1727,7 +1727,8 @@ which were under "More settings"). Each part saves on its own: `zella_setup_save
 it saved ("integrations" or "connections"), Connections carrying the spam settings; a save with no part (an older
 screen) works as before (`sql/zella_setup_parts.sql`, built, not applied). On/off switches there are coral (the
 palette). Phone number stays marked optional for now: making it required would change where existing drafts reopen;
-finishing setup still needs the number and the fallback number (agent's call, named to the owner).
+finishing setup needs no Zella Voice number, only a valid fallback number saved (E.164, not the forwarded
+line; `finishBlockers` and `setupProblems`, REQ-BIL-34) (agent's call, named to the owner).
 _(14 Dec 2026; Decided; rules: ARC-2, UX-7, UX-14; built, not applied)_
 
 ### D-303
