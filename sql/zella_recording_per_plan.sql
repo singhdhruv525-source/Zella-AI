@@ -113,13 +113,13 @@ begin
   -- new functions: absent, or exactly this file's
   for f in select * from (values
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'),
-      ('public.zella_recording_calls_trg()', '2e09dc0942f139cc522e57c06a5eafd7'),
+      ('public.zella_recording_calls_trg()', '802ab87f341e391d68256a93f0b40c8e'),
       ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'),
       ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'),
       ('public.zella_recording_disclosure_gaps(uuid)', 'f4fa65d7d779f640d2515b75a22000fc'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5'),
-      ('public.zella_call_recording_optout(text,uuid)', '74bce85c880e9e4dae45f85c082cebfe'),
+      ('public.zella_call_recording_optout(text,uuid)', '570deee186fc59f42127bd2c38c1073d'),
       ('public.zella_call_opening(uuid,text)', '6383b035ae4c5f70ff51bd9b8f321bb8'), ('public.zella_language_switch_prompt(uuid)', '4cbb01ee41001b7d6ba6e51be57d8a31'),
       ('public.zella_opening_seconds(uuid)', '0e7ce7094c391d75f82742c4a384b3e6')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
@@ -544,14 +544,23 @@ begin
   if new.business_id is null then return new; end if;
   if nullif(btrim(coalesce(new.external_call_id, '')), '') is not null then
     -- one at a time with zella_call_recording_optout for this call, so a report and a request not to be recorded saved
-    -- at the same moment never miss each other (CodeAnt on #826)
-    perform pg_advisory_xact_lock(hashtextextended('zella_call_recording_optout:' || new.business_id::text || ':' || new.external_call_id, 0));
+    -- at the same moment never miss each other (CodeAnt on #826). Only where the opt-out's update can't see the row
+    -- yet: a new call, or a call id set or changed now. There no call row lock comes first (the opt-out takes this lock,
+    -- then the row; a report here holds no row the opt-out can wait for). Any other update already holds the call's row
+    -- before this trigger runs, and that row lock alone orders it with the opt-out's update, so taking this lock there
+    -- would wait on it in reverse (deadlock, CodeAnt 4921757470)
+    if tg_op = 'INSERT' or old.external_call_id is distinct from new.external_call_id then
+      perform pg_advisory_xact_lock(hashtextextended('zella_call_recording_optout:' || new.business_id::text || ':' || new.external_call_id, 0));
+    end if;
     -- the caller asked not to be recorded (zella_call_recording_optout, owner 14 Dec 2026): nothing of this call is
     -- kept, whenever its report arrives; a short placeholder stays, so missed call detection and AI summaries behave as
     -- before; Vapi's own copy is queued for deletion as soon as the call has ended
     if exists (select 1 from public.call_recording_optouts o where o.business_id = new.business_id and o.provider_call_id = new.external_call_id) then
       if nullif(btrim(coalesce(new.transcript, '')), '') is not null and new.transcript not in (v_not_kept, v_asked, v_short) then new.transcript := v_asked; end if;
       new.recording_url := null;
+      -- nor the call's summary, an AI summary of the call (D-294; CodeAnt 4921757488): a placeholder, never empty, so the
+      -- hourly check for finished calls without a summary (zella_verify_calls) doesn't alert on it
+      new.summary := v_asked;
       if new.ended_at is not null then perform public.zella_queue_provider_deletion(new.business_id, new.external_call_id, 'caller_opt_out'); end if;
       -- nor an AI summary from a transcript kept before (CodeAnt on #826)
       if tg_op = 'UPDATE' then delete from public.call_insights i where i.call_id = new.id; end if;
@@ -569,6 +578,8 @@ begin
       v_r := nullif(btrim(coalesce(new.recording_url, '')), '') is not null;
       if v_t then new.transcript := v_short; end if;
       new.recording_url := null;
+      -- nor the call's summary (CodeAnt 4921757488)
+      if nullif(btrim(coalesce(new.summary, '')), '') is not null and new.summary not in (v_not_kept, v_asked, v_short) then new.summary := v_short; end if;
       if (v_t or v_r) and nullif(btrim(coalesce(new.external_call_id, '')), '') is not null then
         perform public.zella_queue_provider_deletion(new.business_id, new.external_call_id, 'opening_not_finished');
       end if;
@@ -589,7 +600,7 @@ begin
   return new;
 end $function$;
 drop trigger if exists zella_calls_recording_plan on public.calls;
-create trigger zella_calls_recording_plan before insert or update of transcript, recording_url, external_call_id, ended_at, duration_seconds on public.calls
+create trigger zella_calls_recording_plan before insert or update of transcript, recording_url, summary, external_call_id, ended_at, duration_seconds on public.calls
   for each row execute function public.zella_recording_calls_trg();
 
 -- 9. the caller asks not to be recorded (owner, 14 Dec 2026, option a): the receptionist's do_not_record tool, answered
@@ -617,16 +628,22 @@ begin
     return jsonb_build_object('ok', false, 'status', 'not_verified', 'say', v_no);
   end if;
   -- one at a time with the calls trigger for this call (CodeAnt on #826): a report being saved now is waited for, so
-  -- the update below sees it; a report saved after this commits sees the mark
+  -- the update below sees it; a report saved after this commits sees the mark. The order is always this lock, then the
+  -- call's row (the update below); the trigger takes this lock only where it holds no call row (CodeAnt 4921757470)
   perform pg_advisory_xact_lock(hashtextextended('zella_call_recording_optout:' || p_business_id::text || ':' || v_call, 0));
+  -- then the call's row, whatever it holds yet: a report updating it waits for this request and then sees the mark (the
+  -- trigger takes no lock of its own there); a report holding it now is waited for, and holds no lock this waits on
+  perform 1 from public.calls c where c.business_id = p_business_id and c.external_call_id = v_call order by c.id for update;
   insert into public.call_recording_optouts (business_id, provider_call_id) values (p_business_id, v_call) on conflict do nothing;
   v_new := found;
   -- anything this call already kept goes (zella_recording_calls_trg puts the placeholder in), and an AI summary still
   -- waiting to read its transcript is not made
   with u as (
-    update public.calls c set transcript = case when nullif(btrim(coalesce(c.transcript, '')), '') is null then c.transcript else v_asked end, recording_url = null
+    update public.calls c set transcript = case when nullif(btrim(coalesce(c.transcript, '')), '') is null then c.transcript else v_asked end, recording_url = null,
+           summary = v_asked
      where c.business_id = p_business_id and c.external_call_id = v_call
-       and (c.recording_url is not null or (nullif(btrim(coalesce(c.transcript, '')), '') is not null and c.transcript not in (v_not_kept, v_asked, v_short)))
+       and (c.recording_url is not null or (nullif(btrim(coalesce(c.transcript, '')), '') is not null and c.transcript not in (v_not_kept, v_asked, v_short))
+            or (nullif(btrim(coalesce(c.summary, '')), '') is not null and c.summary not in (v_not_kept, v_asked, v_short)))
     returning c.id)
   select coalesce(array_agg(id), '{}') into v_ids from u;
   -- and nothing an AI made, or is making, from its transcript: a summary waiting, being made (its worker's answer then
@@ -740,14 +757,14 @@ do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '2e09dc0942f139cc522e57c06a5eafd7'),
+      ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '802ab87f341e391d68256a93f0b40c8e'),
       ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '2cc00ed075753beeecaf4cd9bca80cfc'),
       ('public.zella_call_greeting(uuid,text)', 'a399adfa1e2d372fa90c24fc6f05abe5'), ('public.zella_assistant_config(uuid)', '8855b416528f1a50618d982fb5ac77cf'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '094b114e5a1eb19fc3e6c8e78b28b9e5'), ('public.zella_recording_setting_guard()', '3afcbcb428b092af5bb5aab69bda972d'),
       ('public.zella_recording_policies(uuid)', '50ae7f5ab6a9ef4e3e2f7d388c0903bb'), ('public.zella_recording_disclosure_gaps(uuid)', 'f4fa65d7d779f640d2515b75a22000fc'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5'),
-      ('public.zella_call_recording_optout(text,uuid)', '74bce85c880e9e4dae45f85c082cebfe'),
+      ('public.zella_call_recording_optout(text,uuid)', '570deee186fc59f42127bd2c38c1073d'),
       ('public.zella_call_opening(uuid,text)', '6383b035ae4c5f70ff51bd9b8f321bb8'), ('public.zella_language_switch_prompt(uuid)', '4cbb01ee41001b7d6ba6e51be57d8a31'),
       ('public.zella_opening_seconds(uuid)', '0e7ce7094c391d75f82742c4a384b3e6')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then

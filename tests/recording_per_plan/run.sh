@@ -243,6 +243,9 @@ chk "audited once" "$(q "select count(*) from public.audit_logs where action = '
 q "insert into public.calls (business_id, direction, status, external_call_id, recording_url, transcript, summary, started_at, ended_at)
    values ('$NOVA', 'inbound', 'completed', 'opt-1', 'https://recordings.example.com/o1.wav', $LONG, 'Asked about a haircut.', now() - interval '5 minutes', now())" > /dev/null
 chk "report after the mark: no transcript kept" "$(q "select transcript from public.calls where external_call_id = 'opt-1'")" "$ASKED"
+chk "report after the mark: no call summary kept" "$(q "select summary from public.calls where external_call_id = 'opt-1'")" "$ASKED"
+q "update public.calls set summary = 'Wants a haircut on Saturday.' where external_call_id = 'opt-1'" > /dev/null
+chk "a summary written later to a marked call is not kept" "$(q "select summary from public.calls where external_call_id = 'opt-1'")" "$ASKED"
 chk "report after the mark: no recording link kept" "$(q "select coalesce(recording_url, 'none') from public.calls where external_call_id = 'opt-1'")" none
 chk "report after the mark: no AI summary queued from it" "$(q "select count(*) from public.call_insights i join public.calls c on c.id = i.call_id where c.external_call_id = 'opt-1'")" 0
 q "update public.calls set transcript = $LONG, recording_url = 'https://recordings.example.com/o1b.wav' where external_call_id = 'opt-1'" > /dev/null
@@ -262,7 +265,9 @@ optout test-opt-4 "$NOVA" > /dev/null; optout test-opt-5 "$NOVA" > /dev/null
 chk "a summary being made when the caller asked: removed" "$(q "select count(*) from public.call_insights where call_id = '$CO4'")" 0
 chk "its worker's answer is not saved" "$(srv "select public.zella_save_call_insight('$CO4', '{\"summary\": \"Wants a haircut.\", \"intent\": \"book_appointment\"}')::text")" '{"saved": false, "reason": "not_waiting"}'
 chk "a summary already made from the transcript: removed" "$(q "select count(*) from public.call_insights where call_id = '$CO5'")" 0
-chk "mark after the report: the call's status and summary stay" "$(col "$CO2" "status || ' / ' || summary")" "completed / Asked about a haircut."
+# the call's summary, an AI summary of the call copied onto it, goes too (D-294; CodeAnt 4921757488); a placeholder,
+# so the hourly check for finished calls without a summary doesn't raise an alert for it
+chk "mark after the report: the status stays, the call's summary is not kept" "$(col "$CO2" "status || ' / ' || summary")" "completed / $ASKED"
 # an unmarked call of the same business is unchanged
 CO3=$(call "$NOVA" opt-3 "'https://recordings.example.com/o3.wav'" "$LONG")
 chk "an unmarked call keeps its transcript and recording link" "$(col "$CO3" "left(transcript, 20) || ' / ' || recording_url")" "Caller: I would like / https://recordings.example.com/o3.wav"
@@ -289,6 +294,29 @@ q "insert into public.calls (business_id, direction, status, external_call_id, r
 chk "a report saved while the request is being saved: nothing kept" "$(q "select transcript || ' / ' || coalesce(recording_url, 'none') from public.calls where external_call_id = 'race-2'")" "$ASKED / none"
 chk "both are queued for deletion at Vapi" "$(pd race-1)$(pd race-2)" "caller_opt_out:queuedcaller_opt_out:queued"
 
+# a report updating the call (its row locked first) while the request not to be recorded is saved: neither waits on
+# the other in reverse, so no deadlock, and nothing is kept (CodeAnt 4921757470)
+served "$NOVA" dl-1
+q "insert into public.calls (business_id, direction, status, external_call_id, recording_url, transcript, started_at, ended_at)
+   values ('$NOVA', 'inbound', 'completed', 'dl-1', 'https://recordings.example.com/d1.wav', $LONG, now() - interval '5 minutes', now())" > /dev/null
+dlog=$(mktemp)
+( "${P[@]}" -d "$DB" -c "begin" -c "select 1 from public.calls where external_call_id = 'dl-1' for update" -c "select pg_sleep(1.5)" \
+    -c "update public.calls set transcript = $LONG || ' Again.' where external_call_id = 'dl-1'" -c "commit" > "$dlog" 2>&1 ) &
+racer=$!; sleep 0.5
+v=$("${P[@]}" -d "$DB" -c "set role service_role" -c "select public.zella_call_recording_optout('dl-1', '$NOVA')::text" 2>&1); wait "$racer"
+[[ "$v$(cat "$dlog")" != *deadlock* && "$v" == *noted* ]] && ok "a report holding the call and a request at the same moment: no deadlock" || bad "deadlock: $(echo "$v $(cat "$dlog")" | grep -m1 -E 'ERROR|deadlock')"
+rm -f "$dlog"
+chk "and nothing of that call is kept" "$(q "select transcript || ' / ' || coalesce(recording_url, 'none') from public.calls where external_call_id = 'dl-1'")" "$ASKED / none"
+
+# the request saved during the call (its row there, nothing kept yet) and the end of call report at the same moment:
+# the report waits for the request, then sees the mark
+served "$NOVA" dl-2
+q "insert into public.calls (business_id, direction, status, external_call_id, started_at) values ('$NOVA', 'inbound', 'answered', 'dl-2', now() - interval '5 minutes')" > /dev/null
+( "${P[@]}" -d "$DB" -c "begin" -c "set role service_role" -c "select public.zella_call_recording_optout('dl-2', '$NOVA')" -c "select pg_sleep(1.5)" -c "commit" > /dev/null 2>&1 ) &
+racer=$!; sleep 0.5
+q "update public.calls set transcript = $LONG, recording_url = 'https://recordings.example.com/d2.wav', summary = 'Asked about a haircut.', status = 'completed', ended_at = now() where external_call_id = 'dl-2'" > /dev/null; wait "$racer"
+chk "a report saved while a request made during the call is being saved: nothing kept" "$(q "select transcript || ' / ' || coalesce(recording_url, 'none') || ' / ' || summary from public.calls where external_call_id = 'dl-2'")" "$ASKED / none / $ASKED"
+
 # a call that ended before the opening finished keeps nothing (owner, 14 Dec 2026): the opening at 2 words a second
 chk "the opening's length: $EN_REC at 2 words a second" "$(q "select public.zella_opening_seconds('$NOVA')")" 14
 short() { # business, id, seconds, direction
@@ -298,6 +326,9 @@ CS1=$(short "$NOVA" short-1 10)
 chk "a 10 second call (opening 14 seconds): no transcript or recording link kept" "$(col "$CS1" "transcript || ' / ' || coalesce(recording_url, 'none')")" "Not kept. The call ended before the opening finished. / none"
 chk "its Vapi copy is queued for deletion straight away" "$(pd short-1)" "opening_not_finished:queued"
 chk "no AI summary from it" "$(q "select count(*) from public.call_insights where call_id = '$CS1'")" 0
+CS6=$(q "insert into public.calls (business_id, direction, status, external_call_id, transcript, summary, started_at, ended_at, duration_seconds)
+     values ('$NOVA', 'inbound', 'completed', 'short-6', $LONG, 'Asked about a haircut.', now() - interval '8 seconds', now(), 8) returning id" | head -1)
+chk "a call cut short keeps no call summary either" "$(col "$CS6" summary)" "Not kept. The call ended before the opening finished."
 CS2=$(short "$NOVA" short-2 14)
 chk "a call as long as the opening keeps its transcript" "$(col "$CS2" "left(transcript, 20)")" "Caller: I would like"
 chk "and is not queued" "$(pd short-2)" none
@@ -453,9 +484,11 @@ chk "nothing undone from a changed archive" "$(defs)" "$pre"
 chk "the Spanish wording cleared before the rollback" "$(approve_es "")" ""
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back again" || bad "second rollback: $(echo "$out" | grep -m1 ERROR)"
-chk "the rollback keeps the callers' requests not to be recorded (DB-4)" "$(q "select count(*) from public.call_recording_optouts")" 7
+# 9 requests: the 7 above, and dl-1 and dl-2 (the two at the same moment as a report)
+chk "the rollback keeps the callers' requests not to be recorded (DB-4)" "$(q "select count(*) from public.call_recording_optouts")" 9
 q "drop table public.call_recording_optouts" > /dev/null
-chk "the rollback keeps the deletion reasons while a deletion uses them (DB-4)" "$(q "select count(*) from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')")" 8
+# 11 deletions: the 8 above, and short-6, dl-1 and dl-2
+chk "the rollback keeps the deletion reasons while a deletion uses them (DB-4)" "$(q "select count(*) from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')")" 11
 q "delete from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')" > /dev/null
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back once they are gone" || bad "rollback after deletions: $(echo "$out" | grep -m1 ERROR)"
 chk "after the rollback every definition is exactly as before" "$(defs)" "$base"
