@@ -49,6 +49,8 @@ q "insert into auth.users (id, email, invited_at) values ('$OWNER', 'owner@model
      ('voice_llm_model', 'model-b', 'Test list', '$OWNER'), ('voice_llm_model', 'model-c', 'Test list', '$OWNER');" > /dev/null || { echo "FAIL fixtures"; ZCLAIM_STATUS=1; exit 1; }
 for e in "model-default:true" "model-a:true" "model-b:false"; do IFS=: read -r v p <<< "$e"
   q "select public.zella_ai_model_eval_record('voice_llm_model', '$v', $p, 10, case when $p then 0 else 2 end, 'test run')" > /dev/null || bad "eval $v"; done
+# as Supabase does: new tables in public get every privilege for its roles unless a file takes them away
+q "alter default privileges in schema public grant all on tables to anon, authenticated, service_role" > /dev/null
 base_cfg=$(cfg_md5)
 
 chk "before: no per business model (the gap)" "$(q "select to_regprocedure('public.zella_business_model_save(uuid,text,text)') is null")" t
@@ -76,6 +78,7 @@ v=$(g "$OWNER"); [[ "$v" == *'"provider": "anthropic"'* && "$v" == *'"can_edit":
 v=$(g "$MEMBER"); [[ "$v" == *NOT_ALLOWED* ]] && ok "the business's own owner can't read it" || bad "member get $v"
 v=$("${P[@]}" -d "$DB" -c "set role anon" -c "select public.zella_business_model_get('$BIZ')" 2>&1 | tail -1); [[ "$v" == *"permission denied"* ]] && ok "anonymous can't call it" || bad "anon $v"
 v=$("${P[@]}" -d "$DB" -c "set role authenticated" -c "select public.zella_business_model_effective('$BIZ')" 2>&1 | tail -1); [[ "$v" == *"permission denied"* ]] && ok "signed in people can't call the server only part" || bad "effective $v"
+v=$("${P[@]}" -d "$DB" -c "set role service_role" -c "insert into public.business_ai_models (business_id, model, reason) values ('$BIZ2', 'model-a', 'Skipping the owner check')" 2>&1 | tail -1); [[ "$v" == *"permission denied"* ]] && ok "the server key can't write a choice directly (only through the owner checked save)" || bad "service_role write $v"
 v=$("${P[@]}" -d "$DB" -c "set role authenticated" -c "select * from public.business_ai_models" 2>&1 | tail -1); [[ "$v" == *"permission denied"* ]] && ok "the table is not readable directly" || bad "table $v"
 
 q "select public.zella_ai_model_eval_record('voice_llm_model', 'model-a', false, 10, 3, 'later run')" > /dev/null

@@ -65,6 +65,9 @@ create table if not exists public.business_ai_models (
 comment on table public.business_ai_models is 'Each business''s own receptionist AI model, chosen by a Zella Voice owner (sql/zella_business_ai_model.sql): server only';
 alter table public.business_ai_models enable row level security;
 revoke all on table public.business_ai_models from public, anon, authenticated;
+-- like ai_model_choices: the server key reads only; a choice is written only by zella_business_model_save (owner checked, audited)
+revoke insert, update, delete, truncate, references, trigger on table public.business_ai_models from service_role;
+grant select on table public.business_ai_models to service_role;
 
 CREATE OR REPLACE FUNCTION public.zella_business_model_effective(p_business uuid)
  RETURNS text
