@@ -33,7 +33,7 @@ import { api as locationsApi } from "./business/locationsApi";
 import { locationsAfterRead, locationsNotice, locationsStepShown, locationsStepState } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
 import { fallbackSaved } from "./wizard/fallback.js";
-import { agreedRows, doneCount, finishBlockers, liveUpdateWords, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
+import { agreedRows, doneCount, finishBlockers, liveUpdateWords, pendingAfterCheck, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
 import { Button } from "@/components/ui/button";
@@ -594,6 +594,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     leaveTo(to);
   };
   const saveAndLeave = () => {
+    // the step's checks first: one that stops the save keeps the dialog open, with where the admin was going and why
+    const problem = validate();
+    const next = pendingAfterCheck(pending, problem);
+    if (next) { setShowErrors(true); setPending(next); return; }
     const to = pendingIndex(pending);
     setPending(null);
     // A new business gets its id from the first save; "close" then goes back to the list.
@@ -822,7 +826,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
           {dirty && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
           {pending && (
-            <UnsavedConfirm stepLabel={STEPS[step].label} closing={pending.to === "close"}
+            <UnsavedConfirm stepLabel={STEPS[step].label} closing={pending.to === "close"} problem={pending.problem}
               onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
           )}
 
