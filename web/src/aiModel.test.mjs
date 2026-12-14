@@ -28,6 +28,11 @@ assert.equal(modelStatus(data), "Calls use model-a, chosen for this business.");
 assert.equal(modelStatus({ ...data, chosen: null }), "Calls use the platform default (model-default).");
 assert.match(modelStatus({ ...data, chosen_in_use: false }), /^model-a was chosen for this business but is not in use: .* Calls use the platform default \(model-default\)\.$/);
 assert.match(modelStatus({ default: null, chosen: null }), /No platform model is set yet/);
+// CodeAnt on #827: a chosen model not in use, with no platform default, never claims calls use a default
+const orphan = modelStatus({ default: null, chosen: "model-a", chosen_in_use: false });
+assert.match(orphan, /^model-a was chosen for this business but is not in use: /);
+assert.match(orphan, /No platform model is set either, so calls can't use one\. Set it under AI and phone\.$/);
+assert.doesNotMatch(orphan, /Calls use/);
 
 assert.match(modelError(new Error("OWNER_REQUIRED")), /Only a Zella Voice owner/);
 assert.match(modelError({ message: "NEEDS_PASSING_EVAL" }), /no passing test calls/);

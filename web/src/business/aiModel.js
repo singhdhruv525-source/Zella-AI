@@ -34,7 +34,8 @@ export function modelStatus(data) {
   const defText = def ? `the platform default (${def})` : "the platform default";
   if (!data?.chosen) return def ? `Calls use ${defText}.` : "No platform model is set yet, so calls can't use one. Set it under AI and phone.";
   if (data.chosen_in_use) return `Calls use ${data.chosen}, chosen for this business.`;
-  return `${data.chosen} was chosen for this business but is not in use: its latest test calls failed or it was taken off the list. Calls use ${defText}.`;
+  const why = `${data.chosen} was chosen for this business but is not in use: its latest test calls failed or it was taken off the list.`;
+  return def ? `${why} Calls use ${defText}.` : `${why} No platform model is set either, so calls can't use one. Set it under AI and phone.`;
 }
 
 const REFUSALS = {
