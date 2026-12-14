@@ -7,7 +7,8 @@ const src = readFileSync(new URL("../src/admin/ApprovalPopup.jsx", import.meta.u
 // CodeAnt on #822: a reread every 2 minutes or on focus can't change which request an open confirm decides
 test("the confirm keeps the request it was opened for, and decides that one", () => {
   assert.match(src, /setConfirm\(\{ approve: false, card \}\)/);
-  assert.match(src, /setConfirm\(\{ approve: true, card \}\)/);
+  // Approve keeps the same request, with a number order's full number added (orderConfirm.js)
+  assert.match(src, /setConfirm\(\{ approve: true, card: await withOrderNumber\(card, callOwnerFunction\) \}\)/);
   assert.match(src, /onConfirm=\{\(v\) => decide\(confirm\.card, confirm\.approve, v\)\}/);
   assert.match(src, /const decide = async \(c, approve, \{ reason, word \}\) => \{/);
   assert.match(src, /const body = \{ id: c\.id, approve, reason \};/);

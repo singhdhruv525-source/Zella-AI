@@ -9,6 +9,7 @@ import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St, Tile } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { resultText } from "./decideResult.js";
+import { withOrderNumber } from "./orderConfirm.js";
 import { addDays, viewerZone, zoneDay, zoneMidnight } from "../../lib/time";
 
 const DAY = 86400000;
@@ -91,6 +92,7 @@ function Outage({ health, go }) {
 function Waiting({ items, total, viewer, ctx }) {
   const [at, setAt] = useState(0);
   const [dialog, setDialog] = useState(null);
+  const [opening, setOpening] = useState(false);
   if (!items.length) return null;
   const i = Math.min(at, items.length - 1);
   const card = waitingCard(items[i], { me: viewer, now: Date.parse(ctx.today.data?.as_of) || 0 });
@@ -98,9 +100,15 @@ function Waiting({ items, total, viewer, ctx }) {
   const decide = async (c, approve, { reason, word }) => {
     const body = { id: c.id, approve, reason };
     if (c.decide === "live_switch_decide") body.confirm = word;
+    if (c.decide === "number_order_decide") body.confirm = c.e164;
     const r = await callOwnerFunction(c.decide, body);
     ctx.say(resultText(c, approve, r));
     ctx.refreshToday();
+  };
+  // a number order is approved with its full number, read from the number orders list before the confirm opens
+  const askApprove = async () => {
+    setOpening(true);
+    try { setDialog({ approve: true, card: await withOrderNumber(card, callOwnerFunction) }); } catch (e) { ctx.say(e.message, "error"); } finally { setOpening(false); }
   };
   return (
     <div className="ap-wait" data-waiting>
@@ -112,7 +120,7 @@ function Waiting({ items, total, viewer, ctx }) {
       <div className="acts">
         {card.decide && card.canDecide && <>
           <button type="button" className="ap-btn ghost" onClick={() => setDialog({ approve: false, card })}>Decline</button>
-          <button type="button" className="ap-btn" onClick={() => setDialog({ approve: true, card })}>Approve</button>
+          <button type="button" className="ap-btn" disabled={opening} onClick={askApprove}>{opening ? "Checking…" : "Approve"}</button>
         </>}
         {card.open && <button type="button" className={card.canDecide || items[i].can_decide ? "ap-btn" : "ap-btn ghost"} onClick={() => ctx.go(card.open)}>
           {card.open === "receptionists" ? "Open change" : card.open === "quality" ? "Open quality" : "Open switches"}</button>}
@@ -130,7 +138,7 @@ function Waiting({ items, total, viewer, ctx }) {
       {dialog && (
         <GuardConfirm tint="calm" icon={dialog.approve ? "task_alt" : "block"} title={dialog.approve ? `Approve: ${dialog.card.title}` : `Decline: ${dialog.card.title}`} tone={dialog.approve ? "" : "danger"}
           eyebrow={<span>AI and phone, Today</span>}
-          what={[["person", dialog.card.asked], dialog.approve && dialog.card.decide === "live_switch_decide" ? ["group", "Switching on needs the two Zella Voice owners. If the other owner hasn't approved yet, yours is recorded and it stays off until they do"] : null,
+          what={[["person", dialog.card.asked], dialog.card.e164 ? ["call", `The number: ${dialog.card.e164}`] : null, dialog.approve && dialog.card.decide === "live_switch_decide" ? ["group", "Switching on needs the two Zella Voice owners. If the other owner hasn't approved yet, yours is recorded and it stays off until they do"] : null,
             dialog.approve && dialog.card.decide === "number_move_decide" ? ["schedule", "After approval the move waits for the 24 hour hold before anyone can complete it"] : null]}
           word={dialog.approve ? dialog.card.word : ""} reasonRequired={!dialog.approve || dialog.card.decide === "number_move_decide"}
           reasonLabel={dialog.approve ? "Note" : "Why not"}
