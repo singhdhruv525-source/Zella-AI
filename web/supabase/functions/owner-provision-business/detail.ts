@@ -658,6 +658,18 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
         (d) => ({ state: (Array.isArray(d) ? d[0] : null) ?? null })),
     ]);
 
+  // the read is capped at the newest numbers; an active one older than those is read too, so the business's own number is
+  // never missed (the setup panel would offer to buy another; CodeAnt on #832)
+  if (numbers.available && numbers.rows.length >= DETAIL_LIMITS.numbers) {
+    const active = await optional(() => admin.from("business_phone_numbers").select("id, e164, label, status, created_at, location_id")
+      .eq("business_id", businessId).eq("status", "active").order("created_at", { ascending: false }).limit(DETAIL_LIMITS.numbers),
+      (d) => ({ rows: (d as Row[]) ?? [] }));
+    if (active.available) {
+      const seen = new Set(numbers.rows.map((r) => r.id));
+      numbers.rows = [...numbers.rows, ...active.rows.filter((r) => !seen.has(r.id))];
+    }
+  }
+
   // each number says whether it is the main location's (the business's own number, CodeAnt on #829): a number of another
   // location is not. Without the main location read, every number counts as before.
   if (numbers.available && numbers.rows.some((r) => r.location_id)) {
