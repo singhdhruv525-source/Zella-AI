@@ -233,3 +233,27 @@ Deno.test("a refused request is counted with names only, and a failing count nev
   const ret = src.indexOf('return respond({ error: "Unauthorized" }, 401', at);
   if (at < 0 || ret < 0 || /await\s+recordRefusal|await[^\n]*zella_vapi_refusal_record/.test(src)) throw new Error("the refusal is recorded without await, right before the 401");
 });
+
+// ---- each call's cost per business, from Vapi's end-of-call report (owner, 14 Dec 2026: Cartesia use and cost per
+// business, CST-1). Whole millionths of a dollar (DB-11: integers, no float money).
+import { planCallCost } from "../_shared/vapi-call-events.js";
+Deno.test("call cost: the report's total, breakdown and voice provider, in millionths of a dollar", () => {
+  const c = planCallCost({ type: "end-of-call-report", cost: 0.1234567, call: { ...callObj, costBreakdown: { transport: 0.01, stt: 0.02, llm: 0.03, tts: 0.0412345, vapi: 0.05, total: 0.1234567, ttsCharacters: 812 } },
+    costs: [{ type: "voice", voice: { provider: "cartesia", voiceId: "v1" }, characters: 812, cost: 0.0412345 }, { type: "vapi", cost: 0.05 }] });
+  eq(c, { p_provider_call_id: "call-1", p_total_micros: 123457, p_transport_micros: 10000, p_stt_micros: 20000, p_llm_micros: 30000,
+    p_tts_micros: 41235, p_vapi_micros: 50000, p_voice_provider: "cartesia", p_tts_characters: 812 }, "cost");
+});
+Deno.test("call cost: the breakdown may sit on the message; a part not reported stays null, never 0", () => {
+  const c = planCallCost({ type: "end-of-call-report", call: callObj, costBreakdown: { tts: 0.5, total: 0.9 } }) as Record<string, unknown>;
+  eq([c.p_total_micros, c.p_tts_micros, c.p_stt_micros, c.p_voice_provider, c.p_tts_characters], [900000, 500000, null, null, null], "partial");
+});
+Deno.test("call cost: nothing to record without a call id, without any cost, for other messages, or for nonsense values", () => {
+  eq(planCallCost({ type: "end-of-call-report", cost: 1 }), null, "no id");
+  eq(planCallCost({ type: "end-of-call-report", call: callObj }), null, "no cost");
+  eq(planCallCost({ type: "status-update", status: "ended", cost: 1, call: callObj }), null, "status");
+  eq(planCallCost({ type: "end-of-call-report", cost: -5, costBreakdown: { tts: "abc", total: Infinity }, call: callObj }), null, "nonsense");
+});
+Deno.test("call cost: an end-of-call report plans its cost next to its record", () => {
+  const p = plan({ message: { type: "end-of-call-report", endedReason: "customer-ended-call", durationSeconds: 65, cost: 0.2, call: callObj } }) as Record<string, unknown>;
+  eq([p.kind, (p.cost as Record<string, unknown>)?.p_total_micros], ["report", 200000], "report cost");
+});

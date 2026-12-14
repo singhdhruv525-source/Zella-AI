@@ -1,0 +1,3 @@
+# Each call's cost as Vapi reports it, per business (owner, 14 Dec 2026, D-293: Cartesia use and cost per business).
+# New table and functions only. Then deploy voice-rules (owner's approval), which records each call's cost after the call.
+sql: sql/zella_call_costs.sql

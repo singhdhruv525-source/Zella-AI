@@ -113,6 +113,8 @@ Deno.serve(async (req: Request) => {
   if (p.kind === "status" || p.kind === "report") {
     // Vapi does not use the answer; a failure is logged and the call is picked up by reconciliation later
     await timed(t, "db", () => call(db, p.kind === "status" ? "zella_record_call_status" : p.rpc, p.record, left()));
+    // the call's cost, after its record (CST-1; sql/zella_call_costs.sql): a failure is logged and never changes the answer
+    if (p.kind === "report" && p.cost) { const cost = p.cost; await timed(t, "db", () => call(db, "zella_record_call_cost", cost, left())); }
     return respond({}, 200, t, started, p.kind);
   }
 
