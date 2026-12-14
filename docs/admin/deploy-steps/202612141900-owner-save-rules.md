@@ -10,7 +10,7 @@ an owner phone that isn't empty or a US number. No row is written; a phone saved
    `select count(*) from public.businesses where coalesce(setup_data #>> '{owner,phone}', '') not in ('') and setup_data #>> '{owner,phone}' !~ '^\+1[2-9][0-9]{2}[2-9][0-9]{6}$';`
 2. Apply at read committed. Verify:
    `select md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure));`
-   gives `448cf83cc69217a562a0b6438f459c8c`. Then record it in `sql/MANIFEST`, remove
+   gives `79b6850563a39bcdb7168b7f9ce2ed32`. Then record it in `sql/MANIFEST`, remove
    `docs/admin/deploy-order.d/202612141900-zella_owner_save_rules.txt`, refresh `sql/live/production.fingerprint` read only.
 3. Deploy `owner-provision-business` (its own approval), and check the deployed version equals the reviewed source.
 4. Rollback if needed: run `sql/rollback/zella_owner_save_rules_rollback.sql`, which restores the save exactly. It

@@ -16,7 +16,7 @@ begin
   if to_regclass('public.zella_function_archive') is null then return; end if;
   for a in select * from public.zella_function_archive where migration = 'zella_owner_save_rules' loop
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
-    if v_now is null or v_now not in (a.definition_md5, '448cf83cc69217a562a0b6438f459c8c') then
+    if v_now is null or v_now not in (a.definition_md5, '79b6850563a39bcdb7168b7f9ce2ed32') then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_owner_save_rules; nothing was undone', a.signature;
     end if;
   end loop;

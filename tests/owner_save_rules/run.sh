@@ -66,6 +66,8 @@ echo "-- after the file"
 refusals after
 keeps after
 chk "the older business can't change to another phone outside the US" "$(own "$OLD" "older@ownerrules.test" "+33142000000")" "OWNER_PHONE_NOT_US"
+# CodeAnt on #833: a domain with an empty part (a trailing, leading or double dot) isn't an email address
+for e in "a@b.c." "a@.b.com" "a@b..com"; do chk "the owner email $e is refused" "$(own "$A" "$e" "")" "OWNER_EMAIL_INVALID"; done
 chk "an email in capitals with spaces is saved trimmed and lower case" "$(own "$A" "  Owner@OwnerRules.TEST " "") / $(q "select email from public.business_invitations where business_id = '$A' and status <> 'revoked'")" "$A / owner@ownerrules.test"
 
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
