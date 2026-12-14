@@ -1,6 +1,8 @@
 // Number orders (AI and phone > Providers; Voice & numbers before AP1): words for each state and why ordering is off. Pure: tested in
 // tests/numberOrders.test.mjs.
 
+import { formatPhone } from "../lib/format.js";
+
 export const ORDER_STATUS = {
   requested: ["Waiting for an owner", "warning"], approved: ["Approved", "neutral"], placing: ["Being placed", "neutral"],
   completed: ["Done", "success"], failed: ["Failed", "danger"], needs_check: ["Check at Telnyx", "danger"],
@@ -25,4 +27,48 @@ export function orderActions(row, { you, owner, manage, blocked }) {
   // the server's own answer (sql/zella_number_order_approvers.sql: the owner or the partner, never the requester) wins
   const decide = typeof row.can_decide === "boolean" ? row.can_decide : Boolean(owner) && row.requested_by !== you;
   return { approve: decide && !blocked, reject: decide, cancel: Boolean(manage) && (row.requested_by === you || Boolean(owner)), resolve };
+}
+
+// One business's way to its own Zella Voice number, for Create Business (Phone and integrations) and the business's
+// Phone tab (owner, 14 Dec 2026): picked and asked, approved by a second Zella Voice owner, then bought, linked to the AI
+// receptionist and assigned (sql/zella_number_order_assign.sql). The newest purchase for this business decides; an
+// active number of its own is done whatever the orders say. Each step is [title, detail, done|current|attention|todo].
+const CLOSED = { rejected: "The last request was rejected.", cancelled: "The last request was canceled.", failed: "The last purchase failed at Telnyx." };
+export function businessNumberProgress({ businessId, orders, numbers }) {
+  const nums = Array.isArray(numbers) ? numbers : [];
+  const active = nums.find((n) => n?.status === "active");
+  const mine = (Array.isArray(orders) ? orders : []).filter((o) => o?.kind === "purchase" && o.business_id === businessId)
+    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  const o = mine[0] ?? null;
+  const num = (e) => formatPhone(e) || "the number";
+  const step = (state1, state2, state3, d3 = "Added to the AI receptionist and to this business") => [
+    ["Picked and asked", o ? `${num(o.e164)} asked for` : "Pick a free number and ask to buy it", state1],
+    ["Approved", "By a second Zella Voice owner, never the one who asked", state2],
+    ["Bought, linked and assigned", d3, state3],
+  ];
+  if (active) {
+    const s = step("done", "done", "done", `${num(active.e164)} is this business's number`);
+    if (!o) { s[0][1] = "Assigned on Numbers by an admin"; s[1][1] = "Not needed for a number assigned by hand"; }
+    return { stage: "assigned", canAsk: false, order: o, number: active, note: "", steps: s };
+  }
+  if (nums.length > 0) {
+    return { stage: "attention", canAsk: false, order: o, note: "",
+      steps: step("done", "done", "attention", `${num(nums[0].e164)} is assigned but not active (${nums[0].status ?? "unknown"})`) };
+  }
+  if (!o || CLOSED[o.status]) {
+    return { stage: "none", canAsk: true, order: o, note: o ? CLOSED[o.status] : "", steps: step("current", "todo", "todo") };
+  }
+  if (o.status === "requested") return { stage: "waiting", canAsk: false, order: o, note: "", steps: step("done", "current", "todo") };
+  if (o.status === "approved" || o.status === "placing") {
+    return { stage: "buying", canAsk: false, order: o, note: "", steps: step("done", "done", "current", "Being bought at Telnyx") };
+  }
+  // where the numbers aren't loaded (setup), a completed purchase is bought; its assignment can still fail (an alert),
+  // and only the business's own numbers prove it, so it is never shown as done here (CodeAnt on #821)
+  if (o.status === "completed" && !Array.isArray(numbers)) {
+    return { stage: "bought", canAsk: false, order: o, note: "",
+      steps: step("done", "done", "current", `${num(o.e164)} bought. Its assignment to this business shows on the Phone tab`) };
+  }
+  // needs a check at Telnyx, or bought but not assigned: a person finishes it, never shown as done
+  const why = o.status === "needs_check" ? "Check at Telnyx: an owner records what happened" : "Bought, but not assigned to this business yet";
+  return { stage: "attention", canAsk: false, order: o, note: "", steps: step("done", "done", "attention", why) };
 }

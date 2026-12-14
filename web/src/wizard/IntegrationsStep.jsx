@@ -3,6 +3,7 @@
 import { PhoneField } from "../formFields";
 import { Badge, ConnectionRow, Field, Section, Toggle } from "./fields";
 import BusinessEmailSetup from "../BusinessEmailSetup";
+import NumberOrderPanel from "./NumberOrderPanel";
 
 export function IntegrationsStep({ value, onChange, showErrors, businessId }) {
   const setPhone = (patch) => onChange({ ...value, phone: { ...value.phone, ...patch } });
@@ -62,6 +63,12 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId }) {
             <PhoneField value={value.fallbackNumber} onChange={(fallbackNumber) => onChange({ ...value, fallbackNumber })} showErrors={showErrors} label="Fallback number" required />
           </Field>
         </div>
+      </Section>
+
+      <Section title="Zella Voice number" description={value.phone.mode === "call_forwarding"
+        ? "The Zella Voice number the business forwards its calls to. Picked here; a second Zella Voice owner approves the purchase."
+        : "The business's own new number. Picked here; a second Zella Voice owner approves the purchase."}>
+        <NumberOrderPanel businessId={businessId} areaCode={value.phone.areaCode} forwarding={value.phone.mode === "call_forwarding"} />
       </Section>
 
       <Section title="AI receptionist">

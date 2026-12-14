@@ -1,0 +1,22 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const src = readFileSync(new URL("../src/wizard/NumberOrderPanel.jsx", import.meta.url), "utf8");
+
+// CodeAnt on #821: after an ask, the old overview still says a number can be asked while the reread runs
+test("the picker is hidden while the business's number is being read again", () => {
+  assert.match(src, /\{p\.canAsk && !blocked && !load\.loading && \(/);
+});
+
+// CodeAnt on #821: a search reply for an earlier area code never shows under a newer one
+test("search results belong to the area code they were searched for", () => {
+  assert.match(src, /const asked = area;/);
+  assert.match(src, /if \(areaNow\.current !== asked\) \{ setSearching\(""\); return; \}/);
+  assert.match(src, /catch \(e\) \{ setSearching\(areaNow\.current === asked \? e\.message : ""\); \}/);
+  assert.match(src, /setFound\(\{ area: asked, rows: r\.rows \}\)/);
+  assert.match(src, /const shown = found && found\.area === area \? found\.rows : null;/);
+  assert.doesNotMatch(src, /found\?\.length|found\.map/);
+  assert.match(src, /callOwnerFunction\("number_order_request", \{ kind: "purchase", e164: pick,/);
+  assert.match(src, /shown\?\.length > 0 && \(\s*<>/);
+});
