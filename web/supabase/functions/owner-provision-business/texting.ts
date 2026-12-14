@@ -17,7 +17,7 @@ export function cleanTexting(input: Json) {
 
 // The setup reads (setup_load, business_detail) need only businesses.view, so the saved tax ID (EIN) leaves the server
 // only as whether one is saved and its last 4 digits, for every reader (PRV-2; CodeAnt 4921287754). The screen shows
-// "Saved, ending 6789" with a way to replace it; a save without a new one keeps it (keepSavedTaxId).
+// "Saved, ending 6789" with a way to replace it; a save without a new one keeps it (withTaxIdChoice, keep_tax_id).
 export function taxIdView(details: Json | null): Json | null {
   if (!details) return null;
   const { tax_id, ...rest } = details;
@@ -47,14 +47,12 @@ export async function loadTexting(admin: any, businessId: string) {
   return { details: taxIdView(details.data ?? null), registration: registration.error ? null : registration.data ?? null };
 }
 
-// The screen never holds the saved tax ID, so it sends none (or the masked one) when it isn't being replaced: the saved
-// one is read here and sent again, as zella_setup_save_texting writes the tax ID it is given (an empty one clears it).
-// A failed read saves nothing.
+// The screen never holds the saved tax ID, so it sends none (or the masked one) when it isn't being replaced. The
+// database keeps the saved one itself, under the row lock its save takes (keep_tax_id, sql/zella_texting_details.sql),
+// so a replace made at the same moment is never undone by sending an old value back.
 const MASKED = /[•*]/;
-// deno-lint-ignore no-explicit-any
-export async function keepSavedTaxId(admin: any, businessId: string, input: ReturnType<typeof cleanTexting>) {
-  if (input.tax_id && !MASKED.test(input.tax_id)) return input;
-  const { data, error } = await admin.from("texting_registration_details").select("tax_id").eq("business_id", businessId).maybeSingle();
-  if (error) throw error;
-  return { ...input, tax_id: typeof data?.tax_id === "string" ? data.tax_id : "" };
+export function withTaxIdChoice(input: ReturnType<typeof cleanTexting>) {
+  if (input.tax_id && !MASKED.test(input.tax_id)) return { ...input, keep_tax_id: false };
+  const { tax_id: _unused, ...rest } = input;
+  return { ...rest, keep_tax_id: true };
 }

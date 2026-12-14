@@ -1,6 +1,6 @@
 import { callerGreeting } from "./greeting.ts";
 import { integrationsPart, textsCustomers } from "./setup_parts.ts";
-import { cleanTexting, keepSavedTaxId, loadTexting } from "./texting.ts";
+import { cleanTexting, loadTexting, withTaxIdChoice } from "./texting.ts";
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
 import { APP_URL_MISSING, EMAIL_SWITCH_UNKNOWN, FinishError, appUrlUsable, askEmailGate, finishSetupWith } from "./owner_invite.ts";
 import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
@@ -3332,7 +3332,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       setup_save_texting: async () => {
         const businessId = requireId(fields.businessId);
         // the reads show the tax ID only masked, so a save without a new one keeps the saved one (texting.ts)
-        return await save("setup_save_texting", { p_business_id: businessId, p_input: await keepSavedTaxId(adminClient, businessId, cleanTexting(obj(fields.texting))) });
+        return await save("setup_save_texting", { p_business_id: businessId, p_input: withTaxIdChoice(cleanTexting(obj(fields.texting))) });
       },
       setup_save_modules: () => saveModules(adminClient, fields),
       setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),
