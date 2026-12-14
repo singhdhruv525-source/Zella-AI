@@ -1,7 +1,7 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
 import { PhoneField } from "../formFields";
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 import { Icon } from "../BusinessUI";
 import { VoiceSelect } from "../settings/VoiceSelect";
 import { defaultVoiceName, languagesOf, unusedVoiceNote, voiceLabel } from "../settings/voiceChoices";
@@ -10,8 +10,7 @@ import { KitField as Field } from "./kitField";
 import { CAPABILITIES, ESCALATION_TRIGGERS, LANGUAGES, PERSONALITIES, POLICIES, TRANSFER_TYPES } from "./options";
 import { termFor } from "./setupData";
 import { ModelCard } from "../business/ModelCard";
-import { callOwnerFunction } from "./api";
-import { openingPreview, recordingWords } from "./receptionistRows.js";
+import { openingPreview } from "./receptionistRows.js";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -56,29 +55,6 @@ function VoiceField({ value, onChange, voice }) {
   );
 }
 
-// The business's call recording, as its plan sets it (zella_recording_status through owner-provision-business).
-function RecordingRow({ businessId, onStatus }) {
-  const [state, setState] = useState({ loading: true });
-  useEffect(() => {
-    if (!businessId) return undefined;
-    let off = false;
-    callOwnerFunction("recording_status", { businessId }).then(
-      (d) => { if (!off) { setState({ data: d }); onStatus?.(d); } },
-      (e) => { if (!off) setState({ error: e.message }); });
-    return () => { off = true; };
-  }, [businessId]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!businessId) return <span className="op-muted">Shown once the business is saved.</span>;
-  if (state.loading) return <span className="op-muted" role="status">Checking the plan…</span>;
-  if (state.error) return <span className="op-error" role="alert">The recording status couldn't be checked: {state.error}</span>;
-  const [tone, badge, words] = recordingWords(state.data);
-  return (
-    <div className="wiz-rec">
-      <span className="wiz-rec-line"><Badge tone={tone}>{badge}</Badge><span>{words}</span></span>
-      <small className="wiz-hint">Healthcare, dental and legal businesses start with it off.</small>
-    </div>
-  );
-}
-
 // Capabilities that can't be ticked yet: two-way AI texting isn't built (ARCHITECTURE §14.3). A business that already
 // has it saved keeps it ticked, and can untick it.
 const LATER = { handle_sms: "Coming later" };
@@ -87,7 +63,6 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
   const set = (key) => (event) => onChange({ ...value, [key]: event.target.value });
   const asked = new Set(value.faqs.map((f) => f.question.trim().toLowerCase()));
   const prompts = faqPrompts.filter((q) => !asked.has(q.toLowerCase()));
-  const [recording, setRecording] = useState(null);
   const setTransfer = (patch) => onChange({ ...value, escalation: { ...value.escalation, transferTo: { ...value.escalation.transferTo, ...patch } } });
   const toggleCap = (key, on) => onChange({ ...value, capabilities: on ? [...value.capabilities, key] : value.capabilities.filter((c) => c !== key) });
   const faqCount = value.faqs.length;
@@ -105,13 +80,10 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
         <VoiceField value={value} onChange={onChange} voice={voice} />
         <Field label="Opening" hint="The first thing callers hear. Leave it empty to use the approved opening shown; the recording sentence is said only while recording is on.">
           <Textarea value={value.greeting} onChange={set("greeting")} rows={3}
-            placeholder={openingPreview(businessName, value.name, recording?.recording_on === true)} />
+            placeholder={openingPreview(businessName, value.name, false)} />
         </Field>
         <Field label="AI model" hint="Only models that passed this industry's test calls. The platform default unless one is chosen." bare>
           {businessId ? <ModelCard businessId={businessId} bare /> : <span className="op-muted">Shown once the business is saved.</span>}
-        </Field>
-        <Field label="Call recording" hint="Follows the plan" bare>
-          <RecordingRow businessId={businessId} onStatus={setRecording} />
         </Field>
         <Field label="Tone" bare>
           <div className="wiz-choice-row wiz-choice-tones" role="radiogroup" aria-label="Tone">

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { openingPreview, recordingWords } from "../src/wizard/receptionistRows.js";
+import { openingPreview } from "../src/wizard/receptionistRows.js";
 
 const step = () => readFileSync(new URL("../src/wizard/ReceptionistStep.jsx", import.meta.url), "utf8");
 
@@ -18,21 +18,13 @@ test("the opening shown is the approved one, with the business's and the recepti
   assert.equal(openingPreview("", "", false), "Thank you for calling the business. This is the AI receptionist. How may I assist you today?");
 });
 
-test("recording words follow the plan's answer, never more", () => {
-  assert.deepEqual(recordingWords({ tier: "nova", in_plan: true, recording_on: true }), ["success", "Included", "Nova includes call recordings and transcripts."]);
-  assert.deepEqual(recordingWords({ tier: "core", in_plan: false, recording_on: false, reason: "not_in_plan", offer: { addon_price_cents: 1900, upgrade_tier: "nova" } }),
-    ["neutral", "Not included", "Core doesn't include call recordings. Add them for $19.00 a month, or move to Nova."]);
-  assert.deepEqual(recordingWords({ tier: "nova", in_plan: true, recording_on: false, reason: "not_approved" }),
-    ["neutral", "Off", "Recording isn't switched on for Zella Voice yet."]);
-  assert.deepEqual(recordingWords({ tier: "nova", in_plan: true, recording_on: false, reason: "off_by_default" }),
-    ["neutral", "Off", "Off by default for this industry."]);
-  assert.deepEqual(recordingWords({ in_plan: false, recording_on: false, reason: "not_in_plan" }),
-    ["neutral", "Not included", "No plan is saved yet, so recording is off."]);
+test("no call recording row in step 4 (owner, 14 Dec 2026: \"Call recording option should not show here\")", () => {
+  assert.doesNotMatch(step(), /Call recording|RecordingRow|recording_status/);
 });
 
 test("the rows follow the mock-up, in order, and the rest is kept closed below", () => {
   const s = step();
-  const order = ['label="Name"', 'label="Language"', "<VoiceField", 'label="Opening"', 'label="AI model"', 'label="Call recording"', 'label="Tone"',
+  const order = ['label="Name"', 'label="Language"', "<VoiceField", 'label="Opening"', 'label="AI model"', 'label="Tone"',
     'label="What it can do"', 'label="Hand over to a person"', 'label="Never say or do"', "<summary>FAQs and policies"];
   let at = -1;
   for (const w of order) { const i = s.indexOf(w); assert.ok(i > at, `${w} in order`); at = i; }

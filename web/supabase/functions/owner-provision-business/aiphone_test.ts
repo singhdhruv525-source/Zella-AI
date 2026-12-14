@@ -83,11 +83,3 @@ Deno.test("no message names a provider or a model, and the brand is in full", ()
   }
 });
 
-// Create a business, step 4 (owner, 14 Dec 2026): the business's call recording status, as its plan sets it
-// (sql/zella_recording_per_plan.sql, zella_recording_status: businesses.view, checked again in the database)
-Deno.test("recording_status asks zella_recording_status for that business, with the signed in admin", async () => {
-  const d = db(() => ({ data: { included: true, on: true, reason: null } }));
-  assertEquals(await run(d, "recording_status", { businessId: ID, p_actor: "someone-else" }), { included: true, on: true, reason: null });
-  assertEquals(d.calls, [["zella_recording_status", { p_actor: "signed-in-admin", p_business: ID }]]);
-  await assertRejects(() => run(db(), "recording_status", {}), InputError);
-});

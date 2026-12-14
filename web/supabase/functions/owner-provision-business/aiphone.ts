@@ -15,7 +15,7 @@ type Json = Record<string, unknown>;
 export const AIPHONE_ACTIONS = ["aiphone_today", "setup_test_call_request", "setup_test_calls", "number_moves_list", "number_move_prepare",
   "number_move_decide", "number_move_complete", "number_move_cancel", "emergencies_list", "call_samples", "call_sample_open", "call_sample_verdict",
   "call_samples_summary", "call_search", "knowledge_gaps_overview", "ai_rollouts", "ai_rollout_propose", "ai_rollout_approve", "ai_rollout_reject",
-  "ai_rollout_pilot", "ai_rollout_widen", "ai_rollout_cancel", "recording_status"] as const;
+  "ai_rollout_pilot", "ai_rollout_widen", "ai_rollout_cancel"] as const;
 // index.ts checks this; the real rule is in the database
 export const AIPHONE_PERMISSIONS: Record<string, string> = Object.fromEntries(AIPHONE_ACTIONS.map((a) => [a, "businesses.view"]));
 // approving a move or a platform AI change needs a fresh authenticator code (mfa_gate.ts)
@@ -125,8 +125,6 @@ export function aiphoneHandlers(admin: SupabaseClient, fields: Json, kit: Platfo
     ai_rollout_pilot: () => rpc("zella_ai_rollout_pilot", { p_id: requireId(fields.id, "rollout"), p_business: requireId(fields.businessId, "business") }),
     ai_rollout_widen: () => rpc("zella_ai_rollout_widen", { p_id: requireId(fields.id, "rollout") }),
     ai_rollout_cancel: () => rpc("zella_ai_rollout_cancel", { p_id: requireId(fields.id, "rollout"), p_reason: reason() }),
-    // a business's call recording, as its plan sets it (Create a business, step 4; sql/zella_recording_per_plan.sql)
-    recording_status: () => rpc("zella_recording_status", { p_business: requireId(fields.businessId, "business") }),
   };
   const handlers: Record<string, () => Promise<unknown>> = Object.fromEntries(Object.entries(raw).map(([k, f]) => [k, async () => await f()]));
   return { handlers };
