@@ -3862,6 +3862,10 @@ the step's choices before writing: the phone choice and forwarding rule, the are
 and US when forwarding), US fallback and transfer numbers, a fallback that is never the forwarded line, and the offered
 calendar, email and lead sources. Nothing is saved on a refusal.
 
+**Step 3 in parts (D-302; `sql/zella_setup_parts.sql`, built, not applied).** The Phone number group's steps are Phone
+number, Texting registration and Connections. `zella_setup_save_integrations` takes the part saved and marks it
+(`integrations`, `connections`); Connections carries the spam settings; a save with no part works as before.
+
 | Concern | Requirement |
 |---|---|
 | Save, resume, duplicates | Every step is saved server-side; the draft resumes at the first incomplete step. A creation key prevents a second business on a double submit. A duplicate name, phone or domain shows a warning. |

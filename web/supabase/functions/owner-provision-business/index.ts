@@ -1,3 +1,4 @@
+import { integrationsPart } from "./setup_parts.ts";
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
 import { APP_URL_MISSING, EMAIL_SWITCH_UNKNOWN, FinishError, appUrlUsable, askEmailGate, finishSetupWith } from "./owner_invite.ts";
 import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
@@ -761,10 +762,13 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
     },
   };
 
+  // which part of the step this is (D-302): the Phone number part sends no spam settings; Connections sends them
+  const part = integrationsPart(fields);
   const result = await save("setup_save_integrations", { p_business_id: businessId, p_input: {
     choices,
-    // its spam settings in the same transaction: the Phone step is marked saved only with them (owner decision, 4 Dec 2026)
-    ...(fields.spam && typeof fields.spam === "object" && !Array.isArray(fields.spam) ? { spam: cleanSpam(obj(fields.spam), bool) } : {}),
+    ...(part ? { part } : {}),
+    // its spam settings in the same transaction (Connections, or a save with no part: owner decision, 4 Dec 2026)
+    ...(part !== "phone" && fields.spam && typeof fields.spam === "object" && !Array.isArray(fields.spam) ? { spam: cleanSpam(obj(fields.spam), bool) } : {}),
     audit: { phone_mode: text(phone.mode, 40), calendar: text(input.calendar, 20), email: text(input.email, 20), lead_sources: leads },
   } });
   // after the save committed: its transfer and fallback numbers reach the receptionist; a problem is the step's warning

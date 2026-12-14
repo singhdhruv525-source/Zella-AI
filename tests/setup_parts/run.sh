@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# sql/zella_setup_parts.sql (Create Business step 3 in parts, D-302; owner, 14 Dec 2026: "Divide step three in parts ...
+# Like 4") on an ISOLATED copy of production's structure (never production; QA-1). Test data only (SEC-4).
+# Checks:
+#   - before the file, saving the Phone number part alone marks nothing, and Connections has no mark of its own (these
+#     must fail);
+#   - after it, the Phone number part marks "integrations" and Connections marks "connections"; Connections needs its
+#     spam settings; an unknown part is refused; a save with no part (an older screen) works as before;
+#   - the file needs sql/zella_phone_save_rules.sql (VERSION_MISMATCH without it); applies twice; the rollback restores
+#     the save exactly and runs twice.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+ZSFX="$$_$RANDOM"; DB=${DB:-zstp_$ZSFX}
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zstp_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+PRE="$REPO/sql/zella_phone_save_rules.sql"; FILE="$REPO/sql/zella_setup_parts.sql"; RB="$REPO/sql/rollback/zella_setup_parts_rollback.sql"
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
+q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1; }
+srv() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true); set local role service_role; $1; commit;" 2>&1 \
+  | grep -v '^{"role"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
+save_def() { q "select md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure))"; }
+
+chk "the file refuses to apply before the phone rules" "$("${P[@]}" -f "$FILE" 2>&1 | grep -c 'VERSION_MISMATCH')" "1"
+"${P[@]}" -f "$PRE" > /dev/null 2>&1 || { echo "FAIL the phone rules apply"; ZCLAIM_STATUS=1; exit 1; }
+
+U=e9700000-0000-4000-8000-00000000000
+q "insert into auth.users (id, email, invited_at) values ('${U}1', 'ops@setupparts.test', now());
+   insert into public.platform_admins (user_id, role) values ('${U}1', 'zella_owner') on conflict do nothing;
+   insert into public.profiles (id) values ('${U}1') on conflict do nothing" > /dev/null || { echo "FAIL users"; ZCLAIM_STATUS=1; exit 1; }
+CTX="'{\"ip\":\"203.0.113.7\",\"user_agent\":\"setup-parts-test\"}'::jsonb"
+A=$(q "insert into public.businesses (name, industry_id, onboarding_status, timezone, setup_data) values ('Example Parts Plumbing', (select id from public.industries where slug = 'plumbing'), 'owner_setup', 'America/Chicago', '{}'::jsonb) returning id" | head -1)
+[[ "$A" =~ ^[0-9a-f-]{36}$ ]] || { echo "FAIL setup: business ($A)"; ZCLAIM_STATUS=1; exit 1; }
+CH='"choices":{"phone":{"mode":"new_number","area_code":"512","forward_from":"","forward_when":""},"transfer_number":"","fallback_number":"+12125550150","calendar":"google","email":"none","lead_sources":{"meta":false,"website":true,"google":false}}'
+SPAM='"spam":{"enabled":true,"call_screening":"flag","ai_spam_handling":"end_politely","repeat_call_limit":6,"repeat_window_minutes":60,"sms_monitoring":true,"sms_flood_limit":10,"email_monitoring":true,"email_flood_limit":10,"booking_protection":true,"booking_daily_limit":3,"auto_restrict":true,"notify_high_risk":true}'
+save() { srv "select public.zella_setup_save_integrations('${U}1', '$A', '{$1}'::jsonb, $CTX) ->> 'businessId'"; }
+marks() { q "select coalesce(string_agg(k, ',' order by k), '') from public.businesses b, jsonb_object_keys(coalesce(b.setup_data -> 'saved_steps', '{}'::jsonb)) k where b.id = '$A' and k in ('integrations', 'connections')"; }
+reset() { q "update public.businesses set setup_data = '{}' where id = '$A'" > /dev/null; }
+
+parts() {   # each must FAIL before the file and PASS after it
+  reset; save "\"part\":\"phone\",$CH" > /dev/null
+  chk "$1: the Phone number part alone marks it saved" "$(marks)" "integrations"
+  reset; save "\"part\":\"connections\",$CH,$SPAM" > /dev/null
+  chk "$1: Connections marks its own part saved, not the Phone number" "$(marks)" "connections"
+  chk "$1: Connections needs its spam settings" "$(save "\"part\":\"connections\",$CH")" "INVALID_INPUT"
+  chk "$1: an unknown part is refused" "$(save "\"part\":\"texting\",$CH")" "INVALID_INPUT"
+}
+
+before_def=$(save_def)
+echo "-- before the file (each of these must FAIL)"
+out=$(parts before); echo "$out" | sed 's/^/   /'
+nb=$(echo "$out" | grep -c '^PASS' || true)
+if [ "$nb" = "0" ]; then ok "every part check fails before the file"; else bad "$nb part checks passed before the file"; fi
+
+"${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
+"${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+echo "-- after the file"
+parts after
+reset; save "$CH,$SPAM" > /dev/null
+chk "a save with no part (an older screen) marks the Phone number saved with its spam, as before" "$(marks)" "integrations"
+reset; chk "the phone rules still apply to either part" "$(save "\"part\":\"phone\",${CH/+12125550150/+442071234567}")" "FALLBACK_NOT_US"
+
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
+chk "rollback restores the save exactly" "$(save_def)" "$before_def"
+
+echo "setup_parts: $fails failed"
+[ "$fails" = 0 ] || ZCLAIM_STATUS=1
+exit $ZCLAIM_STATUS

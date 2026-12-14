@@ -28,8 +28,9 @@ test("a draft's stage label names the step the wizard reopens at (BIZ-27)", () =
     assert.equal(STAGE_LABELS[status], `Draft, next step: ${step.label}`);
   }
   // journey order (owner decision, 1 Dec 2026): Phone comes after the owner
-  assert.equal(stageLabel("owner_setup"), "Draft, next step: Phone and integrations");
-  assert.equal(stageLabel("industry_setup"), "Draft, next step: Phone and integrations");
+  // step 3 in parts (D-302): its first part is called Phone number
+  assert.equal(stageLabel("owner_setup"), "Draft, next step: Phone number");
+  assert.equal(stageLabel("industry_setup"), "Draft, next step: Phone number");
   assert.equal(stageLabel("automation_setup"), "Draft, next step: CRM setup");
   // an older status the wizard doesn't know reopens at the first step, and says so (never the raw value)
   assert.equal(resumeStep("plan_setup").key, "business");

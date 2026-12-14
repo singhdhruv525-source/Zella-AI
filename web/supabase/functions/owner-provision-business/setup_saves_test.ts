@@ -142,7 +142,8 @@ Deno.test("the Phone save carries its spam settings, cleaned like the spam save'
   const spam = cleanSpam({ repeat_call_limit: 999, call_screening: "screen", sms_flood_limit: "x", extra: "dropped" }, (v: unknown, d = false) => (typeof v === "boolean" ? v : d));
   assertEquals([spam.repeat_call_limit, spam.call_screening, spam.sms_flood_limit, "extra" in spam], [50, "screen", 10, false]);
   const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
-  assertEquals(/\.\.\.\(fields\.spam && typeof fields\.spam === "object" && !Array\.isArray\(fields\.spam\) \? \{ spam: cleanSpam\(obj\(fields\.spam\), bool\) \} : \{\}\),/.test(index), true);
+  // step 3 in parts (D-302): Connections (or a save with no part) carries them; the Phone number part never does
+  assertEquals(/\.\.\.\(part !== "phone" && fields\.spam && typeof fields\.spam === "object" && !Array\.isArray\(fields\.spam\) \? \{ spam: cleanSpam\(obj\(fields\.spam\), bool\) \} : \{\}\),/.test(index), true);
 });
 
 

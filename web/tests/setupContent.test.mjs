@@ -60,7 +60,8 @@ test("nothing claims what may not have happened (NN-11, BIZ-5)", () => {
 
   const integrations = src("wizard/IntegrationsStep.jsx");
   assert.doesNotMatch(integrations, /it is actually connected/);
-  assert.match(integrations, /until\s+it's connected and verified after setup\./);
+  // the Connections part says it on screen (step 3 in parts, D-302)
+  assert.match(src("CreateBusinessWizard.jsx"), /Each one shows Not connected until it is connected and verified after setup\./);
 });
 
 test("errors say what happened, whether anything was saved and what to do next (UX-10)", () => {
@@ -113,8 +114,8 @@ test("words for the business, not for the admin, and the business's own words (U
   assert.match(biz, /"Can't be changed after setup is finished\."/);
   const integrations = src("wizard/IntegrationsStep.jsx");
   assert.doesNotMatch(integrations, /\(Telnyx\)/, "provider names stay off the screen");
-  // the approved mock-up splits it: Calendar is its own row, the mailbox sits under More settings (step 3, 14 Dec 2026)
-  assert.match(integrations, /<Field label="Calendar" hint="Optional">/);
+  // the approved mock-up (step 3 in parts, D-302): Calendar is Connections' first row
+  assert.match(integrations, /<Field label="Calendar" hint="Where bookings go\. Optional">/);
   assert.match(src("wizard/ModulesStep.jsx"), /Modules a selected feature needs are switched on automatically\./);
 });
 

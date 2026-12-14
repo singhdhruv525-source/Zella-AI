@@ -1677,6 +1677,19 @@ as numbered steps with a word on each (`UX-14`), and More settings with an open 
 (built, not applied or deployed).
 _(14 Dec 2026; Decided; rules: ARC-2, NN-6, BIZ-8, DB-12, UX-14; built, not applied)_
 
+### D-302
+
+**Create Business step 3 in parts, like step 4 (owner, 14 Dec 2026: "Divide step three in parts ... Like 4"; approved
+mock-ups create-phone-new, create-texting and create-connections).** The Phone number group has its own steps under
+it: Phone number (the phone choice, the number, its status and the fallback number), Texting registration (the 10DLC
+details; built next, D-303) and Connections (the calendar, mailbox, sending address, lead sources and spam protection,
+which were under "More settings"). Each part saves on its own: `zella_setup_save_integrations` takes the part and marks
+it saved ("integrations" or "connections"), Connections carrying the spam settings; a save with no part (an older
+screen) works as before (`sql/zella_setup_parts.sql`, built, not applied). On/off switches there are coral (the
+palette). Phone number stays marked optional for now: making it required would change where existing drafts reopen;
+finishing setup still needs the number and the fallback number (agent's call, named to the owner).
+_(14 Dec 2026; Decided; rules: ARC-2, UX-7, UX-14; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
