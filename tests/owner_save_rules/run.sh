@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# sql/zella_owner_save_rules.sql (Create Business step 2, D-299) on an ISOLATED copy of production's structure (never
+# production; QA-1). Test data only (SEC-4). Nothing is called, no invitation is sent and no switch is touched.
+# Checks:
+#   - before the file, step 2 saves an owner email that isn't an email address, and an owner phone outside the US
+#     (these checks must fail);
+#   - after it, the save refuses them with a stable code (DB-12) and saves nothing: no invitation, no phone;
+#   - a US phone and an empty phone save; a phone saved before the rule is kept while it isn't changed;
+#   - applies twice; the rollback restores the save exactly and runs twice.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+ZSFX="$$_$RANDOM"; DB=${DB:-zosr_$ZSFX}
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zosr_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+FILE="$REPO/sql/zella_owner_save_rules.sql"; RB="$REPO/sql/rollback/zella_owner_save_rules_rollback.sql"
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
+q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1; }
+srv() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true); set local role service_role; $1; commit;" 2>&1 \
+  | grep -v '^{"role"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
+save_def() { q "select md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure))"; }
+
+U=e9400000-0000-4000-8000-00000000000
+q "insert into auth.users (id, email, invited_at) values ('${U}1', 'ops@ownerrules.test', now());
+   insert into public.platform_admins (user_id, role) values ('${U}1', 'zella_owner') on conflict do nothing;
+   insert into public.profiles (id) values ('${U}1') on conflict do nothing" > /dev/null || { echo "FAIL users"; ZCLAIM_STATUS=1; exit 1; }
+CTX="'{\"ip\":\"203.0.113.7\",\"user_agent\":\"owner-rules-test\"}'::jsonb"
+biz() { local b; b=$(q "insert into public.businesses (name, industry_id, onboarding_status, timezone, setup_data) values ('$1', (select id from public.industries where slug = 'plumbing'), 'business_info', 'America/Chicago', '$2'::jsonb) returning id" | head -1)
+  [[ "$b" =~ ^[0-9a-f-]{36}$ ]] || { echo "FAIL setup: business $1 ($b)"; ZCLAIM_STATUS=1; exit 1; }; echo "$b"; }
+own() { srv "select public.zella_setup_save_owner('${U}1', '$1', '{\"name\":\"Example Owner\",\"email\":\"$2\",\"phone\":\"$3\"}'::jsonb, $CTX) ->> 'businessId'"; }
+invites() { q "select count(*) from public.business_invitations where business_id = '$1'"; }
+phone() { q "select coalesce(setup_data #>> '{owner,phone}', '') from public.businesses where id = '$1'"; }
+
+A=$(biz "Example Owner Rules Plumbing" '{}') || exit 1
+OLD=$(biz "Example Older Owner Plumbing" '{"owner":{"phone":"+442071234567"}}') || exit 1
+
+refusals() {   # each must FAIL before the file and PASS after it
+  chk "$1: an owner email that isn't an email address is refused" "$(own "$A" "not-an-email" "")" "OWNER_EMAIL_INVALID"
+  chk "$1: no invitation was made for it" "$(invites "$A")" "0"
+  chk "$1: an owner phone outside the US is refused" "$(own "$A" "owner@ownerrules.test" "+442071234567")" "OWNER_PHONE_NOT_US"
+  chk "$1: a phone that isn't a whole number is refused" "$(own "$A" "owner@ownerrules.test" "?555")" "OWNER_PHONE_NOT_US"
+  chk "$1: the refused phone wasn't saved" "$(phone "$A")" ""
+  q "delete from public.business_invitations where business_id = '$A'; update public.businesses set setup_data = '{}' where id = '$A'" > /dev/null
+}
+keeps() {   # must PASS before and after
+  chk "$1: a US owner phone saves" "$(own "$A" "owner@ownerrules.test" "+15555550141")" "$A"
+  chk "$1: and is kept" "$(phone "$A")" "+15555550141"
+  chk "$1: no phone saves" "$(own "$A" "owner@ownerrules.test" "")" "$A"
+  chk "$1: an older business keeps its saved phone when it isn't changed" "$(own "$OLD" "older@ownerrules.test" "+442071234567")" "$OLD"
+  q "delete from public.business_invitations where business_id in ('$A', '$OLD')" > /dev/null
+}
+
+before_def=$(save_def)
+echo "-- before the file (each of these must FAIL)"
+out=$(refusals before); echo "$out" | sed 's/^/   /'
+nb=$(echo "$out" | grep -c '^PASS' || true)
+if [ "$nb" = "0" ]; then ok "every refusal check fails before the file"; else bad "$nb refusal checks passed before the file"; fi
+keeps before
+
+"${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
+"${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+echo "-- after the file"
+refusals after
+keeps after
+chk "the older business can't change to another phone outside the US" "$(own "$OLD" "older@ownerrules.test" "+33142000000")" "OWNER_PHONE_NOT_US"
+chk "an email in capitals with spaces is saved trimmed and lower case" "$(own "$A" "  Owner@OwnerRules.TEST " "") / $(q "select email from public.business_invitations where business_id = '$A' and status <> 'revoked'")" "$A / owner@ownerrules.test"
+
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
+chk "rollback restores the save exactly" "$(save_def)" "$before_def"
+
+echo "owner_save_rules: $fails failed"
+[ "$fails" = 0 ] || ZCLAIM_STATUS=1
+exit $ZCLAIM_STATUS

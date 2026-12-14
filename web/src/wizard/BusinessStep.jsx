@@ -1,13 +1,12 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does. Its rows, their order and their hints follow the owner-approved mock-up (14 Dec 2026,
 // /dev/mockups/create-new): one label-left row each, the United States only at launch (BIZ-8).
-import { useEffect, useRef, useState } from "react";
 import { EmailField, UrlField } from "../formFields";
 import IndustryBadge from "../admin/spaces/IndustryBadge.jsx";
 import { displayIdentity } from "../admin/spaces/identity.js";
 import { KitField as Field } from "./kitField";
 import { stateCode, usCountries, usStates, usTimeZones } from "./usPlaces.js";
-import { usPhoneProblem, usPhoneText, usPhoneValue } from "./usPhone.js";
+import { UsPhone } from "./UsPhone.jsx";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
@@ -60,7 +59,7 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
       </Field>
       <Field label="Business phone and email" hint="Where the business can be reached; not the Zella Voice number" bare>
         <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2 tw:items-start">
-          <UsPhone value={value.phone} onChange={(phone) => onChange({ ...value, phone })} showErrors={showErrors} />
+          <UsPhone label="Business phone" placeholder="(555) 555-0140" value={value.phone} onChange={(phone) => onChange({ ...value, phone })} showErrors={showErrors} />
           <EmailField label="Business email" value={value.email} onChange={(email) => onChange({ ...value, email })} placeholder="office@example.com" showErrors={showErrors} />
         </div>
       </Field>
@@ -88,25 +87,3 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
   );
 }
 
-// The business phone: one plain US box from the kit (approved mock-up). The error shows once the admin leaves the box
-// or presses continue, tied to the box (UX-18).
-function UsPhone({ value, onChange, showErrors }) {
-  const [text, setText] = useState(() => usPhoneText(value));
-  const [touched, setTouched] = useState(false);
-  const last = useRef(value ?? "");
-  // a value replaced from outside (the saved business after a reload) is shown; the admin's own typing is not undone
-  useEffect(() => {
-    if ((value ?? "") === last.current) return;
-    last.current = value ?? "";
-    setText(usPhoneText(value));
-  }, [value]);
-  const problem = touched || showErrors ? usPhoneProblem(text) : "";
-  return (
-    <div className="tw:flex tw:flex-col tw:gap-1">
-      <Input aria-label="Business phone" type="tel" inputMode="tel" autoComplete="tel-national" value={text} placeholder="(555) 555-0140"
-        aria-invalid={Boolean(problem)} aria-describedby={problem ? "wiz-biz-phone-error" : undefined}
-        onChange={(e) => { const out = usPhoneValue(e.target.value); last.current = out; setText(e.target.value); onChange(out); }} onBlur={() => setTouched(true)} />
-      {problem && <p id="wiz-biz-phone-error" role="alert" className="tw:m-0 tw:text-sm tw:text-destructive">{problem}</p>}
-    </div>
-  );
-}

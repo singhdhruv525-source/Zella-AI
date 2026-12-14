@@ -40,6 +40,8 @@ Deno.test("the database's refusals are answered in words with their stable code;
     ["COUNTRY_NOT_OFFERED", 400, /^Zella Voice is available in the United States only for now\. Choose United States\. Nothing was saved\.$/],
     ["STATE_NOT_OFFERED", 400, /^Choose a US state\. Nothing was saved\.$/],
     ["TIMEZONE_NOT_OFFERED", 400, /^Choose a US time zone\. Nothing was saved\.$/],
+    ["OWNER_EMAIL_INVALID", 400, /^Enter the owner's email address, like owner@example\.com\. Nothing was saved\.$/],
+    ["OWNER_PHONE_NOT_US", 400, /^Enter a US phone number for the owner, or leave it empty\. Nothing was saved\.$/],
   ];
   for (const [code, status, words] of cases) {
     const c = caller({ error: { code: "P0001", message: code } });

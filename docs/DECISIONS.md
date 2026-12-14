@@ -1647,6 +1647,20 @@ Businesses / Create a business". The kit's corners are the Zella Voice tokens (c
 `sql/zella_us_places.sql` and `owner-provision-business` (built, not applied or deployed).
 _(14 Dec 2026; Decided; rules: BIZ-8, ARC-2, NN-6, ARC-7, DB-12, UX-13; built, not applied)_
 
+### D-299
+
+**Create Business step 2: the database checks the owner's email and phone, and the screen matches its mock-up (owner,
+14 Dec 2026: "yes build step 2").** The checks were in the screen and the edge function only (`ARC-2`, `NN-6`). Now
+`zella_setup_save_owner` refuses an owner email that isn't an email address (`OWNER_EMAIL_INVALID`) and an owner phone
+that isn't empty or a US number, +1 and ten digits (`OWNER_PHONE_NOT_US`, `BIZ-8`), and saves nothing: no invitation,
+no phone. A phone saved before the rule is kept while it isn't changed. The screen (approved mock-up
+`/dev/mockups/create-owner`): label-left kit rows with no asterisks, the plain US phone box shared with step 1
+(`wizard/UsPhone.jsx`), the invitation as a row with its status in words, and each document as a row, the photo ID
+first, with its status and one upload button. The mock-up shows two documents; the tax registration and the professional
+license stay as optional rows too, so nothing that worked is taken away (agent's call, named to the owner). Built in
+`sql/zella_owner_save_rules.sql` and `owner-provision-business` (built, not applied or deployed).
+_(14 Dec 2026; Decided; rules: ARC-2, NN-6, BIZ-8, DB-12, UX-14; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

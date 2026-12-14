@@ -45,7 +45,7 @@ const STEP_INTRO = {
   business: "Who the business is. The industry decides its words, modules and AI receptionist wording.",
   receptionist: "Who callers talk to: its name, voice and opening, the AI model it thinks with, and what it may do.",
   integrations: "The number callers reach the AI receptionist on, and where calls go when it can't take them.",
-  owner: "Who owns the business, and proof it is real. The owner gets their own sign in to the business's workspace.",
+  owner: "Who owns the business. They get the invitation when you finish setup, then verify their photo ID.",
 };
 import { WIZARD_HELD } from "./copy/inviteOutcome";
 

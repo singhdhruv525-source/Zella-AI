@@ -3853,6 +3853,10 @@ of places Create Business offers, for every place the save sets or changes, and 
 The screen offers the same list (`web/src/wizard/usPlaces.js`; `web/tests/usPlacesDb.test.mjs` keeps them equal).
 The list is not callable by signed in people or the public (`SEC-6`).
 
+**Step 2 owner (D-299; `sql/zella_owner_save_rules.sql`, built, not applied).** `zella_setup_save_owner` refuses an
+owner email that isn't an email address (`OWNER_EMAIL_INVALID`) and an owner phone that isn't empty or a US number
+(`OWNER_PHONE_NOT_US`); a phone saved before is kept while unchanged. Nothing is saved on a refusal.
+
 | Concern | Requirement |
 |---|---|
 | Save, resume, duplicates | Every step is saved server-side; the draft resumes at the first incomplete step. A creation key prevents a second business on a double submit. A duplicate name, phone or domain shows a warning. |

@@ -1077,6 +1077,8 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 .wiz-builder [data-slot="wiz-row"] [data-slot="native-select-wrapper"] { width: 100%; }
 .wiz-builder [data-slot="wiz-row"] { display: grid; gap: 12px; padding: 16px 0; border-top: 1px solid var(--zella-border); }
 .wiz-builder [data-slot="wiz-row"]:first-child { border-top: 0; padding-top: 0; }
+/* step 2: the document rows carry on from the owner rows above them, so the first keeps its line (mock-up) */
+.wiz-builder .wiz-docs-rows > [data-slot="wiz-row"]:first-child { border-top: 1px solid var(--zella-border); padding-top: 16px; }
 @media (min-width: 768px) {
   .wiz-builder [data-slot="wiz-row"]:not([data-full]) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 32px; }
 }

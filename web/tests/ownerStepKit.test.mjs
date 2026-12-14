@@ -19,10 +19,11 @@ test("the owner fields have hints and US only phones", () => {
   assert.match(src, /label="Owner full name" hint="As on their photo ID"/);
   assert.match(src, /They sign in with this; the invitation goes here/);
   assert.match(src, /label="Owner phone" hint="Optional\. For urgent alerts"/);
-  assert.match(src, /label="Owner phone" usOnly/);
+  assert.match(src, /<UsPhone label="Owner phone"/);
   // the business phone is one plain US box (step 1 mock-up; tests/step1Mockup.test.mjs)
-  assert.match(read("../src/wizard/BusinessStep.jsx"), /aria-label="Business phone" type="tel"/);
-  assert.match(read("../src/wizard/BusinessStep.jsx"), /usPhoneValue\(e\.target\.value\)/);
+  assert.match(read("../src/wizard/BusinessStep.jsx"), /<UsPhone label="Business phone"/);
+  assert.match(read("../src/wizard/UsPhone.jsx"), /aria-label=\{label\} type="tel"/);
+  assert.match(read("../src/wizard/UsPhone.jsx"), /usPhoneValue\(e\.target\.value\)/);
 });
 
 test("the phone field shows +1 without a country list when US only", () => {
@@ -39,6 +40,6 @@ test("the tax document names the IRS EIN letter", () => {
 
 test("the owner step has its purpose line and the footer says when it was saved", () => {
   const src = read("../src/CreateBusinessWizard.jsx");
-  assert.match(src, /owner: "Who owns the business, and proof it is real\./);
+  assert.match(src, /owner: "Who owns the business\. They get the invitation when you finish setup, then verify their photo ID\."/);   // step 2 mock-up
   assert.match(src, /"Nothing is saved until you continue\." : headerSaved/);
 });

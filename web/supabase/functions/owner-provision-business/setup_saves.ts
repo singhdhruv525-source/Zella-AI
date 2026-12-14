@@ -39,6 +39,9 @@ const REFUSALS: Record<string, [string, number]> = {
   COUNTRY_NOT_OFFERED: ["Zella Voice is available in the United States only for now. Choose United States. Nothing was saved.", 400],
   STATE_NOT_OFFERED: ["Choose a US state. Nothing was saved.", 400],
   TIMEZONE_NOT_OFFERED: ["Choose a US time zone. Nothing was saved.", 400],
+  // step 2's owner (sql/zella_owner_save_rules.sql)
+  OWNER_EMAIL_INVALID: ["Enter the owner's email address, like owner@example.com. Nothing was saved.", 400],
+  OWNER_PHONE_NOT_US: ["Enter a US phone number for the owner, or leave it empty. Nothing was saved.", 400],
 };
 const NOT_INSTALLED = "Setup saves need the latest Zella Voice database update. Nothing was saved.";
 const SAVE_UNCONFIRMED = "The save couldn't be confirmed. Reload the page to check what was saved before you try again.";
