@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { textingStages, defaultOptIn, defaultSample, emptyTexting, textingFromServer } from "../src/wizard/textingSteps.js";
+import { textingStages, defaultOptIn, defaultSample, emptyTexting, textingFromServer, savedTaxIdWords, textingCommitted, afterAsk } from "../src/wizard/textingSteps.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const states = (s) => s.map(([, , st]) => st).join(",");
@@ -23,8 +23,12 @@ test("the wording written for the business names it and says how to stop", () =>
   assert.equal(defaultOptIn("Example Rivera Plumbing"), "Customers call or text Example Rivera Plumbing, or book online and tick the text box. Every text names the business and says how to stop.");
   assert.equal(defaultSample("Example Rivera Plumbing"), "Example Rivera Plumbing: your appointment is tomorrow at 9:00 AM. Reply STOP to opt out.");
   assert.deepEqual(emptyTexting(), { businessType: "", taxId: "", useCases: ["appointments", "replies", "missed_calls"], optIn: "", sampleText: "" });
-  assert.deepEqual(textingFromServer({ details: { business_type: "llc", tax_id: "12-3456789", use_cases: ["replies"], opt_in: "a", sample_text: "b" } }, "Glow"),
-    { businessType: "llc", taxId: "12-3456789", useCases: ["replies"], optIn: "a", sampleText: "b" });
+  // the server sends the tax ID only as saved or not and its last 4 digits (CodeAnt 4921287754): the form starts empty,
+  // which keeps the saved one
+  assert.deepEqual(textingFromServer({ details: { business_type: "llc", tax_id_saved: true, tax_id_last4: "6789", use_cases: ["replies"], opt_in: "a", sample_text: "b" } }, "Glow"),
+    { businessType: "llc", taxId: "", useCases: ["replies"], optIn: "a", sampleText: "b" });
+  // an older server's full tax ID never reaches the form either
+  assert.equal(textingFromServer({ details: { tax_id: "12-3456789" } }, "Glow").taxId, "");
   // nothing saved yet: the wording is written in as the data loads, so opening the step is never an unsaved change
   assert.deepEqual(textingFromServer(null, "Glow"), { ...emptyTexting(), optIn: defaultOptIn("Glow"), sampleText: defaultSample("Glow") });
   assert.doesNotMatch(src("wizard/TextingStep.jsx"), /onChange\(\{ \.\.\.value, optIn: value\.optIn \|\| defaultOptIn/);
@@ -38,7 +42,35 @@ test("the step's rows follow the mock-up and the decision is a second owner's", 
   assert.match(s, /Offers and promotions/);
   assert.match(s, /supabase\.rpc\("zella_admin_texting_request_decide"/);
   assert.match(s, /callOwnerFunction\("setup_save_texting", \{ businessId, texting: \{ \.\.\.value, askToSubmit: true \} \}\)/);
+  // the saved tax ID is shown masked, with a way to replace it
+  assert.match(s, /savedTaxIdWords\(details\)/);
+  assert.match(s, />Replace<\/Button>/);
   const w = src("CreateBusinessWizard.jsx");
   assert.match(w, /write\("setup_save_texting", \{ businessId, texting: setup\.texting \}\)/);
   assert.match(src("wizard/groups.js"), /\{ name: "Phone number", steps: \["integrations", "texting", "connections"\] \}/);
+});
+
+test("the saved tax ID is shown only as its last 4 digits", () => {
+  assert.equal(savedTaxIdWords({ tax_id_saved: true, tax_id_last4: "6789" }), "Saved, ending 6789");
+  assert.equal(savedTaxIdWords({ tax_id_saved: false, tax_id_last4: null }), null);
+  assert.equal(savedTaxIdWords(null), null);
+});
+
+// CodeAnt (TextingStep onInfo): asking to submit saves the form and the decision changes only what the server says, so
+// neither leaves the wizard with unsaved changes; Save and leave would retry a draft save refused as TEXTING_REQUEST_OPEN
+test("asking to submit or deciding leaves nothing unsaved", () => {
+  const info = { details: { request_status: "draft", tax_id_saved: true, tax_id_last4: "6789" }, registration: null };
+  const value = { ...emptyTexting(), businessType: "llc", taxId: "98-7654321" };
+  const next = afterAsk(info, value, "waiting_approval", "me");
+  assert.deepEqual(next.info.details, { request_status: "waiting_approval", requested_by: "me", tax_id_saved: true, tax_id_last4: "4321" });
+  assert.equal(next.texting.taxId, "");   // the new one is saved; the form no longer holds it
+  assert.equal(afterAsk(info, { ...value, taxId: "" }, "waiting_approval", "me").info.details.tax_id_last4, "6789");
+  const screen = { business: { name: "Glow" }, texting: value, textingInfo: info };
+  const saved = { business: { name: "Glow" }, texting: { ...value, taxId: "" }, textingInfo: info };
+  assert.deepEqual(textingCommitted(screen, next.info, next.texting), textingCommitted(saved, next.info, next.texting));
+  assert.deepEqual(textingCommitted(saved, next.info), { ...saved, textingInfo: next.info });
+  const w = src("CreateBusinessWizard.jsx");
+  assert.match(w, /setSetup\(\(s\) => textingCommitted\(s, info, texting\)\)/);
+  assert.match(w, /setSaved\(\(s\) => \(s \? textingCommitted\(s, info, texting\) : s\)\)/);
+  assert.match(src("wizard/TextingStep.jsx"), /const next = afterAsk\(info, value, r\.requestStatus, me\);\s*onInfo\(next\.info, next\.texting\);/);
 });

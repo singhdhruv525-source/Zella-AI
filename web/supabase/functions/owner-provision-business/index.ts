@@ -1,6 +1,6 @@
 import { callerGreeting } from "./greeting.ts";
 import { integrationsPart, textsCustomers } from "./setup_parts.ts";
-import { cleanTexting } from "./texting.ts";
+import { cleanTexting, keepSavedTaxId, loadTexting } from "./texting.ts";
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
 import { APP_URL_MISSING, EMAIL_SWITCH_UNKNOWN, FinishError, appUrlUsable, askEmailGate, finishSetupWith } from "./owner_invite.ts";
 import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
@@ -397,18 +397,6 @@ async function industryRuleList(admin: SupabaseClient, businessId: string) {
     );
 }
 
-// step 3's texting registration (D-303): the saved details and the phone networks' status; null when not set up yet
-async function loadTexting(admin: SupabaseClient, businessId: string) {
-  const [details, registration] = await Promise.all([
-    admin.from("texting_registration_details")
-      .select("business_type, tax_id, use_cases, opt_in, sample_text, request_status, requested_by, requested_at, decided_at, decline_reason")
-      .eq("business_id", businessId).maybeSingle(),
-    admin.from("texting_registrations").select("status, submitted_at, approved_at, rejected_at, rejection_reason").eq("business_id", businessId).maybeSingle(),
-  ]);
-  if (details.error && registration.error) return null;   // the files aren't applied: the screen says it can't be set up yet
-  return { details: details.error ? null : details.data ?? null, registration: registration.error ? null : registration.data ?? null };
-}
-
 async function loadSetup(admin: SupabaseClient, businessId: string) {
   const business = await getBusiness(admin, businessId);
 
@@ -770,7 +758,7 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
       if (v && sameLine(v, forwardFrom)) throw new InputError("The fallback number must be a different line from the business number that forwards to Zella Voice, or calls would loop");
       return v ? toE164(v)! : "";
     })(),
-    ...textsCustomers(input),
+    ...textsCustomers(input, (m) => new InputError(m)),
     calendar: oneOf(input.calendar, ["google", "outlook", "none"] as const, "none"),
     email: oneOf(input.email, ["gmail", "outlook", "none"] as const, "none"),
     lead_sources: {
@@ -781,7 +769,7 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
   };
 
   // which part of the step this is (D-302): the Phone number part sends no spam settings; Connections sends them
-  const part = integrationsPart(fields);
+  const part = integrationsPart(fields, (m) => new InputError(m));
   const result = await save("setup_save_integrations", { p_business_id: businessId, p_input: {
     choices,
     ...(part ? { part } : {}),
@@ -3341,7 +3329,11 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       setup_save_owner: () => saveOwner(adminClient, fields, save),
       setup_save_terminology: () => saveTerminology(fields, save),
       // step 3's texting registration (D-303): its details, checked and saved by the database
-      setup_save_texting: () => save("setup_save_texting", { p_business_id: requireId(fields.businessId), p_input: cleanTexting(obj(fields.texting)) }),
+      setup_save_texting: async () => {
+        const businessId = requireId(fields.businessId);
+        // the reads show the tax ID only masked, so a save without a new one keeps the saved one (texting.ts)
+        return await save("setup_save_texting", { p_business_id: businessId, p_input: await keepSavedTaxId(adminClient, businessId, cleanTexting(obj(fields.texting))) });
+      },
       setup_save_modules: () => saveModules(adminClient, fields),
       setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),
       setup_save_integrations: () => saveIntegrations(adminClient, fields, save),

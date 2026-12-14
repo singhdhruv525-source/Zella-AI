@@ -17,6 +17,7 @@ import { BusinessStep } from "./wizard/BusinessStep";
 import { CrmSetupStep } from "./wizard/CrmSetupStep";
 import { ConnectionsStep, IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
 import { TextingStep } from "./wizard/TextingStep";
+import { textingCommitted } from "./wizard/textingSteps.js";
 import { OperationsStep } from "./wizard/OperationsStep";
 import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
@@ -795,7 +796,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "texting" && (
               <TextingStep value={setup.texting} onChange={update("texting")} business={setup.business} businessId={businessId}
-                info={setup.textingInfo} onInfo={update("textingInfo")} />
+                info={setup.textingInfo}
+                onInfo={(info, texting) => { setSetup((s) => textingCommitted(s, info, texting)); setSaved((s) => (s ? textingCommitted(s, info, texting) : s)); }} />
             )}
             {STEPS[step].key === "connections" && (
               <ConnectionsStep value={setup.integrations} onChange={update("integrations")} businessId={businessId}

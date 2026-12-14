@@ -8,7 +8,7 @@ import { supabase } from "../supabase";
 import { callOwnerFunction } from "./api";
 import { KitField as Field } from "./kitField";
 import { NumberSteps } from "./NumberOrderPanel";
-import { textingStages } from "./textingSteps.js";
+import { afterAsk, savedTaxIdWords, textingStages } from "./textingSteps.js";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -25,6 +25,7 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
   const [busy, setBusy] = useState("");
   const [said, setSaid] = useState({ text: "", bad: false });
   const [reason, setReason] = useState("");
+  const [replacing, setReplacing] = useState(false);   // the saved tax ID is shown masked until it is replaced
   const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
   const setUse = (k, on) => onChange({ ...value, useCases: on ? [...new Set([...value.useCases, k])] : value.useCases.filter((u) => u !== k) });
 
@@ -34,7 +35,9 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
     setBusy("ask"); setSaid({ text: "", bad: false });
     try {
       const r = await callOwnerFunction("setup_save_texting", { businessId, texting: { ...value, askToSubmit: true } });
-      onInfo({ ...info, details: { ...(details ?? {}), request_status: r.requestStatus, requested_by: me } });
+      const next = afterAsk(info, value, r.requestStatus, me);
+      onInfo(next.info, next.texting);
+      setReplacing(false);
       setSaid({ text: "Asked to submit. A second Zella Voice owner decides next.", bad: false });
     } catch (err) { setSaid({ text: err.message, bad: true }); } finally { setBusy(""); }
   }
@@ -65,7 +68,22 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
           <NativeSelect aria-label="Business type" value={value.businessType} onChange={set("businessType")} disabled={locked}>
             {TYPES.map(([k, l]) => <NativeSelectOption key={k} value={k}>{l}</NativeSelectOption>)}
           </NativeSelect>
-          <Input aria-label="Tax ID (EIN)" placeholder="12-3456789" inputMode="numeric" value={value.taxId} onChange={set("taxId")} disabled={locked} />
+          {savedTaxIdWords(details) && !replacing && !value.taxId
+            ? (
+              <div className="tw:flex tw:min-h-11 tw:items-center tw:gap-2 tw:text-sm">
+                <span>Tax ID (EIN): {savedTaxIdWords(details)}</span>
+                {!locked && <Button type="button" variant="outline" size="sm" onClick={() => setReplacing(true)}>Replace</Button>}
+              </div>
+            )
+            : (
+              <div className="tw:flex tw:items-center tw:gap-2">
+                <Input aria-label="Tax ID (EIN)" placeholder={savedTaxIdWords(details) ? "New tax ID, 12-3456789" : "12-3456789"} inputMode="numeric"
+                  value={value.taxId} onChange={set("taxId")} disabled={locked} />
+                {savedTaxIdWords(details) && !locked && (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => { setReplacing(false); onChange({ ...value, taxId: "" }); }}>Keep saved</Button>
+                )}
+              </div>
+            )}
         </div>
       </Field>
       <Field label="Address and website" hint="From step 1" bare>

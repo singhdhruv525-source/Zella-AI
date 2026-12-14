@@ -8,9 +8,28 @@ export const emptyTexting = () => ({ businessType: "", taxId: "", useCases: ["ap
 export function textingFromServer(texting, name = "The business") {
   const d = texting?.details;
   if (!d) return { ...emptyTexting(), optIn: defaultOptIn(name), sampleText: defaultSample(name) };
-  return { businessType: d.business_type ?? "", taxId: d.tax_id ?? "", useCases: Array.isArray(d.use_cases) ? d.use_cases : [],
+  // the tax ID is never on the form: the server sends only whether one is saved and its last 4 digits (savedTaxIdWords),
+  // and an empty one keeps the saved one (CodeAnt 4921287754)
+  return { businessType: d.business_type ?? "", taxId: "", useCases: Array.isArray(d.use_cases) ? d.use_cases : [],
     optIn: d.opt_in ?? "", sampleText: d.sample_text ?? "" };
 }
+
+// "Saved, ending 6789", or null when no tax ID is saved
+export const savedTaxIdWords = (details) => (details?.tax_id_saved && details.tax_id_last4 ? `Saved, ending ${details.tax_id_last4}` : null);
+
+// What asking to submit saved: the details as the server now has them (a new tax ID only by its last 4 digits) and the
+// form, which no longer holds a new tax ID once it is saved
+export function afterAsk(info, value, requestStatus, me) {
+  const digits = String(value.taxId ?? "").replace(/\D/g, "");
+  const details = { ...(info?.details ?? {}), request_status: requestStatus, requested_by: me,
+    ...(digits ? { tax_id_saved: true, tax_id_last4: digits.slice(-4) } : {}) };
+  return { info: { ...(info ?? {}), details }, texting: { ...value, taxId: "" } };
+}
+
+// The step's server state after asking or deciding, on the screen and in what the wizard counts as saved, so neither
+// leaves unsaved changes (a draft save after asking is refused as TEXTING_REQUEST_OPEN). texting: the form, when it was
+// saved too.
+export const textingCommitted = (snapshot, info, texting) => ({ ...snapshot, textingInfo: info, ...(texting ? { texting } : {}) });
 
 // written for the business (the phone networks want the business named and a way to stop)
 export const defaultOptIn = (name) => `Customers call or text ${name}, or book online and tick the text box. Every text names the business and says how to stop.`;
