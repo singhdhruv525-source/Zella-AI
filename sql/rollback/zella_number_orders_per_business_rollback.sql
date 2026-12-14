@@ -33,7 +33,7 @@ begin
   for f in select * from (values
       ('public.zella_number_order_fits(uuid,uuid)', 'e94da648b3d0f15ecab65c64d67e2768'),
       ('public.zella_number_orders_reserved_trg()', '0b90face54642d96749099b3e486e95f'),
-      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '86a038913874714cad1ea9e74dd2fce0'),
+      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '8feb35f6a87a60f22d435ede732d6dc3'),
       ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'eb896d8384ac2a7e83ef27f131b7ac0b'),
       ('public.zella_number_order_claim(uuid,uuid)', 'db1219f6573fb4d9a2d82b56e384d58b'),
       ('public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'bdf882e763def918120b1d4ff7b6dc91'),

@@ -14,7 +14,7 @@
 --      the same transaction, so no second overload; every existing caller reaches the new one unchanged, a plain purchase
 --      is main). zella_addons_request_numbers asks with 'extra' and zella_location_number_order with 'location'.
 --      A key used again must be the same request, purpose, business, reason and Vapi number id included, compared as
---      stored (trimmed); KEY_REUSED otherwise.
+--      stored (trimmed); KEY_REUSED otherwise, also for one that arrives at the same moment (its insert meets the key).
 --      A second open (requested, approved, placing, needs_check) main purchase for the same business is refused:
 --      BUSINESS_MAIN_ORDER_OPEN. Extra and location purchases are allowed alongside it. Two main purchases open before
 --      this file are kept, but only one is approved and bought: approval is refused while another main one is approved,
@@ -78,7 +78,7 @@ begin
   for f in select * from (values
       ('public.zella_number_orders_list(uuid,integer)', 'c25a1977dc4dad1a8457a033e24baa96', 'public.zella_number_orders_list(uuid,integer,uuid)', '7ad690bfbdf14f324c7ab877f1d4e060'),
       ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)', '6b077df156b56b6b2f12e89b926ff295',
-       'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '86a038913874714cad1ea9e74dd2fce0')) v(old_sig, was, new_sig, want) loop
+       'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '8feb35f6a87a60f22d435ede732d6dc3')) v(old_sig, was, new_sig, want) loop
     v_old := md5(pg_get_functiondef(to_regprocedure(f.old_sig)));
     v_new := md5(pg_get_functiondef(to_regprocedure(f.new_sig)));
     if not ((v_old = f.was and v_new is null) or (v_old is null and v_new = f.want)) then
@@ -241,9 +241,20 @@ begin
     end if;
     if not public.zella_number_order_fits(p_business, null) then raise exception 'PHONE_NUMBER_LIMIT_REACHED'; end if;
   end if;
-  insert into public.number_orders (kind, e164, business_id, vapi_phone_number_id, idempotency_key, requested_by, request_reason, purpose)
-  values (p_kind, v_e164, p_business, nullif(btrim(coalesce(p_vapi_id, '')), ''), p_key, p_actor, v_reason, v_purpose)
-  returning * into o;
+  -- a request with the same key that committed meanwhile without sharing a lock with this one (another number): the
+  -- same replay check, never the unique key error (CodeAnt on #832)
+  begin
+    insert into public.number_orders (kind, e164, business_id, vapi_phone_number_id, idempotency_key, requested_by, request_reason, purpose)
+    values (p_kind, v_e164, p_business, nullif(btrim(coalesce(p_vapi_id, '')), ''), p_key, p_actor, v_reason, v_purpose)
+    returning * into o;
+  exception when unique_violation then
+    select * into o from public.number_orders where idempotency_key = p_key;
+    if o.id is null then raise; end if;
+    if o.requested_by <> p_actor or o.kind <> p_kind or o.e164 <> v_e164 or o.purpose is distinct from v_purpose
+       or o.business_id is distinct from p_business or o.request_reason is distinct from v_reason
+       or o.vapi_phone_number_id is distinct from nullif(btrim(coalesce(p_vapi_id, '')), '') then raise exception 'KEY_REUSED'; end if;
+    return to_jsonb(o) || jsonb_build_object('repeated', true);
+  end;
   perform public.zella_actor_audit(p_actor, 'telephony.number_order_requested', 'number_order', o.id, o.business_id, null,
     jsonb_build_object('kind', o.kind, 'e164', o.e164, 'reason', o.request_reason, 'purpose', o.purpose));
   return to_jsonb(o) || jsonb_build_object('repeated', false);
@@ -426,7 +437,7 @@ begin
   for f in select * from (values
       ('public.zella_number_order_fits(uuid,uuid)', 'e94da648b3d0f15ecab65c64d67e2768'),
       ('public.zella_number_orders_reserved_trg()', '0b90face54642d96749099b3e486e95f'),
-      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '86a038913874714cad1ea9e74dd2fce0'),
+      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '8feb35f6a87a60f22d435ede732d6dc3'),
       ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'eb896d8384ac2a7e83ef27f131b7ac0b'),
       ('public.zella_number_order_claim(uuid,uuid)', 'db1219f6573fb4d9a2d82b56e384d58b'),
       ('public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'bdf882e763def918120b1d4ff7b6dc91'),

@@ -12,7 +12,7 @@
 #     ordered alongside it; a rejected or cancelled one doesn't block; another business is unaffected; the old seven
 #     argument call still works (a main purchase); existing purchases are classified once (main, extra, location);
 #   - a request key used again for another purpose, business, reason or (a release) Vapi number id is refused (KEY_REUSED);
-#     the same request repeats, its reason and id compared as stored (trimmed);
+#     the same request repeats, its reason and id compared as stored (trimmed); also when two arrive at the same moment;
 #   - from the claim until it completes or fails, a purchase holds its slot against a hand assignment (zella_number_orders_reserved);
 #   - the plan's allowance (plan plus add-ons): within it fine; at it refused when asked; a limit lowered between asking
 #     and approving refused at approval, and between approving and buying refused at the claim (nothing is placed);
@@ -267,6 +267,24 @@ wait "$HOLD"
 inflight "select public.zella_number_order_request('$OPS', 'purchase', '+15125550802', '$A', null, 'Test order', gen_random_uuid(), 'extra')"
 chk "a number another order asks for while the request waits: ORDER_OPEN" "$(reqp "$E" "+15125550802" extra)" ORDER_OPEN
 wait "$HOLD"
+
+# CodeAnt on #832: two requests with one key at the same moment, for different numbers and no business (so no lock in
+# common): the second
+# misses both replay checks and its insert meets the first's key. Another session holds the first, uncommitted, for 3
+# seconds; the second's insert waits for it and then must answer KEY_REUSED (or the repeat), never the unique key error
+KC=$(key)
+inflight "select public.zella_number_order_request('$OPS', 'purchase', '+15125550961', null, null, 'Spare number', '$KC', 'extra')"
+chk "the same key at the same moment for another number: KEY_REUSED, not a unique key error" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550962', null, null, 'Spare number', '$KC', 'extra') ->> 'id'")" KEY_REUSED
+wait "$HOLD"
+chk "only the first was ordered" "$(q "select count(*) || '/' || min(e164) from public.number_orders where idempotency_key = '$KC'")" "1/+15125550961"
+# the same request at the same moment, the competing row written directly (so the number's lock isn't held): the repeat
+KD=$(key)
+inflight "insert into public.number_orders (kind, e164, business_id, idempotency_key, requested_by, request_reason, purpose) values ('purchase', '+15125550963', '$C', '$KD', '$OPS', 'Second line', 'extra')"
+chk "the same request at the same moment: the same order, repeated" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550963', '$C', null, 'Second line', '$KD', 'extra') ->> 'repeated'")" true
+wait "$HOLD"
+chk "still one order for that key" "$(q "select count(*) from public.number_orders where idempotency_key = '$KD'")" 1
 
 # CodeAnt on #832: from the claim until the order completes or fails, the purchase holds its slot against a hand
 # assignment too (Hotel: a plan with 3 numbers, 1 active, two purchases being bought)
