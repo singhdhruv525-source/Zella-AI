@@ -18,13 +18,18 @@ export function textingFromServer(texting, name = "The business") {
 export const savedTaxIdWords = (details) => (details?.tax_id_saved && details.tax_id_last4 ? `Saved, ending ${details.tax_id_last4}` : null);
 
 // What asking to submit saved: the details as the server now has them (a new tax ID only by its last 4 digits) and the
-// form, which no longer holds a new tax ID once it is saved
-export function afterAsk(info, value, requestStatus, me) {
-  const digits = String(value.taxId ?? "").replace(/\D/g, "");
+// saved snapshot, which is what was sent, holding no tax ID once it is saved. Nothing here is for the fields on screen:
+// they keep what is there now (keepTyped; CodeAnt 4921743671).
+export function afterAsk(info, sent, requestStatus, me) {
+  const digits = String(sent.taxId ?? "").replace(/\D/g, "");
   const details = { ...(info?.details ?? {}), request_status: requestStatus, requested_by: me,
     ...(digits ? { tax_id_saved: true, tax_id_last4: digits.slice(-4) } : {}) };
-  return { info: { ...(info ?? {}), details }, texting: { ...value, taxId: "" } };
+  return { info: { ...(info ?? {}), details }, saved: { ...sent, taxId: "" } };
 }
+
+// The fields on screen after a successful ask: what is there now, never the values captured when it was sent. Only a tax
+// ID that is the one just saved leaves the form, as it is shown masked from now on.
+export const keepTyped = (current, sent) => ({ ...current, taxId: current.taxId === sent.taxId ? "" : current.taxId });
 
 // The step's server state after asking or deciding, on the screen and in what the wizard counts as saved, so neither
 // leaves unsaved changes (a draft save after asking is refused as TEXTING_REQUEST_OPEN). texting: the form, when it was

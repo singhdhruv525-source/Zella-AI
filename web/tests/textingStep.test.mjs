@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { textingStages, defaultOptIn, defaultSample, emptyTexting, textingFromServer, savedTaxIdWords, textingCommitted, afterAsk } from "../src/wizard/textingSteps.js";
+import { textingStages, defaultOptIn, defaultSample, emptyTexting, textingFromServer, savedTaxIdWords, textingCommitted, afterAsk, keepTyped } from "../src/wizard/textingSteps.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const states = (s) => s.map(([, , st]) => st).join(",");
@@ -41,7 +41,7 @@ test("the step's rows follow the mock-up and the decision is a second owner's", 
   for (const w of order) { const i = s.indexOf(w); assert.ok(i > at, `${w} after the row before it`); at = i; }
   assert.match(s, /Offers and promotions/);
   assert.match(s, /supabase\.rpc\("zella_admin_texting_request_decide"/);
-  assert.match(s, /callOwnerFunction\("setup_save_texting", \{ businessId, texting: \{ \.\.\.value, askToSubmit: true \} \}\)/);
+  assert.match(s, /callOwnerFunction\("setup_save_texting", \{ businessId, texting: \{ \.\.\.sent, askToSubmit: true \} \}\)/);
   // the saved tax ID is shown masked, with a way to replace it
   assert.match(s, /savedTaxIdWords\(details\)/);
   assert.match(s, />Replace<\/Button>/);
@@ -57,22 +57,43 @@ test("the saved tax ID is shown only as its last 4 digits", () => {
 });
 
 // CodeAnt (TextingStep onInfo): asking to submit saves the form and the decision changes only what the server says, so
-// neither leaves the wizard with unsaved changes; Save and leave would retry a draft save refused as TEXTING_REQUEST_OPEN
+// neither leaves the wizard with unsaved changes; Save and leave would retry a draft save refused as TEXTING_REQUEST_OPEN.
+// CodeAnt 4921743671, 4921744002: the answer updates only the request status and the saved snapshot, never the fields on
+// screen with the values captured when the request was sent
 test("asking to submit or deciding leaves nothing unsaved", () => {
   const info = { details: { request_status: "draft", tax_id_saved: true, tax_id_last4: "6789" }, registration: null };
-  const value = { ...emptyTexting(), businessType: "llc", taxId: "98-7654321" };
-  const next = afterAsk(info, value, "waiting_approval", "me");
+  const sent = { ...emptyTexting(), businessType: "llc", taxId: "98-7654321" };
+  const next = afterAsk(info, sent, "waiting_approval", "me");
   assert.deepEqual(next.info.details, { request_status: "waiting_approval", requested_by: "me", tax_id_saved: true, tax_id_last4: "4321" });
-  assert.equal(next.texting.taxId, "");   // the new one is saved; the form no longer holds it
-  assert.equal(afterAsk(info, { ...value, taxId: "" }, "waiting_approval", "me").info.details.tax_id_last4, "6789");
-  const screen = { business: { name: "Glow" }, texting: value, textingInfo: info };
-  const saved = { business: { name: "Glow" }, texting: { ...value, taxId: "" }, textingInfo: info };
-  assert.deepEqual(textingCommitted(screen, next.info, next.texting), textingCommitted(saved, next.info, next.texting));
+  assert.deepEqual(next.saved, { ...sent, taxId: "" });   // what the server saved; the new tax ID only masked from now on
+  assert.equal("texting" in next, false);                 // nothing for the fields on screen
+  assert.equal(afterAsk(info, { ...sent, taxId: "" }, "waiting_approval", "me").info.details.tax_id_last4, "6789");
+  // the fields keep what is on screen now; only a tax ID that is the one just saved leaves the form
+  assert.deepEqual(keepTyped(sent, sent), { ...sent, taxId: "" });
+  const typed = { ...sent, optIn: "typed meanwhile", taxId: "11-1111111" };
+  assert.deepEqual(keepTyped(typed, sent), typed);
+  const screen = { business: { name: "Glow" }, texting: sent, textingInfo: info };
+  const saved = { business: { name: "Glow" }, texting: { ...sent, taxId: "" }, textingInfo: info };
+  assert.deepEqual(textingCommitted(screen, next.info, keepTyped(screen.texting, sent)), textingCommitted(saved, next.info, next.saved));
   assert.deepEqual(textingCommitted(saved, next.info), { ...saved, textingInfo: next.info });
   const w = src("CreateBusinessWizard.jsx");
-  assert.match(w, /setSetup\(\(s\) => textingCommitted\(s, info, texting\)\)/);
-  assert.match(w, /setSaved\(\(s\) => \(s \? textingCommitted\(s, info, texting\) : s\)\)/);
-  assert.match(src("wizard/TextingStep.jsx"), /const next = afterAsk\(info, value, r\.requestStatus, me\);\s*onInfo\(next\.info, next\.texting\);/);
+  assert.match(w, /onInfo=\{\(info, saved, sent\) => \{ setSetup\(\(s\) => textingCommitted\(s, info, saved \? keepTyped\(s\.texting, sent\) : undefined\)\); setSaved\(\(s\) => \(s \? textingCommitted\(s, info, saved\) : s\)\); \}\}/);
+  assert.match(src("wizard/TextingStep.jsx"), /const sent = value;[\s\S]*const next = afterAsk\(info, sent, r\.requestStatus, me\);\s*onInfo\(next\.info, next\.saved, sent\);/);
+});
+
+// CodeAnt 4921744002: while asking to submit or deciding is on its way, the fields can't be changed and the button says
+// Sending…; when it fails they unlock with what was typed
+test("the fields are disabled while a request is on its way", () => {
+  const s = src("wizard/TextingStep.jsx");
+  assert.match(s, /const frozen = locked \|\| Boolean\(busy\);/);
+  assert.doesNotMatch(s, /disabled=\{locked\}/);
+  assert.equal((s.match(/disabled=\{frozen\}/g) ?? []).length >= 5, true);
+  assert.match(s, /busy === "ask" \? "Sending…" : "Save and ask to submit"/);
+  assert.match(s, /\{!frozen && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => setReplacing\(true\)\}>Replace<\/Button>\}/);
+  // a failure only says why: the fields are not touched
+  const ask = s.slice(s.indexOf("async function ask()"), s.indexOf("async function decide("));
+  assert.match(ask, /catch \(err\) \{ setSaid\(\{ text: err\.message, bad: true \}\); \}/);
+  assert.doesNotMatch(ask.slice(ask.indexOf("catch")), /onChange|onInfo/);
 });
 
 // CodeAnt 4921442135: when the saved details couldn't be read, the step shows no form (a blank one, saved, would write

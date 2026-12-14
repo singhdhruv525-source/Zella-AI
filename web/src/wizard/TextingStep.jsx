@@ -26,6 +26,9 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
   const [said, setSaid] = useState({ text: "", bad: false });
   const [reason, setReason] = useState("");
   const [replacing, setReplacing] = useState(false);   // the saved tax ID is shown masked until it is replaced
+  // while asking or deciding is on its way the fields can't change, so the answer never meets edits it didn't carry
+  // (CodeAnt 4921744002); a failure unlocks them with what was typed
+  const frozen = locked || Boolean(busy);
   const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
   const setUse = (k, on) => onChange({ ...value, useCases: on ? [...new Set([...value.useCases, k])] : value.useCases.filter((u) => u !== k) });
 
@@ -33,10 +36,11 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
 
   async function ask() {
     setBusy("ask"); setSaid({ text: "", bad: false });
+    const sent = value;
     try {
-      const r = await callOwnerFunction("setup_save_texting", { businessId, texting: { ...value, askToSubmit: true } });
-      const next = afterAsk(info, value, r.requestStatus, me);
-      onInfo(next.info, next.texting);
+      const r = await callOwnerFunction("setup_save_texting", { businessId, texting: { ...sent, askToSubmit: true } });
+      const next = afterAsk(info, sent, r.requestStatus, me);
+      onInfo(next.info, next.saved, sent);
       setReplacing(false);
       setSaid({ text: "Asked to submit. A second Zella Voice owner decides next.", bad: false });
     } catch (err) { setSaid({ text: err.message, bad: true }); } finally { setBusy(""); }
@@ -69,21 +73,21 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
       </Field>
       <Field label="Business type and tax ID" hint="A sole proprietor without a tax ID can register with lower limits" bare>
         <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2">
-          <NativeSelect aria-label="Business type" value={value.businessType} onChange={set("businessType")} disabled={locked}>
+          <NativeSelect aria-label="Business type" value={value.businessType} onChange={set("businessType")} disabled={frozen}>
             {TYPES.map(([k, l]) => <NativeSelectOption key={k} value={k}>{l}</NativeSelectOption>)}
           </NativeSelect>
           {savedTaxIdWords(details) && !replacing && !value.taxId
             ? (
               <div className="tw:flex tw:min-h-11 tw:items-center tw:gap-2 tw:text-sm">
                 <span>Tax ID (EIN): {savedTaxIdWords(details)}</span>
-                {!locked && <Button type="button" variant="outline" size="sm" onClick={() => setReplacing(true)}>Replace</Button>}
+                {!frozen && <Button type="button" variant="outline" size="sm" onClick={() => setReplacing(true)}>Replace</Button>}
               </div>
             )
             : (
               <div className="tw:flex tw:items-center tw:gap-2">
                 <Input aria-label="Tax ID (EIN)" placeholder={savedTaxIdWords(details) ? "New tax ID, 12-3456789" : "12-3456789"} inputMode="numeric"
-                  value={value.taxId} onChange={set("taxId")} disabled={locked} />
-                {savedTaxIdWords(details) && !locked && (
+                  value={value.taxId} onChange={set("taxId")} disabled={frozen} />
+                {savedTaxIdWords(details) && !frozen && (
                   <Button type="button" variant="ghost" size="sm" onClick={() => { setReplacing(false); onChange({ ...value, taxId: "" }); }}>Keep saved</Button>
                 )}
               </div>
@@ -97,7 +101,7 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
         <div className="tw:flex tw:flex-col tw:gap-2">
           {USES.map(([k, l]) => (
             <label key={k} className={`wiz-tick ${value.useCases.includes(k) ? "checked" : ""}`}>
-              <input type="checkbox" checked={value.useCases.includes(k)} disabled={locked} onChange={(e) => setUse(k, e.target.checked)} /><span>{l}</span>
+              <input type="checkbox" checked={value.useCases.includes(k)} disabled={frozen} onChange={(e) => setUse(k, e.target.checked)} /><span>{l}</span>
             </label>
           ))}
           <label className="wiz-tick is-later"><input type="checkbox" disabled /><span>Offers and promotions</span></label>
@@ -105,15 +109,15 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
         </div>
       </Field>
       <Field label="How customers agree" hint="Written for you from the business's setup">
-        <Textarea rows={2} value={value.optIn} onChange={set("optIn")} disabled={locked} maxLength={500} />
+        <Textarea rows={2} value={value.optIn} onChange={set("optIn")} disabled={frozen} maxLength={500} />
       </Field>
       <Field label="Sample text" hint="It must name the business and say STOP to opt out">
-        <Textarea rows={2} value={value.sampleText} onChange={set("sampleText")} disabled={locked} maxLength={320} />
+        <Textarea rows={2} value={value.sampleText} onChange={set("sampleText")} disabled={frozen} maxLength={320} />
       </Field>
       <Field label="Registration status" hint="Each stage is recorded with who did it" bare>
         <div className="tw:flex tw:flex-col tw:gap-3">
           <NumberSteps steps={textingStages(details, info?.registration)} />
-          {!locked && <Button type="button" variant="outline" className="tw:self-start" disabled={Boolean(busy)} onClick={ask}>{busy === "ask" ? "Asking…" : "Save and ask to submit"}</Button>}
+          {!locked && <Button type="button" variant="outline" className="tw:self-start" disabled={Boolean(busy)} onClick={ask}>{busy === "ask" ? "Sending…" : "Save and ask to submit"}</Button>}
           {details?.request_status === "waiting_approval" && (me && me === details.requested_by
             ? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Waiting for a second Zella Voice owner. The one who asked can't approve it.</p>
             : (
