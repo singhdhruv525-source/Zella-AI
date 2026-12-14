@@ -1,0 +1,23 @@
+/* A business's own Zella Voice number (NumberOrderPanel.jsx): the steps, the free numbers to pick from. Tokens only (UX-13). */
+.nop { display: flex; flex-direction: column; gap: var(--zella-space-4); min-width: 0; }
+.nop-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--zella-space-3); }
+.nop-step { display: flex; gap: var(--zella-space-3); align-items: flex-start; font-size: var(--zella-text-sm); }
+.nop-dot { flex: none; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; border: 2px solid var(--zella-border-strong); background: var(--zella-subtle); }
+.nop-done .nop-dot { border-color: var(--zella-primary); background: var(--zella-primary); }
+.nop-current .nop-dot { border-color: var(--zella-live); }
+.nop-attention .nop-dot { border-color: var(--zella-warning); background: var(--zella-warning); }
+.nop-word { font-size: var(--zella-text-xs); padding: 0 var(--zella-space-2); border: 1px solid var(--zella-border); border-radius: var(--zella-radius-control); }
+.nop-word-done { color: var(--zella-success); }
+.nop-word-attention { color: var(--zella-warning); }
+.nop-pick { display: flex; flex-direction: column; gap: var(--zella-space-3); min-width: 0; }
+.nop-area input { width: 6rem; }
+.nop-list { border: 1px solid var(--zella-border); border-radius: var(--zella-radius-control); padding: 0; margin: 0; min-width: 0; }
+.nop-list legend { font-size: var(--zella-text-sm); font-weight: 600; padding: 0 var(--zella-space-2); }
+.nop-option { display: flex; align-items: center; gap: var(--zella-space-3); min-height: 44px; padding: var(--zella-space-2) var(--zella-space-3); border-top: 1px solid var(--zella-border); cursor: pointer; font-size: var(--zella-text-sm); }
+.nop-option:first-of-type { border-top: 0; }
+.nop-option > span:nth-child(2) { flex: 1; min-width: 0; }
+.nop-option.selected { background: var(--zella-subtle); }
+.nop-option input { accent-color: var(--zella-live); width: 16px; height: 16px; }
+.nop-said-ok { color: var(--zella-success); font-size: var(--zella-text-sm); }
+.nop-ask { align-self: flex-start; }
+@media (max-width: 640px) { .nop-ask { align-self: stretch; } }

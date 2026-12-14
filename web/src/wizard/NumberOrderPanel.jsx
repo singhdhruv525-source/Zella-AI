@@ -1,0 +1,122 @@
+// A business's own Zella Voice number, from Create Business (Phone and integrations) and the business's Phone tab (owner,
+// 14 Dec 2026: "everything should be approved from the admin dashboard"; mock-ups /dev/mockups/create-phone-new and
+// number-new). Search the area code at Telnyx, pick a number, ask to buy it for this business; a second Zella Voice owner
+// approves on AI and phone, Numbers; the database then buys, links and assigns it (sql/zella_number_order_assign.sql).
+// Every step is the existing number order flow (owner-provision-business providers.ts, sql/zella_number_orders.sql):
+// the server checks telephony.manage, the switch and the keys again, whatever this shows (UX-3).
+import { useEffect, useState } from "react";
+import { callOwnerFunction } from "./api";
+import { businessNumberProgress, ordersBlocked } from "../admin/numberOrders";
+import { formatPhone } from "../lib/format.js";
+import "./NumberOrderPanel.css";
+
+const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
+// Telnyx's own price for the number, as it sent it (never computed here); dollars shown as $1.00
+const price = (n) => (!n.monthly ? "Price shown at approval" : n.currency === "USD" ? `$${Number(n.monthly).toFixed(2)} a month` : `${n.monthly} ${n.currency ?? ""} a month`);
+const WORD = { done: "Done", current: "Now", attention: "Needs a person", todo: "Not yet" };
+
+export function NumberSteps({ steps }) {
+  return (
+    <ol className="nop-steps">
+      {steps.map(([title, detail, state]) => (
+        <li key={title} className={`nop-step nop-${state}`}>
+          <span className="nop-dot" aria-hidden="true" />
+          <span><strong>{title}</strong> <span className={`nop-word nop-word-${state}`}>{WORD[state]}</span><br /><span className="op-muted">{detail}</span></span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export default function NumberOrderPanel({ businessId, areaCode = "", numbers, forwarding = false }) {
+  const [load, setLoad] = useState({ loading: true });
+  const [area, setArea] = useState(areaCode);
+  const [found, setFound] = useState(null);
+  const [searching, setSearching] = useState("");
+  const [pick, setPick] = useState("");
+  const [reason, setReason] = useState("New business, number chosen in setup");
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState({ text: "", tone: "" });
+  const [key, setKey] = useState(newKey);
+
+  const [tick, setTick] = useState(0);
+  // read once, and again after an action; a reply for an earlier business or tick is dropped
+  useEffect(() => {
+    if (!businessId) return undefined;
+    let off = false;
+    callOwnerFunction("provider_overview").then((d) => { if (!off) setLoad({ data: d }); }, (e) => { if (!off) setLoad({ error: e.message }); });
+    return () => { off = true; };
+  }, [businessId, tick]);
+  const reload = () => { setLoad((l) => ({ ...l, loading: true, error: "" })); setTick((t) => t + 1); };
+
+  if (!businessId) return <p className="op-muted">Save this step first. Then a number can be picked and asked for here.</p>;
+  if (load.loading && !load.data) return <p className="op-muted" role="status">Checking this business's number…</p>;
+  if (load.error) {
+    return <p className="op-error" role="alert">This business's number couldn't be checked: {load.error} Nothing was changed. <button type="button" className="owner-secondary-button" onClick={reload}>Try again</button></p>;
+  }
+  const o = load.data;
+  const blocked = ordersBlocked(o);
+  const p = businessNumberProgress({ businessId, orders: o?.orders, numbers });
+
+  async function search() {
+    setSearching("Searching…"); setFound(null); setPick("");
+    try {
+      const r = await callOwnerFunction("number_search", { areaCode: area });
+      setFound(r.rows); setSearching(r.rows.length ? "" : "No free numbers in that area code. Try a nearby one.");
+      if (r.rows[0]) setPick(r.rows[0].e164);
+    } catch (e) { setSearching(e.message); }
+  }
+  async function ask() {
+    setBusy(true); setSaid({ text: "", tone: "" });
+    try {
+      await callOwnerFunction("number_order_request", { kind: "purchase", e164: pick, businessId, reason, confirm: "BUY", key });
+      setSaid({ text: `Asked. A second Zella Voice owner approves ${formatPhone(pick)} before anything is bought.`, tone: "ok" });
+      setKey(newKey()); setFound(null); reload();
+    } catch (e) {
+      setSaid({ text: `Not asked: ${e.message} Nothing was bought.`, tone: "error" });
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="nop">
+      {forwarding && <p className="op-muted">The business keeps its own number and forwards its calls to this Zella Voice number.</p>}
+      <NumberSteps steps={p.steps} />
+      {p.note && <p className="op-muted">{p.note}</p>}
+      {p.canAsk && blocked && (
+        <p className="op-muted" role="note">{blocked} The choice is saved; the number can be asked for here once ordering is on.</p>
+      )}
+      {p.canAsk && !blocked && (
+        <div className="nop-pick">
+          <div className="ao-actions">
+            <label className="owner-field nop-area"><span>Area code</span>
+              <input value={area} onChange={(e) => setArea(e.target.value.replace(/\D/g, "").slice(0, 3))} inputMode="numeric" maxLength={3} placeholder="415" /></label>
+            <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || searching === "Searching…"}>Search area code</button>
+          </div>
+          {searching && <p className="op-muted" role="status">{searching}</p>}
+          {found?.length > 0 && (
+            <fieldset className="nop-list">
+              <legend>Free numbers at Telnyx</legend>
+              {found.map((n) => (
+                <label key={n.e164} className={`nop-option ${pick === n.e164 ? "selected" : ""}`}>
+                  <input type="radio" name={`nop-${businessId}`} checked={pick === n.e164} onChange={() => setPick(n.e164)} />
+                  <span><strong>{formatPhone(n.e164)}</strong>{n.region ? <><br /><span className="op-muted">{n.region}</span></> : null}</span>
+                  <span className="op-muted">{price(n)}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {found?.length > 0 && (
+            <>
+              <label className="owner-field"><span>Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
+              <button type="button" className="owner-primary-button nop-ask" onClick={ask} disabled={busy || !pick || reason.trim().length < 3}>
+                {busy ? "Asking…" : `Ask to buy ${formatPhone(pick)}`}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {!p.canAsk && p.stage !== "assigned" && <p className="op-muted">Setup can carry on meanwhile.</p>}
+      {said.text && <p className={said.tone === "error" ? "op-error" : "nop-said-ok"} role={said.tone === "error" ? "alert" : "status"}>{said.text}</p>}
+    </div>
+  );
+}

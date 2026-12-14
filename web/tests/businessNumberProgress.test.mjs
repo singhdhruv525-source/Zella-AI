@@ -1,0 +1,72 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { businessNumberProgress } from "../src/admin/numberOrders.js";
+
+const BIZ = "b1", OTHER = "b2";
+const order = (status, extra = {}) => ({ id: `o-${status}`, kind: "purchase", business_id: BIZ, e164: "+14155550142", status, created_at: "2026-12-14T10:00:00Z", ...extra });
+const states = (p) => p.steps.map((s) => s[2]);
+
+test("no number and no order: pick one and ask (the first step is now)", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [], numbers: [] });
+  assert.equal(p.stage, "none"); assert.equal(p.canAsk, true);
+  assert.deepEqual(states(p), ["current", "todo", "todo"]);
+});
+
+test("another business's order and a release don't count", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [order("requested", { business_id: OTHER }), order("requested", { kind: "release" })], numbers: [] });
+  assert.equal(p.stage, "none"); assert.equal(p.canAsk, true);
+});
+
+test("asked: waiting for a second owner; nothing more can be asked meanwhile", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [order("requested")], numbers: [] });
+  assert.equal(p.stage, "waiting"); assert.equal(p.canAsk, false);
+  assert.deepEqual(states(p), ["done", "current", "todo"]);
+  assert.match(p.steps[0][1], /\(415\) 555 0142/);
+});
+
+test("approved or being placed: being bought", () => {
+  for (const s of ["approved", "placing"]) {
+    const p = businessNumberProgress({ businessId: BIZ, orders: [order(s)], numbers: [] });
+    assert.equal(p.stage, "buying", s); assert.deepEqual(states(p), ["done", "done", "current"], s); assert.equal(p.canAsk, false, s);
+  }
+});
+
+test("needs a check at Telnyx, or bought but not assigned: needs a person, never shown as done", () => {
+  const c = businessNumberProgress({ businessId: BIZ, orders: [order("needs_check")], numbers: [] });
+  assert.equal(c.stage, "attention"); assert.deepEqual(states(c), ["done", "done", "attention"]); assert.equal(c.canAsk, false);
+  const b = businessNumberProgress({ businessId: BIZ, orders: [order("completed")], numbers: [] });
+  assert.equal(b.stage, "attention"); assert.deepEqual(states(b), ["done", "done", "attention"]);
+});
+
+test("rejected, canceled or failed: can be asked again, and says what happened", () => {
+  for (const s of ["rejected", "cancelled", "failed"]) {
+    const p = businessNumberProgress({ businessId: BIZ, orders: [order(s)], numbers: [] });
+    assert.equal(p.stage, "none", s); assert.equal(p.canAsk, true, s); assert.ok(p.note, s);
+  }
+});
+
+test("an active number: done, whatever the orders say; the newest order counts", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [order("completed")], numbers: [{ e164: "+14155550142", status: "active" }] });
+  assert.equal(p.stage, "assigned"); assert.deepEqual(states(p), ["done", "done", "done"]); assert.equal(p.canAsk, false);
+  const newest = businessNumberProgress({ businessId: BIZ, numbers: [], orders: [
+    order("requested", { id: "new", created_at: "2026-12-14T12:00:00Z" }), order("failed", { id: "old", created_at: "2026-12-13T12:00:00Z" })] });
+  assert.equal(newest.stage, "waiting");
+});
+
+test("a paused number is not counted as ready", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [], numbers: [{ e164: "+14155550142", status: "paused" }] });
+  assert.notEqual(p.stage, "assigned");
+});
+
+test("where the business's numbers aren't loaded (setup), a completed purchase reads as bought, not as a problem", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [order("completed")] });
+  assert.equal(p.stage, "assigned"); assert.deepEqual(states(p), ["done", "done", "done"]);
+  assert.equal(businessNumberProgress({ businessId: BIZ, orders: [] }).stage, "none");
+});
+
+test("a number an admin assigned by hand (no order): says so, never 'pick a number'", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [], numbers: [{ e164: "+14155550142", status: "active" }] });
+  assert.equal(p.stage, "assigned");
+  assert.doesNotMatch(p.steps.map((s) => s[1]).join(" "), /Pick a free number/);
+  assert.match(p.steps[0][1], /assigned on Numbers/i);
+});
