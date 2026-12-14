@@ -38,6 +38,12 @@ import { Card } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import SetupStepper from "./wizard/SetupStepper.jsx";
 import { displayIdentity } from "./admin/spaces/identity.js";
+
+// what each step is for, under its heading (owner-approved mock-up, 14 Dec 2026); a step without a line here shows its
+// own sections' words instead
+const STEP_INTRO = {
+  business: "Who the business is. The industry decides its words, modules and AI receptionist wording.",
+};
 import { WIZARD_HELD } from "./copy/inviteOutcome";
 
 // callOwnerFunction is imported from here by many admin pages; it lives in wizard/api.js.
@@ -660,7 +666,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       {/* The setup header and its steps across the top (owner-approved mock-up, 14 Dec 2026; the kit's Stepper): who is
           being set up and how far, its actions, then one item per setup group with the open group's own steps under it.
           Every state comes from the server's step states (railGroups), never only from which step is on screen. */}
-      <Card className="tw:gap-5 tw:py-5 tw:shadow-none">
+      <Card className="wiz-frame tw:gap-0 tw:py-0 tw:shadow-none">
+        <div className="tw:flex tw:flex-col tw:gap-5 tw:border-b tw:pt-5 tw:pb-4">
         <div className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3 tw:px-5">
           <div className="tw:min-w-0">
             <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{businessId ? "Business setup" : "Create a business"}</p>
@@ -686,7 +693,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         <div className="tw:px-3 tw:sm:px-5">
           <SetupStepper groups={groups} disabled={saving} onPick={(it) => request(it.index)} />
         </div>
-      </Card>
+        </div>
 
       {locationsNotice(locElig, locationsDirty) && <div className="owner-form-error" role="alert">
         {locationsNotice(locElig, locationsDirty)}
@@ -699,6 +706,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
       <div className="wiz-layout">
         <div className="wiz-main">
+          {/* the open step's own heading (owner-approved mock-up, 14 Dec 2026): where the admin is, its name, what it is for */}
+          <header className="wiz-step-head">
+            <p>Step {step + 1} of {STEPS.length}</p>
+            <h2>{STEPS[step].label}</h2>
+            {STEP_INTRO[STEPS[step].key] && <p>{STEP_INTRO[STEPS[step].key]}</p>}
+          </header>
           {duplicates && STEPS[step].key === "business" && !businessId && (
             <div className="wiz-unsaved wiz-duplicates" role="alert">
               {duplicates.unchecked ? (
@@ -784,11 +797,19 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               </ul>
             )}
             <div className="wiz-footer-row">
-              {/* Step 1 has nothing before it: Back stays disabled and is hidden there, keeping the footer's layout (UI-30). */}
-              <button type="button" className={`owner-secondary-button${step === 0 ? " wiz-back-first" : ""}`} onClick={() => request(step - 1)} disabled={saving || step === 0}>
-                <Icon name="arrow_back" size="sm" />Back
-              </button>
+              {/* the footer's line (owner-approved mock-up, 14 Dec 2026): a new business has nothing saved until it continues */}
+              <p className="wiz-footer-note">{step === 0 && !businessId ? "Nothing is saved until you continue." : ""}</p>
               <div className="wiz-footer-right">
+                {/* Step 1 has nothing before it: a new business offers Cancel there; an existing one hides Back (UI-30). */}
+                {step === 0 && !businessId ? (
+                  <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
+                    Cancel
+                  </button>
+                ) : (
+                  <button type="button" className={`owner-secondary-button${step === 0 ? " wiz-back-first" : ""}`} onClick={() => request(step - 1)} disabled={saving || step === 0}>
+                    <Icon name="arrow_back" size="sm" />Back
+                  </button>
+                )}
                 {isLast ? (
                   <button
                     type="button"
@@ -841,6 +862,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           </SheetContent>
         </Sheet>
       </div>
+      </Card>
     </section>
   );
 }
