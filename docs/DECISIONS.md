@@ -1580,7 +1580,8 @@ Decided; rules: PRV-4, DB-5, NN-10, ARC-7; built, not applied)_
 might not have business registration so for them we can do is only there government id", and the ID "needs to be
 verified when the link is sent to them through persona". The owner's identity needs only the photo ID; a registration,
 when uploaded, is still kept and checked in Verification, but nothing waits for it, and a rejected registration no
-longer uses up an identity try. Finishing Create Business needs no document: the owner verifies the photo ID after the
+longer uses up an identity try; tries already used up by rejected registrations under the old rule are given back
+(owner, 14 Dec 2026: only photo ID tries count, so no owner is left stuck in review). Finishing Create Business needs no document: the owner verifies the photo ID after the
 invitation, in their own setup (Persona once it is switched on; a manual upload checked in Verification until then),
 and the business can't go live before it is verified (the go live checks are unchanged). Built in
 `sql/zella_photo_id_only.sql` and `owner-provision-business` (built, not applied or deployed). The Persona link in the

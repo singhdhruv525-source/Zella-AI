@@ -7,6 +7,8 @@
 #   - a rejected registration no longer uses up an identity try; a rejected photo ID still does;
 #   - finishing Create Business needs no document, and the check says so in words;
 #   - Verification's Missing list counts a business as missing only its photo ID;
+#   - an owner whose tries were used up by rejected registrations under the old rule is not stuck: tries are recounted
+#     from photo ID rejections (and identity provider declines) only, never raised; the rollback puts them back exactly;
 #   - applies twice; the rollback restores every changed definition exactly and runs twice.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
@@ -48,6 +50,21 @@ NOID=$(biz "Example No Documents Plumbing") || exit 1; onb "$NOID"
 REJ=$(biz "Example Rejected Plumbing") || exit 1; onb "$REJ"
 REG=$(doc "$REJ" business_registration pending_review); PHOTO=$(doc "$REJ" owner_identity pending_review)
 
+# tries used up under the old rule (owner, 14 Dec 2026): STUCK by two rejected registrations, MIXED by one rejected
+# registration and one rejected photo ID (since replaced, known from the audit log), PHOTO2 by two rejected photo IDs
+tries() { q "update public.owner_onboarding set identity_attempts = $2 where business_id = '$1'" > /dev/null; }
+STUCK=$(biz "Example Stuck Plumbing") || exit 1; onb "$STUCK"; doc "$STUCK" business_registration replaced > /dev/null; doc "$STUCK" business_registration rejected > /dev/null; tries "$STUCK" 2
+MIXED=$(biz "Example Mixed Plumbing") || exit 1; onb "$MIXED"; doc "$MIXED" business_registration rejected > /dev/null; tries "$MIXED" 2
+OLDID=$(doc "$MIXED" owner_identity replaced)
+q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+   values ('$MIXED', '$ADMIN', 'business.document_rejected', 'verification_document', '$OLDID', jsonb_build_object('status', 'rejected', 'kind', 'owner_identity'))" > /dev/null || bad "audit row"
+PHOTO2=$(biz "Example Two Photo Ids Plumbing") || exit 1; onb "$PHOTO2"
+doc "$PHOTO2" owner_identity rejected > /dev/null; doc "$PHOTO2" owner_identity replaced > /dev/null
+q "insert into public.identity_verification_events (provider, event_id, scope, business_id, outcome, subject, result)
+   values ('persona', 'evt-test-1', 'business', '$PHOTO2', 'declined', 'inq-test-1', 'applied')" > /dev/null || bad "provider event"
+tries "$PHOTO2" 2
+chk "before the file: an owner whose tries went on registrations is stuck in review (the gap)" "$(ident "$STUCK" status)" "in_review"
+
 before=$(defs)
 # before the file: the registration is required (these must fail before, pass after)
 check_all() {
@@ -77,6 +94,13 @@ chk "a rejected photo ID still uses up a try" "$(attempts "$REJ")" "1"
 chk "with no photo ID the owner is asked to try again" "$(ident "$REJ" status)" "try_again"
 chk "a registration upload is kept (still listed)" "$(q "select count(*) from jsonb_array_elements(public.zella_onboarding_identity('$REJ') -> 'documents') d where d ->> 'kind' = 'business_registration'")" "1"
 
+# tries recounted from photo IDs only (owner, 14 Dec 2026)
+chk "tries used by rejected registrations are given back" "$(attempts "$STUCK")" "0"
+chk "that owner is asked for the photo ID again, not stuck in review" "$(ident "$STUCK" status) $(ident "$STUCK" upload_kinds)" 'needed ["owner_identity"]'
+chk "a rejected photo ID (since replaced) still counts; the registration doesn't" "$(attempts "$MIXED")" "1"
+chk "a rejected photo ID and a provider decline both still count" "$(attempts "$PHOTO2")" "2"
+chk "the owner with two failed photo ID tries stays in review" "$(ident "$PHOTO2" status)" "in_review"
+
 # the rollback refuses anything but read committed: at repeatable read its snapshot predates the lock wait, so it could
 # see no archive rows and undo nothing (CodeAnt on #828)
 after=$(defs)
@@ -98,6 +122,8 @@ chk "the test put the function back" "$(defs)" "$after"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores every definition exactly" "$(defs)" "$before"
+chk "rollback puts the recounted tries back exactly" "$(attempts "$STUCK") $(attempts "$MIXED") $(attempts "$PHOTO2")" "2 2 2"
+chk "rollback leaves no saved values behind" "$(q "select count(*) from public.zella_migration_values where migration = 'zella_photo_id_only'")" "0"
 
 echo "photo_id_only: $fails failed"
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1

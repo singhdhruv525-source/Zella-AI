@@ -1,7 +1,8 @@
 -- Undoes sql/zella_photo_id_only.sql exactly: the four replaced functions come back from zella_function_archive, so the
 -- business registration is required again for the owner's identity, for finishing Create Business and in Verification's
--- Missing list. A function changed after that file is not overwritten (ROLLBACK_DRIFT, nothing undone). No data is
--- touched. Safe to run twice.
+-- Missing list. A function changed after that file is not overwritten (ROLLBACK_DRIFT, nothing undone). Each owner's
+-- identity tries that file lowered get back what it took off (a try counted since is kept), from zella_migration_values.
+-- Safe to run twice.
 begin;
 set local client_min_messages = warning;
 do $$ begin
@@ -26,6 +27,14 @@ begin
   for a in select * from public.zella_function_archive where migration = 'zella_photo_id_only' loop
     execute a.definition;
   end loop;
+  -- the tries step 5 lowered: add back what it took off
+  if to_regclass('public.zella_migration_values') is not null then
+    update public.owner_onboarding o
+       set identity_attempts = least(1000, o.identity_attempts + ((v.value ->> 'was')::integer - (v.value ->> 'set')::integer)), updated_at = now()
+      from public.zella_migration_values v
+     where v.migration = 'zella_photo_id_only' and v.key = 'identity_attempts:' || o.business_id;
+    delete from public.zella_migration_values where migration = 'zella_photo_id_only';
+  end if;
   delete from public.zella_function_archive where migration = 'zella_photo_id_only';
 end $$;
 commit;

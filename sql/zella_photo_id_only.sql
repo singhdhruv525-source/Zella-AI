@@ -10,10 +10,15 @@
 --      ('documents', always done) and says so in words.
 --   4. zella_admin_documents_page (replaced, two lines): the Verification page's "Missing" list counts a business as
 --      missing only its photo ID.
+--   5. tries already used up (owner, 14 Dec 2026): only photo ID tries count, so an owner whose tries went on rejected
+--      registrations under the old rule is not left stuck in review. For each owner not yet through onboarding, the
+--      tries are recounted from photo ID rejections (a rejected photo ID still on file, or one the audit log shows was
+--      rejected) and the identity provider's declines (one per check), and lowered to that count; never raised. Each
+--      lowered count is saved first in zella_migration_values so the rollback can put it back.
 -- Every replaced function must be exactly the version this file was written against, or already this file's;
 -- otherwise VERSION_MISMATCH. Each is archived first (zella_function_archive). Safe to run twice. Read committed,
 -- under the zella_schema_change lock. Needs the owner's approval (NN-4), together with the owner-provision-business
--- deploy that stops requiring both documents at finish. No data is changed. Verify: tests/photo_id_only/run.sh.
+-- deploy that stops requiring both documents at finish. Data: only step 5. Verify: tests/photo_id_only/run.sh.
 -- Rollback: sql/rollback/zella_photo_id_only_rollback.sql (exact; ROLLBACK_DRIFT if a function changed after this file).
 begin;
 set local client_min_messages = warning;
@@ -28,7 +33,9 @@ set local lock_timeout = '3s';
 do $$
 declare f record;
 begin
-  if to_regclass('public.zella_function_archive') is null or to_regclass('public.business_verification_documents') is null then
+  if to_regclass('public.zella_function_archive') is null or to_regclass('public.business_verification_documents') is null
+     or to_regclass('public.zella_migration_values') is null or to_regclass('public.owner_onboarding') is null
+     or to_regclass('public.identity_verification_events') is null or to_regclass('public.audit_logs') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   -- replaced functions: the version this file was written against, or already this file's
@@ -369,6 +376,30 @@ begin
   return jsonb_build_object('status', v_status, 'businessId', v_biz, 'page', v_page, 'size', v_size, 'total', v_total,
                             'totals', v_totals, 'oldestPendingAt', v_oldest, 'rows', v_rows);
 end $function$;
+
+-- 5. tries recounted from photo IDs only (owner, 14 Dec 2026); a count is only ever lowered, and saved first (first run
+-- only: a second run keeps the first saved value, and finds nothing more to lower)
+create temp table _zpid_tries on commit drop as
+select o.business_id, o.identity_attempts as was,
+       least(o.identity_attempts,
+             (select count(*) from (
+                select d.id from public.business_verification_documents d
+                 where d.business_id = o.business_id and d.kind = 'owner_identity' and d.status = 'rejected'
+                union
+                select l.entity_id from public.audit_logs l
+                 where l.business_id = o.business_id and l.action = 'business.document_rejected'
+                   and l.new_data ->> 'kind' = 'owner_identity' and l.entity_id is not null) r)
+           + (select count(distinct e.subject) from public.identity_verification_events e
+               where e.business_id = o.business_id and e.outcome = 'declined' and e.result = 'applied' and e.subject is not null))::integer as now_tries
+  from public.owner_onboarding o
+ where o.completed_at is null and o.identity_attempts > 0;
+delete from _zpid_tries where now_tries >= was;
+insert into public.zella_migration_values (migration, key, value)
+select 'zella_photo_id_only', 'identity_attempts:' || t.business_id, jsonb_build_object('was', t.was, 'set', t.now_tries)
+  from _zpid_tries t
+on conflict (migration, key) do nothing;
+update public.owner_onboarding o set identity_attempts = t.now_tries, updated_at = now()
+  from _zpid_tries t where o.business_id = t.business_id;
 
 -- every function is now exactly this file's (grants are unchanged: CREATE OR REPLACE keeps them)
 do $$
