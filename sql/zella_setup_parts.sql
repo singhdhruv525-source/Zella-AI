@@ -4,6 +4,8 @@
 --   same checks as before (sql/zella_phone_save_rules.sql), and mark their own part saved: "integrations" and
 --   "connections". A part Connections without spam settings, or an unknown part, is refused (INVALID_INPUT). A save with
 --   no part (an older screen) works exactly as before. The ladder still moves only when the spam settings are saved.
+--   The answer to "Will this business text its customers?" (texts_customers) is saved with the choices and must be a
+--   yes or no (INVALID_INPUT); it decides whether step 3 shows Texting registration (owner, 14 Dec 2026).
 -- Needs sql/zella_phone_save_rules.sql first (VERSION_MISMATCH otherwise). Who can do what after it: unchanged.
 -- The replaced function must be exactly the version this file was written against, or already this file's; otherwise
 -- VERSION_MISMATCH. It is archived first (zella_function_archive). Safe to run twice. Read committed, under the
@@ -24,7 +26,7 @@ do $$ begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_us_destination_problem(text)') is null then raise exception 'VERSION_MISMATCH: zella_us_destination_problem is missing'; end if;
   if to_regprocedure('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('f76335c0bfb7d446928c4e8f7853ac08', 'a74081c64806d7903c64fdf5d76dc8ec') then
+     or md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('f76335c0bfb7d446928c4e8f7853ac08', '9cddc2e2b038d04ef0b00f3b6c49a240') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_integrations is missing or not the version this file was written against';
   end if;
 end $$;
@@ -50,6 +52,11 @@ begin
   -- Connections part each save the whole choices the screen holds and mark their own part saved; Connections carries
   -- the spam settings. A save with no part (an older screen) works as before.
   if v_part not in ('', 'phone', 'connections') or (v_part = 'connections' and jsonb_typeof(p_input -> 'spam') is distinct from 'object') then
+    raise exception 'INVALID_INPUT';
+  end if;
+  -- "Will this business text its customers?" (owner, 14 Dec 2026): a yes or no, saved with the phone choices; it decides
+  -- whether step 3 shows Texting registration (zella_setup_save_texting refuses to ask for a business that said no)
+  if (p_input -> 'choices') ? 'texts_customers' and jsonb_typeof(p_input #> '{choices,texts_customers}') is distinct from 'boolean' then
     raise exception 'INVALID_INPUT';
   end if;
   -- step 3's choices are checked here, before anything is written (D-300; ARC-2: they were in the edge function only).
@@ -114,7 +121,7 @@ end $function$;
 
 -- the save is now exactly this file's (grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> 'a74081c64806d7903c64fdf5d76dc8ec' then
+  if md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '9cddc2e2b038d04ef0b00f3b6c49a240' then
     raise exception 'VERSION_MISMATCH: zella_setup_save_integrations is not this file''s version after applying it';
   end if;
 end $$;

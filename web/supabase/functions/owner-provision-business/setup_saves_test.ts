@@ -174,6 +174,7 @@ Deno.test("step 3's texting registration refusals are answered in words (D-303);
     ["MARKETING_NOT_AVAILABLE", /^Offers and promotions can't be texted at launch\. Untick them to save\. Nothing was saved\.$/],
     ["SAMPLE_TEXT_INVALID", /^The sample text must name the business and say how to stop, with the word STOP\. Nothing was saved\.$/],
     ["TEXTING_DETAILS_INCOMPLETE", /^Fill in every detail before asking to submit: legal name, address, business type, tax ID \(unless a sole proprietor\), the texts it sends, how customers agree and a sample text\. Nothing was saved\.$/],
+    ["TEXTING_NOT_CHOSEN", /^This business is set not to text its customers\. Change that on the Phone number step to register\. Nothing was saved\.$/],
     ["TEXTING_REQUEST_OPEN", /^This registration is waiting for a decision, so it can't be changed now\. Nothing was saved\.$/],
   ];
   for (const [code, words] of cases) {

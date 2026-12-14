@@ -3,3 +3,8 @@
 export function integrationsPart(fields: Record<string, unknown>): "phone" | "connections" | null {
   return fields.part === "phone" || fields.part === "connections" ? fields.part : null;
 }
+
+// "Will this business text its customers?" (owner, 14 Dec 2026): sent only as a yes or no; the database checks it again
+export function textsCustomers(input: Record<string, unknown>): { texts_customers?: boolean } {
+  return typeof input.textsCustomers === "boolean" ? { texts_customers: input.textsCustomers } : {};
+}

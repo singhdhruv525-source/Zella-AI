@@ -49,6 +49,7 @@ const REFUSALS: Record<string, [string, number]> = {
   MARKETING_NOT_AVAILABLE: ["Offers and promotions can't be texted at launch. Untick them to save. Nothing was saved.", 400],
   SAMPLE_TEXT_INVALID: ["The sample text must name the business and say how to stop, with the word STOP. Nothing was saved.", 400],
   TEXTING_DETAILS_INCOMPLETE: ["Fill in every detail before asking to submit: legal name, address, business type, tax ID (unless a sole proprietor), the texts it sends, how customers agree and a sample text. Nothing was saved.", 400],
+  TEXTING_NOT_CHOSEN: ["This business is set not to text its customers. Change that on the Phone number step to register. Nothing was saved.", 400],
   TEXTING_REQUEST_OPEN: ["This registration is waiting for a decision, so it can't be changed now. Nothing was saved.", 400],
   // step 3's phone choices (sql/zella_phone_save_rules.sql)
   PHONE_CHOICE_INVALID: ["Choose a new Zella Voice number or call forwarding, and when calls forward. Nothing was saved.", 400],

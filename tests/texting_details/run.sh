@@ -63,6 +63,9 @@ chk "a draft saves with gaps" "$(save "$A" llc '' '["appointments"]' '' false)" 
 chk "asking to submit with gaps is refused" "$(save "$A" llc '' '["appointments"]' "$SAMPLE" true)" "TEXTING_DETAILS_INCOMPLETE"
 chk "a tax ID typed as 9 digits is kept as NN-NNNNNNN" "$(save "$A" llc 123456789 '["appointments","replies"]' "$SAMPLE" false) $(q "select tax_id from public.texting_registration_details where business_id = '$A'")" "draft 12-3456789"
 chk "a sole proprietor can ask without a tax ID" "$(save "$B" sole_proprietor '' '["missed_calls"]' "${SAMPLE/Example Texting Plumbing/Example Other Plumbing}" true)" "waiting_approval"
+q "update public.businesses set setup_data = jsonb_set(setup_data, '{integrations}', '{\"texts_customers\":false}') where id = '$A'" > /dev/null
+chk "a business that won't text customers can't ask to submit" "$(save "$A" llc 12-3456789 '["appointments","replies"]' "$SAMPLE" true)" "TEXTING_NOT_CHOSEN"
+q "update public.businesses set setup_data = jsonb_set(setup_data, '{integrations}', '{\"texts_customers\":true}') where id = '$A'" > /dev/null
 chk "complete details can be asked to submit" "$(save "$A" llc 12-3456789 '["appointments","replies"]' "$SAMPLE" true)" "waiting_approval"
 chk "while asked, the details are locked" "$(save "$A" corporation 12-3456789 '["appointments"]' "$SAMPLE" false)" "TEXTING_REQUEST_OPEN"
 chk "the one who asked can't approve it" "$(decide 1 "$A" true '')" "SECOND_PERSON_REQUIRED"

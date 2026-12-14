@@ -47,6 +47,7 @@ parts() {   # each must FAIL before the file and PASS after it
   chk "$1: Connections marks its own part saved, not the Phone number" "$(marks)" "connections"
   chk "$1: Connections needs its spam settings" "$(save "\"part\":\"connections\",$CH")" "INVALID_INPUT"
   chk "$1: an unknown part is refused" "$(save "\"part\":\"texting\",$CH")" "INVALID_INPUT"
+  chk "$1: whether it texts customers is a yes or no" "$(save "\"part\":\"phone\",${CH/\"lead_sources\"/\"texts_customers\":\"maybe\",\"lead_sources\"}")" "INVALID_INPUT"
 }
 
 before_def=$(save_def)
@@ -61,6 +62,8 @@ echo "-- after the file"
 parts after
 reset; save "$CH,$SPAM" > /dev/null
 chk "a save with no part (an older screen) marks the Phone number saved with its spam, as before" "$(marks)" "integrations"
+reset; save "\"part\":\"phone\",${CH/\"lead_sources\"/\"texts_customers\":false,\"lead_sources\"}" > /dev/null
+chk "the answer No is saved with the phone choices" "$(q "select setup_data #>> '{integrations,texts_customers}' from public.businesses where id = '$A'")" "false"
 reset; chk "the phone rules still apply to either part" "$(save "\"part\":\"phone\",${CH/+12125550150/+442071234567}")" "FALLBACK_NOT_US"
 
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"

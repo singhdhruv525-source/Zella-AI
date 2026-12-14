@@ -1,4 +1,4 @@
-import { integrationsPart } from "./setup_parts.ts";
+import { integrationsPart, textsCustomers } from "./setup_parts.ts";
 import { cleanTexting } from "./texting.ts";
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
 import { APP_URL_MISSING, EMAIL_SWITCH_UNKNOWN, FinishError, appUrlUsable, askEmailGate, finishSetupWith } from "./owner_invite.ts";
@@ -767,6 +767,7 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
       if (v && sameLine(v, forwardFrom)) throw new InputError("The fallback number must be a different line from the business number that forwards to Zella Voice, or calls would loop");
       return v ? toE164(v)! : "";
     })(),
+    ...textsCustomers(input),
     calendar: oneOf(input.calendar, ["google", "outlook", "none"] as const, "none"),
     email: oneOf(input.email, ["gmail", "outlook", "none"] as const, "none"),
     lead_sources: {

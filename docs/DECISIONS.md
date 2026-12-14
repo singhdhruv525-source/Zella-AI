@@ -1703,7 +1703,10 @@ Voice owner approves or declines with a reason, never the one who asked (`zella_
 Part 2, later and behind a switch that starts off (`ARC-8`, `NN-3`): after approval Zella Voice submits to Telnyx and
 the networks' answers update the status by themselves; the registry becomes a sub-processor then (`PRV-8`, owner
 approval). Until part 2, the Zella Voice team submits by hand and records it as today. A sole proprietor without an EIN
-registers the lower limit way; a personal tax number (SSN) is never collected. Built in `sql/zella_texting_details.sql`
+registers the lower limit way; a personal tax number (SSN) is never collected. The tab shows only when needed (owner, 14 Dec 2026: "The text registration should be only open if needed", "yes add
+that question"): the Phone number page asks "Will this business text its customers?", answered from the industry (all
+28 offer texting, so Yes) and changeable; it is saved with the phone choices (`texts_customers`, a yes or no the
+database checks), and asking to submit is refused for a business that said no (`TEXTING_NOT_CHOSEN`). Built in `sql/zella_texting_details.sql`
 and `owner-provision-business` (built, not applied or deployed).
 _(14 Dec 2026; Decided; rules: COM-2, COM-7, COM-10, TEN-2, PRV-2, DB-13, ARC-8; built, not applied)_
 

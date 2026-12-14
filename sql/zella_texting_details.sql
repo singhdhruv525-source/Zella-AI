@@ -86,6 +86,8 @@ begin
     raise exception 'SAMPLE_TEXT_INVALID';
   end if;
   if v_ask then
+    -- a business whose answer to "Will this business text its customers?" is no doesn't register (owner, 14 Dec 2026)
+    if b.setup_data #> '{integrations,texts_customers}' = 'false'::jsonb then raise exception 'TEXTING_NOT_CHOSEN'; end if;
     if nullif(btrim(coalesce(b.legal_name, '')), '') is null then v_missing := array_append(v_missing, 'legal_name'); end if;
     if nullif(btrim(coalesce(b.address_line_1, '')), '') is null or nullif(btrim(coalesce(b.city, '')), '') is null
        or nullif(btrim(coalesce(b.state, '')), '') is null or nullif(btrim(coalesce(b.postal_code, '')), '') is null then v_missing := array_append(v_missing, 'address'); end if;

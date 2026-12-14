@@ -56,6 +56,7 @@ export function emptySetup() {
       calendar: "none",
       email: "none",
       leadSources: { meta: false, website: false, google: false },
+      textsCustomers: true,
     },
     automations: structuredClone(DEFAULT_AUTOMATIONS),
     dailyReport: { enabled: false, hour: "", roles: ["owner"], period: "yesterday" },
@@ -136,6 +137,9 @@ export function fromServer(data, industries = []) {
     restrictions: (kb.restrictions || []).join("\n"),
   };
 
+  // "Will this business text its customers?" starts from the industry: yes when it offers texting (owner, 14 Dec 2026)
+  const offersTexting = (data.modules ?? []).some((m) => m.slug === "sms");
+  setup.integrations = { ...setup.integrations, textsCustomers: offersTexting };
   if (integrations) {
     setup.integrations = {
       phone: {
@@ -149,6 +153,7 @@ export function fromServer(data, industries = []) {
       calendar: integrations.calendar || "none",
       email: integrations.email || "none",
       leadSources: { ...setup.integrations.leadSources, ...integrations.lead_sources },
+      textsCustomers: typeof integrations.texts_customers === "boolean" ? integrations.texts_customers : offersTexting,
     };
   }
 

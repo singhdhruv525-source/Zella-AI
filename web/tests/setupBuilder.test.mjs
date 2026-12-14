@@ -24,7 +24,8 @@ test("the steps are grouped by the business journey, each real step exactly once
 });
 
 test("rail labels say and, never an ampersand", () => {
-  const labels = railGroups(visibleSteps(WIZARD_STEPS), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
+  // Texting registration only when the business will text its customers (owner, 14 Dec 2026)
+  const labels = railGroups(visibleSteps(WIZARD_STEPS, { texting: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
   assert.deepEqual(labels, ["Business", "Owner and verification", "Phone number", "Texting registration", "Connections", "AI receptionist",
     "Hours and services", "Team", "Automations", "CRM setup", "Plan and pricing", "Add ons", "Review"]);
   const withLocations = railGroups(visibleSteps(WIZARD_STEPS, { locations: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
@@ -75,9 +76,10 @@ test("before the first save only the first step can be opened", () => {
 
 // ---------------------------------------------------------------- one source for the rail and Review
 test("progress says how many steps are done, never the position on screen", () => {
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), { business: "done", owner: "done", team: "optional" }), "2 of 13 done");   // 13 shown: 14 with Locations, only when allowed
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), {}), "0 of 13 done");
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { locations: true }), {}), "0 of 14 done", "Locations only when the plan allows more than one");
+  // 12 shown; 13 with Texting registration (a business that texts its customers), 14 with Locations too
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), { business: "done", owner: "done", team: "optional" }), "2 of 12 done");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { texting: true }), {}), "0 of 13 done");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { texting: true, locations: true }), {}), "0 of 14 done", "Locations only when the plan allows more than one");
 });
 
 test("Review rows agree with the rail: a step whose data is fine but not saved yet is Not yet on both", () => {

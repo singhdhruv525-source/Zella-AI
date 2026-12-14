@@ -39,6 +39,17 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId }) {
             ))}
           </div>
         </Field>
+        <Field label="Will this business text its customers?" hint="Answered from its industry. Yes opens Texting registration; no text is sent until it is approved" bare>
+          <div className="wiz-choice-row" role="radiogroup" aria-label="Will this business text its customers?">
+            {[[true, "Yes", "Reminders, replies and missed call texts"], [false, "No", "Calls only; no texts to customers"]].map(([on, label, description]) => (
+              <button type="button" key={label} role="radio" aria-checked={value.textsCustomers === on}
+                className={`wiz-choice ${value.textsCustomers === on ? "selected" : ""}`} onClick={() => onChange({ ...value, textsCustomers: on })}>
+                <strong>{label}</strong>
+                <span>{description}</span>
+              </button>
+            ))}
+          </div>
+        </Field>
         {forwarding && (
           <Field label="Their number" hint="The number customers already call" bare>
             <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2 tw:items-start">

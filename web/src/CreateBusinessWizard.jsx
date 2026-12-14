@@ -83,7 +83,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const locationsDirtyRef = useRef(false);
   locationsDirtyRef.current = locationsDirty;
   const locationsOn = locationsStepShown(locElig, locationsDirty);
-  const STEPS = useMemo(() => visibleSteps(ALL_STEPS, { locations: locationsOn }), [locationsOn]);
+  // Texting registration shows only when the business will text its customers (owner, 14 Dec 2026: "only open if needed")
+  const textingOn = setup.integrations.textsCustomers === true;
+  const STEPS = useMemo(() => visibleSteps(ALL_STEPS, { locations: locationsOn, texting: textingOn }), [locationsOn, textingOn]);
   const STEP = useMemo(() => Object.fromEntries(STEPS.map((s, i) => [s.key, i])), [STEPS]);
   // the step on screen, resolved in this render from the steps it was chosen in: when Locations comes or goes it stays
   // the same step (or the one before a step that went) and never points past the end (sameStep, wizardProgress.js)
