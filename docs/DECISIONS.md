@@ -1582,7 +1582,8 @@ receptionist's own name: "Thank you for calling {Business name}. This is {Recept
 Please note that this call may be recorded and transcribed. How may I assist you today?" and "Gracias por llamar a
 {Business name}. Le atiende {Receptionist name}, recepcionista de inteligencia artificial. Le informamos que esta
 llamada puede ser grabada y transcrita. ¿En qué puedo ayudarle hoy?"; without recording, the same minus the recording
-sentence. Accepted defaults the same day: recording and transcripts follow the plan (Nova, Apex and Custom include
+sentence. The recording sentence callers hear is the wording counsel approved, as saved with the legal approval
+(`recording_disclosure_text`), in every language; with none saved nothing records (owner, 14 Dec 2026). Accepted defaults the same day: recording and transcripts follow the plan (Nova, Apex and Custom include
 them; Core only with the $19 add-on; a downgrade turns them off from the next call); healthcare, dental and legal are
 off by default with a per-business override; "don't record me" is honored. A business whose plan doesn't include them
 sees "Call recording is not included in your plan", and when they go further the CRM offers the add-on or the plan

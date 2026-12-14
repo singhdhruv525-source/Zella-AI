@@ -13,11 +13,13 @@
 --      each choice. It reports how many businesses were recording.
 --   4. zella_call_greeting(business, saved greeting) (replaced): with no saved greeting, the opening the owner approved,
 --      with the receptionist's own name (the business's active AI receptionist; a generic name is not spoken):
---        English: "Thank you for calling {Business}. This is {Name}, the AI receptionist. [Please note that this call may
---                 be recorded and transcribed.] How may I assist you today?"
---        Spanish: "Gracias por llamar a {Business}. Le atiende {Name}, recepcionista de inteligencia artificial. [Le
---                 informamos que esta llamada puede ser grabada y transcrita.] ¿En qué puedo ayudarle hoy?"
---      The bracketed sentence only while recording is on (2). No name: "This is the AI receptionist." / "Le atiende la
+--        English: "Thank you for calling {Business}. This is {Name}, the AI receptionist. [recording sentence] How may I
+--                 assist you today?"
+--        Spanish: "Gracias por llamar a {Business}. Le atiende {Name}, recepcionista de inteligencia artificial.
+--                 [recording sentence] ¿En qué puedo ayudarle hoy?"
+--      The recording sentence is the wording counsel approved (recording_disclosure_text, saved with the legal approval
+--      through zella_recording_legal_set), as saved, in every language (owner, 14 Dec 2026), and only while recording is
+--      on (2); with no approved wording saved nothing records, so no recording sentence is ever made up. No name: "This is the AI receptionist." / "Le atiende la
 --      recepcionista de inteligencia artificial." A saved greeting keeps its own words (its own recording lines are
 --      removed as before); the AI sentence, when missing, and the approved recording sentence are placed before its
 --      closing question, so the caller hears them before being asked anything. The language list's own default opening
@@ -75,7 +77,7 @@ begin
   -- replaced functions: the version this file was written against, or already this file's
   for f in select * from (values
       ('public.zella_recording_effective(uuid)', '104511e50db0dc4c549ce555d2578b74', '301092cc78be9856604ba2f2da3b03c8'),
-      ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', '057ae641350e2e5046f40e96692c3493'),
+      ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', '495570834fea297ad585328c024c2782'),
       ('public.zella_assistant_config(uuid)', '36ba71051bc6382c08e782d0a9754e20', '7de86d2928777381c5bc9f4758229541'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '675ef5b4b57a97652cdf55f2984fb2cb', '9d746ff5753567ebbbbe39e5f7f7f014')) v(sig, was, want) loop
     if to_regprocedure(f.sig) is null or md5(pg_get_functiondef(to_regprocedure(f.sig))) not in (f.was, f.want) then
@@ -148,8 +150,9 @@ begin
    where a.business_id = p_business_id and a.status = 'active'
    order by a.is_default desc, (a.agent_type = 'receptionist') desc, a.created_at limit 1;
   if lower(coalesce(v_agent, '')) in ('', 'ai receptionist', 'receptionist', 'ai assistant', 'assistant', 'virtual receptionist') then v_agent := null; end if;
-  v_say := case v_base when 'en' then 'Please note that this call may be recorded and transcribed.'
-                       when 'es' then 'Le informamos que esta llamada puede ser grabada y transcrita.' end;
+  -- the recording sentence is the wording counsel approved, as saved, in every language (owner, 14 Dec 2026); with none
+  -- saved nothing records (zella_recording_effective), so no sentence is ever made up
+  v_say := nullif(btrim(coalesce(public.zella_setting('recording_disclosure_text', '""'::jsonb) #>> '{}', '')), '');
   v_g := nullif(trim(coalesce(p_greeting, '')), '');
   if v_g is not null then
     v_g := replace(v_g, '{name}', v_name);
@@ -165,12 +168,12 @@ begin
   if v_g is null and v_base = 'en' then
     return 'Thank you for calling ' || v_name || '. '
         || case when v_agent is null then 'This is the AI receptionist.' else 'This is ' || v_agent || ', the AI receptionist.' end
-        || case when v_on then ' ' || v_say else '' end || ' How may I assist you today?';
+        || case when v_on and v_say is not null then ' ' || v_say else '' end || ' How may I assist you today?';
   end if;
   if v_g is null and v_base = 'es' then
     return 'Gracias por llamar a ' || v_name || '. '
         || case when v_agent is null then 'Le atiende la recepcionista de inteligencia artificial.' else 'Le atiende ' || v_agent || ', recepcionista de inteligencia artificial.' end
-        || case when v_on then ' ' || v_say else '' end || ' ¿En qué puedo ayudarle hoy?';
+        || case when v_on and v_say is not null then ' ' || v_say else '' end || ' ¿En qué puedo ayudarle hoy?';
   end if;
   if v_g is null then
     v_g := replace('Thank you for calling {name}. I''m the AI receptionist. How can I help you today?', '{name}', coalesce(v_name, 'us'));
@@ -192,7 +195,7 @@ begin
   end if;
   if v_g !~* (v_d ->> 'marker') then v_add := v_d ->> 'sentence'; end if;
   if v_on then
-    v_add := btrim(v_add || ' ' || coalesce(v_say, nullif(trim(coalesce(public.zella_setting('recording_disclosure_text', '""'::jsonb) #>> '{}', '')), ''), 'This call is recorded.'));
+    v_add := btrim(v_add || ' ' || coalesce(v_say, ''));
   end if;
   if v_add <> '' then
     -- before a closing question, so the caller hears it before being asked anything
@@ -343,7 +346,7 @@ begin
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '6158b776a3680d097d8fc081e36d8e1a'),
       ('public.zella_recording_status_body(uuid,boolean)', '53e81fa9f09e5d26d0e69a1652ef0143'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '301092cc78be9856604ba2f2da3b03c8'),
-      ('public.zella_call_greeting(uuid,text)', '057ae641350e2e5046f40e96692c3493'), ('public.zella_assistant_config(uuid)', '7de86d2928777381c5bc9f4758229541'),
+      ('public.zella_call_greeting(uuid,text)', '495570834fea297ad585328c024c2782'), ('public.zella_assistant_config(uuid)', '7de86d2928777381c5bc9f4758229541'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '9d746ff5753567ebbbbe39e5f7f7f014')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not this file''s version after applying it', f.sig;

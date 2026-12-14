@@ -76,13 +76,13 @@ q "update public.business_languages set greeting = (select g ->> 'greeting' from
 q "update public.business_languages set greeting = (select g ->> 'greeting' from jsonb_array_elements(public.zella_language_catalog()) g where g ->> 'code' = 'fr') where business_id = '$ENFR'" > /dev/null
 q "insert into public.business_members (business_id, user_id, role, status) values ('$CORE', '$M_OWN', 'owner', 'active'), ('$CORE', '$M_STAFF', 'staff', 'active'), ('$NOVA', '$M_OTHER', 'owner', 'active')" > /dev/null || bad "members"
 # the owner's legal approval, in this copy only, through the function the owner uses
-approve() { srv "select public.zella_recording_legal_set('$OWNER', $1, 'Please note that this call may be recorded and transcribed.', 'Counsel reviewed the wording')::text" > /dev/null; }
+approve() { srv "select public.zella_recording_legal_set('$OWNER', $1, '${2:-Please note that this call may be recorded and transcribed.}', 'Counsel reviewed the wording')::text" > /dev/null; }
 approve true
 eff() { q "select public.zella_recording_effective('$1')"; }
 greet() { q "select public.zella_call_greeting('$1', (select greeting from public.business_languages where business_id = '$1'))"; }
 EN_REC="Thank you for calling Nova Salon. This is Ava, the AI receptionist. Please note that this call may be recorded and transcribed. How may I assist you today?"
 EN_NOREC="Thank you for calling Core Salon. This is Ava, the AI receptionist. How may I assist you today?"
-ES_REC="Gracias por llamar a Salon Lucia. Le atiende Lucía, recepcionista de inteligencia artificial. Le informamos que esta llamada puede ser grabada y transcrita. ¿En qué puedo ayudarle hoy?"
+ES_REC="Gracias por llamar a Salon Lucia. Le atiende Lucía, recepcionista de inteligencia artificial. Please note that this call may be recorded and transcribed. ¿En qué puedo ayudarle hoy?"
 ES_NOREC="Gracias por llamar a Salon Rosa. Le atiende Rosa, recepcionista de inteligencia artificial. ¿En qué puedo ayudarle hoy?"
 
 # ---- before the file (the gap: these must fail)
@@ -133,7 +133,7 @@ chk "a question alone: the notices come first" \
   "I'm the AI receptionist. Please note that this call may be recorded and transcribed. How can we help you today?"
 chk "a Spanish one sentence question: the question keeps its opening mark and a capital" \
   "$(q "select public.zella_call_greeting('$ESNV', 'Gracias por llamar a Salon Lucia, ¿en qué le ayudo?')")" \
-  "Gracias por llamar a Salon Lucia. Soy la recepcionista virtual con inteligencia artificial. Le informamos que esta llamada puede ser grabada y transcrita. ¿En qué le ayudo?"
+  "Gracias por llamar a Salon Lucia. Soy la recepcionista virtual con inteligencia artificial. Please note that this call may be recorded and transcribed. ¿En qué le ayudo?"
 
 # CodeAnt on #830: the approved opening is English and Spanish only; another language keeps the list's own opening
 fr=$(greet "$FRNV")
@@ -176,6 +176,22 @@ approve false
 chk "legal approval withdrawn: nobody records" "$(eff "$NOVA")$(eff "$CADD")$(eff "$DENT")" fff
 approve true
 chk "approved again: the plan and each business's own choice apply again" "$(eff "$NOVA")$(eff "$CADD")$(eff "$DENT")$(eff "$CUST")" tttf
+
+# owner, 14 Dec 2026: callers hear the wording counsel approved, in every language, never a fixed sentence
+approve true "Calls are recorded and transcribed, as counsel approved."
+chk "English: the approved wording as saved" "$(greet "$NOVA")" \
+  "Thank you for calling Nova Salon. This is Ava, the AI receptionist. Calls are recorded and transcribed, as counsel approved. How may I assist you today?"
+chk "Spanish: the approved wording as saved" "$(greet "$ESNV")" \
+  "Gracias por llamar a Salon Lucia. Le atiende Lucía, recepcionista de inteligencia artificial. Calls are recorded and transcribed, as counsel approved. ¿En qué puedo ayudarle hoy?"
+chk "a saved greeting: the approved wording as saved" "$(greet "$SAVD")" \
+  "Hi, you have reached Saved Greeting Salon. I'm the AI receptionist. Calls are recorded and transcribed, as counsel approved. How can we help?"
+# no approved wording saved: nothing records, and no recording sentence is made up
+q "select set_config('zella.recording_legal', 'on', false); update public.platform_settings set value = '\"\"'::jsonb where key = 'recording_disclosure_text'" > /dev/null
+chk "no approved wording: nobody records" "$(eff "$NOVA")$(eff "$ESNV")" ff
+chk "no approved wording: English says nothing about recording" "$(greet "$NOVA")" \
+  "Thank you for calling Nova Salon. This is Ava, the AI receptionist. How may I assist you today?"
+chk "no approved wording: Vapi records nothing" "$(q "select (public.zella_assistant_config('$NOVA') #> '{assistant,artifactPlan}')::text")" '{"transcriptPlan": {"enabled": false}, "recordingEnabled": false}'
+approve true
 
 # ---- the CRM status
 st() { as "$1" "public.zella_business_recording_status('$2')::text"; }

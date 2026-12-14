@@ -18,13 +18,14 @@ before, the separate step that turns on the legal switch, if transcripts should 
    `675ef5b4b57a97652cdf55f2984fb2cb`. Back up: the file archives the four definitions itself
    (`zella_function_archive`, migration `zella_recording_per_plan`).
 2. Apply at read committed. Verify: the same query gives `301092cc78be9856604ba2f2da3b03c8`,
-   `057ae641350e2e5046f40e96692c3493`, `7de86d2928777381c5bc9f4758229541`, `9d746ff5753567ebbbbe39e5f7f7f014`; and
+   `495570834fea297ad585328c024c2782`, `7de86d2928777381c5bc9f4758229541`, `9d746ff5753567ebbbbe39e5f7f7f014`; and
    `select tgname from pg_trigger where tgrelid = 'public.calls'::regclass and tgname = 'zella_calls_recording_plan';`
    returns one row. Then record it in `sql/MANIFEST`, remove
    `docs/admin/deploy-order.d/202612141400-zella_recording_per_plan.txt`, refresh `sql/live/production.fingerprint`
    read only.
 3. Separately, only with the owner's own approval: turn on recording with
-   `zella_recording_legal_set(<owner>, true, 'Please note that this call may be recorded and transcribed.', <reason>)`.
+   `zella_recording_legal_set(<owner>, true, '<the wording counsel approved>', <reason>)`. Callers hear that wording
+   exactly as saved, in every language (English and Spanish included), so save the approved text itself.
 4. Rollback if needed: `sql/rollback/zella_recording_per_plan_rollback.sql` restores the four functions exactly from the
    archive, drops the trigger and the five new functions. Transcripts already replaced by the "Not kept" line stay
    replaced (nothing was kept to bring back). It refuses (`ROLLBACK_DRIFT`) if a definition changed since.
