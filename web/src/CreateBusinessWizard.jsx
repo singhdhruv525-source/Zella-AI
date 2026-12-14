@@ -33,8 +33,10 @@ import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData"
 import { agreedRows, doneCount, finishBlockers, liveUpdateWords, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
-import IndustryArt from "./admin/spaces/IndustryArt.jsx";
-import TopTabs from "./ui/TopTabs";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import SetupStepper from "./wizard/SetupStepper.jsx";
 import { displayIdentity } from "./admin/spaces/identity.js";
 import { WIZARD_HELD } from "./copy/inviteOutcome";
 
@@ -104,7 +106,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     const t = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(t);
   }, [savedAt]);
-  const [previewOpen, setPreviewOpen] = useState(false); // phones: the live preview sits behind a Preview button
+  const [previewOpen, setPreviewOpen] = useState(false); // the live preview opens beside the form from Preview
   const busy = useRef(false); // a second click before the first save finishes does nothing
   // BIZ-14: one creation key for this wizard session, so a retry of the first save never makes a second business
   const creationKey = useRef(null);
@@ -655,44 +657,36 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
   return (
     <section className="wiz wiz-builder" ref={top}>
-      {/* The setup header and its steps across the top (owner decision MA6, the approved top tabs mock-up): the business in
-          its industry's colors, then the twelve steps in their journey groups, each with its saved state in words from
-          the server (Done, Optional, Not yet, Needs attention; never which step is on screen), pinned while the form
-          scrolls; compact on scroll, numbered dots and the open step's name. */}
-      <TopTabs
-        tint="ind"
-        tintStyle={{ "--zt-t": displayIdentity(industry).tint, "--zt-k": displayIdentity(industry).ink, "--zt-d": displayIdentity(industry).deep }}
-        label="Business setup"
-        mark={<IndustryArt identity={industry?.identity} className="zt-art" />}
-        eyebrow={`${industry?.name ?? "No industry yet"}${persisted.business.city?.trim() ? `, ${persisted.business.city.trim()}` : ""}`}
-        title={setupTitle(persisted.business.name, Boolean(businessId))}
-        chips={[
-          businessId ? <span key="done" className="wiz-head-count">{doneCount(STEPS, progress)}</span> : null,
-          headerSaved ? <span key="saved" className={`wiz-head-saved${saveFailed && !saving ? (saveFailed === "refused" ? " is-failed" : " is-unconfirmed") : ""}`} role="status">{headerSaved}</span> : null,
-        ]}
-        actions={[
-          !isLast && businessId && {
-            key: "exit",
-            node: (
+      {/* The setup header and its steps across the top (owner-approved mock-up, 14 Dec 2026; the kit's Stepper): who is
+          being set up and how far, its actions, then one item per setup group with the open group's own steps under it.
+          Every state comes from the server's step states (railGroups), never only from which step is on screen. */}
+      <Card className="tw:gap-5 tw:py-5 tw:shadow-none">
+        <div className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3 tw:px-5">
+          <div className="tw:min-w-0">
+            <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{businessId ? "Business setup" : "Create a business"}</p>
+            <h1 className="tw:m-0 tw:text-lg tw:font-semibold">{businessId ? setupTitle(persisted.business.name, true) : shownName}</h1>
+            <p className="tw:m-0 tw:flex tw:flex-wrap tw:gap-x-2 tw:text-sm tw:text-muted-foreground">
+              <span>{industry?.name ?? "No industry yet"}{persisted.business.city?.trim() ? `, ${persisted.business.city.trim()}` : ""}</span>
+              {headerSaved && <span className={`wiz-head-saved${saveFailed && !saving ? (saveFailed === "refused" ? " is-failed" : " is-unconfirmed") : ""}`} role="status">{headerSaved}</span>}
+            </p>
+          </div>
+          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+            {businessId && <span className="wiz-head-count tw:text-sm tw:text-muted-foreground">{doneCount(STEPS, progress)}</span>}
+            <Button type="button" variant="outline" onClick={() => setPreviewOpen(true)}><Icon name="visibility" size="sm" />Preview</Button>
+            {!isLast && businessId && (
               <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => run(() => onClose(true))}>
                 Save and exit
               </button>
-            ),
-          },
-          {
-            key: "close",
-            node: (
-              <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
-                Close
-              </button>
-            ),
-          },
-        ].filter(Boolean)}
-        steps={{
-          label: "Setup steps", count: STEPS.length, done: STEPS.filter((st) => progress[st.key] === "done").length, disabled: saving,
-          groups: groups.map((g) => ({ key: g.name, label: g.name, items: g.items })), onPick: (item) => request(item.index),
-        }}
-      />
+            )}
+            <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
+              Close
+            </button>
+          </div>
+        </div>
+        <div className="tw:px-3 tw:sm:px-5">
+          <SetupStepper groups={groups} disabled={saving} onPick={(it) => request(it.index)} />
+        </div>
+      </Card>
 
       {locationsNotice(locElig, locationsDirty) && <div className="owner-form-error" role="alert">
         {locationsNotice(locElig, locationsDirty)}
@@ -815,12 +809,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           </div>}
         </div>
 
-        <aside className={`wiz-live${previewOpen ? " is-open" : ""}`} aria-label="Live preview">
-          <button type="button" className="owner-secondary-button wiz-live-toggle" aria-expanded={previewOpen} aria-controls="wiz-live-body"
-            onClick={() => setPreviewOpen((open) => !open)}>
-            {previewOpen ? "Hide preview" : "Preview"}
-          </button>
-          <div className="wiz-live-body" id="wiz-live-body">
+        {/* the live preview (how a call will sound, the go live checks) opens beside the form from Preview */}
+        <Sheet open={previewOpen} onOpenChange={setPreviewOpen}>
+          <SheetContent side="right" aria-label="Live preview" className="wiz-live tw:w-full tw:overflow-y-auto tw:p-5 tw:sm:max-w-md">
+            <SheetTitle className="tw:text-base">Live preview</SheetTitle>
+            <SheetDescription>Only from what you entered; nothing is called.</SheetDescription>
+            <div className="wiz-live-body" id="wiz-live-body">
             <div className="wiz-live-card" style={{ "--ind-tint": displayIdentity(industry).tint, "--ind-ink": displayIdentity(industry).ink }}>
               <IndustryBadge identity={industry?.identity} name={shownName} />
               <div>
@@ -844,7 +838,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               <p>{goLiveCount(checks.map((r) => ({ ok: r.state === "done" })), Boolean(businessId))}</p>
             </div>
           </div>
-        </aside>
+          </SheetContent>
+        </Sheet>
       </div>
     </section>
   );

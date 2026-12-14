@@ -1,0 +1,47 @@
+// Create a business: the steps across the top (owner-approved mock-up, 14 Dec 2026), the kit's Stepper with one item
+// per setup group and the open group's own steps under it. Each group's state comes from the server's step states
+// (railGroups), never from which step is on screen alone.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { groupView, groupNote } from "../src/wizard/setupStepper.js";
+
+const item = (key, state, current = false, extra = {}) => ({ key, index: 0, label: key, state, current, word: "", ariaLabel: key, disabled: false, ...extra });
+
+test("a group is current when its step is open, needs you when a step failed, done when every step is done or optional", () => {
+  assert.equal(groupView({ name: "Before calls", items: [item("plan", "todo", true), item("review", "todo")] }).state, "current");
+  assert.equal(groupView({ name: "Owner", items: [item("owner", "failed")] }).state, "attention");
+  assert.equal(groupView({ name: "AI receptionist", items: [item("receptionist", "done"), item("team", "optional")] }).state, "done");
+  assert.equal(groupView({ name: "Phone number", items: [item("integrations", "optional")] }).state, "todo", "nothing saved is never done");
+  assert.equal(groupView({ name: "Business", items: [item("business", "todo")] }).state, "todo");
+  // the open group that also has a failed step: where the admin is wins, the note still says it needs them
+  const open = groupView({ name: "Owner", items: [item("owner", "failed", true)] });
+  assert.equal(open.state, "current");
+  assert.equal(groupNote(open), "Needs you");
+});
+
+test("each group says what is done in words, never only a color", () => {
+  assert.equal(groupNote(groupView({ name: "Business", items: [item("business", "done")] })), "Done");
+  assert.equal(groupNote(groupView({ name: "Business", items: [item("business", "todo")] })), "Not yet");
+  assert.equal(groupNote(groupView({ name: "AI", items: [item("a", "done"), item("b", "todo"), item("c", "optional")] })), "1 of 3 done");
+  assert.equal(groupNote(groupView({ name: "Owner", items: [item("owner", "failed")] })), "Needs you");
+  // done with only optional steps left: the tick and the words agree
+  assert.equal(groupNote(groupView({ name: "Before calls", items: [item("a", "done"), item("b", "optional"), item("c", "done")] })), "Done");
+});
+
+test("a group opens its first step not done, and a locked group can't be opened", () => {
+  const g = groupView({ name: "Before calls", items: [item("automations", "done"), item("crm", "optional"), item("plan", "todo")] });
+  assert.equal(g.target.key, "crm", "the first step not done");
+  assert.equal(groupView({ name: "B", items: [item("a", "done"), item("b", "done")] }).target.key, "a", "all done: the first step");
+  assert.equal(groupView({ name: "Owner", items: [item("owner", "todo", false, { disabled: true })] }).locked, true);
+});
+
+test("the setup screen draws the stepper with a nav named Setup steps, buttons with the server's words, and no dots without names", () => {
+  const src = readFileSync(new URL("../src/wizard/SetupStepper.jsx", import.meta.url), "utf8");
+  assert.match(src, /aria-label="Setup steps"/);
+  assert.match(src, /aria-current=\{[^}]*"step"/);
+  assert.match(src, /aria-label=\{s\.ariaLabel\}/, "each step button says its state");
+  assert.match(src, /groupNote\(g\)/);
+  const wiz = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+  assert.match(wiz, /<SetupStepper groups=\{groups\} disabled=\{saving\} onPick=\{\(it\) => request\(it\.index\)\} \/>/);
+});

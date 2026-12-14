@@ -230,13 +230,16 @@ test("the status pill reads the real onboarding status", () => {
 });
 
 // ---------------------------------------------------------------- the screen
-test("the builder has the steps across the top, the live preview and exactly one primary action in its footer", () => {
+test("the builder has the steps across the top, the live preview behind Preview and exactly one primary action in its footer", () => {
   const wiz = src("CreateBusinessWizard.jsx");
-  // the rail moved to the top tabs shell's stepper (owner decision MA6): a nav named Setup steps
-  assert.match(wiz, /<TopTabs\s+tint="ind"/);
-  assert.match(wiz, /steps=\{\{\s*label: "Setup steps"/);
-  assert.match(src("ui/TopTabs.jsx"), /<nav className=\{`zt-steps-wrap zt-row\$\{fadeClass\(fade\)\}`\} aria-label=\{label\}>/);
-  assert.match(wiz, /<aside className=\{`wiz-live\$\{previewOpen \? " is-open" : ""\}`\} aria-label="Live preview">/);
+  // the steps across the top on the kit's Stepper (owner-approved mock-up, 14 Dec 2026; was the top tabs shell, MA6):
+  // a nav named Setup steps, one item per setup group (tests/setupStepper.test.mjs)
+  assert.match(wiz, /<SetupStepper groups=\{groups\} disabled=\{saving\} onPick=\{\(it\) => request\(it\.index\)\} \/>/);
+  assert.match(src("wizard/SetupStepper.jsx"), /<nav aria-label="Setup steps"/);
+  // the live preview opens beside the form from Preview, so the form takes the full width
+  assert.match(wiz, /<Button type="button" variant="outline" onClick=\{\(\) => setPreviewOpen\(true\)\}>/);
+  assert.match(wiz, /<Sheet open=\{previewOpen\} onOpenChange=\{setPreviewOpen\}>/);
+  assert.match(wiz, /<SheetContent side="right" aria-label="Live preview"/);
   assert.match(wiz, /railGroups\(STEPS, progress, step, Boolean\(businessId\), failedSteps\)/);
   assert.match(wiz, /reviewRows\(persisted, industries, persistedConfig, docsReady\)\.rows/);
   assert.doesNotMatch(wiz, /role="progressbar"/, "the rail replaces the progress bar");
