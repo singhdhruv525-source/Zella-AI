@@ -122,3 +122,12 @@ test("an order without a purpose (listed before the database change) counts as m
   const p = businessNumberProgress({ businessId: BIZ, orders: [order("requested")], numbers: [] });
   assert.equal(p.stage, "waiting");
 });
+
+// CodeAnt on #832: a business id in capitals is the same business as the database's lowercase one
+test("the business is matched whatever the letter case of its id", () => {
+  const id = "b1000000-0000-4000-8000-00000000abcd";
+  const p = businessNumberProgress({ businessId: id.toUpperCase(), orders: [order("requested", { business_id: id })], numbers: [] });
+  assert.equal(p.stage, "waiting");
+  const q = businessNumberProgress({ businessId: id, orders: [order("requested", { business_id: id.toUpperCase() })], numbers: [] });
+  assert.equal(q.stage, "waiting");
+});

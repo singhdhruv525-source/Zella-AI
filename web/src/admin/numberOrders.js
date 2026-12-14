@@ -41,7 +41,10 @@ export function businessNumberProgress({ businessId, orders, numbers }) {
   const active = nums.find((n) => n?.status === "active");
   // the business's own (main) number orders only: an extra (add-on) or location number order never stands in for it
   // (owner, 14 Dec 2026); an order listed before purpose existed counts as main, as before
-  const mine = (Array.isArray(orders) ? orders : []).filter((o) => o?.kind === "purchase" && o.business_id === businessId && (o.purpose ?? "main") === "main")
+  // ids compared in lowercase: an id typed or passed in capitals is the same business (CodeAnt on #832)
+  const me = String(businessId ?? "").toLowerCase();
+  const mine = (Array.isArray(orders) ? orders : []).filter((o) => o?.kind === "purchase" && me !== "" && String(o.business_id ?? "").toLowerCase() === me
+    && (o.purpose ?? "main") === "main")
     .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
   const o = mine[0] ?? null;
   const num = (e) => formatPhone(e) || "the number";

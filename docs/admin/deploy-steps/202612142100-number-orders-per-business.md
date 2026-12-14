@@ -12,9 +12,12 @@ Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1
   the business's main number is refused (`BUSINESS_MAIN_ORDER_OPEN`). Extra numbers (the add-on) and each location's
   own number are ordered alongside it.
 - **The plan's number allowance.** A purchase must fit the plan plus add-ons (`zella_entitlement_allows`, the same rule
-  that makes a number active): active numbers plus open purchases plus this one. Checked when it is asked for, when it
-  is approved and just before it is bought, so nothing is bought at Telnyx that can't be made active. A business with
-  no subscription (still in setup) is not limited, as before.
+  that makes a number active): active numbers plus purchases on their way (open ones, and completed ones whose number
+  isn't in Zella Voice yet) plus this one. Checked when it is asked for, when it is approved and just before it is
+  bought, so nothing is bought at Telnyx that can't be made active. A request, an approval, a placing and a number made
+  active all take the business's `zella_phone_capacity` lock (the one `zella_number_capacity_lock` already takes), so
+  none of them can take the last slot while another checks. A business with no subscription (still in setup) is not
+  limited, as before. The list refuses a business that doesn't exist (`BUSINESS_NOT_FOUND`).
 
 What it writes: the column `number_orders.purpose` and its check constraint; each existing purchase classified once
 (extra when its reason starts "Extra phone number add on", location when `location_number_choices` or a
@@ -29,13 +32,15 @@ and says the two new refusals in plain words; deploy it, and the web app, in the
      `select s, md5(pg_get_functiondef(s::regprocedure)) from unnest(array['public.zella_number_orders_list(uuid,integer)', 'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)', 'public.zella_number_order_decide(uuid,uuid,boolean,text)', 'public.zella_number_order_claim(uuid,uuid)', 'public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'public.zella_location_number_order(uuid,text,text,uuid)']) s;`
      gives `c25a1977dc4dad1a8457a033e24baa96`, `6b077df156b56b6b2f12e89b926ff295`, `87881845d2ef72610b9784522a970e9a`,
      `a1a434572c60e6295af080c577150026`, `f0b8d2bcf3aaffeca28fd1a0de901e7a`, `3cb0211e8dd2c342fcb2171ff2c730d0`;
-   - businesses that already have more than one open main purchase (they keep them; only a new one is refused):
-     `select business_id, count(*) from public.number_orders o where kind = 'purchase' and status in ('requested','approved','placing','needs_check') and business_id is not null and request_reason not like 'Extra phone number add on%' and not exists (select 1 from public.location_number_choices c where c.number_order_id = o.id) group by 1 having count(*) > 1;`
+   - businesses that already have more than one open main purchase (they keep them; only a new one is refused), with
+     exactly the file's classification (extra by the add-on's reason, location by `location_number_choices` or a
+     `location.number_ordered` audit row, otherwise main):
+     `select o.business_id, count(*) from public.number_orders o where o.kind = 'purchase' and o.status in ('requested','approved','placing','needs_check') and o.business_id is not null and o.request_reason not like 'Extra phone number add on%' and not exists (select 1 from public.location_number_choices c where c.number_order_id = o.id) and not exists (select 1 from public.audit_logs a where a.business_id = o.business_id and a.action = 'location.number_ordered' and a.new_data ->> 'number_order_id' = o.id::text) group by 1 having count(*) > 1;`
 2. Apply at read committed. Verify:
    `select s, md5(pg_get_functiondef(s::regprocedure)) from unnest(array['public.zella_number_order_fits(uuid,uuid)', 'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', 'public.zella_number_order_decide(uuid,uuid,boolean,text)', 'public.zella_number_order_claim(uuid,uuid)', 'public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'public.zella_location_number_order(uuid,text,text,uuid)', 'public.zella_number_orders_list(uuid,integer,uuid)']) s;`
-   gives `752150679b374e90c4ac082e49371648`, `f9d545473a924bfea5f8d1ffc82d163a`, `b5b2321cae5b2d5d9946704d9a9a941e`,
-   `6f571dd02118151522e3822006b5bc31`, `bdf882e763def918120b1d4ff7b6dc91`, `603007060db9ac2099c12e9655127600`,
-   `01abf75ea2b410a5542df80d43e07407`, and `select count(*) from public.number_orders where kind = 'purchase' and purpose is null;`
+   gives `e94da648b3d0f15ecab65c64d67e2768`, `9e5f3e87b450f918c0afd56438220984`, `d1bf8540df8eadc123e29e83129d39dd`,
+   `866cbed598fd09855d30ac50d30b64fb`, `bdf882e763def918120b1d4ff7b6dc91`, `603007060db9ac2099c12e9655127600`,
+   `7ad690bfbdf14f324c7ab877f1d4e060`, and `select count(*) from public.number_orders where kind = 'purchase' and purpose is null;`
    gives 0. Then record it in `sql/MANIFEST`, remove
    `docs/admin/deploy-order.d/202612142100-zella_number_orders_per_business.txt`, refresh
    `sql/live/production.fingerprint` read only.

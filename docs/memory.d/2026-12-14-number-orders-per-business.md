@@ -13,6 +13,9 @@
   buying too.
 - **Resolved:** the earlier open question (which purchases the one open order rule covers) is answered by
   `number_orders.purpose`: only main ones.
-- **Open:** a completed purchase whose number isn't active yet is not counted against the allowance (it is neither an
-  open order nor an active number) until it is made active, where the activation check still stops it. Any admin
-  purchase through the Numbers page is classified main.
+- **Resolved (CodeAnt on #832):** a completed purchase whose number isn't in Zella Voice yet counts against the
+  allowance until it is (or the number is released), and requests, approvals and placings take the same per business
+  capacity lock as a number made active.
+- **Open:** any admin purchase through the Numbers page is classified main (the edge sends no purpose). A completed
+  purchase whose number is removed again without a release record would count until someone settles it (refused, never
+  bought: it fails safe).

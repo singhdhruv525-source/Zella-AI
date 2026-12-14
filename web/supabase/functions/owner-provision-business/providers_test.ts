@@ -290,6 +290,12 @@ Deno.test("the overview without a business is as before: the business is not sen
   assertEquals(d.calls.map(([, a]) => a), [{ p_actor: "admin-user", p_limit: 50 }, { p_actor: "admin-user", p_limit: 50 }]);
 });
 
+Deno.test("a business that doesn't exist is refused in words, not shown as an empty list", async () => {
+  reset(); const d = db({ refuse: "BUSINESS_NOT_FOUND" });
+  const e = await assertRejects(() => run(d, "provider_overview", { businessId: BIZ }, "platform_operations"), InputError) as InputError;
+  assertEquals([e.message, e.status], ["That business wasn't found.", 404]);
+});
+
 Deno.test("a business that isn't an id is refused before the database is asked", async () => {
   reset(); const d = db();
   const e = await assertRejects(() => run(d, "provider_overview", { businessId: "not-a-business" }, "platform_operations"), InputError) as InputError;

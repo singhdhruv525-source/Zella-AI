@@ -29,13 +29,13 @@ begin
   end if;
   -- every function must be exactly the file's (a dropped one, md5 null, is drift too), and the old signatures still gone
   for f in select * from (values
-      ('public.zella_number_order_fits(uuid,uuid)', '752150679b374e90c4ac082e49371648'),
-      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', 'f9d545473a924bfea5f8d1ffc82d163a'),
-      ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'b5b2321cae5b2d5d9946704d9a9a941e'),
-      ('public.zella_number_order_claim(uuid,uuid)', '6f571dd02118151522e3822006b5bc31'),
+      ('public.zella_number_order_fits(uuid,uuid)', 'e94da648b3d0f15ecab65c64d67e2768'),
+      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '9e5f3e87b450f918c0afd56438220984'),
+      ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'd1bf8540df8eadc123e29e83129d39dd'),
+      ('public.zella_number_order_claim(uuid,uuid)', '866cbed598fd09855d30ac50d30b64fb'),
       ('public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'bdf882e763def918120b1d4ff7b6dc91'),
       ('public.zella_location_number_order(uuid,text,text,uuid)', '603007060db9ac2099c12e9655127600'),
-      ('public.zella_number_orders_list(uuid,integer,uuid)', '01abf75ea2b410a5542df80d43e07407')) v(sig, want) loop
+      ('public.zella_number_orders_list(uuid,integer,uuid)', '7ad690bfbdf14f324c7ab877f1d4e060')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) is distinct from f.want then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_number_orders_per_business; nothing was undone', f.sig;
     end if;

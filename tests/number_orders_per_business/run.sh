@@ -117,7 +117,9 @@ b=$(ids "'$OPS', 200, '$B'")
 chk "Bravo's list holds only Bravo's 115 orders" "$(srv "select count(*) from public.number_orders where id = any(string_to_array('$b', ',')::uuid[]) and business_id = '$B'")/$(echo "$b" | tr ',' '\n' | grep -c .)" "115/115"
 chk "newest first" "${b%%,*}" "$OB"
 chk "the limit still applies to one business" "$(ids "'$OPS', 5, '$B'" | tr ',' '\n' | grep -c .)" 5
-chk "a business with no orders: an empty list" "$(srv "select public.zella_number_orders_list('$OPS', 50, gen_random_uuid())::text")" "[]"
+Z=$(biz "Zulu Salon")
+chk "a business with no orders: an empty list" "$(srv "select public.zella_number_orders_list('$OPS', 50, '$Z')::text")" "[]"
+chk "a business that doesn't exist: refused, not an empty list (CodeAnt on #832)" "$(srv "select public.zella_number_orders_list('$OPS', 50, gen_random_uuid())::text")" BUSINESS_NOT_FOUND
 chk "the business's own fields as before, and what it is for" \
   "$(srv "select (o ->> 'status') || '/' || (o ->> 'business_name') || '/' || (o ->> 'can_decide') || '/' || (o ->> 'purpose') from jsonb_array_elements(public.zella_number_orders_list('$OWNER', 50, '$A')) o")" "requested/Alpha Salon/true/main"
 
@@ -170,6 +172,35 @@ chk "an order whose number is there but not active yet still counts (1 active + 
 q "update public.business_phone_numbers set status = 'paused' where e164 = '+15125550600'; update public.business_phone_numbers set status = 'active' where e164 = '+15125550601'" > /dev/null
 chk "an order whose number is active is not counted twice (1 active, room for 1)" "$(q "select public.zella_number_order_fits('$L', null)")" t
 chk "no subscription (in setup): not limited, as before" "$(q "select public.zella_number_order_fits('$A', null)")" t
+
+# CodeAnt on #832: a purchase bought at Telnyx (completed) but whose number isn't in Zella Voice yet still counts
+K=$(biz "Kilo Salon"); q "insert into public.subscriptions (business_id, status) values ('$K', 'active')" > /dev/null; plan "$K" 1 1
+OK1=$(req "$K" "+15125550701")
+q "update public.number_orders set status = 'completed' where id = '$OK1'" > /dev/null
+chk "bought but not added yet (1 of 1): another purchase is refused when asked" "$(reqp "$K" "+15125550702" extra)" PHONE_NUMBER_LIMIT_REACHED
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$K', '+15125550701', 'active')" > /dev/null || bad "Kilo's number"
+chk "once its number is active it counts once, as the active number (still 1 of 1)" "$(q "select public.zella_number_order_fits('$K', null)")" f
+plan "$K" 2 2
+chk "and not twice (1 of 2: room for one more)" "$(q "select public.zella_number_order_fits('$K', null)")" t
+plan "$K" 3 1
+q "delete from public.business_phone_numbers where e164 = '+15125550701'" > /dev/null
+chk "a number released after it was bought is settled: the purchase no longer counts (0 of 1)" "$(q "select public.zella_number_order_fits('$K', null)")" t
+OK3=$(req "$K" "+15125550703"); q "update public.number_orders set status = 'completed' where id = '$OK3'" > /dev/null
+chk "a completed purchase in another business's numbers is settled too" \
+  "$(q "insert into public.business_phone_numbers (business_id, e164, status) values ('$E', '+15125550703', 'paused'); select public.zella_number_order_fits('$K', null)")" t
+
+# CodeAnt on #832: a request and a placing wait for the business's capacity lock, the one a number made active takes
+# (zella_number_capacity_lock), so an activation can't take the last slot between the check and the order
+hold() { "${P[@]}" -d "$DB" -c "select pg_advisory_lock(hashtextextended('zella_phone_capacity:$1', 0))" -c "select pg_sleep(4)" > /dev/null 2>&1 & HOLD=$!; sleep 1; }
+hold "$K"
+chk "a request waits while an activation holds the business's capacity lock" \
+  "$("${P[@]}" -d "$DB" -c "set lock_timeout = '300ms'" -c "select public.zella_number_order_request('$OPS', 'purchase', '+15125550704', '$K', null, 'Test order', gen_random_uuid(), 'extra')" 2>&1 | grep -o 'lock timeout' | head -1)" "lock timeout"
+wait "$HOLD"
+OK5=$(reqp "$K" "+15125550705" extra); srv "select public.zella_number_order_decide('$OWNER', '$OK5', true, 'Checked')" > /dev/null
+hold "$K"
+chk "and so does placing it (the claim)" \
+  "$("${P[@]}" -d "$DB" -c "set lock_timeout = '300ms'" -c "select public.zella_number_order_claim('$OWNER', '$OK5')" 2>&1 | grep -o 'lock timeout' | head -1)" "lock timeout"
+wait "$HOLD"
 
 # ---- who may call what
 chk "an admin without businesses.view can't read one business's orders" "$(srv "select public.zella_number_orders_list('$SUPPORT', 50, '$A')")" "NOT_ALLOWED"
