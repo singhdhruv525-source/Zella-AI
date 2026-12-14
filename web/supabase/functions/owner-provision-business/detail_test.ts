@@ -31,11 +31,16 @@ function fakeAdmin(rows: Rows, failing: string[] = [], rpcs: Record<string, unkn
         select: (cols: string) => ((q.select = cols), chain),
         maybeSingle: () => Promise.resolve({ ...result, data: (result.data ?? [])[0] ?? null }),
         // an outcome filter narrows the rows (the delivery counts are read per outcome)
+        // a status filter and a limit narrow them too (the numbers read, CodeAnt on #832)
         then: (resolve: (v: unknown) => unknown) => {
           const outcome = q.filters.find((f) => f[0] === "eq" && f[1] === "outcome")?.[2];
-          if (outcome === undefined || !result.data) return resolve(result);
-          const kept = (result.data as { outcome?: unknown }[]).filter((r) => r.outcome === outcome);
-          return resolve({ ...result, data: kept, count: kept.length });
+          const status = q.filters.find((f) => f[0] === "eq" && f[1] === "status")?.[2];
+          const limit = q.filters.find((f) => f[0] === "limit")?.[1] as number | undefined;
+          if ((outcome === undefined && status === undefined && limit === undefined) || !result.data) return resolve(result);
+          let kept = (result.data as { outcome?: unknown; status?: unknown }[]).filter((r) =>
+            (outcome === undefined || r.outcome === outcome) && (status === undefined || r.status === status));
+          if (limit !== undefined) kept = kept.slice(0, limit);
+          return resolve({ ...result, data: kept, count: outcome === undefined && status === undefined ? result.count : kept.length });
         },
       };
       for (const f of ["eq", "in", "order", "limit", "is", "neq", "gte", "not"]) chain[f] = (...args: unknown[]) => (q.filters.push([f, ...args]), chain);
@@ -379,4 +384,15 @@ Deno.test("business_detail: each number says whether it is the main location's",
   // without the main location read, every number counts as before
   const blind = await businessDetail(fakeAdmin(rows, ["locations"]).client, BIZ, new Set(["businesses.view"]), deps);
   assertEquals(blind.numbers.rows.map((r: Record<string, unknown>) => r.main), [true, true, true]);
+});
+
+// CodeAnt on #832: the numbers read is capped, so an older active number past the cap is still read (the setup panel
+// would otherwise offer to buy another one)
+Deno.test("business_detail: an active number older than the newest 20 is still there", async () => {
+  const many = Array.from({ length: 25 }, (_, i) => ({ id: `n${i}`, e164: `+155501001${String(i).padStart(2, "0")}`,
+    status: i === 24 ? "active" : "pending", location_id: null, created_at: `2026-12-${String(25 - i).padStart(2, "0")}T00:00:00Z` }));
+  const out = await businessDetail(fakeAdmin({ ...V2_ROWS, business_phone_numbers: many }).client, BIZ, new Set(["businesses.view"]), deps);
+  const rows = out.numbers.rows as Record<string, unknown>[];
+  assert(rows.some((r) => r.id === "n24" && r.status === "active" && r.main === true), "the active number is read");
+  assertEquals(new Set(rows.map((r) => r.id)).size, rows.length);
 });
