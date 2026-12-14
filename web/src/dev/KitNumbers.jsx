@@ -11,6 +11,7 @@
 // the number is assigned when bought, and forwarding gets a verified state that go live waits for.
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
@@ -294,3 +295,32 @@ function Texting() {
   );
 }
 export const KitNumberTexting = () => <KitBusinessProfile tab="Phone & integrations" body={<Texting />} />;
+
+// ---------- The other owner gets a popup (the owner, 14 Dec 2026: "other owner should get the popup"). When one Zella
+// Voice owner asks for something that needs a second owner (a number order, a texting registration, a switch on), every
+// other active owner gets this popup on whatever admin page they have open, and a push notification on their phone
+// (no personal data in it, only a title and a link, UX-24). The person who asked never gets it. "Later" keeps it in
+// Needs you on Overview; the bell shows the count. Approving still needs their reason and a two step sign in.
+export function KitApprovalPopup() {
+  return (
+    <>
+      <KitNumberApprove />
+      <Dialog open>
+        <DialogContent className="tw:sm:max-w-lg">
+          <DialogHeader>
+            <div className="tw:flex tw:items-center tw:gap-2"><StatusBadge tone="warning">Needs your approval</StatusBadge><span className="tw:text-sm tw:text-muted-foreground">Just now</span></div>
+            <DialogTitle>Sam Lee asks to buy a number for Example Rivera Plumbing</DialogTitle>
+            <DialogDescription>Only another Zella Voice owner can approve this. Sam can't approve their own request.</DialogDescription>
+          </DialogHeader>
+          <Facts rows={[["Number", "+1 (415) 555 0142, San Francisco, CA"], ["Price at Telnyx", "$1.00 a month"], ["Reason", "New business, number chosen in setup"],
+            ["After approval", "Bought at Telnyx, linked to the AI receptionist, assigned to the business"]]} />
+          <label className="tw:flex tw:flex-col tw:gap-1 tw:text-sm"><span className="tw:font-medium">Your reason</span><Input placeholder="For example: checked with the business owner" aria-label="Your reason" /></label>
+          <DialogFooter className="tw:gap-2 tw:sm:justify-between">
+            <Button variant="ghost">Later</Button>
+            <div className="tw:flex tw:gap-2"><Button variant="outline">Decline</Button><Button><Icon name="check" size="sm" /> Approve and buy</Button></div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
