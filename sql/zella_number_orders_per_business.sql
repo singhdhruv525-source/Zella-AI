@@ -64,7 +64,7 @@ begin
   for f in select * from (values
       ('public.zella_number_orders_list(uuid,integer)', 'c25a1977dc4dad1a8457a033e24baa96', 'public.zella_number_orders_list(uuid,integer,uuid)', '7ad690bfbdf14f324c7ab877f1d4e060'),
       ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)', '6b077df156b56b6b2f12e89b926ff295',
-       'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '9e5f3e87b450f918c0afd56438220984')) v(old_sig, was, new_sig, want) loop
+       'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '7d757fbdaf5bece3ab139087dba7a24b')) v(old_sig, was, new_sig, want) loop
     v_old := md5(pg_get_functiondef(to_regprocedure(f.old_sig)));
     v_new := md5(pg_get_functiondef(to_regprocedure(f.new_sig)));
     if not ((v_old = f.was and v_new is null) or (v_old is null and v_new = f.want)) then
@@ -158,6 +158,21 @@ begin
   if v_purpose is not null and v_purpose not in ('main', 'extra', 'location') then raise exception 'INVALID_PURPOSE'; end if;
   if v_e164 !~ '^\+[1-9][0-9]{7,14}$' then raise exception 'INVALID_NUMBER'; end if;
   if p_business is not null and not exists (select 1 from public.businesses where id = p_business) then raise exception 'BUSINESS_NOT_FOUND'; end if;
+  -- the number's lock first (an assignment of the number takes the same one, zella_number_assign_guard), then, for a
+  -- purchase for a business, the business's capacity lock (the order a number made active takes them,
+  -- zella_number_capacity_lock in sql/zella_admin_number_assign.sql): one request, approval, placing or activation at a
+  -- time, so two can't both take the same number or the same last slot. Everything about the number and the business
+  -- is read after them, so an assignment or an order that committed while this waited is seen (CodeAnt on #832).
+  perform pg_advisory_xact_lock(hashtextextended('zella_number:' || v_e164, 0));
+  if v_purpose is not null and p_business is not null then
+    perform pg_advisory_xact_lock(hashtextextended('zella_phone_capacity:' || p_business::text, 0));
+  end if;
+  -- a retry with the same key that finished while this one waited
+  select * into o from public.number_orders where idempotency_key = p_key;
+  if o.id is not null then
+    if o.requested_by <> p_actor or o.kind <> p_kind or o.e164 <> v_e164 then raise exception 'KEY_REUSED'; end if;
+    return to_jsonb(o) || jsonb_build_object('repeated', true);
+  end if;
   if exists (select 1 from public.business_phone_numbers where e164 = v_e164) then
     raise exception '%', case when p_kind = 'release' then 'RELEASE_IN_USE' else 'ALREADY_OURS' end;
   end if;
@@ -165,11 +180,6 @@ begin
     raise exception 'ORDER_OPEN';
   end if;
   if v_purpose is not null and p_business is not null then
-    -- one request, approval, placing or activation at a time per business, so two can't both fit the same last slot:
-    -- the number's lock first, then the business's capacity lock, the order a number made active takes them
-    -- (zella_number_capacity_lock, sql/zella_admin_number_assign.sql)
-    perform pg_advisory_xact_lock(hashtextextended('zella_number:' || v_e164, 0));
-    perform pg_advisory_xact_lock(hashtextextended('zella_phone_capacity:' || p_business::text, 0));
     if v_purpose = 'main' and exists (select 1 from public.number_orders x where x.business_id = p_business and x.kind = 'purchase'
          and coalesce(x.purpose, 'main') = 'main' and x.status in ('requested', 'approved', 'placing', 'needs_check')) then
       raise exception 'BUSINESS_MAIN_ORDER_OPEN';
@@ -329,7 +339,7 @@ begin
   end if;
   for f in select * from (values
       ('public.zella_number_order_fits(uuid,uuid)', 'e94da648b3d0f15ecab65c64d67e2768'),
-      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '9e5f3e87b450f918c0afd56438220984'),
+      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '7d757fbdaf5bece3ab139087dba7a24b'),
       ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'd1bf8540df8eadc123e29e83129d39dd'),
       ('public.zella_number_order_claim(uuid,uuid)', '866cbed598fd09855d30ac50d30b64fb'),
       ('public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'bdf882e763def918120b1d4ff7b6dc91'),

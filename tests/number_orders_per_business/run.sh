@@ -202,6 +202,16 @@ chk "and so does placing it (the claim)" \
   "$("${P[@]}" -d "$DB" -c "set lock_timeout = '300ms'" -c "select public.zella_number_order_claim('$OWNER', '$OK5')" 2>&1 | grep -o 'lock timeout' | head -1)" "lock timeout"
 wait "$HOLD"
 
+# CodeAnt on #832: what the request reads about the number is read after its locks, so an assignment or another order
+# that commits while it waits is seen (another session holds them for 3 seconds in one transaction)
+inflight() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1; select pg_sleep(3)" > /dev/null 2>&1 & HOLD=$!; sleep 1; }
+inflight "insert into public.business_phone_numbers (business_id, e164, status) values ('$E', '+15125550801', 'active')"
+chk "a number assigned while the request waits: ALREADY_OURS, no order for it" "$(reqp "$A" "+15125550801" extra)/$(q "select count(*) from public.number_orders where e164 = '+15125550801'")" "ALREADY_OURS/0"
+wait "$HOLD"
+inflight "select public.zella_number_order_request('$OPS', 'purchase', '+15125550802', '$A', null, 'Test order', gen_random_uuid(), 'extra')"
+chk "a number another order asks for while the request waits: ORDER_OPEN" "$(reqp "$E" "+15125550802" extra)" ORDER_OPEN
+wait "$HOLD"
+
 # ---- who may call what
 chk "an admin without businesses.view can't read one business's orders" "$(srv "select public.zella_number_orders_list('$SUPPORT', 50, '$A')")" "NOT_ALLOWED"
 chk "nor all of them" "$(srv "select public.zella_number_orders_list('$SUPPORT', 50)")" "NOT_ALLOWED"

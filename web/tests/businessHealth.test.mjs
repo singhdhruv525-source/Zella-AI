@@ -164,6 +164,12 @@ test("CodeAnt on #804: 20 numbers is the most business_detail sends, so a full l
   assert.equal(row({ numbers: { available: true, rows: rows.slice(0, 3) } }, "numbers").text, "3 active");
 });
 
+// CodeAnt on #832: business_detail appends older active numbers to the newest 20, so more than 20 rows are not "the newest 20"
+test("the newest 20 numbers plus older active ones are said as that", () => {
+  const rows = [...[...Array(20)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(3)].map((_, i) => ({ id: `a${i}`, status: "active" }))];
+  assert.equal(row({ numbers: { available: true, rows } }, "numbers").text, "3 of 23 active, the newest 20 and every active one");
+});
+
 test("CodeAnt on #804: transfers routed to the fallback number need the fallback number, not the transfer number", () => {
   const r = (routing) => row({ routing }, "transfers");
   assert.equal(r({ transfer_enabled: true, transfer_route: "fallback", transfer_number: null, fallback_number: "+15555550101", transfer_open_hours_only: false }).tone, "ok");

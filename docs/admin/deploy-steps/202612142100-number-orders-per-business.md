@@ -38,7 +38,7 @@ and says the two new refusals in plain words; deploy it, and the web app, in the
      `select o.business_id, count(*) from public.number_orders o where o.kind = 'purchase' and o.status in ('requested','approved','placing','needs_check') and o.business_id is not null and o.request_reason not like 'Extra phone number add on%' and not exists (select 1 from public.location_number_choices c where c.number_order_id = o.id) and not exists (select 1 from public.audit_logs a where a.business_id = o.business_id and a.action = 'location.number_ordered' and a.new_data ->> 'number_order_id' = o.id::text) group by 1 having count(*) > 1;`
 2. Apply at read committed. Verify:
    `select s, md5(pg_get_functiondef(s::regprocedure)) from unnest(array['public.zella_number_order_fits(uuid,uuid)', 'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', 'public.zella_number_order_decide(uuid,uuid,boolean,text)', 'public.zella_number_order_claim(uuid,uuid)', 'public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'public.zella_location_number_order(uuid,text,text,uuid)', 'public.zella_number_orders_list(uuid,integer,uuid)']) s;`
-   gives `e94da648b3d0f15ecab65c64d67e2768`, `9e5f3e87b450f918c0afd56438220984`, `d1bf8540df8eadc123e29e83129d39dd`,
+   gives `e94da648b3d0f15ecab65c64d67e2768`, `7d757fbdaf5bece3ab139087dba7a24b`, `d1bf8540df8eadc123e29e83129d39dd`,
    `866cbed598fd09855d30ac50d30b64fb`, `bdf882e763def918120b1d4ff7b6dc91`, `603007060db9ac2099c12e9655127600`,
    `7ad690bfbdf14f324c7ab877f1d4e060`, and `select count(*) from public.number_orders where kind = 'purchase' and purpose is null;`
    gives 0. Then record it in `sql/MANIFEST`, remove

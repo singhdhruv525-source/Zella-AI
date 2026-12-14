@@ -30,7 +30,7 @@ begin
   -- every function must be exactly the file's (a dropped one, md5 null, is drift too), and the old signatures still gone
   for f in select * from (values
       ('public.zella_number_order_fits(uuid,uuid)', 'e94da648b3d0f15ecab65c64d67e2768'),
-      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '9e5f3e87b450f918c0afd56438220984'),
+      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '7d757fbdaf5bece3ab139087dba7a24b'),
       ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'd1bf8540df8eadc123e29e83129d39dd'),
       ('public.zella_number_order_claim(uuid,uuid)', '866cbed598fd09855d30ac50d30b64fb'),
       ('public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'bdf882e763def918120b1d4ff7b6dc91'),
