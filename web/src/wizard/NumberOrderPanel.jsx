@@ -30,7 +30,9 @@ export function NumberSteps({ steps }) {
 
 export default function NumberOrderPanel({ businessId, areaCode = "", numbers, forwarding = false }) {
   const [load, setLoad] = useState({ loading: true });
-  const [area, setArea] = useState(areaCode);
+  // follows the setup field until the admin types here (then their own entry stays)
+  const [typed, setArea] = useState(null);
+  const area = typed ?? String(areaCode ?? "");
   const [found, setFound] = useState(null);
   const [searching, setSearching] = useState("");
   const [pick, setPick] = useState("");

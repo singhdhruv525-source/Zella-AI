@@ -58,9 +58,12 @@ test("a paused number is not counted as ready", () => {
   assert.notEqual(p.stage, "assigned");
 });
 
-test("where the business's numbers aren't loaded (setup), a completed purchase reads as bought, not as a problem", () => {
+test("where the business's numbers aren't loaded (setup), a completed purchase is never shown as assigned (CodeAnt on #821)", () => {
+  // the assignment can fail after the purchase (#820: assign_error, an alert); only the business's own numbers prove it
   const p = businessNumberProgress({ businessId: BIZ, orders: [order("completed")] });
-  assert.equal(p.stage, "assigned"); assert.deepEqual(states(p), ["done", "done", "done"]);
+  assert.equal(p.stage, "bought"); assert.deepEqual(states(p), ["done", "done", "current"]);
+  assert.match(p.steps[2][1], /Phone tab/);
+  assert.equal(p.canAsk, false);
   assert.equal(businessNumberProgress({ businessId: BIZ, orders: [] }).stage, "none");
 });
 

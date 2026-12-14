@@ -62,9 +62,11 @@ export function businessNumberProgress({ businessId, orders, numbers }) {
   if (o.status === "approved" || o.status === "placing") {
     return { stage: "buying", canAsk: false, order: o, note: "", steps: step("done", "done", "current", "Being bought at Telnyx") };
   }
-  // where the numbers aren't loaded (setup), a completed purchase is bought and assigned by the database (or alerted)
+  // where the numbers aren't loaded (setup), a completed purchase is bought; its assignment can still fail (an alert),
+  // and only the business's own numbers prove it, so it is never shown as done here (CodeAnt on #821)
   if (o.status === "completed" && !Array.isArray(numbers)) {
-    return { stage: "assigned", canAsk: false, order: o, note: "", steps: step("done", "done", "done", `${num(o.e164)} bought for this business`) };
+    return { stage: "bought", canAsk: false, order: o, note: "",
+      steps: step("done", "done", "current", `${num(o.e164)} bought. Its assignment to this business shows on the Phone tab`) };
   }
   // needs a check at Telnyx, or bought but not assigned: a person finishes it, never shown as done
   const why = o.status === "needs_check" ? "Check at Telnyx: an owner records what happened" : "Bought, but not assigned to this business yet";
