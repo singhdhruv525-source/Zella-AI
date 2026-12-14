@@ -43,6 +43,7 @@ import { displayIdentity } from "./admin/spaces/identity.js";
 // own sections' words instead
 const STEP_INTRO = {
   business: "Who the business is. The industry decides its words, modules and AI receptionist wording.",
+  receptionist: "Who callers talk to: its name, voice and opening, the AI model it thinks with, and what it may do.",
   integrations: "The number callers reach the AI receptionist on, and where calls go when it can't take them.",
   owner: "Who owns the business, and proof it is real. The owner gets their own sign in to the business's workspace.",
 };
@@ -756,7 +757,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} />}
             {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} showErrors={showErrors} />}
-            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} />}
+            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} businessName={setup.business.name} />}
             {STEPS[step].key === "integrations" && (
               <>
                 <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} businessId={businessId}

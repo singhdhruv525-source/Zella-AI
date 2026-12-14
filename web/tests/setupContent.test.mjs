@@ -37,8 +37,12 @@ test("house style across every setup builder file: brand, dashes, exclamation ma
 
 test("the greeting field shows a greeting that says Zella Voice and that the caller is talking to an AI", () => {
   const r = src("wizard/ReceptionistStep.jsx");
-  assert.match(r, /hint="The first thing callers hear\. Say the business's name and that callers are speaking with its Zella Voice AI receptionist\."/);
-  assert.match(r, /placeholder="Thanks for calling Sunshine Dental Clinic\. You're speaking with the Zella Voice AI receptionist\. How can I help\?"/);
+  // the opening the owner approved (D-294, step 4 rebuilt 14 Dec 2026): it names the business and says the caller is
+  // talking to the AI receptionist; the field shows it, from the business's own names
+  assert.match(r, /placeholder=\{openingPreview\(businessName, value\.name, recording\?\.recording_on === true\)\}/);
+  const rows = readFileSync(new URL("../src/wizard/receptionistRows.js", import.meta.url), "utf8");
+  assert.match(rows, /`Thank you for calling \$\{biz\}\. \$\{who\}\$\{rec\} How may I assist you today\?`/);
+  assert.match(rows, /the AI receptionist\./);
 });
 
 test("nothing claims what may not have happened (NN-11, BIZ-5)", () => {

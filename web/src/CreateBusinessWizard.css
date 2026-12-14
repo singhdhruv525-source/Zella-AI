@@ -1051,3 +1051,21 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 .wiz-more:not([open]) { gap: 0; }
 /* the chosen card in the setup builder: a dark outline on white, as in the approved mock-ups (14 Dec 2026) */
 .wiz-builder .wiz-choice.selected { border: 2px solid var(--zella-primary); background: var(--bg-surface); box-shadow: none; }
+
+/* step 4 (AI receptionist): the recording line, the tones in one row on wide screens, a capability not built yet */
+.wiz-rec { display: grid; gap: 4px; }
+.wiz-rec-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--text-primary); }
+.wiz-handover { display: grid; gap: 10px; }
+.wiz-more-note { font-weight: 400; color: var(--text-muted); margin-left: 8px; font-size: 14px; }
+.wiz-model .zs-choice { display: grid; gap: 8px; }
+/* step 4 tick boxes (shadcn Checkbox) in two columns; the model list's options (shadcn RadioGroup) */
+.wiz-ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 699px) { .wiz-ticks { grid-template-columns: minmax(0, 1fr); } }
+.wiz-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); font-size: 14px; color: var(--text-primary); cursor: pointer; }
+.wiz-tick.checked { border-color: var(--zella-primary); }
+.wiz-tick.is-later { opacity: 0.6; cursor: default; }
+.wiz-tick .wiz-badge { margin-left: auto; }
+.wiz-model .zs-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); cursor: pointer; }
+.wiz-model .zs-option.on { border: 2px solid var(--zella-primary); }
+.wiz-model .wiz-model-text { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 14px; }
+.wiz-model .wiz-model-text small { color: var(--text-muted); font-size: 13px; }

@@ -181,7 +181,8 @@ test("internal ids and keys stay off screen; wording follows the house style", (
   assert.doesNotMatch(src("wizard/TeamStep.jsx"), /explicitly/);
   assert.match(src("wizard/AutomationsStep.jsx"), /title: "No show follow up"/);
   assert.match(src("wizard/AutomationsStep.jsx"), /title: "Confirmation and check in"/);
-  assert.match(src("wizard/ReceptionistStep.jsx"), /title="Identity and voice"/);
+  // step 4 rebuilt to the approved mock-up (14 Dec 2026): one row each, the voice keeps its carousel
+  assert.match(src("wizard/ReceptionistStep.jsx"), /<Field label="Name" hint="Callers hear it in the opening">/);
   assert.match(src("wizard/BusinessStep.jsx"), /label="ZIP code"/);
   // the sign in use moved from the label into the row's hint (step 2, owner, 14 Dec 2026)
   assert.match(src("wizard/OwnerStep.jsx"), /label="Owner email"[^>]*"They sign in with this; the invitation goes here"/);
