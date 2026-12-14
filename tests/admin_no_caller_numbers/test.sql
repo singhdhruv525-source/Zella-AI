@@ -110,8 +110,10 @@ do $$
 declare s jsonb;
 begin
   s := public.zella_aiphone_call_search('c4000000-0000-0000-0000-00000000d292', null, '0101', now() - interval '1 day', now() + interval '1 minute', 'test of hidden numbers');
-  if (s ->> 'total')::int <> 1 or pg_temp.leaks(s -> 'rows') is not null or s #> '{rows,0,caller}' <> 'null'::jsonb
-     or (s #>> '{rows,0,caller_withheld}')::boolean then
+  -- the answer's list is "calls" (sql/zella_call_search.sql); a missing list fails here rather than passing unchecked
+  if (s ->> 'total')::int <> 1 or jsonb_typeof(s -> 'calls') <> 'array' or jsonb_array_length(s -> 'calls') <> 1
+     or pg_temp.leaks(s -> 'calls') is not null or not (s -> 'calls' -> 0 ? 'caller') or s #> '{calls,0,caller}' <> 'null'::jsonb
+     or (s #>> '{calls,0,caller_withheld}')::boolean is distinct from false then
     raise exception 'Find a call: %', s;
   end if;
   raise warning 'PASS Find a call still finds a call by the last 4 digits and shows none';
