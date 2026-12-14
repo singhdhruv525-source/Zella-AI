@@ -35,6 +35,10 @@ const REFUSALS: Record<string, [string, number]> = {
   NO_RECEPTIONIST: ["This business has no AI receptionist", 409],
   CREATION_KEY_USED: ["This setup session was already used for a business that finished setup. Nothing was saved. Close the wizard and start a new business.", 409],
   INVALID_INPUT: ["Something in the request wasn't valid. Reload the page and try again. Nothing was saved.", 400],
+  // the United States only at launch (BIZ-8, sql/zella_us_places.sql)
+  COUNTRY_NOT_OFFERED: ["Zella Voice is available in the United States only for now. Choose United States. Nothing was saved.", 400],
+  STATE_NOT_OFFERED: ["Choose a US state. Nothing was saved.", 400],
+  TIMEZONE_NOT_OFFERED: ["Choose a US time zone. Nothing was saved.", 400],
 };
 const NOT_INSTALLED = "Setup saves need the latest Zella Voice database update. Nothing was saved.";
 const SAVE_UNCONFIRMED = "The save couldn't be confirmed. Reload the page to check what was saved before you try again.";
