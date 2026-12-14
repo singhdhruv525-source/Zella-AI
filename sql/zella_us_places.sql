@@ -31,7 +31,7 @@ do $$ begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)') is null
      or md5(pg_get_functiondef('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)'::regprocedure))
-        not in ('ac9bc046f557b87537d2e3126b354e29', 'b0de712792bf9c194ba35caa823c6950') then
+        not in ('ac9bc046f557b87537d2e3126b354e29', 'b5af95c4f26a61702793069324b2bc20') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_business is missing or not the version this file was written against';
   end if;
 end $$;
@@ -83,7 +83,11 @@ begin
   begin v_industry := (p_values ->> 'industry_id')::uuid; exception when others then raise exception 'INDUSTRY_NOT_FOUND'; end;
   -- the United States only at launch (BIZ-8, D-298): a country, state or time zone this save sets or changes must be one
   -- Create Business offers; a value saved before the rule is kept while it isn't changed. Nothing is saved on a refusal.
-  if v_id is not null then select * into b from public.businesses where id = v_id for update; end if;   -- a new business: b is empty
+  if v_id is not null then select * into b from public.businesses where id = v_id for update;   -- a new business: b is empty
+  -- a retry of a first save (a creation key already used) compares with the draft it made, so a draft saved before the
+  -- rule comes back as any retry does (CodeAnt on #831); the draft lookup below still decides what is returned
+  elsif p_creation_key is not null then select * into b from public.businesses where creation_key = p_creation_key;
+  end if;
   v_problem := public.zella_launch_place_problem(
     case when nullif(p_values ->> 'country', '') is distinct from b.country then nullif(p_values ->> 'country', '') end,
     case when nullif(p_values ->> 'state', '') is distinct from b.state then nullif(p_values ->> 'state', '') end,
@@ -159,7 +163,7 @@ end $function$;
 
 -- the save is now exactly this file's (grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)'::regprocedure)) <> 'b0de712792bf9c194ba35caa823c6950' then
+  if md5(pg_get_functiondef('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)'::regprocedure)) <> 'b5af95c4f26a61702793069324b2bc20' then
     raise exception 'VERSION_MISMATCH: zella_setup_save_business is not this file''s version after applying it';
   end if;
   if public.zella_launch_place_problem('US', 'TX', 'America/Chicago') is not null
