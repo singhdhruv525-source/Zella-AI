@@ -5,7 +5,7 @@
 # after, finishing or resolving a purchase assigns it to the order's business in the same transaction, audited; a
 # purchase with no business, a failure and a release assign nothing; an assignment the database refuses (business
 # closed) never undoes the purchase: the order keeps completed, records why and raises one platform alert; applies
-# twice; the rollback is exact and keeps the recorded columns' data; a changed function stops the file.
+# twice; the rollback is exact, refuses a changed step, and keeps the recorded columns' data; a changed function stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-znoa_$ZSFX}
@@ -53,6 +53,9 @@ o=$(placing '+15550190003'); s=$(finish "$o")
 [ "$s|$(assigned '+15550190003')" = "completed|" ] && ok "a purchase for no business assigns nothing" || bad "no business $s"
 o=$(placing '+15550190004' "'$BIZ'"); s=$(finish "$o" failed)
 [ "$s|$(assigned '+15550190004')" = "failed|" ] && ok "a failed purchase assigns nothing" || bad "failed $s"
+o=$(placing '+15550190009' "'$BIZ'" release); s=$(finish "$o")
+[ "$s|$(assigned '+15550190009')|$(q "select coalesce(assigned_number_id::text, 'none') from public.number_orders where id = '$o'")" = "completed||none" ] \
+  && ok "a completed release assigns nothing" || bad "release $s $(assigned '+15550190009')"
 
 # needs_check, then a person records it completed: assigned then
 o=$(placing '+15550190005' "'$BIZ'"); finish "$o" needs_check > /dev/null
@@ -70,6 +73,12 @@ s=$(finish "$o")
 v=$("${P[@]}" -d "$DB" -c "set role authenticated" -c "select public.zella_number_order_assign_bought('$OWNER2', '$o')" 2>&1 | tail -1)
 [[ "$v" == *"permission denied"* ]] && ok "signed in people can't call the assignment step" || bad "grant $v"
 
+# rollback refuses a changed assignment step (its drift is never dropped silently)
+q "create or replace function public.zella_number_order_assign_bought(p_actor uuid, p_id uuid) returns void language plpgsql security definer set search_path to 'public' as \$\$ begin null; end \$\$" > /dev/null
+v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *ROLLBACK_DRIFT* ]] && [ "$(m5 'zella_number_order_finish(uuid,uuid,text,text,text,text,text)')" = "$F1" ] \
+  && ok "the rollback refuses a changed assignment step; nothing rolled back" || bad "rb helper drift $v"
+"${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 || q "drop function public.zella_number_order_assign_bought(uuid, uuid)" > /dev/null
+"${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1
 # rollback: exact functions, recorded data kept
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 \
   && [ "$(m5 'zella_number_order_finish(uuid,uuid,text,text,text,text,text)')|$(m5 'zella_number_order_resolve(uuid,uuid,text,text,text,text)')" = "$F0|$R0" ] \

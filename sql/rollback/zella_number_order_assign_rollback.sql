@@ -1,6 +1,6 @@
 -- Rollback of sql/zella_number_order_assign.sql: zella_number_order_finish and zella_number_order_resolve back to the
 -- versions archived when the file was applied (each only while it is still this file's: ROLLBACK_DRIFT otherwise), and
--- zella_number_order_assign_bought removed. Keeps number_orders.assigned_number_id and assign_error and what they
+-- zella_number_order_assign_bought removed (only while it is this file's version: ROLLBACK_DRIFT otherwise). Keeps number_orders.assigned_number_id and assign_error and what they
 -- recorded (DB-4: a rollback never deletes data). Read committed, under the zella_schema_change lock. Safe to run twice.
 begin;
 set local client_min_messages = warning;
@@ -14,6 +14,12 @@ set local lock_timeout = '3s';
 do $$
 declare f record; a record;
 begin
+  -- the assignment step must still be this file's: a changed one is never dropped silently
+  if to_regprocedure('public.zella_number_order_assign_bought(uuid,uuid)') is not null then
+    if md5(pg_get_functiondef(to_regprocedure('public.zella_number_order_assign_bought(uuid,uuid)'))) <> '09bcedd7e094c3cf1fc4b2cc6851bb0f' then
+      raise exception 'ROLLBACK_DRIFT: zella_number_order_assign_bought changed since this file; nothing was rolled back';
+    end if;
+  end if;
   for f in select * from (values
       ('public.zella_number_order_finish(uuid,uuid,text,text,text,text,text)', '7e1281c8031f1d540d83137c96779e81'),
       ('public.zella_number_order_resolve(uuid,uuid,text,text,text,text)', '301ec23960f2f75382b496e650526b02')) v(sig, mine) loop
