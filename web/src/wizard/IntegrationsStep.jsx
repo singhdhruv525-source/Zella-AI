@@ -50,7 +50,7 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
           </Field>
         )}
         <NumberOrderPanel businessId={businessId} areaCode={value.phone.areaCode} forwarding={forwarding} rows
-          onArea={(areaCode) => setPhone({ areaCode })} />
+          onArea={(areaCode) => setPhone({ areaCode })} forwardWhen={value.phone.forwardWhen} theirNumber={value.phone.existingNumber} />
         <Field label="Fallback number" hint="Where calls go when the AI receptionist can't take them. A line a person answers, not the number that forwards to Zella Voice." required bare>
           <PhoneField value={value.fallbackNumber} onChange={(fallbackNumber) => onChange({ ...value, fallbackNumber })} showErrors={showErrors} label="Fallback number" required usOnly />
         </Field>

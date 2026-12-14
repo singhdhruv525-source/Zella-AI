@@ -1,0 +1,55 @@
+// How to turn on call forwarding (owner, 14 Dec 2026): the codes are each phone company's own, read on its help page
+// that day (sources in src/wizard/forwardingCodes.js). A choice its page doesn't give a code for says to ask it.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { CARRIERS, forwardingPlan } from "../src/wizard/forwardingCodes.js";
+
+const N = "+14155550142";
+
+test("the phone companies offered", () => {
+  assert.deepEqual(CARRIERS.map(([k]) => k), ["verizon", "att", "tmobile", "other"]);
+});
+
+test("Verizon: *72 for all calls, *71 for unanswered, *73 to stop", () => {
+  assert.deepEqual(forwardingPlan("verizon", "always", N).dial, ["*724155550142"]);
+  assert.deepEqual(forwardingPlan("verizon", "no_answer", N).dial, ["*714155550142"]);
+  assert.deepEqual(forwardingPlan("verizon", "busy_or_no_answer", N).dial, ["*714155550142"]);
+  assert.deepEqual(forwardingPlan("verizon", "always", N).stop, ["*73"]);
+});
+
+test("T-Mobile: **21*1, **61*1 and **67*1 with #, each with its own stop code", () => {
+  assert.deepEqual(forwardingPlan("tmobile", "always", N).dial, ["**21*14155550142#"]);
+  assert.deepEqual(forwardingPlan("tmobile", "no_answer", N).dial, ["**61*14155550142#"]);
+  assert.deepEqual(forwardingPlan("tmobile", "busy_or_no_answer", N).dial, ["**61*14155550142#", "**67*14155550142#"]);
+  assert.deepEqual(forwardingPlan("tmobile", "busy_or_no_answer", N).stop, ["##61#", "##67#"]);
+  assert.deepEqual(forwardingPlan("tmobile", "always", N).stop, ["##21#"]);
+});
+
+test("AT&T: *21* and # for all calls, #21# to stop; no code it doesn't publish", () => {
+  assert.deepEqual(forwardingPlan("att", "always", N).dial, ["*21*4155550142#"]);
+  assert.deepEqual(forwardingPlan("att", "always", N).stop, ["#21#"]);
+  const na = forwardingPlan("att", "no_answer", N);
+  assert.deepEqual(na.dial, []);
+  assert.match(na.ask, /Ask AT&T to forward unanswered calls to \(415\) 555 0142/);
+});
+
+test("other or landline: ask the phone company; after hours: the all calls code at closing", () => {
+  assert.match(forwardingPlan("other", "always", N).ask, /Ask their phone company to forward all calls to \(415\) 555 0142/);
+  const ah = forwardingPlan("verizon", "after_hours", N);
+  assert.deepEqual(ah.dial, ["*724155550142"]);
+  assert.match(ah.note, /at closing time, and the stop code when they open/);
+});
+
+test("no code before the number is bought", () => {
+  const p = forwardingPlan("verizon", "always", "");
+  assert.deepEqual(p.dial, []);
+  assert.equal(p.waiting, true);
+});
+
+test("the panel is shown on Call forwarding, with their number and when calls forward", async () => {
+  const { readFileSync } = await import("node:fs");
+  const panel = readFileSync(new URL("../src/wizard/NumberOrderPanel.jsx", import.meta.url), "utf8");
+  assert.match(panel, /\{forwarding && \(\s*<Field label="How to turn on forwarding"/);
+  const step = readFileSync(new URL("../src/wizard/IntegrationsStep.jsx", import.meta.url), "utf8");
+  assert.match(step, /forwardWhen=\{value\.phone\.forwardWhen\} theirNumber=\{value\.phone\.existingNumber\}/);
+});

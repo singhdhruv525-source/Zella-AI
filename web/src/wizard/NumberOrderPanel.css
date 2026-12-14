@@ -21,3 +21,14 @@
 .nop-said-ok { color: var(--zella-success); font-size: var(--zella-text-sm); }
 .nop-ask { align-self: flex-start; }
 @media (max-width: 640px) { .nop-ask { align-self: stretch; } }
+
+/* How to turn on forwarding (step 3, Call forwarding) */
+.fwd { display: grid; gap: 12px; }
+.fwd-carrier { max-width: 320px; }
+.fwd-steps { margin: 0; padding-left: 20px; display: grid; gap: 12px; }
+.fwd-steps > li { display: grid; gap: 4px; }
+.fwd-steps > li > span { color: var(--text-secondary); font-size: 14px; }
+.fwd-codes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fwd-code { display: inline-flex; align-items: center; gap: 6px; }
+.fwd-code code { font-family: var(--zella-font-mono); font-size: 15px; padding: 4px 8px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); background: var(--bg-surface-alt); color: var(--text-primary); }
+.fwd-copy { min-height: 32px; padding: 0 10px; }

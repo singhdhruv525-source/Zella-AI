@@ -9,6 +9,7 @@ import { callOwnerFunction } from "./api";
 import { businessNumberProgress, forwardingSteps, ordersBlocked } from "../admin/numberOrders";
 import { formatPhone } from "../lib/format.js";
 import { Field } from "./fields";
+import ForwardingGuide from "./ForwardingGuide";
 import "./NumberOrderPanel.css";
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
@@ -31,7 +32,7 @@ export function NumberSteps({ steps }) {
 
 // rows: Create Business's label-left rows (owner-approved mock-ups create-phone-new and create-phone-forward, 14 Dec
 // 2026): the pick and the status are each their own row; onArea saves the area code with the step
-export default function NumberOrderPanel({ businessId, areaCode = "", numbers, forwarding = false, rows = false, onArea }) {
+export default function NumberOrderPanel({ businessId, areaCode = "", numbers, forwarding = false, rows = false, onArea, forwardWhen = "always", theirNumber = "" }) {
   const [load, setLoad] = useState({ loading: true });
   // follows the setup field until the admin types here (then their own entry stays)
   const [typed, setArea] = useState(null);
@@ -150,6 +151,12 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
           hint={forwarding ? "Go live waits until a test call proves it works" : "Each step is recorded with who did it"}>
           <div className="nop">{status}</div>
         </Field>
+        {forwarding && (
+          <Field label="How to turn on forwarding" hint="The code for their phone company, with this business's Zella Voice number" bare>
+            {/* the number is shown only once it is bought: assigned, or bought and waiting for its assignment */}
+            <ForwardingGuide e164={p.stage === "assigned" ? p.number?.e164 : p.stage === "bought" ? p.order?.e164 : ""} when={forwardWhen} theirNumber={theirNumber} />
+          </Field>
+        )}
       </>
     );
   }
