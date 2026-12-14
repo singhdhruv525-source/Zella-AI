@@ -46,7 +46,8 @@ import { useSheetEnhancer } from "./navigation/BottomSheet";
 import { PhoneUi } from "./navigation/phoneContext";
 import { BusinessSheet, useAdminSignals } from "./navigation/AdminPhone";
 import { AdminPopups } from "./ui/popupContext.js";
-import { adminRoleLabel } from "./lib/platformOwner.js";
+import { adminRoleLabel, isPlatformOwner } from "./lib/platformOwner.js";
+import ApprovalPopup from "./admin/ApprovalPopup";
 
 loadBusinessFonts();
 
@@ -665,6 +666,8 @@ export default function OwnerDashboard({ onSignOut }) {
       )}
       {/* the same toast store in every layout: an Undo still in its time stays reachable past the phone width */}
       {(phone || toaster.toast) && <Toast toast={toaster.toast} onDismiss={toaster.dismiss} />}
+      {/* a request this owner may decide pops up on any page; never to the one who asked (owner, 14 Dec 2026) */}
+      {isPlatformOwner(me) && <ApprovalPopup me={me} />}
       {/* fail closed: only for a signed in admin who may see businesses */}
       {phone && authorized && can("businesses.view") && sheetRow && (
         <BusinessSheet b={sheetRow} canManage={can("businesses.manage")} onClose={() => setBizSheet(null)}
