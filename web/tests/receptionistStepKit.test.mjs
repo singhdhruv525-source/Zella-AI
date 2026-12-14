@@ -24,7 +24,7 @@ test("no call recording row in step 4 (owner, 14 Dec 2026: \"Call recording opti
 
 test("the rows follow the mock-up, in order, and the rest is kept closed below", () => {
   const s = step();
-  const order = ['label="Name"', 'label="Language"', "<VoiceField", 'label="Opening"', 'label="AI model"', 'label="Tone"',
+  const order = ['label="Name"', 'label="Language"', "<VoiceField", 'label="Greeting"', 'label="AI model"', 'label="Tone"',
     'label="What it can do"', 'label="Hand over to a person"', 'label="Never say or do"', "<summary>FAQs and policies"];
   let at = -1;
   for (const w of order) { const i = s.indexOf(w); assert.ok(i > at, `${w} in order`); at = i; }
@@ -43,4 +43,14 @@ test("Reply to text messages can't be ticked yet, unless it was already saved", 
 test("the wizard passes the business to step 4", () => {
   const w = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
   assert.match(w, /<ReceptionistStep [^>]*businessId=\{businessId\} businessName=\{setup\.business\.name\}/);
+});
+
+test("the words match across the steps (owner, 14 Dec 2026)", () => {
+  const s = step();
+  assert.doesNotMatch(s, /label="Opening"/, "Greeting, as in Settings and on the business page");
+  const opts = readFileSync(new URL("../src/wizard/options.js", import.meta.url), "utf8");
+  assert.match(opts, /\["customer_requests_human", "Caller asks for a person"\]/);
+  assert.match(opts, /\["upset_customer", "Caller is upset"\]/);
+  const owner = readFileSync(new URL("../src/wizard/OwnerStep.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(owner, /login|title="Business owner"/);
 });

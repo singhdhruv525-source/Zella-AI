@@ -21,11 +21,9 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
   const sent = invitation && ["sent", "accepted"].includes(invitation.status);
 
   return (
-    <Section
-      title="Business owner"
-      description="The owner gets their own login to this business's workspace."
-      aside={invitation && <Badge tone={invitation.status === "failed" ? "danger" : sent ? "success" : "neutral"}>Invitation: {INVITATION_WORDS[invitation.status] ?? "Status unknown"}</Badge>}
-    >
+    <section className="wiz-section">
+      {/* the step's own heading names it (Owner and verification): no second heading here (owner, 14 Dec 2026) */}
+      {invitation && <div className="wiz-owner-invite"><Badge tone={invitation.status === "failed" ? "danger" : sent ? "success" : "neutral"}>Invitation: {INVITATION_WORDS[invitation.status] ?? "Status unknown"}</Badge></div>}
       <div className="owner-form-grid">
         <Field label="Owner full name" hint="As on their photo ID" required>
           <Input value={value.name} onChange={set("name")} placeholder="Full name"
@@ -42,7 +40,7 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
         The invitation email is sent when you finish setup on the Review step, not now.
         {invitation?.last_error && <><br />The last invitation didn't go through. Finishing setup sends it again.</>}
       </div>
-    </Section>
+    </section>
   );
 }
 

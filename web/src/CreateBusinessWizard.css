@@ -1081,3 +1081,4 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 }
 /* the kit's inputs and selects at one height in the setup rows: 44 px, the touch target (UX-19) */
 .wiz-builder [data-slot="wiz-row"] :is([data-slot="input"], [data-slot="native-select"]) { height: 44px; }
+.wiz-owner-invite { display: flex; justify-content: flex-end; margin-bottom: 8px; }

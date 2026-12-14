@@ -73,9 +73,8 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
           it's connected and verified after setup.
         </div>
         <div className="owner-form-grid">
-          <Field label="Call transfer number" hint="Where the AI receptionist sends calls it shouldn't handle" bare>
-            <PhoneField value={value.transferNumber} onChange={(transferNumber) => onChange({ ...value, transferNumber })} showErrors={showErrors} label="Call transfer number" usOnly />
-          </Field>
+          {/* no second transfer number here (owner, 14 Dec 2026): calls transfer to step 4's number. One saved
+              earlier is kept and stays the backup the transfer rule reads (zella_setup_transfer_patch) */}
           <Field label="Mailbox the business uses" hint="Recorded for the team. The sending address is set up below.">
             <NativeSelect value={value.email} onChange={(e) => onChange({ ...value, email: e.target.value })}>
               <NativeSelectOption value="none">None yet</NativeSelectOption>

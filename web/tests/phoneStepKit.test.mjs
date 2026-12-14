@@ -30,7 +30,9 @@ test("pick and status are their own rows, with the mock-up's names for each way"
 test("the other settings are kept, closed, under More settings", () => {
   const s = step();
   const more = s.slice(s.indexOf("<summary>More settings"));
-  for (const w of ['label="Call transfer number"', '"Mailbox the business uses"', 'title="Business email address"', 'title="Lead sources"', "{more}"]) {
+  // one transfer number, step 4's (owner, 14 Dec 2026): step 3 no longer asks for one
+  assert.doesNotMatch(s, /label="Call transfer number"/);
+  for (const w of ['"Mailbox the business uses"', 'title="Business email address"', 'title="Lead sources"', "{more}"]) {
     assert.ok(more.includes(w), `${w} under More settings`);
   }
   assert.match(s, /<details className="wiz-more"/);

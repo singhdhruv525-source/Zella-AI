@@ -71,14 +71,14 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
   return (
     <>
       <div className="owner-form-grid">
-        <Field label="Name" hint="Callers hear it in the opening"><Input value={value.name} onChange={set("name")} /></Field>
+        <Field label="Name" hint="Callers hear it in the greeting"><Input value={value.name} onChange={set("name")} /></Field>
         <Field label="Language" hint="Within the business's plan. Voices in a newly chosen language appear once this step is saved.">
           <NativeSelect value={value.language} onChange={set("language")}>
             {LANGUAGES.map(([code, label]) => <NativeSelectOption key={code} value={code}>{label}</NativeSelectOption>)}
           </NativeSelect>
         </Field>
         <VoiceField value={value} onChange={onChange} voice={voice} />
-        <Field label="Opening" hint="The first thing callers hear. Leave it empty to use the approved opening shown; the recording sentence is said only while recording is on.">
+        <Field label="Greeting" hint="The first thing callers hear. Leave it empty to use the approved greeting shown; the recording sentence is said only while recording is on.">
           <Textarea value={value.greeting} onChange={set("greeting")} rows={3}
             placeholder={openingPreview(businessName, value.name, false)} />
         </Field>
