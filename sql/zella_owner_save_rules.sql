@@ -25,7 +25,7 @@ do $$ begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_us_destination_problem(text)') is null then raise exception 'VERSION_MISMATCH: zella_us_destination_problem is missing'; end if;
   if to_regprocedure('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('ef9ba5645acc3187c2e822596075fca3', 'b7ec4077f47d36ef6e82236568e9efc1') then
+     or md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('ef9ba5645acc3187c2e822596075fca3', 'bae7c21e1931b1cef97c80b2ce557b77') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_owner is missing or not the version this file was written against';
   end if;
 end $$;
@@ -51,8 +51,13 @@ begin
   if v_name is null or v_email is null then raise exception 'INVALID_INPUT'; end if;
   -- the owner's email must be an email address: the invitation goes there and they sign in with it (D-299)
   -- every dot separated part, before and after the @, has something in it: no leading, trailing or double dot
-  -- (CodeAnt on #833, as the screen's checkEmail)
-  if v_email !~ '^[^@[:space:].]+(\.[^@[:space:].]+)*@[^@[:space:].]+(\.[^@[:space:].]+)+$' or length(v_email) > 254 then raise exception 'OWNER_EMAIL_INVALID'; end if;
+  -- (CodeAnt on #833, as the screen's checkEmail); the part before the @ uses only the characters the screen allows, and
+  -- each domain part is letters, digits and inner hyphens, ending in two or more characters that aren't all digits
+  -- (CodeAnt on #835)
+  if v_email !~ '^[a-z0-9!#$%&''*+/=?^_`{|}~-]+(\.[a-z0-9!#$%&''*+/=?^_`{|}~-]+)*@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
+     or v_email ~ '\.([0-9]+|.)$' or length(v_email) > 254 or length(split_part(v_email, '@', 1)) > 64
+     or exists (select 1 from regexp_split_to_table(split_part(v_email, '@', 2), '\.') l where length(l) > 63)
+  then raise exception 'OWNER_EMAIL_INVALID'; end if;
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   -- the owner's phone is a US number or none (BIZ-8, D-299); a phone saved before the rule is kept while it isn't changed
@@ -90,7 +95,7 @@ end $function$;
 
 -- the save is now exactly this file's (grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> 'b7ec4077f47d36ef6e82236568e9efc1' then
+  if md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> 'bae7c21e1931b1cef97c80b2ce557b77' then
     raise exception 'VERSION_MISMATCH: zella_setup_save_owner is not this file''s version after applying it';
   end if;
 end $$;
