@@ -16,9 +16,17 @@ export function textingProfileView(p, { manage = false } = {}) {
       return { tone: "neutral", word: "Being made", action: null, detail: "Telnyx is making it. Check again in a minute." };
     case "failed":
       return { tone: "danger", word: "Not made", action: manage ? "Try again" : null,
-        detail: `${p.error || "Telnyx didn't finish it."} Trying again finishes the same profile; it never makes a second one.` };
+        detail: `${p.error || "Telnyx didn't finish it."} Trying again finds a profile Telnyx already made and finishes it; it never makes a second one.` };
     default:
       return { tone: "neutral", word: "Not made yet", action: manage ? "Create messaging profile" : null,
         detail: "Texts from this business need its own messaging profile. Nothing is texted until texting is switched on." };
   }
+}
+
+// Why an action on the profile failed, in words that claim no more than is known (UX-10, NN-11): a refusal the server
+// gave before sending anything (4xx) changed nothing; any other failure may have reached Telnyx.
+export function failedText(e) {
+  const status = Number(e?.status);
+  if (status >= 400 && status < 500) return `Not done: ${e.message} Nothing was changed.`;
+  return "The answer didn't come back, so it isn't known whether Telnyx did it. The status above is read again.";
 }

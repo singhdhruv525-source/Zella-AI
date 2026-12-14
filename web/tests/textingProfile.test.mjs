@@ -34,3 +34,12 @@ test("ready with numbers not on it yet: says how many, and offers to put them on
   assert.match(all.numbers, /1 of 1/); assert.equal(all.action, null);
   assert.match(textingProfileView({ status: "ready", numbers_on_profile: 0, numbers_active: 0 }, { manage: true }).numbers, /No active number/);
 });
+
+test("a failed action says nothing was changed only when the server refused before sending (CodeAnt on #823)", async () => {
+  const { failedText } = await import("../src/business/textingProfile.js");
+  for (const status of [400, 403, 409]) assert.match(failedText(Object.assign(new Error("Number orders are switched off."), { status })), /Nothing was changed/);
+  for (const e of [Object.assign(new Error("boom"), { status: 500 }), Object.assign(new Error("lost"), { status: 502 }), new Error("no status")]) {
+    const t = failedText(e);
+    assert.doesNotMatch(t, /Nothing was changed/); assert.match(t, /isn't known/); assert.match(t, /read again/);
+  }
+});

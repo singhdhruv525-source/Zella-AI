@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { callOwnerFunction } from "../wizard/api";
 import { Pill } from "../OwnerOverview";
 import { Card } from "./shared";
-import { textingProfileView } from "./textingProfile.js";
+import { failedText, textingProfileView } from "./textingProfile.js";
 
 export default function TextingProfileCard({ businessId, manage }) {
   const [p, setP] = useState(undefined);
@@ -27,7 +27,7 @@ export default function TextingProfileCard({ businessId, manage }) {
       setSaid(r?.numbers_error ? r.numbers_error
         : missing.length ? `${attach ? "Done" : "Made"}, but ${missing.length === 1 ? "1 number wasn't" : `${missing.length} numbers weren't`} put on it at Telnyx. Try again, or check the number at Telnyx.`
         : attach ? "Done. Its numbers are on the profile." : r?.status === "ready" ? "Made. Its messaging profile is ready." : "Not made. The reason is shown above.");
-    } catch (e) { setSaid(`Not made: ${e.message} Nothing was changed.`); }
+    } catch (e) { setSaid(failedText(e)); }
     finally { setBusy(false); setTick((t) => t + 1); }
   }
   return (

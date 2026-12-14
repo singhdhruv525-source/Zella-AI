@@ -323,7 +323,7 @@ Deno.test("messaging profile: made once at Telnyx, US only, its own spend limit,
   const b = made[0].body as Json;
   assertEquals([b.whitelisted_destinations, b.daily_spend_limit_enabled, b.number_pool_settings ?? null, b.smart_encoding, b.webhook_api_version],
     [["US"], true, null, false, "2"]);
-  assert(String(b.name).includes("Rivera Plumbing"));
+  assertEquals(b.name, `Zella Voice: Rivera Plumbing (${BIZ.slice(0, 8)})`);
   const replies = seen.filter((s) => s.path === "/telnyx/messaging_profiles/mp_1/autoresp_configs" && s.method === "POST").map((s) => s.body as Json);
   assertEquals(replies.map((r) => r.op).sort(), ["start", "stop"]);
   for (const r of replies) { assert(String(r.resp_text).startsWith("Rivera Plumbing: "), String(r.resp_text)); assertEquals(r.country_code, "US"); assert(String(r.resp_text).length <= 160); }
@@ -354,14 +354,41 @@ Deno.test("messaging profile: replies refused is failed with the profile kept; t
 
 Deno.test("messaging profile: Telnyx refusing or not answering is failed, in words; nothing claimed is left open", async () => {
   reset(); let d = pdb();
-  answer = () => Response.json({ errors: [{ detail: "bad request" }] }, { status: 422 });
+  answer = (m) => m === "GET" ? Response.json({ data: [] }) : Response.json({ errors: [{ detail: "bad request" }] }, { status: 422 });
   let out = await createProfile(d);
   assertEquals(out.status, "failed"); assert(String(d.row().error).includes("Telnyx refused"));
   reset(); d = pdb();
-  answer = () => new Promise<Response>((r) => setTimeout(() => r(Response.json({})), 400));
+  answer = (m) => m === "GET" ? Response.json({ data: [] }) : new Promise<Response>((r) => setTimeout(() => r(Response.json({})), 400));
   out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake, timeoutMs: 100 }).handlers.messaging_profile_create() as Json;
-  assertEquals(out.status, "failed"); assert(String(d.row().error).includes("Check the Telnyx portal"), String(d.row().error));
+  assertEquals(out.status, "failed"); assert(String(d.row().error).includes("never makes a second one"), String(d.row().error));
   await new Promise((r) => setTimeout(r, 450));
+});
+
+Deno.test("messaging profile: after a lost answer the retry finds the profile Telnyx made by its exact name, never makes a second (CodeAnt on #823)", async () => {
+  reset(); const d = pdb();
+  // the lookup finds nothing, then the made profile's answer is lost on the way back
+  answer = (m) => m === "GET" ? Response.json({ data: [] }) : new Promise<Response>((r) => setTimeout(() => r(Response.json({ data: { id: "mp_lost" } })), 400));
+  const first = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake, timeoutMs: 100 }).handlers.messaging_profile_create() as Json;
+  assertEquals(first.status, "failed"); assertEquals(d.row().profile_id ?? null, null);
+  await new Promise((r) => setTimeout(r, 450));
+  reset();
+  const name = `Zella Voice: Rivera Plumbing (${BIZ.slice(0, 8)})`;
+  answer = (m, p) => m === "GET" && p.startsWith("/telnyx/messaging_profiles?") ? Response.json({ data: [{ id: "mp_other", name: "Zella Voice: Rivera Plumbing (other)" }, { id: "mp_lost", name }] })
+    : m === "GET" ? Response.json({ data: [] }) : Response.json({ data: { id: "ar" } });
+  const again = await createProfile(d);
+  assertEquals(again.status, "ready"); assertEquals(d.row().profile_id, "mp_lost");
+  const look = seen.find((x) => x.method === "GET" && x.path.startsWith("/telnyx/messaging_profiles?"))!;
+  assertEquals(new URLSearchParams(look.path.split("?")[1]).get("filter[name][eq]"), name);
+  assertEquals(seen.filter((x) => x.method === "POST" && x.path === "/telnyx/messaging_profiles").length, 0);
+});
+
+Deno.test("messaging profile: the name carries the business, so two businesses with one name never share a profile; a name lookup Telnyx refuses sends nothing", async () => {
+  reset(); const d = pdb();
+  answer = (m, p) => m === "GET" && p.startsWith("/telnyx/messaging_profiles?") ? Response.json({ errors: [{ detail: "down" }] }, { status: 503 }) : Response.json({ data: { id: "x" } });
+  const out = await createProfile(d);
+  assertEquals(out.status, "failed");
+  assertEquals(seen.filter((x) => x.method === "POST").length, 0);
+  assert(String(d.row().error).includes("couldn't check"), String(d.row().error));
 });
 
 Deno.test("messaging profile: the read needs no keys and never calls Telnyx", async () => {

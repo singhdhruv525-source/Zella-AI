@@ -348,9 +348,21 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const finish = (outcome: "ready" | "failed", error: string | null) => rpc("zella_messaging_profile_finish", {
       p_actor: userId, p_business: business, p_claim: c.claim, p_outcome: outcome, p_profile_id: profile, p_error: error });
     try {
+      // the name carries the business (two businesses may share a name), so a profile Telnyx made but whose answer was lost
+      // is found again by its exact name and finished, never made a second time (CodeAnt on #823)
+      const name = `Zella Voice: ${String(c.business_name ?? "").slice(0, 60)} (${business.slice(0, 8)})`;
+      if (!profile) {
+        const found = await send("telnyx", `/messaging_profiles?${new URLSearchParams({ "filter[name][eq]": name })}`);
+        if (!found.ok || found.unreadable || !Array.isArray(found.body.data)) {
+          return await finish("failed", `Telnyx couldn't check whether this business's profile exists yet (${providerMessage(found.body, found.status)}), so nothing was made. Try again.`);
+        }
+        const same = (found.body.data as Json[]).filter((x) => x.name === name);
+        if (same.length > 1) return await finish("failed", `Telnyx has ${same.length} profiles named ${name}. Remove the extra one at Telnyx, then try again.`);
+        profile = clip(same[0]?.id, 100);
+      }
       if (!profile) {
         const r = await send("telnyx", "/messaging_profiles", { method: "POST", body: JSON.stringify({
-          name: `Zella Voice: ${String(c.business_name ?? "").slice(0, 60)}`, enabled: true, whitelisted_destinations: ["US"],
+          name, enabled: true, whitelisted_destinations: ["US"],
           webhook_api_version: "2", number_pool_settings: null, url_shortener_settings: null, mobile_only: false,
           smart_encoding: false, mms_fall_back_to_sms: false, mms_transcoding: false,
           daily_spend_limit_enabled: true, daily_spend_limit: FIRST_DAILY_LIMIT }) });
@@ -373,7 +385,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       return { ...done, ...extra };
     } catch (e) {
       if (!(e instanceof ProviderLost)) throw e;
-      return await finish("failed", `${e.message}. Check the Telnyx portal for a profile named Zella Voice: ${String(c.business_name ?? "")}, then try again.`);
+      return await finish("failed", `${e.message}. Try again: it finds the profile if Telnyx made it, and never makes a second one.`);
     }
   };
   // The business's own active numbers onto its ready profile at Telnyx: found by number (digits only, exact match), then
