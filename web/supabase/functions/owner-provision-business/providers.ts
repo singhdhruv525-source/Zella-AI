@@ -300,6 +300,8 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       try {
         const n = await rpc("zella_messaging_profile_numbers", { p_actor: userId, p_business: o.business_id });
         if (n.ready === true) return { order, messaging: await attachNumbers(String(o.business_id)) };
+        // no profile yet (owner, 14 Dec 2026: set up during Create Business): made now; it puts the number on at the end
+        return { order, messaging: await makeProfile(String(o.business_id)) };
       } catch { /* left for the Texting card */ }
     }
     return { order };
@@ -354,6 +356,10 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (!/^[0-9a-f-]{36}$/i.test(business)) throw new InputError("Choose a business first.");
     if (!cfg.telnyxKey) throw new InputError(TELNYX_NOT_CONNECTED, 409);
     if (!(await enabled())) throw new InputError(ORDERS_OFF, 409);
+    return await makeProfile(business);
+  };
+  // the business's own profile, made (or finished) at Telnyx, then its numbers put on it; callers checked the key and switch
+  const makeProfile = async (business: string): Promise<Json> => {
     const c = await rpc("zella_messaging_profile_claim", { p_actor: userId, p_business: business });
     if (c.state === "ready") return { status: "ready" };
     let profile = clip(c.profile_id, 100);

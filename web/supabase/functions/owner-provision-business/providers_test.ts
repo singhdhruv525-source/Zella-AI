@@ -37,7 +37,7 @@ const env = (over: Record<string, string> = {}) => {
 };
 
 // A stand in for the database: the order functions as a small state machine, and the number_orders_enabled setting.
-function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; profile?: boolean } = {}) {
+function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; profile?: boolean; noProfile?: boolean } = {}) {
   const calls: [string, Json][] = [];
   const orders = new Map<string, Json>();
   const admin = {
@@ -50,6 +50,11 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; pro
       if (opts.refuse) return { data: null, error: { message: opts.refuse } };
       if (fn === "zella_number_orders_list") return { data: [...orders.values()], error: null };
       if (fn === "zella_messaging_profile_numbers") return { data: opts.profile ? { ready: true, profile_id: "mp_9", to_attach: ["+14155550123"] } : { ready: false }, error: null };
+      if (fn === "zella_messaging_profile_claim") {
+        if (!opts.noProfile) return { data: null, error: { message: "PROFILE_BUSY" } };
+        opts.profile = undefined; return { data: { state: "claimed", claim: "c1", business_name: "Rivera Plumbing", profile_id: null }, error: null };
+      }
+      if (fn === "zella_messaging_profile_finish") { if (args.p_outcome === "ready") opts.profile = true; return { data: { status: args.p_outcome, error: args.p_error ?? null }, error: null }; }
       if (fn === "zella_messaging_profile_attached") return { data: { numbers_on_profile: 1 }, error: null };
       if (fn === "zella_number_order_request") {
         const o = { id: `o${orders.size + 1}`, kind: args.p_kind, e164: args.p_e164, status: "requested", vapi_phone_number_id: args.p_vapi_id, business_id: args.p_business ?? null };
@@ -176,6 +181,21 @@ Deno.test("a bought number never goes on a shared messaging profile; it goes on 
   const buy = seen.find((x) => x.path === "/telnyx/number_orders")!;
   assertEquals((buy.body as Json).messaging_profile_id, undefined);
   assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_9"]]);
+});
+
+Deno.test("buying for a business with no messaging profile yet makes its profile, then puts the number on it (owner, 14 Dec 2026)", async () => {
+  reset(); const d = db({ noProfile: true });
+  const B = "b2000000-0000-4000-8000-000000000001";
+  await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", businessId: B, reason: "New business", confirm: "BUY", key: KEY });
+  answer = (m, p) => p === "/telnyx/number_orders" ? Response.json({ data: { id: "ord_1", status: "success", phone_numbers: [{ id: "pn_1", phone_number: "+14155550123" }] } })
+    : p === "/vapi/phone-number" ? Response.json({ id: "vapi_1" })
+    : m === "POST" && p === "/telnyx/messaging_profiles" ? Response.json({ data: { id: "mp_new" } })
+    : m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550123" }] })
+    : m === "GET" ? Response.json({ data: [] }) : Response.json({ data: { id: "x" } });
+  const out = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }) as Json;
+  assertEquals((out.order as Json).status, "completed");
+  assertEquals(seen.filter((x) => x.method === "POST" && x.path === "/telnyx/messaging_profiles").length, 1);
+  assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => x.path), ["/telnyx/phone_numbers/pn_1/messaging"]);
 });
 
 Deno.test("buying for a business with no messaging profile yet still completes; the number goes on it later", async () => {
