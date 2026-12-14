@@ -10,7 +10,8 @@
 #   - one open main purchase per business (BUSINESS_MAIN_ORDER_OPEN); an add-on number and a location number can be
 #     ordered alongside it; a rejected or cancelled one doesn't block; another business is unaffected; the old seven
 #     argument call still works (a main purchase); existing purchases are classified once (main, extra, location);
-#   - a request key used again for another purpose or another business is refused (KEY_REUSED), the same request repeats;
+#   - a request key used again for another purpose, business, reason or (a release) Vapi number id is refused (KEY_REUSED);
+#     the same request repeats, its reason and id compared as stored (trimmed);
 #   - the plan's allowance (plan plus add-ons): within it fine; at it refused when asked; a limit lowered between asking
 #     and approving refused at approval, and between approving and buying refused at the claim (nothing is placed);
 #     add-on numbers fit once the add-on counts; a business with no subscription is not limited;
@@ -164,6 +165,19 @@ chk "the same key for another business: refused" \
   "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550419', '$B', null, 'Second line', '$KX', 'extra') ->> 'id'")" KEY_REUSED
 chk "the same key and the same request: still the same order" \
   "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550419', '$C', null, 'Second line', '$KX', 'extra') ->> 'repeated'")" true
+chk "the same key with another reason: refused" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550419', '$C', null, 'Third line', '$KX', 'extra') ->> 'id'")" KEY_REUSED
+chk "the same key with the same reason in other spacing (stored trimmed): still the same order" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550419', '$C', null, '  Second line ', '$KX', 'extra') ->> 'repeated'")" true
+KR=$(key); srv "select public.zella_number_order_request('$OPS', 'release', '+15125550418', '$C', 'vapi-test-1', 'Not needed', '$KR') ->> 'id'" > /dev/null
+chk "a release's key with another Vapi number id: refused" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'release', '+15125550418', '$C', 'vapi-test-2', 'Not needed', '$KR') ->> 'id'")" KEY_REUSED
+chk "a release's key without its Vapi number id: refused" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'release', '+15125550418', '$C', null, 'Not needed', '$KR') ->> 'id'")" KEY_REUSED
+chk "a release's key with another reason: refused" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'release', '+15125550418', '$C', 'vapi-test-1', 'Moved away', '$KR') ->> 'id'")" KEY_REUSED
+chk "a release's key and the same request: still the same order" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'release', '+15125550418', '$C', ' vapi-test-1 ', 'Not needed', '$KR') ->> 'repeated'")" true
 
 # ---- the plan's number allowance (Lima: a plan with 2 numbers, 1 active)
 OLm=$(req "$L" "+15125550601")
