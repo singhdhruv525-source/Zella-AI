@@ -1,6 +1,7 @@
 -- Undoes sql/zella_us_places.sql exactly: Create Business's save comes back from zella_function_archive (it no longer
 -- checks the country, state or time zone), and the list of places (zella_launch_place_problem) is dropped. A save
--- changed after that file is not overwritten (ROLLBACK_DRIFT, nothing undone). No data is touched. Safe to run twice.
+-- changed after that file is not overwritten, and the list is never dropped while a function still calls it
+-- (ROLLBACK_DRIFT, nothing undone). No data is touched. Safe to run twice.
 begin;
 set local client_min_messages = warning;
 do $$ begin
@@ -29,6 +30,13 @@ begin
   if to_regprocedure('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)') is not null
      and md5(pg_get_functiondef('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)'::regprocedure)) = 'b5af95c4f26a61702793069324b2bc20' then
     raise exception 'ROLLBACK_DRIFT: the save still uses the list (its original is not archived); nothing was undone';
+  end if;
+  -- nor while any other function still calls it, such as a save edited since whose archived original is gone (CodeAnt on
+  -- #831): dropping the list would break it
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname = 'public' and p.proname <> 'zella_launch_place_problem'
+                and p.prosrc like '%zella_launch_place_problem%') then
+    raise exception 'ROLLBACK_DRIFT: a function still calls zella_launch_place_problem; nothing was undone';
   end if;
   drop function if exists public.zella_launch_place_problem(text, text, text);
 end $$;
