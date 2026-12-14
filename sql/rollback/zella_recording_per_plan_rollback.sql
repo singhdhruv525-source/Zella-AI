@@ -1,26 +1,44 @@
--- Undoes sql/zella_recording_per_plan.sql exactly: the trigger and the five new functions go, and the four replaced
+-- Undoes sql/zella_recording_per_plan.sql exactly: the trigger and the seven new functions go, and the six replaced
 -- functions come back from zella_function_archive. A replaced function changed after that file is not overwritten
 -- (ROLLBACK_DRIFT, nothing undone). No business data is touched: transcripts already replaced by the "Not kept" line stay
--- as they are (nothing was kept to bring back). Safe to run twice.
+-- as they are (nothing was kept to bring back). The Spanish wording setting (recording_disclosure_text_es) goes only
+-- when that file added it (its note in the archive) and it is still empty; wording counsel approved and the owner saved
+-- is never deleted: it stays, unread by anything that remains, and is used again if the file is applied again (its
+-- before and after values are also in audit_logs). Safe to run twice.
 begin;
 set local client_min_messages = warning;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$
 declare a record; v_now text;
 begin
   if to_regclass('public.zella_function_archive') is null then return; end if;
-  for a in select * from public.zella_function_archive where migration = 'zella_recording_per_plan' loop
+  -- the functions (the archive's note about the setting is not a function and is never executed)
+  for a in select * from public.zella_function_archive where migration = 'zella_recording_per_plan' and signature like 'public.%(%)' loop
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
-    if v_now is distinct from a.definition_md5 and v_now not in ('301092cc78be9856604ba2f2da3b03c8', '97f3c0ae5c8bb9253ef82caa56ca1959',
-                                                                 '7de86d2928777381c5bc9f4758229541', '9d746ff5753567ebbbbe39e5f7f7f014') then
+    -- a function dropped since (v_now null) is drift too: never recreated by the loop below
+    if v_now is distinct from a.definition_md5 and (v_now is null or v_now not in ('2cc00ed075753beeecaf4cd9bca80cfc', 'b4c0ae6fb53cb56800e53590264ac697',
+                                                                 '7de86d2928777381c5bc9f4758229541', '094b114e5a1eb19fc3e6c8e78b28b9e5',
+                                                                 '3afcbcb428b092af5bb5aab69bda972d', 'b248d01bb88cf0b64cfd12d8e96ba9ab')) then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_recording_per_plan; nothing was undone', a.signature;
     end if;
   end loop;
   drop trigger if exists zella_calls_recording_plan on public.calls;
-  for a in select * from public.zella_function_archive where migration = 'zella_recording_per_plan' loop
+  for a in select * from public.zella_function_archive where migration = 'zella_recording_per_plan' and signature like 'public.%(%)' loop
     execute a.definition;
   end loop;
+  -- the Spanish wording setting: removed only when this file added it and it is still empty
+  if exists (select 1 from public.zella_function_archive where migration = 'zella_recording_per_plan'
+                and signature = 'platform_settings:recording_disclosure_text_es') then
+    perform set_config('zella.recording_legal', 'on', true);
+    delete from public.platform_settings where key = 'recording_disclosure_text_es' and btrim(coalesce(value #>> '{}', '')) = '';
+    perform set_config('zella.recording_legal', '', true);
+  end if;
   delete from public.zella_function_archive where migration = 'zella_recording_per_plan';
 end $$;
 drop trigger if exists zella_calls_recording_plan on public.calls;
@@ -30,9 +48,16 @@ drop function if exists public.zella_recording_status_body(uuid, boolean);
 drop function if exists public.zella_recording_calls_trg();
 do $$ begin
   if to_regprocedure('public.zella_recording_effective(uuid)') is not null
-     and position('zella_recording_in_plan' in pg_get_functiondef('public.zella_recording_effective(uuid)'::regprocedure)) > 0 then
-    raise exception 'ROLLBACK_DRIFT: zella_recording_effective still uses zella_recording_in_plan';
+     and (position('zella_recording_in_plan' in pg_get_functiondef('public.zella_recording_effective(uuid)'::regprocedure)) > 0
+          or position('zella_recording_disclosure_gaps' in pg_get_functiondef('public.zella_recording_effective(uuid)'::regprocedure)) > 0) then
+    raise exception 'ROLLBACK_DRIFT: zella_recording_effective still uses zella_recording_in_plan or zella_recording_disclosure_gaps';
+  end if;
+  if to_regprocedure('public.zella_recording_legal_set(uuid,boolean,text,text)') is not null
+     and position('null::text, p_reason' in pg_get_functiondef('public.zella_recording_legal_set(uuid,boolean,text,text)'::regprocedure)) > 0 then
+    raise exception 'ROLLBACK_DRIFT: the four argument zella_recording_legal_set still calls the five argument one';
   end if;
 end $$;
 drop function if exists public.zella_recording_in_plan(uuid);
+drop function if exists public.zella_recording_disclosure_gaps(uuid);
+drop function if exists public.zella_recording_legal_set(uuid, boolean, text, text, text);
 commit;
