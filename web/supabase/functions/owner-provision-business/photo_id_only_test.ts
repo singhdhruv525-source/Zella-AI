@@ -19,3 +19,9 @@ Deno.test("finishing Create Business needs no document", async () => {
   assertEquals(await documentsReady(rows([]), "b1"), { ready: true, missing: [], available: true });
   assertEquals(await documentsReady(rows([{ kind: "owner_identity", status: "rejected" }]), "b1"), { ready: true, missing: [], available: true });
 });
+
+// CodeAnt on #832: nothing waits for a document now, so a failed read of the documents table must not stop the finish
+Deno.test("a failed documents read doesn't stop finishing Create Business", async () => {
+  const failing = { from: () => ({ select: () => ({ eq: () => ({ neq: () => Promise.resolve({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }) }) }) }) } as never;
+  assertEquals(await documentsReady(failing, "b1"), { ready: true, missing: [], available: false });
+});

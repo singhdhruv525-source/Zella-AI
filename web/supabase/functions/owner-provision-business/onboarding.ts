@@ -365,15 +365,11 @@ export async function loadOnboarding(admin: SupabaseClient, businessId: string, 
 
 // Finishing Create Business needs no document (D-296): the owner verifies their photo ID after the invitation, in their
 // own setup, and the business can't go live before it is verified (zella_activation_checks). The read stays, so a
-// missing documents table is still reported.
+// documents table that can't be read is still reported (available: false); it never stops the finish (CodeAnt on #832).
 export async function documentsReady(admin: SupabaseClient, businessId: string) {
   const { error } = await admin.from("business_verification_documents")
     .select("kind, status").eq("business_id", businessId).neq("status", "replaced");
-  if (error) {
-    if (missingTable(error)) return { ready: true, missing: [] as string[], available: false };
-    throw error;
-  }
-  return { ready: true, missing: [] as string[], available: true };
+  return { ready: true, missing: [] as string[], available: !error };
 }
 
 // The required kinds a business still needs: none uploaded, or only rejected ones (replaced rows left out first).

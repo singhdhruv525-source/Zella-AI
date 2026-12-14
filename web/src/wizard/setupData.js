@@ -3,6 +3,7 @@
 import { automationDefaultsFor } from "../industryAutomations";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "../onboardingConfig";
 import { voiceSummary } from "../settings/voiceChoices";
+import { fallbackSaved } from "./fallback.js";
 import { DAYS, DEFAULT_AUTOMATIONS, SPAM_DEFAULTS, TERM_FALLBACKS, emptyHours } from "./options";
 
 export function emptySetup() {
@@ -250,14 +251,16 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
   // the documents uploaded so far; none is needed to finish (D-296): the owner verifies their photo ID after the invitation
   const docs = DOCUMENT_KINDS.map((k) => ({ ...k, doc: setup.documents.find((d) => d.kind === k.kind && d.status !== "replaced") })).filter((d) => d.doc);
   const verified = docs.every((d) => d.doc.status === "verified");  // true with none uploaded: nothing waits for review
+  // a rejected document is never shown as done, though none is needed to finish (CodeAnt on #828)
+  const rejected = docs.some((d) => d.doc?.status === "rejected");
 
   const rows = [
     { key: "business", title: "Business", ok: Boolean(setup.business.name && industry), required: true,
       detail: [setup.business.name, industry?.name, setup.business.city, setup.business.timezone].filter(Boolean).join(", ") },
     { key: "owner", title: "Owner", ok: Boolean(setup.owner.name && setup.owner.email), required: true,
       detail: setup.owner.email ? `${setup.owner.name}, ${setup.owner.email}` : "Not added" },
-    { key: "owner", title: "Verification documents", ok: true, required: false,
-      failed: docs.some((d) => d.doc?.status === "rejected"),
+    { key: "owner", title: "Verification documents", ok: !rejected, required: false,
+      failed: rejected,
       detail: !setup.documentsAvailable ? "Document storage isn't switched on yet"
         : !docs.length ? "None uploaded. The owner verifies their photo ID after the invitation"
         : docs.map((d) => `${d.label}: ${({ pending_review: "waiting for review", verified: "verified", rejected: "rejected" })[d.doc.status] ?? d.doc.status}`).join(", ") },
@@ -269,6 +272,9 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
       detail: `${r.name}, voice ${voice?.state === "error" ? (r.voiceId ? "saved, list unavailable" : "not checked, list unavailable") : voice?.state === "ok" ? voiceSummary(r.voiceId, voice.data) : "checking…"}, ${r.faqs.length} FAQs, ${r.capabilities.length} abilities` },
     { key: "integrations", title: "Phone and integrations", ok: true,
       detail: `${setup.integrations.phone.mode === "new_number" ? "New Zella Voice number" : `Call forwarding from ${setup.integrations.phone.existingNumber || "number not set"}`}, ${({ google: "Google Calendar", outlook: "Outlook Calendar" })[setup.integrations.calendar] ?? "no calendar yet"}, leads ${leads.length ? leads.join(", ") : "none"}` },
+    { key: "integrations", title: "Fallback number", ok: fallbackSaved(setup.integrations), required: true,
+      detail: fallbackSaved(setup.integrations) ? setup.integrations.fallbackNumber
+        : "Not saved. Where calls go when the AI receptionist can't take them (Phone and integrations)" },
     { key: "integrations", title: "Spam protection", ok: true,
       detail: !setup.spamAvailable ? "Not set up on Zella Voice yet" : setup.spam.enabled ? `On, suspicious callers ${setup.spam.call_screening === "screen" ? "screened" : "flagged"}` : "Off (platform rules still apply)" },
     { key: "automations", title: "Automations", ok: true, detail: `${enabledAutomations} turned on (paused until go live)` },
