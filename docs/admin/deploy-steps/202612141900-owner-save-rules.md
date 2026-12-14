@@ -14,4 +14,5 @@ an owner phone that isn't empty or a US number. No row is written; a phone saved
    `docs/admin/deploy-order.d/202612141900-zella_owner_save_rules.txt`, refresh `sql/live/production.fingerprint` read only.
 3. Deploy `owner-provision-business` (its own approval), and check the deployed version equals the reviewed source.
 4. Rollback if needed: run `sql/rollback/zella_owner_save_rules_rollback.sql`, which restores the save exactly. It
-   refuses (`ROLLBACK_DRIFT`) if the save changed since.
+   refuses (`ROLLBACK_DRIFT`) if the save changed since, and stops (`ROLLBACK_ARCHIVE_MISSING`, `ROLLBACK_ARCHIVE_CHANGED`)
+   if the archived original is missing or its text was changed; nothing is undone in either case.
