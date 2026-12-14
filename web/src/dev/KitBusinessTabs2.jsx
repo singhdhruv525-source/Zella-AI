@@ -43,12 +43,14 @@ function Receptionist() {
   const edit = <CardAction><Button variant="outline" size="sm"><Icon name="edit" size="sm" /> Edit in setup</Button></CardAction>;
   return (
     <SettingsLayout note="Changes are made in setup and reach the next call."
-      sections={[["record_voice_over", "Identity and voice"], ["schedule", "About and hours"], ["quiz", "FAQs"], ["policy", "Policies"], ["rule", "Rules"]]}>
+      sections={[["record_voice_over", "Identity and voice"], ["neurology", "AI model"], ["mic", "Recording"], ["schedule", "About and hours"], ["quiz", "FAQs"], ["policy", "Policies"], ["rule", "Rules"]]}>
       <Card id="Identity and voice">
         <CardHeader><H2>Identity and voice</H2><CardDescription>How the AI receptionist introduces itself.</CardDescription>{edit}</CardHeader>
         <CardContent><Facts rows={[["Status", <StatusBadge key="s" tone="success">Live</StatusBadge>], ["Name", "Riley"], ["Personality", "Friendly and calm"], ["Language", "English and Spanish"],
           ["Greeting", "Thanks for calling Example Pipe Pros, this is Riley. How can I help?"]]} /></CardContent>
       </Card>
+      <ModelCard />
+      <RecordingCard />
       <Card id="About and hours">
         <CardHeader><H2>About and hours</H2><CardDescription>What the receptionist may say about the business.</CardDescription>{edit}</CardHeader>
         <CardContent><Facts rows={[["Description", "Family plumbing company: repairs, water heaters and drain cleaning."], ["Service area", "Brooklyn and Queens"],
@@ -72,6 +74,53 @@ function Receptionist() {
         </CardContent>
       </Card>
     </SettingsLayout>
+  );
+}
+
+// Each business's own AI model (owner, 14 Dec 2026). Names come from the approved list in platform settings (AI-19);
+// a model is offered only after it passed the business's industry test calls (AI-15, AI-16). Saving needs a reason,
+// is audited and reaches the next call. Example labels only: no model names in code (REL-11).
+const MODELS = [
+  ["Platform default", "Used by every business that has no choice of its own", "Passed Dec 12, 2026", "success", true],
+  ["Approved model 2", "Faster answers, shorter replies", "Passed Dec 12, 2026", "success", false],
+  ["Approved model 3", "Most careful on complex questions, slower", "Passed Dec 10, 2026", "success", false],
+  ["New model 4", "Added to the list Dec 13, 2026", "Test calls not run yet", "warning", false, true],
+];
+function ModelCard() {
+  return (
+    <Card id="AI model">
+      <CardHeader><H2>AI model</H2><CardDescription>The model this business's receptionist thinks with. Only models that passed this industry's test calls can be chosen.</CardDescription>
+        <CardAction><Button size="sm">Save model</Button></CardAction></CardHeader>
+      <CardContent className="tw:flex tw:flex-col tw:gap-2">
+        <div role="radiogroup" aria-label="AI model" className="tw:flex tw:flex-col tw:gap-2">
+          {MODELS.map(([name, about, test, tone, chosen, blocked]) => (
+            <label key={name} className={`tw:flex tw:min-h-11 tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-control)] tw:border tw:p-3 tw:text-sm ${chosen ? "tw:border-[var(--zella-live)] tw:bg-[var(--zella-subtle)]" : ""} ${blocked ? "tw:opacity-60" : ""}`}>
+              <input type="radio" name="model" defaultChecked={chosen} disabled={blocked} className="tw:mt-1" />
+              <span className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-0.5"><span className="tw:font-medium">{name}</span><span className="tw:text-muted-foreground">{about}</span></span>
+              <StatusBadge tone={tone}>{test}</StatusBadge>
+            </label>
+          ))}
+        </div>
+        <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Saving asks for a reason, is recorded in Activity and reaches the next call. Calls in progress keep their model.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Recording and transcripts follow the plan (owner, 14 Dec 2026, D-294): the server's zella_recording_status
+function RecordingCard() {
+  return (
+    <Card id="Recording">
+      <CardHeader><H2>Recording and transcripts</H2><CardDescription>Follows the plan. The caller hears "Please note that this call may be recorded and transcribed."</CardDescription></CardHeader>
+      <CardContent className="tw:flex tw:flex-col tw:gap-4">
+        <Facts rows={[["Status", <StatusBadge key="s" tone="success">Recording</StatusBadge>], ["Plan", "Nova: included, kept 30 days"],
+          ["Business choice", "On (the default for this industry)"], ["Legal approval", "Approved by the Zella Voice owner"]]} />
+        <div className="tw:flex tw:items-center tw:justify-between tw:gap-4 tw:rounded-[var(--zella-radius-control)] tw:border tw:p-3 tw:text-sm">
+          <span className="tw:flex tw:flex-col"><span className="tw:font-medium">Record calls for this business</span><span className="tw:text-muted-foreground">Switching off asks for a reason and stops from the next call.</span></span>
+          <Switch defaultChecked aria-label="Record calls for this business" />
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
