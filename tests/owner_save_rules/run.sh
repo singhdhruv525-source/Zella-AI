@@ -70,6 +70,20 @@ chk "the older business can't change to another phone outside the US" "$(own "$O
 for e in "a@b.c." "a@.b.com" "a@b..com"; do chk "the owner email $e is refused" "$(own "$A" "$e" "")" "OWNER_EMAIL_INVALID"; done
 chk "an email in capitals with spaces is saved trimmed and lower case" "$(own "$A" "  Owner@OwnerRules.TEST " "") / $(q "select email from public.business_invitations where business_id = '$A' and status <> 'revoked'")" "$A / owner@ownerrules.test"
 
+# CodeAnt on #833: the rollback stops when what it would restore isn't there or isn't what was archived
+after_def=$(save_def)
+q "create table public._zosr_keep as select * from public.zella_function_archive where migration = 'zella_owner_save_rules';
+   delete from public.zella_function_archive where migration = 'zella_owner_save_rules'" > /dev/null
+out=$("${P[@]}" -f "$RB" 2>&1)
+case "$out" in *ROLLBACK_ARCHIVE_MISSING*) ok "rollback stops when the archived save is missing";; *) bad "rollback stops when the archived save is missing (got: ${out:0:160})";; esac
+chk "nothing undone without the archive" "$(save_def)" "$after_def"
+q "insert into public.zella_function_archive select * from public._zosr_keep;
+   update public.zella_function_archive set definition = definition || E'\n-- changed' where migration = 'zella_owner_save_rules'" > /dev/null
+out=$("${P[@]}" -f "$RB" 2>&1)
+case "$out" in *ROLLBACK_ARCHIVE_CHANGED*) ok "rollback stops when the archived save was changed";; *) bad "rollback stops when the archived save was changed (got: ${out:0:160})";; esac
+chk "nothing undone from a changed archive" "$(save_def)" "$after_def"
+q "delete from public.zella_function_archive where migration = 'zella_owner_save_rules';
+   insert into public.zella_function_archive select * from public._zosr_keep; drop table public._zosr_keep" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"
