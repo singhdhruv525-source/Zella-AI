@@ -124,6 +124,17 @@ chk "a saved greeting keeps its words; the old recording line is replaced by the
 chk "a business name with a quote is spoken as written" "$(q "update public.businesses set name = 'Rosa''s Salon' where id = '$ESCO'; select public.zella_call_greeting('$ESCO', null)")" \
   "Gracias por llamar a Rosa's Salon. Le atiende Rosa, recepcionista de inteligencia artificial. ¿En qué puedo ayudarle hoy?"
 
+# CodeAnt on #826: a saved greeting that is one question still hears the notices before it is asked
+chk "a one sentence question greeting: the notices come before the question" \
+  "$(q "select public.zella_call_greeting('$SAVD', 'Thanks for calling Saved Greeting Salon, how can we help?')")" \
+  "Thanks for calling Saved Greeting Salon. I'm the AI receptionist. Please note that this call may be recorded and transcribed. How can we help?"
+chk "a question alone: the notices come first" \
+  "$(q "select public.zella_call_greeting('$SAVD', 'How can we help you today?')")" \
+  "I'm the AI receptionist. Please note that this call may be recorded and transcribed. How can we help you today?"
+chk "a Spanish one sentence question: the question keeps its opening mark and a capital" \
+  "$(q "select public.zella_call_greeting('$ESNV', 'Gracias por llamar a Salon Lucia, ¿en qué le ayudo?')")" \
+  "Gracias por llamar a Salon Lucia. Soy la recepcionista virtual con inteligencia artificial. Le informamos que esta llamada puede ser grabada y transcrita. ¿En qué le ayudo?"
+
 # CodeAnt on #830: the approved opening is English and Spanish only; another language keeps the list's own opening
 fr=$(greet "$FRNV")
 case "$fr" in "Merci d'avoir appelé Salon Paris."*) ok "French keeps the language list's own opening";; *) bad "French keeps the language list's own opening (got: ${fr:0:120})";; esac

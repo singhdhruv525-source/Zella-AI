@@ -75,7 +75,7 @@ begin
   -- replaced functions: the version this file was written against, or already this file's
   for f in select * from (values
       ('public.zella_recording_effective(uuid)', '104511e50db0dc4c549ce555d2578b74', '301092cc78be9856604ba2f2da3b03c8'),
-      ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', 'c876d757898b0c6a37e2196e5a8fad40'),
+      ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', '057ae641350e2e5046f40e96692c3493'),
       ('public.zella_assistant_config(uuid)', '36ba71051bc6382c08e782d0a9754e20', '7de86d2928777381c5bc9f4758229541'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '675ef5b4b57a97652cdf55f2984fb2cb', '9d746ff5753567ebbbbe39e5f7f7f014')) v(sig, was, want) loop
     if to_regprocedure(f.sig) is null or md5(pg_get_functiondef(to_regprocedure(f.sig))) not in (f.was, f.want) then
@@ -198,7 +198,17 @@ begin
     -- before a closing question, so the caller hears it before being asked anything
     m := regexp_match(v_g, '^(.*[.!?。！？])\s*([^.!?。！？]+[?？])\s*$');
     if m is not null then v_g := m[1] || ' ' || v_add || ' ' || btrim(m[2]);
-    else v_g := v_g || ' ' || v_add; end if;
+    else
+      -- the whole greeting is one question: split it at its last comma, else the notices go first (CodeAnt on #826)
+      m := regexp_match(v_g, '^([^.!?。！？]*)[,，]\s*([^.!?。！？,，]+[?？])\s*$');
+      if m is not null and btrim(m[1]) <> '' then
+        m[2] := btrim(m[2]);
+        m[2] := case when left(m[2], 1) = '¿' then '¿' || upper(substr(m[2], 2, 1)) || substr(m[2], 3)
+                     else upper(left(m[2], 1)) || substr(m[2], 2) end;
+        v_g := btrim(m[1]) || '. ' || v_add || ' ' || m[2];
+      elsif v_g ~ '^[^.!?。！？]+[?？]\s*$' then v_g := v_add || ' ' || v_g;
+      else v_g := v_g || ' ' || v_add; end if;
+    end if;
   end if;
   return v_g;
 end $function$;
@@ -333,7 +343,7 @@ begin
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '6158b776a3680d097d8fc081e36d8e1a'),
       ('public.zella_recording_status_body(uuid,boolean)', '53e81fa9f09e5d26d0e69a1652ef0143'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '301092cc78be9856604ba2f2da3b03c8'),
-      ('public.zella_call_greeting(uuid,text)', 'c876d757898b0c6a37e2196e5a8fad40'), ('public.zella_assistant_config(uuid)', '7de86d2928777381c5bc9f4758229541'),
+      ('public.zella_call_greeting(uuid,text)', '057ae641350e2e5046f40e96692c3493'), ('public.zella_assistant_config(uuid)', '7de86d2928777381c5bc9f4758229541'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '9d746ff5753567ebbbbe39e5f7f7f014')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not this file''s version after applying it', f.sig;

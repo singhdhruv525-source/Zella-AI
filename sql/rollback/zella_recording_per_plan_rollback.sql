@@ -18,7 +18,7 @@ begin
   for a in select * from public.zella_function_archive where migration = 'zella_recording_per_plan' loop
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
     -- a function dropped since (v_now null) is drift too: never recreated by the loop below
-    if v_now is distinct from a.definition_md5 and (v_now is null or v_now not in ('301092cc78be9856604ba2f2da3b03c8', 'c876d757898b0c6a37e2196e5a8fad40',
+    if v_now is distinct from a.definition_md5 and (v_now is null or v_now not in ('301092cc78be9856604ba2f2da3b03c8', '057ae641350e2e5046f40e96692c3493',
                                                                  '7de86d2928777381c5bc9f4758229541', '9d746ff5753567ebbbbe39e5f7f7f014')) then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_recording_per_plan; nothing was undone', a.signature;
     end if;

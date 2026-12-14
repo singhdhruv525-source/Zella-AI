@@ -18,7 +18,7 @@ before, the separate step that turns on the legal switch, if transcripts should 
    `675ef5b4b57a97652cdf55f2984fb2cb`. Back up: the file archives the four definitions itself
    (`zella_function_archive`, migration `zella_recording_per_plan`).
 2. Apply at read committed. Verify: the same query gives `301092cc78be9856604ba2f2da3b03c8`,
-   `c876d757898b0c6a37e2196e5a8fad40`, `7de86d2928777381c5bc9f4758229541`, `9d746ff5753567ebbbbe39e5f7f7f014`; and
+   `057ae641350e2e5046f40e96692c3493`, `7de86d2928777381c5bc9f4758229541`, `9d746ff5753567ebbbbe39e5f7f7f014`; and
    `select tgname from pg_trigger where tgrelid = 'public.calls'::regclass and tgname = 'zella_calls_recording_plan';`
    returns one row. Then record it in `sql/MANIFEST`, remove
    `docs/admin/deploy-order.d/202612141400-zella_recording_per_plan.txt`, refresh `sql/live/production.fingerprint`
