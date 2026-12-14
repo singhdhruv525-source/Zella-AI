@@ -23,7 +23,7 @@ test("the owner fields have hints and US only phones", () => {
   // the business phone is one plain US box (step 1 mock-up; tests/step1Mockup.test.mjs)
   assert.match(read("../src/wizard/BusinessStep.jsx"), /<UsPhone label="Business phone"/);
   assert.match(read("../src/wizard/UsPhone.jsx"), /aria-label=\{label\} type="tel"/);
-  assert.match(read("../src/wizard/UsPhone.jsx"), /usPhoneValue\(e\.target\.value\)/);
+  assert.match(read("../src/wizard/UsPhone.jsx"), /usPhoneValue\(e\.target\.value, kept\.current\)/);
 });
 
 test("the phone field shows +1 without a country list when US only", () => {

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { groupNote } from "../src/wizard/setupStepper.js";
-import { usPhoneText, usPhoneValue } from "../src/wizard/usPhone.js";
+import { usPhoneProblem, usPhoneText, usPhoneValue } from "../src/wizard/usPhone.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
@@ -54,4 +54,36 @@ test("Create draft and continue looks unavailable until the name, industry and t
 
 test("the breadcrumb names Create a business while a new one is being made", () => {
   assert.match(src("OwnerDashboard.jsx"), /<span>Businesses<\/span>\s*<span>\/<\/span>\s*<strong>Create a business<\/strong>/);
+});
+
+// CodeAnt (UsPhone ~19): a North American number outside the United States (Canada, the Caribbean, Bermuda), a premium
+// rate number or an N11 code is refused by the database for forwarding, fallback, transfer and a new owner phone
+// (zella_us_destination_problem), so the US box refuses it too, by the same rule (us_number.ts)
+test("the US phone box refuses what the database's US rule refuses", () => {
+  assert.equal(usPhoneValue("(416) 555-0123"), "?(416) 555-0123");          // Toronto
+  assert.equal(usPhoneValue("+1 876 555 0123"), "?+1 876 555 0123");        // Jamaica
+  assert.equal(usPhoneValue("(900) 555-0123"), "?(900) 555-0123");          // premium rate
+  assert.equal(usPhoneValue("(212) 555-0123"), "+12125550123");
+  assert.match(usPhoneProblem("(416) 555-0123"), /Canada, the Caribbean and Bermuda/);
+  assert.match(usPhoneProblem("(900) 555-0123"), /premium rate/);
+  assert.equal(usPhoneProblem("(212) 555-0123"), "");
+});
+
+// CodeAnt (BusinessStep ~62): a phone saved before the US rule is kept while it isn't changed (the business save takes
+// any valid number; the owner save keeps an unchanged one), so the box doesn't flag it when shown unchanged
+test("a phone saved before the rule is kept, without an error, while it isn't changed", () => {
+  assert.equal(usPhoneProblem("+442071234567", "+442071234567"), "");
+  assert.equal(usPhoneValue("+442071234567", "+442071234567"), "+442071234567");
+  assert.equal(usPhoneProblem("4165550123", "+14165550123"), "");
+  // changed, or nothing kept (forwarding, fallback and transfer numbers): the rule applies
+  assert.notEqual(usPhoneProblem("+442071234568", "+442071234567"), "");
+  assert.notEqual(usPhoneProblem("+442071234567"), "");
+  assert.notEqual(usPhoneProblem("4165550123", ""), "");
+  // only step 1's business phone and the owner phone keep a saved one
+  assert.match(src("wizard/BusinessStep.jsx"), /<UsPhone label="Business phone" [^>]*keepSaved/);
+  assert.match(src("wizard/OwnerStep.jsx"), /<UsPhone label="Owner phone" [^>]*keepSaved/);
+  assert.doesNotMatch(src("wizard/IntegrationsStep.jsx"), /keepSaved/);
+  assert.doesNotMatch(src("wizard/ReceptionistStep.jsx"), /keepSaved/);
+  assert.match(src("wizard/UsPhone.jsx"), /usPhoneProblem\(text, kept\.current\)/);
+  assert.match(src("wizard/UsPhone.jsx"), /usPhoneValue\(e\.target\.value, kept\.current\)/);
 });
