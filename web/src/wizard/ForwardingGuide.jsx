@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { formatPhone } from "../lib/format.js";
 import { CARRIERS, forwardingPlan } from "./forwardingCodes.js";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 function Code({ code }) {
   const [copied, setCopied] = useState(false);
@@ -25,9 +26,9 @@ export default function ForwardingGuide({ e164 = "", when = "always", theirNumbe
     <div className="fwd">
       <label className="owner-field fwd-carrier">
         <span>Their phone company</span>
-        <select value={carrier} onChange={(e) => setCarrier(e.target.value)}>
-          {CARRIERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-        </select>
+        <NativeSelect value={carrier} onChange={(e) => setCarrier(e.target.value)}>
+          {CARRIERS.map(([k, label]) => <NativeSelectOption key={k} value={k}>{label}</NativeSelectOption>)}
+        </NativeSelect>
       </label>
       <ol className="fwd-steps">
         <li>

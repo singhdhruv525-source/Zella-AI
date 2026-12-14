@@ -1,9 +1,12 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
 import { PhoneField } from "../formFields";
-import { Badge, ConnectionRow, Field, Section, Toggle } from "./fields";
+import { Badge, ConnectionRow, Section, Toggle } from "./fields";
+import { KitField as Field } from "./kitField";
 import BusinessEmailSetup from "../BusinessEmailSetup";
 import NumberOrderPanel from "./NumberOrderPanel";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 // The rows, their order and their words follow the owner-approved mock-ups create-phone-new and create-phone-forward
 // (owner, 14 Dec 2026: "i like the second one"). The settings the mock-ups leave out stay, closed under More settings,
@@ -40,12 +43,12 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
           <Field label="Their number" hint="The number customers already call" required bare>
             <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2 tw:items-start">
               <PhoneField value={value.phone.existingNumber} onChange={(existingNumber) => setPhone({ existingNumber })} required showErrors={showErrors} label="Their number" usOnly />
-              <select aria-label="Forward calls" value={value.phone.forwardWhen} onChange={(e) => setPhone({ forwardWhen: e.target.value })}>
-                <option value="always">Always</option>
-                <option value="no_answer">Only when nobody answers</option>
-                <option value="busy_or_no_answer">When busy or nobody answers</option>
-                <option value="after_hours">Only after business hours</option>
-              </select>
+              <NativeSelect aria-label="Forward calls" value={value.phone.forwardWhen} onChange={(e) => setPhone({ forwardWhen: e.target.value })}>
+                <NativeSelectOption value="always">Always</NativeSelectOption>
+                <NativeSelectOption value="no_answer">Only when nobody answers</NativeSelectOption>
+                <NativeSelectOption value="busy_or_no_answer">When busy or nobody answers</NativeSelectOption>
+                <NativeSelectOption value="after_hours">Only after business hours</NativeSelectOption>
+              </NativeSelect>
             </div>
           </Field>
         )}
@@ -55,11 +58,11 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
           <PhoneField value={value.fallbackNumber} onChange={(fallbackNumber) => onChange({ ...value, fallbackNumber })} showErrors={showErrors} label="Fallback number" required usOnly />
         </Field>
         <Field label="Calendar" hint="Optional">
-          <select value={value.calendar} onChange={(e) => onChange({ ...value, calendar: e.target.value })}>
-            <option value="none">None yet</option>
-            <option value="google">Google Calendar</option>
-            <option value="outlook">Outlook Calendar</option>
-          </select>
+          <NativeSelect value={value.calendar} onChange={(e) => onChange({ ...value, calendar: e.target.value })}>
+            <NativeSelectOption value="none">None yet</NativeSelectOption>
+            <NativeSelectOption value="google">Google Calendar</NativeSelectOption>
+            <NativeSelectOption value="outlook">Outlook Calendar</NativeSelectOption>
+          </NativeSelect>
         </Field>
       </div>
 
@@ -74,11 +77,11 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
             <PhoneField value={value.transferNumber} onChange={(transferNumber) => onChange({ ...value, transferNumber })} showErrors={showErrors} label="Call transfer number" usOnly />
           </Field>
           <Field label="Mailbox the business uses" hint="Recorded for the team. The sending address is set up below.">
-            <select value={value.email} onChange={(e) => onChange({ ...value, email: e.target.value })}>
-              <option value="none">None yet</option>
-              <option value="gmail">Gmail</option>
-              <option value="outlook">Outlook</option>
-            </select>
+            <NativeSelect value={value.email} onChange={(e) => onChange({ ...value, email: e.target.value })}>
+              <NativeSelectOption value="none">None yet</NativeSelectOption>
+              <NativeSelectOption value="gmail">Gmail</NativeSelectOption>
+              <NativeSelectOption value="outlook">Outlook</NativeSelectOption>
+            </NativeSelect>
           </Field>
         </div>
         <Section title="AI receptionist">
@@ -139,19 +142,19 @@ export function SpamSection({ value, onChange, modules, config, available }) {
           {has.call && (
             <div className="wiz-spam-row">
               <div><strong>Suspicious callers</strong><small>Repeated calls, withheld numbers and blocked numbers are checked before the AI receptionist helps them.</small></div>
-              <select value={value.call_screening} onChange={(e) => set("call_screening", e.target.value)} aria-label="Suspicious callers">
-                <option value="flag">Answer and flag for review</option>
-                <option value="screen">Screen: the AI receptionist doesn't help them</option>
-              </select>
+              <NativeSelect value={value.call_screening} onChange={(e) => set("call_screening", e.target.value)} aria-label="Suspicious callers">
+                <NativeSelectOption value="flag">Answer and flag for review</NativeSelectOption>
+                <NativeSelectOption value="screen">Screen: the AI receptionist doesn't help them</NativeSelectOption>
+              </NativeSelect>
             </div>
           )}
           {has.call && value.call_screening === "screen" && (
             <div className="wiz-spam-row">
               <div><strong>When a call is screened, the AI receptionist</strong><small>Blocked numbers are always ended politely.</small></div>
-              <select value={value.ai_spam_handling} onChange={(e) => set("ai_spam_handling", e.target.value)} aria-label="When screened">
-                <option value="end_politely">Ends the call politely</option>
-                <option value="take_message">Takes a short message only</option>
-              </select>
+              <NativeSelect value={value.ai_spam_handling} onChange={(e) => set("ai_spam_handling", e.target.value)} aria-label="When screened">
+                <NativeSelectOption value="end_politely">Ends the call politely</NativeSelectOption>
+                <NativeSelectOption value="take_message">Takes a short message only</NativeSelectOption>
+              </NativeSelect>
             </div>
           )}
           {has.sms && row("sms_monitoring", "Watch incoming texts", "Floods, suspicious links and spam wording. No automatic replies to blocked senders.")}
@@ -160,7 +163,7 @@ export function SpamSection({ value, onChange, modules, config, available }) {
           {has.booking && value.booking_protection && (
             <div className="wiz-spam-row">
               <div><strong>Bookings allowed per contact per day</strong><small>Team bookings are never limited.</small></div>
-              <input type="number" min={1} max={20} value={value.booking_daily_limit} aria-label="Bookings per contact per day"
+              <Input type="number" min={1} max={20} value={value.booking_daily_limit} aria-label="Bookings per contact per day"
                 onChange={(e) => set("booking_daily_limit", Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
             </div>
           )}
@@ -171,7 +174,7 @@ export function SpamSection({ value, onChange, modules, config, available }) {
             {has.call && (
               <div className="wiz-spam-row">
                 <div><strong>Flag repeated calls after</strong><small>Calls from one number within an hour.</small></div>
-                <input type="number" min={2} max={50} value={value.repeat_call_limit} aria-label="Repeated calls"
+                <Input type="number" min={2} max={50} value={value.repeat_call_limit} aria-label="Repeated calls"
                   onChange={(e) => set("repeat_call_limit", Math.max(2, Math.min(50, Number(e.target.value) || 2)))} />
               </div>
             )}

@@ -8,9 +8,10 @@ import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "./api";
 import { businessNumberProgress, forwardingSteps, ordersBlocked } from "../admin/numberOrders";
 import { formatPhone } from "../lib/format.js";
-import { Field } from "./fields";
+import { KitField as Field } from "./kitField";
 import ForwardingGuide from "./ForwardingGuide";
 import "./NumberOrderPanel.css";
+import { Input } from "@/components/ui/input";
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
 // Telnyx's own price for the number, as it sent it (never computed here); dollars shown as $1.00
@@ -109,7 +110,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
         <div className="nop-pick">
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>
-              <input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
+              <Input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
             <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || searching === "Searching…"}>Search area code</button>
           </div>
           {searching && <p className="op-muted" role="status">{searching}</p>}
@@ -127,7 +128,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
           )}
           {shown?.length > 0 && (
             <>
-              <label className="owner-field"><span>Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
+              <label className="owner-field"><span>Reason</span><Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
               <button type="button" className="owner-primary-button nop-ask" onClick={ask} disabled={busy || !pick || reason.trim().length < 3}>
                 {busy ? "Asking…" : `Ask to buy ${formatPhone(pick)}`}
               </button>
@@ -173,7 +174,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
         <div className="nop-pick">
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>
-              <input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
+              <Input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
             <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || searching === "Searching…"}>Search area code</button>
           </div>
           {searching && <p className="op-muted" role="status">{searching}</p>}
@@ -191,7 +192,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
           )}
           {shown?.length > 0 && (
             <>
-              <label className="owner-field"><span>Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
+              <label className="owner-field"><span>Reason</span><Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
               <button type="button" className="owner-primary-button nop-ask" onClick={ask} disabled={busy || !pick || reason.trim().length < 3}>
                 {busy ? "Asking…" : `Ask to buy ${formatPhone(pick)}`}
               </button>

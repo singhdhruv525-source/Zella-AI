@@ -1069,3 +1069,15 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 .wiz-model .zs-option.on { border: 2px solid var(--zella-primary); }
 .wiz-model .wiz-model-text { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 14px; }
 .wiz-model .wiz-model-text small { color: var(--text-muted); font-size: 13px; }
+
+/* The steps rebuilt with the shadcn UI Kit (owner, 14 Dec 2026): its label-left rows (KitField) stack in one column at
+   every width, and a Native Select fills its row like the kit's inputs do */
+.wiz-builder .wiz-body .owner-form-grid:has(> [data-slot="wiz-row"]) { display: flex; flex-direction: column; gap: 0; }
+.wiz-builder [data-slot="wiz-row"] [data-slot="native-select-wrapper"] { width: 100%; }
+.wiz-builder [data-slot="wiz-row"] { display: grid; gap: 12px; padding: 16px 0; border-top: 1px solid var(--zella-border); }
+.wiz-builder [data-slot="wiz-row"]:first-child { border-top: 0; padding-top: 0; }
+@media (min-width: 768px) {
+  .wiz-builder [data-slot="wiz-row"]:not([data-full]) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 32px; }
+}
+/* the kit's inputs and selects at one height in the setup rows: 44 px, the touch target (UX-19) */
+.wiz-builder [data-slot="wiz-row"] :is([data-slot="input"], [data-slot="native-select"]) { height: 44px; }

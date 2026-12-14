@@ -6,10 +6,12 @@ import { supabase } from "../supabase";
 import { Icon } from "../BusinessUI";
 import { DOCUMENT_KINDS, DOCUMENT_MAX_BYTES, DOCUMENT_TYPES } from "../onboardingConfig";
 import { callOwnerFunction } from "./api";
-import { Badge, Field, Section } from "./fields";
+import { Badge, Section } from "./fields";
+import { KitField as Field } from "./kitField";
 import { DOC_STATUS } from "./options";
 import { CHECKS, checksComplete, decideError, listOutdated } from "../admin/verification.js";
 import { reasonReady, reviewRequest } from "./documentReview";
+import { Input } from "@/components/ui/input";
 
 // The invitation's stored status, in words people read
 const INVITATION_WORDS = { pending: "Not sent yet", sent: "Sent", accepted: "Accepted", failed: "Not sent", revoked: "Canceled", cancelled: "Canceled", expired: "Expired" };
@@ -26,7 +28,7 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
     >
       <div className="owner-form-grid">
         <Field label="Owner full name" hint="As on their photo ID" required>
-          <input value={value.name} onChange={set("name")} placeholder="Full name"
+          <Input value={value.name} onChange={set("name")} placeholder="Full name"
             aria-invalid={showErrors && !value.name.trim()} aria-describedby={showErrors && !value.name.trim() ? "wiz-error" : undefined} />
         </Field>
         <Field label="Owner email" required bare hint={sent ? "Already invited, so the email can't be changed here." : "They sign in with this; the invitation goes here"}>
@@ -171,7 +173,7 @@ export function DocumentsSection({ businessId, documents, available, onChange, o
               )}
               {rejecting === doc?.id && (
                 <div className="wiz-doc-reject">
-                  <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Why? For example, the name doesn't match the business" aria-label="Reason for rejecting" aria-describedby={`reject-hint-${doc.id}`} />
+                  <Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Why? For example, the name doesn't match the business" aria-label="Reason for rejecting" aria-describedby={`reject-hint-${doc.id}`} />
                   <button type="button" className="owner-secondary-button" onClick={() => setRejecting(null)}>Cancel</button>
                   <button type="button" className="owner-secondary-button" disabled={!reasonReady(note) || Boolean(busy)} onClick={() => review(doc, "rejected")}>Reject</button>
                   <p id={`reject-hint-${doc.id}`} className="wiz-hint wiz-doc-reject-hint">10 to 500 characters. The owner sees it.</p>

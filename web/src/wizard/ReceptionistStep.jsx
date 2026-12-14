@@ -5,13 +5,17 @@ import { useEffect, useId, useState } from "react";
 import { Icon } from "../BusinessUI";
 import { VoiceSelect } from "../settings/VoiceSelect";
 import { defaultVoiceName, languagesOf, unusedVoiceNote, voiceLabel } from "../settings/voiceChoices";
-import { Badge, Field, ListEditor, Section } from "./fields";
+import { Badge, ListEditor, Section } from "./fields";
+import { KitField as Field } from "./kitField";
 import { CAPABILITIES, ESCALATION_TRIGGERS, LANGUAGES, PERSONALITIES, POLICIES, TRANSFER_TYPES } from "./options";
 import { termFor } from "./setupData";
 import { ModelCard } from "../business/ModelCard";
 import { callOwnerFunction } from "./api";
 import { openingPreview, recordingWords } from "./receptionistRows.js";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 
 // one tick box with its words (shadcn Checkbox); later: a capability that isn't built yet, which can't be ticked
 function Tick({ id, label, checked, onChange, later = "" }) {
@@ -92,15 +96,15 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
   return (
     <>
       <div className="owner-form-grid">
-        <Field label="Name" hint="Callers hear it in the opening"><input value={value.name} onChange={set("name")} /></Field>
+        <Field label="Name" hint="Callers hear it in the opening"><Input value={value.name} onChange={set("name")} /></Field>
         <Field label="Language" hint="Within the business's plan. Voices in a newly chosen language appear once this step is saved.">
-          <select value={value.language} onChange={set("language")}>
-            {LANGUAGES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-          </select>
+          <NativeSelect value={value.language} onChange={set("language")}>
+            {LANGUAGES.map(([code, label]) => <NativeSelectOption key={code} value={code}>{label}</NativeSelectOption>)}
+          </NativeSelect>
         </Field>
         <VoiceField value={value} onChange={onChange} voice={voice} />
         <Field label="Opening" hint="The first thing callers hear. Leave it empty to use the approved opening shown; the recording sentence is said only while recording is on.">
-          <textarea value={value.greeting} onChange={set("greeting")} rows={3}
+          <Textarea value={value.greeting} onChange={set("greeting")} rows={3}
             placeholder={openingPreview(businessName, value.name, recording?.recording_on === true)} />
         </Field>
         <Field label="AI model" hint="Only models that passed this industry's test calls. The platform default unless one is chosen." bare>
@@ -138,17 +142,17 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
               })}
             </div>
             <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2">
-              <select aria-label="Transfer to" value={value.escalation.transferTo.type} onChange={(e) => setTransfer({ type: e.target.value })}>
-                {TRANSFER_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </select>
-              <input aria-label="Name of the person" placeholder="Name" value={value.escalation.transferTo.name} onChange={(e) => setTransfer({ name: e.target.value })} />
+              <NativeSelect aria-label="Transfer to" value={value.escalation.transferTo.type} onChange={(e) => setTransfer({ type: e.target.value })}>
+                {TRANSFER_TYPES.map(([key, label]) => <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>)}
+              </NativeSelect>
+              <Input aria-label="Name of the person" placeholder="Name" value={value.escalation.transferTo.name} onChange={(e) => setTransfer({ name: e.target.value })} />
             </div>
             <PhoneField value={value.escalation.transferTo.phone} showErrors={showErrors} label="Transfer phone number" usOnly
               onChange={(phone) => setTransfer({ phone })} />
           </div>
         </Field>
         <Field label="Never say or do" hint="One per line">
-          <textarea value={value.restrictions} onChange={set("restrictions")} rows={3}
+          <Textarea value={value.restrictions} onChange={set("restrictions")} rows={3}
             placeholder={"Never give medical advice\nNever promise a same day appointment"} />
         </Field>
       </div>
@@ -179,7 +183,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
           <div className="owner-form-grid">
             {POLICIES.map(([key, label]) => (
               <Field key={key} label={label} full>
-                <textarea value={value.policies[key] || ""} onChange={(e) => onChange({ ...value, policies: { ...value.policies, [key]: e.target.value } })} />
+                <Textarea value={value.policies[key] || ""} onChange={(e) => onChange({ ...value, policies: { ...value.policies, [key]: e.target.value } })} />
               </Field>
             ))}
           </div>
@@ -187,10 +191,10 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
         <Section title="Notes">
           <div className="owner-form-grid">
             <Field label="Extra communication instructions" full>
-              <textarea value={value.instructions} onChange={set("instructions")} placeholder="For example, always confirm the caller's name before ending the call." />
+              <Textarea value={value.instructions} onChange={set("instructions")} placeholder="For example, always confirm the caller's name before ending the call." />
             </Field>
             <Field label={`${termFor(terminology, "appointment")} booking notes`} full>
-              <textarea value={value.bookingNotes} onChange={set("bookingNotes")} placeholder="For example, new customers need a 60 minute slot." />
+              <Textarea value={value.bookingNotes} onChange={set("bookingNotes")} placeholder="For example, new customers need a 60 minute slot." />
             </Field>
           </div>
         </Section>
