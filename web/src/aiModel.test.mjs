@@ -17,10 +17,11 @@ assert.equal(rows[0].value, "", "the platform default comes first");
 assert.equal(rows[0].label, "Platform default (model-default)");
 assert.equal(rows[0].selectable, true);
 assert.deepEqual(rows.slice(1).map((r) => [r.value, r.selectable, r.badge]), [
+  ["model-default", true, "Passed Dec 12, 2026"],
   ["model-a", true, "Passed Dec 12, 2026"],
   ["model-b", false, "Failed Dec 10, 2026"],
   ["model-c", false, "Test calls not run yet"],
-], "only models whose latest test calls passed can be chosen, and the default is not listed twice");
+], "only models whose latest test calls passed can be chosen; today's default model can be kept on purpose");
 assert.equal(modelRows({ ...data, chosen: "model-default" }).filter((r) => r.value === "model-default").length, 1, "a business that chose what is now the default still sees its choice");
 assert.equal(modelRows({}).length, 1);
 
@@ -43,4 +44,6 @@ for (const r of rows) assert.ok(!/ - | – | — /.test(r.label + r.note + r.bad
 
 assert.equal(providerName({ provider: "anthropic" }), "Anthropic");
 assert.equal(providerName({}), "Not set");
+assert.match(rows[0].note, /Follows the platform/, "the first row follows the platform default");
+assert.match(rows.find((r) => r.value === "model-default").note, /stays on it if the platform default changes/);
 console.log("aiModel: all passed");

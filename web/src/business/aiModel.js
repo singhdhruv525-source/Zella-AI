@@ -6,20 +6,20 @@ const DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", 
 const day = (iso) => (iso ? DATE.format(new Date(iso)) : "");
 
 // One row per model the owner may consider. "" is the platform default, always first. A model can be chosen only when
-// its latest test calls passed; the default row is always available.
+// its latest test calls passed; the default row is always available. The default row follows the platform default
+// wherever it moves; today's default model is also listed on its own, so a business can be kept on it on purpose.
 export function modelRows(data) {
   const choices = Array.isArray(data?.choices) ? data.choices : [];
   const def = data?.default ?? null;
   const rows = [{
     value: "", label: def ? `Platform default (${def})` : "Platform default",
-    note: "Used by every business that has no model of its own", tone: "neutral", badge: "Default", selectable: true,
+    note: "Follows the platform default, now and if it changes later", tone: "neutral", badge: "Default", selectable: true,
   }];
-  // the platform default is the first row already, so it isn't listed twice
-  for (const c of choices.filter((x) => !x.is_default || x.value === data?.chosen)) {
+  for (const c of choices) {
     const passed = c.eval_state === "passed";
     rows.push({
       value: c.value, label: c.value,
-      note: "",
+      note: c.is_default ? "Today's platform default. Choosing it here keeps this business on it; it stays on it if the platform default changes" : "",
       tone: passed ? "success" : c.eval_state === "failed" ? "danger" : "warning",
       badge: passed ? `Passed ${day(c.eval_at)}` : c.eval_state === "failed" ? `Failed ${day(c.eval_at)}` : "Test calls not run yet",
       selectable: passed,
