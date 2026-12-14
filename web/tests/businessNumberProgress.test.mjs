@@ -131,3 +131,23 @@ test("the business is matched whatever the letter case of its id", () => {
   const q = businessNumberProgress({ businessId: id, orders: [order("requested", { business_id: id.toUpperCase() })], numbers: [] });
   assert.equal(q.stage, "waiting");
 });
+
+// CodeAnt on #832: an active number on the main location that an extra (add-on) or location order bought is not the
+// business's own number, so the main number can still be asked for
+test("an active add-on or location number on the main location is not the business's own number", () => {
+  const extra = order("completed", { id: "x1", e164: "+14155550177", purpose: "extra" });
+  const loc = order("completed", { id: "l1", e164: "+14155550178", purpose: "location" });
+  const nums = [{ e164: "+14155550177", status: "active", main: true }, { e164: "+14155550178", status: "active", main: true }];
+  const p = businessNumberProgress({ businessId: BIZ, orders: [extra, loc], numbers: nums });
+  assert.equal(p.stage, "none");
+  assert.equal(p.canAsk, true);
+});
+
+test("a number its main order bought, or one assigned by hand, is still the business's own number", () => {
+  const main = order("completed", { id: "m1", e164: "+14155550179", purpose: "main" });
+  const p = businessNumberProgress({ businessId: BIZ, orders: [main], numbers: [{ e164: "+14155550179", status: "active", main: true }] });
+  assert.equal(p.stage, "assigned");
+  const q = businessNumberProgress({ businessId: BIZ, orders: [order("completed", { id: "x2", e164: "+14155550180", purpose: "extra" })],
+    numbers: [{ e164: "+14155550181", status: "active", main: true }] });
+  assert.equal(q.stage, "assigned");
+});

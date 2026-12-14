@@ -36,16 +36,20 @@ export function orderActions(row, { you, owner, manage, blocked }) {
 // active number of its own is done whatever the orders say. Each step is [title, detail, done|current|attention|todo].
 const CLOSED = { rejected: "The last request was rejected.", cancelled: "The last request was canceled.", failed: "The last purchase failed at Telnyx." };
 export function businessNumberProgress({ businessId, orders, numbers }) {
+  // ids compared in lowercase: an id typed or passed in capitals is the same business (CodeAnt on #832)
+  const me = String(businessId ?? "").toLowerCase();
+  const purchases = (Array.isArray(orders) ? orders : []).filter((o) => o?.kind === "purchase" && me !== "" && String(o.business_id ?? "").toLowerCase() === me)
+    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  // what each number was bought for, by its newest order: one an extra (add-on) or location order bought is not the
+  // business's own number, even on the main location (CodeAnt on #832)
+  const boughtFor = new Map();
+  for (const o of purchases) if (o.e164 && !boughtFor.has(o.e164)) boughtFor.set(o.e164, o.purpose ?? "main");
   // only the business's own (main location's) numbers: one of another location says main: false (CodeAnt on #829)
-  const nums = (Array.isArray(numbers) ? numbers : []).filter((n) => n?.main !== false);
+  const nums = (Array.isArray(numbers) ? numbers : []).filter((n) => n?.main !== false && (boughtFor.get(n?.e164) ?? "main") === "main");
   const active = nums.find((n) => n?.status === "active");
   // the business's own (main) number orders only: an extra (add-on) or location number order never stands in for it
   // (owner, 14 Dec 2026); an order listed before purpose existed counts as main, as before
-  // ids compared in lowercase: an id typed or passed in capitals is the same business (CodeAnt on #832)
-  const me = String(businessId ?? "").toLowerCase();
-  const mine = (Array.isArray(orders) ? orders : []).filter((o) => o?.kind === "purchase" && me !== "" && String(o.business_id ?? "").toLowerCase() === me
-    && (o.purpose ?? "main") === "main")
-    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  const mine = purchases.filter((o) => (o.purpose ?? "main") === "main");
   const o = mine[0] ?? null;
   const num = (e) => formatPhone(e) || "the number";
   const step = (state1, state2, state3, d3 = "Added to the AI receptionist and to this business") => [
