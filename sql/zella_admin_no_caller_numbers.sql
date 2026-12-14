@@ -5,10 +5,10 @@
 --   "caller"), and a number a caller said or wrote reached admins in full inside summaries, transcripts, notes, errors and
 --   texts or emails.
 -- Now:
---   zella_hide_phone_numbers(text) and zella_hide_phone_numbers_json(jsonb): new, no data, server only. A run of 10 to 15
---     digits written as a phone number (with spaces, dots, dashes, brackets or a leading +), or a local 7 digit number
---     written 555-0142, becomes "[number hidden]". A date written 2026-12-14 (with or without a time) is kept. Numbers
---     spoken as words are not found (a known limit).
+--   zella_hide_phone_numbers(text) and zella_hide_phone_numbers_json(jsonb): new, no data, server only. A phone number
+--     written with 10 to 15 digits (spaces, dots, dashes, brackets or a leading +), or a local 7 digit number written
+--     555-0142 or 555 0142, becomes "[number hidden]", also right after a date or another number. A date written
+--     2026-12-14 (with or without a time) is kept. Numbers spoken as words are not found (a known limit).
 --   The customer's side of a call or text is never sent: "caller" (calls list, Find a call) is null, the customer's
 --     "from"/"to" is null, and a new "caller_withheld" says whether the caller gave no number at all (keys kept, one key
 --     added; BE-8). The business's own number is sent as before.
@@ -47,15 +47,27 @@ comment on table public.zella_admin_no_caller_numbers_record is 'What the migrat
 -- 1. the two helpers (new; immutable; no data)
 create or replace function public.zella_hide_phone_numbers(p text)
 returns text language plpgsql immutable set search_path to '' as $f$
-declare m text; d text; out text := p;
+-- Each run of digits and separators is read piece by piece (pieces split at spaces): a date (2026-12-14) or a piece
+-- without digits ends a number; a number ends once it has 10 digits and the next piece would take it past 11 (a US
+-- number with its +1), or past 15. A number of 10 to 15 digits, or a local 7 digit one written 555-0142 or 555 0142,
+-- becomes [number hidden]; anything else stays (CodeAnt on #818: a date or a second number next to a number).
+declare m text; piece text; tok text; grp text; gd int; td int; out text := p;
 begin
   if p is null or p !~ '\d{3}' then return p; end if;
   for m in select (regexp_matches(p, '\+?\(?\d[\d \t().-]{5,}\d', 'g'))[1] loop
-    if m ~ '^\d{4}-\d{2}-\d{2}' then continue; end if;   -- a date, with or without a time
-    d := regexp_replace(m, '\D', '', 'g');
-    if length(d) between 10 and 15 or (length(d) = 7 and m ~ '^\d{3}[ .-]\d{4}$') then
-      out := replace(out, m, '[number hidden]');
-    end if;
+    grp := ''; gd := 0;
+    -- the pieces with their trailing spaces, then an empty piece that ends the last number
+    foreach piece in array array(select (regexp_matches(m, '\S+\s*', 'g'))[1]) || array[''] loop
+      tok := rtrim(piece); td := length(regexp_replace(tok, '\D', '', 'g'));
+      if tok ~ '^\d{4}-\d{2}-\d{2}' or td = 0 or (gd >= 10 and gd + td > 11) or gd + td > 15 then
+        if gd between 10 and 15 or (gd = 7 and rtrim(grp) ~ '^\d{3}[ .-]\d{4}$') then
+          out := replace(out, rtrim(grp), '[number hidden]');
+        end if;
+        grp := ''; gd := 0;
+        if tok ~ '^\d{4}-\d{2}-\d{2}' or td = 0 then continue; end if;
+      end if;
+      grp := grp || piece; gd := gd + td;
+    end loop;
   end loop;
   return out;
 end $f$;

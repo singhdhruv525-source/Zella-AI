@@ -122,6 +122,19 @@ do $$ begin
      or has_function_privilege('anon', 'public.zella_hide_phone_numbers_json(jsonb)', 'execute') then
     raise exception 'the helpers should not be callable by signed-in users or the public';
   end if;
+  -- a date right before a number, two numbers in a row, a +1 number with spaces, a local number with a space (CodeAnt on #818)
+  if public.zella_hide_phone_numbers('Booked 2026-12-14 555-123-4567 tomorrow') <> 'Booked 2026-12-14 [number hidden] tomorrow'
+     or public.zella_hide_phone_numbers('Try 555-555-0101 555-555-0102 please') <> 'Try [number hidden] [number hidden] please'
+     or public.zella_hide_phone_numbers('Call +1 555 555 0101 now') <> 'Call [number hidden] now'
+     or public.zella_hide_phone_numbers('Desk 555 0142 or 555-0143') <> 'Desk [number hidden] or [number hidden]'
+     or public.zella_hide_phone_numbers('555-555-0101 2026-12-14') <> '[number hidden] 2026-12-14'
+     or public.zella_hide_phone_numbers('Booked 2026-12-14 10:30 for 2 people') <> 'Booked 2026-12-14 10:30 for 2 people' then
+    raise exception 'numbers next to dates or each other: %, %, %, %, %, %', public.zella_hide_phone_numbers('Booked 2026-12-14 555-123-4567 tomorrow'),
+      public.zella_hide_phone_numbers('Try 555-555-0101 555-555-0102 please'), public.zella_hide_phone_numbers('Call +1 555 555 0101 now'),
+      public.zella_hide_phone_numbers('Desk 555 0142 or 555-0143'), public.zella_hide_phone_numbers('555-555-0101 2026-12-14'),
+      public.zella_hide_phone_numbers('Booked 2026-12-14 10:30 for 2 people');
+  end if;
+  raise warning 'PASS a number next to a date or another number is hidden on its own; the date stays';
   if public.zella_hide_phone_numbers('Order 42, total $1,234.56, ref 2026, room 12') <> 'Order 42, total $1,234.56, ref 2026, room 12'
      or public.zella_hide_phone_numbers(null) is not null then
     raise exception 'text without a phone number must come back unchanged';
