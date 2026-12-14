@@ -229,3 +229,16 @@ Deno.test("only the server key may run it; POST only; a small JSON body; the orp
   Deno.env.set("ZELLA_SERVER_SECRET_KEY", "short");
   assertEquals((await req({ method: "POST", headers: auth, body: "{}" })).status, 503);
 });
+
+Deno.test("a run stops starting sends before the edge time limit; the claims it didn't start are let go, unsent (CodeAnt on #772)", async () => {
+  const rows = ["11111111-1111-4111-8111-1111111111a1", "11111111-1111-4111-8111-1111111111a2", "11111111-1111-4111-8111-1111111111a3"];
+  const s = setup(rows.map((r) => env("create", { row_id: r, payload: payload(A, r) })));
+  const clock = [0, 0, 200_000];   // the third envelope is reached after the deadline
+  s.deps.now = () => clock.shift() ?? 200_000;
+  const out = await runOnce(s.deps, true, 100_000) as Counts;
+  assertEquals([out.sent, out.deferred], [2, 1]);
+  assertEquals(s.db.calls.filter((c) => c.fn === "zella_assistant_sync_dispatch").map((c) => c.args.p_row), rows.slice(0, 2));
+  assertEquals(s.vapi.sent("POST").length, 2);
+  const let_go = s.db.results().filter((r) => r.p_row === rows[2]);
+  assertEquals(let_go.map((r) => r.p_outcome), ["network"]);
+});

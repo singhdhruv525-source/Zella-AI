@@ -27,9 +27,13 @@ export type Deps = {
   rpc: (fn: string, args: Record<string, unknown>) => Promise<{ ok: boolean; data: unknown }>;
   vapi: VapiApi;
   sleep?: (ms: number) => Promise<void>;   // waits until a wake's not_before (tests pass their own)
+  now?: () => number;                        // the clock for the run's deadline (tests pass their own)
 };
 // the database's wake asks for a run at most this far ahead (its debounce is 60 s)
 const MAX_WAIT_MS = 70_000;
+// a run, wait included, stays well inside the edge function's time limit: no new send starts after this much time from
+// the request (each send can take up to 10 s, then its report); what isn't started is let go unsent, claimed again later
+const RUN_BUDGET_MS = 120_000, LAST_START_MS = 20_000;
 type Json = Record<string, unknown>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const obj = (v: unknown): v is Json => !!v && typeof v === "object" && !Array.isArray(v);
@@ -135,14 +139,15 @@ async function send(v: VapiApi, e: Envelope): Promise<Result> {
 }
 
 export type Counts = { sent: number; ok: number; found: number; absent: number; http_error: number; network: number; dry_run: number;
-  skipped: number; bad_envelope: number; unrecorded: number; dispatch_failed: number };
+  skipped: number; bad_envelope: number; unrecorded: number; dispatch_failed: number; deferred: number };
 
-export async function runOnce(deps: Deps, hasKey: boolean): Promise<Counts | { error: string }> {
+export async function runOnce(deps: Deps, hasKey: boolean, deadline = Infinity): Promise<Counts | { error: string }> {
   // without the key nothing is claimed, so a missing setting never uses up an attempt
   if (!hasKey) return { error: "not_configured" };
   const claimed = await deps.rpc("zella_assistant_sync_claim", { p_limit: 20 });
   if (!claimed.ok || !Array.isArray(claimed.data)) return { error: "claim_failed" };
-  const out: Counts = { sent: 0, ok: 0, found: 0, absent: 0, http_error: 0, network: 0, dry_run: 0, skipped: 0, bad_envelope: 0, unrecorded: 0, dispatch_failed: 0 };
+  const out: Counts = { sent: 0, ok: 0, found: 0, absent: 0, http_error: 0, network: 0, dry_run: 0, skipped: 0, bad_envelope: 0, unrecorded: 0, dispatch_failed: 0, deferred: 0 };
+  const now = deps.now ?? Date.now;
   const report = async (row: string, claim: string, r: Result) => {
     const saved = await deps.rpc("zella_assistant_sync_result", { p_row: row, p_claim: claim, p_vapi_id: null, p_vapi_updated_at: null,
       p_echo_hash: null, p_http_status: null, p_retry_after_s: null, ...r });
@@ -159,6 +164,8 @@ export async function runOnce(deps: Deps, hasKey: boolean): Promise<Counts | { e
       }
       continue;
     }
+    // too close to the time limit: let the claim go before any request (no attempt used); the next run takes it
+    if (now() >= deadline) { out.deferred++; await report(e.row_id, e.claim_token, { p_outcome: "network" }); continue; }
     const go = await deps.rpc("zella_assistant_sync_dispatch", { p_row: e.row_id, p_claim: e.claim_token });
     const decision = go.ok && obj(go.data) ? go.data.decision : null;
     if (decision !== "go") {
@@ -233,11 +240,12 @@ export async function handle(req: Request, deps?: Deps): Promise<Response> {
   const nb = obj(body.value) ? body.value.not_before : undefined;
   if (nb !== undefined && (typeof nb !== "string" || !Number.isFinite(Date.parse(nb)))) return json({ error: "bad_not_before" }, 400);
   if (!vapiKey) return json({ error: "not_configured" }, 503);
-  const wait = typeof nb === "string" ? Math.min(Math.max(Date.parse(nb) - Date.now(), 0), MAX_WAIT_MS) : 0;
+  const asked = Date.now();
+  const wait = typeof nb === "string" ? Math.min(Math.max(Date.parse(nb) - asked, 0), MAX_WAIT_MS) : 0;
   const run = async () => {
     if (wait > 0) await (d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(wait);
     const started = Date.now();
-    const out = task === "orphans" ? await runOrphans(d, true) : await runOnce(d, true);
+    const out = task === "orphans" ? await runOrphans(d, true) : await runOnce(d, true, asked + RUN_BUDGET_MS - LAST_START_MS);
     // outcome and timing only (BE-7, PRV-7): never an id, a payload or a provider body
     console.log(JSON.stringify({ fn: "assistant-sync", task, waited_ms: wait, ms: Date.now() - started, ...out }));
     return out;

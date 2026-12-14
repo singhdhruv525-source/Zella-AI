@@ -52,7 +52,7 @@ grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$FI
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 W1=$(m5 'zella_assistant_mark_wanted(uuid)'); D1=$(m5 'zella_assistant_mark_dirty(uuid,text)')
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(m5 'zella_assistant_mark_wanted(uuid)')|$(m5 'zella_assistant_mark_dirty(uuid,text)')" = "$W1|$D1" ] && [ "$W1" != "$W0" ] && [ "$D1" != "$D0" ] && ok "applies again (the same versions)" || bad "second apply"
-[ "$(q "select string_agg(signature, ',' order by signature) from public.zella_function_archive where migration = 'zella_assistant_sync_wake'")" = "created: vault zella_assistant_sync_secret,public.zella_assistant_mark_dirty(uuid,text),public.zella_assistant_mark_wanted(uuid)" ] && ok "both mark functions archived once; the Vault secret recorded as made here" || bad "archive"
+[ "$(q "select string_agg(signature, ',' order by signature) from public.zella_function_archive where migration = 'zella_assistant_sync_wake'")" = "created: cron zella_assistant_sync_orphans,created: cron zella_assistant_sync_safety,created: vault zella_assistant_sync_secret,public.zella_assistant_mark_dirty(uuid,text),public.zella_assistant_mark_wanted(uuid)" ] && ok "both mark functions archived once; the Vault secret and both jobs recorded as made here" || bad "archive"
 [ "$(q "select string_agg(jobname || ':' || schedule || ':' || active, ',' order by jobname) from cron.job where jobname like 'zella_assistant_sync%'")" = "zella_assistant_sync_orphans:17 3 * * *:false,zella_assistant_sync_safety:*/15 * * * *:false" ] && ok "the safety net: every 15 minutes and a daily orphan sweep, both created switched off" || bad "cron $(q "select string_agg(jobname || active, ',') from cron.job")"
 [ "$(q "select length(decrypted_secret) >= 32 from vault.decrypted_secrets where name = 'zella_assistant_sync_secret'")|$(q "select value from public.platform_settings where key = 'assistant_sync_url'")" = 't|""' ] && ok "a call secret made inside Vault; the address left empty" || bad "secret or url"
 
@@ -127,6 +127,16 @@ q "update public.zella_function_archive set definition = rtrim(definition, ' ') 
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rolls back twice" || bad "rollback twice"
 insync; clear; dirty $A > /dev/null; [ "$(reqs)" = 0 ] && ok "after the rollback marking calls nothing again" || bad "after rb $(reqs)"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(m5 'zella_assistant_mark_dirty(uuid,text)')" = "$D1" ] && ok "applies again after the rollback" || bad "reapply"
+
+# the rollback removes only the jobs this file made, and never deletes from cron.job (Supabase refuses that; the other
+# rollbacks use cron.unschedule): a job of the same name that was there before the file stays (CodeAnt on #772)
+grep -qi "delete from cron.job" "$RB" && bad "the rollback deletes from cron.job directly" || ok "the rollback uses cron.unschedule, never a delete from cron.job"
+"${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1
+q "select cron.schedule('zella_assistant_sync_orphans', '5 4 * * *', 'select 1')" > /dev/null
+"${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 \
+  && [ "$(q "select string_agg(jobname || ':' || schedule, ',' order by jobname) from cron.job where jobname like 'zella_assistant_sync%'")" = "zella_assistant_sync_orphans:5 4 * * *" ] \
+  && ok "a job of that name made before the file is kept by its rollback; only the file's own job is removed" || bad "foreign job $(q "select string_agg(jobname || ':' || schedule, ',') from cron.job")"
+q "select cron.unschedule('zella_assistant_sync_orphans')" > /dev/null
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

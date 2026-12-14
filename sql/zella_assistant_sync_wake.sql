@@ -254,6 +254,10 @@ do $$ declare j record; v_id bigint; begin
       else
         update cron.job set active = false where jobid = v_id;
       end if;
+      -- recorded, so the rollback removes only a job this file made (a job of that name made before it stays)
+      insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+      values ('zella_assistant_sync_wake', 'created: cron ' || j.name, 'created by this migration', md5('created'))
+      on conflict (migration, signature) do nothing;
     end if;
   end loop;
 end $$;

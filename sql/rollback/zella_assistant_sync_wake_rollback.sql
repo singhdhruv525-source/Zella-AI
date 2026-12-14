@@ -47,8 +47,13 @@ begin
       execute (select z.definition from public.zella_function_archive z where z.migration = 'zella_assistant_sync_wake' and z.signature = f.sig);
     end if;
   end loop;
+  -- only the jobs this file made (recorded when it made them), through cron.unschedule: Supabase refuses a delete from
+  -- cron.job, and a job of the same name that was there before the file stays (CodeAnt on #772)
   if to_regnamespace('cron') is not null then
-    delete from cron.job where jobname in ('zella_assistant_sync_safety', 'zella_assistant_sync_orphans');
+    for f in select substr(z.signature, length('created: cron ') + 1) as name from public.zella_function_archive z
+              where z.migration = 'zella_assistant_sync_wake' and z.signature like 'created: cron %' loop
+      if exists (select 1 from cron.job where jobname = f.name) then perform cron.unschedule(f.name); end if;
+    end loop;
   end if;
   if exists (select 1 from public.zella_function_archive where migration = 'zella_assistant_sync_wake' and signature = 'created: vault zella_assistant_sync_secret') then
     delete from vault.secrets where name = 'zella_assistant_sync_secret';
