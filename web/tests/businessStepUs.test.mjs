@@ -10,8 +10,10 @@ test("time zones are the US ones, in order east to west, with plain names", () =
   const zones = usTimeZones("");
   assert.deepEqual(zones.map((z) => z.zone), [
     "America/New_York", "America/Chicago", "America/Denver", "America/Phoenix",
-    "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu",
+    "America/Los_Angeles", "America/Anchorage", "America/Adak", "Pacific/Honolulu",
   ]);
+  // CodeAnt on #829: the western Aleutians keep their own zone (Hawaii time with daylight saving)
+  assert.equal(zones.find((z) => z.zone === "America/Adak").label, "Hawaii-Aleutian (Adak, Alaska)");
   assert.equal(zones[0].label, "Eastern (New York)");
   assert.equal(zones[3].label, "Mountain, no daylight saving (Arizona)");
 });
@@ -20,7 +22,7 @@ test("a time zone saved before that isn't in the list stays offered, first, by i
   const zones = usTimeZones("America/Indiana/Indianapolis");
   assert.equal(zones[0].zone, "America/Indiana/Indianapolis");
   assert.equal(zones[0].label, "America/Indiana/Indianapolis (saved before)");
-  assert.equal(usTimeZones("America/Chicago").length, 7, "a listed zone is not added twice");
+  assert.equal(usTimeZones("America/Chicago").length, usTimeZones("").length, "a listed zone is not added twice");
 });
 
 test("states are the 50 states and DC by two letter code; an older written value stays offered", () => {
