@@ -1717,6 +1717,39 @@ so. The chosen voice, model, tone and abilities are coral (the palette); the tra
 in `sql/zella_receptionist_save_rules.sql` and `owner-provision-business` (built, not applied or deployed).
 _(14 Dec 2026; Decided; rules: ARC-2, ARC-7, NN-6, NN-11, COM-12, DB-12, UX-14; built, not applied)_
 
+### D-302
+
+**Create Business step 3 in parts, like step 4 (owner, 14 Dec 2026: "Divide step three in parts ... Like 4"; approved
+mock-ups create-phone-new, create-texting and create-connections).** The Phone number group has its own steps under
+it: Phone number (the phone choice, the number, its status and the fallback number), Texting registration (the 10DLC
+details; built next, D-303) and Connections (the calendar, mailbox, sending address, lead sources and spam protection,
+which were under "More settings"). Each part saves on its own: `zella_setup_save_integrations` takes the part and marks
+it saved ("integrations" or "connections"), Connections carrying the spam settings; a save with no part (an older
+screen) works as before (`sql/zella_setup_parts.sql`, built, not applied). On/off switches there are coral (the
+palette). Phone number stays marked optional for now: making it required would change where existing drafts reopen;
+finishing setup still needs the number and the fallback number (agent's call, named to the owner).
+_(14 Dec 2026; Decided; rules: ARC-2, UX-7, UX-14; built, not applied)_
+
+### D-303
+
+**Create Business step 3, Texting registration, part 1 (owner, 14 Dec 2026: "you build 10dlc in step 3"; "You won't
+need to log in to Telnyx for each business"; approved mock-up create-texting).** The details US phone networks need
+(10DLC, `COM-10`) are collected in setup: legal name, address and website from step 1; business type and tax ID; the
+kinds of texts (appointments, replies, missed call texts; offers and promotions refused at launch, `COM-2`); how
+customers agree and a sample text, written for the business and checked to name it and say STOP (`COM-7`). They live in
+a new private table, `texting_registration_details` (row security on, nothing granted to signed in people; the tax ID
+never in an audit row, `PRV-2`, `DB-13`). "Save and ask to submit" needs every detail and locks them; a second Zella
+Voice owner approves or declines with a reason, never the one who asked (`zella_admin_texting_request_decide`).
+Part 2, later and behind a switch that starts off (`ARC-8`, `NN-3`): after approval Zella Voice submits to Telnyx and
+the networks' answers update the status by themselves; the registry becomes a sub-processor then (`PRV-8`, owner
+approval). Until part 2, the Zella Voice team submits by hand and records it as today. A sole proprietor without an EIN
+registers the lower limit way; a personal tax number (SSN) is never collected. The tab shows only when needed (owner, 14 Dec 2026: "The text registration should be only open if needed", "yes add
+that question"): the Phone number page asks "Will this business text its customers?", answered from the industry (all
+28 offer texting, so Yes) and changeable; it is saved with the phone choices (`texts_customers`, a yes or no the
+database checks), and asking to submit is refused for a business that said no (`TEXTING_NOT_CHOSEN`). Built in `sql/zella_texting_details.sql`
+and `owner-provision-business` (built, not applied or deployed).
+_(14 Dec 2026; Decided; rules: COM-2, COM-7, COM-10, TEN-2, PRV-2, DB-13, ARC-8; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

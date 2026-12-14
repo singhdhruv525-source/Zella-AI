@@ -3868,6 +3868,16 @@ text messages" newly turned on (`CAPABILITY_NOT_AVAILABLE`, `COM-12`). Transfer 
 (`zella_agent_routing_guard`). The greeting shown in step 4 is `zella_call_greeting`'s answer, read by `setup_load`
 (`callerGreeting`), never a copy kept in the web app.
 
+**Step 3 in parts (D-302; `sql/zella_setup_parts.sql`, built, not applied).** The Phone number group's steps are Phone
+number, Texting registration and Connections. `zella_setup_save_integrations` takes the part saved and marks it
+(`integrations`, `connections`); Connections carries the spam settings; a save with no part works as before.
+
+**Texting registration (D-303; `sql/zella_texting_details.sql`, built, not applied).** `texting_registration_details`
+(private, row security on) holds the 10DLC details and the request: draft, waiting for approval, approved to submit,
+declined. `zella_setup_save_texting` (server only) checks and saves them, and with ask_to_submit needs every detail and
+locks them. `zella_admin_texting_request_decide` (comms.manage and an approver, never the one who asked) decides.
+Nothing is sent to Telnyx yet; `texting_registrations` keeps the phone networks' answers as before.
+
 | Concern | Requirement |
 |---|---|
 | Save, resume, duplicates | Every step is saved server-side; the draft resumes at the first incomplete step. A creation key prevents a second business on a double submit. A duplicate name, phone or domain shows a warning. |

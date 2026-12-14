@@ -12,9 +12,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 // The rows, their order and their words follow the owner-approved mock-ups create-phone-new and create-phone-forward
 // (owner, 14 Dec 2026: "i like the second one"). The settings the mock-ups leave out stay, closed under More settings,
 // so nothing that works today is lost. more: the Spam protection section, shown there too.
-export function IntegrationsStep({ value, onChange, showErrors, businessId, more = null }) {
+export function IntegrationsStep({ value, onChange, showErrors, businessId }) {
   const setPhone = (patch) => onChange({ ...value, phone: { ...value.phone, ...patch } });
-  const setLead = (key, on) => onChange({ ...value, leadSources: { ...value.leadSources, [key]: on } });
   const forwarding = value.phone.mode === "call_forwarding";
 
   return (
@@ -40,6 +39,17 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
             ))}
           </div>
         </Field>
+        <Field label="Will this business text its customers?" hint="Answered from its industry. Yes opens Texting registration; no text is sent until it is approved" bare>
+          <div className="wiz-choice-row" role="radiogroup" aria-label="Will this business text its customers?">
+            {[[true, "Yes", "Reminders, replies and missed call texts"], [false, "No", "Calls only; no texts to customers"]].map(([on, label, description]) => (
+              <button type="button" key={label} role="radio" aria-checked={value.textsCustomers === on}
+                className={`wiz-choice ${value.textsCustomers === on ? "selected" : ""}`} onClick={() => onChange({ ...value, textsCustomers: on })}>
+                <strong>{label}</strong>
+                <span>{description}</span>
+              </button>
+            ))}
+          </div>
+        </Field>
         {forwarding && (
           <Field label="Their number" hint="The number customers already call" bare>
             <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2 tw:items-start">
@@ -58,62 +68,67 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
         <Field label="Fallback number" hint="Where calls go when the AI receptionist can't take them. A line a person answers, not the number that forwards to Zella Voice." bare>
           <UsPhone label="Fallback number" placeholder="(555) 555-0150" value={value.fallbackNumber} onChange={(fallbackNumber) => onChange({ ...value, fallbackNumber })} showErrors={showErrors} />
         </Field>
-        <Field label="Calendar" hint="Optional">
-          <NativeSelect value={value.calendar} onChange={(e) => onChange({ ...value, calendar: e.target.value })}>
-            <NativeSelectOption value="none">None yet</NativeSelectOption>
-            <NativeSelectOption value="google">Google Calendar</NativeSelectOption>
-            <NativeSelectOption value="outlook">Outlook Calendar</NativeSelectOption>
-          </NativeSelect>
-        </Field>
       </div>
-
-      <details className="wiz-more">
-        <summary>More settings<Icon name="expand_more" size="sm" className="wiz-more-sign" /></summary>
-        <div className="wiz-note">
-          These record what the business needs. Each service shows <strong>Not connected</strong> until
-          it's connected and verified after setup.
-        </div>
-        <div className="owner-form-grid">
-          {/* no second transfer number here (owner, 14 Dec 2026): calls transfer to step 4's number. One saved
-              earlier is kept and stays the backup the transfer rule reads (zella_setup_transfer_patch) */}
-          <Field label="Mailbox the business uses" hint="Recorded for the team. The sending address is set up below.">
-            <NativeSelect value={value.email} onChange={(e) => onChange({ ...value, email: e.target.value })}>
-              <NativeSelectOption value="none">None yet</NativeSelectOption>
-              <NativeSelectOption value="gmail">Gmail</NativeSelectOption>
-              <NativeSelectOption value="outlook">Outlook</NativeSelectOption>
-            </NativeSelect>
-          </Field>
-        </div>
-        <Section title="AI receptionist">
-          <div className="wiz-connection">
-            <div>
-              <strong>AI receptionist</strong>
-              <span>Created from this business's AI receptionist settings when it goes live.</span>
-            </div>
-            <Badge>Not created</Badge>
-          </div>
-        </Section>
-        <Section title="Business email address" description="Emails to the business's customers (reminders, confirmations, follow ups, marketing) come from its own name and address, on every plan. Set up one way. Until then they come from the business name at Zella Voice's address, with replies going to the business's email.">
-          <BusinessEmailSetup businessId={businessId} Badge={Badge} />
-        </Section>
-        <Section title="Lead sources" description="New leads from these sources go into the CRM. If New lead callback is on, the AI receptionist calls each lead that passes the consent checks.">
-          <ConnectionRow name="Meta lead ads" detail="Facebook and Instagram lead forms">
-            <Toggle checked={value.leadSources.meta} label="Meta lead ads" onChange={(on) => setLead("meta", on)} />
-          </ConnectionRow>
-          <ConnectionRow name="Website form" detail="Inquiries from the business's website">
-            <Toggle checked={value.leadSources.website} label="Website form" onChange={(on) => setLead("website", on)} />
-          </ConnectionRow>
-          <ConnectionRow name="Google" detail="Google Ads lead forms and Business Profile">
-            <Toggle checked={value.leadSources.google} label="Google" onChange={(on) => setLead("google", on)} />
-          </ConnectionRow>
-        </Section>
-        {more}
-      </details>
     </>
   );
 }
 
-export function SpamSection({ value, onChange, modules, config, available }) {
+// Step 3's Connections part (owner, 14 Dec 2026: "Divide step three in parts ... Like 4"; approved mock-up
+// create-connections): the calendar, mailbox, sending address, lead sources and spam protection, on their own page.
+// These record what the business needs; each service shows Not connected until it is connected and verified after setup.
+export function ConnectionsStep({ value, onChange, businessId, spam }) {
+  const setLead = (key, on) => onChange({ ...value, leadSources: { ...value.leadSources, [key]: on } });
+  return (
+    <div className="owner-form-grid">
+      <Field label="Calendar" hint="Where bookings go. Optional">
+        <NativeSelect value={value.calendar} onChange={(e) => onChange({ ...value, calendar: e.target.value })}>
+          <NativeSelectOption value="none">None yet</NativeSelectOption>
+          <NativeSelectOption value="google">Google Calendar</NativeSelectOption>
+          <NativeSelectOption value="outlook">Outlook Calendar</NativeSelectOption>
+        </NativeSelect>
+      </Field>
+      {/* no second transfer number here (owner, 14 Dec 2026): calls transfer to step 4's number. One saved earlier is
+          kept and stays the backup the transfer rule reads (zella_setup_transfer_patch) */}
+      <Field label="Mailbox the business uses" hint="Recorded for the team. The sending address is set up below">
+        <NativeSelect value={value.email} onChange={(e) => onChange({ ...value, email: e.target.value })}>
+          <NativeSelectOption value="none">None yet</NativeSelectOption>
+          <NativeSelectOption value="gmail">Gmail</NativeSelectOption>
+          <NativeSelectOption value="outlook">Outlook</NativeSelectOption>
+        </NativeSelect>
+      </Field>
+      <Field label="Business email address" hint="Customer emails are not sent until the business's own address is set up" bare>
+        <BusinessEmailSetup businessId={businessId} Badge={Badge} />
+      </Field>
+      <Field label="Lead sources" hint="New leads go into the CRM. If New lead callback is on, the AI receptionist calls each lead that passes the consent checks" bare>
+        <div className="wiz-ticks">
+          {[["website", "Website form"], ["meta", "Meta lead ads"], ["google", "Google lead forms"]].map(([key, label]) => (
+            <label key={key} className={`wiz-tick ${value.leadSources[key] ? "checked" : ""}`}>
+              <input type="checkbox" checked={Boolean(value.leadSources[key])} onChange={(e) => setLead(key, e.target.checked)} />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+      </Field>
+      <Field label="Spam protection" hint="On by default with safe settings. Zella Voice's platform rules and limits always apply" bare>
+        {spam}
+      </Field>
+    </div>
+  );
+}
+
+// Spam protection inside a labelled row: the on and off switch first, then its settings
+function BareSpam({ aside, children }) {
+  return (
+    <div className="tw:flex tw:flex-col tw:gap-3">
+      {aside && <div className="wiz-spam-row"><div><strong>Spam protection on</strong></div>{aside}</div>}
+      {children}
+    </div>
+  );
+}
+
+export function SpamSection({ value, onChange, modules, config, available, bare = false }) {
+  // bare: inside step 3's Connections row (its label is the row's); otherwise its own section, as on other pages
+  const Wrap = bare ? BareSpam : Section;
   const on = (slug) => modules.some((m) => m.slug === slug && m.enabled);
   const has = { call: on("calls") || on("ai-receptionist"), sms: on("sms"), email: on("email"), booking: config.appointments && on("calendar") };
   const set = (k, v) => onChange({ ...value, [k]: v });
@@ -125,13 +140,13 @@ export function SpamSection({ value, onChange, modules, config, available }) {
   );
   if (!available) {
     return (
-      <Section title="Spam protection" description="Screens spam calls, texts, emails and fake bookings.">
+      <Wrap title="Spam protection" description="Screens spam calls, texts, emails and fake bookings.">
         <div className="wiz-note" title="Needs sql/zella_spam_protection.sql">Spam protection isn't switched on for Zella Voice yet. Zella Voice's platform limits still apply.</div>
-      </Section>
+      </Wrap>
     );
   }
   return (
-    <Section
+    <Wrap
       title="Spam protection"
       description="On by default with safe settings. Zella Voice's platform rules and limits always apply, whatever is chosen here."
       aside={<Toggle checked={value.enabled} label="Spam protection" onChange={(v) => set("enabled", v)} />}
@@ -182,6 +197,6 @@ export function SpamSection({ value, onChange, modules, config, available }) {
           {!has.sms && !has.email && <p className="wiz-hint">Text and email checks appear here once those modules are switched on.</p>}
         </>
       )}
-    </Section>
+    </Wrap>
   );
 }

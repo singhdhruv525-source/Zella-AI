@@ -88,7 +88,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
             </p>
           )}
         </Field>
-        <Field label="AI model" hint="Only models that passed this industry's test calls. The platform default unless one is chosen." bare>
+        <Field label="AI model" hint="Only models whose latest test calls passed. The platform default unless one is chosen." bare>
           {businessId ? <ModelCard businessId={businessId} bare onDirty={onModelDirty} /> : <span className="op-muted">Shown once the business is saved.</span>}
         </Field>
         <Field label="Tone" bare>

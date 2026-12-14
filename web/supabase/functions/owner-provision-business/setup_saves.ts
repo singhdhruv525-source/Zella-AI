@@ -22,6 +22,7 @@ export const SAVE_FUNCTIONS: Record<string, string> = {
   setup_save_spam: "zella_setup_save_spam",
   setup_save_automations: "zella_setup_save_automations",
   setup_save_terminology: "zella_setup_save_terminology",
+  setup_save_texting: "zella_setup_save_texting",
 };
 
 // The database's refusals (DB-12), in words. Each refusal rolled the whole save back, so nothing was saved.
@@ -49,6 +50,14 @@ const REFUSALS: Record<string, [string, number]> = {
   FALLBACK_NUMBER_NOT_ALLOWED: ["The fallback number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch. Nothing was saved.", 400],
   RECEPTIONIST_NAME_INVALID: ["Give the AI receptionist a name of up to 80 characters. Nothing was saved.", 400],
   CAPABILITY_NOT_AVAILABLE: ["Reply to text messages isn't available yet. Untick it to save. Nothing was saved.", 400],
+  // step 3's texting registration (sql/zella_texting_details.sql)
+  TEXTING_DETAILS_INVALID: ["Something in the texting registration isn't one of the choices offered. Nothing was saved.", 400],
+  TAX_ID_INVALID: ["Enter the 9 digit tax ID (EIN), like 12-3456789. Nothing was saved.", 400],
+  MARKETING_NOT_AVAILABLE: ["Offers and promotions can't be texted at launch. Untick them to save. Nothing was saved.", 400],
+  SAMPLE_TEXT_INVALID: ["The sample text must name the business and say how to stop, with the word STOP. Nothing was saved.", 400],
+  TEXTING_DETAILS_INCOMPLETE: ["Fill in every detail before asking to submit: legal name, address, business type, tax ID (unless a sole proprietor), the texts it sends, how customers agree and a sample text. Nothing was saved.", 400],
+  TEXTING_NOT_CHOSEN: ["This business is set not to text its customers. Change that on the Phone number step to register. Nothing was saved.", 400],
+  TEXTING_REQUEST_OPEN: ["This registration is waiting for a decision, so it can't be changed now. Nothing was saved.", 400],
   // step 3's phone choices (sql/zella_phone_save_rules.sql)
   PHONE_CHOICE_INVALID: ["Choose a new Zella Voice number or call forwarding, and when calls forward. Nothing was saved.", 400],
   AREA_CODE_INVALID: ["Enter a 3 digit US area code, or leave it empty. Nothing was saved.", 400],

@@ -1,5 +1,6 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
+import { emptyTexting, textingFromServer } from "./textingSteps.js";
 import { automationDefaultsFor } from "../industryAutomations";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "../onboardingConfig";
 import { voiceSummary } from "../settings/voiceChoices";
@@ -13,6 +14,8 @@ export function emptySetup() {
       website: "", addressLine1: "", addressLine2: "", city: "", state: "",
       postalCode: "", country: "US", timezone: "",
     },
+    texting: emptyTexting(),
+    textingInfo: null,
     owner: { name: "", email: "", phone: "" },
     invitation: null,
     terminology: { industry: {}, overrides: {} },
@@ -54,6 +57,7 @@ export function emptySetup() {
       calendar: "none",
       email: "none",
       leadSources: { meta: false, website: false, google: false },
+      textsCustomers: true,
     },
     automations: structuredClone(DEFAULT_AUTOMATIONS),
     dailyReport: { enabled: false, hour: "", roles: ["owner"], period: "yesterday" },
@@ -103,6 +107,9 @@ export function fromServer(data, industries = []) {
   const hasConfig = Boolean(data.receptionist.personality);
 
   setup.callerGreeting = typeof data.callerGreeting === "string" ? data.callerGreeting : null;
+  // step 3's texting registration (D-303): null when the server has no texting tables yet
+  setup.texting = textingFromServer(data.texting, String(data.business?.name ?? "").trim() || "The business");
+  setup.textingInfo = data.texting && typeof data.texting === "object" ? data.texting : null;
   setup.receptionist = {
     ...setup.receptionist,
     name: data.receptionist.name || "AI Receptionist",
@@ -132,6 +139,9 @@ export function fromServer(data, industries = []) {
     restrictions: (kb.restrictions || []).join("\n"),
   };
 
+  // "Will this business text its customers?" starts from the industry: yes when it offers texting (owner, 14 Dec 2026)
+  const offersTexting = (data.modules ?? []).some((m) => m.slug === "sms");
+  setup.integrations = { ...setup.integrations, textsCustomers: offersTexting };
   if (integrations) {
     setup.integrations = {
       phone: {
@@ -145,6 +155,7 @@ export function fromServer(data, industries = []) {
       calendar: integrations.calendar || "none",
       email: integrations.email || "none",
       leadSources: { ...setup.integrations.leadSources, ...integrations.lead_sources },
+      textsCustomers: typeof integrations.texts_customers === "boolean" ? integrations.texts_customers : offersTexting,
     };
   }
 

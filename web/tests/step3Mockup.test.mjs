@@ -27,6 +27,4 @@ test("the number's progress is numbered steps: a tick when done, a coral ring no
   assert.match(src("wizard/NumberOrderPanel.css"), /\.nop-current \.nop-mark \{ border: 2px solid var\(--zella-live\);/);
 });
 
-test("More settings has an open and close sign", () => {
-  assert.match(src("wizard/IntegrationsStep.jsx"), /<summary>More settings<Icon name="expand_more" size="sm" className="wiz-more-sign" \/><\/summary>/);
-});
+// More settings is gone: its settings are the Connections part (step 3 in parts, D-302; tests/step3Parts.test.mjs)

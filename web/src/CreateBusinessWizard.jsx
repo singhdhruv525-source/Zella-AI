@@ -15,7 +15,8 @@ import { loadVoice } from "./settings/voiceApi";
 import { AutomationsCombinedStep } from "./wizard/AutomationsStep";
 import { BusinessStep } from "./wizard/BusinessStep";
 import { CrmSetupStep } from "./wizard/CrmSetupStep";
-import { IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
+import { ConnectionsStep, IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
+import { TextingStep } from "./wizard/TextingStep";
 import { OperationsStep } from "./wizard/OperationsStep";
 import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
@@ -46,6 +47,8 @@ const STEP_INTRO = {
   business: "Who the business is. The industry decides its words, modules and AI receptionist wording.",
   receptionist: "Who callers talk to: its name, voice and opening, the AI model it thinks with, and what it may do.",
   integrations: "The number callers reach the AI receptionist on, and where calls go when it can't take them.",
+  texting: "US phone networks must approve every business that texts customers. Most of this is filled in from earlier steps; check it and fill the gaps.",
+  connections: "The calendar, mailbox and lead sources the business uses, and how calls and texts that look like spam are handled. Each one shows Not connected until it is connected and verified after setup.",
   owner: "Who owns the business. They get the invitation when you finish setup, then verify their photo ID.",
 };
 import { WIZARD_HELD } from "./copy/inviteOutcome";
@@ -81,7 +84,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const locationsDirtyRef = useRef(false);
   locationsDirtyRef.current = locationsDirty;
   const locationsOn = locationsStepShown(locElig, locationsDirty);
-  const STEPS = useMemo(() => visibleSteps(ALL_STEPS, { locations: locationsOn }), [locationsOn]);
+  // Texting registration shows only when the business will text its customers (owner, 14 Dec 2026: "only open if needed")
+  const textingOn = setup.integrations.textsCustomers === true;
+  const STEPS = useMemo(() => visibleSteps(ALL_STEPS, { locations: locationsOn, texting: textingOn }), [locationsOn, textingOn]);
   const STEP = useMemo(() => Object.fromEntries(STEPS.map((s, i) => [s.key, i])), [STEPS]);
   // the step on screen, resolved in this render from the steps it was chosen in: when Locations comes or goes it stays
   // the same step (or the one before a step that went) and never points past the end (sameStep, wizardProgress.js)
@@ -473,8 +478,20 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
 
     if (key === "integrations") {
-      // one Phone save: the choices and the spam settings together, so the step is never marked saved without its spam
-      notePending("integrations", await write("setup_save_integrations", { businessId, integrations: setup.integrations, ...(setup.spamAvailable ? { spam: setup.spam } : {}) }));
+      // step 3 in parts (D-302): the Phone number part saves on its own, without the spam settings
+      notePending("integrations", await write("setup_save_integrations", { businessId, integrations: setup.integrations, part: "phone" }));
+      return;
+    }
+
+    if (key === "texting") {
+      // step 3's texting registration (D-303): the details, as a draft; asking to submit is its own button on the step
+      await write("setup_save_texting", { businessId, texting: setup.texting });
+      return;
+    }
+
+    if (key === "connections") {
+      // Connections: the calendar, mailbox, lead sources and spam settings; the database marks this part saved
+      notePending("integrations", await write("setup_save_integrations", { businessId, integrations: setup.integrations, part: "connections", spam: setup.spam }));
       return;
     }
 
@@ -773,9 +790,16 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} callerGreeting={setup.callerGreeting} onModelDirty={setModelDirty} />}
             {STEPS[step].key === "integrations" && (
               <>
-                <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} businessId={businessId}
-                  more={<SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} />} />
+                <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} businessId={businessId} />
               </>
+            )}
+            {STEPS[step].key === "texting" && (
+              <TextingStep value={setup.texting} onChange={update("texting")} business={setup.business} businessId={businessId}
+                info={setup.textingInfo} onInfo={update("textingInfo")} />
+            )}
+            {STEPS[step].key === "connections" && (
+              <ConnectionsStep value={setup.integrations} onChange={update("integrations")} businessId={businessId}
+                spam={<SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} bare />} />
             )}
             {STEPS[step].key === "automations" && (
               <>

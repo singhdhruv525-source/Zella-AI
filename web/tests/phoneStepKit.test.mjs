@@ -10,7 +10,8 @@ const step = () => read("../src/wizard/IntegrationsStep.jsx");
 
 test("the rows follow the mock-up, in order", () => {
   const s = step();
-  const order = ['label="Phone setup"', 'label="Their number"', "<NumberOrderPanel", 'label="Fallback number"', 'label="Calendar"', "<summary>More settings"];
+  // step 3 in parts (D-302): the calendar and the other settings moved to Connections (tests/step3Parts.test.mjs)
+  const order = ['label="Phone setup"', 'label="Their number"', "<NumberOrderPanel", 'label="Fallback number"', "export function ConnectionsStep"];
   let at = -1;
   for (const w of order) { const i = s.indexOf(w); assert.ok(i > at, `${w} after the row before it`); at = i; }
   assert.match(s, /"Every business gets its own Zella Voice number, never shared"/);
@@ -27,16 +28,15 @@ test("pick and status are their own rows, with the mock-up's names for each way"
   assert.match(p, /forwarding \? "Go live waits until a test call proves it works" : "Each step is recorded with who did it"/);
 });
 
-test("the other settings are kept, closed, under More settings", () => {
+test("the other settings are kept, on Connections (step 3 in parts, D-302)", () => {
   const s = step();
-  const more = s.slice(s.indexOf("<summary>More settings"));
+  const conn = s.slice(s.indexOf("export function ConnectionsStep"));
   // one transfer number, step 4's (owner, 14 Dec 2026): step 3 no longer asks for one
   assert.doesNotMatch(s, /label="Call transfer number"/);
-  for (const w of ['"Mailbox the business uses"', 'title="Business email address"', 'title="Lead sources"', "{more}"]) {
-    assert.ok(more.includes(w), `${w} under More settings`);
+  for (const w of ['label="Mailbox the business uses"', 'label="Business email address"', 'label="Lead sources"', 'label="Spam protection"', "{spam}"]) {
+    assert.ok(conn.includes(w), `${w} on Connections`);
   }
-  assert.match(s, /<details className="wiz-more"/);
-  assert.match(read("../src/CreateBusinessWizard.jsx"), /more=\{<SpamSection /);
+  assert.match(read("../src/CreateBusinessWizard.jsx"), /spam=\{<SpamSection [^>]*bare \/>\}/);
 });
 
 test("the step's purpose line is the mock-up's", () => {

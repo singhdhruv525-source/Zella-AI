@@ -15,11 +15,13 @@ function caller(answer: { data?: unknown; error?: { code?: string; message?: str
   return { client: client as unknown as SupabaseClient, calls };
 }
 
-Deno.test("each of the nine saves has its one database function", () => {
+// ten with step 3's texting registration (D-303)
+Deno.test("each of the ten saves has its one database function", () => {
   assertEquals(SAVE_FUNCTIONS, {
     setup_save_business: "zella_setup_save_business", setup_save_owner: "zella_setup_save_owner", setup_save_operations: "zella_setup_save_operations",
     setup_save_team: "zella_setup_save_team", setup_save_receptionist: "zella_setup_save_receptionist", setup_save_integrations: "zella_setup_save_integrations",
     setup_save_spam: "zella_setup_save_spam", setup_save_automations: "zella_setup_save_automations", setup_save_terminology: "zella_setup_save_terminology",
+    setup_save_texting: "zella_setup_save_texting",
   });
 });
 
@@ -146,7 +148,8 @@ Deno.test("the Phone save carries its spam settings, cleaned like the spam save'
   const spam = cleanSpam({ repeat_call_limit: 999, call_screening: "screen", sms_flood_limit: "x", extra: "dropped" }, (v: unknown, d = false) => (typeof v === "boolean" ? v : d));
   assertEquals([spam.repeat_call_limit, spam.call_screening, spam.sms_flood_limit, "extra" in spam], [50, "screen", 10, false]);
   const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
-  assertEquals(/\.\.\.\(fields\.spam && typeof fields\.spam === "object" && !Array\.isArray\(fields\.spam\) \? \{ spam: cleanSpam\(obj\(fields\.spam\), bool\) \} : \{\}\),/.test(index), true);
+  // step 3 in parts (D-302): Connections (or a save with no part) carries them; the Phone number part never does
+  assertEquals(/\.\.\.\(part !== "phone" && fields\.spam && typeof fields\.spam === "object" && !Array\.isArray\(fields\.spam\) \? \{ spam: cleanSpam\(obj\(fields\.spam\), bool\) \} : \{\}\),/.test(index), true);
 });
 
 
@@ -166,4 +169,22 @@ Deno.test("a lost answer is 'could not be confirmed', never 'Nothing was saved';
   const refused = caller({ error: { code: "P0001", message: "some_unlisted_failure" } });
   const e3 = await assertRejects(() => setupSave(refused.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR));
   assertEquals((e3 as Error).message, "The setup save failed. Nothing was saved.");
+});
+
+Deno.test("step 3's texting registration refusals are answered in words (D-303); nothing was saved", async () => {
+  const cases: [string, RegExp][] = [
+    ["TEXTING_DETAILS_INVALID", /^Something in the texting registration isn't one of the choices offered\. Nothing was saved\.$/],
+    ["TAX_ID_INVALID", /^Enter the 9 digit tax ID \(EIN\), like 12-3456789\. Nothing was saved\.$/],
+    ["MARKETING_NOT_AVAILABLE", /^Offers and promotions can't be texted at launch\. Untick them to save\. Nothing was saved\.$/],
+    ["SAMPLE_TEXT_INVALID", /^The sample text must name the business and say how to stop, with the word STOP\. Nothing was saved\.$/],
+    ["TEXTING_DETAILS_INCOMPLETE", /^Fill in every detail before asking to submit: legal name, address, business type, tax ID \(unless a sole proprietor\), the texts it sends, how customers agree and a sample text\. Nothing was saved\.$/],
+    ["TEXTING_NOT_CHOSEN", /^This business is set not to text its customers\. Change that on the Phone number step to register\. Nothing was saved\.$/],
+    ["TEXTING_REQUEST_OPEN", /^This registration is waiting for a decision, so it can't be changed now\. Nothing was saved\.$/],
+  ];
+  for (const [code, words] of cases) {
+    const c = caller({ error: { code: "P0001", message: code } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_texting", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [400, code], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
 });
