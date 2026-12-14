@@ -1,0 +1,4 @@
+# Owner, 14 Dec 2026 (D-296): only the owner's photo ID is required; a business registration is optional, and finishing
+# Create Business needs no document. Deploy together with owner-provision-business (its finish check and the
+# Verification Missing list follow the same rule).
+sql: sql/zella_photo_id_only.sql

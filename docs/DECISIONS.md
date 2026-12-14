@@ -1574,6 +1574,19 @@ add-on keep 1 year, decided in one function, `zella_recording_period_days`. Lega
 applied). `PRV-4`'s recordings line is proposed in the same pull request for the owner to approve. _(13 Dec 2026;
 Decided; rules: PRV-4, DB-5, NN-10, ARC-7; built, not applied)_
 
+### D-296
+
+**Only the owner's photo ID is required; a business registration is optional (owner, 14 Dec 2026).** "Small business
+might not have business registration so for them we can do is only there government id", and the ID "needs to be
+verified when the link is sent to them through persona". The owner's identity needs only the photo ID; a registration,
+when uploaded, is still kept and checked in Verification, but nothing waits for it, and a rejected registration no
+longer uses up an identity try. Finishing Create Business needs no document: the owner verifies the photo ID after the
+invitation, in their own setup (Persona once it is switched on; a manual upload checked in Verification until then),
+and the business can't go live before it is verified (the go live checks are unchanged). Built in
+`sql/zella_photo_id_only.sql` and `owner-provision-business` (built, not applied or deployed). The Persona link in the
+invitation is the next piece, built switched off; Persona becomes a sub-processor (PRV-8) when the owner turns it on.
+_(14 Dec 2026; Decided; rules: PRV-1, PRV-8, BIZ-3; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

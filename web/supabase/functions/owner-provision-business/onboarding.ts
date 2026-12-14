@@ -39,7 +39,8 @@ export const ONBOARDING_PERMISSIONS: Record<string, string> = {
 
 export const DOCUMENT_BUCKET = "business-documents";
 const DOCUMENT_KINDS = ["business_registration", "owner_identity", "tax_registration", "professional_license"] as const;
-export const REQUIRED_DOCUMENTS = ["business_registration", "owner_identity"] as const;
+// Only the owner's photo ID is required; a business registration is optional (owner, 14 Dec 2026, D-296).
+export const REQUIRED_DOCUMENTS = ["owner_identity"] as const;
 const DOCUMENT_TYPES: Record<string, string> = {
   "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic",
 };
@@ -362,16 +363,17 @@ export async function loadOnboarding(admin: SupabaseClient, businessId: string, 
   };
 }
 
-// Finishing needs both required documents uploaded and not rejected, once document storage exists.
+// Finishing Create Business needs no document (D-296): the owner verifies their photo ID after the invitation, in their
+// own setup, and the business can't go live before it is verified (zella_activation_checks). The read stays, so a
+// missing documents table is still reported.
 export async function documentsReady(admin: SupabaseClient, businessId: string) {
-  const { data, error } = await admin.from("business_verification_documents")
+  const { error } = await admin.from("business_verification_documents")
     .select("kind, status").eq("business_id", businessId).neq("status", "replaced");
   if (error) {
     if (missingTable(error)) return { ready: true, missing: [] as string[], available: false };
     throw error;
   }
-  const missing = missingDocuments(data ?? []);
-  return { ready: missing.length === 0, missing, available: true };
+  return { ready: true, missing: [] as string[], available: true };
 }
 
 // The required kinds a business still needs: none uploaded, or only rejected ones (replaced rows left out first).

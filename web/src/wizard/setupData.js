@@ -246,18 +246,20 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
   const leads = Object.entries(setup.integrations.leadSources).filter(([, on]) => on).map(([k]) => ({ meta: "Meta", website: "Website", google: "Google" })[k]);
   const openDays = DAYS.filter(([day]) => !o.hours[day].closed && o.hours[day].open).length;
   const missing = missingDetails(config, o.details);
-  const docs = DOCUMENT_KINDS.filter((k) => k.required).map((k) => ({ ...k, doc: setup.documents.find((d) => d.kind === k.kind) }));
-  const verified = docs.every((d) => d.doc?.status === "verified");
+  // the documents uploaded so far; none is needed to finish (D-296): the owner verifies their photo ID after the invitation
+  const docs = DOCUMENT_KINDS.map((k) => ({ ...k, doc: setup.documents.find((d) => d.kind === k.kind && d.status !== "replaced") })).filter((d) => d.doc);
+  const verified = docs.every((d) => d.doc.status === "verified");  // true with none uploaded: nothing waits for review
 
   const rows = [
     { key: "business", title: "Business", ok: Boolean(setup.business.name && industry), required: true,
       detail: [setup.business.name, industry?.name, setup.business.city, setup.business.timezone].filter(Boolean).join(", ") },
     { key: "owner", title: "Owner", ok: Boolean(setup.owner.name && setup.owner.email), required: true,
       detail: setup.owner.email ? `${setup.owner.name}, ${setup.owner.email}` : "Not added" },
-    { key: "owner", title: "Verification documents", ok: docsReady, required: setup.documentsAvailable,
+    { key: "owner", title: "Verification documents", ok: true, required: false,
       failed: docs.some((d) => d.doc?.status === "rejected"),
       detail: !setup.documentsAvailable ? "Document storage isn't switched on yet"
-        : docs.map((d) => `${d.label}: ${d.doc ? ({ pending_review: "waiting for review", verified: "verified", rejected: "rejected" })[d.doc.status] : "missing"}`).join(", ") },
+        : !docs.length ? "None uploaded. The owner verifies their photo ID after the invitation"
+        : docs.map((d) => `${d.label}: ${({ pending_review: "waiting for review", verified: "verified", rejected: "rejected" })[d.doc.status] ?? d.doc.status}`).join(", ") },
     { key: "operations", title: "Hours and services", ok: openDays > 0 && missing.length === 0, required: true,
       detail: `${openDays} open day${openDays === 1 ? "" : "s"}, ${o.services.length} ${termFor(setup.terminology, o.services.length === 1 ? "service" : "services").toLowerCase()}${missing.length ? `, missing ${missing.join(", ")}` : ""}` },
     { key: "team", title: termFor(setup.terminology, "staff_plural"), ok: setup.team.length > 0,

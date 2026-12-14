@@ -127,15 +127,13 @@ export function DocumentsSection({ businessId, documents, available, onChange, o
     <Section
       title="Verification documents"
       description="Proof that the business is real and that the person registering it may act for it. Files are private: only Zella Voice admins can open them, through a link that expires after a minute."
-      aside={<Badge tone={DOCUMENT_KINDS.filter((k) => k.required).every((k) => byKind[k.kind] && byKind[k.kind].status !== "rejected") ? "success" : "neutral"}>
-        {DOCUMENT_KINDS.filter((k) => k.required && byKind[k.kind] && byKind[k.kind].status !== "rejected").length} of {DOCUMENT_KINDS.filter((k) => k.required).length} required uploaded
-      </Badge>}
+      aside={<Badge tone="neutral">{DOCUMENT_KINDS.filter((k) => byKind[k.kind] && byKind[k.kind].status !== "rejected").length} uploaded</Badge>}
     >
       {problem && <div className="owner-form-error" role="alert">{problem}</div>}
       <div className="wiz-docs">
         {DOCUMENT_KINDS.map((k) => {
           const doc = byKind[k.kind];
-          const [tone, label] = doc ? DOC_STATUS[doc.status] ?? ["neutral", doc.status] : [k.required ? "danger" : "neutral", k.required ? "Required" : "Optional"];
+          const [tone, label] = doc ? DOC_STATUS[doc.status] ?? ["neutral", doc.status] : [k.required ? "danger" : "neutral", k.required ? "Required" : k.byOwner ? "After the invitation" : "Optional"];
           return (
             <div key={k.kind} className={`wiz-doc ${doc ? `has ${doc.status}` : ""}`}>
               <div className="wiz-doc-main">
@@ -183,7 +181,7 @@ export function DocumentsSection({ businessId, documents, available, onChange, o
           );
         })}
       </div>
-      <p className="wiz-hint">PDF or photo, up to 10 MB. Both required documents must be uploaded before setup can be finished.</p>
+      <p className="wiz-hint">PDF or photo, up to 10 MB. None is needed to finish setup: the owner verifies their photo ID after the invitation.</p>
     </Section>
   );
 }
