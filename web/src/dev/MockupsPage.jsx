@@ -56,10 +56,13 @@ const SUB = {
 };
 
 function menuToday(current) {
-  return SECTION_GROUPS.map((g) => ({
-    label: g ?? undefined,
-    items: ADMIN_SECTIONS.filter((s) => s.group === g).map((s) => ({ id: s.key, label: s.key, icon: s.icon, href: "#" })),
-  }));
+  return SECTION_GROUPS.map((g) => {
+    const items = ADMIN_SECTIONS.filter((s) => s.group === g).map((s) => ({ id: s.key, label: s.key, icon: s.icon, href: "#" }));
+    // mock-up (owner, 14 Dec 2026): Providers is its own sidebar item, not under Settings
+    const at = items.findIndex((i) => i.id === "Messaging");
+    if (at >= 0) items.splice(at + 1, 0, { id: "Providers", label: "Providers", icon: "hub", href: "#" });
+    return { label: g ?? undefined, items };
+  });
 }
 function menuShadcn() {
   const main = ADMIN_SECTIONS.filter((s) => s.key !== "Settings").map((s) => ({
@@ -371,8 +374,8 @@ const PAGES = {
   "create-plan": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreatePlan, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-review": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreateReview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "number-new": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitNumberNew, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
-  providers: { crumbs: ["Platform", "Settings", "Providers"], body: KitProviders, nav: menuToday, current: "Settings", footer: <StatusFooter /> },
-  "provider-telnyx": { crumbs: ["Platform", "Settings", "Providers", "Telnyx"], body: KitProviderTelnyx, nav: menuToday, current: "Settings", footer: <StatusFooter /> },
+  providers: { crumbs: ["Platform", "Providers"], body: KitProviders, nav: menuToday, current: "Providers", footer: <StatusFooter /> },
+  "provider-telnyx": { crumbs: ["Platform", "Providers", "Telnyx"], body: KitProviderTelnyx, nav: menuToday, current: "Providers", footer: <StatusFooter /> },
   "number-popup": { crumbs: ["Platform", "Overview"], body: KitApprovalPopup, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "number-approve": { crumbs: ["Platform", "Overview"], body: KitNumberApprove, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "number-forward": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitNumberForward, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },

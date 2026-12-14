@@ -1,4 +1,4 @@
-// Mock-up only: Settings, Providers (owner, 14 Dec 2026, D-293: "everything for what we are using external software we
+// Mock-up only: Providers, its own sidebar item (owner, 14 Dec 2026: "make a providers tab in side bar not in settings"; owner, 14 Dec 2026, D-293: "everything for what we are using external software we
 // should be able to control from our dashboard"). Example data only; no key is ever shown, only Connected or Not connected.
 //   /dev/mockups/providers        every outside service on one page: what it does for Zella Voice, health, this month's
 //                                 cost, what needs the owner
