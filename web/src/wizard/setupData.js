@@ -169,7 +169,7 @@ export function fromServer(data, industries = []) {
     }
   }
 
-  // Hours & services: the hours table wins (the CRM and bookings read it); older drafts only have the AI's copy.
+  // Hours and services: the hours table wins (the CRM and bookings read it); older drafts only have the AI's copy.
   const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
   const opsHours = emptyHours();
   if (data.hours?.length) {
@@ -258,13 +258,13 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
       failed: docs.some((d) => d.doc?.status === "rejected"),
       detail: !setup.documentsAvailable ? "Document storage isn't switched on yet"
         : docs.map((d) => `${d.label}: ${d.doc ? ({ pending_review: "waiting for review", verified: "verified", rejected: "rejected" })[d.doc.status] : "missing"}`).join(", ") },
-    { key: "operations", title: "Hours & services", ok: openDays > 0 && missing.length === 0, required: true,
+    { key: "operations", title: "Hours and services", ok: openDays > 0 && missing.length === 0, required: true,
       detail: `${openDays} open day${openDays === 1 ? "" : "s"}, ${o.services.length} ${termFor(setup.terminology, o.services.length === 1 ? "service" : "services").toLowerCase()}${missing.length ? `, missing ${missing.join(", ")}` : ""}` },
     { key: "team", title: termFor(setup.terminology, "staff_plural"), ok: setup.team.length > 0,
       detail: setup.team.length ? setup.team.map((m) => m.name).join(", ") : config.team === "recommended" ? "None yet (recommended)" : "None (optional)" },
     { key: "receptionist", title: "AI receptionist", ok: r.faqs.length > 0 || o.services.length > 0,
       detail: `${r.name}, voice ${voice?.state === "error" ? (r.voiceId ? "saved, list unavailable" : "not checked, list unavailable") : voice?.state === "ok" ? voiceSummary(r.voiceId, voice.data) : "checking…"}, ${r.faqs.length} FAQs, ${r.capabilities.length} abilities` },
-    { key: "integrations", title: "Phone & integrations", ok: true,
+    { key: "integrations", title: "Phone and integrations", ok: true,
       detail: `${setup.integrations.phone.mode === "new_number" ? "New Zella Voice number" : `Call forwarding from ${setup.integrations.phone.existingNumber || "number not set"}`}, ${({ google: "Google Calendar", outlook: "Outlook Calendar" })[setup.integrations.calendar] ?? "no calendar yet"}, leads ${leads.length ? leads.join(", ") : "none"}` },
     { key: "integrations", title: "Spam protection", ok: true,
       detail: !setup.spamAvailable ? "Not set up on Zella Voice yet" : setup.spam.enabled ? `On, suspicious callers ${setup.spam.call_screening === "screen" ? "screened" : "flagged"}` : "Off (platform rules still apply)" },
@@ -272,7 +272,7 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
     { key: "crm", title: "CRM setup", ok: enabledModules.length > 0,
       detail: `${enabledModules.length} modules, ${termFor(setup.terminology, "customers")}, ${termFor(setup.terminology, "appointments")}` },
     // REQ-BIL-57: the owner is invited only after a billing admin has reviewed and saved the plan (checked again by the server)
-    { key: "plan", title: "Plan & pricing", ok: setup.planStatus?.state === "ok" && setup.planStatus.saved, required: true,
+    { key: "plan", title: "Plan and pricing", ok: setup.planStatus?.state === "ok" && setup.planStatus.saved, required: true,
       failed: setup.planStatus?.state === "error",
       detail: !setup.planStatus || setup.planStatus.state === "loading" ? "Checking the saved plan…"
         : setup.planStatus.state === "error" ? "The saved plan couldn't be checked. Select Try again below."

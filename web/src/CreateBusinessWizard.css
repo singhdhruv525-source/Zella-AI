@@ -845,7 +845,7 @@
 @keyframes wiz-pop { 0% { transform: scale(0.6); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
 @keyframes wiz-shake { 0%, 100% { transform: none; } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 
-/* ---------- Owner & verification: documents ---------- */
+/* ---------- Owner and verification: documents ---------- */
 .wiz-docs { display: grid; gap: 10px; }
 .wiz-doc { padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-surface); transition: border-color 0.15s ease, box-shadow 0.15s ease; }
 .wiz-doc:hover { box-shadow: 0 6px 18px rgba(60, 40, 20, 0.06); }
@@ -867,7 +867,7 @@
 .wiz-doc-reject input { flex: 1 1 220px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); font: inherit; }
 .wiz-doc-reject-hint { flex-basis: 100%; margin: 0; }
 
-/* ---------- Hours & services ---------- */
+/* ---------- Hours and services ---------- */
 .wiz-hours-row.closed { opacity: 0.6; }
 .wiz-segment { display: inline-flex; width: max-content; justify-self: start; align-self: start; padding: 3px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-surface-subdued); }
 .wiz-segment button { min-width: 64px; padding: 6px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
@@ -902,7 +902,7 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
   .wiz-section-head { flex-wrap: wrap; }
 }
 
-/* Spam protection section (Phone & integrations) */
+/* Spam protection section (Phone and integrations) */
 .wiz-spam-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--border-subtle); }
 .wiz-spam-row:first-of-type { border-top: 0; }
 .wiz-spam-row > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

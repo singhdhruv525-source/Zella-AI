@@ -183,7 +183,8 @@ test("internal ids and keys stay off screen; wording follows the house style", (
   assert.match(src("wizard/AutomationsStep.jsx"), /title: "Confirmation and check in"/);
   assert.match(src("wizard/ReceptionistStep.jsx"), /title="Identity and voice"/);
   assert.match(src("wizard/BusinessStep.jsx"), /label="ZIP code"/);
-  assert.match(src("wizard/OwnerStep.jsx"), /label="Owner email \(used to sign in\)"/);
+  // the sign in use moved from the label into the row's hint (step 2, owner, 14 Dec 2026)
+  assert.match(src("wizard/OwnerStep.jsx"), /label="Owner email"[^>]*"They sign in with this; the invitation goes here"/);
   assert.doesNotMatch(src("business/PeopleTab.jsx"), /Reset two step"|Reset two step</);
   assert.doesNotMatch(src("wizard/ReviewStep.jsx"), /phone number and AI receptionist are connected/);
   assert.doesNotMatch(src("business/goLiveReadiness.js") + src("business/readiness.js"), /Switched on features/);

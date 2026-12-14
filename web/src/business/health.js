@@ -87,7 +87,7 @@ function numbers(data) {
   return { key: "numbers", title, tone: active ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(n.rows.length)} active${capped}` };
 }
 
-// the provider records on the Phone & integrations tab; their error text never shows here (SEC-14)
+// the provider records on the Phone and integrations tab; their error text never shows here (SEC-14)
 const BROKEN = new Set(["error", "disconnected"]);
 function integrations(data) {
   const title = "Integrations";
@@ -135,7 +135,7 @@ export function planUsageView(data) {
   const p = data?.plan;
   let plan;
   if (!p?.available) plan = { state: "unknown", title: NOT, detail: "" };
-  else if (!p.plan) plan = { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan & pricing." };
+  else if (!p.plan) plan = { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan and pricing." };
   else {
     const x = p.plan;
     const title = `${humanize(x.tier)} plan${x.billing_interval ? `, ${humanize(x.billing_interval).toLowerCase()}` : ""}`;

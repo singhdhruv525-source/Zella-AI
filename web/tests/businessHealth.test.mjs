@@ -108,7 +108,7 @@ test("last test call: passed or failed with its date; none only when the checkli
 test("plan: Not available, no plan, or the plan in words; the price only when the server shows prices", () => {
   assert.deepEqual(planUsageView({}).plan, { state: "unknown", title: NOT, detail: "" });
   assert.equal(planUsageView({ plan: { available: false } }).plan.state, "unknown");
-  assert.deepEqual(planUsageView({ plan: { available: true, plan: null } }).plan, { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan & pricing." });
+  assert.deepEqual(planUsageView({ plan: { available: true, plan: null } }).plan, { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan and pricing." });
   const p = { tier: "growth", billing_interval: "monthly", version: 3, price_cents: 9900 };
   assert.deepEqual(planUsageView({ plan: { available: true, plan: p, pricesShown: true } }).plan, { state: "ready", title: "Growth plan, monthly", detail: "Version 3, $99.00" });
   const hidden = planUsageView({ plan: { available: true, plan: { tier: "growth", billing_interval: "monthly", version: 3 }, pricesShown: false } }).plan;

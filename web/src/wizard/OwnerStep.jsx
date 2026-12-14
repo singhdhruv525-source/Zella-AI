@@ -25,15 +25,15 @@ export function OwnerStep({ value, onChange, invitation, showErrors }) {
       aside={invitation && <Badge tone={invitation.status === "failed" ? "danger" : sent ? "success" : "neutral"}>Invitation: {INVITATION_WORDS[invitation.status] ?? "Status unknown"}</Badge>}
     >
       <div className="owner-form-grid">
-        <Field label="Owner full name" required>
+        <Field label="Owner full name" hint="As on their photo ID" required>
           <input value={value.name} onChange={set("name")} placeholder="Full name"
             aria-invalid={showErrors && !value.name.trim()} aria-describedby={showErrors && !value.name.trim() ? "wiz-error" : undefined} />
         </Field>
-        <Field label="Owner email (used to sign in)" required bare hint={sent ? "Already invited, so the email can't be changed here." : undefined}>
+        <Field label="Owner email" required bare hint={sent ? "Already invited, so the email can't be changed here." : "They sign in with this; the invitation goes here"}>
           <EmailField label="Owner email" value={value.email} onChange={(email) => onChange({ ...value, email })} placeholder="owner@business.com" disabled={sent} required showErrors={showErrors} />
         </Field>
-        <Field label="Owner phone" bare>
-          <PhoneField value={value.phone} onChange={(phone) => onChange({ ...value, phone })} showErrors={showErrors} label="Owner phone" />
+        <Field label="Owner phone" hint="Optional. For urgent alerts" bare>
+          <PhoneField value={value.phone} onChange={(phone) => onChange({ ...value, phone })} showErrors={showErrors} label="Owner phone" usOnly />
         </Field>
       </div>
       <div className="wiz-note">
@@ -189,5 +189,5 @@ export function DocumentsSection({ businessId, documents, available, onChange, o
 }
 
 // ---------------------------------------------------------------------------
-// Hours & services (adapts to the industry)
+// Hours and services (adapts to the industry)
 // ---------------------------------------------------------------------------

@@ -41,7 +41,7 @@ const check = (name, ok, detail = "") => { if (!ok) fails++; console.log(`${ok ?
   await page.waitForSelector(".wiz-stepper");
 
   const step = (label) => page.locator(".wiz-stepper button", { hasText: label });
-  check("before the draft exists, later steps can't be opened", await step("Owner & verification").isDisabled());
+  check("before the draft exists, later steps can't be opened", await step("Owner and verification").isDisabled());
 
   const run = Date.now();
   const name = `Wizard Test ${run}`;
@@ -57,8 +57,8 @@ const check = (name, ok, detail = "") => { if (!ok) fails++; console.log(`${ok ?
   check("one business row created", sql(`select count(*) from businesses where name = '${name}'`) === "1");
   check("the Owner step opens after the draft is saved", /Owner/.test(await page.locator(".wiz-progress small").innerText()));
   check("Business step shows complete (name and industry saved)", (await step("Business").getAttribute("aria-label")).includes("saved and complete"));
-  check("Owner step not complete yet", !(await step("Owner & verification").getAttribute("aria-label")).includes("saved and complete"));
-  check("Hours step not complete just for being after the current one", !(await step("Hours & services").getAttribute("aria-label")).includes("saved and complete"));
+  check("Owner step not complete yet", !(await step("Owner and verification").getAttribute("aria-label")).includes("saved and complete"));
+  check("Hours step not complete just for being after the current one", !(await step("Hours and services").getAttribute("aria-label")).includes("saved and complete"));
 
   // unsaved change, then try to switch steps
   const ownerName = page.getByRole("textbox", { name: /^Owner full name/ });
@@ -83,21 +83,21 @@ const check = (name, ok, detail = "") => { if (!ok) fails++; console.log(`${ok ?
   await dlg.getByRole("button", { name: "Discard changes" }).click();
   await page.waitForTimeout(400);
   check("Discard goes to the chosen step", /Business/.test(await page.locator(".wiz-progress small").innerText()));
-  await step("Owner & verification").click();
+  await step("Owner and verification").click();
   await page.waitForTimeout(300);
   check("Discard really reverted the change", (await page.getByRole("textbox", { name: /^Owner full name/ }).inputValue()) === "");
 
   // save from the dialog
   await page.getByRole("textbox", { name: /^Owner full name/ }).fill("Pat Plumber");
   await page.getByRole("textbox", { name: /Owner email/ }).fill(ownerEmail);
-  await step("Hours & services").click();
+  await step("Hours and services").click();
   await dlg.getByRole("button", { name: "Save changes" }).click();
   await page.waitForTimeout(2500);
   if (process.env.DEBUG) console.log("after save:", await page.locator(".wiz-error, .wiz-unsaved").allInnerTexts(), await page.locator(".wiz-progress small").innerText());
   const saved = sql(`select i.email || '|' || i.role || '|' || i.status from business_invitations i join businesses b on b.id = i.business_id where b.name = '${name}'`);
   check("Save in the dialog saved the owner (owner role, pending)", saved === `${ownerEmail}|owner|pending`, saved);
   check("and moved to the chosen step", /Hours/.test(await page.locator(".wiz-progress small").innerText()));
-  check("Owner step still not complete: verification documents missing", !(await step("Owner & verification").getAttribute("aria-label")).includes("saved and complete"));
+  check("Owner step still not complete: verification documents missing", !(await step("Owner and verification").getAttribute("aria-label")).includes("saved and complete"));
 
   // reload with unsaved changes asks (beforeunload)
   await page.locator("textarea").first().fill("We fix pipes.").catch(() => {});

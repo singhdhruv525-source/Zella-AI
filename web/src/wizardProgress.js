@@ -8,14 +8,14 @@ export const STATUS_ORDER = ["started", "business_info", "owner_setup", "industr
 // groups them as Business, Owner, Phone number, AI receptionist, Before calls). Save and continue follows this order.
 export const WIZARD_STEPS = [
   { key: "business", label: "Business" },
-  { key: "owner", label: "Owner & verification" },
-  { key: "integrations", label: "Phone & integrations", optional: true },
+  { key: "owner", label: "Owner and verification" },
+  { key: "integrations", label: "Phone and integrations", optional: true },
   { key: "receptionist", label: "AI receptionist" },
-  { key: "operations", label: "Hours & services" },
+  { key: "operations", label: "Hours and services" },
   { key: "team", label: "Team", optional: true },
   { key: "automations", label: "Automations" },
   { key: "crm", label: "CRM setup", optional: true },
-  { key: "plan", label: "Plan & pricing" },
+  { key: "plan", label: "Plan and pricing" },
   // after the plan, because what they offer depends on it: the add ons the plan allows (owner decision O7, PR #177) and,
   // only when the server says the business can have more than one location, Locations (approved mock-up MA2, D2)
   { key: "addons", label: "Add ons", optional: true },

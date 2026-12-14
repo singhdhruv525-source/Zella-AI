@@ -289,13 +289,13 @@ export const DOCUMENT_KINDS = [
     hint: "Certificate of incorporation, business license, or another official record showing the business exists." },
   { kind: "owner_identity", label: "Owner's photo ID", required: true,
     hint: "Passport, driver's license or national ID of the person registering the business." },
-  { kind: "tax_registration", label: "Tax registration", required: false, hint: "EIN letter, VAT or GST certificate. Optional." },
+  { kind: "tax_registration", label: "Tax registration", required: false, hint: "The IRS letter with the business's EIN (CP 575 or 147C). Optional." },
   { kind: "professional_license", label: "Professional or trade license", required: false, hint: "For licensed trades and professions. Optional." },
 ];
 export const DOCUMENT_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic"];
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 
-// Missing required details for the Hours & services step, as one readable list.
+// Missing required details for the Hours and services step, as one readable list.
 export function missingDetails(config, details) {
   return config.details.filter((d) => d.required && (details?.[d.key] === undefined || details?.[d.key] === null || String(details[d.key]).trim() === "")).map((d) => d.label);
 }

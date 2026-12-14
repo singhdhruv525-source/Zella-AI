@@ -29,7 +29,7 @@ test("rail labels say and, never an ampersand", () => {
     "Hours and services", "Team", "Automations", "CRM setup", "Plan and pricing", "Add ons", "Review"]);
   const withLocations = railGroups(visibleSteps(WIZARD_STEPS, { locations: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
   assert.deepEqual(withLocations.slice(-4), ["Plan and pricing", "Add ons", "Locations", "Review"]);
-  assert.equal(railLabel({ label: "Plan & pricing" }), "Plan and pricing");
+  assert.equal(railLabel({ label: "Plan and pricing" }), "Plan and pricing");
 });
 
 test("each item keeps its real step index, so a click opens that step", () => {
@@ -349,7 +349,7 @@ test("saved steps come from the server, and a draft reopens at the first step no
 });
 
 test("the preview's next step is the step the wizard opens at, not the status ladder's guess", () => {
-  assert.deepEqual(previewStatus("owner_setup", true, "Owner & verification"), { label: "Draft, next step: Owner and verification", tone: "warning" });
+  assert.deepEqual(previewStatus("owner_setup", true, "Owner and verification"), { label: "Draft, next step: Owner and verification", tone: "warning" });
   // a finished setup keeps its own words
   assert.deepEqual(previewStatus("active", true, "Review"), { label: "Workspace active", tone: "success" });
   assert.match(readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8"),

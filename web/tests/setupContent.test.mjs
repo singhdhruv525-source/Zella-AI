@@ -103,7 +103,8 @@ test("words for the business, not for the admin, and the business's own words (U
   assert.match(auto, /`The usual ones for \$\{industryName\} are switched on\. Turn any on or off, and fine tune each one below\.`/);
   const biz = src("wizard/BusinessStep.jsx");
   assert.match(biz, /"Changing the industry resets the CRM words and modules\."/);
-  assert.match(biz, /"Select an industry"/);
+  // the approved mock-up's empty choice (step 1, 14 Dec 2026)
+  assert.match(biz, /"Choose…"/);
   assert.match(biz, /"Can't be changed after setup is finished\."/);
   const integrations = src("wizard/IntegrationsStep.jsx");
   assert.doesNotMatch(integrations, /\(Telnyx\)/, "provider names stay off the screen");

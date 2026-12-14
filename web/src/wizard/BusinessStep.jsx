@@ -58,7 +58,7 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
       </Field>
       <Field label="Business phone and email" hint="Where the business can be reached; not the Zella Voice number" bare>
         <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2 tw:items-start">
-          <PhoneField value={value.phone} onChange={(phone) => onChange({ ...value, phone })} showErrors={showErrors} label="Business phone" />
+          <PhoneField value={value.phone} onChange={(phone) => onChange({ ...value, phone })} showErrors={showErrors} label="Business phone" usOnly />
           <EmailField label="Business email" value={value.email} onChange={(email) => onChange({ ...value, email })} placeholder="office@example.com" showErrors={showErrors} />
         </div>
       </Field>

@@ -43,6 +43,7 @@ import { displayIdentity } from "./admin/spaces/identity.js";
 // own sections' words instead
 const STEP_INTRO = {
   business: "Who the business is. The industry decides its words, modules and AI receptionist wording.",
+  owner: "Who owns the business, and proof it is real. The owner gets their own sign in to the business's workspace.",
 };
 import { WIZARD_HELD } from "./copy/inviteOutcome";
 
@@ -448,7 +449,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
     if (key === "receptionist") {
       const r = setup.receptionist;
-      // Hours, services and business facts are saved on the Hours & services step, not here.
+      // Hours, services and business facts are saved on the Hours and services step, not here.
       const { hours: _h, services: _s, about: _a, serviceArea: _sa, voiceId, ...rest } = r;
       // the voice goes only when it differs from what this screen last saved, so a stale screen never puts back an
       // older voice over one chosen since (an explicit change, back to the default too, is always sent)
@@ -798,7 +799,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             <div className="wiz-footer-row">
               {/* the footer's line (owner-approved mock-up, 14 Dec 2026): a new business has nothing saved until it continues */}
-              <p className="wiz-footer-note">{step === 0 && !businessId ? "Nothing is saved until you continue." : ""}</p>
+              <p className="wiz-footer-note">{step === 0 && !businessId ? "Nothing is saved until you continue." : headerSaved}</p>
               <div className="wiz-footer-right">
                 {/* Step 1 has nothing before it: a new business offers Cancel there; an existing one hides Back (UI-30). */}
                 {step === 0 && !businessId ? (

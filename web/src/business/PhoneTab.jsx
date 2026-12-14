@@ -1,4 +1,4 @@
-// One business's page, Phone & integrations tab. Moved from BusinessDetails.jsx unchanged (BIZ-30); the page shell passes
+// One business's page, Phone and integrations tab. Moved from BusinessDetails.jsx unchanged (BIZ-30); the page shell passes
 // what it worked out from business_detail.
 import { Pill } from "../OwnerOverview";
 import { formatDateTime } from "../ownerFormat";
@@ -50,7 +50,7 @@ export default function PhoneTab({ data, setupData, phone, esc, can, businessId,
             ["Lead sources", Object.entries(setupData.integrations.lead_sources || {})
               .filter(([, on]) => on).map(([k]) => ({ meta: "Meta", website: "Website", google: "Google" })[k]).join(", ")],
           ]} />
-        ) : <Empty>Phone & integrations step not completed yet.</Empty>}
+        ) : <Empty>Phone and integrations step not completed yet.</Empty>}
       </Card>
 
       {/* the fallback number is the Phone numbers card's last row; without the card (an older server) it stays a line */}
