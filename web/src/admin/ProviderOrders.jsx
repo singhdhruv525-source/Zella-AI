@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked } from "./numberOrders";
+import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked, testLineView } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
@@ -15,6 +15,8 @@ const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${D
 
 export default function ProviderOrders({ me, say = () => {}, errors = true }) {
   const data = useLoad(() => callOwnerFunction("provider_overview"), []);
+  const line = useLoad(() => callOwnerFunction("test_line_get"), []);
+  const [finding, setFinding] = useState(false);
   const [dialog, setDialog] = useState(null);
   const manage = can(me, "telephony.manage");
   const owner = isPlatformOwner(me);
@@ -33,6 +35,13 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
           <>
             <Facts rows={[["Telnyx key", o.telnyx ? "Added" : "Not added"], ["Vapi key", o.vapi ? "Added" : "Not added"],
               ["Number orders", o.enabled ? "On" : "Off"], ["Bought numbers added to Vapi", o.vapiImport ? "Yes" : "No, the Vapi credential for Telnyx isn't set"]]} />
+            {line.loading ? <p className="op-muted" role="status">Checking the Zella Voice test line…</p> : <TestLine view={testLineView(line.error ? null : line.data, { owner })} busy={finding}
+              onFind={async () => {
+                setFinding(true);
+                try { await callOwnerFunction("test_line_find"); say("Found. The test line is recorded."); line.reload(); data.reload(); }
+                catch (e) { say(e.message); }
+                finally { setFinding(false); }
+              }} />}
             {blocked && <NotAvailable title="Not connected yet" tip="Number ordering switch (number_orders_enabled)">{blocked} Until then nothing is bought, released or sent to a provider.</NotAvailable>}
             <DataTable rows={o.orders} empty="No number orders yet." columns={[
               ["Number", (r) => r.e164], ["Order", (r) => KIND[r.kind]], ["For", (r) => r.business_name ?? "None"],
@@ -100,6 +109,16 @@ function ResolveDialog({ order, onClose, onDone }) {
         </>}
       </div>
     </ReasonConfirm>
+  );
+}
+
+// Zella Voice's own setup test line (owner, 14 Dec 2026): found in Vapi by its name; never a business's number.
+function TestLine({ view, busy, onFind }) {
+  return (
+    <div className="ao-actions" style={{ alignItems: "center", margin: "var(--zella-space-3) 0" }}>
+      <span><strong>Zella Voice test line</strong> <Pill tone={view.tone}>{view.word}</Pill><br /><span className="op-muted">{view.detail}</span></span>
+      {view.action && <button type="button" className="owner-secondary-button" onClick={onFind} disabled={busy}>{busy ? "Finding…" : view.action}</button>}
+    </div>
   );
 }
 

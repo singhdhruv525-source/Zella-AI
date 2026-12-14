@@ -72,7 +72,7 @@ const request = (d: ReturnType<typeof db>, kind = "purchase", e164 = "+141555501
   run(d, "number_order_request", { kind, e164, reason: "New front desk line", confirm: CONFIRM_WORD[kind], key: KEY }) as Promise<{ order: Json }>;
 
 Deno.test("every provider action needs a permission index.ts checks", () => {
-  assertEquals(Object.keys(PROVIDER_PERMISSIONS).sort(), ["number_order_cancel", "number_order_decide", "number_order_request", "number_order_resolve", "number_search", "provider_errors", "provider_overview"]);
+  assertEquals(Object.keys(PROVIDER_PERMISSIONS).sort(), ["number_order_cancel", "number_order_decide", "number_order_request", "number_order_resolve", "number_search", "provider_errors", "provider_overview", "test_line_find", "test_line_get"]);
   // the owner or the partner decides, whatever their admin role; the database checks it (sql/zella_number_order_approvers.sql)
   assertEquals(PROVIDER_PERMISSIONS.number_order_decide, "businesses.view");
   assertEquals(PROVIDER_PERMISSIONS.number_order_resolve, "businesses.view");
@@ -271,6 +271,66 @@ Deno.test("the overview never returns a key", async () => {
   const s = JSON.stringify(o);
   assert(!s.includes("test-telnyx") && !s.includes("test-vapi") && !s.includes("cred_test"));
   assertEquals((o as Json).connected, true);
+});
+
+// ---- Zella Voice's own setup test line (owner, 14 Dec 2026), found in Vapi by its name ----
+function ldb(credential = "") {
+  const calls: [string, Json][] = [];
+  const admin = {
+    from: () => ({ select: () => ({ eq: (_c: string, key: string) => ({ maybeSingle: async () => ({ data: { value: key === "vapi_telnyx_credential_id" ? credential : true }, error: null }) }) }) }),
+    rpc: async (fn: string, args: Json) => { calls.push([fn, args]); return { data: fn === "zella_test_line_record" ? { e164: args.p_e164, vapi_linked: true, credential_known: true } : null, error: null }; },
+  } as unknown as SupabaseClient;
+  return { admin, calls };
+}
+const findLine = (d: ReturnType<typeof ldb>, e = env()) => providerHandlers(d.admin, {}, kit, "admin-user", "zella_owner", { env: e, fetch: onlyFake }).handlers.test_line_find() as Promise<Json>;
+
+Deno.test("test line: found in Vapi by its exact name, recorded with the saved Telnyx key's id", async () => {
+  reset(); const d = ldb();
+  answer = (m, p) => m === "GET" && p.startsWith("/vapi/phone-number") ? Response.json([
+    { id: "pn_other", provider: "telnyx", number: "+14155550100", name: "Some business", credentialId: "cred_tx" },
+    { id: "pn_line", provider: "telnyx", number: "+13159161886", name: "Zella Voice test line", credentialId: "cred_tx" }]) : new Response("no", { status: 404 });
+  const out = await findLine(d);
+  assertEquals(out.e164, "+13159161886");
+  assertEquals(d.calls, [["zella_test_line_record", { p_actor: "admin-user", p_e164: "+13159161886", p_vapi_phone_number_id: "pn_line", p_credential_id: "cred_tx" }]]);
+  assertEquals(seen.map((x) => x.method), ["GET"]);
+});
+
+Deno.test("test line: none, or more than one, with that name is said in words and nothing is recorded", async () => {
+  for (const list of [[], [{ id: "a", provider: "telnyx", number: "+13159161886", name: "Zella Voice test line", credentialId: "c" }, { id: "b", provider: "telnyx", number: "+13159161887", name: "Zella Voice test line", credentialId: "c" }]]) {
+    reset(); const d = ldb();
+    answer = () => Response.json(list);
+    const err = await assertRejects(() => findLine(d), InputError);
+    assert(err.message.includes("Zella Voice test line"), err.message); assertEquals(d.calls.length, 0);
+  }
+});
+
+Deno.test("test line: a refusal from the database is said for this screen (not as a number order)", async () => {
+  reset();
+  const admin = { rpc: async () => ({ data: null, error: { message: "OWNER_REQUIRED" } }), from: () => ({}) } as unknown as SupabaseClient;
+  answer = () => Response.json([{ id: "pn_line", provider: "telnyx", number: "+13159161886", name: "Zella Voice test line", credentialId: "c" }]);
+  const err = await assertRejects(() => providerHandlers(admin, {}, kit, "admin-user", "read_only_admin", { env: env(), fetch: onlyFake }).handlers.test_line_find() as Promise<unknown>, InputError);
+  assertEquals([err.message, (err as InputError).status], ["Only a Zella Voice owner can record the test line.", 403]);
+});
+
+Deno.test("test line: without the Vapi key nothing is asked", async () => {
+  reset(); const d = ldb();
+  const err = await assertRejects(() => findLine(d, env({ VAPI_API_KEY: "" })), InputError);
+  assertEquals((err as InputError).status, 409); assertEquals([seen.length, d.calls.length], [0, 0]);
+});
+
+Deno.test("a bought number is added to Vapi with the key id learned from the test line when the secret isn't set", async () => {
+  reset(); const d = db();
+  // the stand-in answers every setting read with true, so the learned id is set through VAPI_TELNYX_CREDENTIAL_ID being empty
+  // and the database's vapi_telnyx_credential_id (read by its own key)
+  const admin = d.admin as unknown as { from: (t: string) => unknown };
+  const orig = admin.from;
+  admin.from = (t: string) => t === "platform_settings" ? ({ select: () => ({ eq: (_c: string, key: string) => ({ maybeSingle: async () => ({ data: { value: key === "vapi_telnyx_credential_id" ? "cred_learned" : true }, error: null }) }) }) }) : (orig as (t: string) => unknown)(t);
+  await request(d);
+  answer = (_m, p) => p === "/telnyx/number_orders" ? Response.json({ data: { id: "ord_1", status: "success", phone_numbers: [{ id: "pn_1", phone_number: "+14155550123" }] } })
+    : p === "/vapi/phone-number" ? Response.json({ id: "vapi_1" }) : new Response("no", { status: 404 });
+  const { order } = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }, "zella_owner", env({ VAPI_TELNYX_CREDENTIAL_ID: "" })) as { order: Json };
+  assertEquals(order.vapi_phone_number_id, "vapi_1");
+  assertEquals((seen.find((x) => x.path === "/vapi/phone-number")!.body as Json).credentialId, "cred_learned");
 });
 
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });

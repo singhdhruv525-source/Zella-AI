@@ -25,6 +25,8 @@ export const PROVIDER_PERMISSIONS: Record<string, string> = {
   number_order_cancel: "telephony.manage",
   number_order_resolve: "businesses.view",
   provider_errors: "telephony.manage",
+  test_line_find: "businesses.view",   // the database decides: the owner or the partner (sql/zella_test_line.sql)
+  test_line_get: "businesses.view",
 };
 
 export const NOT_CONNECTED = "Not connected yet. Buying and releasing numbers starts once the Telnyx and Vapi keys are added and a Zella Voice owner switches number orders on.";
@@ -32,6 +34,7 @@ export const ORDERS_OFF = "Number orders are switched off. A Zella Voice owner s
 // What the admin types to confirm. The server checks it too, so a script can't skip it.
 export const CONFIRM_WORD: Record<string, string> = { purchase: "BUY", release: "RELEASE" };
 export const PROVIDER_TIMEOUT_MS = 10_000;
+export const TEST_LINE_NAME = "Zella Voice test line";
 
 const DEFAULT_TELNYX = "https://api.telnyx.com/v2";
 const DEFAULT_VAPI = "https://api.vapi.ai";
@@ -72,6 +75,7 @@ const REFUSALS: Record<string, [string, number]> = {
   KEY_REQUIRED: ["Something went wrong preparing the order. Close the dialog and try again.", 400],
   KEY_REUSED: ["Something went wrong preparing the order. Close the dialog and try again.", 409],
   INVALID_NUMBER: ["Enter the number with its country code, like +15551234567.", 400],
+  INVALID_ID: ["Vapi sent an id that can't be used. Nothing was recorded.", 502],
   INVALID_KIND: ["Choose buy or release.", 400],
   BUSINESS_NOT_FOUND: ["That business wasn't found.", 404],
   ALREADY_OURS: ["Zella Voice already has this number.", 409],
@@ -115,6 +119,13 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return data as Json;
   };
 
+  // the saved Telnyx key's id in Vapi: the secret when set, else the one learned from the test line (sql/zella_test_line.sql)
+  const vapiCredential = async (): Promise<string> => {
+    if (cfg.vapiCredentialId) return cfg.vapiCredentialId;
+    const { data, error } = await admin.from("platform_settings").select("value").eq("key", "vapi_telnyx_credential_id").maybeSingle();
+    if (error) throw error;
+    return typeof data?.value === "string" ? data.value.trim().slice(0, 100) : "";
+  };
   const enabled = async () => {
     const { data, error } = await admin.from("platform_settings").select("value").eq("key", "number_orders_enabled").maybeSingle();
     if (error) throw error;
@@ -150,7 +161,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const orders = await rpc("zella_number_orders_list", { p_actor: userId, p_limit: 50 });
     return {
       telnyx: Boolean(cfg.telnyxKey), vapi: Boolean(cfg.vapiKey), connected, enabled: await enabled(),
-      vapiImport: Boolean(cfg.vapiCredentialId), orders, you: userId, confirmWords: CONFIRM_WORD,
+      vapiImport: Boolean(await vapiCredential()), orders, you: userId, confirmWords: CONFIRM_WORD,
     };
   };
 
@@ -205,9 +216,10 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         ? "Telnyx accepted the order and is still processing it. Check the Telnyx dashboard, then record the outcome."
         : "Telnyx's answer couldn't be read. Check the Telnyx dashboard, then record the outcome." }];
     }
-    if (!cfg.vapiCredentialId) return ["completed", { ...out, error: "Bought at Telnyx, but not linked to the AI receptionist yet because the voice connection for Telnyx numbers isn't set up. Link the number once it is." }];
+    const credentialId = await vapiCredential();
+    if (!credentialId) return ["completed", { ...out, error: "Bought at Telnyx, but not linked to the AI receptionist yet because the voice connection for Telnyx numbers isn't set up. Link the number once it is." }];
     try {
-      const v = await send("vapi", "/phone-number", { method: "POST", body: JSON.stringify({ provider: "telnyx", number: o.e164, credentialId: cfg.vapiCredentialId, name: `Zella Voice ${o.e164}` }) });
+      const v = await send("vapi", "/phone-number", { method: "POST", body: JSON.stringify({ provider: "telnyx", number: o.e164, credentialId, name: `Zella Voice ${o.e164}` }) });
       if (!v.ok) return ["completed", { ...out, error: `Bought at Telnyx, but adding it to Vapi failed (${providerMessage(v.body, v.status)})` }];
       return ["completed", { ...out, vapiId: clip(v.body.id, 100) }];
     } catch (e) {
@@ -318,7 +330,36 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return out;
   };
 
+  // ---- Zella Voice's own setup test line (owner, 14 Dec 2026): the number imported in Vapi as "Zella Voice test line".
+  // Found by that exact name; recorded with the saved Telnyx key's id Vapi keeps on it, so numbers bought later are added
+  // to Vapi without anyone copying an id. The database checks the owner or the partner.
+  const test_line_find = async () => {
+    if (!cfg.vapiKey) throw new InputError("Not connected yet. The Vapi key isn't added on the server.", 409);
+    let r;
+    try { r = await send("vapi", "/phone-number?limit=100"); }
+    catch (e) { if (e instanceof ProviderLost) throw new InputError(`${e.message}. Nothing was recorded; try again.`, 502); throw e; }
+    if (!r.ok || r.unreadable || !Array.isArray(r.body)) throw new InputError(`Vapi didn't list its phone numbers (${providerMessage(r.body as Json, r.status)}). Nothing was recorded.`, 502);
+    const lines = (r.body as unknown as Json[]).filter((n) => n.provider === "telnyx" && n.name === TEST_LINE_NAME);
+    if (lines.length !== 1) {
+      throw new InputError(lines.length ? `Vapi has ${lines.length} numbers named ${TEST_LINE_NAME}. Rename the extra ones in Vapi, then try again.`
+        : `Vapi has no Telnyx number named ${TEST_LINE_NAME}. Import the test line in Vapi with that label, then try again.`, 409);
+    }
+    const line = lines[0];
+    const { data, error } = await admin.rpc("zella_test_line_record", { p_actor: userId, p_e164: clip(line.number, 20), p_vapi_phone_number_id: clip(line.id, 100), p_credential_id: clip(line.credentialId, 100) });
+    if (error) {
+      const m = String(error.message ?? "");
+      if (m.includes("OWNER_REQUIRED")) throw new InputError("Only a Zella Voice owner can record the test line.", 403);
+      if (m.includes("NUMBER_IN_USE")) throw new InputError(`${clip(line.number, 20)} belongs to a business, so it can't be the test line. Nothing was recorded.`, 409);
+      if (m.includes("INVALID_NUMBER")) throw new InputError("The test line in Vapi isn't a US number. Nothing was recorded.", 409);
+      if (m.includes("INVALID_ID")) throw new InputError(REFUSALS.INVALID_ID[0], 502);
+      throw error;
+    }
+    return data as Json;
+  };
+  const test_line_get = async () => (await rpc("zella_test_line_get", { p_actor: userId })) ?? { e164: null };
+
   const handlers: Record<string, () => Promise<unknown>> = {
+    test_line_find, test_line_get,
     provider_overview, number_search, number_order_request, number_order_decide, number_order_cancel, number_order_resolve, provider_errors,
   };
   // Every order step is audited by its database function, in the same transaction, so nothing is added here.
