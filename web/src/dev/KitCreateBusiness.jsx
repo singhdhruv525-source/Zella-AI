@@ -11,6 +11,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
+import { AVAILABLE, Steps } from "./KitNumbers.jsx";
 
 const GROUPS = [
   ["Business", [["business", "Business"]]],
@@ -194,7 +195,7 @@ export function KitCreatePlan() {
 const REVIEW = [
   ["Business", "Example Rivera Plumbing · Plumbing · Eastern Time (New York)", "done"],
   ["Owner and verification", "Daniel Rivera, invitation sent. Photo ID not uploaded", "attention"],
-  ["Phone and integrations", "New Zella Voice number, Google Calendar connected", "done"],
+  ["Phone and integrations", "New Zella Voice number +1 (415) 555 0142: approved and bought. Google Calendar connected", "done"],
   ["AI receptionist", "Riley: greeting, 3 services, 5 questions and answers", "done"],
   ["Hours and services", "Mon to Fri 8 AM to 6 PM, Sat 9 AM to 1 PM", "done"],
   ["Team", "2 staff invited", "done"],
@@ -231,6 +232,107 @@ export function KitCreateReview() {
         </ul>
         <Footer left="Saved just now." secondary={<Button variant="outline"><Icon name="arrow_back" size="sm" /> Back</Button>}
           primary={<Button disabled title="Upload the required documents first">Finish setup</Button>} />
+      </section>
+    </Frame>
+  );
+}
+
+// ---------- 4 and 5. Phone and integrations: the number is chosen, ordered and checked inside setup (the owner, 14 Dec
+// 2026: "these screens should be also built in create business"). Same order flow and steps as the business page's
+// Phone tab (KitNumbers.jsx): a second Zella Voice owner approves every purchase; setup can carry on meanwhile.
+const PHONE_STATES = { business: "done", owner: "done" };
+function PhoneHead({ mode }) {
+  return (
+    <>
+      <CardHeader className="tw:py-5">
+        <div className="tw:text-sm tw:text-muted-foreground">Step 3 of {COUNT}</div>
+        <CardTitle><h1 className="tw:m-0 tw:text-xl tw:font-semibold">Phone and integrations</h1></CardTitle>
+        <CardDescription>The number callers reach the AI receptionist on, and where calls go when it can't take them.</CardDescription>
+      </CardHeader>
+      <Row label="Phone setup" hint="Every business gets its own Zella Voice number, never shared">
+        <div role="radiogroup" aria-label="Phone setup" className="tw:grid tw:gap-2 tw:sm:grid-cols-2">
+          {[["new", "New Zella Voice number", "Customers call a new number"], ["forward", "Keep their number", "Their calls are forwarded to a Zella Voice number"]].map(([k, t, d]) => (
+            <button key={k} type="button" role="radio" aria-checked={mode === k}
+              className={`tw:flex tw:flex-col tw:gap-0.5 tw:rounded-[var(--zella-radius-lg)] tw:p-3 tw:text-left ${mode === k ? "tw:border-2 tw:border-[var(--zella-primary)]" : "tw:border tw:border-[var(--zella-border)]"}`}>
+              <span className="tw:text-sm tw:font-medium">{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span>
+            </button>
+          ))}
+        </div>
+      </Row>
+    </>
+  );
+}
+function NumberPicker({ forwardTo }) {
+  return (
+    <Row label={forwardTo ? "Zella Voice number to forward to" : "Pick a number"} hint="Free numbers at Telnyx that take calls and texts. Nothing is bought until a second Zella Voice owner approves.">
+      <div className="tw:flex tw:flex-col tw:gap-3">
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+          <Input defaultValue="415" inputMode="numeric" className="tw:w-24" aria-label="Area code" />
+          <Button variant="outline"><Icon name="search" size="sm" /> Search area code</Button>
+        </div>
+        <div role="radiogroup" aria-label="Free numbers" className="tw:flex tw:flex-col tw:divide-y tw:rounded-[var(--zella-radius-control)] tw:border">
+          {AVAILABLE.slice(0, 3).map(([n, place, price], i) => (
+            <label key={n} className={`tw:flex tw:min-h-11 tw:cursor-pointer tw:items-center tw:gap-3 tw:px-3 tw:py-2 ${i === 0 ? "tw:bg-[var(--zella-subtle)]" : ""}`}>
+              <input type="radio" name={forwardTo ? "fwdpick" : "newpick"} defaultChecked={i === 0} className="tw:size-4 tw:accent-[var(--zella-live)]" />
+              <span className="tw:min-w-0 tw:flex-1 tw:text-sm"><span className="tw:block tw:font-medium tw:tabular-nums">{n}</span><span className="tw:text-muted-foreground">{place}</span></span>
+              <span className="tw:text-sm tw:text-muted-foreground">{price}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </Row>
+  );
+}
+const RestRows = () => (
+  <>
+    <Row label="Fallback number" hint="Where calls go when the AI receptionist can't take them. A line a person answers."><Input aria-label="Fallback number" placeholder="(555) 555-0150" /></Row>
+    <Row label="Calendar" hint="Optional"><Select label="Calendar" value="Google Calendar" /></Row>
+  </>
+);
+
+export function KitCreatePhoneNew() {
+  return (
+    <Frame head={<TopSteps title="Example Rivera Plumbing" line="Plumbing · Saved just now" states={PHONE_STATES} current="integrations" />}>
+      <section className="tw:flex tw:flex-col">
+        <PhoneHead mode="new" />
+        <NumberPicker />
+        <Row label="Number status" hint="Each step is recorded with who did it">
+          <Steps steps={[
+            ["Picked", "+1 (415) 555 0142, $1.00 a month at Telnyx", "done"],
+            ["Waiting for approval", "Sent to the Zella Voice owners on Overview, Needs you", "current"],
+            ["Bought, linked and assigned", "Added to the AI receptionist and to this business", "todo"],
+          ]} />
+          <p className="tw:m-0 tw:mt-3 tw:text-sm tw:text-muted-foreground">You can carry on with setup while it's approved. Finishing setup waits for the number.</p>
+        </Row>
+        <RestRows />
+        <Footer left="Number asked for. The rest isn't saved yet." secondary={<Button variant="outline"><Icon name="arrow_back" size="sm" /> Back</Button>}
+          primary={<Button>Save and continue <Icon name="arrow_forward" size="sm" /></Button>} />
+      </section>
+    </Frame>
+  );
+}
+
+export function KitCreatePhoneForward() {
+  return (
+    <Frame head={<TopSteps title="Example Rivera Plumbing" line="Plumbing · Saved just now" states={PHONE_STATES} current="integrations" />}>
+      <section className="tw:flex tw:flex-col">
+        <PhoneHead mode="forward" />
+        <Row label="Their number" hint="The number customers already call">
+          <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2"><Input aria-label="Their number" defaultValue="(555) 555-0120" /><Select label="Forward calls" value="Always" /></div>
+        </Row>
+        <NumberPicker forwardTo />
+        <Row label="Forwarding" hint="Go live waits until a test call proves it works">
+          <Steps steps={[
+            ["Zella Voice number", "+1 (415) 555 0142 picked, waiting for approval", "current"],
+            ["Instructions to the owner", "Emailed once the number is bought: the codes for their phone company", "todo"],
+            ["Owner turns on forwarding", "At their phone company", "todo"],
+            ["Test call passed", "A setup test call to their own number; then forwarding is verified", "todo"],
+          ]} />
+          <p className="tw:m-0 tw:mt-3 tw:text-sm tw:text-muted-foreground">Finishing setup waits for the Zella Voice number; forwarding can be verified after. The business's Phone tab and Overview show what's still open.</p>
+        </Row>
+        <RestRows />
+        <Footer left="Number asked for. The rest isn't saved yet." secondary={<Button variant="outline"><Icon name="arrow_back" size="sm" /> Back</Button>}
+          primary={<Button>Save and continue <Icon name="arrow_forward" size="sm" /></Button>} />
       </section>
     </Frame>
   );

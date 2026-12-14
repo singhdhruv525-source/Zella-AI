@@ -18,7 +18,7 @@ import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { Facts, H2 } from "./KitBusinessTabs2.jsx";
 
 // One step list for a number's way to live: done, current or to do, each with a word (UX-14)
-function Steps({ steps }) {
+export function Steps({ steps }) {
   return (
     <ol className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:p-0">
       {steps.map(([title, detail, state], i) => (
@@ -54,7 +54,7 @@ const Banner = ({ icon, tone, title, line, action }) => (
   </Card>
 );
 
-const AVAILABLE = [
+export const AVAILABLE = [
   ["+1 (415) 555 0142", "San Francisco, CA", "$1.00 a month"],
   ["+1 (415) 555 0167", "San Francisco, CA", "$1.00 a month"],
   ["+1 (415) 555 0188", "San Francisco, CA", "$1.00 a month"],
