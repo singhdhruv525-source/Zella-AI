@@ -8,7 +8,9 @@
 --      business type and kinds of text the screen offers; a 9 digit tax ID, kept as NN-NNNNNNN; offers and promotions
 --      refused at launch, MARKETING_NOT_AVAILABLE; a sample text that names the business and says STOP). With
 --      ask_to_submit it needs every detail (TEXTING_DETAILS_INCOMPLETE) and then locks them until a decision
---      (TEXTING_REQUEST_OPEN). Marks step 3's Texting registration part saved ("texting").
+--      (TEXTING_REQUEST_OPEN). Marks step 3's Texting registration part saved ("texting"). The saved tax ID is kept, in
+--      the same locked save, when the input has no tax_id key or keep_tax_id is true (a yes or no, INVALID_INPUT
+--      otherwise); an explicit empty tax_id clears it.
 --   3. zella_admin_texting_request_decide(business, approve, reason) (new, signed in admins with comms.manage who may
 --      approve): a second Zella Voice owner approves or declines (a reason needed); never the one who asked
 --      (SECOND_PERSON_REQUIRED). Approval means "send it to Telnyx"; until the submission is built behind its switch, the
@@ -74,6 +76,13 @@ begin
   if not found then raise exception 'NOT_FOUND'; end if;
   select * into d from public.texting_registration_details where business_id = p_business_id for update;
   if d.request_status in ('waiting_approval', 'approved_to_submit') then raise exception 'TEXTING_REQUEST_OPEN'; end if;
+  -- the saved tax ID is kept here, under the row lock above, when the input has no tax_id or says keep_tax_id (the
+  -- screen shows only its last 4 digits): no read and send back, so a replace saved meanwhile is never undone. An
+  -- explicit empty tax_id clears it
+  if (p_input ? 'keep_tax_id') and jsonb_typeof(p_input -> 'keep_tax_id') <> 'boolean' then raise exception 'INVALID_INPUT'; end if;
+  if not (p_input ? 'tax_id') or coalesce((p_input ->> 'keep_tax_id')::boolean, false) then
+    v_tax := replace(coalesce(d.tax_id, ''), '-', '');
+  end if;
   if v_type is not null and v_type not in ('sole_proprietor', 'llc', 'corporation', 'partnership', 'nonprofit') then raise exception 'TEXTING_DETAILS_INVALID'; end if;
   if v_tax <> '' and v_tax !~ '^[0-9]{9}$' then raise exception 'TAX_ID_INVALID'; end if;
   select coalesce(array_agg(distinct x), '{}') into v_uses from jsonb_array_elements_text(coalesce(p_input -> 'use_cases', '[]'::jsonb)) x;

@@ -73,6 +73,10 @@ refusals after
 keeps after
 chk "once turned off, Reply to text messages can't be turned on again" "$(save "$OLD" Ava professional '["answer_calls"]' '[]' '') / $(save "$OLD" Ava professional '["answer_calls","handle_sms"]' '[]' '')" "$OLD / CAPABILITY_NOT_AVAILABLE"
 
+# the archive gone while the file's zella_setup_save_receptionist is still in place: the rollback refuses, never looks done
+. "$REPO/tests/lib/rollback_archive_missing.sh"
+rollback_archive_missing_checks "$RB" zella_receptionist_save_rules 'public.zella_setup_save_receptionist(uuid, uuid, jsonb, jsonb)'
+rollback_archive_changed_check "$RB" zella_receptionist_save_rules 'public.zella_setup_save_receptionist(uuid, uuid, jsonb, jsonb)'
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"

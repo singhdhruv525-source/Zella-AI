@@ -3870,16 +3870,22 @@ text messages" newly turned on (`CAPABILITY_NOT_AVAILABLE`, `COM-12`). Transfer 
 
 **Step 3 in parts (D-302; `sql/zella_setup_parts.sql`, built, not applied).** The Phone number group's steps are Phone
 number, Texting registration and Connections. `zella_setup_save_integrations` takes the part saved and marks it
-(`integrations`, `connections`); Connections carries the spam settings; a save with no part works as before.
+(`integrations`, `connections`); Connections carries the spam settings; the Phone number part must carry the yes or
+no to "Will this business text its customers?" (`texts_customers`), and a save without it keeps the saved answer; a
+save with no part works as before.
 
 **Texting registration (D-303; `sql/zella_texting_details.sql`, built, not applied).** `texting_registration_details`
 (private, row security on) holds the 10DLC details and the request: draft, waiting for approval, approved to submit,
 declined. `zella_setup_save_texting` (server only) checks and saves them, and with ask_to_submit needs every detail and
-locks them. `zella_admin_texting_request_decide` (comms.manage and an approver, never the one who asked) decides.
-Nothing is sent to Telnyx yet; `texting_registrations` keeps the phone networks' answers as before. The setup reads
-(`setup_load`, `business_detail`, both `businesses.view`) return the tax ID only as saved or not and its last 4 digits
-(PRV-2); a save without a new tax ID keeps the saved one (the edge function sends it again: `texting.ts`
-`keepSavedTaxId`). The form is offered only when `texting_registration_details` can be read.
+locks them: the legal name and address, the business type, the tax ID (not for a sole proprietor), the kinds of texts,
+how customers agree and a sample text. The website goes with the registration when the business has one; it is
+optional in step 1, so it is not required. The saved tax ID never goes back to the screen whole: the setup reads
+(`setup_load`, `business_detail`, both `businesses.view`) return it only as saved or not and its last 4 digits (PRV-2).
+A save keeps it, under the same row lock, when the input has no `tax_id` or `keep_tax_id` is true (the edge function
+sends `keep_tax_id` when no new tax ID was typed), and an explicit empty `tax_id` clears it. The form is offered only
+when `texting_registration_details` can be read. `zella_admin_texting_request_decide` (comms.manage and an approver,
+never the one who asked) decides. Nothing is sent to Telnyx yet; `texting_registrations` keeps the phone networks'
+answers as before.
 
 | Concern | Requirement |
 |---|---|

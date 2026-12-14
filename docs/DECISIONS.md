@@ -1727,14 +1727,17 @@ which were under "More settings"). Each part saves on its own: `zella_setup_save
 it saved ("integrations" or "connections"), Connections carrying the spam settings; a save with no part (an older
 screen) works as before (`sql/zella_setup_parts.sql`, built, not applied). On/off switches there are coral (the
 palette). Phone number stays marked optional for now: making it required would change where existing drafts reopen;
-finishing setup still needs the number and the fallback number (agent's call, named to the owner).
+finishing setup needs no Zella Voice number, only a valid fallback number saved (E.164, not the forwarded
+line; `finishBlockers` and `setupProblems`, REQ-BIL-34) (agent's call, named to the owner).
 _(14 Dec 2026; Decided; rules: ARC-2, UX-7, UX-14; built, not applied)_
 
 ### D-303
 
 **Create Business step 3, Texting registration, part 1 (owner, 14 Dec 2026: "you build 10dlc in step 3"; "You won't
 need to log in to Telnyx for each business"; approved mock-up create-texting).** The details US phone networks need
-(10DLC, `COM-10`) are collected in setup: legal name, address and website from step 1; business type and tax ID; the
+(10DLC, `COM-10`) are collected in setup: legal name and address from step 1, and the website from step 1 when the
+business has one (it is optional there, and a business without a website still registers, so asking to submit doesn't
+need it); business type and tax ID; the
 kinds of texts (appointments, replies, missed call texts; offers and promotions refused at launch, `COM-2`); how
 customers agree and a sample text, written for the business and checked to name it and say STOP (`COM-7`). They live in
 a new private table, `texting_registration_details` (row security on, nothing granted to signed in people; the tax ID

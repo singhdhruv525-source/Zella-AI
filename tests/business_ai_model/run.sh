@@ -108,6 +108,15 @@ chk "and it is audited" "$(q "select count(*) from public.audit_logs where actio
 out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
 [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "the rollback refuses repeatable read" || bad "rollback at repeatable read: ${out:0:160}"
 chk "nothing undone at repeatable read" "$(q "select to_regclass('public.business_ai_models') is not null")" t
+# an archived definition changed since: refused, never executed (CodeAnt 4921390861)
+. "$REPO/tests/lib/rollback_archive_missing.sh"
+rollback_archive_changed_check "$RB" zella_business_ai_model 'public.zella_assistant_config(uuid)'
+# the archived function gone since the file (here renamed away, so its grants come back with it): drift, never recreated
+q "alter function public.zella_assistant_config(uuid) rename to zella_assistant_config_hidden_by_test" > /dev/null
+out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+[[ "$out" == *ROLLBACK_DRIFT* ]] && ok "the rollback stops on an archived function dropped since (ROLLBACK_DRIFT)" || bad "dropped function: $(echo "$out" | grep -m1 -E 'ERROR|ROLLBACK_')"
+chk "the dropped function is not recreated" "$(q "select to_regprocedure('public.zella_assistant_config(uuid)') is null")" t
+q "alter function public.zella_assistant_config_hidden_by_test(uuid) rename to zella_assistant_config" > /dev/null || bad "the test could not put zella_assistant_config back"
 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1 && "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1 \
   && ok "rolls back twice" || bad "rollback $("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1 | tail -1)"
 chk "zella_assistant_config is exactly as before" "$(cfg_md5)" "$base_cfg"

@@ -12,12 +12,13 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$
-declare a record; v_now text; v_live text := md5(pg_get_functiondef(to_regprocedure('public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)')));
+declare a record; v_now text; v_gone boolean; v_live text := md5(pg_get_functiondef(to_regprocedure('public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)')));
 begin
   -- this file's save is live but its archived original is gone: nothing to restore it from (CodeAnt on #833)
-  if (to_regclass('public.zella_function_archive') is null
-      or not exists (select 1 from public.zella_function_archive where migration = 'zella_owner_save_rules'))
-     and v_live = 'bae7c21e1931b1cef97c80b2ce557b77' then
+  -- (two steps: one query naming a missing table fails before it runs, so the table is checked first)
+  if to_regclass('public.zella_function_archive') is null then v_gone := true;
+  else v_gone := not exists (select 1 from public.zella_function_archive where migration = 'zella_owner_save_rules'); end if;
+  if v_gone and v_live = 'bae7c21e1931b1cef97c80b2ce557b77' then
     raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived owner save is missing; nothing was undone';
   end if;
   if to_regclass('public.zella_function_archive') is null then return; end if;

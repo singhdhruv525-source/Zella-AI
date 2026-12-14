@@ -14,7 +14,7 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$
-declare a record; v_n bigint;
+declare a record; v_n bigint; v_now text;
 begin
   if to_regclass('public.business_ai_models') is not null then
     -- locked before counting and held to commit, so no save can land between the check and the drop (bounded by
@@ -27,9 +27,17 @@ begin
   end if;
   if to_regclass('public.zella_function_archive') is not null then
     for a in select * from public.zella_function_archive where migration = 'zella_business_ai_model' loop
-      if md5(pg_get_functiondef(to_regprocedure(a.signature))) not in ('c7a61f718834af4aa822f26e294d1f14', '6d603e06934a166a52d2d3be94b254ea', a.definition_md5) then
+      -- the archived text is exactly what was archived, or it is never executed (CodeAnt 4921390861)
+      if md5(a.definition) is distinct from a.definition_md5 then
+        raise exception 'ROLLBACK_ARCHIVE_CHANGED: the archived % was changed; nothing was undone', a.signature;
+      end if;
+      -- a function dropped since (v_now null) is drift too: never recreated below
+      v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
+      if v_now is null or v_now not in ('c7a61f718834af4aa822f26e294d1f14', '6d603e06934a166a52d2d3be94b254ea', a.definition_md5) then
         raise exception 'ROLLBACK_DRIFT: % changed after zella_business_ai_model; nothing was undone', a.signature;
       end if;
+    end loop;
+    for a in select * from public.zella_function_archive where migration = 'zella_business_ai_model' loop
       execute a.definition;
     end loop;
     delete from public.zella_function_archive where migration = 'zella_business_ai_model';

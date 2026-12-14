@@ -5,7 +5,8 @@
 --   "connections". A part Connections without spam settings, or an unknown part, is refused (INVALID_INPUT). A save with
 --   no part (an older screen) works exactly as before. The ladder still moves only when the spam settings are saved.
 --   The answer to "Will this business text its customers?" (texts_customers) is saved with the choices and must be a
---   yes or no (INVALID_INPUT); it decides whether step 3 shows Texting registration (owner, 14 Dec 2026).
+--   yes or no (INVALID_INPUT), which the Phone number part must carry; a save without it (Connections, or an older
+--   screen) keeps the saved answer. It decides whether step 3 shows Texting registration (owner, 14 Dec 2026).
 -- Needs sql/zella_phone_save_rules.sql first (VERSION_MISMATCH otherwise). Who can do what after it: unchanged.
 -- The replaced function must be exactly the version this file was written against, or already this file's; otherwise
 -- VERSION_MISMATCH. It is archived first (zella_function_archive). Safe to run twice. Read committed, under the
@@ -26,7 +27,7 @@ do $$ begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_us_destination_problem(text)') is null then raise exception 'VERSION_MISMATCH: zella_us_destination_problem is missing'; end if;
   if to_regprocedure('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('f76335c0bfb7d446928c4e8f7853ac08', '9cddc2e2b038d04ef0b00f3b6c49a240') then
+     or md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('f76335c0bfb7d446928c4e8f7853ac08', 'c55dd14a6a0ef5c3cd73348dcad0d353') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_integrations is missing or not the version this file was written against';
   end if;
 end $$;
@@ -56,7 +57,9 @@ begin
   end if;
   -- "Will this business text its customers?" (owner, 14 Dec 2026): a yes or no, saved with the phone choices; it decides
   -- whether step 3 shows Texting registration (zella_setup_save_texting refuses to ask for a business that said no)
-  if (p_input -> 'choices') ? 'texts_customers' and jsonb_typeof(p_input #> '{choices,texts_customers}') is distinct from 'boolean' then
+  -- the Phone number part asks it, so it must carry it (4921233143); a save without it (Connections, or an older
+  -- screen) keeps the saved answer (4921312405)
+  if ((p_input -> 'choices') ? 'texts_customers' or v_part = 'phone') and jsonb_typeof(p_input #> '{choices,texts_customers}') is distinct from 'boolean' then
     raise exception 'INVALID_INPUT';
   end if;
   -- step 3's choices are checked here, before anything is written (D-300; ARC-2: they were in the edge function only).
@@ -92,7 +95,10 @@ begin
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   v_prior := case when jsonb_typeof(b.setup_data -> 'integrations') = 'object' then b.setup_data -> 'integrations' else '{}'::jsonb end;
-  update public.businesses set setup_data = coalesce(setup_data, '{}'::jsonb) || jsonb_build_object('integrations', p_input -> 'choices'), updated_at = now()
+  if not v_c ? 'texts_customers' and jsonb_typeof(v_prior -> 'texts_customers') = 'boolean' then
+    v_c := v_c || jsonb_build_object('texts_customers', v_prior -> 'texts_customers');
+  end if;
+  update public.businesses set setup_data = coalesce(setup_data, '{}'::jsonb) || jsonb_build_object('integrations', v_c), updated_at = now()
    where id = p_business_id;
   -- its spam settings in the same transaction, when the request carries them: then the Phone step is complete (owner
   -- decision, 4 Dec 2026); without them it gets no marker, and the spam save records it once it has run
@@ -121,7 +127,7 @@ end $function$;
 
 -- the save is now exactly this file's (grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '9cddc2e2b038d04ef0b00f3b6c49a240' then
+  if md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> 'c55dd14a6a0ef5c3cd73348dcad0d353' then
     raise exception 'VERSION_MISMATCH: zella_setup_save_integrations is not this file''s version after applying it';
   end if;
 end $$;
