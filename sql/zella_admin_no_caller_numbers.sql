@@ -53,7 +53,8 @@ returns text language plpgsql immutable set search_path to '' as $f$
 -- becomes [number hidden]; anything else stays (CodeAnt on #818: a date or a second number next to a number).
 declare m text; piece text; tok text; grp text; gd int; td int; out text := p;
 begin
-  if p is null or p !~ '\d{3}' then return p; end if;
+  -- text with fewer than 7 digits holds no phone number (digits may be spaced out: 5 5 5 0 1 4 2, CodeAnt on #818)
+  if p is null or length(regexp_replace(p, '\D', '', 'g')) < 7 then return p; end if;
   for m in select (regexp_matches(p, '\+?\(?\d[\d \t().-]{5,}\d', 'g'))[1] loop
     grp := ''; gd := 0;
     -- the pieces with their trailing spaces, then an empty piece that ends the last number

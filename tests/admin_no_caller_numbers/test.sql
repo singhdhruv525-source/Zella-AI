@@ -129,7 +129,9 @@ do $$ begin
      or public.zella_hide_phone_numbers('Call +1 555 555 0101 now') <> 'Call [number hidden] now'
      or public.zella_hide_phone_numbers('Desk 555 0142 or 555-0143') <> 'Desk [number hidden] or [number hidden]'
      or public.zella_hide_phone_numbers('555-555-0101 2026-12-14') <> '[number hidden] 2026-12-14'
-     or public.zella_hide_phone_numbers('Booked 2026-12-14 10:30 for 2 people') <> 'Booked 2026-12-14 10:30 for 2 people' then
+     or public.zella_hide_phone_numbers('Booked 2026-12-14 10:30 for 2 people') <> 'Booked 2026-12-14 10:30 for 2 people'
+     -- a number read out digit by digit, as a transcript can write it (CodeAnt on #818)
+     or public.zella_hide_phone_numbers('It is 5 5 5 5 5 5 0 1 0 1 thanks') <> 'It is [number hidden] thanks' then
     raise exception 'numbers next to dates or each other: %, %, %, %, %, %', public.zella_hide_phone_numbers('Booked 2026-12-14 555-123-4567 tomorrow'),
       public.zella_hide_phone_numbers('Try 555-555-0101 555-555-0102 please'), public.zella_hide_phone_numbers('Call +1 555 555 0101 now'),
       public.zella_hide_phone_numbers('Desk 555 0142 or 555-0143'), public.zella_hide_phone_numbers('555-555-0101 2026-12-14'),
