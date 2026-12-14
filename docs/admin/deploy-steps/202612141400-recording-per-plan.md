@@ -11,7 +11,8 @@ language its receptionist speaks (owner, 14 Dec 2026). Rows it writes: in `zella
 when the setting was missing); in `platform_settings`, `recording_disclosure_text_es` = `""` when missing. It creates
 the empty table `call_recording_optouts`. No business data is written. A caller who asks not to be recorded (owner, 14
 Dec 2026, option a): while recording is on the receptionist gets a `do_not_record` tool; voice-rules marks the call it
-verified and Zella Voice keeps nothing of that call (no transcript, recording link or AI summary). It also (owner, 14 Dec 2026): tells the receptionist of an English
+verified and Zella Voice keeps nothing of that call (no transcript, recording link or AI summary; the call's
+summary is replaced by "Not kept. The caller asked not to be recorded."). It also (owner, 14 Dec 2026): tells the receptionist of an English
 and Spanish business to say the Spanish opening, with the Spanish recording wording while recording is on, when a
 caller switches to Spanish part way, and the receptionist of a Spanish first business that also speaks English to say
 the English opening when a caller switches to English (the first message is always in the business's primary language: Vapi fixes it
@@ -46,7 +47,7 @@ before, the separate step that turns on the legal switch, if transcripts should 
    `3afcbcb428b092af5bb5aab69bda972d`, `50ae7f5ab6a9ef4e3e2f7d388c0903bb`; the new
    `zella_recording_legal_set(uuid,boolean,text,text,text)` gives `ff70f890ec79a96c881ff477c73778a5` and
    `zella_recording_disclosure_gaps(uuid)` `f4fa65d7d779f640d2515b75a22000fc`, `zella_call_recording_optout(text,uuid)`
-   `74bce85c880e9e4dae45f85c082cebfe`, `zella_recording_calls_trg()` `2e09dc0942f139cc522e57c06a5eafd7`,
+   `570deee186fc59f42127bd2c38c1073d`, `zella_recording_calls_trg()` `802ab87f341e391d68256a93f0b40c8e`,
    `zella_call_opening(uuid,text)` `6383b035ae4c5f70ff51bd9b8f321bb8`, `zella_language_switch_prompt(uuid)`
    `4cbb01ee41001b7d6ba6e51be57d8a31` and `zella_opening_seconds(uuid)` `0e7ce7094c391d75f82742c4a384b3e6`;
    `call_recording_optouts` exists and is empty; the reason check adds `'caller_opt_out'::text,

@@ -56,3 +56,25 @@ rollback_archive_changed_check() {
     bad "$mig: a changed archived definition is refused (got: $(echo "$out" | grep -m1 -E "ERROR|ROLLBACK_" | cut -c1-200))"
   fi
 }
+
+# One archived function's row gone, the others there: the rollback refuses (ROLLBACK_ARCHIVE_MISSING, naming it)
+# before it restores or drops anything, never restoring the rest around it (CodeAnt 4921774385).
+# Usage: rollback_archive_row_missing_check <rollback file> <migration> <signature as archived> <another archived signature>
+rollback_archive_row_missing_check() {
+  local rb=$1 mig=$2 gone=$3 other=$4 want out zq
+  zq=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+  want=$("${zq[@]}" -c "select md5(pg_get_functiondef('$gone'::regprocedure)) || md5(pg_get_functiondef('$other'::regprocedure))")
+  "${zq[@]}" -c "create table public.zz_archive_hold_by_test as select * from public.zella_function_archive where migration = '$mig' and signature = '$gone';
+                 delete from public.zella_function_archive where migration = '$mig' and signature = '$gone'" > /dev/null \
+    || { bad "$mig: the test could not hold the archive row"; return; }
+  out=$("$REPO/sql/rollback/run.sh" "$rb" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+  "${zq[@]}" -c "insert into public.zella_function_archive select * from public.zz_archive_hold_by_test where true on conflict (migration, signature) do nothing;
+                 drop table public.zz_archive_hold_by_test" > /dev/null \
+    || bad "$mig: the test could not put the archive row back"
+  if [[ "$out" == *ROLLBACK_ARCHIVE_MISSING*"$gone"* ]] \
+     && [ "$("${zq[@]}" -c "select md5(pg_get_functiondef('$gone'::regprocedure)) || md5(pg_get_functiondef('$other'::regprocedure))")" = "$want" ]; then
+    ok "$mig: one archived function missing ($gone): refused before anything is restored or dropped"
+  else
+    bad "$mig: one archived function missing ($gone) is refused (got: $(echo "$out" | grep -m1 -E "ERROR|ROLLBACK_" | cut -c1-200))"
+  fi
+}

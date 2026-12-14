@@ -1742,7 +1742,8 @@ kinds of texts (appointments, replies, missed call texts; offers and promotions 
 customers agree and a sample text, written for the business and checked to name it and say STOP (`COM-7`). They live in
 a new private table, `texting_registration_details` (row security on, nothing granted to signed in people; the tax ID
 never in an audit row, `PRV-2`, `DB-13`). "Save and ask to submit" needs every detail and locks them; a second Zella
-Voice owner approves or declines with a reason, never the one who asked (`zella_admin_texting_request_decide`).
+Voice owner approves it, or declines it with a reason (5 to 300 characters, `REASON_REQUIRED`; an approval needs none
+and keeps none), never the one who asked (`zella_admin_texting_request_decide`).
 Part 2, later and behind a switch that starts off (`ARC-8`, `NN-3`): after approval Zella Voice submits to Telnyx and
 the networks' answers update the status by themselves; the registry becomes a sub-processor then (`PRV-8`, owner
 approval). Until part 2, the Zella Voice team submits by hand and records it as today. A sole proprietor without an EIN

@@ -87,7 +87,18 @@ nb=$(echo "$out" | grep -c '^PASS' || true)
 if [ "$nb" = "0" ]; then ok "every check fails before the file"; else bad "$nb checks passed before the file"; fi
 if echo "$out" | grep -q '^FAIL SETUP'; then bad "a setup step failed before the file"; fi
 
+# a photo ID rejected while the file runs (CodeAnt 4921741308): RACE's tries were used up by two rejected registrations;
+# session B rejects its photo ID (the trigger adds a try) and holds its transaction open while the file starts. The
+# recount must include B's rejection once B commits, never write a count read before it
+RACE=$(biz "Example Race Plumbing") || exit 1; onb "$RACE"
+doc "$RACE" business_registration rejected > /dev/null; doc "$RACE" business_registration replaced > /dev/null; tries "$RACE" 2
+RPHOTO=$(doc "$RACE" owner_identity pending_review)
+( "${P[@]}" -d "$DB" -c "begin" -c "update public.business_verification_documents set status = 'rejected', review_note = 'Test' where id = '$RPHOTO'" \
+    -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+held=$!; sleep 0.7
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
+wait "$held"
+chk "a photo ID rejected while the file ran still counts (the recount sees it)" "$(attempts "$RACE")" "1"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
 echo "-- after the file"
 check_all after
@@ -129,6 +140,7 @@ chk "the test put the function back" "$(defs)" "$after"
 . "$REPO/tests/lib/rollback_archive_missing.sh"
 rollback_archive_missing_checks "$RB" zella_photo_id_only 'public.zella_onboarding_identity(uuid)'
 rollback_archive_changed_check "$RB" zella_photo_id_only 'public.zella_onboarding_identity(uuid)'
+rollback_archive_row_missing_check "$RB" zella_photo_id_only 'public.zella_admin_documents_page(jsonb)' 'public.zella_onboarding_identity(uuid)'
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores every definition exactly" "$(defs)" "$before"

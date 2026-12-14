@@ -378,7 +378,13 @@ begin
 end $function$;
 
 -- 5. tries recounted from photo IDs only (owner, 14 Dec 2026); a count is only ever lowered, and saved first (first run
--- only: a second run keeps the first saved value, and finds nothing more to lower)
+-- only: a second run keeps the first saved value, and finds nothing more to lower).
+-- Locked first (CodeAnt 4921741308): a rejection or decline committed while this file runs added a try the recount must
+-- see, never a count read before it. The documents first, then the tries, the order a rejection takes them (its update,
+-- then its trigger), so no deadlock; a rejection in flight is waited for (lock_timeout above), and one that starts later
+-- waits until this file commits and then runs this file's trigger. Each statement below reads afresh (read committed).
+lock table public.business_verification_documents in share row exclusive mode;
+lock table public.owner_onboarding in share row exclusive mode;
 create temp table _zpid_tries on commit drop as
 select o.business_id, o.identity_attempts as was,
        least(o.identity_attempts,
