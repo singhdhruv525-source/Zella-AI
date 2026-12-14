@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "./api";
 import { businessNumberProgress, forwardingSteps, ordersBlocked } from "../admin/numberOrders";
 import { formatPhone } from "../lib/format.js";
+import { isPlatformOwner } from "../lib/platformOwner.js";
 import { Field } from "./fields";
 import ForwardingGuide from "./ForwardingGuide";
 import "./NumberOrderPanel.css";
@@ -49,6 +50,13 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
   const [key, setKey] = useState(newKey);
 
   const [tick, setTick] = useState(0);
+  // searching and asking need telephony.manage (providers.ts), which setup's own permission doesn't imply (CodeAnt on #829)
+  const [canOrder, setCanOrder] = useState(null);
+  useEffect(() => {
+    let off = false;
+    callOwnerFunction("me_admin").then((m) => { if (!off) setCanOrder(isPlatformOwner(m) || Boolean(m?.permissions?.includes("telephony.manage"))); }, () => { if (!off) setCanOrder(false); });
+    return () => { off = true; };
+  }, []);
   // read once, and again after an action; a reply for an earlier business or tick is dropped
   useEffect(() => {
     if (!businessId) return undefined;
@@ -105,7 +113,10 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
       {p.canAsk && blocked && (
         <p className="op-muted" role="note">{blocked} The choice is saved; the number can be asked for here once ordering is on.</p>
       )}
-      {p.canAsk && !blocked && !load.loading && (
+      {p.canAsk && !blocked && canOrder === false && (
+        <p className="op-muted" role="note">An admin who can manage phone numbers asks for the number here. Setup can carry on meanwhile.</p>
+      )}
+      {p.canAsk && !blocked && !load.loading && canOrder && (
         <div className="nop-pick">
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>
@@ -169,7 +180,10 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
       {p.canAsk && blocked && (
         <p className="op-muted" role="note">{blocked} The choice is saved; the number can be asked for here once ordering is on.</p>
       )}
-      {p.canAsk && !blocked && !load.loading && (
+      {p.canAsk && !blocked && canOrder === false && (
+        <p className="op-muted" role="note">An admin who can manage phone numbers asks for the number here. Setup can carry on meanwhile.</p>
+      )}
+      {p.canAsk && !blocked && !load.loading && canOrder && (
         <div className="nop-pick">
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>

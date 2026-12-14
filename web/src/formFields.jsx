@@ -27,7 +27,9 @@ export function PhoneField({ value, onChange, required = false, disabled = false
   const [text, setText] = useState(() => splitPhone(value, usOnly ? "US" : defaultCountryFromBrowser()).national);
   const [touched, setTouched] = useState(false);
   const last = useRef(value ?? "");
-  const countries = useMemo(() => (usOnly ? countryList().filter((c) => c.iso === "US" || c.iso === iso) : countryList()), [usOnly, iso]);
+  // the country of the number saved before stays offered beside +1, even after +1 is picked (CodeAnt on #829)
+  const [savedIso] = useState(iso);
+  const countries = useMemo(() => (usOnly ? countryList().filter((c) => c.iso === "US" || c.iso === savedIso) : countryList()), [usOnly, savedIso]);
 
   // When the saved value is replaced from outside (for example after a reload), show it.
   useEffect(() => {

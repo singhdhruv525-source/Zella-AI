@@ -13,7 +13,10 @@ test("the phone companies offered", () => {
 test("Verizon: *72 for all calls, *71 for unanswered, *73 to stop", () => {
   assert.deepEqual(forwardingPlan("verizon", "always", N).dial, ["*724155550142"]);
   assert.deepEqual(forwardingPlan("verizon", "no_answer", N).dial, ["*714155550142"]);
-  assert.deepEqual(forwardingPlan("verizon", "busy_or_no_answer", N).dial, ["*714155550142"]);
+  // CodeAnt on #829: Verizon's page gives *71 for calls you don't answer only, so busy and unanswered asks Verizon
+  const vb = forwardingPlan("verizon", "busy_or_no_answer", N);
+  assert.deepEqual([vb.dial, vb.stop], [[], []]);
+  assert.match(vb.ask, /^Ask Verizon to forward busy and unanswered calls to /);
   assert.deepEqual(forwardingPlan("verizon", "always", N).stop, ["*73"]);
 });
 

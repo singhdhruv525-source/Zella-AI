@@ -20,8 +20,9 @@ const WORDS = { always: "all calls", no_answer: "unanswered calls", busy_or_no_a
 
 const CODES = {
   verizon: {
-    always: (d) => [`*72${d}`], no_answer: (d) => [`*71${d}`], busy_or_no_answer: (d) => [`*71${d}`],
-    stop: { always: ["*73"], no_answer: ["*73"], busy_or_no_answer: ["*73"] },
+    // no busy code: *71 is for calls you don't answer only, so busy and unanswered asks Verizon (CodeAnt on #829)
+    always: (d) => [`*72${d}`], no_answer: (d) => [`*71${d}`],
+    stop: { always: ["*73"], no_answer: ["*73"] },
   },
   att: {
     always: (d) => [`*21*${d}#`],
