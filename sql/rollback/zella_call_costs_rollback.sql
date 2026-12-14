@@ -15,7 +15,7 @@ begin
   for f in select * from (values
       ('public.zella_record_call_cost(text,bigint,bigint,bigint,bigint,bigint,bigint,text,integer)', '5a140f5540bd37f72ecc297db42cd2bc'),
       ('public.zella_call_costs_business()', '4c32f8501318a6137c725e7b46a005a9'),
-      ('public.zella_owner_call_costs(timestamp with time zone,timestamp with time zone)', '23d3097acb9facfdaa02b650e47a1adf')) v(sig, want) loop
+      ('public.zella_owner_call_costs(timestamp with time zone,timestamp with time zone)', '436592f06347ac0aeca86723d74afb56')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null then
       if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
         raise exception 'ROLLBACK_DRIFT: % changed since this file; nothing was rolled back', f.sig;

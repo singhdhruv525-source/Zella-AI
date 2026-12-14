@@ -12,7 +12,7 @@
 --      no (business_id, id) key to point a composite foreign key at, and adding one would lock the calls table).
 --   3. zella_owner_call_costs(from, to): the owner or the partner, with a two step sign in (O3, like
 --      zella_owner_billing_costs): per business, the calls with a cost, the totals per part, and per voice provider the
---      calls, voice cost and characters. Ordered by total, at most 500 businesses.
+--      calls, voice cost and characters. The 500 costliest businesses, and more: true when there were more.
 -- Every function is new: absent or exactly this file's, otherwise VERSION_MISMATCH. Safe to run twice. Read committed,
 -- under the zella_schema_change lock. Needs the owner's approval (NN-4). Verify: tests/call_costs/run.sh. Rollback:
 -- sql/rollback/zella_call_costs_rollback.sql (refuses while costs are recorded, DB-4).
@@ -35,7 +35,7 @@ begin
   for f in select * from (values
       ('public.zella_record_call_cost(text,bigint,bigint,bigint,bigint,bigint,bigint,text,integer)', '5a140f5540bd37f72ecc297db42cd2bc'),
       ('public.zella_call_costs_business()', '4c32f8501318a6137c725e7b46a005a9'),
-      ('public.zella_owner_call_costs(timestamp with time zone,timestamp with time zone)', '23d3097acb9facfdaa02b650e47a1adf')) v(sig, want) loop
+      ('public.zella_owner_call_costs(timestamp with time zone,timestamp with time zone)', '436592f06347ac0aeca86723d74afb56')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null then
       if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
         raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
@@ -128,7 +128,10 @@ begin
         from public.call_costs k join public.businesses b on b.id = k.business_id
        where k.recorded_at >= p_from and k.recorded_at < p_to
        group by b.id, b.name
-       limit 500) s), '[]'::jsonb));
+       order by sum(k.total_micros) desc nulls last, b.id
+       limit 500) s), '[]'::jsonb),
+    -- the 500 costliest are kept, and the answer says when there were more (CodeAnt on #824)
+    'more', (select count(distinct k.business_id) from public.call_costs k where k.recorded_at >= p_from and k.recorded_at < p_to) > 500);
 end $function$;
 
 revoke all on function public.zella_call_costs_business(), public.zella_record_call_cost(text, bigint, bigint, bigint, bigint, bigint, bigint, text, integer),

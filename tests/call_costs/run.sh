@@ -50,6 +50,16 @@ v=$(owner "$OWNER" aal1); [[ "$v" == *NOT_ALLOWED* ]] && ok "and needs a two ste
 v=$(owner "$OWNER" aal2)
 [[ "$v" == *'"business_name": "Cost Test Salon"'* && "$v" == *'"total_micros": 323457'* && "$v" == *'"cartesia": {"calls": 1, "tts_micros": 41235, "tts_characters": 812}'* && "$v" == *'"11labs": {"calls": 1, "tts_micros": 100000, "tts_characters": 300}'* ]] \
   && ok "sums per business and per voice provider" || bad "owner read $v"
+# past 500 businesses with costs: the 500 costliest are kept, and the answer says the list was cut (CodeAnt on #824)
+q "insert into public.businesses (id, name, industry_id, onboarding_status, timezone)
+     select ('e7000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'Many ' || g, (select id from public.industries where slug = 'beauty-salon'), 'active', 'America/Chicago' from generate_series(1, 501) g;
+   insert into public.calls (id, business_id, direction, status, external_call_id, started_at)
+     select ('e8000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, ('e7000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'inbound', 'completed', 'many-' || g, now() from generate_series(1, 501) g;
+   insert into public.call_costs (business_id, call_id, provider_call_id, total_micros)
+     select ('e7000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, ('e8000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'many-' || g, 1 from generate_series(1, 501) g" > /dev/null
+v=$(owner "$OWNER" aal2)
+[[ "$v" == *'"business_name": "Cost Test Salon"'* && "$v" == *'"more": true'* ]] && ok "past 500 businesses the costliest are kept and the cut is said" || bad "top 500 $(echo "$v" | head -c 200)"
+q "delete from public.call_costs where provider_call_id like 'many-%'; delete from public.calls where external_call_id like 'many-%'; delete from public.businesses where name like 'Many %'" > /dev/null
 for role in authenticated anon; do
   v=$("${P[@]}" -d "$DB" -c "set role $role" -c "select count(*) from public.call_costs" 2>&1 | tail -1)
   w=$("${P[@]}" -d "$DB" -c "set role $role" -c "select public.zella_record_call_cost('vapi-b1', 1, null, null, null, null, null, null, null)" 2>&1 | tail -1)
