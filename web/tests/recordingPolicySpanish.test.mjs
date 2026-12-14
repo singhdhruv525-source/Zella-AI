@@ -39,6 +39,6 @@ test("a withdrawal keeps both saved wordings", () => {
 test("the phone assistant line says calls follow the policy once the database says so", async () => {
   const { phoneAssistantLine } = await import("../src/settings/panels/recordingWording.js");
   assert.equal(phoneAssistantLine({ live_call_path: true }),
-    "Calls follow this policy. A call is recorded, and its transcript kept, only with legal approval, a plan that includes call recording, the business's own choice, and approved wording for every language its AI receptionist speaks. A caller who asks not to be recorded has nothing of that call kept.");
+    "Calls follow this policy. A call is recorded, and its transcript kept, only with legal approval, a plan that includes call recording, the business's own choice, and approved wording for every language its AI receptionist speaks. A caller who asks not to be recorded has nothing of that call kept by Zella Voice; the copy at the voice provider is deleted once provider deletion is switched on.");
   assert.match(phoneAssistantLine({ live_call_path: false }), /^Doesn't read this policy yet\./);
 });

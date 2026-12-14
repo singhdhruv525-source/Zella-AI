@@ -99,9 +99,13 @@ ENES=$(biz "Bistro Bilingue" beauty-salon en-US "Ava"); plan "$ENES" 1 nova en,e
 ENFX=$(biz "Cafe Trois" beauty-salon en-US "Ava"); plan "$ENFX" 1 nova
 # owner, 14 Dec 2026 ("Same thing should happen"): a Spanish first business that also speaks English
 ESEN=$(biz "Salon Madrid" beauty-salon es "Carmen"); plan "$ESEN" 1 nova en,es
+# CodeAnt on #826: a business whose plan no longer covers an extra language it once chose (the receptionist drops it)
+ENDG=$(biz "Downgraded Bistro" beauty-salon en-US "Ava"); plan "$ENDG" 1 nova
+q "insert into public.subscriptions (business_id, status) values ('$ENDG', 'active')" > /dev/null || bad "subscription"
 q "update public.business_languages set extra_languages = array['es'] where business_id = '$ENES';
    update public.business_languages set extra_languages = array['fr'] where business_id = '$ENFX';
-   update public.business_languages set extra_languages = array['en-US'] where business_id = '$ESEN'" > /dev/null || bad "extra languages"
+   update public.business_languages set extra_languages = array['en-US'] where business_id = '$ESEN';
+   update public.business_languages set extra_languages = array['fr'] where business_id = '$ENDG'" > /dev/null || bad "extra languages"
 q "update public.business_languages set greeting = 'Hi, you have reached Saved Greeting Salon. This call is recorded. How can we help?' where business_id = '$SAVD'" > /dev/null
 # a French business with the language list's own French opening (as setup saves it)
 q "update public.business_languages set greeting = (select g ->> 'greeting' from jsonb_array_elements(public.zella_language_catalog()) g where g ->> 'code' = 'fr') where business_id = '$FRNV'" > /dev/null
@@ -250,6 +254,14 @@ v=$(optout opt-2 "$NOVA"); [[ "$v" == *not_verified* ]] && ok "a different call 
 v=$(optout test-opt-2 "$NOVA"); [[ "$v" == *'"ok": true'* ]] && ok "a recorded call of this business can be marked" || bad "mark recorded: $v"
 chk "mark after the report: the transcript and the recording link are removed" "$(col "$CO2" "transcript || ' / ' || coalesce(recording_url, 'none')")" "$ASKED / none"
 chk "mark after the report: the waiting AI summary is removed" "$(q "select count(*) from public.call_insights where call_id = '$CO2'")" 0
+# CodeAnt on #826: an AI summary already being made, or made, from a marked call's transcript is not kept either
+CO4=$(call "$NOVA" opt-4 null "$LONG"); CO5=$(call "$NOVA" opt-5 null "$LONG")
+q "update public.call_insights set status = 'processing', claimed_at = now(), attempts = 1 where call_id = '$CO4';
+   update public.call_insights set status = 'done', claimed_at = now(), processed_at = now(), summary = 'Wants a haircut on Saturday.', details = '{\"service\": \"haircut\"}' where call_id = '$CO5'" > /dev/null
+optout test-opt-4 "$NOVA" > /dev/null; optout test-opt-5 "$NOVA" > /dev/null
+chk "a summary being made when the caller asked: removed" "$(q "select count(*) from public.call_insights where call_id = '$CO4'")" 0
+chk "its worker's answer is not saved" "$(srv "select public.zella_save_call_insight('$CO4', '{\"summary\": \"Wants a haircut.\", \"intent\": \"book_appointment\"}')::text")" '{"saved": false, "reason": "not_waiting"}'
+chk "a summary already made from the transcript: removed" "$(q "select count(*) from public.call_insights where call_id = '$CO5'")" 0
 chk "mark after the report: the call's status and summary stay" "$(col "$CO2" "status || ' / ' || summary")" "completed / Asked about a haircut."
 # an unmarked call of the same business is unchanged
 CO3=$(call "$NOVA" opt-3 "'https://recordings.example.com/o3.wav'" "$LONG")
@@ -336,6 +348,11 @@ ENES_NOREC="Thank you for calling Bistro Bilingue. This is Ava, the AI reception
 chk "English and Spanish business, both wordings saved: on" "$(eff "$ENES")" t
 chk "English and Spanish business: an English call hears the English wording" "$(greet "$ENES")" "$ENES_REC"
 chk "a business that also speaks French: off (no approved French wording)" "$(eff "$ENFX")" f
+# CodeAnt on #826: the languages the receptionist really speaks (zella_business_language_plan, within the plan's allowance)
+chk "a French extra the plan no longer covers (one language): the receptionist doesn't speak it, so it records" "$(eff "$ENDG")" t
+plan "$ENDG" 2 nova en,es
+chk "with a plan of two languages the receptionist speaks French again: off" "$(eff "$ENDG")" f
+plan "$ENDG" 3 nova
 chk "a French business: off, even with both wordings saved" "$(eff "$FRNV")" f
 fr=$(greet "$FRNV"); [[ "$fr" != *"$EN_SAY"* && "$fr" != *"$ES_SAY"* ]] && ok "a French business hears no recording sentence" || bad "French recording sentence: $fr"
 chk "the Spanish wording can be cleared" "$(approve_es "")" ""
@@ -431,9 +448,9 @@ chk "the test put the function back" "$(defs)" "$pre"
 chk "the Spanish wording cleared before the rollback" "$(approve_es "")" ""
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back again" || bad "second rollback: $(echo "$out" | grep -m1 ERROR)"
-chk "the rollback keeps the callers' requests not to be recorded (DB-4)" "$(q "select count(*) from public.call_recording_optouts")" 5
+chk "the rollback keeps the callers' requests not to be recorded (DB-4)" "$(q "select count(*) from public.call_recording_optouts")" 7
 q "drop table public.call_recording_optouts" > /dev/null
-chk "the rollback keeps the deletion reasons while a deletion uses them (DB-4)" "$(q "select count(*) from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')")" 6
+chk "the rollback keeps the deletion reasons while a deletion uses them (DB-4)" "$(q "select count(*) from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')")" 8
 q "delete from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')" > /dev/null
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back once they are gone" || bad "rollback after deletions: $(echo "$out" | grep -m1 ERROR)"
 chk "after the rollback every definition is exactly as before" "$(defs)" "$base"

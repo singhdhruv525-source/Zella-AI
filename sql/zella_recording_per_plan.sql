@@ -8,8 +8,9 @@
 --      business's own choice, which defaults to on, and to off for a sensitive industry (industries.sensitive:
 --      healthcare, dental, legal, financial services). The team's choice per business (zella_recording_policy_set)
 --      overrides the default either way, but never turns on what the plan doesn't include. And (owner, 14 Dec 2026)
---      saved wording for every language the receptionist speaks for the business (its primary and extra languages, by
---      base code; zella_recording_disclosure_gaps, new, server only): English needs the English wording, Spanish the
+--      saved wording for every language the receptionist really speaks for the business (the opening's language and the
+--      languages zella_business_language_plan gives it, within the plan's allowance, by base code;
+--      zella_recording_disclosure_gaps, new, server only): English needs the English wording, Spanish the
 --      Spanish wording, and any other language has no approved wording, so a business that speaks one doesn't record.
 --      A caller never hears a recorded call without the disclosure in the call's language. zella_recording_policy_guard
 --      (applied, unchanged) still only refuses a switch on before the legal approval and the English wording: the
@@ -62,8 +63,8 @@
 --      business's assistant to, or that is already recorded for it; never another business's. Idempotent (table
 --      call_recording_optouts, new, server only, one row per call), audited with no content. The trigger (6) then
 --      keeps no transcript or recording link for that call, whenever its report arrives ("Not kept. The caller asked
---      not to be recorded.", under 60 characters as before), and the mark removes any already kept, with an AI summary
---      still waiting for it. The receptionist tells the caller and offers a call back from a person.
+--      not to be recorded.", under 60 characters as before), and the mark removes any already kept, with any AI summary
+--      of it (waiting, being made or made). The receptionist tells the caller and offers a call back from a person.
 --      The mark and the calls trigger take the same per call lock (business and provider call id), so a report and a
 --      request saved at the same moment never miss each other (CodeAnt on #826).
 --   10. A caller who switches part way to the business's other language (owner, 14 Dec 2026): Vapi's first message is
@@ -112,13 +113,13 @@ begin
   -- new functions: absent, or exactly this file's
   for f in select * from (values
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'),
-      ('public.zella_recording_calls_trg()', '5904fdecadc80db75a1b20dee1b64287'),
+      ('public.zella_recording_calls_trg()', '2e09dc0942f139cc522e57c06a5eafd7'),
       ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'),
       ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'),
-      ('public.zella_recording_disclosure_gaps(uuid)', '6575eedaf3b92f89cfc76fa629c5c73f'),
+      ('public.zella_recording_disclosure_gaps(uuid)', 'f4fa65d7d779f640d2515b75a22000fc'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5'),
-      ('public.zella_call_recording_optout(text,uuid)', '294614de744aa0d18d986a977601021a'),
+      ('public.zella_call_recording_optout(text,uuid)', '74bce85c880e9e4dae45f85c082cebfe'),
       ('public.zella_call_opening(uuid,text)', '6383b035ae4c5f70ff51bd9b8f321bb8'), ('public.zella_language_switch_prompt(uuid)', '4cbb01ee41001b7d6ba6e51be57d8a31'),
       ('public.zella_opening_seconds(uuid)', '0e7ce7094c391d75f82742c4a384b3e6')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
@@ -218,14 +219,18 @@ CREATE OR REPLACE FUNCTION public.zella_recording_disclosure_gaps(p_business uui
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  -- every language the receptionist speaks for the business (its primary and extra languages, by base code; English
-  -- when none is saved, as the opening) needs the wording counsel approved in that language: English
-  -- recording_disclosure_text, Spanish recording_disclosure_text_es. No other language has approved wording, so it is
-  -- always a gap (zella_recording_per_plan, owner 14 Dec 2026)
+  -- every language the receptionist really speaks for the business needs the wording counsel approved in that language:
+  -- English recording_disclosure_text, Spanish recording_disclosure_text_es. No other language has approved wording, so
+  -- it is always a gap (zella_recording_per_plan, owner 14 Dec 2026). The languages, by base code: the language the
+  -- opening is in (the primary language, English when none is saved, as zella_call_greeting) and those the receptionist
+  -- is told to speak (zella_business_language_plan, within the plan's allowance: an extra language a smaller plan no
+  -- longer covers isn't spoken, so it doesn't count; CodeAnt on #826)
   select coalesce(array_agg(distinct g.base order by g.base), '{}'::text[])
-    from (select lower(btrim(split_part(x, '-', 1))) as base
-            from unnest(coalesce((select array[l.primary_language] || l.extra_languages from public.business_languages l where l.business_id = p_business),
-                                 array['en-US'])) x) g
+    from (select lower(btrim(split_part(coalesce((select l.primary_language from public.business_languages l where l.business_id = p_business), 'en-US'), '-', 1))) as base
+          union
+          select lower(btrim(split_part(e ->> 'code', '-', 1)))
+            from jsonb_array_elements(public.zella_language_catalog()) e
+           where coalesce(public.zella_business_language_plan(p_business) -> 'languages', '[]'::jsonb) ? (e ->> 'label')) g
    where length(btrim(coalesce(case g.base
            when 'en' then (select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text')
            when 'es' then (select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text_es') end, ''))) = 0;
@@ -548,6 +553,8 @@ begin
       if nullif(btrim(coalesce(new.transcript, '')), '') is not null and new.transcript not in (v_not_kept, v_asked, v_short) then new.transcript := v_asked; end if;
       new.recording_url := null;
       if new.ended_at is not null then perform public.zella_queue_provider_deletion(new.business_id, new.external_call_id, 'caller_opt_out'); end if;
+      -- nor an AI summary from a transcript kept before (CodeAnt on #826)
+      if tg_op = 'UPDATE' then delete from public.call_insights i where i.call_id = new.id; end if;
       return new;
     end if;
   end if;
@@ -565,6 +572,7 @@ begin
       if (v_t or v_r) and nullif(btrim(coalesce(new.external_call_id, '')), '') is not null then
         perform public.zella_queue_provider_deletion(new.business_id, new.external_call_id, 'opening_not_finished');
       end if;
+      if tg_op = 'UPDATE' then delete from public.call_insights i where i.call_id = new.id; end if;
       return new;
     end if;
   end if;
@@ -621,7 +629,10 @@ begin
        and (c.recording_url is not null or (nullif(btrim(coalesce(c.transcript, '')), '') is not null and c.transcript not in (v_not_kept, v_asked, v_short)))
     returning c.id)
   select coalesce(array_agg(id), '{}') into v_ids from u;
-  delete from public.call_insights i where i.call_id = any (v_ids) and i.status = 'pending' and i.claimed_at is null;
+  -- and nothing an AI made, or is making, from its transcript: a summary waiting, being made (its worker's answer then
+  -- finds nothing to save) or made (CodeAnt on #826)
+  delete from public.call_insights i using public.calls c
+   where i.call_id = c.id and c.business_id = p_business_id and c.external_call_id = v_call;
   -- a call that has ended: Vapi's own copy is queued for deletion straight away (owner, 14 Dec 2026); a call still going
   -- on is queued by the trigger when its report arrives
   perform public.zella_queue_provider_deletion(p_business_id, v_call, 'caller_opt_out')
@@ -729,14 +740,14 @@ do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '5904fdecadc80db75a1b20dee1b64287'),
+      ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '2e09dc0942f139cc522e57c06a5eafd7'),
       ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '2cc00ed075753beeecaf4cd9bca80cfc'),
       ('public.zella_call_greeting(uuid,text)', 'a399adfa1e2d372fa90c24fc6f05abe5'), ('public.zella_assistant_config(uuid)', '8855b416528f1a50618d982fb5ac77cf'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '094b114e5a1eb19fc3e6c8e78b28b9e5'), ('public.zella_recording_setting_guard()', '3afcbcb428b092af5bb5aab69bda972d'),
-      ('public.zella_recording_policies(uuid)', '50ae7f5ab6a9ef4e3e2f7d388c0903bb'), ('public.zella_recording_disclosure_gaps(uuid)', '6575eedaf3b92f89cfc76fa629c5c73f'),
+      ('public.zella_recording_policies(uuid)', '50ae7f5ab6a9ef4e3e2f7d388c0903bb'), ('public.zella_recording_disclosure_gaps(uuid)', 'f4fa65d7d779f640d2515b75a22000fc'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5'),
-      ('public.zella_call_recording_optout(text,uuid)', '294614de744aa0d18d986a977601021a'),
+      ('public.zella_call_recording_optout(text,uuid)', '74bce85c880e9e4dae45f85c082cebfe'),
       ('public.zella_call_opening(uuid,text)', '6383b035ae4c5f70ff51bd9b8f321bb8'), ('public.zella_language_switch_prompt(uuid)', '4cbb01ee41001b7d6ba6e51be57d8a31'),
       ('public.zella_opening_seconds(uuid)', '0e7ce7094c391d75f82742c4a384b3e6')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
