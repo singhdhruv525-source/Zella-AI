@@ -103,6 +103,11 @@ q "insert into public.business_ai_models (business_id, model, reason, set_by) se
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1); [[ "$out" == *ROLLBACK_HAS_CHOICES* ]] && ok "the rollback refuses while a business has its own model" || bad "rollback with choices: $out"
 v=$(save "$OWNER" "null" "'Back to the platform model'"); [[ "$v" == *'"chosen": null'* && "$v" == *'"effective": "model-default"'* ]] && ok "null goes back to the platform default" || bad "clear $v"
 chk "and it is audited" "$(q "select count(*) from public.audit_logs where action = 'business.ai_model_set' and business_id = '$BIZ'")" 2
+# CodeAnt on #834: at repeatable read the count could use a snapshot from before the lock wait, so the rollback refuses
+# anything but read committed, before it takes any lock, and undoes nothing
+out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+[[ "$out" == *ISOLATION_REQUIRED* ]] && ok "the rollback refuses repeatable read" || bad "rollback at repeatable read: ${out:0:160}"
+chk "nothing undone at repeatable read" "$(q "select to_regclass('public.business_ai_models') is not null")" t
 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1 && "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1 \
   && ok "rolls back twice" || bad "rollback $("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1 | tail -1)"
 chk "zella_assistant_config is exactly as before" "$(cfg_md5)" "$base_cfg"
