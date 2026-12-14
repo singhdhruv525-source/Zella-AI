@@ -40,10 +40,9 @@ test("the greeting field shows a greeting that says Zella Voice and that the cal
   // the opening the owner approved (D-294, step 4 rebuilt 14 Dec 2026): it names the business and says the caller is
   // talking to the AI receptionist; the field shows it, from the business's own names
   // no recording row in step 4 (owner, 14 Dec 2026), so the field shows the opening without the recording sentence
-  assert.match(r, /placeholder=\{openingPreview\(businessName, value\.name, false\)\}/);
-  const rows = readFileSync(new URL("../src/wizard/receptionistRows.js", import.meta.url), "utf8");
-  assert.match(rows, /`Thank you for calling \$\{biz\}\. \$\{who\}\$\{rec\} How may I assist you today\?`/);
-  assert.match(rows, /the AI receptionist\./);
+  // the field shows the greeting the call path builds (zella_call_greeting, tests/greetingPreview.test.mjs); its words are
+  // checked where they are made (tests/recording_per_plan)
+  assert.match(r, /Callers hear now/);
 });
 
 test("nothing claims what may not have happened (NN-11, BIZ-5)", () => {

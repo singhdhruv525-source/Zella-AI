@@ -4,19 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { openingPreview } from "../src/wizard/receptionistRows.js";
 
 const step = () => readFileSync(new URL("../src/wizard/ReceptionistStep.jsx", import.meta.url), "utf8");
 
-test("the opening shown is the approved one, with the business's and the receptionist's names", () => {
-  assert.equal(openingPreview("Example Rivera Plumbing", "Ava", true),
-    "Thank you for calling Example Rivera Plumbing. This is Ava, the AI receptionist. Please note that this call may be recorded and transcribed. How may I assist you today?");
-  assert.equal(openingPreview("Example Rivera Plumbing", "Ava", false),
-    "Thank you for calling Example Rivera Plumbing. This is Ava, the AI receptionist. How may I assist you today?");
-  // a generic name is not spoken, as on calls (sql/zella_recording_per_plan.sql)
-  assert.equal(openingPreview("Glow", "AI Receptionist", false), "Thank you for calling Glow. This is the AI receptionist. How may I assist you today?");
-  assert.equal(openingPreview("", "", false), "Thank you for calling the business. This is the AI receptionist. How may I assist you today?");
-});
+// the opening shown is the call path's own (zella_call_greeting via setup_load): tests/greetingPreview.test.mjs
 
 test("no call recording row in step 4 (owner, 14 Dec 2026: \"Call recording option should not show here\")", () => {
   assert.doesNotMatch(step(), /Call recording|RecordingRow|recording_status/);
@@ -42,7 +33,7 @@ test("Reply to text messages can't be ticked yet, unless it was already saved", 
 
 test("the wizard passes the business to step 4", () => {
   const w = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
-  assert.match(w, /<ReceptionistStep [^>]*businessId=\{businessId\} businessName=\{setup\.business\.name\}/);
+  assert.match(w, /<ReceptionistStep [^>]*businessId=\{businessId\} callerGreeting=\{setup\.callerGreeting\}/);
 });
 
 test("the words match across the steps (owner, 14 Dec 2026)", () => {

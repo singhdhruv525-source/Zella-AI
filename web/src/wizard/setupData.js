@@ -101,6 +101,7 @@ export function fromServer(data, industries = []) {
 
   const hasConfig = Boolean(data.receptionist.personality);
 
+  setup.callerGreeting = typeof data.callerGreeting === "string" ? data.callerGreeting : null;
   setup.receptionist = {
     ...setup.receptionist,
     name: data.receptionist.name || "AI Receptionist",

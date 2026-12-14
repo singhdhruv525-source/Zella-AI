@@ -10,7 +10,6 @@ import { KitField as Field } from "./kitField";
 import { CAPABILITIES, ESCALATION_TRIGGERS, LANGUAGES, PERSONALITIES, POLICIES, TRANSFER_TYPES } from "./options";
 import { termFor } from "./setupData";
 import { ModelCard } from "../business/ModelCard";
-import { openingPreview } from "./receptionistRows.js";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -59,7 +58,7 @@ function VoiceField({ value, onChange, voice }) {
 // has it saved keeps it ticked, and can untick it.
 const LATER = { handle_sms: "Coming later" };
 
-export function ReceptionistStep({ value, onChange, terminology, showErrors, faqPrompts = [], voice, businessId, businessName, onModelDirty }) {
+export function ReceptionistStep({ value, onChange, terminology, showErrors, faqPrompts = [], voice, businessId, callerGreeting, onModelDirty }) {
   const set = (key) => (event) => onChange({ ...value, [key]: event.target.value });
   const asked = new Set(value.faqs.map((f) => f.question.trim().toLowerCase()));
   const prompts = faqPrompts.filter((q) => !asked.has(q.toLowerCase()));
@@ -78,9 +77,16 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
           </NativeSelect>
         </Field>
         <VoiceField value={value} onChange={onChange} voice={voice} />
-        <Field label="Greeting" hint="The first thing callers hear. Leave it empty to use the approved greeting shown; the recording sentence is said only while recording is on.">
-          <Textarea value={value.greeting} onChange={set("greeting")} rows={3}
-            placeholder={openingPreview(businessName, value.name, false)} />
+        <Field label="Greeting" hint="The first thing callers hear. Leave it empty to use the approved greeting; the recording sentence is said only while recording is on.">
+          <Textarea value={value.greeting} onChange={set("greeting")} rows={3} placeholder="Leave empty to use the approved greeting" />
+          {/* what callers hear now, built by the call path itself (zella_call_greeting via setup_load), so the two can't
+              drift apart; it changes once this step is saved */}
+          {businessId && (
+            <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">
+              <span className="tw:font-medium tw:text-foreground">Callers hear now: </span>
+              {callerGreeting ?? "The greeting can't be shown right now. It is still used on calls."}
+            </p>
+          )}
         </Field>
         <Field label="AI model" hint="Only models that passed this industry's test calls. The platform default unless one is chosen." bare>
           {businessId ? <ModelCard businessId={businessId} bare onDirty={onModelDirty} /> : <span className="op-muted">Shown once the business is saved.</span>}
