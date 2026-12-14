@@ -14,6 +14,7 @@ import { Popup } from "../../ui/Popup";
 import { Alert, Box, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem } from "../../ui/PopupParts";
 import { tagTone } from "../../ui/popupLogic.js";
 import { viewerZone } from "../../lib/time";
+import { callerWord } from "../../lib/callerNumber.js";
 
 const PAGE = 25;
 const PERIODS = [[1, "Last 24 hours"], [7, "Last 7 days"], [30, "Last 30 days"]];
@@ -78,7 +79,7 @@ export default function CallsView({ ctx }) {
                       <li key={c.id}><button type="button" className="ap-lrow" aria-current={c.id === picked ? "true" : undefined} onClick={() => setPicked(c.id)}>
                         <St tone={r.tone}>{r.word}</St><span className="r">{at(c.created_at)}</span>
                         <b>{c.business_name}</b>
-                        <small>{c.direction === "outbound" ? "Outbound call" : "Caller"} {c.caller ? `ending ${String(c.caller).replace(/\D/g, "").slice(-4)}` : "withheld"}.{c.failure_reason ? ` ${failureWords(c.failure_reason)}.` : ""}{c.duration_seconds ? ` ${secs(c.duration_seconds)}.` : ""}</small>
+                        <small>{c.direction === "outbound" ? "Outbound call" : "Caller"}, {callerWord(c).toLowerCase()}.{c.failure_reason ? ` ${failureWords(c.failure_reason)}.` : ""}{c.duration_seconds ? ` ${secs(c.duration_seconds)}.` : ""}</small>
                       </button></li>
                     );
                   })}
@@ -109,7 +110,7 @@ function CallPanel({ id, ctx, onBack }) {
   const r = useRead(() => rpc("zella_admin_call_detail", { p_call_id: id, p_with_content: content }), [id, content]);
   const c = r.data?.call;
   const res = c ? callResult(c) : null;
-  const caller = c ? (c.from ? `caller ending ${String(c.from).replace(/\D/g, "").slice(-4)}` : "caller withheld") : "";
+  const caller = c ? `caller, ${callerWord(c, c.direction === "outbound" ? c.to : c.from).toLowerCase()}` : "";
   const mayOpen = r.data?.content_allowed && c?.has_transcript && can(ctx.me, "telephony.manage");
   return (
     <Popup size="narrow" tint="nova" icon="graphic_eq" onClose={onBack} label="Call record"
