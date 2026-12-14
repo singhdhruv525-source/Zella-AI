@@ -19,7 +19,7 @@ function Code({ code }) {
 }
 
 export default function ForwardingGuide({ e164 = "", when = "always", theirNumber = "" }) {
-  const [carrier, setCarrier] = useState("verizon");
+  const [carrier, setCarrier] = useState("");   // none until the owner says which: never another company's codes
   const plan = forwardingPlan(carrier, when, e164);
   const zv = formatPhone(e164);
   return (
@@ -27,6 +27,7 @@ export default function ForwardingGuide({ e164 = "", when = "always", theirNumbe
       <label className="owner-field fwd-carrier">
         <span>Their phone company</span>
         <NativeSelect value={carrier} onChange={(e) => setCarrier(e.target.value)}>
+          <NativeSelectOption value="">Choose…</NativeSelectOption>
           {CARRIERS.map(([k, label]) => <NativeSelectOption key={k} value={k}>{label}</NativeSelectOption>)}
         </NativeSelect>
       </label>

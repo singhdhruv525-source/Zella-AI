@@ -68,3 +68,17 @@ test("the test call is asked for only once there is a number to forward to", () 
   const guide = readFileSync(new URL("../src/wizard/ForwardingGuide.jsx", import.meta.url), "utf8");
   assert.match(guide, /<span>\{testStepWords\(plan, theirNumber \? formatPhone\(theirNumber\) : ""\)\}<\/span>/);
 });
+
+// CodeAnt 4921430260: the guide started on Verizon before the owner chose a phone company, so it could show another
+// company's codes. It starts with none chosen, and shows codes only after a choice.
+test("no phone company chosen: no codes, it asks for the company first", () => {
+  const p = forwardingPlan("", "always", N);
+  assert.deepEqual(p.dial, []); assert.deepEqual(p.stop, []);
+  assert.equal(p.choose, true);
+  assert.equal(p.ask, "Choose their phone company to see the code.");
+  assert.equal(forwardingPlan("verizon", "always", N).choose, false);
+  const guide = readFileSync(new URL("../src/wizard/ForwardingGuide.jsx", import.meta.url), "utf8");
+  assert.match(guide, /const \[carrier, setCarrier\] = useState\(""\);/);
+  assert.match(guide, /<NativeSelectOption value="">Choose…<\/NativeSelectOption>/);
+  assert.doesNotMatch(guide, /useState\("verizon"\)/);
+});
