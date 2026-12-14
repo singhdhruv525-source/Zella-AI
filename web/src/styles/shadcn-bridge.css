@@ -31,6 +31,9 @@
   --input: var(--zella-border-strong);
   --ring: var(--zella-primary);
   --radius: var(--zella-radius-md);
+  /* the Zella Voice palette: coral marks what is selected or on; midnight (--primary) is for actions */
+  --selected: var(--zella-live);
+  --selected-soft: var(--zella-primary-soft);
   --sidebar: var(--zella-sidebar);
   --sidebar-foreground: var(--zella-text);
   --sidebar-primary: var(--zella-primary);
@@ -63,6 +66,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-selected: var(--selected);
+  --color-selected-soft: var(--selected-soft);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
