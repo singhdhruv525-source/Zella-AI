@@ -88,7 +88,7 @@ export default function ApprovalPopup({ me }) {
   return (
     <>
       {toastNode}
-      {card && <Dialog open={!confirm} onOpenChange={(open) => { if (!open) putOffItem(); }}>
+      {card && <Dialog open={!confirm} onOpenChange={(open) => { if (!open && !opening) putOffItem(); }}>
         <DialogContent aria-describedby="approval-popup-why">
           <DialogHeader>
             <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
@@ -105,9 +105,9 @@ export default function ApprovalPopup({ me }) {
             <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Approving places the order at Telnyx. While number ordering is off, the server refuses it and nothing is bought.</p>
           )}
           <DialogFooter className="tw:gap-2 tw:sm:justify-between">
-            <Button variant="ghost" onClick={putOffItem}>Later</Button>
+            <Button variant="ghost" disabled={opening} onClick={putOffItem}>Later</Button>
             <div className="tw:flex tw:flex-wrap tw:gap-2">
-              <Button variant="outline" onClick={() => setConfirm({ approve: false, card })}>Decline</Button>
+              <Button variant="outline" disabled={opening} onClick={() => setConfirm({ approve: false, card })}>Decline</Button>
               <Button disabled={opening} onClick={askApprove}>{opening ? "Checking…" : "Approve"}</Button>
             </div>
           </DialogFooter>

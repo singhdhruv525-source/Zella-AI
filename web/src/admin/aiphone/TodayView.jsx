@@ -119,7 +119,7 @@ function Waiting({ items, total, viewer, ctx }) {
       </div>
       <div className="acts">
         {card.decide && card.canDecide && <>
-          <button type="button" className="ap-btn ghost" onClick={() => setDialog({ approve: false, card })}>Decline</button>
+          <button type="button" className="ap-btn ghost" disabled={opening} onClick={() => setDialog({ approve: false, card })}>Decline</button>
           <button type="button" className="ap-btn" disabled={opening} onClick={askApprove}>{opening ? "Checking…" : "Approve"}</button>
         </>}
         {card.open && <button type="button" className={card.canDecide || items[i].can_decide ? "ap-btn" : "ap-btn ghost"} onClick={() => ctx.go(card.open)}>

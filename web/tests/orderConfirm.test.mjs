@@ -41,3 +41,15 @@ for (const [name, file] of [["the popup", "../src/admin/ApprovalPopup.jsx"], ["T
     assert.match(src, /if \(c\.decide === "live_switch_decide"\) body\.confirm = word;/);
   });
 }
+
+// CodeAnt on #822: while the full number is being read, no other choice can be made, so the lookup can't replace it
+test("the popup: Decline and Later wait while the number is read after Approve", () => {
+  const src = readFileSync(new URL("../src/admin/ApprovalPopup.jsx", import.meta.url), "utf8");
+  assert.match(src, /<Button variant="ghost" disabled=\{opening\} onClick=\{putOffItem\}>Later<\/Button>/);
+  assert.match(src, /<Button variant="outline" disabled=\{opening\} onClick=\{\(\) => setConfirm\(\{ approve: false, card \}\)\}>Decline<\/Button>/);
+  assert.match(src, /onOpenChange=\{\(open\) => \{ if \(!open && !opening\) putOffItem\(\); \}\}/);
+});
+test("Today: Decline waits while the number is read after Approve", () => {
+  const src = readFileSync(new URL("../src/admin/aiphone/TodayView.jsx", import.meta.url), "utf8");
+  assert.match(src, /<button type="button" className="ap-btn ghost" disabled=\{opening\} onClick=\{\(\) => setDialog\(\{ approve: false, card \}\)\}>Decline<\/button>/);
+});
