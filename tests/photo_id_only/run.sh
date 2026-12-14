@@ -87,7 +87,18 @@ nb=$(echo "$out" | grep -c '^PASS' || true)
 if [ "$nb" = "0" ]; then ok "every check fails before the file"; else bad "$nb checks passed before the file"; fi
 if echo "$out" | grep -q '^FAIL SETUP'; then bad "a setup step failed before the file"; fi
 
+# a photo ID rejected while the file runs (CodeAnt 4921741308): RACE's tries were used up by two rejected registrations;
+# session B rejects its photo ID (the trigger adds a try) and holds its transaction open while the file starts. The
+# recount must include B's rejection once B commits, never write a count read before it
+RACE=$(biz "Example Race Plumbing") || exit 1; onb "$RACE"
+doc "$RACE" business_registration rejected > /dev/null; doc "$RACE" business_registration replaced > /dev/null; tries "$RACE" 2
+RPHOTO=$(doc "$RACE" owner_identity pending_review)
+( "${P[@]}" -d "$DB" -c "begin" -c "update public.business_verification_documents set status = 'rejected', review_note = 'Test' where id = '$RPHOTO'" \
+    -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
+held=$!; sleep 0.7
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
+wait "$held"
+chk "a photo ID rejected while the file ran still counts (the recount sees it)" "$(attempts "$RACE")" "1"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
 echo "-- after the file"
 check_all after
