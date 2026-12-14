@@ -1,0 +1,26 @@
+// CodeAnt on #831: an AI model chosen on step 4 but not saved was dropped without a word when the admin moved to
+// another step, because only the card's own form knew about it. The card now tells the wizard, which counts it as an
+// unsaved change (ask before leaving) and names it, as it does for the plan and the add ons.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const card = readFileSync(new URL("../src/business/ModelCard.jsx", import.meta.url), "utf8");
+const step = readFileSync(new URL("../src/wizard/ReceptionistStep.jsx", import.meta.url), "utf8");
+const wiz = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+
+test("the model card reports its unsaved choice, and clears it when it goes away", () => {
+  assert.match(card, /export function ModelCard\(\{[^}]*onDirty[^}]*\}\)/);
+  assert.match(card, /useEffect\(\(\) => \{ onDirty\?\.\(form\.dirty\); \}, \[form\.dirty, onDirty\]\)/);
+  assert.match(card, /useEffect\(\(\) => \(\) => onDirty\?\.\(false\), \[onDirty\]\)/);
+});
+
+test("step 4 passes it on to the wizard", () => {
+  assert.match(step, /<ModelCard businessId=\{businessId\} bare onDirty=\{onModelDirty\} \/>/);
+  assert.match(wiz, /<ReceptionistStep [^>]*onModelDirty=\{setModelDirty\}/);
+});
+
+test("the wizard counts it as an unsaved change and says what to do", () => {
+  assert.match(wiz, /const dirty = [^;]*\|\| modelDirty/);
+  assert.match(wiz, /if \(key === "receptionist" && modelDirty\) return "The AI model has unsaved changes\. Select Save model to save it, or Cancel to keep the saved one\.";/);
+});
