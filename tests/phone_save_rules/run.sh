@@ -46,6 +46,10 @@ refusals() {   # each must FAIL before the file and PASS after it
   chk "$1: a fallback number outside the US is refused" "$(save new_number 512 '' '' '' +442071234567 none)" "FALLBACK_NOT_US"
   chk "$1: a fallback that is the forwarded line is refused (calls would loop)" "$(save call_forwarding '' $FWD always '' $FWD none)" "FALLBACK_SAME_LINE"
   chk "$1: a transfer number outside the US is refused" "$(save new_number 512 '' '' +33142000000 $GOOD none)" "TRANSFER_NOT_US"
+  # the one US number rule (zella_us_destination_problem): +1 isn't always the US (parent, ARC-7)
+  chk "$1: call forwarding from a Canadian +1 number is refused" "$(save call_forwarding '' +14165550100 always '' $GOOD none)" "FORWARD_NUMBER_NOT_US"
+  chk "$1: a premium 900 fallback number is refused" "$(save new_number 512 '' '' '' +19005550100 none)" "FALLBACK_NOT_US"
+  chk "$1: a Canadian +1 transfer number is refused" "$(save new_number 512 '' '' +14165550100 $GOOD none)" "TRANSFER_NOT_US"
   chk "$1: a calendar the screen never offers is refused" "$(save new_number 512 '' '' '' $GOOD yahoo)" "INVALID_INPUT"
   chk "$1: nothing was saved by the refused saves" "$(saved)" ""
   q "update public.businesses set setup_data = '{}' where id = '$A'" > /dev/null
@@ -90,8 +94,9 @@ seed transfer "$(echo "$OKI" | sed 's/"transfer_number":""/"transfer_number":"+3
 seed calendar "$(echo "$OKI" | sed 's/"calendar":"none"/"calendar":"icloud"/')"
 seed email "$(echo "$OKI" | sed 's/"email":"none"/"email":"yahoo"/')"
 seed leadkey "$(echo "$OKI" | sed 's/"meta":false/"tiktok":true/')"
+seed canada "$(echo "$OKI" | sed 's/"+15555550150"/"+14165550100"/')"
 seed leadtype "$(echo "$OKI" | sed 's/"meta":false/"meta":"yes"/')"
-chk "the read only count finds each kind of saved choice a rule refuses, and not a good one" "$(( $(q "$PRE") - n0 ))" "13"
+chk "the read only count finds each kind of saved choice a rule refuses, and not a good one" "$(( $(q "$PRE") - n0 ))" "14"
 q "delete from public.businesses where name like 'Example Seed %'" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
