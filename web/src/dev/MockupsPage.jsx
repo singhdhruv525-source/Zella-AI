@@ -32,6 +32,7 @@ import { KitBusinessConfiguration, KitBusinessLocations, KitBusinessPeople, KitB
 import { KitPlanChangeAdmin, KitPlanChangeCrm } from "./KitPlanChange.jsx";
 import { KitBusinessBilling, KitBusinessSupport, SetupBilling, SetupSupport } from "./KitBusinessTabs3.jsx";
 import { KitCreateNew, KitCreatePhoneForward, KitCreatePhoneNew, KitCreatePlan, KitCreateReview, KitCreateTexting } from "./KitCreateBusiness.jsx";
+import { KitProviderTelnyx, KitProviders } from "./KitProviders.jsx";
 import { KitApprovalPopup, KitNumberApprove, KitNumberForward, KitNumberNew, KitNumberTelnyx, KitNumberTexting } from "./KitNumbers.jsx";
 import { KitIndustries, KitIndustryLive, KitIndustryModules, KitIndustrySetup, KitIndustryWords } from "./KitIndustries.jsx";
 import { SetupActivity, SetupAutomations, SetupCalls, SetupConfiguration, SetupLocations, SetupPeople, SetupPhone, SetupReceptionist } from "./KitBusinessSetupTabs.jsx";
@@ -370,6 +371,8 @@ const PAGES = {
   "create-plan": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreatePlan, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-review": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreateReview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "number-new": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitNumberNew, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  providers: { crumbs: ["Platform", "Settings", "Providers"], body: KitProviders, nav: menuToday, current: "Settings", footer: <StatusFooter /> },
+  "provider-telnyx": { crumbs: ["Platform", "Settings", "Providers", "Telnyx"], body: KitProviderTelnyx, nav: menuToday, current: "Settings", footer: <StatusFooter /> },
   "number-popup": { crumbs: ["Platform", "Overview"], body: KitApprovalPopup, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "number-approve": { crumbs: ["Platform", "Overview"], body: KitNumberApprove, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "number-forward": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitNumberForward, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
