@@ -26,7 +26,7 @@ export function taxIdView(details: Json | null): Json | null {
 }
 
 // step 3's texting registration (D-303): the saved details and the phone networks' status. null (the form isn't offered)
-// unless the details table can be read: texting_registrations is older than sql/zella_texting_details.sql, whose save
+// unless the details table exists; { readFailed: true } when it is there but couldn't be read: texting_registrations is older than sql/zella_texting_details.sql, whose save
 // function the form needs (CodeAnt 4921287764).
 // deno-lint-ignore no-explicit-any
 export async function loadTexting(admin: any, businessId: string) {
@@ -36,7 +36,14 @@ export async function loadTexting(admin: any, businessId: string) {
       .eq("business_id", businessId).maybeSingle(),
     admin.from("texting_registrations").select("status, submitted_at, approved_at, rejected_at, rejection_reason").eq("business_id", businessId).maybeSingle(),
   ]);
-  if (details.error) return null;   // the file isn't applied (or can't be read): the screen says it can't be set up yet
+  if (details.error) {
+    // the file isn't applied: the screen says it can't be set up yet
+    if (["42P01", "PGRST205"].includes(details.error.code ?? "")) return null;
+    // the table is there but the read failed: never "nothing saved yet", so the screen shows no form a save would write
+    // over the saved details with (CodeAnt 4921442135)
+    console.error("Texting details read failed", details.error);
+    return { readFailed: true, details: null, registration: null };
+  }
   return { details: taxIdView(details.data ?? null), registration: registration.error ? null : registration.data ?? null };
 }
 

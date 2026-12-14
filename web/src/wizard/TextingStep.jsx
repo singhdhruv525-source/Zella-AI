@@ -57,6 +57,10 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
   if (info === null) {
     return <p className="wiz-note" title="Needs sql/zella_texting_details.sql">Texting registration isn't switched on for Zella Voice yet. Setup can be finished without it; texts stay off until it is approved.</p>;
   }
+  // the saved details couldn't be read: a blank form, saved, would write over them (CodeAnt 4921442135)
+  if (info?.readFailed) {
+    return <p className="wiz-note" role="alert">The texting details couldn't be read; nothing is shown so nothing is overwritten. Reload the page to try again.</p>;
+  }
   const address = [business.addressLine1, business.city, [business.state, business.postalCode].filter(Boolean).join(" ")].filter((x) => String(x ?? "").trim()).join(", ");
   return (
     <div className="owner-form-grid">

@@ -74,3 +74,13 @@ test("asking to submit or deciding leaves nothing unsaved", () => {
   assert.match(w, /setSaved\(\(s\) => \(s \? textingCommitted\(s, info, texting\) : s\)\)/);
   assert.match(src("wizard/TextingStep.jsx"), /const next = afterAsk\(info, value, r\.requestStatus, me\);\s*onInfo\(next\.info, next\.texting\);/);
 });
+
+// CodeAnt 4921442135: when the saved details couldn't be read, the step shows no form (a blank one, saved, would write
+// over them) and says so, and Save and continue saves nothing on this step
+test("a failed details read shows no form and saves nothing", () => {
+  const s = src("wizard/TextingStep.jsx");
+  assert.match(s, /if \(info\?\.readFailed\) \{\s*return <p className="wiz-note" role="alert">The texting details couldn't be read; nothing is shown so nothing is overwritten\. Reload the page to try again\.<\/p>;/);
+  assert.ok(s.indexOf("info?.readFailed") < s.indexOf('<div className="owner-form-grid">'), "checked before the form");
+  const w = src("CreateBusinessWizard.jsx");
+  assert.match(w, /if \(key === "texting" && setup\.textingInfo\?\.readFailed\) return "The texting details couldn't be read, so nothing was saved on this step\. Reload the page to try again\.";/);
+});

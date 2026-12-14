@@ -90,3 +90,13 @@ Deno.test("the function reads texting through loadTexting and saves through keep
   assertEquals(/texting: await loadTexting\(admin, businessId\)/.test(src), true);
   assertEquals(/save\("setup_save_texting", \{ p_business_id: businessId, p_input: await keepSavedTaxId\(adminClient, businessId, cleanTexting\(/.test(src), true);
 });
+
+// CodeAnt 4921442135: a details read that fails (the table is there) is not "nothing saved yet": the screen must not show
+// a blank form that a save would write over the saved details with
+Deno.test("a failed details read says so, apart from a missing table and from nothing saved", async () => {
+  const out = await loadTexting(reader({ texting_registration_details: { error: { code: "57014", message: "statement timeout" } },
+    texting_registrations: { data: { status: "approved" } } }).client, B);
+  assertEquals(out, { readFailed: true, details: null, registration: null });
+  assertEquals(await loadTexting(reader({ texting_registration_details: { error: { code: "42P01" } } }).client, B), null);
+  assertEquals((await loadTexting(reader({}).client, B))?.readFailed, undefined);
+});

@@ -318,6 +318,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const docsReady = docsReadyOf(setup);
   function validate() {
     const key = STEPS[step].key;
+    // the saved texting details couldn't be read: nothing is saved over them (CodeAnt 4921442135)
+    if (key === "texting" && setup.textingInfo?.readFailed) return "The texting details couldn't be read, so nothing was saved on this step. Reload the page to try again.";
     if (key === "business") {
       if (!setup.business.name.trim()) return "Enter the business name.";
       if (!setup.business.industryId) return "Select an industry.";
