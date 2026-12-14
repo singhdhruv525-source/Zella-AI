@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Field, LoadState, Pill, SaveBar, useAsync, useForm } from "../settings/SettingsKit";
-import { modelError, modelRows, modelStatus, providerName } from "./aiModel";
+import { modelError, modelRows, modelSaveReady, modelStatus, providerName } from "./aiModel";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 // the platform default's own value in the radio group (a Radix item needs a non-empty value)
@@ -22,7 +22,6 @@ function Editor({ businessId, data, onSaved, bare = false, onDirty }) {
   const v = form.values;
   const rows = modelRows(data);
   const canEdit = data.can_edit === true;
-  const reasonShort = v.reason.trim().length < 3;
 
   async function save() {
     await form.save(async (values) => {
@@ -59,7 +58,7 @@ function Editor({ businessId, data, onSaved, bare = false, onDirty }) {
           <Field label="Reason" hint="Recorded with the change in Activity.">
             <input value={v.reason} maxLength={300} onChange={form.set("reason")} />
           </Field>
-          <SaveBar form={form} onSave={save} disabled={reasonShort} label="Save model" />
+          <SaveBar form={form} onSave={save} disabled={!modelSaveReady(v, now.chosen)} label="Save model" />
         </>
       ) : <Banner>Only a Zella Voice owner can change a business's AI model.</Banner>}
     </>

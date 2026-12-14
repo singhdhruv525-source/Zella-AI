@@ -24,3 +24,15 @@ test("the wizard counts it as an unsaved change and says what to do", () => {
   assert.match(wiz, /const dirty = [^;]*\|\| modelDirty/);
   assert.match(wiz, /if \(key === "receptionist" && modelDirty\) return "The AI model has unsaved changes\. Select Save model to save it, or Cancel to keep the saved one\.";/);
 });
+
+// CodeAnt (ModelCard ~62): a reason alone enabled Save, and the save refuses an unchanged model as UNCHANGED
+// (sql/zella_business_ai_model.sql), so Save needs a model other than the saved one, and a reason
+test("Save needs a changed model, not only a reason", async () => {
+  const { modelSaveReady } = await import("../src/business/aiModel.js");
+  assert.equal(modelSaveReady({ model: "", reason: "Because the owner asked" }, null), false);
+  assert.equal(modelSaveReady({ model: "m-a", reason: "Because the owner asked" }, "m-a"), false);
+  assert.equal(modelSaveReady({ model: "m-b", reason: "Because the owner asked" }, "m-a"), true);
+  assert.equal(modelSaveReady({ model: "", reason: "Back to default" }, "m-a"), true);
+  assert.equal(modelSaveReady({ model: "m-b", reason: "no" }, "m-a"), false);
+  assert.match(card, /<SaveBar form=\{form\} onSave=\{save\} disabled=\{!modelSaveReady\(v, now\.chosen\)\} label="Save model" \/>/);
+});
