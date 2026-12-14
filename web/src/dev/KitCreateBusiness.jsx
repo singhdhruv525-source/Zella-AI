@@ -1,4 +1,4 @@
-// Mock-up only: Create a business, on the kit's Onboarding Screen 2 (a dark panel listing the steps as done, current or
+// Mock-up only: Create a business, on the kit's Onboarding Screen 2 (code read from the kit: one split card, a dark panel listing the steps as done, current or
 // still to do, beside the step's form) and its label-left Form Layouts. Its own look: not the business page's profile,
 // not Industries' project layout (the owner, 14 Dec 2026).
 //   /dev/mockups/create-new        a new business: step 1, nothing saved yet
@@ -19,13 +19,14 @@ const GROUPS = [
   ["AI receptionist", [["receptionist", "AI receptionist"], ["operations", "Hours and services"], ["team", "Team", true]]],
   ["Before calls", [["automations", "Automations"], ["crm", "CRM setup", true], ["plan", "Plan and pricing"], ["addons", "Add ons", true], ["review", "Review"]]],
 ];
+const ORDER = GROUPS.flatMap(([, steps]) => steps.map(([k]) => k));
 const COUNT = 11;   // 12 with Locations, which shows only when the business may have more than one (not this one)
 
 // done, current, attention, todo
 function StepRail({ title, line, states, current }) {
   const done = Object.values(states).filter((s) => s === "done").length;
   return (
-    <aside aria-label="Setup steps" className="tw:flex tw:flex-col tw:gap-5 tw:rounded-[var(--zella-radius-lg)] tw:bg-[var(--zella-primary)] tw:p-5 tw:text-[var(--zella-on-primary)] tw:lg:w-72 tw:lg:shrink-0">
+    <aside aria-label="Setup steps" className="tw:hidden tw:flex-col tw:gap-6 tw:bg-[var(--zella-primary)] tw:p-6 tw:text-[var(--zella-on-primary)] tw:lg:flex">
       <div>
         <div className="tw:text-xs tw:uppercase tw:tracking-wide tw:opacity-70">Create a business</div>
         <div className="tw:mt-1 tw:text-lg tw:font-semibold">{title}</div>
@@ -41,14 +42,14 @@ function StepRail({ title, line, states, current }) {
             <div className="tw:mb-1 tw:text-xs tw:uppercase tw:tracking-wide tw:opacity-60">{g}</div>
             <ol className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:p-0">
               {steps.map(([key, label, optional]) => {
-                const s = states[key] ?? "todo", here = key === current;
+                const s = states[key] ?? "todo", here = key === current, n = ORDER.indexOf(key) + 1;
                 return (
                   <li key={key}>
                     <a href={`#${key}`} aria-current={here ? "step" : undefined}
                       className={`tw:flex tw:min-h-10 tw:items-center tw:gap-2.5 tw:rounded-[var(--zella-radius-control)] tw:px-2 tw:text-sm tw:text-inherit tw:no-underline ${here ? "tw:bg-white/10 tw:font-semibold" : ""}`}>
                       <span aria-hidden="true" className={`tw:flex tw:size-5 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:text-[11px] ${
-                        s === "done" ? "tw:bg-white tw:text-[var(--zella-primary)]" : here ? "tw:border-2 tw:border-[var(--zella-live)]" : s === "attention" ? "tw:bg-[var(--zella-warning)] tw:text-white" : "tw:border tw:border-white/40"}`}>
-                        {s === "done" ? <Icon name="check" className="tw:text-[14px]!" /> : s === "attention" ? "!" : null}
+                        s === "done" ? "tw:bg-white tw:text-[var(--zella-primary)]" : here ? "tw:border-2 tw:border-[var(--zella-live)] tw:font-semibold" : s === "attention" ? "tw:bg-[var(--zella-warning)] tw:text-white" : "tw:border tw:border-white/25 tw:text-white/50"}`}>
+                        {s === "done" ? <Icon name="check" className="tw:text-[14px]!" /> : s === "attention" ? "!" : n}
                       </span>
                       <span className="tw:flex-1">{label}</span>
                       {s === "attention" ? <span className="tw:text-xs tw:text-[var(--zella-warning-border)]">Needs you</span> : optional && s !== "done" ? <span className="tw:text-xs tw:opacity-60">Optional</span> : null}
@@ -78,8 +79,20 @@ const Select = ({ label, value }) => (
   </button>
 );
 
-function Frame({ rail, children }) {
-  return <div className="tw:flex tw:flex-col tw:gap-4 tw:lg:flex-row tw:lg:items-start">{rail}<div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-4">{children}</div></div>;
+function Frame({ rail, step, label, children }) {
+  return (
+    <Card className="tw:grid tw:gap-0 tw:overflow-hidden tw:py-0 tw:shadow-none tw:lg:grid-cols-[18rem_minmax(0,1fr)]">
+      {rail}
+      <div className="tw:flex tw:min-w-0 tw:flex-col">
+        {/* phones: the step list is hidden, as in the kit; where you are stays visible */}
+        <div className="tw:flex tw:flex-col tw:gap-2 tw:border-b tw:px-5 tw:py-3 tw:lg:hidden">
+          <div className="tw:flex tw:justify-between tw:text-sm"><span>{label}</span><span className="tw:text-muted-foreground">Step {step} of {COUNT}</span></div>
+          <div className="tw:h-1.5 tw:overflow-hidden tw:rounded-full tw:bg-[var(--zella-subtle)]"><div className="tw:h-full tw:bg-[var(--zella-primary)]" style={{ width: `${(step / COUNT) * 100}%` }} /></div>
+        </div>
+        {children}
+      </div>
+    </Card>
+  );
 }
 function Footer({ left, primary, secondary }) {
   return (
@@ -93,8 +106,8 @@ function Footer({ left, primary, secondary }) {
 // ---------- 1. a new business: step 1 ----------
 export function KitCreateNew() {
   return (
-    <Frame rail={<StepRail title="New business" line="Nothing saved yet" states={{}} current="business" />}>
-      <Card className="tw:gap-0 tw:py-0">
+    <Frame step={1} label="Business" rail={<StepRail title="New business" line="Nothing saved yet" states={{}} current="business" />}>
+      <section className="tw:flex tw:flex-col">
         <CardHeader className="tw:py-5">
           <div className="tw:text-sm tw:text-muted-foreground">Step 1 of {COUNT}</div>
           <CardTitle><h1 className="tw:m-0 tw:text-xl tw:font-semibold">Business</h1></CardTitle>
@@ -118,7 +131,7 @@ export function KitCreateNew() {
         </Row>
         <Footer left="Nothing is saved until you continue." secondary={<Button variant="outline">Cancel</Button>}
           primary={<Button disabled>Create draft and continue <Icon name="arrow_forward" size="sm" /></Button>} />
-      </Card>
+      </section>
     </Frame>
   );
 }
@@ -133,13 +146,13 @@ const PLANS = [
 ];
 export function KitCreatePlan() {
   return (
-    <Frame rail={<StepRail title="Example Rivera Plumbing" line="Plumbing · Saved 2 minutes ago" states={HALF} current="plan" />}>
-      <div className="tw:flex tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)] tw:p-4 tw:text-sm">
+    <Frame step={9} label="Plan and pricing" rail={<StepRail title="Example Rivera Plumbing" line="Plumbing · Saved 2 minutes ago" states={HALF} current="plan" />}>
+      <div className="tw:mx-5 tw:mt-5 tw:flex tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)] tw:p-4 tw:text-sm">
         <Icon name="error" size="sm" className="tw:text-[var(--zella-warning)]" />
         <div className="tw:flex-1"><strong>Owner and verification needs you.</strong> The owner's photo ID isn't uploaded yet. You can carry on; it must be done before finishing.</div>
         <Button variant="outline" size="sm">Go to step</Button>
       </div>
-      <Card className="tw:gap-0 tw:py-0">
+      <section className="tw:flex tw:flex-col">
         <CardHeader className="tw:py-5">
           <div className="tw:text-sm tw:text-muted-foreground">Step 9 of {COUNT}</div>
           <CardTitle><h1 className="tw:m-0 tw:text-xl tw:font-semibold">Plan and pricing</h1></CardTitle>
@@ -162,7 +175,7 @@ export function KitCreatePlan() {
         <Row label="Discount" hint="Optional. Needs a second admin's approval"><Button variant="outline" size="sm"><Icon name="add" size="sm" /> Ask for a discount</Button></Row>
         <Footer left="Nova chosen, not saved yet." secondary={<Button variant="outline"><Icon name="arrow_back" size="sm" /> Back</Button>}
           primary={<Button>Save plan and continue <Icon name="arrow_forward" size="sm" /></Button>} />
-      </Card>
+      </section>
     </Frame>
   );
 }
@@ -183,8 +196,8 @@ const REVIEW = [
 export function KitCreateReview() {
   const states = { ...HALF, plan: "done", addons: "done" };
   return (
-    <Frame rail={<StepRail title="Example Rivera Plumbing" line="Plumbing · Saved just now" states={states} current="review" />}>
-      <Card className="tw:gap-0 tw:py-0">
+    <Frame step={11} label="Review" rail={<StepRail title="Example Rivera Plumbing" line="Plumbing · Saved just now" states={states} current="review" />}>
+      <section className="tw:flex tw:flex-col">
         <CardHeader className="tw:py-5">
           <div className="tw:text-sm tw:text-muted-foreground">Step 11 of {COUNT}</div>
           <CardTitle><h1 className="tw:m-0 tw:text-xl tw:font-semibold">Review</h1></CardTitle>
@@ -208,7 +221,7 @@ export function KitCreateReview() {
         </ul>
         <Footer left="Saved just now." secondary={<Button variant="outline"><Icon name="arrow_back" size="sm" /> Back</Button>}
           primary={<Button disabled title="Upload the required documents first">Finish setup</Button>} />
-      </Card>
+      </section>
     </Frame>
   );
 }
