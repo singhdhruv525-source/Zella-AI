@@ -22,3 +22,8 @@ test("the confirm keeps the request it was opened for, and decides that one", ()
 test("a decided request leaves the popup at once", () => {
   assert.match(src, /setItems\(\(xs\) => \(xs \?\? \[\]\)\.filter\(\(x\) => x\?\.id !== c\.id\)\);/);
 });
+
+// CodeAnt on #822: on a short screen or with large text, Approve, Decline and Later stay reachable
+test("the popup fits the screen's height and scrolls, as the Overview tab's dialog does", () => {
+  assert.match(src, /<DialogContent className="tw:max-h-\[90vh\] tw:overflow-y-auto" aria-describedby="approval-popup-why">/);
+});

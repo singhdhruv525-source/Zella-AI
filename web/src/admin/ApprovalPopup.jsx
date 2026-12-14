@@ -89,7 +89,7 @@ export default function ApprovalPopup({ me }) {
     <>
       {toastNode}
       {card && <Dialog open={!confirm} onOpenChange={(open) => { if (!open && !opening) putOffItem(); }}>
-        <DialogContent aria-describedby="approval-popup-why">
+        <DialogContent className="tw:max-h-[90vh] tw:overflow-y-auto" aria-describedby="approval-popup-why">
           <DialogHeader>
             <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
               <StatusBadge tone="warning">Needs your approval</StatusBadge>
