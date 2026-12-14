@@ -14,7 +14,13 @@
 #     missed call detection and AI summaries behave as before); retention placeholders still apply;
 #   - the CRM status: every member sees whether it is included, only the owner and admins see the offer (the add-on
 #     price or the plan that includes it); another business can't read it; the admin read needs businesses.view;
-#   - applies twice; the rollback restores every changed definition exactly and runs twice.
+#   - English and Spanish wording (owner, 14 Dec 2026, "Yes spanish as well"): an English call hears the English wording
+#     counsel approved, a Spanish call the Spanish wording, each as saved; a business records only when there is saved
+#     wording for every language its receptionist speaks (any other language has none, so it doesn't record); the
+#     Spanish wording is saved with the five argument zella_recording_legal_set, the four argument call leaves it alone,
+#     and nobody writes it directly; the per business reads show the Spanish wording only when the plan includes Spanish;
+#   - applies twice; the rollback restores every changed definition exactly and runs twice; it removes the Spanish
+#     setting this file added only while it is empty (saved wording is kept).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zrecp_$ZSFX}
@@ -32,11 +38,15 @@ as() { q "do \$\$ declare r text; begin perform set_config('request.jwt.claims',
   perform set_config('request.jwt.claim.sub', '$1', true); set local role authenticated; begin r := $2; exception when others then r := 'ERR:' || sqlerrm; end; reset role;
   raise warning 'R=%', r; end \$\$" 2>&1 | sed -n 's/.*R=//p' | head -1; }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
-defs() { q "select md5(string_agg(s || ':' || coalesce(md5(pg_get_functiondef(to_regprocedure(s))), 'absent'), '|' order by s)) || ':' ||
+defs() { local f; f=$(q "select md5(string_agg(s || ':' || coalesce(md5(pg_get_functiondef(to_regprocedure(s))), 'absent'), '|' order by s)) || ':' ||
   (select count(*) from pg_trigger where tgrelid = 'public.calls'::regclass and tgname = 'zella_calls_recording_plan') from unnest(array[
   'public.zella_recording_effective(uuid)', 'public.zella_call_greeting(uuid,text)', 'public.zella_assistant_config(uuid)',
   'public.zella_recording_legal_set(uuid,boolean,text,text)', 'public.zella_recording_in_plan(uuid)', 'public.zella_recording_calls_trg()',
-  'public.zella_recording_status_body(uuid,boolean)', 'public.zella_business_recording_status(uuid)', 'public.zella_recording_status(uuid,uuid)']) s"; }
+  'public.zella_recording_status_body(uuid,boolean)', 'public.zella_business_recording_status(uuid)', 'public.zella_recording_status(uuid,uuid)',
+  'public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'public.zella_recording_setting_guard()', 'public.zella_recording_policies(uuid)',
+  'public.zella_recording_disclosure_gaps(uuid)']) s")
+  # and the Spanish wording setting (owner, 14 Dec 2026): absent before the file
+  echo "$f:$(q "select coalesce((select value::text from public.platform_settings where key = 'recording_disclosure_text_es'), 'absent')")"; }
 
 OWNER=e9100000-0000-4000-8000-000000000001; OPS=e9100000-0000-4000-8000-000000000002; SUPPORT=e9100000-0000-4000-8000-000000000003
 M_OWN=e9100000-0000-4000-8000-000000000011; M_STAFF=e9100000-0000-4000-8000-000000000012; M_OTHER=e9100000-0000-4000-8000-000000000013
@@ -50,9 +60,9 @@ biz() { # name, industry slug, primary language, receptionist name ('' = none)
   q "insert into public.business_languages (business_id, primary_language) values ('$b', '$3') on conflict (business_id) do update set primary_language = excluded.primary_language" > /dev/null || bad "language $1"
   [ -n "$4" ] && { q "insert into public.ai_agents (business_id, name, agent_type, status, channels, is_default) values ('$b', '$4', 'receptionist', 'active', array['voice'], true)" > /dev/null || bad "agent $1"; }
   echo "$b"; }
-plan() { # business, version, tier (the owner's price list v11)
+plan() { # business, version, tier (the owner's price list v11), plan languages (comma separated, default en)
   q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash, catalog_version)
-     values ('$1', $2, '$3', 'monthly', 10000, 600, 800, 2500, 5, 1, 1, array['en'], 'test-$1-$2', 'test', 'v11')" > /dev/null || bad "plan $3"; }
+     values ('$1', $2, '$3', 'monthly', 10000, 600, 800, 2500, 5, 1, 1, string_to_array('${4:-en}', ','), 'test-$1-$2', 'test', 'v11')" > /dev/null || bad "plan $3"; }
 addon() { # business, status
   q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at) values ('$1', 'v11', 'call_recordings', 1, '$2', case when '$2' = 'active' then now() - interval '1 day' end)" > /dev/null || bad "add-on $2"; }
 
@@ -69,6 +79,11 @@ ESCO=$(biz "Salon Rosa" beauty-salon es-US "Rosa"); plan "$ESCO" 1 core
 SAVD=$(biz "Saved Greeting Salon" beauty-salon en-US "Ava"); plan "$SAVD" 1 nova
 FRNV=$(biz "Salon Paris" beauty-salon fr "Amélie"); plan "$FRNV" 1 nova
 ENFR=$(biz "Bistro Lyon" beauty-salon en-US "Ava"); plan "$ENFR" 1 nova
+# owner, 14 Dec 2026: an English business that also speaks Spanish (its plan includes Spanish), and one that also speaks French
+ENES=$(biz "Bistro Bilingue" beauty-salon en-US "Ava"); plan "$ENES" 1 nova en,es
+ENFX=$(biz "Cafe Trois" beauty-salon en-US "Ava"); plan "$ENFX" 1 nova
+q "update public.business_languages set extra_languages = array['es-US'] where business_id = '$ENES';
+   update public.business_languages set extra_languages = array['fr'] where business_id = '$ENFX'" > /dev/null || bad "extra languages"
 q "update public.business_languages set greeting = 'Hi, you have reached Saved Greeting Salon. This call is recorded. How can we help?' where business_id = '$SAVD'" > /dev/null
 # a French business with the language list's own French opening (as setup saves it)
 q "update public.business_languages set greeting = (select g ->> 'greeting' from jsonb_array_elements(public.zella_language_catalog()) g where g ->> 'code' = 'fr') where business_id = '$FRNV'" > /dev/null
@@ -76,13 +91,17 @@ q "update public.business_languages set greeting = (select g ->> 'greeting' from
 q "update public.business_languages set greeting = (select g ->> 'greeting' from jsonb_array_elements(public.zella_language_catalog()) g where g ->> 'code' = 'fr') where business_id = '$ENFR'" > /dev/null
 q "insert into public.business_members (business_id, user_id, role, status) values ('$CORE', '$M_OWN', 'owner', 'active'), ('$CORE', '$M_STAFF', 'staff', 'active'), ('$NOVA', '$M_OTHER', 'owner', 'active')" > /dev/null || bad "members"
 # the owner's legal approval, in this copy only, through the function the owner uses
-approve() { srv "select public.zella_recording_legal_set('$OWNER', $1, '${2:-Please note that this call may be recorded and transcribed.}', 'Counsel reviewed the wording')::text" > /dev/null; }
+EN_SAY="Please note that this call may be recorded and transcribed."; ES_SAY="Le informamos que esta llamada puede ser grabada y transcrita."
+approve() { srv "select public.zella_recording_legal_set('$OWNER', $1, '${2:-$EN_SAY}', 'Counsel reviewed the wording')::text" > /dev/null; }
+# the five argument call (owner, 14 Dec 2026): approval with the English and the Spanish wording; prints the Spanish wording saved
+approve_es() { srv "select public.zella_recording_legal_set('$OWNER', true, '$EN_SAY', '$1', 'Counsel reviewed the Spanish wording') ->> 'disclosure_es'"; }
+es_now() { q "select coalesce((select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text_es'), 'absent')"; }
 approve true
 eff() { q "select public.zella_recording_effective('$1')"; }
 greet() { q "select public.zella_call_greeting('$1', (select greeting from public.business_languages where business_id = '$1'))"; }
 EN_REC="Thank you for calling Nova Salon. This is Ava, the AI receptionist. Please note that this call may be recorded and transcribed. How may I assist you today?"
 EN_NOREC="Thank you for calling Core Salon. This is Ava, the AI receptionist. How may I assist you today?"
-ES_REC="Gracias por llamar a Salon Lucia. Le atiende Lucía, recepcionista de inteligencia artificial. Please note that this call may be recorded and transcribed. ¿En qué puedo ayudarle hoy?"
+ES_REC="Gracias por llamar a Salon Lucia. Le atiende Lucía, recepcionista de inteligencia artificial. $ES_SAY ¿En qué puedo ayudarle hoy?"
 ES_NOREC="Gracias por llamar a Salon Rosa. Le atiende Rosa, recepcionista de inteligencia artificial. ¿En qué puedo ayudarle hoy?"
 
 # ---- before the file (the gap: these must fail)
@@ -95,6 +114,10 @@ base=$(defs)
 # ---- apply twice
 out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && ok "the file applies" || { bad "apply: $(echo "$out" | grep -m1 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 d1=$(defs); out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && [ "$(defs)" = "$d1" ] && ok "the file applies again, changing nothing" || bad "second apply: $(echo "$out" | grep -m1 ERROR)"
+chk "the Spanish wording setting is added empty" "$(es_now)" ""
+# the Spanish wording counsel approved, saved beside the English one (owner, 14 Dec 2026, "Yes spanish as well")
+chk "the Spanish wording is saved through zella_recording_legal_set" "$(approve_es "$ES_SAY")" "$ES_SAY"
+chk "and kept as saved" "$(es_now)" "$ES_SAY"
 
 # ---- the plan decides
 chk "Core without the add-on: off" "$(eff "$CORE")" f
@@ -133,7 +156,7 @@ chk "a question alone: the notices come first" \
   "I'm the AI receptionist. Please note that this call may be recorded and transcribed. How can we help you today?"
 chk "a Spanish one sentence question: the question keeps its opening mark and a capital" \
   "$(q "select public.zella_call_greeting('$ESNV', 'Gracias por llamar a Salon Lucia, ¿en qué le ayudo?')")" \
-  "Gracias por llamar a Salon Lucia. Soy la recepcionista virtual con inteligencia artificial. Please note that this call may be recorded and transcribed. ¿En qué le ayudo?"
+  "Gracias por llamar a Salon Lucia. Soy la recepcionista virtual con inteligencia artificial. $ES_SAY ¿En qué le ayudo?"
 
 # CodeAnt on #830: the approved opening is English and Spanish only; another language keeps the list's own opening
 fr=$(greet "$FRNV")
@@ -181,8 +204,8 @@ chk "approved again: the plan and each business's own choice apply again" "$(eff
 approve true "Calls are recorded and transcribed, as counsel approved."
 chk "English: the approved wording as saved" "$(greet "$NOVA")" \
   "Thank you for calling Nova Salon. This is Ava, the AI receptionist. Calls are recorded and transcribed, as counsel approved. How may I assist you today?"
-chk "Spanish: the approved wording as saved" "$(greet "$ESNV")" \
-  "Gracias por llamar a Salon Lucia. Le atiende Lucía, recepcionista de inteligencia artificial. Calls are recorded and transcribed, as counsel approved. ¿En qué puedo ayudarle hoy?"
+chk "the four argument call leaves the Spanish wording as saved" "$(es_now)" "$ES_SAY"
+chk "Spanish: the Spanish wording as saved, never the English one" "$(greet "$ESNV")" "$ES_REC"
 chk "a saved greeting: the approved wording as saved" "$(greet "$SAVD")" \
   "Hi, you have reached Saved Greeting Salon. I'm the AI receptionist. Calls are recorded and transcribed, as counsel approved. How can we help?"
 # no approved wording saved: nothing records, and no recording sentence is made up
@@ -192,6 +215,41 @@ chk "no approved wording: English says nothing about recording" "$(greet "$NOVA"
   "Thank you for calling Nova Salon. This is Ava, the AI receptionist. How may I assist you today?"
 chk "no approved wording: Vapi records nothing" "$(q "select (public.zella_assistant_config('$NOVA') #> '{assistant,artifactPlan}')::text")" '{"transcriptPlan": {"enabled": false}, "recordingEnabled": false}'
 approve true
+
+# ---- English and Spanish wording (owner, 14 Dec 2026, "Yes spanish as well"): wording for every language spoken
+ENES_REC="Thank you for calling Bistro Bilingue. This is Ava, the AI receptionist. $EN_SAY How may I assist you today?"
+ENES_NOREC="Thank you for calling Bistro Bilingue. This is Ava, the AI receptionist. How may I assist you today?"
+chk "English and Spanish business, both wordings saved: on" "$(eff "$ENES")" t
+chk "English and Spanish business: an English call hears the English wording" "$(greet "$ENES")" "$ENES_REC"
+chk "a business that also speaks French: off (no approved French wording)" "$(eff "$ENFX")" f
+chk "a French business: off, even with both wordings saved" "$(eff "$FRNV")" f
+fr=$(greet "$FRNV"); [[ "$fr" != *"$EN_SAY"* && "$fr" != *"$ES_SAY"* ]] && ok "a French business hears no recording sentence" || bad "French recording sentence: $fr"
+chk "the Spanish wording can be cleared" "$(approve_es "")" ""
+chk "no Spanish wording: an English and Spanish business doesn't record" "$(eff "$ENES")" f
+chk "no Spanish wording: its opening says nothing about recording" "$(greet "$ENES")" "$ENES_NOREC"
+chk "no Spanish wording: Vapi records nothing and keeps no transcript for it" "$(cfg "$ENES")" '{"transcriptPlan": {"enabled": false}, "recordingEnabled": false}'
+chk "no Spanish wording: a Spanish business doesn't record" "$(eff "$ESNV")" f
+chk "no Spanish wording: the Spanish opening says nothing about recording" "$(greet "$ESNV")" \
+  "Gracias por llamar a Salon Lucia. Le atiende Lucía, recepcionista de inteligencia artificial. ¿En qué puedo ayudarle hoy?"
+chk "no Spanish wording: an English only business still records with the English wording" "$(eff "$NOVA")" t
+chk "no Spanish wording: the English only opening is unchanged" "$(greet "$NOVA")" "$EN_REC"
+v=$(srv "select public.zella_recording_status('$OPS', '$ENES')::text")
+[[ "$v" == *'"reason": "no_disclosure_for_language"'* && "$v" == *'"languages_without_disclosure": ["es"]'* && "$v" == *'"disclosure_es": ""'* ]] \
+  && ok "the admin read says why: no Spanish wording" || bad "admin ENES $v"
+chk "the Spanish wording saved again" "$(approve_es "$ES_SAY")" "$ES_SAY"
+chk "the audit keeps the Spanish wording before and after" \
+  "$(q "select (old_data ->> 'disclosure_es') || ' / ' || (new_data ->> 'disclosure_es') from public.audit_logs where action = 'platform.recording_legal_set' order by created_at desc limit 1")" " / $ES_SAY"
+for stmt in "update public.platform_settings set value = '\"Grabamos.\"'::jsonb where key = 'recording_disclosure_text_es'" \
+            "delete from public.platform_settings where key = 'recording_disclosure_text_es'" \
+            "update public.platform_settings set key = 'recording_disclosure_text_es_old' where key = 'recording_disclosure_text_es'"; do
+  v=$(q "$stmt"); [[ "$v" == *RECORDING_SETTING_OWNER_ONLY* ]] && ok "a direct write to the Spanish wording is refused (${stmt:0:30})" || bad "direct write ${stmt:0:60}: $v"
+done
+v=$(q "insert into public.platform_settings (key, value) values ('recording_disclosure_text_es', '\"x\"') on conflict (key) do update set value = excluded.value")
+[[ "$v" == *RECORDING_SETTING_OWNER_ONLY* ]] && ok "a direct insert of the Spanish wording is refused" || bad "direct insert: $v"
+chk "the Spanish wording is unchanged by the refused writes" "$(es_now)" "$ES_SAY"
+v=$(srv "select public.zella_recording_legal_set('$SUPPORT', true, '$EN_SAY', 'Otro texto', 'Not an owner')")
+[[ "$v" == *OWNER_REQUIRED* ]] && ok "only an owner saves the Spanish wording" || bad "non owner: $v"
+chk "the platform read shows both wordings" "$(srv "select (public.zella_recording_policies('$OPS') ->> 'disclosure') || ' / ' || (public.zella_recording_policies('$OPS') ->> 'disclosure_es')")" "$EN_SAY / $ES_SAY"
 
 # ---- the CRM status
 st() { as "$1" "public.zella_business_recording_status('$2')::text"; }
@@ -203,6 +261,13 @@ v=$(st "$M_OTHER" "$CORE"); [[ "$v" == *NOT_ALLOWED* ]] && ok "another business'
 v=$(st "$M_OTHER" "$NOVA"); [[ "$v" == *'"in_plan": true'* && "$v" == *'"recording_on": true'* && "$v" != *addon_price_cents* ]] && ok "a Nova owner sees it is included and on, no offer" || bad "nova status $v"
 v=$(srv "select public.zella_recording_status('$OPS', '$DENT')::text"); [[ "$v" == *'"in_plan": true'* && "$v" == *'"setting": "on"'* && "$v" == *'"default_on": false'* ]] && ok "the admin read: dental, switched on over its default" || bad "admin $v"
 v=$(srv "select public.zella_recording_status('$SUPPORT', '$DENT')::text"); [[ "$v" == *NOT_ALLOWED* ]] && ok "the admin read needs businesses.view" || bad "support $v"
+v=$(srv "select public.zella_recording_status('$OPS', '$ENES')::text")
+[[ "$v" == *"\"disclosure\": \"$EN_SAY\""* && "$v" == *"\"disclosure_es\": \"$ES_SAY\""* ]] && ok "the admin read shows the Spanish wording for a plan with Spanish" || bad "admin ENES $v"
+v=$(srv "select public.zella_recording_status('$OPS', '$DENT')::text")
+[[ "$v" == *"\"disclosure\": \"$EN_SAY\""* && "$v" != *disclosure_es* ]] && ok "the admin read shows only the English wording for a plan without Spanish" || bad "admin DENT $v"
+v=$(st "$M_OTHER" "$NOVA"); [[ "$v" == *"\"disclosure\": \"$EN_SAY\""* && "$v" != *disclosure_es* ]] && ok "the CRM read shows no Spanish wording for a plan without Spanish" || bad "crm NOVA $v"
+q "insert into public.business_members (business_id, user_id, role, status) values ('$ENES', '$M_STAFF', 'staff', 'active')" > /dev/null
+v=$(st "$M_STAFF" "$ENES"); [[ "$v" == *"\"disclosure_es\": \"$ES_SAY\""* ]] && ok "the CRM read shows the Spanish wording for a plan with Spanish" || bad "crm ENES $v"
 for role in authenticated anon; do
   v=$("${P[@]}" -d "$DB" -c "set role $role" -c "select public.zella_recording_status('$OWNER', '$DENT')" 2>&1 | tail -1)
   [[ "$v" == *"permission denied"* ]] && ok "$role can't call the admin read" || bad "$role admin read $v"
@@ -226,12 +291,19 @@ chk "the dropped function is not recreated" "$(q "select to_regprocedure('public
 q "revoke all on function public.zella_call_greeting(uuid, text) from public, anon, authenticated; grant execute on function public.zella_call_greeting(uuid, text) to service_role" > /dev/null
 chk "the test put the function back" "$(defs)" "$pre"
 
-# ---- rollback
+# ---- rollback (the Spanish wording cleared first: the setting this file added goes only while it is empty)
+chk "the Spanish wording cleared before the rollback" "$(approve_es "")" ""
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back again" || bad "second rollback: $(echo "$out" | grep -m1 ERROR)"
 chk "after the rollback every definition is exactly as before" "$(defs)" "$base"
 chk "after the rollback the archive is empty for this file" "$(q "select count(*) from public.zella_function_archive where migration = 'zella_recording_per_plan'")" 0
 out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && [ "$(defs)" = "$d1" ] && ok "applies again after the rollback" || bad "reapply: $(echo "$out" | grep -m1 ERROR)"
+# saved Spanish wording is never deleted by the rollback: the setting stays (nothing that remains reads it), all else exact
+approve_es "$ES_SAY" > /dev/null
+out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back with Spanish wording saved" || bad "rollback with wording: $(echo "$out" | grep -m1 ERROR)"
+chk "the rollback keeps saved Spanish wording, every definition exact" "$(defs)" "${base%:absent}:\"$ES_SAY\""
+q "select set_config('zella.recording_legal', 'on', false); delete from public.platform_settings where key = 'recording_disclosure_text_es'" > /dev/null
+chk "with that setting removed by hand, exactly as before" "$(defs)" "$base"
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

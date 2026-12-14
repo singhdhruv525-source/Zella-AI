@@ -6,8 +6,9 @@
 // the same transaction, so nothing is added to the audit here.
 //
 // Recording is off for every business until a Zella Voice owner records legal approval with the caller disclosure line
-// (both empty today, pending legal review, D-27). Nothing here changes the live call path: voice-rules and the
-// assistant config don't read the policy yet; connecting them is a separate change that needs its own approval.
+// (both empty today, pending legal review, D-27), in English and, beside it, Spanish (owner, 14 Dec 2026). Nothing here
+// changes the live call path: voice-rules and the assistant config don't read the policy yet; connecting them is a
+// separate change that needs its own approval.
 //
 // Retention periods start at the architecture's values, "pending legal review". The dry run lists what is past its
 // period and deletes nothing. No job is scheduled.
@@ -137,7 +138,10 @@ export function retentionHandlers(admin: SupabaseClient, fields: Json, kit: Plat
     if (role !== "zella_owner") throw new InputError(REFUSALS.OWNER_REQUIRED[0], 403);
     if (typeof fields.approved !== "boolean") throw new InputError("Choose approved or not approved.");
     if (fields.approved && text(fields.confirm, 20) !== LEGAL_APPROVED_WORD) throw new InputError(`Type ${LEGAL_APPROVED_WORD} to confirm.`);
-    return await rpc("zella_recording_legal_set", { p_actor: userId, p_approved: fields.approved, p_disclosure: text(fields.disclosure, 500), p_reason: text(fields.reason, 300) });
+    // the Spanish wording counsel approved goes beside the English one, with the same limit (owner, 14 Dec 2026;
+    // sql/zella_recording_per_plan.sql). Not sent: the four argument call, which leaves the saved Spanish wording alone
+    const spanish = fields.disclosureEs === undefined ? {} : { p_disclosure_es: text(fields.disclosureEs, 500) };
+    return await rpc("zella_recording_legal_set", { p_actor: userId, p_approved: fields.approved, p_disclosure: text(fields.disclosure, 500), ...spanish, p_reason: text(fields.reason, 300) });
   };
 
   const dataClass = () => {

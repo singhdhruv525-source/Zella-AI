@@ -7,19 +7,28 @@
 --   2. zella_recording_effective(business) (replaced): the owner's legal approval (unchanged) and the plan (1) and the
 --      business's own choice, which defaults to on, and to off for a sensitive industry (industries.sensitive:
 --      healthcare, dental, legal, financial services). The team's choice per business (zella_recording_policy_set)
---      overrides the default either way, but never turns on what the plan doesn't include.
---   3. zella_recording_legal_set (replaced, one block): withdrawing the legal approval no longer rewrites every
---      business's own choice to off. Nothing records while it is withdrawn (2); a new approval brings back each plan and
---      each choice. It reports how many businesses were recording.
+--      overrides the default either way, but never turns on what the plan doesn't include. And (owner, 14 Dec 2026)
+--      saved wording for every language the receptionist speaks for the business (its primary and extra languages, by
+--      base code; zella_recording_disclosure_gaps, new, server only): English needs the English wording, Spanish the
+--      Spanish wording, and any other language has no approved wording, so a business that speaks one doesn't record.
+--      A caller never hears a recorded call without the disclosure in the call's language. zella_recording_policy_guard
+--      (applied, unchanged) still only refuses a switch on before the legal approval and the English wording: the
+--      business's choice is its wish, as with the plan, and this function alone decides; a guard can't, because a later
+--      language or wording change would need it to rewrite choices.
+--   3. zella_recording_legal_set (replaced): withdrawing the legal approval no longer rewrites every business's own
+--      choice to off. Nothing records while it is withdrawn (2); a new approval brings back each plan and each choice. It
+--      reports how many businesses were recording. The work is now in the new five argument zella_recording_legal_set
+--      (8); the four argument call keeps working and leaves the Spanish wording as saved.
 --   4. zella_call_greeting(business, saved greeting) (replaced): with no saved greeting, the opening the owner approved,
 --      with the receptionist's own name (the business's active AI receptionist; a generic name is not spoken):
 --        English: "Thank you for calling {Business}. This is {Name}, the AI receptionist. [recording sentence] How may I
 --                 assist you today?"
 --        Spanish: "Gracias por llamar a {Business}. Le atiende {Name}, recepcionista de inteligencia artificial.
 --                 [recording sentence] ¿En qué puedo ayudarle hoy?"
---      The recording sentence is the wording counsel approved (recording_disclosure_text, saved with the legal approval
---      through zella_recording_legal_set), as saved, in every language (owner, 14 Dec 2026), and only while recording is
---      on (2); with no approved wording saved nothing records, so no recording sentence is ever made up. No name: "This is the AI receptionist." / "Le atiende la
+--      The recording sentence is the wording counsel approved for the call's language, as saved with the legal approval
+--      through zella_recording_legal_set: English (recording_disclosure_text) on an English call, Spanish
+--      (recording_disclosure_text_es) on a Spanish call (owner, 14 Dec 2026, "Yes spanish as well"), and only while
+--      recording is on (2); no fixed sentence, no fallback. No name: "This is the AI receptionist." / "Le atiende la
 --      recepcionista de inteligencia artificial." A saved greeting keeps its own words (its own recording lines are
 --      removed as before); the AI sentence, when missing, and the approved recording sentence are placed before its
 --      closing question, so the caller hears them before being asked anything. The language list's own default opening
@@ -37,12 +46,23 @@
 --      price on their plan and the first plan that includes it (current price list). The CRM shows "Call recording is
 --      not included in your plan" and, when they go further, the add-on or the plan (owner, 14 Dec 2026).
 --      zella_recording_status(actor, business) (new, server only, businesses.view): the same with the offer, for the
---      admin dashboard. zella_recording_status_body is their shared private part.
+--      admin dashboard. zella_recording_status_body is their shared private part. Both show the English wording, and the
+--      Spanish wording only when the business's plan includes Spanish; a business held back only by missing wording for
+--      a language says so (no_disclosure_for_language, with languages_without_disclosure).
+--   8. The Spanish wording counsel approved (owner, 14 Dec 2026): platform setting recording_disclosure_text_es, added
+--      as "" when missing (expand only; the archive notes that this file added it). zella_recording_setting_guard
+--      (replaced) protects it like the English one (and a key renamed to or from one of them). Saved only through
+--      zella_recording_legal_set(actor, approved, English, Spanish, reason) (new; the same owner check and reason; a null
+--      Spanish wording leaves it as saved), audited before and after like the English one. zella_recording_policies
+--      (replaced, one line) shows it on the admin Recording policy panel.
 -- Every replaced function must be exactly the version this file was written against, or already this file's;
--- otherwise VERSION_MISMATCH. Each is archived first (zella_function_archive). Safe to run twice. Read committed,
+-- otherwise VERSION_MISMATCH. Each is archived first (zella_function_archive). Safe to run twice. Rows it writes:
+-- the archive rows (and its note that this file added the Spanish setting) and the empty Spanish wording setting, when
+-- missing; no business data. Read committed,
 -- under the zella_schema_change lock. Needs the owner's approval (NN-4); recording itself stays off in production
 -- until the owner approves the legal switch separately. Verify: tests/recording_per_plan/run.sh. Rollback:
--- sql/rollback/zella_recording_per_plan_rollback.sql (exact; ROLLBACK_DRIFT if a function changed after this file).
+-- sql/rollback/zella_recording_per_plan_rollback.sql (exact; ROLLBACK_DRIFT if a function changed after this file; the
+-- Spanish wording setting goes only if this file added it and it is still empty, saved wording is kept).
 begin;
 set local client_min_messages = warning;
 do $$ begin
@@ -67,19 +87,23 @@ begin
   for f in select * from (values
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'),
       ('public.zella_recording_calls_trg()', '6158b776a3680d097d8fc081e36d8e1a'),
-      ('public.zella_recording_status_body(uuid,boolean)', '53e81fa9f09e5d26d0e69a1652ef0143'),
+      ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'),
       ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
-      ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85')) v(sig, want) loop
+      ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'),
+      ('public.zella_recording_disclosure_gaps(uuid)', '6575eedaf3b92f89cfc76fa629c5c73f'),
+      ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
   end loop;
   -- replaced functions: the version this file was written against, or already this file's
   for f in select * from (values
-      ('public.zella_recording_effective(uuid)', '104511e50db0dc4c549ce555d2578b74', '301092cc78be9856604ba2f2da3b03c8'),
-      ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', '495570834fea297ad585328c024c2782'),
+      ('public.zella_recording_effective(uuid)', '104511e50db0dc4c549ce555d2578b74', '2cc00ed075753beeecaf4cd9bca80cfc'),
+      ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', 'b4c0ae6fb53cb56800e53590264ac697'),
       ('public.zella_assistant_config(uuid)', '36ba71051bc6382c08e782d0a9754e20', '7de86d2928777381c5bc9f4758229541'),
-      ('public.zella_recording_legal_set(uuid,boolean,text,text)', '675ef5b4b57a97652cdf55f2984fb2cb', '9d746ff5753567ebbbbe39e5f7f7f014')) v(sig, was, want) loop
+      ('public.zella_recording_legal_set(uuid,boolean,text,text)', '675ef5b4b57a97652cdf55f2984fb2cb', '094b114e5a1eb19fc3e6c8e78b28b9e5'),
+      ('public.zella_recording_setting_guard()', '6d3ebb3ae696080e27205a1f6d326e77', '3afcbcb428b092af5bb5aab69bda972d'),
+      ('public.zella_recording_policies(uuid)', '24008889cb73a40039aff433a86b53b8', 'b248d01bb88cf0b64cfd12d8e96ba9ab')) v(sig, was, want) loop
     if to_regprocedure(f.sig) is null or md5(pg_get_functiondef(to_regprocedure(f.sig))) not in (f.was, f.want) then
       raise exception 'VERSION_MISMATCH: % is missing or not the version this file was written against', f.sig;
     end if;
@@ -90,10 +114,59 @@ end $$;
 insert into public.zella_function_archive (migration, signature, definition, definition_md5)
 select 'zella_recording_per_plan', s, pg_get_functiondef(to_regprocedure(s)), md5(pg_get_functiondef(to_regprocedure(s)))
   from unnest(array['public.zella_recording_effective(uuid)', 'public.zella_call_greeting(uuid,text)', 'public.zella_assistant_config(uuid)',
-                    'public.zella_recording_legal_set(uuid,boolean,text,text)']) s
+                    'public.zella_recording_legal_set(uuid,boolean,text,text)', 'public.zella_recording_setting_guard()',
+                    'public.zella_recording_policies(uuid)']) s
  where md5(pg_get_functiondef(to_regprocedure(s))) in ('104511e50db0dc4c549ce555d2578b74', '8d458c39b5d6f69f5d51f1891a56cc8d',
-                                                       '36ba71051bc6382c08e782d0a9754e20', '675ef5b4b57a97652cdf55f2984fb2cb')
+                                                       '36ba71051bc6382c08e782d0a9754e20', '675ef5b4b57a97652cdf55f2984fb2cb',
+                                                       '6d3ebb3ae696080e27205a1f6d326e77', '24008889cb73a40039aff433a86b53b8')
 on conflict (migration, signature) do nothing;
+
+-- 8. the Spanish wording counsel approved: a new setting beside the English one, added empty when missing. The archive
+-- notes that this file added it (a row the rollback never executes), so the rollback removes only what this file added
+insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+select 'zella_recording_per_plan', 'platform_settings:recording_disclosure_text_es', 'added by zella_recording_per_plan', md5('added by zella_recording_per_plan')
+ where not exists (select 1 from public.platform_settings where key = 'recording_disclosure_text_es')
+on conflict (migration, signature) do nothing;
+select set_config('zella.recording_legal', 'on', true);
+insert into public.platform_settings (key, value) values ('recording_disclosure_text_es', '""'::jsonb) on conflict (key) do nothing;
+select set_config('zella.recording_legal', '', true);
+
+-- 8. only zella_recording_legal_set changes the legal switch and the wording, English and Spanish
+CREATE OR REPLACE FUNCTION public.zella_recording_setting_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+begin
+  -- the legal switch and the wording counsel approved, English and Spanish (zella_recording_per_plan, owner 14 Dec
+  -- 2026), change only through zella_recording_legal_set; a key renamed to or from one of them counts too
+  if ((tg_op <> 'INSERT' and old.key in ('recording_legal_approved', 'recording_disclosure_text', 'recording_disclosure_text_es'))
+      or (tg_op <> 'DELETE' and new.key in ('recording_legal_approved', 'recording_disclosure_text', 'recording_disclosure_text_es')))
+     and coalesce(current_setting('zella.recording_legal', true), '') <> 'on' then
+    raise exception 'RECORDING_SETTING_OWNER_ONLY: only a Zella Voice owner changes this, through the recording policy';
+  end if;
+  return coalesce(new, old);
+end $function$;
+
+-- 2. the languages the business speaks that have no approved wording (owner, 14 Dec 2026)
+CREATE OR REPLACE FUNCTION public.zella_recording_disclosure_gaps(p_business uuid)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  -- every language the receptionist speaks for the business (its primary and extra languages, by base code; English
+  -- when none is saved, as the opening) needs the wording counsel approved in that language: English
+  -- recording_disclosure_text, Spanish recording_disclosure_text_es. No other language has approved wording, so it is
+  -- always a gap (zella_recording_per_plan, owner 14 Dec 2026)
+  select coalesce(array_agg(distinct g.base order by g.base), '{}'::text[])
+    from (select lower(btrim(split_part(x, '-', 1))) as base
+            from unnest(coalesce((select array[l.primary_language] || l.extra_languages from public.business_languages l where l.business_id = p_business),
+                                 array['en-US'])) x) g
+   where length(btrim(coalesce(case g.base
+           when 'en' then (select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text')
+           when 'es' then (select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text_es') end, ''))) = 0;
+$function$;
 
 -- 1. the plan
 CREATE OR REPLACE FUNCTION public.zella_recording_in_plan(p_business uuid)
@@ -123,10 +196,12 @@ CREATE OR REPLACE FUNCTION public.zella_recording_effective(p_business uuid)
  SET search_path TO 'public'
 AS $function$
   -- the owner's legal approval, the plan (zella_recording_in_plan) and the business's own choice: on by default, off by
-  -- default for a sensitive industry, the team's choice either way (zella_recording_per_plan, D-294)
+  -- default for a sensitive industry, the team's choice either way (zella_recording_per_plan, D-294); and saved wording
+  -- for every language the business speaks (owner, 14 Dec 2026: never record without a disclosure in the caller's language)
   select coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'recording_legal_approved'), false)
      and length(btrim(coalesce((select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text'), ''))) > 0
      and public.zella_recording_in_plan(p_business)
+     and cardinality(public.zella_recording_disclosure_gaps(p_business)) = 0
      and coalesce((select recording_on from public.business_recording_policies where business_id = p_business),
                   not public.zella_sensitive_industry(p_business));
 $function$;
@@ -150,9 +225,13 @@ begin
    where a.business_id = p_business_id and a.status = 'active'
    order by a.is_default desc, (a.agent_type = 'receptionist') desc, a.created_at limit 1;
   if lower(coalesce(v_agent, '')) in ('', 'ai receptionist', 'receptionist', 'ai assistant', 'assistant', 'virtual receptionist') then v_agent := null; end if;
-  -- the recording sentence is the wording counsel approved, as saved, in every language (owner, 14 Dec 2026); with none
-  -- saved nothing records (zella_recording_effective), so no sentence is ever made up
-  v_say := nullif(btrim(coalesce(public.zella_setting('recording_disclosure_text', '""'::jsonb) #>> '{}', '')), '');
+  -- the recording sentence is the wording counsel approved in the call's language, as saved: English on an English call,
+  -- Spanish on a Spanish call (owner, 14 Dec 2026, "Yes spanish as well"). No other language has one, and without saved
+  -- wording for each language the business speaks nothing records (zella_recording_effective), so no sentence is ever
+  -- made up or spoken in another language
+  v_say := case v_base
+             when 'en' then nullif(btrim(coalesce(public.zella_setting('recording_disclosure_text', '""'::jsonb) #>> '{}', '')), '')
+             when 'es' then nullif(btrim(coalesce(public.zella_setting('recording_disclosure_text_es', '""'::jsonb) #>> '{}', '')), '') end;
   v_g := nullif(trim(coalesce(p_greeting, '')), '');
   if v_g is not null then
     v_g := replace(v_g, '{name}', v_name);
@@ -216,24 +295,66 @@ begin
   return v_g;
 end $function$;
 
--- 3 and 5: one block each, replaced in the live definition
-do $$
-declare d text; s text; v_old text; v_new text;
+-- 3 and 8: the legal approval with the wording counsel approved, English and Spanish
+CREATE OR REPLACE FUNCTION public.zella_recording_legal_set(p_actor uuid, p_approved boolean, p_disclosure text, p_disclosure_es text, p_reason text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_reason text := left(btrim(coalesce(p_reason, '')), 300); v_text text := left(btrim(coalesce(p_disclosure, '')), 500);
+        v_es text; v_was boolean; v_old_text text; v_old_es text; v_off int := 0;
 begin
-  s := 'public.zella_recording_legal_set(uuid,boolean,text,text)';
-  d := pg_get_functiondef(to_regprocedure(s));
-  v_old := $o$  if not p_approved then
-    update public.business_recording_policies set recording_on = false, reason = 'Legal approval withdrawn: ' || left(v_reason, 270),
-           updated_by = p_actor, updated_at = now() where recording_on;
-    get diagnostics v_off = row_count;
-  end if;$o$;
-  v_new := $n$  if not p_approved then
+  -- the owner records the legal answer with the wording counsel approved: English and, beside it, Spanish (owner, 14 Dec
+  -- 2026, zella_recording_per_plan). A null Spanish wording leaves the saved one as it is (the four argument call)
+  if not coalesce(public.zella_platform_is_approver(p_actor), false) then raise exception 'OWNER_REQUIRED'; end if;
+  if length(v_reason) < 3 then raise exception 'REASON_REQUIRED'; end if;
+  if p_approved is null then raise exception 'DECISION_REQUIRED'; end if;
+  if p_approved and length(v_text) = 0 then raise exception 'DISCLOSURE_REQUIRED'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('zella_recording_policy', 0));
+  select coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'recording_legal_approved'), false),
+         coalesce((select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text'), ''),
+         coalesce((select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text_es'), '') into v_was, v_old_text, v_old_es;
+  v_es := case when p_disclosure_es is null then v_old_es else left(btrim(p_disclosure_es), 500) end;
+  if not p_approved then
     -- nothing records while it is withdrawn (zella_recording_effective); each business's own choice is kept, so a new
     -- approval brings back each plan and each choice (zella_recording_per_plan, D-294)
     select count(*) into v_off from public.businesses b where public.zella_recording_effective(b.id);
-  end if;$n$;
-  if position(v_old in d) > 0 then execute replace(d, v_old, v_new);
-  elsif position(v_new in d) = 0 then raise exception 'VERSION_MISMATCH: % does not hold the block this file replaces', s; end if;
+  end if;
+  perform set_config('zella.recording_legal', 'on', true);
+  insert into public.platform_settings (key, value, updated_at) values ('recording_legal_approved', to_jsonb(p_approved), now()),
+    ('recording_disclosure_text', to_jsonb(v_text), now()), ('recording_disclosure_text_es', to_jsonb(v_es), now())
+  on conflict (key) do update set value = excluded.value, updated_at = now();
+  perform set_config('zella.recording_legal', '', true);
+  perform public.zella_actor_audit(p_actor, 'platform.recording_legal_set', 'platform_setting', null, null,
+    jsonb_build_object('legal_approved', v_was, 'disclosure', v_old_text, 'disclosure_es', v_old_es),
+    jsonb_build_object('legal_approved', p_approved, 'disclosure', v_text, 'disclosure_es', v_es, 'reason', v_reason, 'businesses_switched_off', v_off));
+  return jsonb_build_object('legal_approved', p_approved, 'disclosure', v_text, 'disclosure_es', v_es, 'businesses_switched_off', v_off);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.zella_recording_legal_set(p_actor uuid, p_approved boolean, p_disclosure text, p_reason text)
+ RETURNS jsonb
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  -- the English wording only: the Spanish wording stays as saved (zella_recording_per_plan, owner 14 Dec 2026)
+  select public.zella_recording_legal_set(p_actor, p_approved, p_disclosure, null::text, p_reason);
+$function$;
+
+-- 5 and 8: one line each, replaced in the live definition
+do $$
+declare d text; s text; v_old text; v_new text;
+begin
+  s := 'public.zella_recording_policies(uuid)';
+  d := pg_get_functiondef(to_regprocedure(s));
+  v_old := $o$    'disclosure', coalesce((select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text'), ''),
+$o$;
+  v_new := $n$    'disclosure', coalesce((select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text'), ''),
+    'disclosure_es', coalesce((select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text_es'), ''),   /* zella_recording_per_plan */
+$n$;
+  if position(v_old in d) > 0 and position(v_new in d) = 0 then execute replace(d, v_old, v_new);
+  elsif position(v_new in d) = 0 then raise exception 'VERSION_MISMATCH: % does not hold the line this file replaces', s; end if;
 
   s := 'public.zella_assistant_config(uuid)';
   d := pg_get_functiondef(to_regprocedure(s));
@@ -279,9 +400,10 @@ CREATE OR REPLACE FUNCTION public.zella_recording_status_body(p_business uuid, p
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare p public.business_plans; v_in boolean; v_legal boolean; v_row boolean; v_on boolean; v_cur text; v_offer jsonb;
+declare p public.business_plans; v_in boolean; v_legal boolean; v_row boolean; v_on boolean; v_cur text; v_offer jsonb; v_gaps text[];
 begin
   p := public.zella_billing_plan_current(p_business);
+  v_gaps := public.zella_recording_disclosure_gaps(p_business);
   v_in := public.zella_recording_in_plan(p_business);
   v_legal := coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'recording_legal_approved'), false);
   select recording_on into v_row from public.business_recording_policies where business_id = p_business;
@@ -301,7 +423,13 @@ begin
     'setting', case when v_row is null then 'default' when v_row then 'on' else 'off' end,
     'default_on', not public.zella_sensitive_industry(p_business),
     'reason', case when v_on then null when not v_in then 'not_in_plan' when not v_legal then 'not_approved'
-                   when v_row is null then 'off_by_default' else 'turned_off' end,
+                   when not coalesce(v_row, not public.zella_sensitive_industry(p_business)) then case when v_row is null then 'off_by_default' else 'turned_off' end
+                   when cardinality(v_gaps) > 0 then 'no_disclosure_for_language' else 'not_approved' end,
+    -- the wording callers hear (owner, 14 Dec 2026): English, and Spanish only when the plan includes Spanish
+    'disclosure', coalesce((select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text'), ''),
+    'disclosure_es', case when 'es' = any (coalesce(p.languages, '{}'::text[]))
+                          then coalesce((select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text_es'), '') end,
+    'languages_without_disclosure', case when cardinality(v_gaps) > 0 then to_jsonb(v_gaps) end,
     'offer', v_offer));
 end $function$;
 
@@ -334,6 +462,9 @@ revoke all on function public.zella_recording_calls_trg() from public, anon, aut
 revoke all on function public.zella_recording_status_body(uuid, boolean) from public, anon, authenticated;
 revoke all on function public.zella_recording_status(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.zella_business_recording_status(uuid) from public, anon;
+revoke all on function public.zella_recording_disclosure_gaps(uuid) from public, anon, authenticated;
+revoke all on function public.zella_recording_legal_set(uuid, boolean, text, text, text) from public, anon, authenticated;
+grant execute on function public.zella_recording_legal_set(uuid, boolean, text, text, text) to service_role;
 grant execute on function public.zella_recording_in_plan(uuid) to service_role;
 grant execute on function public.zella_recording_status(uuid, uuid) to service_role;
 grant execute on function public.zella_business_recording_status(uuid) to authenticated, service_role;
@@ -344,10 +475,12 @@ declare f record;
 begin
   for f in select * from (values
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '6158b776a3680d097d8fc081e36d8e1a'),
-      ('public.zella_recording_status_body(uuid,boolean)', '53e81fa9f09e5d26d0e69a1652ef0143'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
-      ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '301092cc78be9856604ba2f2da3b03c8'),
-      ('public.zella_call_greeting(uuid,text)', '495570834fea297ad585328c024c2782'), ('public.zella_assistant_config(uuid)', '7de86d2928777381c5bc9f4758229541'),
-      ('public.zella_recording_legal_set(uuid,boolean,text,text)', '9d746ff5753567ebbbbe39e5f7f7f014')) v(sig, want) loop
+      ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
+      ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '2cc00ed075753beeecaf4cd9bca80cfc'),
+      ('public.zella_call_greeting(uuid,text)', 'b4c0ae6fb53cb56800e53590264ac697'), ('public.zella_assistant_config(uuid)', '7de86d2928777381c5bc9f4758229541'),
+      ('public.zella_recording_legal_set(uuid,boolean,text,text)', '094b114e5a1eb19fc3e6c8e78b28b9e5'), ('public.zella_recording_setting_guard()', '3afcbcb428b092af5bb5aab69bda972d'),
+      ('public.zella_recording_policies(uuid)', 'b248d01bb88cf0b64cfd12d8e96ba9ab'), ('public.zella_recording_disclosure_gaps(uuid)', '6575eedaf3b92f89cfc76fa629c5c73f'),
+      ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not this file''s version after applying it', f.sig;
     end if;

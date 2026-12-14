@@ -3,10 +3,12 @@ import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, Table, useAsync, when } from "../SettingsKit";
 import BusinessPicker from "./BusinessPicker";
 import { isPlatformOwner } from "../../lib/platformOwner.js";
+import { disclosureFacts, hasSpanish, legalDialog, legalPayload } from "./recordingWording.js";
 
 // Settings > Legal > Policy configuration: recording on or off per business
 // (owner-provision-business retention.ts, sql/zella_recording_policy.sql). Off for every business until a Zella Voice
-// owner records legal approval with the caller disclosure line (D-27). The phone assistant doesn't read this yet.
+// owner records legal approval with the caller disclosure line (D-27), in English and, beside it, Spanish (owner,
+// 14 Dec 2026). The phone assistant doesn't read this yet.
 
 const call = (action, payload) => callOwnerFunction(action, payload);
 
@@ -20,11 +22,11 @@ export default function RecordingPolicy({ me }) {
       <>
         <Card title="Call recording" sub="Off for every business until legal review of recording consent and the caller disclosure (D-27)."
           actions={owner && (p.legal_approved
-            ? <button type="button" className="zs-btn sm danger-outline" onClick={() => setDialog({ legal: false })}>Withdraw legal approval</button>
-            : <button type="button" className="zs-btn sm" onClick={() => setDialog({ legal: true, disclosure: p.disclosure })}>Record legal approval</button>)}>
+            ? <button type="button" className="zs-btn sm danger-outline" onClick={() => setDialog(legalDialog(p, false))}>Withdraw legal approval</button>
+            : <button type="button" className="zs-btn sm" onClick={() => setDialog(legalDialog(p, true))}>Record legal approval</button>)}>
           <Facts rows={[
             ["Legal review", p.legal_approved ? <Pill key="l" tone="success">Approved</Pill> : <Pill key="l" tone="warning">Pending legal review</Pill>],
-            ["What callers hear when recording is on", p.disclosure ? `"${p.disclosure}"` : "Not set yet. Legal provides the wording."],
+            ...disclosureFacts(p),
             ["Businesses the policy allows to record", p.businesses.filter((b) => b.effective).length],
             ["Phone assistant", "Doesn't read this policy yet. Connecting it to live calls is a separate change that needs its own approval; until then Vapi's own settings decide."],
           ]} />
@@ -42,13 +44,18 @@ export default function RecordingPolicy({ me }) {
           <Confirm title={dialog.legal ? "Record legal approval for call recording?" : "Withdraw legal approval?"} reason danger={!dialog.legal}
             word={dialog.legal ? "APPROVED" : undefined} confirmLabel={dialog.legal ? "Record approval" : "Withdraw"} onClose={() => setDialog(null)}
             onConfirm={async (reason) => {
-              await call("recording_legal_set", { approved: dialog.legal, disclosure: dialog.legal ? dialog.disclosure : p.disclosure, reason, confirm: "APPROVED" });
+              await call("recording_legal_set", legalPayload(dialog, p, reason));
               state.reload();
             }}>
             {dialog.legal ? (
               <>
                 <p>Only once counsel has reviewed recording consent and the caller disclosure. Businesses can then be switched on one by one.</p>
-                <Field label="Caller disclosure line" hint="Exactly as legal approved it."><textarea rows={3} value={dialog.disclosure} maxLength={500} onChange={(e) => setDialog({ ...dialog, disclosure: e.target.value })} /></Field>
+                <Field label={hasSpanish(p) ? "Caller disclosure line in English" : "Caller disclosure line"} hint="Exactly as legal approved it."><textarea rows={3} value={dialog.disclosure} maxLength={500} onChange={(e) => setDialog({ ...dialog, disclosure: e.target.value })} /></Field>
+                {hasSpanish(p) && (
+                  <Field label="Caller disclosure line in Spanish" hint="Exactly as legal approved it. Without it, a business whose AI receptionist speaks Spanish doesn't record.">
+                    <textarea rows={3} lang="es" value={dialog.disclosureEs} maxLength={500} onChange={(e) => setDialog({ ...dialog, disclosureEs: e.target.value })} />
+                  </Field>
+                )}
               </>
             ) : <p>Recording is switched off for every business at once.</p>}
           </Confirm>
