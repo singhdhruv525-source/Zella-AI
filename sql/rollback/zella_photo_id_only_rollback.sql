@@ -2,6 +2,7 @@
 -- business registration is required again for the owner's identity, for finishing Create Business and in Verification's
 -- Missing list. A function changed after that file is not overwritten (ROLLBACK_DRIFT, nothing undone). Each owner's
 -- identity tries that file lowered get back what it took off (a try counted since is kept), from zella_migration_values.
+-- It also stops when the archived originals are missing while a function of that file is live (ROLLBACK_ARCHIVE_MISSING).
 -- Safe to run twice.
 begin;
 set local client_min_messages = warning;
@@ -13,8 +14,21 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$
-declare a record; v_now text;
+declare a record; v_now text; v_gone boolean;
 begin
+  -- a function of this file is live but the archived originals are gone: nothing to restore them from, so never look
+  -- done (CodeAnt 4921304038)
+  -- (two steps: one query naming a missing table fails before it runs, so the table is checked first)
+  if to_regclass('public.zella_function_archive') is null then v_gone := true;
+  else v_gone := not exists (select 1 from public.zella_function_archive where migration = 'zella_photo_id_only'); end if;
+  if v_gone and exists (select 1 from (values
+           ('public.zella_onboarding_identity(uuid)', '033898c435ded84e430e3eef873c3538'),
+           ('public.zella_onboarding_document_rejected_trg()', '41fd4136bb0612d68e977c131d6d86cf'),
+           ('public.zella_admin_setup_state(uuid)', '3bf3a840a35c59faa585dc0cf428f12f'),
+           ('public.zella_admin_documents_page(jsonb)', '48aecc481f0595098d257a987e28c5b0')) v(sig, migrated)
+          where to_regprocedure(v.sig) is not null and md5(pg_get_functiondef(to_regprocedure(v.sig))) = v.migrated) then
+    raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived originals of zella_photo_id_only are missing; nothing was undone';
+  end if;
   if to_regclass('public.zella_function_archive') is null then return; end if;
   for a in select * from public.zella_function_archive where migration = 'zella_photo_id_only' loop
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;

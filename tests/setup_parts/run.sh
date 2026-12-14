@@ -76,6 +76,9 @@ reset; save "\"part\":\"phone\",${CHN/\"lead_sources\"/\"texts_customers\":false
 chk "the answer No is saved with the phone choices" "$(q "select setup_data #>> '{integrations,texts_customers}' from public.businesses where id = '$A'")" "false"
 reset; chk "the phone rules still apply to either part" "$(save "\"part\":\"phone\",${CH/+12125550150/+442071234567}")" "FALLBACK_NOT_US"
 
+# the archive gone while the file's zella_setup_save_integrations is still in place: the rollback refuses, never looks done
+. "$REPO/tests/lib/rollback_archive_missing.sh"
+rollback_archive_missing_checks "$RB" zella_setup_parts 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"

@@ -98,6 +98,9 @@ seed canada "$(echo "$OKI" | sed 's/"+15555550150"/"+14165550100"/')"
 seed leadtype "$(echo "$OKI" | sed 's/"meta":false/"meta":"yes"/')"
 chk "the read only count finds each kind of saved choice a rule refuses, and not a good one" "$(( $(q "$PRE") - n0 ))" "14"
 q "delete from public.businesses where name like 'Example Seed %'" > /dev/null
+# the archive gone while the file's zella_setup_save_integrations is still in place: the rollback refuses, never looks done
+. "$REPO/tests/lib/rollback_archive_missing.sh"
+rollback_archive_missing_checks "$RB" zella_phone_save_rules 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"

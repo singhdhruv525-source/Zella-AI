@@ -119,6 +119,9 @@ chk "the dropped function is not recreated" "$(q "select to_regprocedure('public
 q "revoke all on function public.zella_admin_documents_page(jsonb) from public, anon" > /dev/null
 [ "$grant" != "0" ] && q "grant execute on function public.zella_admin_documents_page(jsonb) to authenticated" > /dev/null
 chk "the test put the function back" "$(defs)" "$after"
+# the archive gone while the file's zella_onboarding_identity is still in place: the rollback refuses, never looks done
+. "$REPO/tests/lib/rollback_archive_missing.sh"
+rollback_archive_missing_checks "$RB" zella_photo_id_only 'public.zella_onboarding_identity(uuid)'
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores every definition exactly" "$(defs)" "$before"
