@@ -26,6 +26,10 @@ begin
   end if;
   if to_regclass('public.zella_function_archive') is null then return; end if;
   for a in select * from public.zella_function_archive where migration = 'zella_phone_save_rules' loop
+    -- the archived text is exactly what was archived, or it is never executed (CodeAnt 4921390861)
+    if md5(a.definition) is distinct from a.definition_md5 then
+      raise exception 'ROLLBACK_ARCHIVE_CHANGED: the archived % was changed; nothing was undone', a.signature;
+    end if;
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
     if v_now is null or v_now not in (a.definition_md5, 'f76335c0bfb7d446928c4e8f7853ac08') then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_phone_save_rules; nothing was undone', a.signature;

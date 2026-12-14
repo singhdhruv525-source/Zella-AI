@@ -444,6 +444,11 @@ chk "the dropped function is not recreated" "$(q "select to_regprocedure('public
 q "revoke all on function public.zella_call_greeting(uuid, text) from public, anon, authenticated; grant execute on function public.zella_call_greeting(uuid, text) to service_role" > /dev/null
 chk "the test put the function back" "$(defs)" "$pre"
 
+# an archived definition changed since: refused, never executed (CodeAnt 4921390861)
+. "$REPO/tests/lib/rollback_archive_missing.sh"
+rollback_archive_changed_check "$RB" zella_recording_per_plan 'public.zella_call_greeting(uuid,text)'
+chk "nothing undone from a changed archive" "$(defs)" "$pre"
+
 # ---- rollback (the Spanish wording cleared first: the setting this file added goes only while it is empty)
 chk "the Spanish wording cleared before the rollback" "$(approve_es "")" ""
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"

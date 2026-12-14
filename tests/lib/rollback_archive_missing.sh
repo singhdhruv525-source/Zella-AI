@@ -33,3 +33,26 @@ rollback_archive_missing_checks() {
     bad "$mig: with its archive rows gone the rollback refuses (got: $(echo "$out" | grep -m1 -E "ERROR|ROLLBACK_" | cut -c1-200))"
   fi
 }
+
+# An archived definition changed since it was archived (its md5 no longer the stored one) is never executed as the
+# restored function: the rollback refuses (ROLLBACK_ARCHIVE_CHANGED) and undoes nothing (CodeAnt 4921390861).
+# Usage: rollback_archive_changed_check <rollback file> <migration> <function signature>
+rollback_archive_changed_check() {
+  local rb=$1 mig=$2 sig=$3 want out zq
+  zq=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+  want=$("${zq[@]}" -c "select md5(pg_get_functiondef('$sig'::regprocedure))")
+  "${zq[@]}" -c "create table public.zz_archive_hold_by_test as select * from public.zella_function_archive where migration = '$mig';
+                 update public.zella_function_archive set definition = definition || E'\n-- changed by the test'
+                  where migration = '$mig' and signature like 'public.%(%)'" > /dev/null \
+    || { bad "$mig: the test could not change the archive"; return; }
+  out=$("$REPO/sql/rollback/run.sh" "$rb" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+  "${zq[@]}" -c "delete from public.zella_function_archive where migration = '$mig';
+                 insert into public.zella_function_archive select * from public.zz_archive_hold_by_test where true;
+                 drop table public.zz_archive_hold_by_test" > /dev/null \
+    || bad "$mig: the test could not put the archive back"
+  if [[ "$out" == *ROLLBACK_ARCHIVE_CHANGED* ]] && [ "$("${zq[@]}" -c "select md5(pg_get_functiondef('$sig'::regprocedure))")" = "$want" ]; then
+    ok "$mig: a changed archived definition is refused (ROLLBACK_ARCHIVE_CHANGED), nothing undone"
+  else
+    bad "$mig: a changed archived definition is refused (got: $(echo "$out" | grep -m1 -E "ERROR|ROLLBACK_" | cut -c1-200))"
+  fi
+}

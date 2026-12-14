@@ -31,6 +31,10 @@ begin
   end if;
   if to_regclass('public.zella_function_archive') is null then return; end if;
   for a in select * from public.zella_function_archive where migration = 'zella_photo_id_only' loop
+    -- the archived text is exactly what was archived, or it is never executed (CodeAnt 4921390861)
+    if md5(a.definition) is distinct from a.definition_md5 then
+      raise exception 'ROLLBACK_ARCHIVE_CHANGED: the archived % was changed; nothing was undone', a.signature;
+    end if;
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
     -- a function dropped since (v_now null) is drift too: never recreated by the loop below
     if v_now is distinct from a.definition_md5 and (v_now is null or v_now not in ('033898c435ded84e430e3eef873c3538', '41fd4136bb0612d68e977c131d6d86cf',

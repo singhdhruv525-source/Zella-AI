@@ -107,6 +107,9 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_setup_save_bus
      'the United States only at launch (edited)', 'the United States only at launch'); end \$\$;
    insert into public.zella_function_archive select * from public._zusp_keep; drop table public._zusp_keep" > /dev/null
 chk "the test put the save back" "$(save_def)" "$after_def"
+# an archived definition changed since: refused, never executed (CodeAnt 4921390861)
+. "$REPO/tests/lib/rollback_archive_missing.sh"
+rollback_archive_changed_check "$RB" zella_us_places 'public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)'
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"

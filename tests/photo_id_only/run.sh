@@ -70,10 +70,14 @@ before=$(defs)
 check_all() {
   chk "$1: a verified photo ID alone verifies the owner" "$(ident "$ID" status)" "verified"
   chk "$1: nothing uploaded asks only for the photo ID" "$(ident "$NOID" upload_kinds)" '["owner_identity"]'
-  q "update public.business_verification_documents set status = 'rejected', review_note = 'Test' where id = '$REG'" > /dev/null
+  # the registration really is rejected, or the zero tries below would prove nothing (a setup failure fails the suite,
+  # before the file too: see SETUP below)
+  [ "$(q "update public.business_verification_documents set status = 'rejected', review_note = 'Test' where id = '$REG' returning status")" = "rejected" ] \
+    || bad "SETUP $1: the registration could not be rejected"
   chk "$1: a rejected registration doesn't use up a try" "$(attempts "$REJ")" "0"
-  q "update public.business_verification_documents set status = 'pending_review', review_note = null where id = '$REG';
-     update public.owner_onboarding set identity_attempts = 0 where business_id = '$REJ'" > /dev/null
+  [ "$(q "update public.business_verification_documents set status = 'pending_review', review_note = null where id = '$REG' returning status;
+          update public.owner_onboarding set identity_attempts = 0 where business_id = '$REJ' returning identity_attempts")" = "$(printf 'pending_review\n0')" ] \
+    || bad "SETUP $1: the registration could not be put back to waiting"
   chk "$1: finishing Create Business needs no document" "$(docs_ok "$NOID")" "true"
   chk "$1: Missing lists a business without its photo ID only" "$(missing_ids "$ID")" ""
 }
@@ -81,6 +85,7 @@ echo "-- before the file (each of these must FAIL)"
 out=$(check_all before); echo "$out" | sed 's/^/   /'
 nb=$(echo "$out" | grep -c '^PASS' || true)
 if [ "$nb" = "0" ]; then ok "every check fails before the file"; else bad "$nb checks passed before the file"; fi
+if echo "$out" | grep -q '^FAIL SETUP'; then bad "a setup step failed before the file"; fi
 
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
@@ -89,7 +94,8 @@ check_all after
 chk "the check says no document is needed now" "$(as "$ADMIN" "(select c ->> 'detail' from jsonb_array_elements(public.zella_admin_setup_state('$NOID') #> '{goLive,checks}') c where c ->> 'key' = 'documents')")" \
   "No documents needed now: the owner verifies their photo ID after the invitation"
 chk "a business with no photo ID is still missing it" "$(missing_ids "$NOID")" "$NOID"
-q "update public.business_verification_documents set status = 'rejected', review_note = 'Test' where id = '$PHOTO'" > /dev/null
+[ "$(q "update public.business_verification_documents set status = 'rejected', review_note = 'Test' where id = '$PHOTO' returning status")" = "rejected" ] \
+  || bad "SETUP: the photo ID could not be rejected"
 chk "a rejected photo ID still uses up a try" "$(attempts "$REJ")" "1"
 chk "with no photo ID the owner is asked to try again" "$(ident "$REJ" status)" "try_again"
 chk "a registration upload is kept (still listed)" "$(q "select count(*) from jsonb_array_elements(public.zella_onboarding_identity('$REJ') -> 'documents') d where d ->> 'kind' = 'business_registration'")" "1"
@@ -122,6 +128,7 @@ chk "the test put the function back" "$(defs)" "$after"
 # the archive gone while the file's zella_onboarding_identity is still in place: the rollback refuses, never looks done
 . "$REPO/tests/lib/rollback_archive_missing.sh"
 rollback_archive_missing_checks "$RB" zella_photo_id_only 'public.zella_onboarding_identity(uuid)'
+rollback_archive_changed_check "$RB" zella_photo_id_only 'public.zella_onboarding_identity(uuid)'
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores every definition exactly" "$(defs)" "$before"
