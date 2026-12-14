@@ -11,7 +11,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
-import { AVAILABLE, Steps } from "./KitNumbers.jsx";
+import { AVAILABLE, Steps, TEXTING_STEPS } from "./KitNumbers.jsx";
 
 const GROUPS = [
   ["Business", [["business", "Business"]]],
@@ -333,6 +333,40 @@ export function KitCreatePhoneForward() {
         <RestRows />
         <Footer left="Number asked for. The rest isn't saved yet." secondary={<Button variant="outline"><Icon name="arrow_back" size="sm" /> Back</Button>}
           primary={<Button>Save and continue <Icon name="arrow_forward" size="sm" /></Button>} />
+      </section>
+    </Frame>
+  );
+}
+
+// ---------- 6. Phone and integrations, texting registration (10DLC): the details the phone networks need, most filled
+// in from earlier steps and the business's automations; submitted after a second Zella Voice owner approves.
+export function KitCreateTexting() {
+  return (
+    <Frame head={<TopSteps title="Example Rivera Plumbing" line="Plumbing · Saved just now" states={PHONE_STATES} current="integrations" />}>
+      <section className="tw:flex tw:flex-col">
+        <CardHeader className="tw:py-5">
+          <div className="tw:text-sm tw:text-muted-foreground">Step 3 of {COUNT}, texting registration</div>
+          <CardTitle><h2 className="tw:m-0 tw:text-xl tw:font-semibold">Texting registration</h2></CardTitle>
+          <CardDescription>US phone networks must approve every business that texts customers. Most of this is filled in from earlier steps; check it and fill the gaps.</CardDescription>
+        </CardHeader>
+        <Row label="Legal name" hint="Exactly as on the tax records. From step 1"><Input aria-label="Legal name" defaultValue="Example Rivera Plumbing LLC" /></Row>
+        <Row label="Business type and tax ID" hint="A sole proprietor without a tax ID can register with lower limits">
+          <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2"><Select label="Business type" value="Limited liability company" /><Input aria-label="Tax ID (EIN)" placeholder="12-3456789" /></div>
+        </Row>
+        <Row label="Address and website" hint="From step 1"><span className="tw:text-sm">100 Example Street, Brooklyn, NY 11201 · https://example.com</span></Row>
+        <Row label="Texts it sends" hint="From the automations chosen in setup">
+          <div className="tw:flex tw:flex-col tw:gap-2 tw:text-sm">
+            {[["Appointment confirmations and reminders", true], ["Replies to customers who text", true], ["Missed call texts", true], ["Offers and promotions", false]].map(([t, on]) => (
+              <label key={t} className="tw:flex tw:min-h-8 tw:items-center tw:gap-2"><input type="checkbox" defaultChecked={on} className="tw:size-4 tw:accent-[var(--zella-live)]" />{t}</label>
+            ))}
+            <span className="tw:text-muted-foreground">Offers need each customer's own yes and a separate registration; off by default.</span>
+          </div>
+        </Row>
+        <Row label="How customers agree" hint="Written for you from the business's setup"><span className="tw:text-sm">Customers call or text Example Rivera Plumbing, or book online and tick the text box. Every text names the business and says how to stop.</span></Row>
+        <Row label="Sample text" hint="From the reminder template"><span className="tw:text-sm">Example Rivera Plumbing: your appointment is tomorrow at 9 AM. Reply C to confirm or STOP to opt out.</span></Row>
+        <Row label="Registration status"><Steps steps={TEXTING_STEPS(0)} /></Row>
+        <Footer left="Submitting needs a second Zella Voice owner's approval; Telnyx's fees are shown to them first." secondary={<Button variant="outline"><Icon name="arrow_back" size="sm" /> Back</Button>}
+          primary={<Button>Save and ask to submit <Icon name="arrow_forward" size="sm" /></Button>} />
       </section>
     </Frame>
   );

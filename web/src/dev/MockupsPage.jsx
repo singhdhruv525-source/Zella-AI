@@ -31,8 +31,8 @@ import { KitBusinessActivity, KitBusinessAutomations, KitBusinessCalls } from ".
 import { KitBusinessConfiguration, KitBusinessLocations, KitBusinessPeople, KitBusinessPhone, KitBusinessReceptionist } from "./KitBusinessTabs2.jsx";
 import { KitPlanChangeAdmin, KitPlanChangeCrm } from "./KitPlanChange.jsx";
 import { KitBusinessBilling, KitBusinessSupport, SetupBilling, SetupSupport } from "./KitBusinessTabs3.jsx";
-import { KitCreateNew, KitCreatePhoneForward, KitCreatePhoneNew, KitCreatePlan, KitCreateReview } from "./KitCreateBusiness.jsx";
-import { KitNumberApprove, KitNumberForward, KitNumberNew, KitNumberTelnyx } from "./KitNumbers.jsx";
+import { KitCreateNew, KitCreatePhoneForward, KitCreatePhoneNew, KitCreatePlan, KitCreateReview, KitCreateTexting } from "./KitCreateBusiness.jsx";
+import { KitNumberApprove, KitNumberForward, KitNumberNew, KitNumberTelnyx, KitNumberTexting } from "./KitNumbers.jsx";
 import { KitIndustries, KitIndustryLive, KitIndustryModules, KitIndustrySetup, KitIndustryWords } from "./KitIndustries.jsx";
 import { SetupActivity, SetupAutomations, SetupCalls, SetupConfiguration, SetupLocations, SetupPeople, SetupPhone, SetupReceptionist } from "./KitBusinessSetupTabs.jsx";
 
@@ -365,6 +365,8 @@ const PAGES = {
   "create-new": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitCreateNew, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-phone-new": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreatePhoneNew, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-phone-forward": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreatePhoneForward, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "create-texting": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreateTexting, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "number-texting": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitNumberTexting, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-plan": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreatePlan, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-review": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreateReview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "number-new": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitNumberNew, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },

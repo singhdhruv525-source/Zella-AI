@@ -173,7 +173,7 @@ export function KitNumberApprove() {
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
       <div><h1 className="tw:m-0 tw:text-xl tw:font-semibold">Needs you</h1>
-        <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">3 things wait for a Zella Voice owner.</p></div>
+        <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">4 things wait for a Zella Voice owner.</p></div>
       <div className="tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
           <CardHeader><H2>Number order for Example Rivera Plumbing</H2><CardDescription>Asked by Sam Lee today at 10:42 AM. Only another owner can approve.</CardDescription>
@@ -191,7 +191,8 @@ export function KitNumberApprove() {
         <Card>
           <CardHeader><H2>Also waiting</H2></CardHeader>
           <CardContent className="tw:flex tw:flex-col tw:divide-y tw:text-sm">
-            {[["call", "Forwarding not verified", "Example Pipe Pros: owner hasn't turned on forwarding (2 days)", "warning", "Open"],
+            {[["sms", "Texting registration to submit", "Example Rivera Plumbing: details complete, Telnyx fees shown before you approve", "info", "Review"],
+              ["call", "Forwarding not verified", "Example Pipe Pros: owner hasn't turned on forwarding (2 days)", "warning", "Open"],
               ["toggle_on", "Switch on request", "Setup test calls, asked by Sam Lee", "info", "Review"]].map(([icon, t, d, tone, a]) => (
               <div key={t} className="tw:flex tw:items-start tw:gap-3 tw:py-3 tw:first:pt-0">
                 <Icon name={icon} /><div className="tw:min-w-0 tw:flex-1"><div className="tw:font-medium">{t}</div><div className="tw:text-muted-foreground">{d}</div></div>
@@ -209,7 +210,7 @@ const SETUP = [
   ["Telnyx account key", "Saved as TELNYX_API_KEY in Supabase, on owner-provision-business", "done", "You saved it"],
   ["Telnyx voice connection", "A connection in Telnyx that sends calls to Vapi; its id saved as TELNYX_CONNECTION_ID", "attention", "Not found"],
   ["Telnyx messaging profile", "For texts from each business's number; its id saved as TELNYX_MESSAGING_PROFILE_ID", "todo", "Not set"],
-  ["Text registration (10DLC)", "Brand and campaign registered at Telnyx; approval takes days to weeks; no text goes out before it", "todo", "Not started"],
+  ["Texting registration (10DLC)", "Turned on for the account once; each business then registers from its own Phone tab", "todo", "Not started"],
   ["Vapi account key", "Saved as VAPI_API_KEY", "done", "You saved it"],
   ["Vapi credential for Telnyx numbers", "Made in the Vapi dashboard; its id saved as VAPI_TELNYX_CREDENTIAL_ID", "todo", "Not set"],
 ];
@@ -251,3 +252,45 @@ export function KitNumberTelnyx() {
     </div>
   );
 }
+
+// ---------- Texting registration (10DLC), per business (the owner, 14 Dec 2026: "do it alongside"). Each business texts
+// from its own number, so each registers its own brand and campaign under Zella Voice's Telnyx account. Collected in
+// Create Business, submitted and tracked from the admin dashboard; a second Zella Voice owner approves the submission
+// (it has fees at Telnyx, shown from Telnyx, never invented here). No text goes out before the campaign is approved.
+export const TEXTING_STEPS = (at) => [
+  ["Details collected", "Legal name, tax ID, address, website, what texts are sent", at > 0 ? "done" : "current"],
+  ["Approved to submit", "A second Zella Voice owner checks the details and the Telnyx fees", at > 1 ? "done" : at === 1 ? "current" : "todo"],
+  ["Brand approved", "The phone networks check the business is real; usually a few days", at > 2 ? "done" : at === 2 ? "current" : "todo"],
+  ["Campaign approved", "What the business texts about, how customers agree, sample texts", at > 3 ? "done" : at === 3 ? "current" : "todo"],
+  ["Number added to the campaign", "Automatic once the campaign is approved", at > 4 ? "done" : at === 4 ? "current" : "todo"],
+  ["Texting ready", "Texts can be switched on for this business", at > 5 ? "done" : "todo"],
+];
+
+function Texting() {
+  return (
+    <div className="tw:flex tw:flex-col tw:gap-4">
+      <Banner icon="schedule" tone="info" title="Texting registration: waiting for the phone networks"
+        line="Brand submitted 14 Dec 2026. Calls work now; texts start once the campaign is approved." action={<Button variant="outline" size="sm">Check status</Button>} />
+      <div className="tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_340px]">
+        <Card>
+          <CardHeader><H2>What was submitted</H2><CardDescription>From Create Business. Changing it after approval means submitting again.</CardDescription>
+            <CardAction><Button variant="outline" size="sm"><Icon name="edit" size="sm" /> Edit in setup</Button></CardAction></CardHeader>
+          <CardContent>
+            <Facts rows={[
+              ["Legal name", "Example Pipe Pros LLC"], ["Business type", "Limited liability company"], ["Tax ID (EIN)", "Ending 4321"],
+              ["Address", "100 Example Street, Brooklyn, NY 11201"], ["Website", "https://example.com"], ["Industry", "Plumbing (home services)"],
+              ["Texts it sends", "Appointment confirmations and reminders, replies to customers, missed call texts"],
+              ["How customers agree", "They call or text the business, or book online and tick the text box. Every text says how to stop."],
+              ["Sample text", "Example Pipe Pros: your appointment is tomorrow at 9 AM. Reply C to confirm or STOP to opt out."],
+            ]} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader><H2>Texting registration</H2><CardDescription>Updated by Telnyx as the networks decide.</CardDescription></CardHeader>
+          <CardContent><Steps steps={TEXTING_STEPS(2)} /></CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+export const KitNumberTexting = () => <KitBusinessProfile tab="Phone & integrations" body={<Texting />} />;
