@@ -11,7 +11,7 @@ an owner phone that isn't empty or a US number. No row is written; a phone saved
    (the same rule as the file: +1 and ten digits, and a US number by `zella_us_destination_problem`)
 2. Apply at read committed. Verify:
    `select md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure));`
-   gives `fab2729a0a5f03f69e3cee53f38b13b6`. Then record it in `sql/MANIFEST`, remove
+   gives `b7ec4077f47d36ef6e82236568e9efc1`. Then record it in `sql/MANIFEST`, remove
    `docs/admin/deploy-order.d/202612141900-zella_owner_save_rules.txt`, refresh `sql/live/production.fingerprint` read only.
 3. Deploy `owner-provision-business` (its own approval), and check the deployed version equals the reviewed source.
 4. Rollback if needed: run `sql/rollback/zella_owner_save_rules_rollback.sql`, which restores the save exactly. It

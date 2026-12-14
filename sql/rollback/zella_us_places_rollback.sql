@@ -16,7 +16,7 @@ begin
   if to_regclass('public.zella_function_archive') is not null then
     for a in select * from public.zella_function_archive where migration = 'zella_us_places' loop
       v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
-      if v_now is null or v_now not in (a.definition_md5, 'b0de712792bf9c194ba35caa823c6950') then
+      if v_now is null or v_now not in (a.definition_md5, 'b5af95c4f26a61702793069324b2bc20') then
         raise exception 'ROLLBACK_DRIFT: % changed after zella_us_places; nothing was undone', a.signature;
       end if;
     end loop;
@@ -27,7 +27,7 @@ begin
   end if;
   -- the list is dropped only once nothing uses it (the save above no longer does)
   if to_regprocedure('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)') is not null
-     and md5(pg_get_functiondef('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)'::regprocedure)) = 'b0de712792bf9c194ba35caa823c6950' then
+     and md5(pg_get_functiondef('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)'::regprocedure)) = 'b5af95c4f26a61702793069324b2bc20' then
     raise exception 'ROLLBACK_DRIFT: the save still uses the list (its original is not archived); nothing was undone';
   end if;
   drop function if exists public.zella_launch_place_problem(text, text, text);

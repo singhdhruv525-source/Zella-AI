@@ -71,7 +71,15 @@ nb=$(echo "$out" | grep -c '^PASS' || true)
 if [ "$nb" = "0" ]; then ok "every refusal check fails before the file"; else bad "$nb refusal checks passed before the file"; fi
 keeps before
 
+# a first save made with a creation key before the rule, outside the US (CodeAnt on #831): its retry after the file
+# returns the draft it made, as any retry does, instead of being refused as if it were a new business
+KEY=e9300000-0000-4000-8000-0000000000aa
+retry() { srv "select public.zella_setup_save_business('${U}1', null, $(values "Example Keyed Tokyo Dental" US TX Asia/Tokyo), '$KEY', $CTX) ->> 'businessId'"; }
+KEYED=$(retry)
+[[ "$KEYED" =~ ^[0-9a-f-]{36}$ ]] || bad "setup: keyed draft before the file ($KEYED)"
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
+chk "a retry of a first save made before the rule returns its draft" "$(retry)" "$KEYED"
+chk "and changed nothing" "$(place "$KEYED") $(count_named "Example Keyed Tokyo Dental")" "US|TX|Asia/Tokyo 1"
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
 echo "-- after the file"
 refusals after
