@@ -2,7 +2,8 @@
 // item per setup group, from railGroups' items, whose states are the server's (done, optional, failed, todo).
 
 // A group: current when its step is open, attention when a step needs the admin, done when every step is done or
-// optional (and at least one is done), else not yet. target: the step a click opens, the first not done.
+// optional (and at least one is done), else not yet. target: the step a click opens: the failed one when a step needs
+// the admin (CodeAnt on #829), else the first not done.
 export function groupView(group) {
   const items = group.items ?? [];
   const isCurrent = items.some((i) => i.current);
@@ -10,7 +11,7 @@ export function groupView(group) {
   const done = items.filter((i) => i.state === "done").length;
   const allSettled = items.length > 0 && done > 0 && items.every((i) => i.state === "done" || i.state === "optional");
   const state = isCurrent ? "current" : failed ? "attention" : allSettled ? "done" : "todo";
-  const target = items.find((i) => i.state !== "done") ?? items[0] ?? null;
+  const target = items.find((i) => i.state === "failed") ?? items.find((i) => i.state !== "done") ?? items[0] ?? null;
   return { name: group.name, items, state, failed, done, settled: allSettled, total: items.length, target, locked: !target || Boolean(target.disabled) };
 }
 

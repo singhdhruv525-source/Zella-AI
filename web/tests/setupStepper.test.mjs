@@ -52,3 +52,12 @@ test("Setup steps: on a narrow screen each step stays in its column, so a long n
   assert.match(s, /className="tw:relative tw:flex tw:w-full tw:min-w-0 tw:min-h-11 tw:flex-col/);
   assert.match(s, /tw:text-sm tw:leading-tight tw:\[overflow-wrap:anywhere\] tw:hyphens-auto/);
 });
+
+// CodeAnt on #829: a group that says "Needs you" opens the step that failed, not an earlier optional one
+test("a group with a failed step opens that step", () => {
+  const g = groupView({ name: "Before calls", items: [item("crm", "optional"), item("plan", "failed"), item("review", "todo")] });
+  assert.equal(groupNote(g), "Needs you");
+  assert.equal(g.target.key, "plan");
+  // without a failed step, the first step not done still opens
+  assert.equal(groupView({ name: "Before calls", items: [item("crm", "optional"), item("plan", "todo")] }).target.key, "crm");
+});

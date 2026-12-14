@@ -9,6 +9,7 @@ const ZONES = [
   ["America/Phoenix", "Mountain, no daylight saving (Arizona)"],
   ["America/Los_Angeles", "Pacific (Los Angeles)"],
   ["America/Anchorage", "Alaska (Anchorage)"],
+  ["America/Adak", "Hawaii-Aleutian (Adak, Alaska)"],
   ["Pacific/Honolulu", "Hawaii (Honolulu)"],
 ];
 
