@@ -10,6 +10,9 @@ do $$
 declare a record; v_n bigint;
 begin
   if to_regclass('public.business_ai_models') is not null then
+    -- locked before counting and held to commit, so no save can land between the check and the drop (bounded by
+    -- lock_timeout: a save in flight makes this wait, then count it)
+    execute 'lock table public.business_ai_models in access exclusive mode';
     execute 'select count(*) from public.business_ai_models' into v_n;
     if v_n > 0 then
       raise exception 'ROLLBACK_HAS_CHOICES: % business(es) have their own AI model; set each back to the platform default first', v_n;

@@ -87,6 +87,16 @@ q "delete from public.ai_model_choices where setting_key = 'voice_llm_model' and
 chk "taken off the allowed list: the platform model again" "$(model_of "$BIZ")" model-default
 q "insert into public.ai_model_choices (setting_key, value, reason, added_by) values ('voice_llm_model', 'model-a', 'Back', '$OWNER')" > /dev/null
 
+# a save that commits while the rollback runs (after any count, before the drop) must never be dropped with the table
+q "delete from public.business_ai_models" > /dev/null
+( "${P[@]}" -d "$DB" -c "begin" -c "insert into public.business_ai_models (business_id, model, reason) values ('$BIZ2', 'model-a', 'In flight')" -c "select pg_sleep(2.5)" -c "commit" > /dev/null 2>&1 ) &
+inflight=$!; sleep 1
+out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+wait "$inflight"
+[[ "$out" == *ROLLBACK_HAS_CHOICES* ]] && [ "$(q "select count(*) from public.business_ai_models where business_id = '$BIZ2'")" = 1 ] \
+  && ok "a save committed while the rollback waits is seen, not dropped (ROLLBACK_HAS_CHOICES)" || bad "in flight: $out / table: $(q "select to_regclass('public.business_ai_models')")"
+q "delete from public.business_ai_models where business_id = '$BIZ2'" > /dev/null
+q "insert into public.business_ai_models (business_id, model, reason, set_by) select '$BIZ', 'model-a', 'Faster replies for a busy salon', '$OWNER' where not exists (select 1 from public.business_ai_models where business_id = '$BIZ')" > /dev/null
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1); [[ "$out" == *ROLLBACK_HAS_CHOICES* ]] && ok "the rollback refuses while a business has its own model" || bad "rollback with choices: $out"
 v=$(save "$OWNER" "null" "'Back to the platform model'"); [[ "$v" == *'"chosen": null'* && "$v" == *'"effective": "model-default"'* ]] && ok "null goes back to the platform default" || bad "clear $v"
 chk "and it is audited" "$(q "select count(*) from public.audit_logs where action = 'business.ai_model_set' and business_id = '$BIZ'")" 2
