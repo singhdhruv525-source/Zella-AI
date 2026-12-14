@@ -286,8 +286,18 @@ Deno.test("the overview for one business asks the database for that business's o
 Deno.test("the overview without a business is as before: the business is not sent at all", async () => {
   reset(); const d = db();
   await run(d, "provider_overview", {}, "platform_operations");
-  await run(d, "provider_overview", { businessId: "" }, "platform_operations");
+  await run(d, "provider_overview", { businessId: null }, "platform_operations");
   assertEquals(d.calls.map(([, a]) => a), [{ p_actor: "admin-user", p_limit: 50 }, { p_actor: "admin-user", p_limit: 50 }]);
+});
+
+// CodeAnt on #832: a business that is sent but isn't an id (empty, only spaces, not text) is refused, never read as no
+// business, which would return every business's orders
+Deno.test("a business sent empty, as spaces or not as text is refused, never read as all businesses", async () => {
+  for (const businessId of ["", "   ", 42, true, {}, [BIZ]]) {
+    reset(); const d = db();
+    const e = await assertRejects(() => run(d, "provider_overview", { businessId }, "platform_operations"), InputError) as InputError;
+    assertEquals([e.message, e.status, d.calls.length], ["That business wasn't found.", 400, 0], String(JSON.stringify(businessId)));
+  }
 });
 
 Deno.test("a business that doesn't exist is refused in words, not shown as an empty list", async () => {

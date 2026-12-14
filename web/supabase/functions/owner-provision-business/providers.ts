@@ -155,8 +155,11 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   // newer orders of other businesses (sql/zella_number_orders_per_business.sql). Without one (AI and phone pages), the
   // 50 newest of all, as before; the business is then not sent at all.
   const provider_overview = async () => {
-    const businessId = text(fields.businessId, 40);
-    if (businessId && !UUID.test(businessId)) throw new InputError(REFUSALS.BUSINESS_NOT_FOUND[0], 400);
+    // only a business not sent at all (or null) reads every business's orders; one sent empty, as spaces or not as text
+    // is refused, never read as none (CodeAnt on #832)
+    const sent = fields.businessId !== undefined && fields.businessId !== null;
+    const businessId = sent ? text(fields.businessId, 40) : "";
+    if (sent && !UUID.test(businessId)) throw new InputError(REFUSALS.BUSINESS_NOT_FOUND[0], 400);
     const orders = await rpc("zella_number_orders_list", businessId ? { p_actor: userId, p_limit: 50, p_business: businessId } : { p_actor: userId, p_limit: 50 });
     return {
       telnyx: Boolean(cfg.telnyxKey), vapi: Boolean(cfg.vapiKey), connected, enabled: await enabled(),
