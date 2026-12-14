@@ -15,7 +15,8 @@
 - **Owner decisions, later the same day:** Vapi's own copy of a marked call goes straight away (`provider_deletions`
   reason `caller_opt_out`, once the call ended); an inbound call that ended before its opening finished (its words at
   2 words a second) keeps nothing and its Vapi copy goes the same way (`opening_not_finished`); a caller of an English
-  and Spanish business who switches to Spanish part way hears the Spanish opening, then the call goes on in Spanish.
+  and Spanish business who switches to Spanish part way hears the Spanish opening, then the call goes on in Spanish;
+  the same in reverse for a Spanish first business whose caller switches to English ("Same thing should happen").
   Nothing is sent to Vapi while `vapi_deletion_live` is off.
 - **Lesson:** Vapi's first message is fixed before the caller speaks, so a Spanish caller of an English first business
   always hears the English opening (and English recording wording) first; the Spanish opening follows their switch.

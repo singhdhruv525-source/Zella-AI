@@ -66,12 +66,13 @@
 --      still waiting for it. The receptionist tells the caller and offers a call back from a person.
 --      The mark and the calls trigger take the same per call lock (business and provider call id), so a report and a
 --      request saved at the same moment never miss each other (CodeAnt on #826).
---   10. A caller of an English and Spanish business who switches to Spanish part way (owner, 14 Dec 2026): Vapi's first
---      message is fixed before the caller speaks, so the opening is always in the business's primary language. The
---      instructions zella_assistant_config assembles (one more block, AI-10) then tell the receptionist, on a switch to
---      Spanish, to say the Spanish opening once (zella_call_opening, new, shared with zella_call_greeting: the Spanish
---      recording wording only while recording is on) and carry on in Spanish (zella_spanish_switch_prompt, new; only
---      for a business whose receptionist speaks Spanish beside another primary language).
+--   10. A caller who switches part way to the business's other language (owner, 14 Dec 2026): Vapi's first message is
+--      fixed before the caller speaks, so the opening is always in the business's primary language. The instructions
+--      zella_assistant_config assembles (one more block, AI-10) then tell the receptionist, on a switch, to say that
+--      language's opening once (zella_call_opening, new, shared with zella_call_greeting: that language's recording
+--      wording only while recording is on) and carry on in it (zella_language_switch_prompt, new): Spanish for a
+--      business that speaks Spanish beside another primary language, English for a Spanish first business that also
+--      speaks English ("Same thing should happen").
 --   11. A call that ended before the opening finished (owner, 14 Dec 2026): an inbound call shorter than the opening
 --      (zella_opening_seconds, new: the opening's words at 2 words a second, rounded up; the provider's own duration,
 --      else its start and end times; unknown length is not judged) keeps no transcript ("Not kept. The call ended
@@ -118,7 +119,7 @@ begin
       ('public.zella_recording_disclosure_gaps(uuid)', '6575eedaf3b92f89cfc76fa629c5c73f'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5'),
       ('public.zella_call_recording_optout(text,uuid)', '294614de744aa0d18d986a977601021a'),
-      ('public.zella_call_opening(uuid,text)', '6383b035ae4c5f70ff51bd9b8f321bb8'), ('public.zella_spanish_switch_prompt(uuid)', '3e35b8daca76de3db2078b9cb6c78c08'),
+      ('public.zella_call_opening(uuid,text)', '6383b035ae4c5f70ff51bd9b8f321bb8'), ('public.zella_language_switch_prompt(uuid)', '4cbb01ee41001b7d6ba6e51be57d8a31'),
       ('public.zella_opening_seconds(uuid)', '0e7ce7094c391d75f82742c4a384b3e6')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
@@ -138,7 +139,7 @@ begin
   for f in select * from (values
       ('public.zella_recording_effective(uuid)', '104511e50db0dc4c549ce555d2578b74', '2cc00ed075753beeecaf4cd9bca80cfc'),
       ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', 'a399adfa1e2d372fa90c24fc6f05abe5'),
-      ('public.zella_assistant_config(uuid)', '36ba71051bc6382c08e782d0a9754e20', '345f4d0b7547a518e8dc513632b0c547'),
+      ('public.zella_assistant_config(uuid)', '36ba71051bc6382c08e782d0a9754e20', '8855b416528f1a50618d982fb5ac77cf'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '675ef5b4b57a97652cdf55f2984fb2cb', '094b114e5a1eb19fc3e6c8e78b28b9e5'),
       ('public.zella_recording_setting_guard()', '6d3ebb3ae696080e27205a1f6d326e77', '3afcbcb428b092af5bb5aab69bda972d'),
       ('public.zella_recording_policies(uuid)', '24008889cb73a40039aff433a86b53b8', '50ae7f5ab6a9ef4e3e2f7d388c0903bb')) v(sig, was, want) loop
@@ -297,28 +298,32 @@ begin
       || case when v_on and v_say is not null then ' ' || v_say else '' end || ' ¿En qué puedo ayudarle hoy?';
 end $function$;
 
--- 10. a caller of an English and Spanish business who switches to Spanish part way (owner, 14 Dec 2026): the
--- receptionist says the Spanish opening, with the Spanish recording wording while recording is on, then carries on in
--- Spanish. Part of the instructions zella_assistant_config assembles (AI-10); empty for any other business
-CREATE OR REPLACE FUNCTION public.zella_spanish_switch_prompt(p_business_id uuid)
+-- 10. a caller who switches part way to the business's other language, English or Spanish (owner, 14 Dec 2026: a
+-- Spanish caller of an English first business; "Same thing should happen" for an English caller of a Spanish first
+-- business): the receptionist says that language's opening once (zella_call_opening, with that language's recording
+-- wording while recording is on), then carries on in it. Part of the instructions zella_assistant_config assembles
+-- (AI-10); empty for a business that doesn't speak both
+CREATE OR REPLACE FUNCTION public.zella_language_switch_prompt(p_business_id uuid)
  RETURNS text
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare v_primary text; v_langs jsonb;
+declare v_primary text; v_langs jsonb; v_to text; v_label text;
 begin
   select lower(split_part(l.primary_language, '-', 1)) into v_primary from public.business_languages l where l.business_id = p_business_id;
-  if coalesce(v_primary, 'en') = 'es' then return ''; end if;
+  -- a Spanish first business switches to English; any other to Spanish
+  v_to := case when coalesce(v_primary, 'en') = 'es' then 'en' else 'es' end;
+  v_label := case v_to when 'en' then 'English' else 'Spanish' end;
   -- the languages the receptionist speaks for the business (zella_business_language_plan, within the plan's allowance)
   v_langs := coalesce(public.zella_business_language_plan(p_business_id) -> 'languages', '[]'::jsonb);
   if not exists (select 1 from jsonb_array_elements(public.zella_language_catalog()) e
-                  where lower(split_part(e ->> 'code', '-', 1)) = 'es' and v_langs ? (e ->> 'label')) then
+                  where lower(split_part(e ->> 'code', '-', 1)) = v_to and v_langs ? (e ->> 'label')) then
     return '';
   end if;
-  return E'\n\nSPANISH\n- If the caller switches to Spanish after the opening, before going on in Spanish say exactly this once: "'
-      || public.zella_call_opening(p_business_id, 'es')
-      || E'" Then carry on in Spanish, and keep following the caller''s language for the rest of the call.\n';
+  return E'\n\n' || upper(v_label) || E'\n- If the caller switches to ' || v_label || ' after the opening, before going on in ' || v_label
+      || ' say exactly this once: "' || public.zella_call_opening(p_business_id, v_to)
+      || '" Then carry on in ' || v_label || E', and keep following the caller''s language for the rest of the call.\n';
 end $function$;
 
 -- 11. how long the opening takes to say: its words at 2 words a second, rounded up (owner, 14 Dec 2026). A slow rate
@@ -505,7 +510,7 @@ $n$;
   -- 10. the switch to Spanish, in the instructions the server assembles
   d := pg_get_functiondef(to_regprocedure(s));
   v_old := $o$public.zella_brain_prompt(p_business_id) || coalesce(v_lang ->> 'prompt', '')$o$;
-  v_new := $n$public.zella_brain_prompt(p_business_id) || coalesce(v_lang ->> 'prompt', '') || coalesce(public.zella_spanish_switch_prompt(p_business_id), '') /* zella_recording_per_plan */$n$;
+  v_new := $n$public.zella_brain_prompt(p_business_id) || coalesce(v_lang ->> 'prompt', '') || coalesce(public.zella_language_switch_prompt(p_business_id), '') /* zella_recording_per_plan */$n$;
   if position(v_new in d) = 0 and position(v_old in d) > 0 then execute replace(d, v_old, v_new);
   elsif position(v_new in d) = 0 then raise exception 'VERSION_MISMATCH: % does not hold the line this file replaces', s; end if;
 
@@ -704,7 +709,7 @@ revoke all on function public.zella_business_recording_status(uuid) from public,
 revoke all on function public.zella_recording_disclosure_gaps(uuid) from public, anon, authenticated;
 revoke all on function public.zella_call_recording_optout(text, uuid) from public, anon, authenticated;
 revoke all on function public.zella_call_opening(uuid, text) from public, anon, authenticated;
-revoke all on function public.zella_spanish_switch_prompt(uuid) from public, anon, authenticated;
+revoke all on function public.zella_language_switch_prompt(uuid) from public, anon, authenticated;
 revoke all on function public.zella_opening_seconds(uuid) from public, anon, authenticated;
 grant execute on function public.zella_call_recording_optout(text, uuid) to service_role;
 revoke all on function public.zella_recording_legal_set(uuid, boolean, text, text, text) from public, anon, authenticated;
@@ -727,12 +732,12 @@ begin
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '5904fdecadc80db75a1b20dee1b64287'),
       ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '2cc00ed075753beeecaf4cd9bca80cfc'),
-      ('public.zella_call_greeting(uuid,text)', 'a399adfa1e2d372fa90c24fc6f05abe5'), ('public.zella_assistant_config(uuid)', '345f4d0b7547a518e8dc513632b0c547'),
+      ('public.zella_call_greeting(uuid,text)', 'a399adfa1e2d372fa90c24fc6f05abe5'), ('public.zella_assistant_config(uuid)', '8855b416528f1a50618d982fb5ac77cf'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '094b114e5a1eb19fc3e6c8e78b28b9e5'), ('public.zella_recording_setting_guard()', '3afcbcb428b092af5bb5aab69bda972d'),
       ('public.zella_recording_policies(uuid)', '50ae7f5ab6a9ef4e3e2f7d388c0903bb'), ('public.zella_recording_disclosure_gaps(uuid)', '6575eedaf3b92f89cfc76fa629c5c73f'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5'),
       ('public.zella_call_recording_optout(text,uuid)', '294614de744aa0d18d986a977601021a'),
-      ('public.zella_call_opening(uuid,text)', '6383b035ae4c5f70ff51bd9b8f321bb8'), ('public.zella_spanish_switch_prompt(uuid)', '3e35b8daca76de3db2078b9cb6c78c08'),
+      ('public.zella_call_opening(uuid,text)', '6383b035ae4c5f70ff51bd9b8f321bb8'), ('public.zella_language_switch_prompt(uuid)', '4cbb01ee41001b7d6ba6e51be57d8a31'),
       ('public.zella_opening_seconds(uuid)', '0e7ce7094c391d75f82742c4a384b3e6')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not this file''s version after applying it', f.sig;

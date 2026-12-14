@@ -13,7 +13,8 @@ the empty table `call_recording_optouts`. No business data is written. A caller 
 Dec 2026, option a): while recording is on the receptionist gets a `do_not_record` tool; voice-rules marks the call it
 verified and the database keeps nothing of that call. It also (owner, 14 Dec 2026): tells the receptionist of an English
 and Spanish business to say the Spanish opening, with the Spanish recording wording while recording is on, when a
-caller switches to Spanish part way (the first message is always in the business's primary language: Vapi fixes it
+caller switches to Spanish part way, and the receptionist of a Spanish first business that also speaks English to say
+the English opening when a caller switches to English (the first message is always in the business's primary language: Vapi fixes it
 before the caller speaks); keeps nothing of an inbound call that ended before its opening finished (its words at 2
 words a second); and queues Vapi's own copy of both kinds of call for deletion straight away on the existing
 `provider_deletions` queue, with two new reasons (`caller_opt_out`, `opening_not_finished`; the check constraint is
@@ -37,13 +38,13 @@ before, the separate step that turns on the legal switch, if transcripts should 
    `select key from platform_settings where key = 'recording_disclosure_text_es';` returns no row. Back up: the file
    archives the six definitions itself (`zella_function_archive`, migration `zella_recording_per_plan`).
 2. Apply at read committed. Verify: the same query gives `2cc00ed075753beeecaf4cd9bca80cfc`,
-   `a399adfa1e2d372fa90c24fc6f05abe5`, `345f4d0b7547a518e8dc513632b0c547`, `094b114e5a1eb19fc3e6c8e78b28b9e5`,
+   `a399adfa1e2d372fa90c24fc6f05abe5`, `8855b416528f1a50618d982fb5ac77cf`, `094b114e5a1eb19fc3e6c8e78b28b9e5`,
    `3afcbcb428b092af5bb5aab69bda972d`, `50ae7f5ab6a9ef4e3e2f7d388c0903bb`; the new
    `zella_recording_legal_set(uuid,boolean,text,text,text)` gives `ff70f890ec79a96c881ff477c73778a5` and
    `zella_recording_disclosure_gaps(uuid)` `6575eedaf3b92f89cfc76fa629c5c73f`, `zella_call_recording_optout(text,uuid)`
    `294614de744aa0d18d986a977601021a`, `zella_recording_calls_trg()` `5904fdecadc80db75a1b20dee1b64287`,
-   `zella_call_opening(uuid,text)` `6383b035ae4c5f70ff51bd9b8f321bb8`, `zella_spanish_switch_prompt(uuid)`
-   `3e35b8daca76de3db2078b9cb6c78c08` and `zella_opening_seconds(uuid)` `0e7ce7094c391d75f82742c4a384b3e6`;
+   `zella_call_opening(uuid,text)` `6383b035ae4c5f70ff51bd9b8f321bb8`, `zella_language_switch_prompt(uuid)`
+   `4cbb01ee41001b7d6ba6e51be57d8a31` and `zella_opening_seconds(uuid)` `0e7ce7094c391d75f82742c4a384b3e6`;
    `call_recording_optouts` exists and is empty; the reason check adds `'caller_opt_out'::text,
    'opening_not_finished'::text`; the Spanish setting query returns one
    row, value `""`; and
@@ -58,7 +59,8 @@ before, the separate step that turns on the legal switch, if transcripts should 
    recording link (`calls.transcript` = "Not kept. The caller asked not to be recorded.") and has a `provider_deletions`
    row with reason `caller_opt_out`, status `queued` (sent only once the owner turns `vapi_deletion_live` on, a separate
    approval); a test call hung up during the opening keeps nothing and is queued with `opening_not_finished`; on an
-   English and Spanish business, switching to Spanish part way gets the Spanish opening and the rest in Spanish. Only a
+   English and Spanish business, switching to Spanish part way gets the Spanish opening and the rest in Spanish, and
+   on a Spanish first business, switching to English gets the English opening and the rest in English. Only a
    real call proves these; the isolated tests prove the database side.
 4. Separately, only with the owner's own approval: turn on recording with
    `zella_recording_legal_set(<owner>, true, '<the English wording counsel approved>', '<the Spanish wording counsel approved>', <reason>)`

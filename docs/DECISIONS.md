@@ -1607,7 +1607,9 @@ arrives, and removes any already kept, leaving "Not kept. The caller asked not t
 deleted straight away, owner 14 Dec 2026: queued on the Vapi deletion queue with reason `caller_opt_out` once the call
 has ended, sent while `vapi_deletion_live` is on). Also owner, 14 Dec 2026: a caller of an English and Spanish
 business who switches to Spanish part way hears the Spanish opening, with the Spanish recording wording while
-recording is on, and the call goes on in Spanish (the first message stays in the business's primary language: Vapi
+recording is on, and the call goes on in Spanish; the same in reverse ("Same thing should happen"): a caller of a
+Spanish first business that also speaks English who switches to English hears the English opening, with the English
+recording wording while recording is on, and the call goes on in English (the first message stays in the business's primary language: Vapi
 fixes it before the caller speaks); an inbound call that ended before its opening finished (its words at 2 words a
 second, a slow rate on purpose) keeps no recording or transcript, and Vapi's copy is queued for deletion straight away
 (`opening_not_finished`). (6)

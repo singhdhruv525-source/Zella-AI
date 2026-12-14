@@ -28,7 +28,7 @@ begin
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
     -- a function dropped since (v_now null) is drift too: never recreated by the loop below
     if v_now is distinct from a.definition_md5 and (v_now is null or v_now not in ('2cc00ed075753beeecaf4cd9bca80cfc', 'a399adfa1e2d372fa90c24fc6f05abe5',
-                                                                 '345f4d0b7547a518e8dc513632b0c547', '094b114e5a1eb19fc3e6c8e78b28b9e5',
+                                                                 '8855b416528f1a50618d982fb5ac77cf', '094b114e5a1eb19fc3e6c8e78b28b9e5',
                                                                  '3afcbcb428b092af5bb5aab69bda972d', '50ae7f5ab6a9ef4e3e2f7d388c0903bb')) then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_recording_per_plan; nothing was undone', a.signature;
     end if;
@@ -91,7 +91,7 @@ do $$ begin
     end if;
   end if;
 end $$;
-drop function if exists public.zella_spanish_switch_prompt(uuid);
+drop function if exists public.zella_language_switch_prompt(uuid);
 drop function if exists public.zella_opening_seconds(uuid);
 drop function if exists public.zella_call_opening(uuid, text);
 drop function if exists public.zella_recording_in_plan(uuid);

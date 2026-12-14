@@ -27,7 +27,8 @@
 #   - the platform read says calls follow the policy (live_call_path);
 #   - (owner, 14 Dec 2026) a caller of an English and Spanish business who switches to Spanish hears the Spanish opening,
 #     with the Spanish recording wording only while recording is on, then the call goes on in Spanish (the instruction
-#     is in the assembled config); Vapi's own copy of a call whose caller asked not to be recorded, or that ended before
+#     is in the assembled config), and the same in reverse: a Spanish first business that also speaks English gets the
+#     English opening when the caller switches to English (owner, "Same thing should happen"); Vapi's own copy of a call whose caller asked not to be recorded, or that ended before
 #     the opening finished, is queued for deletion straight away (nothing is sent while vapi_deletion_live is off); a
 #     call that ended before the opening finished (2 words a second) keeps no transcript or recording link;
 #   - applies twice; the rollback restores every changed definition exactly and runs twice; it removes the Spanish
@@ -56,7 +57,7 @@ defs() { local f; f=$(q "select md5(string_agg(s || ':' || coalesce(md5(pg_get_f
   'public.zella_recording_status_body(uuid,boolean)', 'public.zella_business_recording_status(uuid)', 'public.zella_recording_status(uuid,uuid)',
   'public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'public.zella_recording_setting_guard()', 'public.zella_recording_policies(uuid)',
   'public.zella_recording_disclosure_gaps(uuid)', 'public.zella_call_recording_optout(text,uuid)', 'public.zella_call_opening(uuid,text)',
-  'public.zella_opening_seconds(uuid)', 'public.zella_spanish_switch_prompt(uuid)']) s")
+  'public.zella_opening_seconds(uuid)', 'public.zella_language_switch_prompt(uuid)']) s")
   f="$f:$(q "select md5(pg_get_constraintdef(oid)) from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_reason_check'")"
   # and the Spanish wording setting (owner, 14 Dec 2026): absent before the file
   f="$f:$(q "select coalesce(to_regclass('public.call_recording_optouts')::text, 'no table')")"
@@ -96,8 +97,11 @@ ENFR=$(biz "Bistro Lyon" beauty-salon en-US "Ava"); plan "$ENFR" 1 nova
 # owner, 14 Dec 2026: an English business that also speaks Spanish (its plan includes Spanish), and one that also speaks French
 ENES=$(biz "Bistro Bilingue" beauty-salon en-US "Ava"); plan "$ENES" 1 nova en,es
 ENFX=$(biz "Cafe Trois" beauty-salon en-US "Ava"); plan "$ENFX" 1 nova
+# owner, 14 Dec 2026 ("Same thing should happen"): a Spanish first business that also speaks English
+ESEN=$(biz "Salon Madrid" beauty-salon es "Carmen"); plan "$ESEN" 1 nova en,es
 q "update public.business_languages set extra_languages = array['es'] where business_id = '$ENES';
-   update public.business_languages set extra_languages = array['fr'] where business_id = '$ENFX'" > /dev/null || bad "extra languages"
+   update public.business_languages set extra_languages = array['fr'] where business_id = '$ENFX';
+   update public.business_languages set extra_languages = array['en-US'] where business_id = '$ESEN'" > /dev/null || bad "extra languages"
 q "update public.business_languages set greeting = 'Hi, you have reached Saved Greeting Salon. This call is recorded. How can we help?' where business_id = '$SAVD'" > /dev/null
 # a French business with the language list's own French opening (as setup saves it)
 q "update public.business_languages set greeting = (select g ->> 'greeting' from jsonb_array_elements(public.zella_language_catalog()) g where g ->> 'code' = 'fr') where business_id = '$FRNV'" > /dev/null
@@ -358,6 +362,17 @@ v=$(prompt "$ENES"); [[ "$v" == *"Gracias por llamar a Bistro Bilingue. Le atien
   && ok "recording off: the Spanish opening without any recording wording" || bad "switch prompt off: ${v: -400}"
 q "delete from public.business_recording_policies where business_id = '$ENES'" > /dev/null
 chk "the switch test put the business back on" "$(eff "$ENES")" t
+# the same in reverse (owner, "Same thing should happen"): a Spanish first business whose caller switches to English
+EN_SWITCH="Thank you for calling Salon Madrid. This is Carmen, the AI receptionist. $EN_SAY How may I assist you today?"
+chk "a Spanish first business that also speaks English records" "$(eff "$ESEN")" t
+v=$(prompt "$ESEN"); [[ "$v" == *"If the caller switches to English after the opening, before going on in English say exactly this once: \"$EN_SWITCH\" Then carry on in English"* && "$v" != *"switches to Spanish"* ]] \
+  && ok "Spanish and English business: the switch to English says the English opening with the English recording wording" || bad "english switch prompt: ${v: -700}"
+srv "select public.zella_recording_policy_set('$OPS', '$ESEN', false, 'Off for the switch test')" > /dev/null
+v=$(prompt "$ESEN"); [[ "$v" == *"\"Thank you for calling Salon Madrid. This is Carmen, the AI receptionist. How may I assist you today?\" Then carry on in English"* && "$v" != *"$EN_SAY"* ]] \
+  && ok "recording off: the English opening without any recording wording" || bad "english switch prompt off: ${v: -400}"
+q "delete from public.business_recording_policies where business_id = '$ESEN'" > /dev/null
+v=$(prompt "$ESNV"); [[ "$v" != *"switches to English"* && "$v" != *"switches to Spanish"* ]] && ok "a Spanish only business has no switch line" || bad "spanish only switch"
+v=$(prompt "$ENES"); [[ "$v" == *"switches to Spanish"* && "$v" != *"switches to English"* ]] && ok "the English first business still gets only the Spanish line" || bad "english first after reverse"
 chk "the audit keeps the Spanish wording before and after" \
   "$(q "select (old_data ->> 'disclosure_es') || ' / ' || (new_data ->> 'disclosure_es') from public.audit_logs where action = 'platform.recording_legal_set' order by created_at desc limit 1")" " / $ES_SAY"
 for stmt in "update public.platform_settings set value = '\"Grabamos.\"'::jsonb where key = 'recording_disclosure_text_es'" \
