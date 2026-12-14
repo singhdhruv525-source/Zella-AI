@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # sql/zella_number_orders_per_business.sql (owner, 14 Dec 2026) on an ISOLATED copy of production's structure (never
-# production; QA-1). Test data only (SEC-4): made up numbers, nothing calls a provider.
+# production; QA-1). Test data only (SEC-4): made up numbers, nothing calls a provider (no edge function runs here).
 # Checks:
-#   - before the file, a business's open purchase drops out of the 50 newest orders once 50 newer orders exist for other
-#     businesses, and the list can't be asked for one business (these checks must fail);
-#   - with a business, the list returns only that business's orders, newest first, however many newer orders other
-#     businesses have; without one it is exactly as before (the 50 newest of all, the limit still 1 to 200);
-#   - only an admin with businesses.view reads it; signed in users and the public can't call it;
+#   - before the file (these must fail): a business's open purchase drops out of the 50 newest orders once 50 newer
+#     orders exist for other businesses; the list can't be asked for one business; a second open main purchase for a
+#     business is accepted; a purchase beyond the plan's number allowance is accepted;
+#   - the list: with a business only its orders, newest first, however many newer orders others have; without one exactly
+#     as before (the 50 newest, at most 200 with 230 orders there); each row says what the purchase is for;
+#   - one open main purchase per business (BUSINESS_MAIN_ORDER_OPEN); an add-on number and a location number can be
+#     ordered alongside it; a rejected or cancelled one doesn't block; another business is unaffected; the old seven
+#     argument call still works (a main purchase); existing purchases are classified once (main, extra, location);
+#   - the plan's allowance (plan plus add-ons): within it fine; at it refused when asked; a limit lowered between asking
+#     and approving refused at approval, and between approving and buying refused at the claim (nothing is placed);
+#     add-on numbers fit once the add-on counts; a business with no subscription is not limited;
+#   - only an admin with businesses.view reads the list; signed in users and the public can't call these functions;
 #   - applies twice; the rollback refuses at repeatable read and on a function changed or dropped since, restores every
-#     definition and grant exactly and runs twice; applies again after it.
+#     definition, grant, the column and the constraint exactly, keeps every order row, and runs twice; applies again.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-znpb_$ZSFX}
@@ -20,11 +27,21 @@ zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_number_orders_per_business.sql"; RB="$REPO/sql/rollback/zella_number_orders_per_business_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
-srv() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | head -1; }
+srv() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | head -1 | sed 's/^ERROR:  //'; }
+# a signed in admin with a two step sign in (aal2) reading an expression
+as() { q "do \$\$ declare r text; begin perform set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claim.sub', '$1', true); set local role authenticated; begin r := $2; exception when others then r := 'ERR:' || sqlerrm; end; reset role;
+  raise warning 'R=%', r; end \$\$" 2>&1 | sed -n 's/.*R=//p' | head -1; }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
-# every definition and grant this file touches, both list signatures included ('absent' when a function doesn't exist)
+SIGS="'public.zella_number_orders_list(uuid,integer)', 'public.zella_number_orders_list(uuid,integer,uuid)',
+  'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)', 'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)',
+  'public.zella_number_order_decide(uuid,uuid,boolean,text)', 'public.zella_number_order_claim(uuid,uuid)', 'public.zella_number_order_fits(uuid,uuid)',
+  'public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'public.zella_location_number_order(uuid,text,text,uuid)'"
+# every definition and grant this file touches ('absent' when a function doesn't exist), the column and the constraint
 defs() { q "select md5(string_agg(s || ':' || coalesce(md5(pg_get_functiondef(to_regprocedure(s))) || ':' || coalesce((select proacl::text from pg_proc where oid = to_regprocedure(s)), 'default'), 'absent'), '|' order by s))
-  from unnest(array['public.zella_number_orders_list(uuid,integer)', 'public.zella_number_orders_list(uuid,integer,uuid)']) s"; }
+  || ':' || (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'number_orders' and column_name = 'purpose')
+  || ':' || (select count(*) from pg_constraint where conrelid = 'public.number_orders'::regclass and conname = 'number_orders_purpose_check')
+  from unnest(array[$SIGS]) s"; }
 
 OWNER=e9200000-0000-4000-8000-000000000001; OPS=e9200000-0000-4000-8000-000000000002; SUPPORT=e9200000-0000-4000-8000-000000000003
 q "insert into auth.users (id, email, invited_at) values ('$OWNER', 'owner@orders.test', now()), ('$OPS', 'ops@orders.test', now()), ('$SUPPORT', 'support@orders.test', now());
@@ -32,65 +49,140 @@ q "insert into auth.users (id, email, invited_at) values ('$OWNER', 'owner@order
    insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'businesses.view'), ('platform_operations', 'telephony.manage') on conflict do nothing;
    delete from public.platform_role_permissions where role = 'support_admin' and permission = 'businesses.view'" > /dev/null || { echo "FAIL users"; ZCLAIM_STATUS=1; exit 1; }
 biz() { q "insert into public.businesses (name, industry_id, onboarding_status, timezone) values ('$1', (select id from public.industries where slug = 'beauty-salon'), 'active', 'America/Chicago') returning id" | head -1; }
-A=$(biz "Alpha Salon"); B=$(biz "Bravo Salon"); C=$(biz "Charlie Salon")
+A=$(biz "Alpha Salon"); B=$(biz "Bravo Salon"); C=$(biz "Charlie Salon"); E=$(biz "Echo Salon"); L=$(biz "Lima Salon")
 key() { cat /proc/sys/kernel/random/uuid; }
+# a purchase through the seven argument call every caller uses today (main, after the file)
 req() { srv "select public.zella_number_order_request('$OPS', 'purchase', '$2', '$1', null, 'New business number', '$(key)') ->> 'id'"; }
+reqp() { srv "select public.zella_number_order_request('$OPS', 'purchase', '$2', '$1', null, 'Test order', '$(key)', '$3') ->> 'id'"; }
+st() { q "select status from public.number_orders where id = '$1'"; }
+purpose() { q "select coalesce(purpose, 'none') from public.number_orders where id = '$1'"; }
+plan() { # business, version, phone numbers on the plan (the owner's price list v11)
+  q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash, catalog_version)
+     values ('$1', $2, 'apex', 'monthly', 10000, 600, 800, 2500, 5, $3, 3, array['en'], 'test-$1-$2', 'test', 'v11')" > /dev/null || bad "plan $2"; }
 
-# Alpha asks for its number first; then 60 newer orders for other businesses (made up numbers, never bought)
+# Alpha asks for its number first; then 230 newer orders for Bravo and Charlie (made up numbers, never bought)
 OA=$(req "$A" "+15125550401")
 [[ "$OA" =~ ^[0-9a-f-]{36}$ ]] || { echo "FAIL Alpha's order: $OA"; ZCLAIM_STATUS=1; exit 1; }
 q "update public.number_orders set created_at = now() - interval '2 hours' where id = '$OA'" > /dev/null
 q "insert into public.number_orders (kind, e164, business_id, idempotency_key, requested_by, request_reason, status, created_at)
    select 'purchase', '+1512556' || lpad(g::text, 4, '0'), case when g % 2 = 0 then '$B'::uuid else '$C'::uuid end, gen_random_uuid(), '$OPS',
           'New business number', case when g % 3 = 0 then 'rejected' else 'requested' end, now() - interval '1 hour' + g * interval '1 second'
-     from generate_series(1, 60) g" > /dev/null || bad "other businesses' orders"
+     from generate_series(1, 230) g" > /dev/null || bad "other businesses' orders"
 OB=$(q "select id from public.number_orders where business_id = '$B' order by created_at desc limit 1")
+# existing purchases of each kind, for the one time classification: an add-on's, a linked location's, one a location
+# asked for earlier (named only by its audit row), and a release
+mkold() { q "insert into public.number_orders (kind, e164, business_id, idempotency_key, requested_by, request_reason, status, created_at)
+  values ('$1', '$2', '$E', gen_random_uuid(), '$OPS', '$3', 'rejected', now() - interval '3 hours') returning id" | head -1; }
+OX=$(mkold purchase "+15125550501" "Extra phone number add on"); OLK=$(mkold purchase "+15125550502" "Lakeside number")
+OLA=$(mkold purchase "+15125550503" "Pier number"); OREL=$(mkold release "+15125550504" "Not needed"); OMN=$(mkold purchase "+15125550505" "New business number")
+LE=$(q "insert into public.locations (business_id, name) values ('$E', 'Lakeside') returning id" | head -1)
+q "insert into public.location_number_choices (business_id, location_id, mode, status, e164, number_order_id, chosen_by) values ('$E', '$LE', 'new', 'ordered', '+15125550502', '$OLK', '$OPS');
+   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data) values ('$E', '$OPS', 'location.number_ordered', 'location', '$LE', jsonb_build_object('number_order_id', '$OLA'))" > /dev/null || bad "old location orders"
 ids() { srv "select coalesce(string_agg(o ->> 'id', ',' order by ord), '') from jsonb_array_elements(public.zella_number_orders_list($1)) with ordinality x(o, ord)"; }
 has() { case ",$1," in *",$2,"*) echo yes;; *) echo no;; esac; }
+# Lima: a subscription and a plan with 2 numbers, one of them active already
+q "insert into public.subscriptions (business_id, status) values ('$L', 'active')" > /dev/null || bad "subscription"
+plan "$L" 1 2
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$L', '+15125550600', 'active')" > /dev/null || bad "Lima's number"
 
-# ---- before the file (the gap: these must fail)
+# ---- before the file (the gaps: these must fail)
 before=0
 [ "$(has "$(ids "'$OPS', 50")" "$OA")" = yes ] || before=$((before + 1))
 [ "$(has "$(ids "'$OPS', 50, '$A'")" "$OA")" = yes ] || before=$((before + 1))
-[ "$before" = 2 ] && ok "before the file: Alpha's open purchase is not among the 50 newest, and the list can't be asked for one business (the gap)" || bad "before ($before of 2 failed)"
-base=$(defs)
+G1=$(req "$A" "+15125550402"); [ "$G1" = BUSINESS_MAIN_ORDER_OPEN ] || before=$((before + 1))
+G2=$(req "$L" "+15125550601"); G3=$(req "$L" "+15125550602"); [ "$G3" = PHONE_NUMBER_LIMIT_REACHED ] || before=$((before + 1))
+[ "$before" = 4 ] && ok "before the file: the open purchase drops out of the list, no list per business, a second main purchase and one beyond the plan are accepted (the gaps)" \
+  || bad "before ($before of 4 failed)"
+q "delete from public.number_orders where id in (select id from public.number_orders where e164 in ('+15125550402', '+15125550601', '+15125550602'))" > /dev/null
+base=$(defs); rows_before=$(q "select count(*) from public.number_orders")
 all_before=$(srv "select md5(public.zella_number_orders_list('$OPS', 50)::text)")
 
 # ---- apply twice
 applied=1
 out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && ok "the file applies" || { bad "apply: $(echo "$out" | grep -m1 -E 'ERROR|No such file')"; applied=0; }
 d1=$(defs); out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && [ "$(defs)" = "$d1" ] && ok "the file applies again, changing nothing" || bad "second apply: $(echo "$out" | grep -m1 -E 'ERROR|No such file')"
-chk "only the new list remains (no second overload)" "$(q "select string_agg(oid::regprocedure::text, ',') from pg_proc where proname = 'zella_number_orders_list' and pronamespace = 'public'::regnamespace")" \
-  "zella_number_orders_list(uuid,integer,uuid)"
+chk "only the new list and request remain (no second overloads)" \
+  "$(q "select string_agg(oid::regprocedure::text, ',' order by proname) from pg_proc where proname in ('zella_number_orders_list', 'zella_number_order_request') and pronamespace = 'public'::regnamespace")" \
+  "zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text),zella_number_orders_list(uuid,integer,uuid)"
 
-# ---- one business
+# ---- existing purchases classified once
+chk "existing purchases: Alpha's is main, the add-on's extra, a linked or audited location's location, a release none" \
+  "$(purpose "$OA")/$(purpose "$OMN")/$(purpose "$OX")/$(purpose "$OLK")/$(purpose "$OLA")/$(purpose "$OREL")" "main/main/extra/location/location/none"
+chk "every other existing purchase is main" "$(q "select count(*) from public.number_orders where kind = 'purchase' and purpose is null")" 0
+
+# ---- one business's list
 a=$(ids "'$OPS', 50, '$A'")
-chk "Alpha's list holds its open purchase, even with 60 newer orders elsewhere" "$a" "$OA"
-b=$(ids "'$OPS', 50, '$B'")
-chk "Bravo's list holds only Bravo's 30 orders" "$(srv "select count(*) from public.number_orders where id = any(string_to_array('$b', ',')::uuid[]) and business_id = '$B'")/$(echo "$b" | tr ',' '\n' | grep -c .)" "30/30"
+chk "Alpha's list holds its open purchase, even with 230 newer orders elsewhere" "$a" "$OA"
+b=$(ids "'$OPS', 200, '$B'")
+chk "Bravo's list holds only Bravo's 115 orders" "$(srv "select count(*) from public.number_orders where id = any(string_to_array('$b', ',')::uuid[]) and business_id = '$B'")/$(echo "$b" | tr ',' '\n' | grep -c .)" "115/115"
 chk "newest first" "${b%%,*}" "$OB"
 chk "the limit still applies to one business" "$(ids "'$OPS', 5, '$B'" | tr ',' '\n' | grep -c .)" 5
 chk "a business with no orders: an empty list" "$(srv "select public.zella_number_orders_list('$OPS', 50, gen_random_uuid())::text")" "[]"
-chk "the business's own fields as before (status, name, can_decide)" \
-  "$(srv "select (o ->> 'status') || '/' || (o ->> 'business_name') || '/' || (o ->> 'can_decide') from jsonb_array_elements(public.zella_number_orders_list('$OWNER', 50, '$A')) o")" "requested/Alpha Salon/true"
+chk "the business's own fields as before, and what it is for" \
+  "$(srv "select (o ->> 'status') || '/' || (o ->> 'business_name') || '/' || (o ->> 'can_decide') || '/' || (o ->> 'purpose') from jsonb_array_elements(public.zella_number_orders_list('$OWNER', 50, '$A')) o")" "requested/Alpha Salon/true/main"
 
-# ---- no business: exactly as before
-chk "without a business: the same 50 newest orders as before the file" "$(srv "select md5(public.zella_number_orders_list('$OPS', 50)::text)")" "$all_before"
-chk "a null business is the same as none" "$(srv "select md5(public.zella_number_orders_list('$OPS', 50, null)::text)")" "$all_before"
+# ---- no business: as before
+chk "without a business: the same 50 newest orders as before the file (with what each is for)" \
+  "$(srv "select md5(jsonb_agg(o - 'purpose' order by ord)::text) from jsonb_array_elements(public.zella_number_orders_list('$OPS', 50)) with ordinality x(o, ord)")" "$all_before"
+chk "a null business is the same as none" "$(srv "select md5(public.zella_number_orders_list('$OPS', 50, null)::text) = md5(public.zella_number_orders_list('$OPS', 50)::text)")" t
 chk "without a business Alpha's order is still not among the 50 newest (unchanged)" "$(has "$(ids "'$OPS', 50")" "$OA")" no
 chk "the default limit is still 50" "$(srv "select jsonb_array_length(public.zella_number_orders_list('$OPS'))")" 50
-chk "at most 200" "$(srv "select jsonb_array_length(public.zella_number_orders_list('$OPS', 1000))")" 61
+chk "at most 200, with more than 200 orders there" "$(srv "select (select count(*) from public.number_orders) > 200 and jsonb_array_length(public.zella_number_orders_list('$OPS', 1000)) = 200")" t
 chk "named arguments, as the edge function sends them" "$(srv "select jsonb_array_length(public.zella_number_orders_list(p_actor => '$OPS', p_limit => 50, p_business => '$A'))")" 1
 
-# ---- who may read it
-chk "an admin without businesses.view can't read one business's orders" "$(srv "select public.zella_number_orders_list('$SUPPORT', 50, '$A')")" "ERROR:  NOT_ALLOWED"
-chk "nor all of them" "$(srv "select public.zella_number_orders_list('$SUPPORT', 50)")" "ERROR:  NOT_ALLOWED"
+# ---- one open main purchase per business; extra and location numbers alongside it
+chk "a second main purchase for Alpha while its first is open: refused" "$(req "$A" "+15125550402")" BUSINESS_MAIN_ORDER_OPEN
+chk "and asked with main named: refused too" "$(reqp "$A" "+15125550402" main)" BUSINESS_MAIN_ORDER_OPEN
+OXA=$(srv "select (public.zella_addons_request_numbers('$OPS', '$A', '[\"+15125550403\"]'::jsonb, 'save-1') -> 0) ->> 'id'")
+chk "an extra number through the add-on, while the main one is open: asked, marked extra" "$(st "$OXA")/$(purpose "$OXA")" "requested/extra"
+LA=$(q "insert into public.locations (business_id, name) values ('$A', 'Uptown') returning id" | head -1)
+q "insert into public.location_number_choices (business_id, location_id, mode, status, chosen_by) values ('$A', '$LA', 'new', 'waiting_for_order', '$OPS')" > /dev/null || bad "Uptown's choice"
+OLO=$(as "$OPS" "public.zella_location_number_order('$LA', '+15125550404', 'Uptown number', gen_random_uuid()) ->> 'number_order_id'")
+chk "a location's own number, while the main one is open: asked, marked location" "$(st "$OLO")/$(purpose "$OLO")" "requested/location"
+chk "a second extra number alongside: fine" "$(purpose "$(reqp "$A" "+15125550405" extra)")" extra
+chk "anything else as what it is for: refused" "$(reqp "$A" "+15125550406" spare)" INVALID_PURPOSE
+chk "another business is unaffected: Echo asks for its main number (the seven argument call)" "$(purpose "$(req "$E" "+15125550407")")" main
+chk "a release has no purpose" "$(srv "select coalesce(public.zella_number_order_request('$OPS', 'release', '+15125550408', '$A', null, 'Not needed', '$(key)') ->> 'purpose', 'none')")" none
+srv "select public.zella_number_order_decide('$OWNER', '$OA', false, 'Wrong area code')" > /dev/null
+OA2=$(req "$A" "+15125550409")
+chk "a rejected main one doesn't block: a new main purchase is asked" "$(st "$OA2")/$(purpose "$OA2")" "requested/main"
+srv "select public.zella_number_order_cancel('$OPS', '$OA2', 'Picked the wrong one')" > /dev/null
+chk "a cancelled one doesn't block either" "$(purpose "$(req "$A" "+15125550410")")" main
+chk "the same key again returns the same order (a retry), never a refusal" \
+  "$(K=$(key); srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550411', '$E', null, 'Second line', '$K', 'extra') ->> 'id'" > /dev/null; srv "select (public.zella_number_order_request('$OPS', 'purchase', '+15125550411', '$E', null, 'Second line', '$K', 'extra') ->> 'repeated')")" true
+
+# ---- the plan's number allowance (Lima: a plan with 2 numbers, 1 active)
+OLm=$(req "$L" "+15125550601")
+chk "within the allowance (1 active + this one = 2): asked" "$(st "$OLm")" requested
+chk "at the allowance (1 active + 1 open + 1 = 3 of 2): refused when asked" "$(reqp "$L" "+15125550602" location)" PHONE_NUMBER_LIMIT_REACHED
+chk "an extra number before the add-on counts: refused" "$(srv "select public.zella_addons_request_numbers('$OPS', '$L', '[\"+15125550603\"]'::jsonb, 'save-1')")" PHONE_NUMBER_LIMIT_REACHED
+q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at) values ('$L', 'v11', 'extra_phone_number', 1, 'active', now() - interval '1 day')" > /dev/null || bad "Lima's add-on"
+OLx=$(srv "select (public.zella_addons_request_numbers('$OPS', '$L', '[\"+15125550603\"]'::jsonb, 'save-2') -> 0) ->> 'id'")
+chk "once the add-on counts (2 + 1 = 3): the extra number is asked" "$(st "$OLx")/$(purpose "$OLx")" "requested/extra"
+chk "approved within the allowance" "$(srv "select public.zella_number_order_decide('$OWNER', '$OLm', true, 'Checked') ->> 'status'")" approved
+plan "$L" 2 1
+chk "the plan lowered after approval (1 + 1 = 2): refused just before buying, nothing placed" "$(srv "select public.zella_number_order_claim('$OWNER', '$OLm')")/$(st "$OLm")" "PHONE_NUMBER_LIMIT_REACHED/approved"
+chk "the plan lowered before approval: refused at approval, still waiting" "$(srv "select public.zella_number_order_decide('$OWNER', '$OLx', true, 'Checked')")/$(st "$OLx")" "PHONE_NUMBER_LIMIT_REACHED/requested"
+chk "rejecting is never refused" "$(srv "select public.zella_number_order_decide('$OWNER', '$OLx', false, 'Over the plan') ->> 'status'")" rejected
+chk "with the extra one closed it fits again (1 active + this one = 2): placed" "$(srv "select public.zella_number_order_claim('$OWNER', '$OLm') ->> 'status'")" placing
+chk "an order whose number is there but not active yet still counts (1 active + it + 1 = 3 of 2)" \
+  "$(q "insert into public.business_phone_numbers (business_id, e164, status) values ('$L', '+15125550601', 'paused'); select public.zella_number_order_fits('$L', null)")" f
+q "update public.business_phone_numbers set status = 'paused' where e164 = '+15125550600'; update public.business_phone_numbers set status = 'active' where e164 = '+15125550601'" > /dev/null
+chk "an order whose number is active is not counted twice (1 active, room for 1)" "$(q "select public.zella_number_order_fits('$L', null)")" t
+chk "no subscription (in setup): not limited, as before" "$(q "select public.zella_number_order_fits('$A', null)")" t
+
+# ---- who may call what
+chk "an admin without businesses.view can't read one business's orders" "$(srv "select public.zella_number_orders_list('$SUPPORT', 50, '$A')")" "NOT_ALLOWED"
+chk "nor all of them" "$(srv "select public.zella_number_orders_list('$SUPPORT', 50)")" "NOT_ALLOWED"
 for role in authenticated anon; do
-  v=$("${P[@]}" -d "$DB" -c "set role $role" -c "select public.zella_number_orders_list('$OWNER', 50, '$A')" 2>&1 | tail -1)
-  [[ "$v" == *"permission denied"* ]] && ok "$role can't call the list" || bad "$role list: $v"
+  for call in "zella_number_orders_list('$OWNER', 50, '$A')" "zella_number_order_request('$OPS', 'purchase', '+15125550699', '$A', null, 'x y z', gen_random_uuid())" "zella_number_order_fits('$A', null)"; do
+    v=$("${P[@]}" -d "$DB" -c "set role $role" -c "select public.$call" 2>&1 | tail -1)
+    [[ "$v" == *"permission denied"* ]] && ok "$role can't call ${call%%(*}" || bad "$role ${call%%(*}: $v"
+  done
 done
-chk "grants as before: only the server runs it" "$(q "select proacl::text from pg_proc where oid = to_regprocedure('public.zella_number_orders_list(uuid,integer,uuid)')")" \
-  "{postgres=X/postgres,service_role=X/postgres}"
+chk "grants: the list and the request only for the server, the check for nobody, the location order as before" \
+  "$(q "select string_agg(coalesce(proacl::text, 'default'), ' ' order by proname) from pg_proc where proname in ('zella_number_orders_list', 'zella_number_order_request', 'zella_number_order_fits', 'zella_location_number_order') and pronamespace = 'public'::regnamespace")" \
+  "{postgres=X/postgres,authenticated=X/postgres} {postgres=X/postgres} {postgres=X/postgres,service_role=X/postgres} {postgres=X/postgres,service_role=X/postgres}"
 
 if [ "$applied" = 1 ]; then
   # ---- the rollback refuses what it can't do exactly
@@ -98,28 +190,32 @@ if [ "$applied" = 1 ]; then
   out=$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)
   case "$out" in *ISOLATION_REQUIRED*) ok "the rollback refuses repeatable read";; *) bad "the rollback refuses repeatable read (got: ${out:0:160})";; esac
   chk "nothing undone at repeatable read" "$(defs)" "$pre"
-  saved=$(mktemp); "${P[@]}" -d "$DB" -c "select pg_get_functiondef('public.zella_number_orders_list(uuid,integer,uuid)'::regprocedure)" > "$saved"
-  q "drop function public.zella_number_orders_list(uuid, integer, uuid)" > /dev/null
+  for sig in "zella_number_orders_list(uuid,integer,uuid)" "zella_number_order_claim(uuid,uuid)"; do
+    saved=$(mktemp)
+    "${P[@]}" -d "$DB" -c "select pg_get_functiondef('public.$sig'::regprocedure)" > "$saved"
+    q "drop function public.$sig" > /dev/null
+    out=$("${P[@]}" -d "$DB" -f "$RB" 2>&1)
+    case "$out" in *ROLLBACK_DRIFT*) ok "the rollback stops on ${sig%%(*} dropped since";; *) bad "the rollback stops on ${sig%%(*} dropped since (got: ${out:0:160})";; esac
+    "${P[@]}" -d "$DB" -f "$saved" > /dev/null 2>&1; rm -f "$saved"
+    q "revoke all on function public.$sig from public, anon, authenticated; grant execute on function public.$sig to service_role" > /dev/null
+  done
+  chk "the old list and request are not recreated" "$(q "select to_regprocedure('public.zella_number_orders_list(uuid,integer)') is null and to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)') is null")" t
+  chk "the test put the functions back" "$(defs)" "$pre"
+  saved=$(mktemp); "${P[@]}" -d "$DB" -c "select pg_get_functiondef('public.zella_number_order_decide(uuid,uuid,boolean,text)'::regprocedure)" > "$saved"
+  q "create or replace function public.zella_number_order_decide(p_actor uuid, p_id uuid, p_approve boolean, p_reason text) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
   out=$("${P[@]}" -d "$DB" -f "$RB" 2>&1)
-  case "$out" in *ROLLBACK_DRIFT*) ok "the rollback stops on the list dropped since";; *) bad "the rollback stops on the list dropped since (got: ${out:0:160})";; esac
-  chk "the old list is not recreated" "$(q "select to_regprocedure('public.zella_number_orders_list(uuid,integer)') is null")" t
-  "${P[@]}" -d "$DB" -f "$saved" > /dev/null 2>&1
-  q "revoke all on function public.zella_number_orders_list(uuid, integer, uuid) from public, anon, authenticated; grant execute on function public.zella_number_orders_list(uuid, integer, uuid) to service_role" > /dev/null
-  chk "the test put the list back" "$(defs)" "$pre"
-  q "create or replace function public.zella_number_orders_list(p_actor uuid, p_limit integer default 50, p_business uuid default null) returns jsonb language sql stable as \$\$ select '[]'::jsonb \$\$" > /dev/null
-  out=$("${P[@]}" -d "$DB" -f "$RB" 2>&1)
-  case "$out" in *ROLLBACK_DRIFT*) ok "the rollback stops on the list changed since";; *) bad "the rollback stops on the list changed since (got: ${out:0:160})";; esac
-  "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && bad "the file applies over a changed list" || ok "the file refuses a list changed since (VERSION_MISMATCH)"
+  case "$out" in *ROLLBACK_DRIFT*) ok "the rollback stops on a function changed since";; *) bad "the rollback stops on a function changed since (got: ${out:0:160})";; esac
+  "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && bad "the file applies over a changed function" || ok "the file refuses a function changed since (VERSION_MISMATCH)"
   "${P[@]}" -d "$DB" -f "$saved" > /dev/null 2>&1; rm -f "$saved"
-  q "revoke all on function public.zella_number_orders_list(uuid, integer, uuid) from public, anon, authenticated; grant execute on function public.zella_number_orders_list(uuid, integer, uuid) to service_role" > /dev/null
-  chk "the test put the list back again" "$(defs)" "$pre"
+  chk "the test put it back again" "$(defs)" "$pre"
 
   # ---- rollback
   out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"
   out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back again" || bad "second rollback: $(echo "$out" | grep -m1 ERROR)"
-  chk "after the rollback every definition and grant is exactly as before" "$(defs)" "$base"
+  chk "after the rollback every definition, grant, the column and the constraint are exactly as before" "$(defs)" "$base"
   chk "after the rollback the archive is empty for this file" "$(q "select count(*) from public.zella_function_archive where migration = 'zella_number_orders_per_business'")" 0
-  chk "after the rollback the list answers as before" "$(srv "select md5(public.zella_number_orders_list('$OPS', 50)::text)")" "$all_before"
+  chk "after the rollback every order row is kept" "$(q "select count(*) >= $rows_before from public.number_orders")" t
+  chk "after the rollback the old callers work: a second main purchase is accepted again" "$([[ "$(req "$A" "+15125550412")" =~ ^[0-9a-f-]{36}$ ]] && echo yes)" yes
   out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && [ "$(defs)" = "$d1" ] && ok "applies again after the rollback" || bad "reapply: $(echo "$out" | grep -m1 ERROR)"
 else
   bad "the rollback checks (the file didn't apply)"

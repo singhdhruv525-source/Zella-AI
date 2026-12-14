@@ -1,20 +1,37 @@
--- Zella Voice: the number order list can be read for one business (owner, 14 Dec 2026; SCL-1, NN-6, UX-3).
+-- Zella Voice: number orders per business (owner, 14 Dec 2026: "They can have two number if they purchase" and "Our
+-- pricing plans includes that"; SCL-1, NN-6, ARC-7, UX-3).
 -- Before this file zella_number_orders_list(actor, limit) returned only the 50 newest orders of all businesses, so once
--- 50 newer orders existed elsewhere a business's own open purchase dropped out of it and the setup panel (Create
--- Business, Phone and integrations) offered "Pick a free number and ask" again.
---   1. zella_number_orders_list(actor, limit, business) replaces zella_number_orders_list(actor, limit): with a business,
---      only that business's orders, newest first, with the same limit (1 to 200, 50 by default) and the same fields; a
---      business with no orders gives an empty list. Without a business (or a null one) it is exactly as before. Postgres
---      would keep the old signature as a second function beside the new one (and a call with two arguments would then be
---      ambiguous), so the old one is dropped in the same transaction; every existing caller (named or positional, one or
---      two arguments) reaches the new one unchanged. Grants as before: the server only (service_role).
---      The filter is served by the existing index number_orders_biz_id_key (business_id, id).
--- The old list must be production's version (sql/zella_number_order_approvers.sql), or the new one already this
--- file's; otherwise VERSION_MISMATCH and nothing changes. The old one is archived first (zella_function_archive). Safe to
--- run twice. Read committed, under the zella_schema_change lock. No table or row changes. Needs the owner's approval
--- (NN-4); apply it before deploying the owner-provision-business edge function that passes a business. Verify:
--- tests/number_orders_per_business/run.sh. Rollback: sql/rollback/zella_number_orders_per_business_rollback.sql (exact;
--- ROLLBACK_DRIFT if the list changed or was dropped after this file).
+-- 50 newer orders existed elsewhere a business's own open purchase dropped out of it and the setup panel offered
+-- "Pick a free number and ask" again; nothing stopped a second open purchase of the business's main number; and a purchase
+-- beyond the plan's number allowance could be asked for, approved and bought at Telnyx, failing only when the number was
+-- made active (zella_phone_capacity_trg, PHONE_NUMBER_LIMIT_REACHED).
+--   1. number_orders.purpose (new, nullable text): what a purchase is for: main (the business's own number), extra
+--      (the extra phone number add-on) or location (a location's own number); null for a release. Existing purchases are
+--      classified once: extra when the add-on asked for it (its reason starts "Extra phone number add on"), location
+--      when a location asked for it (location_number_choices links it, or its location.number_ordered audit row names
+--      it), otherwise main. Check constraint number_orders_purpose_check.
+--   2. zella_number_order_request(..., p_purpose text default 'main') replaces the seven argument version (dropped in
+--      the same transaction, so no second overload; every existing caller reaches the new one unchanged, a plain purchase
+--      is main). zella_addons_request_numbers asks with 'extra' and zella_location_number_order with 'location'.
+--      A second open (requested, approved, placing, needs_check) main purchase for the same business is refused:
+--      BUSINESS_MAIN_ORDER_OPEN. Extra and location purchases are allowed alongside it.
+--   3. The plan's number allowance (plan plus add-ons, zella_entitlement_allows 'phone_numbers', the one rule) is
+--      checked when a purchase is asked for, again when it is approved and again just before it is bought (claim):
+--      active numbers + open purchases (zella_number_order_fits: not counting one whose number is already active) + 1
+--      must fit, otherwise PHONE_NUMBER_LIMIT_REACHED, the code activation already uses. A business with no current
+--      subscription (in setup, for example) is not limited, as zella_entitlement_allows already decides. The add-on's
+--      own rows are saved before its orders are asked for, so its extra numbers already count. One request, approval or
+--      placing at a time per business (an advisory lock), so two can't both take the last slot.
+--   4. zella_number_orders_list(actor, limit, business) replaces zella_number_orders_list(actor, limit): with a business,
+--      only that business's orders, newest first, with the same limit (1 to 200, 50 by default); without one (or a null
+--      one) the newest of all, as before. Each row also carries purpose. Served by number_orders_biz_id_key.
+-- Every replaced function must be exactly production's version, or already this file's; otherwise VERSION_MISMATCH and
+-- nothing changes. Each is archived first (zella_function_archive). Writes: the column, its check and the one time
+-- classification of existing purchases (number_orders.purpose), and the archive rows. Safe to run twice. Read committed,
+-- under the zella_schema_change lock. Needs the owner's approval (NN-4); apply it before deploying the
+-- owner-provision-business edge function that passes a business. Verify: tests/number_orders_per_business/run.sh.
+-- Rollback: sql/rollback/zella_number_orders_per_business_rollback.sql (exact; ROLLBACK_DRIFT if a function changed or
+-- was dropped after this file).
 begin;
 set local client_min_messages = warning;
 do $$ begin
@@ -26,29 +43,236 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 
 do $$
-declare v_old text; v_new text;
+declare f record; v_old text; v_new text;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.number_orders') is null
-     or to_regprocedure('public.zella_platform_is_approver(uuid)') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null then
+     or to_regclass('public.location_number_choices') is null or to_regclass('public.business_phone_numbers') is null
+     or to_regclass('public.audit_logs') is null or to_regprocedure('public.zella_platform_is_approver(uuid)') is null
+     or to_regprocedure('public.zella_actor_can(uuid,text)') is null or to_regprocedure('public.zella_entitlement_allows(uuid,text,numeric)') is null
+     or to_regprocedure('public.zella_actor_audit(uuid,text,text,uuid,uuid,jsonb,jsonb)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
-  v_old := md5(pg_get_functiondef(to_regprocedure('public.zella_number_orders_list(uuid,integer)')));
-  v_new := md5(pg_get_functiondef(to_regprocedure('public.zella_number_orders_list(uuid,integer,uuid)')));
-  -- first run: production's list and no new one; a second run: only this file's
-  if not ((v_old = 'c25a1977dc4dad1a8457a033e24baa96' and v_new is null) or (v_old is null and v_new = 'bfe9ce746fdbb21758d62ba4bfa5bacc')) then
-    raise exception 'VERSION_MISMATCH: zella_number_orders_list is not the version this file was written against, or already this file''s';
+  -- new: absent, or exactly this file's
+  if to_regprocedure('public.zella_number_order_fits(uuid,uuid)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_number_order_fits(uuid,uuid)'))) <> '752150679b374e90c4ac082e49371648' then
+    raise exception 'VERSION_MISMATCH: zella_number_order_fits exists and is not this file''s version';
   end if;
-  if v_old is not null then
-    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
-    values ('zella_number_orders_per_business', 'public.zella_number_orders_list(uuid,integer)',
-            pg_get_functiondef('public.zella_number_orders_list(uuid,integer)'::regprocedure), v_old)
-    on conflict (migration, signature) do nothing;
+  -- a new signature in place of an old one: production's old one and no new one, or (a second run) only this file's
+  for f in select * from (values
+      ('public.zella_number_orders_list(uuid,integer)', 'c25a1977dc4dad1a8457a033e24baa96', 'public.zella_number_orders_list(uuid,integer,uuid)', '01abf75ea2b410a5542df80d43e07407'),
+      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)', '6b077df156b56b6b2f12e89b926ff295',
+       'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', 'f9d545473a924bfea5f8d1ffc82d163a')) v(old_sig, was, new_sig, want) loop
+    v_old := md5(pg_get_functiondef(to_regprocedure(f.old_sig)));
+    v_new := md5(pg_get_functiondef(to_regprocedure(f.new_sig)));
+    if not ((v_old = f.was and v_new is null) or (v_old is null and v_new = f.want)) then
+      raise exception 'VERSION_MISMATCH: % is not the version this file was written against, or already this file''s', f.old_sig;
+    end if;
+  end loop;
+  -- replaced in place: production's version (sql/zella_number_order_approvers.sql, sql/zella_business_addons.sql,
+  -- sql/zella_location_numbers.sql; no pending file changes them), or already this file's
+  for f in select * from (values
+      ('public.zella_number_order_decide(uuid,uuid,boolean,text)', '87881845d2ef72610b9784522a970e9a', 'b5b2321cae5b2d5d9946704d9a9a941e'),
+      ('public.zella_number_order_claim(uuid,uuid)', 'a1a434572c60e6295af080c577150026', '6f571dd02118151522e3822006b5bc31'),
+      ('public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'f0b8d2bcf3aaffeca28fd1a0de901e7a', 'bdf882e763def918120b1d4ff7b6dc91'),
+      ('public.zella_location_number_order(uuid,text,text,uuid)', '3cb0211e8dd2c342fcb2171ff2c730d0', '603007060db9ac2099c12e9655127600')) v(sig, was, want) loop
+    if to_regprocedure(f.sig) is null or md5(pg_get_functiondef(to_regprocedure(f.sig))) not in (f.was, f.want) then
+      raise exception 'VERSION_MISMATCH: % is missing or not the version this file was written against', f.sig;
+    end if;
+  end loop;
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'number_orders' and column_name = 'purpose' and data_type <> 'text') then
+    raise exception 'VERSION_MISMATCH: number_orders.purpose exists and is not this file''s';
   end if;
 end $$;
 
+-- archive what is replaced (first run only: the archive keeps production's version)
+insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+select 'zella_number_orders_per_business', s, pg_get_functiondef(to_regprocedure(s)), md5(pg_get_functiondef(to_regprocedure(s)))
+  from unnest(array['public.zella_number_orders_list(uuid,integer)', 'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)',
+                    'public.zella_number_order_decide(uuid,uuid,boolean,text)', 'public.zella_number_order_claim(uuid,uuid)',
+                    'public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'public.zella_location_number_order(uuid,text,text,uuid)']) s
+ where to_regprocedure(s) is not null
+   and md5(pg_get_functiondef(to_regprocedure(s))) in ('c25a1977dc4dad1a8457a033e24baa96', '6b077df156b56b6b2f12e89b926ff295', '87881845d2ef72610b9784522a970e9a',
+                                                       'a1a434572c60e6295af080c577150026', 'f0b8d2bcf3aaffeca28fd1a0de901e7a', '3cb0211e8dd2c342fcb2171ff2c730d0')
+on conflict (migration, signature) do nothing;
+
+-- 1. what a purchase is for, and the one time classification of the purchases there are
+alter table public.number_orders add column if not exists purpose text;
+update public.number_orders o
+   set purpose = case
+     when o.request_reason like 'Extra phone number add on%' then 'extra'
+     when exists (select 1 from public.location_number_choices c where c.number_order_id = o.id)
+       or exists (select 1 from public.audit_logs a where a.business_id = o.business_id and a.action = 'location.number_ordered'
+                    and a.new_data ->> 'number_order_id' = o.id::text) then 'location'
+     else 'main' end
+ where o.kind = 'purchase' and o.purpose is null;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.number_orders'::regclass and conname = 'number_orders_purpose_check') then
+    alter table public.number_orders add constraint number_orders_purpose_check
+      check (purpose is null or (kind = 'purchase' and purpose in ('main', 'extra', 'location')));
+  end if;
+end $$;
+
+drop function if exists public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid);
 drop function if exists public.zella_number_orders_list(uuid, integer);
 
--- the list, with an optional business
+-- 3. the plan's number allowance, as one rule: zella_entitlement_allows counts the business's active numbers
+--    (zella_usage_counts); its open purchase orders are added here (not p_order itself, and not one whose number is
+--    already active for it, so nothing is counted twice), plus the one being asked for or placed
+create or replace function public.zella_number_order_fits(p_business uuid, p_order uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.zella_entitlement_allows(p_business, 'phone_numbers', 1 + (
+    select count(*) from public.number_orders x
+     where x.business_id = p_business and x.kind = 'purchase' and x.status in ('requested', 'approved', 'placing', 'needs_check')
+       and x.id is distinct from p_order
+       and not exists (select 1 from public.business_phone_numbers n where n.business_id = p_business and n.e164 = x.e164 and n.status = 'active')));
+$$;
+
+-- 2 and 3. the request records what the purchase is for (main by default; releases have none), refuses a second open
+-- main number order for the business, and refuses a purchase beyond the plan's number allowance
+create or replace function public.zella_number_order_request(p_actor uuid, p_kind text, p_e164 text, p_business uuid, p_vapi_id text,
+                                                            p_reason text, p_key uuid, p_purpose text default 'main')
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare o public.number_orders; v_reason text := left(btrim(coalesce(p_reason, '')), 300); v_e164 text := regexp_replace(coalesce(p_e164, ''), '[\s()-]', '', 'g');
+  v_purpose text := case when p_kind = 'purchase' then coalesce(p_purpose, 'main') end;
+begin
+  if not public.zella_actor_can(p_actor, 'telephony.manage') then raise exception 'NOT_ALLOWED'; end if;
+  if p_key is null then raise exception 'KEY_REQUIRED'; end if;
+  select * into o from public.number_orders where idempotency_key = p_key;
+  if o.id is not null then
+    if o.requested_by <> p_actor or o.kind <> p_kind or o.e164 <> v_e164 then raise exception 'KEY_REUSED'; end if;
+    return to_jsonb(o) || jsonb_build_object('repeated', true);
+  end if;
+  if length(v_reason) < 3 then raise exception 'REASON_REQUIRED'; end if;
+  if p_kind not in ('purchase', 'release') then raise exception 'INVALID_KIND'; end if;
+  if v_purpose is not null and v_purpose not in ('main', 'extra', 'location') then raise exception 'INVALID_PURPOSE'; end if;
+  if v_e164 !~ '^\+[1-9][0-9]{7,14}$' then raise exception 'INVALID_NUMBER'; end if;
+  if p_business is not null and not exists (select 1 from public.businesses where id = p_business) then raise exception 'BUSINESS_NOT_FOUND'; end if;
+  if exists (select 1 from public.business_phone_numbers where e164 = v_e164) then
+    raise exception '%', case when p_kind = 'release' then 'RELEASE_IN_USE' else 'ALREADY_OURS' end;
+  end if;
+  if exists (select 1 from public.number_orders where e164 = v_e164 and status in ('requested', 'approved', 'placing', 'needs_check')) then
+    raise exception 'ORDER_OPEN';
+  end if;
+  if v_purpose is not null and p_business is not null then
+    -- one request, approval or placing at a time per business, so two can't both fit the same last slot
+    perform pg_advisory_xact_lock(hashtextextended('zella_number_orders_business:' || p_business, 0));
+    if v_purpose = 'main' and exists (select 1 from public.number_orders x where x.business_id = p_business and x.kind = 'purchase'
+         and coalesce(x.purpose, 'main') = 'main' and x.status in ('requested', 'approved', 'placing', 'needs_check')) then
+      raise exception 'BUSINESS_MAIN_ORDER_OPEN';
+    end if;
+    if not public.zella_number_order_fits(p_business, null) then raise exception 'PHONE_NUMBER_LIMIT_REACHED'; end if;
+  end if;
+  insert into public.number_orders (kind, e164, business_id, vapi_phone_number_id, idempotency_key, requested_by, request_reason, purpose)
+  values (p_kind, v_e164, p_business, nullif(btrim(coalesce(p_vapi_id, '')), ''), p_key, p_actor, v_reason, v_purpose)
+  returning * into o;
+  perform public.zella_actor_audit(p_actor, 'telephony.number_order_requested', 'number_order', o.id, o.business_id, null,
+    jsonb_build_object('kind', o.kind, 'e164', o.e164, 'reason', o.request_reason, 'purpose', o.purpose));
+  return to_jsonb(o) || jsonb_build_object('repeated', false);
+end $$;
+
+-- 3. approving a purchase checks the allowance again (the plan may have changed since it was asked for)
+create or replace function public.zella_number_order_decide(p_actor uuid, p_id uuid, p_approve boolean, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare o public.number_orders; v_reason text := left(btrim(coalesce(p_reason, '')), 300);
+begin
+  if not public.zella_platform_is_approver(p_actor) then raise exception 'OWNER_REQUIRED'; end if;   /* zella_number_order_approvers: the owner or the partner */
+  if length(v_reason) < 3 then raise exception 'REASON_REQUIRED'; end if;
+  if p_approve is null then raise exception 'DECISION_REQUIRED'; end if;
+  -- the business's lock before the order's row (the order a request and a placing take them)
+  select * into o from public.number_orders where id = p_id;
+  if p_approve and o.kind = 'purchase' and o.business_id is not null then
+    perform pg_advisory_xact_lock(hashtextextended('zella_number_orders_business:' || o.business_id, 0));
+  end if;
+  select * into o from public.number_orders where id = p_id for update;
+  if o.id is null then raise exception 'NOT_FOUND'; end if;
+  if o.status <> 'requested' then raise exception 'NOT_PENDING'; end if;
+  if o.requested_by = p_actor then raise exception 'SECOND_PERSON_REQUIRED'; end if;
+  if p_approve and o.kind = 'purchase' and o.business_id is not null and not public.zella_number_order_fits(o.business_id, o.id) then
+    raise exception 'PHONE_NUMBER_LIMIT_REACHED';
+  end if;
+  update public.number_orders set status = case when p_approve then 'approved' else 'rejected' end, decided_by = p_actor, decided_at = now(),
+         decision_reason = v_reason, updated_at = now()
+   where id = o.id returning * into o;
+  perform public.zella_actor_audit(p_actor, case when p_approve then 'telephony.number_order_approved' else 'telephony.number_order_rejected' end,
+    'number_order', o.id, o.business_id, jsonb_build_object('status', 'requested'),
+    jsonb_build_object('status', o.status, 'kind', o.kind, 'e164', o.e164, 'reason', v_reason));
+  return to_jsonb(o);
+end $$;
+
+-- 3. and once more just before it is bought: nothing is sent to Telnyx for a purchase that no longer fits
+create or replace function public.zella_number_order_claim(p_actor uuid, p_id uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare o public.number_orders;
+begin
+  if not public.zella_platform_is_approver(p_actor) then raise exception 'OWNER_REQUIRED'; end if;   /* zella_number_order_approvers: the owner or the partner */
+  select * into o from public.number_orders where id = p_id;
+  if o.id is null then raise exception 'NOT_APPROVED'; end if;
+  if o.kind = 'purchase' and o.business_id is not null then
+    perform pg_advisory_xact_lock(hashtextextended('zella_number_orders_business:' || o.business_id, 0));
+    if o.status = 'approved' and o.decided_by = p_actor and not public.zella_number_order_fits(o.business_id, o.id) then
+      raise exception 'PHONE_NUMBER_LIMIT_REACHED';
+    end if;
+  end if;
+  -- a release is placed only while the number isn't assigned in Zella Voice (the same lock as an assignment)
+  perform pg_advisory_xact_lock(hashtextextended('zella_number:' || o.e164, 0));
+  if o.kind = 'release' and exists (select 1 from public.business_phone_numbers where e164 = o.e164) then raise exception 'RELEASE_IN_USE'; end if;
+  update public.number_orders set status = 'placing', updated_at = now()
+   where id = p_id and status = 'approved' and decided_by = p_actor returning * into o;
+  if o.id is null then raise exception 'NOT_APPROVED'; end if;
+  perform public.zella_actor_audit(p_actor, 'telephony.number_order_placing', 'number_order', o.id, o.business_id,
+    jsonb_build_object('status', 'approved'), jsonb_build_object('status', 'placing', 'kind', o.kind, 'e164', o.e164));
+  return to_jsonb(o);
+end $$;
+
+-- 2. the extra number add-on's orders are extra numbers, never the business's main one
+create or replace function public.zella_addons_request_numbers(p_actor uuid, p_business_id uuid, p_numbers jsonb, p_key text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare n text; v_ids jsonb := '[]'; o jsonb;
+begin
+  for n in select x #>> '{}' from jsonb_array_elements(coalesce(p_numbers, '[]'::jsonb)) x loop
+    begin
+      o := public.zella_number_order_request(p_actor, 'purchase', n, p_business_id, null, 'Extra phone number add on',
+                                             md5(p_business_id::text || ':' || p_key || ':' || n)::uuid, 'extra');
+    exception when raise_exception then
+      if sqlerrm = 'NOT_ALLOWED' then raise exception 'TELEPHONY_MANAGE_REQUIRED'; end if;
+      raise;
+    end;
+    v_ids := v_ids || jsonb_build_object('id', o ->> 'id', 'e164', o ->> 'e164', 'status', o ->> 'status');
+  end loop;
+  return v_ids;
+end $$;
+-- 2. a location's own number is never the business's main one
+create or replace function public.zella_location_number_order(p_location uuid, p_number text, p_reason text, p_key uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare c public.location_number_choices; o jsonb;
+begin
+  if auth.uid() is null or not public.zella_admin_can('telephony.manage') or not public.zella_mfa_satisfied() then raise exception 'NOT_ALLOWED'; end if;
+  select * into c from public.location_number_choices where location_id = p_location;
+  if c.location_id is null then raise exception 'NO_NEW_NUMBER_CHOSEN'; end if;
+  -- the close's locks first (business, then location), then the choice, read again: a close in flight finishes first
+  perform 1 from public.businesses where id = c.business_id for update;
+  if exists (select 1 from public.locations where id = c.location_id and status = 'closed' for update) then raise exception 'LOCATION_CLOSED'; end if;
+  select * into c from public.location_number_choices where location_id = p_location for update;
+  if c.location_id is null or c.mode <> 'new' then raise exception 'NO_NEW_NUMBER_CHOSEN'; end if;
+  -- the same person sending the same key for the same number again (a reply that was lost): the order already placed
+  select * into o from (select to_jsonb(x) as j from public.number_orders x where x.id = c.number_order_id and x.idempotency_key = p_key
+                          and x.requested_by = auth.uid() and x.e164 = regexp_replace(coalesce(p_number, ''), '[\s()-]', '', 'g')) y;
+  if o is not null then
+    return jsonb_build_object('location_id', c.location_id, 'status', c.status, 'number_order_id', o ->> 'id', 'order_status', o ->> 'status', 'repeated', true);
+  end if;
+  if c.status <> 'waiting_for_order' and not (c.status = 'ordered' and exists (select 1 from public.number_orders o
+       where o.id = c.number_order_id and o.status in ('rejected', 'cancelled', 'failed'))) then   -- a dead order can be placed again
+    raise exception 'NUMBER_ALREADY_ORDERED';
+  end if;
+  if regexp_replace(coalesce(p_number, ''), '[\s()-]', '', 'g') !~ '^\+1[2-9][0-9]{9}$' then raise exception 'INVALID_NUMBER'; end if;
+  o := public.zella_number_order_request(auth.uid(), 'purchase', p_number, c.business_id, null, p_reason, p_key, 'location');
+  update public.location_number_choices set status = 'ordered', number_order_id = (o ->> 'id')::uuid, e164 = o ->> 'e164', updated_at = now() where location_id = c.location_id;
+  perform public.zella_actor_audit(auth.uid(), 'location.number_ordered', 'location', c.location_id, c.business_id, null,
+    jsonb_build_object('number_order_id', o ->> 'id', 'location_id', c.location_id, 'reason', btrim(p_reason)));
+  return jsonb_build_object('location_id', c.location_id, 'status', 'ordered', 'number_order_id', o ->> 'id', 'order_status', o ->> 'status');
+end $$;
+
+-- 4. the list, with an optional business
 create or replace function public.zella_number_orders_list(p_actor uuid, p_limit integer default 50, p_business uuid default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare v_approver boolean := public.zella_platform_is_approver(p_actor);
@@ -63,7 +287,7 @@ begin
       'can_decide', v_approver and o.status = 'requested' and o.requested_by <> p_actor,
       'can_resolve', v_approver and o.status = 'needs_check',
       'waiting_hours', case when o.status = 'requested' then floor(extract(epoch from now() - o.created_at) / 3600)::int end,
-      'reminded_at', o.reminded_at) order by o.created_at desc)
+      'reminded_at', o.reminded_at, 'purpose', o.purpose) order by o.created_at desc)
     from (select * from public.number_orders x where p_business is null or x.business_id = p_business
            order by x.created_at desc limit least(greatest(coalesce(p_limit, 50), 1), 200)) o
     left join public.businesses b on b.id = o.business_id
@@ -71,14 +295,31 @@ begin
     left join auth.users du on du.id = o.decided_by), '[]'::jsonb);
 end $$;
 
+revoke all on function public.zella_number_order_fits(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid, text) from public, anon, authenticated;
+grant execute on function public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid, text) to service_role;
 revoke all on function public.zella_number_orders_list(uuid, integer, uuid) from public, anon, authenticated;
 grant execute on function public.zella_number_orders_list(uuid, integer, uuid) to service_role;
 
--- the list is now exactly this file's, and the old signature is gone
-do $$ begin
+-- every function is now exactly this file's, and the old signatures are gone
+do $$
+declare f record;
+begin
   if to_regprocedure('public.zella_number_orders_list(uuid,integer)') is not null
-     or md5(pg_get_functiondef(to_regprocedure('public.zella_number_orders_list(uuid,integer,uuid)'))) is distinct from 'bfe9ce746fdbb21758d62ba4bfa5bacc' then
-    raise exception 'VERSION_MISMATCH: zella_number_orders_list is not this file''s version after applying it';
+     or to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)') is not null then
+    raise exception 'VERSION_MISMATCH: an old signature is still there after applying this file';
   end if;
+  for f in select * from (values
+      ('public.zella_number_order_fits(uuid,uuid)', '752150679b374e90c4ac082e49371648'),
+      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', 'f9d545473a924bfea5f8d1ffc82d163a'),
+      ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'b5b2321cae5b2d5d9946704d9a9a941e'),
+      ('public.zella_number_order_claim(uuid,uuid)', '6f571dd02118151522e3822006b5bc31'),
+      ('public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'bdf882e763def918120b1d4ff7b6dc91'),
+      ('public.zella_location_number_order(uuid,text,text,uuid)', '603007060db9ac2099c12e9655127600'),
+      ('public.zella_number_orders_list(uuid,integer,uuid)', '01abf75ea2b410a5542df80d43e07407')) v(sig, want) loop
+    if md5(pg_get_functiondef(to_regprocedure(f.sig))) is distinct from f.want then
+      raise exception 'VERSION_MISMATCH: % is not this file''s version after applying it', f.sig;
+    end if;
+  end loop;
 end $$;
 commit;

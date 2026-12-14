@@ -76,7 +76,11 @@ const REFUSALS: Record<string, [string, number]> = {
   BUSINESS_NOT_FOUND: ["That business wasn't found.", 404],
   ALREADY_OURS: ["Zella Voice already has this number.", 409],
   RELEASE_IN_USE: ["This number is still assigned in Zella Voice. Pause and release it on Numbers first.", 409],
+  // before ORDER_OPEN: a refusal is matched by the first code its message contains, and this one contains ORDER_OPEN
+  BUSINESS_MAIN_ORDER_OPEN: ["This business already has an open order for its main number. Wait for it to finish or cancel it first. An extra number is ordered with the extra phone number add-on.", 409],
   ORDER_OPEN: ["There is already an open order for this number.", 409],
+  // the plan's number allowance (plan plus add-ons), checked when asked, approved and just before buying
+  PHONE_NUMBER_LIMIT_REACHED: ["This business's plan has no room for another phone number. Add the extra phone number add-on or move the business to a bigger plan, then ask again.", 409],
   NOT_FOUND: ["Order not found.", 404],
   NOT_PENDING: ["This order has already been decided.", 409],
   NOT_APPROVED: ["This order isn't approved, or is already being placed.", 409],

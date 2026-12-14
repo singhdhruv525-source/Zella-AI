@@ -39,7 +39,9 @@ export function businessNumberProgress({ businessId, orders, numbers }) {
   // only the business's own (main location's) numbers: one of another location says main: false (CodeAnt on #829)
   const nums = (Array.isArray(numbers) ? numbers : []).filter((n) => n?.main !== false);
   const active = nums.find((n) => n?.status === "active");
-  const mine = (Array.isArray(orders) ? orders : []).filter((o) => o?.kind === "purchase" && o.business_id === businessId)
+  // the business's own (main) number orders only: an extra (add-on) or location number order never stands in for it
+  // (owner, 14 Dec 2026); an order listed before purpose existed counts as main, as before
+  const mine = (Array.isArray(orders) ? orders : []).filter((o) => o?.kind === "purchase" && o.business_id === businessId && (o.purpose ?? "main") === "main")
     .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
   const o = mine[0] ?? null;
   const num = (e) => formatPhone(e) || "the number";

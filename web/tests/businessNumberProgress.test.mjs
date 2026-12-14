@@ -99,3 +99,26 @@ test("a number that belongs to another location doesn't make the business's own 
   // an older server sends no main flag: counted as before
   assert.equal(businessNumberProgress({ businessId: BIZ, orders: [], numbers: [{ e164: "+14155550100", status: "active" }] }).stage, "assigned");
 });
+
+// Owner, 14 Dec 2026 (CodeAnt on #832): the business's own number follows its newest MAIN purchase; a newer extra
+// (add-on) or location number order never stands in for it. An order from before purpose existed counts as main.
+test("the newest main purchase is followed, never a newer extra or location one", () => {
+  const main = order("requested", { id: "m1", purpose: "main", created_at: "2026-12-14T10:00:00Z" });
+  const extra = order("rejected", { id: "x1", purpose: "extra", created_at: "2026-12-14T11:00:00Z" });
+  const loc = order("approved", { id: "l1", purpose: "location", created_at: "2026-12-14T12:00:00Z" });
+  const p = businessNumberProgress({ businessId: BIZ, orders: [loc, extra, main], numbers: [] });
+  assert.equal(p.order.id, "m1");
+  assert.equal(p.stage, "waiting");
+  assert.equal(p.canAsk, false);
+});
+
+test("with only extra or location orders the main number can still be asked for", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [order("requested", { purpose: "extra" }), order("approved", { purpose: "location" })], numbers: [] });
+  assert.equal(p.order, null);
+  assert.equal(p.canAsk, true);
+});
+
+test("an order without a purpose (listed before the database change) counts as main, as before", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [order("requested")], numbers: [] });
+  assert.equal(p.stage, "waiting");
+});

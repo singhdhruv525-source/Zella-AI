@@ -1,8 +1,11 @@
--- Undoes sql/zella_number_orders_per_business.sql exactly: zella_number_orders_list(actor, limit, business) goes, and
--- zella_number_orders_list(actor, limit) comes back from zella_function_archive with its grants as before (the server
--- only). A list changed or dropped after that file, or an old list made again meanwhile, is not overwritten
--- (ROLLBACK_DRIFT, nothing undone). No table or row is touched. Roll the owner-provision-business edge function back
--- first: the old list doesn't take a business. Safe to run twice.
+-- Undoes sql/zella_number_orders_per_business.sql exactly: zella_number_order_fits goes; zella_number_orders_list(actor,
+-- limit, business) and zella_number_order_request(..., purpose) go and the old signatures come back from
+-- zella_function_archive with their grants as before (the server only); zella_number_order_decide, _claim,
+-- zella_addons_request_numbers and zella_location_number_order come back in place (their grants are kept); the
+-- number_orders_purpose_check constraint and the number_orders.purpose column are dropped (the only data lost is that
+-- marker; every order row stays). A function changed or dropped after that file, or an old signature made again
+-- meanwhile, is not overwritten (ROLLBACK_DRIFT, nothing undone). Roll the owner-provision-business edge function and the
+-- web app back first: the old list doesn't take a business. Safe to run twice.
 begin;
 set local client_min_messages = warning;
 do $$ begin
@@ -13,30 +16,50 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$
-declare a public.zella_function_archive; v_new text;
+declare a record; f record;
 begin
   if to_regclass('public.zella_function_archive') is null then return; end if;
-  select * into a from public.zella_function_archive
-   where migration = 'zella_number_orders_per_business' and signature = 'public.zella_number_orders_list(uuid,integer)';
-  v_new := md5(pg_get_functiondef(to_regprocedure('public.zella_number_orders_list(uuid,integer,uuid)')));
-  if a.signature is null then
-    -- nothing archived: the file was never applied, or this rollback already ran. A new list without its archive is drift
-    if v_new is not null then
-      raise exception 'ROLLBACK_DRIFT: zella_number_orders_list(uuid,integer,uuid) exists without its archived original; nothing was undone';
+  if not exists (select 1 from public.zella_function_archive where migration = 'zella_number_orders_per_business') then
+    -- nothing archived: the file was never applied, or this rollback already ran. Its functions without the archive are drift
+    if to_regprocedure('public.zella_number_order_fits(uuid,uuid)') is not null or to_regprocedure('public.zella_number_orders_list(uuid,integer,uuid)') is not null
+       or to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)') is not null then
+      raise exception 'ROLLBACK_DRIFT: zella_number_orders_per_business''s functions exist without their archived originals; nothing was undone';
     end if;
     return;
   end if;
-  -- the new list must be exactly the file's (a dropped one, md5 null, is drift too), and the old signature still gone
-  if v_new is distinct from 'bfe9ce746fdbb21758d62ba4bfa5bacc' or to_regprocedure('public.zella_number_orders_list(uuid,integer)') is not null then
-    raise exception 'ROLLBACK_DRIFT: zella_number_orders_list changed after zella_number_orders_per_business; nothing was undone';
+  -- every function must be exactly the file's (a dropped one, md5 null, is drift too), and the old signatures still gone
+  for f in select * from (values
+      ('public.zella_number_order_fits(uuid,uuid)', '752150679b374e90c4ac082e49371648'),
+      ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', 'f9d545473a924bfea5f8d1ffc82d163a'),
+      ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'b5b2321cae5b2d5d9946704d9a9a941e'),
+      ('public.zella_number_order_claim(uuid,uuid)', '6f571dd02118151522e3822006b5bc31'),
+      ('public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'bdf882e763def918120b1d4ff7b6dc91'),
+      ('public.zella_location_number_order(uuid,text,text,uuid)', '603007060db9ac2099c12e9655127600'),
+      ('public.zella_number_orders_list(uuid,integer,uuid)', '01abf75ea2b410a5542df80d43e07407')) v(sig, want) loop
+    if md5(pg_get_functiondef(to_regprocedure(f.sig))) is distinct from f.want then
+      raise exception 'ROLLBACK_DRIFT: % changed after zella_number_orders_per_business; nothing was undone', f.sig;
+    end if;
+  end loop;
+  if to_regprocedure('public.zella_number_orders_list(uuid,integer)') is not null
+     or to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)') is not null then
+    raise exception 'ROLLBACK_DRIFT: an old signature was made again after zella_number_orders_per_business; nothing was undone';
   end if;
+  -- the new signatures first, so an old one coming back is never ambiguous beside them
   drop function public.zella_number_orders_list(uuid, integer, uuid);
-  execute a.definition;
+  drop function public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid, text);
+  for a in select * from public.zella_function_archive where migration = 'zella_number_orders_per_business' loop
+    execute a.definition;
+    if md5(pg_get_functiondef(to_regprocedure(a.signature))) is distinct from a.definition_md5 then
+      raise exception 'ROLLBACK_DRIFT: the restored % is not the archived one; nothing was undone', a.signature;
+    end if;
+  end loop;
   revoke all on function public.zella_number_orders_list(uuid, integer) from public, anon, authenticated;
   grant execute on function public.zella_number_orders_list(uuid, integer) to service_role;
-  if md5(pg_get_functiondef('public.zella_number_orders_list(uuid,integer)'::regprocedure)) <> a.definition_md5 then
-    raise exception 'ROLLBACK_DRIFT: the restored zella_number_orders_list is not the archived one; nothing was undone';
-  end if;
+  revoke all on function public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid) from public, anon, authenticated;
+  grant execute on function public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid) to service_role;
+  drop function public.zella_number_order_fits(uuid, uuid);
+  alter table public.number_orders drop constraint if exists number_orders_purpose_check;
+  alter table public.number_orders drop column if exists purpose;
   delete from public.zella_function_archive where migration = 'zella_number_orders_per_business';
 end $$;
 commit;

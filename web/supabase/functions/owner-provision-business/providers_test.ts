@@ -296,4 +296,22 @@ Deno.test("a business that isn't an id is refused before the database is asked",
   assertEquals([e.message, e.status, d.calls.length], ["That business wasn't found.", 400, 0]);
 });
 
+// Owner, 14 Dec 2026: one open main number order per business, and the plan's number allowance, in plain words
+Deno.test("a second open main number order is refused in its own words, not as an open order for the number", async () => {
+  reset(); const d = db({ refuse: "BUSINESS_MAIN_ORDER_OPEN" });
+  const e = await assertRejects(() => request(d), InputError) as InputError;
+  assertEquals([e.message, e.status, seen.length], ["This business already has an open order for its main number. Wait for it to finish or cancel it first. An extra number is ordered with the extra phone number add-on.", 409, 0]);
+});
+
+Deno.test("a number beyond the plan is refused when asked, approved or about to be bought, and nothing is sent", async () => {
+  const words = "This business's plan has no room for another phone number. Add the extra phone number add-on or move the business to a bigger plan, then ask again.";
+  reset(); let d = db({ refuse: "PHONE_NUMBER_LIMIT_REACHED" });
+  let e = await assertRejects(() => request(d), InputError) as InputError;
+  assertEquals([e.message, e.status], [words, 409]);
+  reset(); d = db({ refuse: "PHONE_NUMBER_LIMIT_REACHED" });
+  d.orders.set("o1", { id: "o1", kind: "purchase", e164: "+14155550123", status: "requested" });
+  e = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }), InputError) as InputError;
+  assertEquals([e.message, e.status, seen.length], [words, 409, 0]);
+});
+
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });
