@@ -67,7 +67,10 @@ DENT=$(biz "Nova Dental" dental en-US "Ava"); plan "$DENT" 1 nova
 ESNV=$(biz "Salon Lucia" beauty-salon es-US "Lucía"); plan "$ESNV" 1 nova
 ESCO=$(biz "Salon Rosa" beauty-salon es-US "Rosa"); plan "$ESCO" 1 core
 SAVD=$(biz "Saved Greeting Salon" beauty-salon en-US "Ava"); plan "$SAVD" 1 nova
+FRNV=$(biz "Salon Paris" beauty-salon fr "Amélie"); plan "$FRNV" 1 nova
 q "update public.business_languages set greeting = 'Hi, you have reached Saved Greeting Salon. This call is recorded. How can we help?' where business_id = '$SAVD'" > /dev/null
+# a French business with the language list's own French opening (as setup saves it)
+q "update public.business_languages set greeting = (select g ->> 'greeting' from jsonb_array_elements(public.zella_language_catalog()) g where g ->> 'code' = 'fr') where business_id = '$FRNV'" > /dev/null
 q "insert into public.business_members (business_id, user_id, role, status) values ('$CORE', '$M_OWN', 'owner', 'active'), ('$CORE', '$M_STAFF', 'staff', 'active'), ('$NOVA', '$M_OTHER', 'owner', 'active')" > /dev/null || bad "members"
 # the owner's legal approval, in this copy only, through the function the owner uses
 approve() { srv "select public.zella_recording_legal_set('$OWNER', $1, 'Please note that this call may be recorded and transcribed.', 'Counsel reviewed the wording')::text" > /dev/null; }
@@ -117,6 +120,10 @@ chk "a saved greeting keeps its words; the old recording line is replaced by the
   "Hi, you have reached Saved Greeting Salon. I'm the AI receptionist. Please note that this call may be recorded and transcribed. How can we help?"
 chk "a business name with a quote is spoken as written" "$(q "update public.businesses set name = 'Rosa''s Salon' where id = '$ESCO'; select public.zella_call_greeting('$ESCO', null)")" \
   "Gracias por llamar a Rosa's Salon. Le atiende Rosa, recepcionista de inteligencia artificial. ¿En qué puedo ayudarle hoy?"
+
+# CodeAnt on #830: the approved opening is English and Spanish only; another language keeps the list's own opening
+fr=$(greet "$FRNV")
+case "$fr" in "Merci d'avoir appelé Salon Paris."*) ok "French keeps the language list's own opening";; *) bad "French keeps the language list's own opening (got: ${fr:0:120})";; esac
 
 # ---- what Vapi is told
 cfg() { q "select (public.zella_assistant_config('$1') #> '{assistant,artifactPlan}')::text"; }
@@ -171,6 +178,20 @@ for role in authenticated anon; do
 done
 v=$("${P[@]}" -d "$DB" -c "set role anon" -c "select public.zella_business_recording_status('$NOVA')" 2>&1 | tail -1)
 [[ "$v" == *"permission denied"* ]] && ok "anonymous can't call the CRM status" || bad "anon crm $v"
+
+# ---- the rollback refuses what it can't do exactly (CodeAnt on #828 and #830, as zella_photo_id_only's rollback)
+pre=$(defs)
+out=$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)
+case "$out" in *ISOLATION_REQUIRED*) ok "the rollback refuses repeatable read";; *) bad "the rollback refuses repeatable read (got: ${out:0:160})";; esac
+chk "nothing undone at repeatable read" "$(defs)" "$pre"
+saved=$(mktemp); "${P[@]}" -d "$DB" -c "select pg_get_functiondef('public.zella_call_greeting(uuid,text)'::regprocedure)" > "$saved"
+q "drop function public.zella_call_greeting(uuid, text)" > /dev/null
+out=$("${P[@]}" -d "$DB" -f "$RB" 2>&1)
+case "$out" in *ROLLBACK_DRIFT*) ok "the rollback stops on a replaced function dropped since";; *) bad "the rollback stops on a replaced function dropped since (got: ${out:0:160})";; esac
+chk "the dropped function is not recreated" "$(q "select to_regprocedure('public.zella_call_greeting(uuid,text)') is null")" "t"
+"${P[@]}" -d "$DB" -f "$saved" > /dev/null 2>&1; rm -f "$saved"
+q "revoke all on function public.zella_call_greeting(uuid, text) from public, anon, authenticated; grant execute on function public.zella_call_greeting(uuid, text) to service_role" > /dev/null
+chk "the test put the function back" "$(defs)" "$pre"
 
 # ---- rollback
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"

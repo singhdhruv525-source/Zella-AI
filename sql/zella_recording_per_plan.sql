@@ -75,7 +75,7 @@ begin
   -- replaced functions: the version this file was written against, or already this file's
   for f in select * from (values
       ('public.zella_recording_effective(uuid)', '104511e50db0dc4c549ce555d2578b74', '301092cc78be9856604ba2f2da3b03c8'),
-      ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', '97f3c0ae5c8bb9253ef82caa56ca1959'),
+      ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', 'c2e698bf667e71276e7d35a074a56c28'),
       ('public.zella_assistant_config(uuid)', '36ba71051bc6382c08e782d0a9754e20', '7de86d2928777381c5bc9f4758229541'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '675ef5b4b57a97652cdf55f2984fb2cb', '9d746ff5753567ebbbbe39e5f7f7f014')) v(sig, was, want) loop
     if to_regprocedure(f.sig) is null or md5(pg_get_functiondef(to_regprocedure(f.sig))) not in (f.was, f.want) then
@@ -153,8 +153,9 @@ begin
   v_g := nullif(trim(coalesce(p_greeting, '')), '');
   if v_g is not null then
     v_g := replace(v_g, '{name}', v_name);
-    -- the language list's own default opening is not a greeting the business saved
-    if exists (select 1 from jsonb_array_elements(public.zella_language_catalog()) g where replace(g ->> 'greeting', '{name}', v_name) = v_g) then
+    -- the language list's own default opening is not a greeting the business saved, in English and Spanish, where the
+    -- approved opening replaces it; another language keeps it (CodeAnt on #830)
+    if v_base in ('en', 'es') and exists (select 1 from jsonb_array_elements(public.zella_language_catalog()) g where replace(g ->> 'greeting', '{name}', v_name) = v_g) then
       v_g := null;
     end if;
   end if;
@@ -329,7 +330,7 @@ begin
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '6158b776a3680d097d8fc081e36d8e1a'),
       ('public.zella_recording_status_body(uuid,boolean)', '53e81fa9f09e5d26d0e69a1652ef0143'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '301092cc78be9856604ba2f2da3b03c8'),
-      ('public.zella_call_greeting(uuid,text)', '97f3c0ae5c8bb9253ef82caa56ca1959'), ('public.zella_assistant_config(uuid)', '7de86d2928777381c5bc9f4758229541'),
+      ('public.zella_call_greeting(uuid,text)', 'c2e698bf667e71276e7d35a074a56c28'), ('public.zella_assistant_config(uuid)', '7de86d2928777381c5bc9f4758229541'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '9d746ff5753567ebbbbe39e5f7f7f014')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not this file''s version after applying it', f.sig;
