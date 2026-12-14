@@ -41,6 +41,15 @@ export function panelNumbers({ given, read, at }) {
   return { known: true, failed: false, rows: read.rows };
 }
 
+// A failed number search in the product's words: the server passes Telnyx's own details on a 502 (and a lost answer
+// names the error), so only our own refusals (4xx: the area code, ordering off, not connected) keep their words
+// (CodeAnt on #832)
+export function searchFailedWords(e) {
+  const status = Number(e?.status);
+  if (status >= 400 && status < 500 && typeof e?.message === "string" && e.message.trim()) return e.message;
+  return "Numbers couldn't be searched right now. Try again, or try another area code.";
+}
+
 // One business's way to its own Zella Voice number, for Create Business (Phone and integrations) and the business's
 // Phone tab (owner, 14 Dec 2026): picked and asked, approved by a second Zella Voice owner, then bought, linked to the AI
 // receptionist and assigned (sql/zella_number_order_assign.sql). The newest purchase for this business decides; an
