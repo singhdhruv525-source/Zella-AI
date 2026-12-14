@@ -221,9 +221,14 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId, planStepKey, savedLanguage]);
 
-  // Each step opens at its top, not where the previous step's Save button was.
+  // Each step opens at its top, not where the previous step's Save button was. A step the admin moves to (showStep) takes
+  // focus on its heading, so a screen reader says where they are (CodeAnt 4921352924); the step opened on load doesn't.
+  const stepHead = useRef(null);
+  const focusStep = useRef(false);
+  const showStep = (index) => { if (index !== step) focusStep.current = true; setStep(index); };
   useEffect(() => {
     top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (focusStep.current) { focusStep.current = false; stepHead.current?.focus({ preventScroll: true }); }
   }, [step]);
 
   // current: whether this load is still the newest; an older answer that arrives last changes nothing (null).
@@ -570,7 +575,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     setPlanDirty(false);   // the plan, add ons and locations forms go with their step
     setAddonsDirty(false);
     setLocationsDirty(false);
-    setStep(index);
+    showStep(index);
     setShowErrors(false);
   };
 
@@ -747,7 +752,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           {/* the open step's own heading (owner-approved mock-up, 14 Dec 2026): where the admin is, its name, what it is for */}
           <header className="wiz-step-head">
             <p>Step {step + 1} of {STEPS.length}</p>
-            <h2>{STEPS[step].label}</h2>
+            <h2 ref={stepHead} tabIndex={-1}>{STEPS[step].label}</h2>
             {STEP_INTRO[STEPS[step].key] && <p>{STEP_INTRO[STEPS[step].key]}</p>}
           </header>
           {duplicates && STEPS[step].key === "business" && !businessId && (
@@ -771,7 +776,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               <div className="wiz-footer-right">
                 <button type="button" className="owner-secondary-button" onClick={() => setDuplicates(null)}>Change details</button>
                 <button type="button" className="owner-primary-button" disabled={saving}
-                  onClick={() => { createAnyway.current = true; run(() => setStep(step + 1)); }}>
+                  onClick={() => { createAnyway.current = true; run(() => showStep(step + 1)); }}>
                   {duplicates.unchecked ? "Create without the check" : "Create anyway"}
                 </button>
               </div>
@@ -868,7 +873,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                   </button>
                 ) : STEPS[step].key === "plan" ? null : (
                   <button type="button" className={`owner-primary-button${firstIncomplete ? " is-muted" : ""}`} disabled={saving}
-                    aria-disabled={firstIncomplete || undefined} onClick={() => run(() => setStep(step + 1))}>
+                    aria-disabled={firstIncomplete || undefined} onClick={() => run(() => showStep(step + 1))}>
                     {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft and continue" : "Save and continue"}<Icon name="arrow_forward" size="sm" /></>}
                   </button>
                 )}
