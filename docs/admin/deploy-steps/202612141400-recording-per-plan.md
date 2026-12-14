@@ -11,7 +11,13 @@ language its receptionist speaks (owner, 14 Dec 2026). Rows it writes: in `zella
 when the setting was missing); in `platform_settings`, `recording_disclosure_text_es` = `""` when missing. It creates
 the empty table `call_recording_optouts`. No business data is written. A caller who asks not to be recorded (owner, 14
 Dec 2026, option a): while recording is on the receptionist gets a `do_not_record` tool; voice-rules marks the call it
-verified and the database keeps nothing of that call. The voice path reads the opening and Vapi's settings from the database on every call. Two edge
+verified and the database keeps nothing of that call. It also (owner, 14 Dec 2026): tells the receptionist of an English
+and Spanish business to say the Spanish opening, with the Spanish recording wording while recording is on, when a
+caller switches to Spanish part way (the first message is always in the business's primary language: Vapi fixes it
+before the caller speaks); keeps nothing of an inbound call that ended before its opening finished (its words at 2
+words a second); and queues Vapi's own copy of both kinds of call for deletion straight away on the existing
+`provider_deletions` queue, with two new reasons (`caller_opt_out`, `opening_not_finished`; the check constraint is
+replaced). Nothing is sent to Vapi while `vapi_deletion_live` is off (production today): the queued rows wait. The voice path reads the opening and Vapi's settings from the database on every call. Two edge
 functions are deployed after the migration (step 3): `owner-provision-business`, so the Recording policy panel can
 save the Spanish wording, and `voice-rules`, which answers the `do_not_record` tool (until it is deployed the tool is
 answered "not available", and nothing is marked).
@@ -25,16 +31,21 @@ before, the separate step that turns on the legal switch, if transcripts should 
 1. Before (read only): `select md5(pg_get_functiondef(p)) from unnest(array['public.zella_recording_effective(uuid)'::regprocedure, 'public.zella_call_greeting(uuid,text)'::regprocedure, 'public.zella_assistant_config(uuid)'::regprocedure, 'public.zella_recording_legal_set(uuid,boolean,text,text)'::regprocedure, 'public.zella_recording_setting_guard()'::regprocedure, 'public.zella_recording_policies(uuid)'::regprocedure]) p;`
    gives `104511e50db0dc4c549ce555d2578b74`, `8d458c39b5d6f69f5d51f1891a56cc8d`, `36ba71051bc6382c08e782d0a9754e20`,
    `675ef5b4b57a97652cdf55f2984fb2cb`, `6d3ebb3ae696080e27205a1f6d326e77`, `24008889cb73a40039aff433a86b53b8`;
-   `select to_regclass('public.call_recording_optouts');` is null; and
+   `select to_regclass('public.call_recording_optouts');` is null;
+   `select pg_get_constraintdef(oid) from pg_constraint where conname = 'provider_deletions_reason_check';` gives
+   `CHECK ((reason = ANY (ARRAY['retention'::text, 'customer_erasure'::text, 'business_deletion'::text])))`; and
    `select key from platform_settings where key = 'recording_disclosure_text_es';` returns no row. Back up: the file
    archives the six definitions itself (`zella_function_archive`, migration `zella_recording_per_plan`).
 2. Apply at read committed. Verify: the same query gives `2cc00ed075753beeecaf4cd9bca80cfc`,
-   `b4c0ae6fb53cb56800e53590264ac697`, `d6d47cd18bb7965063cd2d296c6b2acd`, `094b114e5a1eb19fc3e6c8e78b28b9e5`,
+   `a399adfa1e2d372fa90c24fc6f05abe5`, `345f4d0b7547a518e8dc513632b0c547`, `094b114e5a1eb19fc3e6c8e78b28b9e5`,
    `3afcbcb428b092af5bb5aab69bda972d`, `50ae7f5ab6a9ef4e3e2f7d388c0903bb`; the new
    `zella_recording_legal_set(uuid,boolean,text,text,text)` gives `ff70f890ec79a96c881ff477c73778a5` and
    `zella_recording_disclosure_gaps(uuid)` `6575eedaf3b92f89cfc76fa629c5c73f`, `zella_call_recording_optout(text,uuid)`
-   `a0636a989a6335ca437b25d9d3265d9c` and `zella_recording_calls_trg()` `4e7fb6f672e171ab3b8ba0cff4d8551c`;
-   `call_recording_optouts` exists and is empty; the Spanish setting query returns one
+   `294614de744aa0d18d986a977601021a`, `zella_recording_calls_trg()` `5904fdecadc80db75a1b20dee1b64287`,
+   `zella_call_opening(uuid,text)` `6383b035ae4c5f70ff51bd9b8f321bb8`, `zella_spanish_switch_prompt(uuid)`
+   `3e35b8daca76de3db2078b9cb6c78c08` and `zella_opening_seconds(uuid)` `0e7ce7094c391d75f82742c4a384b3e6`;
+   `call_recording_optouts` exists and is empty; the reason check adds `'caller_opt_out'::text,
+   'opening_not_finished'::text`; the Spanish setting query returns one
    row, value `""`; and
    `select tgname from pg_trigger where tgrelid = 'public.calls'::regclass and tgname = 'zella_calls_recording_plan';`
    returns one row. Then record it in `sql/MANIFEST`, remove
@@ -44,14 +55,19 @@ before, the separate step that turns on the legal switch, if transcripts should 
    function; deployed before the migration it would fail when the panel sends the Spanish wording) and `voice-rules`
    (`--no-verify-jwt`, as now; it answers `do_not_record` through `zella_call_recording_optout`). Each deploy needs the
    owner's approval. Proof after: a test call with recording on, asking not to be recorded, keeps no transcript or
-   recording link (`calls.transcript` = "Not kept. The caller asked not to be recorded.").
+   recording link (`calls.transcript` = "Not kept. The caller asked not to be recorded.") and has a `provider_deletions`
+   row with reason `caller_opt_out`, status `queued` (sent only once the owner turns `vapi_deletion_live` on, a separate
+   approval); a test call hung up during the opening keeps nothing and is queued with `opening_not_finished`; on an
+   English and Spanish business, switching to Spanish part way gets the Spanish opening and the rest in Spanish. Only a
+   real call proves these; the isolated tests prove the database side.
 4. Separately, only with the owner's own approval: turn on recording with
    `zella_recording_legal_set(<owner>, true, '<the English wording counsel approved>', '<the Spanish wording counsel approved>', <reason>)`
    (or Record legal approval on the Recording policy panel). English callers hear the English wording and Spanish
    callers the Spanish wording, each exactly as saved, so save the approved text itself. Without Spanish wording, no
    business whose receptionist speaks Spanish records; a business that speaks any other language never records.
 5. Rollback if needed: `sql/rollback/zella_recording_per_plan_rollback.sql` restores the six functions exactly from the
-   archive, drops the trigger and the eight new functions, drops `call_recording_optouts` only while it is empty (a
+   archive, drops the trigger and the eleven new functions, puts the deletion reason check back exactly (kept while a
+   queued deletion uses one of the two new reasons: a deletion is never dropped), drops `call_recording_optouts` only while it is empty (a
    caller's request is never deleted: kept, nothing reads it), and removes `recording_disclosure_text_es` only if the file
    added it and it is still empty (saved wording is kept, unread by anything that remains; it is also in `audit_logs`).
    Transcripts already replaced by the "Not kept" line stay replaced (nothing was kept to bring back). It refuses
