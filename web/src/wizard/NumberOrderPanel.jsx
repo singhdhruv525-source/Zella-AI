@@ -4,7 +4,7 @@
 // approves on AI and phone, Numbers; the database then buys, links and assigns it (sql/zella_number_order_assign.sql).
 // Every step is the existing number order flow (owner-provision-business providers.ts, sql/zella_number_orders.sql):
 // the server checks telephony.manage, the switch and the keys again, whatever this shows (UX-3).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "./api";
 import { businessNumberProgress, ordersBlocked } from "../admin/numberOrders";
 import { formatPhone } from "../lib/format.js";
@@ -33,6 +33,9 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
   // follows the setup field until the admin types here (then their own entry stays)
   const [typed, setArea] = useState(null);
   const area = typed ?? String(areaCode ?? "");
+  // a search reply for an earlier area code is dropped, and results show only under the code they were searched for
+  const areaNow = useRef(area);
+  useEffect(() => { areaNow.current = area; }, [area]);
   const [found, setFound] = useState(null);
   const [searching, setSearching] = useState("");
   const [pick, setPick] = useState("");
@@ -59,14 +62,17 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
   const o = load.data;
   const blocked = ordersBlocked(o);
   const p = businessNumberProgress({ businessId, orders: o?.orders, numbers });
+  const shown = found && found.area === area ? found.rows : null;
 
   async function search() {
+    const asked = area;
     setSearching("Searching…"); setFound(null); setPick("");
     try {
-      const r = await callOwnerFunction("number_search", { areaCode: area });
-      setFound(r.rows); setSearching(r.rows.length ? "" : "No free numbers in that area code. Try a nearby one.");
+      const r = await callOwnerFunction("number_search", { areaCode: asked });
+      if (areaNow.current !== asked) { setSearching(""); return; }
+      setFound({ area: asked, rows: r.rows }); setSearching(r.rows.length ? "" : "No free numbers in that area code. Try a nearby one.");
       if (r.rows[0]) setPick(r.rows[0].e164);
-    } catch (e) { setSearching(e.message); }
+    } catch (e) { setSearching(areaNow.current === asked ? e.message : ""); }
   }
   async function ask() {
     setBusy(true); setSaid({ text: "", tone: "" });
@@ -87,7 +93,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
       {p.canAsk && blocked && (
         <p className="op-muted" role="note">{blocked} The choice is saved; the number can be asked for here once ordering is on.</p>
       )}
-      {p.canAsk && !blocked && (
+      {p.canAsk && !blocked && !load.loading && (
         <div className="nop-pick">
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>
@@ -95,10 +101,10 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
             <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || searching === "Searching…"}>Search area code</button>
           </div>
           {searching && <p className="op-muted" role="status">{searching}</p>}
-          {found?.length > 0 && (
+          {shown?.length > 0 && (
             <fieldset className="nop-list">
               <legend>Free numbers at Telnyx</legend>
-              {found.map((n) => (
+              {shown.map((n) => (
                 <label key={n.e164} className={`nop-option ${pick === n.e164 ? "selected" : ""}`}>
                   <input type="radio" name={`nop-${businessId}`} checked={pick === n.e164} onChange={() => setPick(n.e164)} />
                   <span><strong>{formatPhone(n.e164)}</strong>{n.region ? <><br /><span className="op-muted">{n.region}</span></> : null}</span>
@@ -107,7 +113,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
               ))}
             </fieldset>
           )}
-          {found?.length > 0 && (
+          {shown?.length > 0 && (
             <>
               <label className="owner-field"><span>Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
               <button type="button" className="owner-primary-button nop-ask" onClick={ask} disabled={busy || !pick || reason.trim().length < 3}>
