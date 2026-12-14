@@ -1,8 +1,9 @@
 // How to turn on call forwarding (owner, 14 Dec 2026): the codes are each phone company's own, read on its help page
 // that day (sources in src/wizard/forwardingCodes.js). A choice its page doesn't give a code for says to ask it.
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { CARRIERS, forwardingPlan } from "../src/wizard/forwardingCodes.js";
+import { CARRIERS, forwardingPlan, testStepWords } from "../src/wizard/forwardingCodes.js";
 
 const N = "+14155550142";
 
@@ -55,4 +56,15 @@ test("the panel is shown on Call forwarding, with their number and when calls fo
   assert.match(panel, /\{forwarding && \(\s*<Field label="How to turn on forwarding"/);
   const step = readFileSync(new URL("../src/wizard/IntegrationsStep.jsx", import.meta.url), "utf8");
   assert.match(step, /forwardWhen=\{value\.phone\.forwardWhen\} theirNumber=\{value\.phone\.existingNumber\}/);
+});
+
+// CodeAnt (ForwardingGuide ~44): before the Zella Voice number is bought there is nothing to forward to, so the test
+// step says it comes after forwarding is on, not to call now
+test("the test call is asked for only once there is a number to forward to", () => {
+  assert.equal(testStepWords(forwardingPlan("verizon", "always", ""), "(415) 555-0142"),
+    "Not yet. Once the Zella Voice number is bought and forwarding is on, call (415) 555-0142 from another phone.");
+  assert.equal(testStepWords(forwardingPlan("verizon", "always", N), "(415) 555-0142"), "Call (415) 555-0142 from another phone. The AI receptionist should answer.");
+  assert.equal(testStepWords(forwardingPlan("verizon", "always", N), ""), "Call their number from another phone. The AI receptionist should answer.");
+  const guide = readFileSync(new URL("../src/wizard/ForwardingGuide.jsx", import.meta.url), "utf8");
+  assert.match(guide, /<span>\{testStepWords\(plan, theirNumber \? formatPhone\(theirNumber\) : ""\)\}<\/span>/);
 });

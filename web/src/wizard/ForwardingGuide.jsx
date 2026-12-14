@@ -4,7 +4,7 @@
 // which codes to show. Forwarding is proven only by a test call to their number (step 4).
 import { useState } from "react";
 import { formatPhone } from "../lib/format.js";
-import { CARRIERS, forwardingPlan } from "./forwardingCodes.js";
+import { CARRIERS, forwardingPlan, testStepWords } from "./forwardingCodes.js";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 function Code({ code }) {
@@ -43,7 +43,7 @@ export default function ForwardingGuide({ e164 = "", when = "always", theirNumbe
         </li>
         <li>
           <strong>Test it</strong>
-          <span>Call {theirNumber ? formatPhone(theirNumber) : "their number"} from another phone. The AI receptionist should answer.</span>
+          <span>{testStepWords(plan, theirNumber ? formatPhone(theirNumber) : "")}</span>
         </li>
         {plan.stop.length > 0 && (
           <li>

@@ -52,3 +52,11 @@ export function forwardingPlan(carrier, when, e164) {
   }
   return { dial: make(digits), stop: c.stop[mode] ?? [], ask: "", note, waiting: false };
 }
+
+// The guide's Test it step. Before the Zella Voice number is bought (plan.waiting) there is nothing to forward to, so it
+// says the call comes later. theirs: the business number as shown, or "" when not given.
+export function testStepWords(plan, theirs) {
+  const number = theirs || "their number";
+  if (plan.waiting) return `Not yet. Once the Zella Voice number is bought and forwarding is on, call ${number} from another phone.`;
+  return `Call ${number} from another phone. The AI receptionist should answer.`;
+}
