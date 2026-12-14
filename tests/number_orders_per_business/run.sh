@@ -10,6 +10,7 @@
 #   - one open main purchase per business (BUSINESS_MAIN_ORDER_OPEN); an add-on number and a location number can be
 #     ordered alongside it; a rejected or cancelled one doesn't block; another business is unaffected; the old seven
 #     argument call still works (a main purchase); existing purchases are classified once (main, extra, location);
+#   - a request key used again for another purpose or another business is refused (KEY_REUSED), the same request repeats;
 #   - the plan's allowance (plan plus add-ons): within it fine; at it refused when asked; a limit lowered between asking
 #     and approving refused at approval, and between approving and buying refused at the claim (nothing is placed);
 #     add-on numbers fit once the add-on counts; a business with no subscription is not limited;
@@ -152,6 +153,17 @@ srv "select public.zella_number_order_cancel('$OPS', '$OA2', 'Picked the wrong o
 chk "a cancelled one doesn't block either" "$(purpose "$(req "$A" "+15125550410")")" main
 chk "the same key again returns the same order (a retry), never a refusal" \
   "$(K=$(key); srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550411', '$E', null, 'Second line', '$K', 'extra') ->> 'id'" > /dev/null; srv "select (public.zella_number_order_request('$OPS', 'purchase', '+15125550411', '$E', null, 'Second line', '$K', 'extra') ->> 'repeated')")" true
+# a reused key must be the same request: one for another purpose or another business is refused, never answered with the
+# old order as if the new one was made (CodeAnt on #832)
+KX=$(key); srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550419', '$C', null, 'Second line', '$KX', 'extra') ->> 'id'" > /dev/null
+chk "the same key for another purpose (location): refused" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550419', '$C', null, 'Second line', '$KX', 'location') ->> 'id'")" KEY_REUSED
+chk "the same key for another purpose (main, the default): refused" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550419', '$C', null, 'Second line', '$KX') ->> 'id'")" KEY_REUSED
+chk "the same key for another business: refused" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550419', '$B', null, 'Second line', '$KX', 'extra') ->> 'id'")" KEY_REUSED
+chk "the same key and the same request: still the same order" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550419', '$C', null, 'Second line', '$KX', 'extra') ->> 'repeated'")" true
 
 # ---- the plan's number allowance (Lima: a plan with 2 numbers, 1 active)
 OLm=$(req "$L" "+15125550601")
