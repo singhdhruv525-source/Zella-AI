@@ -1,0 +1,37 @@
+-- Undoes sql/zella_business_ai_model.sql exactly: zella_assistant_config comes back from zella_function_archive, then
+-- the three functions and the empty business_ai_models table go. Refuses while any business has its own model
+-- (ROLLBACK_HAS_CHOICES: an owner sets each back to the platform default first, so no owner's choice is lost
+-- silently, DB-4), and refuses if zella_assistant_config changed after that file (ROLLBACK_DRIFT). Safe to run twice.
+begin;
+set local client_min_messages = warning;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '3s';
+do $$
+declare a record; v_n bigint;
+begin
+  if to_regclass('public.business_ai_models') is not null then
+    execute 'select count(*) from public.business_ai_models' into v_n;
+    if v_n > 0 then
+      raise exception 'ROLLBACK_HAS_CHOICES: % business(es) have their own AI model; set each back to the platform default first', v_n;
+    end if;
+  end if;
+  if to_regclass('public.zella_function_archive') is not null then
+    for a in select * from public.zella_function_archive where migration = 'zella_business_ai_model' loop
+      if md5(pg_get_functiondef(to_regprocedure(a.signature))) not in ('c7a61f718834af4aa822f26e294d1f14', 'd716cdc50fb488f69ac11f4080bbd3c6', a.definition_md5) then
+        raise exception 'ROLLBACK_DRIFT: % changed after zella_business_ai_model; nothing was undone', a.signature;
+      end if;
+      execute a.definition;
+    end loop;
+    delete from public.zella_function_archive where migration = 'zella_business_ai_model';
+  end if;
+end $$;
+do $$ begin
+  if position('zella_business_model_effective' in pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure)) > 0 then
+    raise exception 'ROLLBACK_DRIFT: zella_assistant_config still uses zella_business_model_effective';
+  end if;
+end $$;
+drop function if exists public.zella_business_model_save(uuid, text, text);
+drop function if exists public.zella_business_model_get(uuid);
+drop function if exists public.zella_business_model_effective(uuid);
+drop table if exists public.business_ai_models;
+commit;

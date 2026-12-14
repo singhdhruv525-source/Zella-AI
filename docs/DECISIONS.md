@@ -1574,6 +1574,22 @@ add-on keep 1 year, decided in one function, `zella_recording_period_days`. Lega
 applied). `PRV-4`'s recordings line is proposed in the same pull request for the owner to approve. _(13 Dec 2026;
 Decided; rules: PRV-4, DB-5, NN-10, ARC-7; built, not applied)_
 
+### D-295
+
+**Each business can have its own AI model, chosen from the admin dashboard (owner, 14 Dec 2026).** "Every business
+should have their own AI model, we can select that from our admin dashboard." The owner approved the mock-up the same
+day ("build it"). A Zella Voice owner (the owner or the partner) chooses, with a reason, a model from the allowed list
+(`ai_model_choices` for `voice_llm_model`) whose latest recorded evaluation passed, or leaves the business on the
+platform default; every choice is audited and reaches the next call. A model taken off the list or failing a later
+evaluation stops being used for that business at its next call, with no other step. Other admins read it. Calls made by
+this session: (1) like every AI model change, only the two owners choose (`AI-15`, `NN-3`); (2) evaluations are per
+model, not yet per industry, because `ai_model_eval_runs` has no industry; `REQ-VOX-10` asks for the per-industry set,
+which comes with the evaluation runner; (3) no evaluation runner records results yet, so in production nothing can be
+chosen until one does: every business stays on the platform model. Built in `sql/zella_business_ai_model.sql` (built,
+not applied). The knowledge base was already separate per business (`knowledge_items`, `knowledge_versions` and
+`knowledge_gaps` carry `business_id` with row security on; owner asked the same day). _(14 Dec 2026; Decided; rules:
+AI-10, AI-15, AI-19, NN-3, TEN-1; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

@@ -1,0 +1,58 @@
+// The AI model card on a business's AI receptionist tab (sql/zella_business_ai_model.sql, owner, 14 Dec 2026, D-295).
+// Pure helpers: what the card shows from zella_business_model_get, and the server's refusals in plain words. The
+// server decides everything (who may save, which models may be chosen); this only describes its answer (NN-6, UX-3).
+
+const DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const day = (iso) => (iso ? DATE.format(new Date(iso)) : "");
+
+// One row per model the owner may consider. "" is the platform default, always first. A model can be chosen only when
+// its latest test calls passed; the default row is always available.
+export function modelRows(data) {
+  const choices = Array.isArray(data?.choices) ? data.choices : [];
+  const def = data?.default ?? null;
+  const rows = [{
+    value: "", label: def ? `Platform default (${def})` : "Platform default",
+    note: "Used by every business that has no model of its own", tone: "neutral", badge: "Default", selectable: true,
+  }];
+  // the platform default is the first row already, so it isn't listed twice
+  for (const c of choices.filter((x) => !x.is_default || x.value === data?.chosen)) {
+    const passed = c.eval_state === "passed";
+    rows.push({
+      value: c.value, label: c.value,
+      note: "",
+      tone: passed ? "success" : c.eval_state === "failed" ? "danger" : "warning",
+      badge: passed ? `Passed ${day(c.eval_at)}` : c.eval_state === "failed" ? `Failed ${day(c.eval_at)}` : "Test calls not run yet",
+      selectable: passed,
+    });
+  }
+  return rows;
+}
+
+// What calls use now, in one sentence.
+export function modelStatus(data) {
+  const def = data?.default ?? null;
+  const defText = def ? `the platform default (${def})` : "the platform default";
+  if (!data?.chosen) return def ? `Calls use ${defText}.` : "No platform model is set yet, so calls can't use one. Set it under AI and phone.";
+  if (data.chosen_in_use) return `Calls use ${data.chosen}, chosen for this business.`;
+  return `${data.chosen} was chosen for this business but is not in use: its latest test calls failed or it was taken off the list. Calls use ${defText}.`;
+}
+
+const REFUSALS = {
+  OWNER_REQUIRED: "Only a Zella Voice owner can choose a business's AI model. Nothing was changed.",
+  NOT_ALLOWED: "You don't have permission to see this business's AI model.",
+  REASON_REQUIRED: "Write a short reason (at least 3 characters). Nothing was changed.",
+  NOT_IN_ALLOWED_LIST: "That model is not on the allowed list. Nothing was changed.",
+  NEEDS_PASSING_EVAL: "That model has no passing test calls, so it can't be used yet. Nothing was changed.",
+  UNCHANGED: "That model is already chosen. Nothing was changed.",
+  BUSINESS_NOT_FOUND: "This business was not found. Nothing was changed.",
+};
+
+export function modelError(error) {
+  const msg = String(error?.message ?? error ?? "");
+  const code = Object.keys(REFUSALS).find((k) => msg.includes(k));
+  if (code) return REFUSALS[code];
+  if (/zella_business_model_(get|save)/.test(msg) && /(does not exist|could not find|schema cache)/i.test(msg)) {
+    return "Choosing a model per business isn't available yet: its database update hasn't been applied.";
+  }
+  return "Something went wrong. We couldn't confirm whether anything was saved; reload to check.";
+}
