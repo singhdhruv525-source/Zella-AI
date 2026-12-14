@@ -32,6 +32,7 @@ import { KitBusinessConfiguration, KitBusinessLocations, KitBusinessPeople, KitB
 import { KitPlanChangeAdmin, KitPlanChangeCrm } from "./KitPlanChange.jsx";
 import { KitBusinessBilling, KitBusinessSupport, SetupBilling, SetupSupport } from "./KitBusinessTabs3.jsx";
 import { KitCreateNew, KitCreatePlan, KitCreateReview } from "./KitCreateBusiness.jsx";
+import { KitNumberApprove, KitNumberForward, KitNumberNew, KitNumberTelnyx } from "./KitNumbers.jsx";
 import { KitIndustries, KitIndustryLive, KitIndustryModules, KitIndustrySetup, KitIndustryWords } from "./KitIndustries.jsx";
 import { SetupActivity, SetupAutomations, SetupCalls, SetupConfiguration, SetupLocations, SetupPeople, SetupPhone, SetupReceptionist } from "./KitBusinessSetupTabs.jsx";
 
@@ -364,6 +365,10 @@ const PAGES = {
   "create-new": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitCreateNew, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-plan": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreatePlan, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-review": { crumbs: ["Platform", "Businesses", "Example Rivera Plumbing", "Setup"], body: KitCreateReview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "number-new": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitNumberNew, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "number-approve": { crumbs: ["Platform", "Overview"], body: KitNumberApprove, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
+  "number-forward": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitNumberForward, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "number-telnyx": { crumbs: ["Platform", "Settings", "Phone provider"], body: KitNumberTelnyx, nav: menuToday, current: "Settings", footer: <StatusFooter /> },
   "industries-kit": { crumbs: ["Platform", "Industries"], body: KitIndustries, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-setup": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustrySetup, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-live": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryLive, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
