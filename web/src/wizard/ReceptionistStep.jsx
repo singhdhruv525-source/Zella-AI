@@ -1,6 +1,6 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
-import { PhoneField } from "../formFields";
+import { UsPhone } from "./UsPhone.jsx";
 import { useId } from "react";
 import { Icon } from "../BusinessUI";
 import { VoiceSelect } from "../settings/VoiceSelect";
@@ -125,7 +125,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
               </NativeSelect>
               <Input aria-label="Name of the person" placeholder="Name" value={value.escalation.transferTo.name} onChange={(e) => setTransfer({ name: e.target.value })} />
             </div>
-            <PhoneField value={value.escalation.transferTo.phone} showErrors={showErrors} label="Transfer phone number" usOnly
+            <UsPhone label="Transfer phone number" placeholder="(555) 555-0170" value={value.escalation.transferTo.phone} showErrors={showErrors}
               onChange={(phone) => setTransfer({ phone })} />
           </div>
         </Field>

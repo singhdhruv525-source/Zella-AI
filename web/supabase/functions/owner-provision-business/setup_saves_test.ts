@@ -48,6 +48,10 @@ Deno.test("the database's refusals are answered in words with their stable code;
     ["FALLBACK_NOT_US", 400, /^Enter a US fallback number\. Nothing was saved\.$/],
     ["FALLBACK_SAME_LINE", 400, /^The fallback number must be a different line from the number that forwards to Zella Voice, or calls would loop\. Nothing was saved\.$/],
     ["TRANSFER_NOT_US", 400, /^Enter a US transfer number, or leave it empty\. Nothing was saved\.$/],
+    ["TRANSFER_NUMBER_NOT_ALLOWED", 400, /^The transfer number must be a US number\. International, Canadian, Caribbean and premium rate \(900 or 976\) numbers can't be used at launch\. Nothing was saved\.$/],
+    ["FALLBACK_NUMBER_NOT_ALLOWED", 400, /^The fallback number must be a US number\. International, Canadian, Caribbean and premium rate \(900 or 976\) numbers can't be used at launch\. Nothing was saved\.$/],
+    ["RECEPTIONIST_NAME_INVALID", 400, /^Give the AI receptionist a name of up to 80 characters\. Nothing was saved\.$/],
+    ["CAPABILITY_NOT_AVAILABLE", 400, /^Reply to text messages isn't available yet\. Untick it to save\. Nothing was saved\.$/],
     ["OWNER_PHONE_NOT_US", 400, /^Enter a US phone number for the owner, or leave it empty\. Nothing was saved\.$/],
   ];
   for (const [code, status, words] of cases) {

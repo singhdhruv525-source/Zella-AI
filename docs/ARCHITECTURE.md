@@ -3862,6 +3862,12 @@ the step's choices before writing: the phone choice and forwarding rule, the are
 and US when forwarding), US fallback and transfer numbers, a fallback that is never the forwarded line, and the offered
 calendar, email and lead sources. Nothing is saved on a refusal.
 
+**Step 4 receptionist (D-301; `sql/zella_receptionist_save_rules.sql`, built, not applied).** `zella_setup_save_receptionist`
+checks the name (1 to 80 characters), the tone, abilities and hand over reasons the screen offers, and refuses "Reply to
+text messages" newly turned on (`CAPABILITY_NOT_AVAILABLE`, `COM-12`). Transfer numbers keep the one US number rule
+(`zella_agent_routing_guard`). The greeting shown in step 4 is `zella_call_greeting`'s answer, read by `setup_load`
+(`callerGreeting`), never a copy kept in the web app.
+
 | Concern | Requirement |
 |---|---|
 | Save, resume, duplicates | Every step is saved server-side; the draft resumes at the first incomplete step. A creation key prevents a second business on a double submit. A duplicate name, phone or domain shows a warning. |

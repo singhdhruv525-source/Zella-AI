@@ -42,6 +42,13 @@ const REFUSALS: Record<string, [string, number]> = {
   // step 2's owner (sql/zella_owner_save_rules.sql)
   OWNER_EMAIL_INVALID: ["Enter the owner's email address, like owner@example.com. Nothing was saved.", 400],
   OWNER_PHONE_NOT_US: ["Enter a US phone number for the owner, or leave it empty. Nothing was saved.", 400],
+  // step 4's receptionist (sql/zella_receptionist_save_rules.sql)
+  // the one US number rule for where calls go (zella_agent_routing_guard, zella_us_destination_problem); the same
+  // words as the admin screens (src/admin/adminOps.jsx)
+  TRANSFER_NUMBER_NOT_ALLOWED: ["The transfer number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch. Nothing was saved.", 400],
+  FALLBACK_NUMBER_NOT_ALLOWED: ["The fallback number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch. Nothing was saved.", 400],
+  RECEPTIONIST_NAME_INVALID: ["Give the AI receptionist a name of up to 80 characters. Nothing was saved.", 400],
+  CAPABILITY_NOT_AVAILABLE: ["Reply to text messages isn't available yet. Untick it to save. Nothing was saved.", 400],
   // step 3's phone choices (sql/zella_phone_save_rules.sql)
   PHONE_CHOICE_INVALID: ["Choose a new Zella Voice number or call forwarding, and when calls forward. Nothing was saved.", 400],
   AREA_CODE_INVALID: ["Enter a 3 digit US area code, or leave it empty. Nothing was saved.", 400],

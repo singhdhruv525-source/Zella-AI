@@ -1686,6 +1686,22 @@ as numbered steps with a word on each (`UX-14`), and More settings with an open 
 (built, not applied or deployed).
 _(14 Dec 2026; Decided; rules: ARC-2, NN-6, BIZ-8, DB-12, UX-14; built, not applied)_
 
+### D-301
+
+**Create Business step 4: the database checks the receptionist's choices, the greeting shown is the call path's own,
+and the screen follows the palette (owner, 14 Dec 2026).** The edge function only filtered step 4's choices, so anything
+else sent was stored (`ARC-2`, `NN-6`). Now `zella_setup_save_receptionist` refuses a name that is empty or over 80
+characters (`RECEPTIONIST_NAME_INVALID`), a tone, ability or hand over reason the screen never offers (`INVALID_INPUT`),
+and "Reply to text messages" newly turned on while two-way AI texting is not built (`CAPABILITY_NOT_AVAILABLE`,
+`COM-12`); one business saved it before and keeps it while it stays on. A transfer number outside the US was already
+refused by `zella_agent_routing_guard` (`TRANSFER_NUMBER_NOT_ALLOWED`, the one US number rule
+`zella_us_destination_problem`); its words are now on this screen too, the same as the admin screens'. The greeting
+preview is what the call path builds (`zella_call_greeting`, read by `setup_load` as `callerGreeting`; CodeAnt
+4920301762 on #831): no copy of the opening is kept in the web app, so the two can't drift, and a read that fails says
+so. The chosen voice, model, tone and abilities are coral (the palette); the transfer number is the plain US box. Built
+in `sql/zella_receptionist_save_rules.sql` and `owner-provision-business` (built, not applied or deployed).
+_(14 Dec 2026; Decided; rules: ARC-2, ARC-7, NN-6, NN-11, COM-12, DB-12, UX-14; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

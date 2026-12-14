@@ -1063,11 +1063,14 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 .wiz-ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 699px) { .wiz-ticks { grid-template-columns: minmax(0, 1fr); } }
 .wiz-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); font-size: 14px; color: var(--text-primary); cursor: pointer; }
-.wiz-tick.checked { border-color: var(--zella-primary); }
+.wiz-tick.checked { border-color: var(--zella-live); }
 .wiz-tick.is-later { opacity: 0.6; cursor: default; }
 .wiz-tick .wiz-badge { margin-left: auto; }
 .wiz-model .zs-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); cursor: pointer; }
-.wiz-model .zs-option.on { border: 2px solid var(--zella-primary); }
+.wiz-builder .wiz-model .zs-option.on { border: 2px solid var(--zella-live); }
+/* the chosen voice is coral too (the palette: coral is what is selected) */
+.wiz-builder .zs-vc-card[aria-checked="true"] { border-color: var(--zella-live); }
+.wiz-builder .zs-vc-check { background: var(--zella-live); }
 .wiz-model .wiz-model-text { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 14px; }
 .wiz-model .wiz-model-text small { color: var(--text-muted); font-size: 13px; }
 
