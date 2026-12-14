@@ -34,7 +34,8 @@
 --      business that doesn't exist); without one (or a null
 --      one) the newest of all, as before. Each row also carries purpose. Served by number_orders_biz_id_key.
 -- Every replaced function must be exactly production's version, or already this file's; otherwise VERSION_MISMATCH and
--- nothing changes. Each is archived first (zella_function_archive). Writes: the column, its check and the one time
+-- nothing changes. Each is archived first (zella_function_archive). Adds the trigger zella_number_orders_reserved on
+-- business_phone_numbers (3, a purchase holds its slot from the claim). Writes: the column, its check and the one time
 -- classification of existing purchases (number_orders.purpose), and the archive rows. Safe to run twice. Read committed,
 -- under the zella_schema_change lock. Needs the owner's approval (NN-4); apply it before deploying the
 -- owner-provision-business edge function that passes a business. Verify: tests/number_orders_per_business/run.sh.
@@ -64,6 +65,14 @@ begin
   if to_regprocedure('public.zella_number_order_fits(uuid,uuid)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_number_order_fits(uuid,uuid)'))) <> 'e94da648b3d0f15ecab65c64d67e2768' then
     raise exception 'VERSION_MISMATCH: zella_number_order_fits exists and is not this file''s version';
+  end if;
+  if to_regprocedure('public.zella_number_orders_reserved_trg()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_number_orders_reserved_trg()'))) <> '0b90face54642d96749099b3e486e95f' then
+    raise exception 'VERSION_MISMATCH: zella_number_orders_reserved_trg exists and is not this file''s version';
+  end if;
+  -- the capacity lock it runs after (sql/zella_admin_number_assign.sql, applied)
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_capacity_lock' and tgenabled = 'O') then
+    raise exception 'VERSION_MISMATCH: the trigger zella_number_capacity_lock is missing or not enabled';
   end if;
   -- a new signature in place of an old one: production's old one and no new one, or (a second run) only this file's
   for f in select * from (values
@@ -142,6 +151,41 @@ returns boolean language sql stable security definer set search_path = public as
                                   and r.status = 'completed' and r.created_at >= x.created_at)))
        and not exists (select 1 from public.business_phone_numbers n where n.business_id = p_business and n.e164 = x.e164 and n.status = 'active')));
 $$;
+
+-- 3. and from the claim until the order completes or fails, the purchase holds its slot against every other number
+--    made active (a hand assignment, another order's number, a paused number switched on): an active number added,
+--    switched on or moved in must fit with the purchases being bought (placing), waiting for a check (needs_check) or
+--    bought and not in Zella Voice yet (completed), as zella_number_order_fits counts them: never its own purchase,
+--    nor one whose number is already active for the business. zella_number_capacity_lock runs first (its name sorts
+--    before this one), so this reads under the business's capacity lock, the one the claim takes;
+--    zella_phone_capacity_trg still checks the active numbers alone (CodeAnt on #832). PHONE_NUMBER_LIMIT_REACHED, as the
+--    plan limit always says.
+create or replace function public.zella_number_orders_reserved_trg()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'active' and new.business_id is not null
+     and (tg_op = 'INSERT' or old.status is distinct from 'active' or old.business_id is distinct from new.business_id)
+     and not public.zella_entitlement_allows(new.business_id, 'phone_numbers', 1 + (
+       select count(*) from public.number_orders x
+        where x.business_id = new.business_id and x.kind = 'purchase' and x.e164 is distinct from new.e164
+          and (x.status in ('placing', 'needs_check')
+               or (x.status = 'completed'
+                   and not exists (select 1 from public.business_phone_numbers n where n.e164 = x.e164)
+                   and not exists (select 1 from public.released_phone_numbers r where r.e164 = x.e164 and r.released_at >= x.created_at)
+                   and not exists (select 1 from public.number_orders r where r.kind = 'release' and r.e164 = x.e164
+                                     and r.status = 'completed' and r.created_at >= x.created_at)))
+          -- one whose number is already active for the business counts once, as that number
+          and not exists (select 1 from public.business_phone_numbers n where n.business_id = new.business_id and n.e164 = x.e164 and n.status = 'active'))) then
+    raise exception 'PHONE_NUMBER_LIMIT_REACHED';
+  end if;
+  return new;
+end $$;
+-- business_phone_numbers routes every inbound call (AI-12): wait at most 2 seconds for it; CREATE OR REPLACE TRIGGER
+-- takes share row exclusive, so a re-run never waits behind a reader
+set local lock_timeout = '2s';
+create or replace trigger zella_number_orders_reserved before insert or update of status, business_id on public.business_phone_numbers
+  for each row execute function public.zella_number_orders_reserved_trg();
+set local lock_timeout = '3s';
 
 -- 2 and 3. the request records what the purchase is for (main by default; releases have none), refuses a second open
 -- main number order for the business, and refuses a purchase beyond the plan's number allowance
@@ -361,6 +405,7 @@ begin
 end $$;
 
 revoke all on function public.zella_number_order_fits(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.zella_number_orders_reserved_trg() from public, anon, authenticated;
 revoke all on function public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid, text) from public, anon, authenticated;
 grant execute on function public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid, text) to service_role;
 revoke all on function public.zella_number_orders_list(uuid, integer, uuid) from public, anon, authenticated;
@@ -374,8 +419,13 @@ begin
      or to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)') is not null then
     raise exception 'VERSION_MISMATCH: an old signature is still there after applying this file';
   end if;
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved'
+                   and tgenabled = 'O' and tgfoid = 'public.zella_number_orders_reserved_trg()'::regprocedure) then
+    raise exception 'VERSION_MISMATCH: the trigger zella_number_orders_reserved is missing after applying this file';
+  end if;
   for f in select * from (values
       ('public.zella_number_order_fits(uuid,uuid)', 'e94da648b3d0f15ecab65c64d67e2768'),
+      ('public.zella_number_orders_reserved_trg()', '0b90face54642d96749099b3e486e95f'),
       ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '86a038913874714cad1ea9e74dd2fce0'),
       ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'eb896d8384ac2a7e83ef27f131b7ac0b'),
       ('public.zella_number_order_claim(uuid,uuid)', 'db1219f6573fb4d9a2d82b56e384d58b'),

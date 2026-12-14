@@ -13,6 +13,7 @@
 #     argument call still works (a main purchase); existing purchases are classified once (main, extra, location);
 #   - a request key used again for another purpose, business, reason or (a release) Vapi number id is refused (KEY_REUSED);
 #     the same request repeats, its reason and id compared as stored (trimmed);
+#   - from the claim until it completes or fails, a purchase holds its slot against a hand assignment (zella_number_orders_reserved);
 #   - the plan's allowance (plan plus add-ons): within it fine; at it refused when asked; a limit lowered between asking
 #     and approving refused at approval, and between approving and buying refused at the claim (nothing is placed);
 #     add-on numbers fit once the add-on counts; a business with no subscription is not limited;
@@ -39,11 +40,14 @@ chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; f
 SIGS="'public.zella_number_orders_list(uuid,integer)', 'public.zella_number_orders_list(uuid,integer,uuid)',
   'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)', 'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)',
   'public.zella_number_order_decide(uuid,uuid,boolean,text)', 'public.zella_number_order_claim(uuid,uuid)', 'public.zella_number_order_fits(uuid,uuid)',
-  'public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'public.zella_location_number_order(uuid,text,text,uuid)'"
-# every definition and grant this file touches ('absent' when a function doesn't exist), the column and the constraint
+  'public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'public.zella_location_number_order(uuid,text,text,uuid)',
+  'public.zella_number_orders_reserved_trg()'"
+# every definition and grant this file touches ('absent' when a function doesn't exist), the column, the constraint and
+# the trigger
 defs() { q "select md5(string_agg(s || ':' || coalesce(md5(pg_get_functiondef(to_regprocedure(s))) || ':' || coalesce((select proacl::text from pg_proc where oid = to_regprocedure(s)), 'default'), 'absent'), '|' order by s))
   || ':' || (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'number_orders' and column_name = 'purpose')
   || ':' || (select count(*) from pg_constraint where conrelid = 'public.number_orders'::regclass and conname = 'number_orders_purpose_check')
+  || ':' || (select count(*) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved')
   from unnest(array[$SIGS]) s"; }
 
 OWNER=e9200000-0000-4000-8000-000000000001; OPS=e9200000-0000-4000-8000-000000000002; SUPPORT=e9200000-0000-4000-8000-000000000003
@@ -263,6 +267,27 @@ wait "$HOLD"
 inflight "select public.zella_number_order_request('$OPS', 'purchase', '+15125550802', '$A', null, 'Test order', gen_random_uuid(), 'extra')"
 chk "a number another order asks for while the request waits: ORDER_OPEN" "$(reqp "$E" "+15125550802" extra)" ORDER_OPEN
 wait "$HOLD"
+
+# CodeAnt on #832: from the claim until the order completes or fails, the purchase holds its slot against a hand
+# assignment too (Hotel: a plan with 3 numbers, 1 active, two purchases being bought)
+H=$(biz "Hotel Salon"); q "insert into public.subscriptions (business_id, status) values ('$H', 'active')" > /dev/null; plan "$H" 1 3
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$H', '+15125550950', 'active')" > /dev/null || bad "Hotel's number"
+assign() { local r; r=$(q "insert into public.business_phone_numbers (business_id, e164, status) values ('$1', '$2', '${3:-active}')"); [ -z "$r" ] && echo ok || echo "$r" | sed -n 's/^ERROR:  //p' | head -1; }
+OH1=$(reqp "$H" "+15125550951" extra); srv "select public.zella_number_order_decide('$OWNER', '$OH1', true, 'Checked')" > /dev/null
+OH2=$(reqp "$H" "+15125550952" extra); srv "select public.zella_number_order_decide('$OWNER', '$OH2', true, 'Checked')" > /dev/null
+chk "both purchases are claimed within the plan (1 active + 2 = 3 of 3)" \
+  "$(srv "select public.zella_number_order_claim('$OWNER', '$OH1') ->> 'status'")/$(srv "select public.zella_number_order_claim('$OWNER', '$OH2') ->> 'status'")" placing/placing
+chk "a number assigned by hand while they are being bought: refused (1 + 2 being bought + 1 = 4 of 3)" "$(assign "$H" "+15125550953")" PHONE_NUMBER_LIMIT_REACHED
+chk "a number assigned paused takes no slot, as before" "$(assign "$H" "+15125550954" paused)" ok
+chk "switching that paused number on: refused too" "$(q "update public.business_phone_numbers set status = 'active' where e164 = '+15125550954'" | sed -n 's/^ERROR:  //p' | head -1)" PHONE_NUMBER_LIMIT_REACHED
+q "update public.number_orders set status = 'needs_check' where id = '$OH2'" > /dev/null
+chk "one needing a check still holds its slot" "$(assign "$H" "+15125550953")" PHONE_NUMBER_LIMIT_REACHED
+chk "a bought number itself is made active within its slot (its own purchase isn't counted twice)" "$(assign "$H" "+15125550951")" ok
+q "update public.number_orders set status = 'completed' where id = '$OH2'" > /dev/null
+chk "one bought but not in Zella Voice yet still holds its slot" "$(assign "$H" "+15125550953")" PHONE_NUMBER_LIMIT_REACHED
+q "update public.number_orders set status = 'failed' where id = '$OH2'" > /dev/null
+chk "once that purchase failed, the slot is free again: the hand assignment goes through (3 of 3)" "$(assign "$H" "+15125550953")" ok
+chk "and the plan still holds: a fourth is refused" "$(assign "$H" "+15125550955")" PHONE_NUMBER_LIMIT_REACHED
 
 # ---- who may call what
 chk "an admin without businesses.view can't read one business's orders" "$(srv "select public.zella_number_orders_list('$SUPPORT', 50, '$A')")" "NOT_ALLOWED"

@@ -1,4 +1,5 @@
--- Undoes sql/zella_number_orders_per_business.sql exactly: zella_number_order_fits goes; zella_number_orders_list(actor,
+-- Undoes sql/zella_number_orders_per_business.sql exactly: zella_number_order_fits goes; the trigger
+-- zella_number_orders_reserved on business_phone_numbers and its function go; zella_number_orders_list(actor,
 -- limit, business) and zella_number_order_request(..., purpose) go and the old signatures come back from
 -- zella_function_archive with their grants as before (the server only); zella_number_order_decide, _claim,
 -- zella_addons_request_numbers and zella_location_number_order come back in place (their grants are kept); the
@@ -22,7 +23,8 @@ begin
   if not exists (select 1 from public.zella_function_archive where migration = 'zella_number_orders_per_business') then
     -- nothing archived: the file was never applied, or this rollback already ran. Its functions without the archive are drift
     if to_regprocedure('public.zella_number_order_fits(uuid,uuid)') is not null or to_regprocedure('public.zella_number_orders_list(uuid,integer,uuid)') is not null
-       or to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)') is not null then
+       or to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)') is not null
+       or to_regprocedure('public.zella_number_orders_reserved_trg()') is not null then
       raise exception 'ROLLBACK_DRIFT: zella_number_orders_per_business''s functions exist without their archived originals; nothing was undone';
     end if;
     return;
@@ -30,6 +32,7 @@ begin
   -- every function must be exactly the file's (a dropped one, md5 null, is drift too), and the old signatures still gone
   for f in select * from (values
       ('public.zella_number_order_fits(uuid,uuid)', 'e94da648b3d0f15ecab65c64d67e2768'),
+      ('public.zella_number_orders_reserved_trg()', '0b90face54642d96749099b3e486e95f'),
       ('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)', '86a038913874714cad1ea9e74dd2fce0'),
       ('public.zella_number_order_decide(uuid,uuid,boolean,text)', 'eb896d8384ac2a7e83ef27f131b7ac0b'),
       ('public.zella_number_order_claim(uuid,uuid)', 'db1219f6573fb4d9a2d82b56e384d58b'),
@@ -58,6 +61,10 @@ begin
   revoke all on function public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid) from public, anon, authenticated;
   grant execute on function public.zella_number_order_request(uuid, text, text, uuid, text, text, uuid) to service_role;
   drop function public.zella_number_order_fits(uuid, uuid);
+  -- business_phone_numbers routes every inbound call (AI-12): wait at most 2 seconds for it
+  set local lock_timeout = '2s';
+  drop trigger if exists zella_number_orders_reserved on public.business_phone_numbers;
+  drop function public.zella_number_orders_reserved_trg();
   alter table public.number_orders drop constraint if exists number_orders_purpose_check;
   alter table public.number_orders drop column if exists purpose;
   delete from public.zella_function_archive where migration = 'zella_number_orders_per_business';

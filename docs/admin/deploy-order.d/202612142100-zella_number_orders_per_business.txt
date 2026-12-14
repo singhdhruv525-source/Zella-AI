@@ -1,9 +1,11 @@
 # Owner, 14 Dec 2026: number orders per business. Adds number_orders.purpose (main, extra, location; existing purchases
 # classified once), one open main purchase per business, the plan's number allowance checked when a purchase is asked
-# for, approved and claimed, and the list read for one business. Replaces, at production's versions,
+# for, approved and claimed, a purchase holding its slot from the claim until it completes or fails (new trigger
+# zella_number_orders_reserved on business_phone_numbers, after the applied zella_number_capacity_lock), and the list
+# read for one business. Replaces, at production's versions,
 # zella_number_orders_list and zella_number_order_request (new signatures, old ones dropped), zella_number_order_decide,
 # zella_number_order_claim (sql/zella_number_order_approvers.sql), zella_addons_request_numbers
 # (sql/zella_business_addons.sql) and zella_location_number_order (sql/zella_location_numbers.sql). No pending file
-# touches these functions or number_orders, so its place in the order is free. Apply before the owner-provision-business
+# touches these functions, number_orders or that trigger, so its place in the order is free. Apply before the owner-provision-business
 # deploy and the web app that pass a business; roll those back before running the rollback.
 sql: sql/zella_number_orders_per_business.sql
