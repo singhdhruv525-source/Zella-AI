@@ -42,6 +42,9 @@ refusals() {   # each must FAIL before the file and PASS after it
   chk "$1: no invitation was made for it" "$(invites "$A")" "0"
   chk "$1: an owner phone outside the US is refused" "$(own "$A" "owner@ownerrules.test" "+442071234567")" "OWNER_PHONE_NOT_US"
   chk "$1: a phone that isn't a whole number is refused" "$(own "$A" "owner@ownerrules.test" "?555")" "OWNER_PHONE_NOT_US"
+  # the one US number rule (zella_us_destination_problem): +1 isn't always the US (parent, ARC-7)
+  chk "$1: a Canadian +1 owner phone is refused" "$(own "$A" "owner@ownerrules.test" "+14165550100")" "OWNER_PHONE_NOT_US"
+  chk "$1: a premium 900 owner phone is refused" "$(own "$A" "owner@ownerrules.test" "+19005550100")" "OWNER_PHONE_NOT_US"
   chk "$1: the refused phone wasn't saved" "$(phone "$A")" ""
   q "delete from public.business_invitations where business_id = '$A'; update public.businesses set setup_data = '{}' where id = '$A'" > /dev/null
 }

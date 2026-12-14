@@ -23,8 +23,9 @@ set local lock_timeout = '3s';
 
 do $$ begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
+  if to_regprocedure('public.zella_us_destination_problem(text)') is null then raise exception 'VERSION_MISMATCH: zella_us_destination_problem is missing'; end if;
   if to_regprocedure('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('ef9ba5645acc3187c2e822596075fca3', '79b6850563a39bcdb7168b7f9ce2ed32') then
+     or md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('ef9ba5645acc3187c2e822596075fca3', 'fab2729a0a5f03f69e3cee53f38b13b6') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_owner is missing or not the version this file was written against';
   end if;
 end $$;
@@ -54,7 +55,10 @@ begin
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   -- the owner's phone is a US number or none (BIZ-8, D-299); a phone saved before the rule is kept while it isn't changed
-  if v_phone <> '' and v_phone is distinct from coalesce(b.setup_data #>> '{owner,phone}', '') and v_phone !~ '^\+1[2-9][0-9]{2}[2-9][0-9]{6}$' then
+  -- stored as +1 and ten digits, and a US number by the one rule every US check uses (zella_us_destination_problem:
+  -- not Canada or the Caribbean, not premium, not N11; ARC-7)
+  if v_phone <> '' and v_phone is distinct from coalesce(b.setup_data #>> '{owner,phone}', '')
+     and (v_phone !~ '^\+1[0-9]{10}$' or public.zella_us_destination_problem(v_phone) is not null) then
     raise exception 'OWNER_PHONE_NOT_US';
   end if;
   -- a revoked invitation is left as it is: the save then makes a new pending one
@@ -85,7 +89,7 @@ end $function$;
 
 -- the save is now exactly this file's (grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '79b6850563a39bcdb7168b7f9ce2ed32' then
+  if md5(pg_get_functiondef('public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> 'fab2729a0a5f03f69e3cee53f38b13b6' then
     raise exception 'VERSION_MISMATCH: zella_setup_save_owner is not this file''s version after applying it';
   end if;
 end $$;

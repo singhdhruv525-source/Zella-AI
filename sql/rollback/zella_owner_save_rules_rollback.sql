@@ -17,7 +17,7 @@ begin
   -- this file's save is live but its archived original is gone: nothing to restore it from (CodeAnt on #833)
   if (to_regclass('public.zella_function_archive') is null
       or not exists (select 1 from public.zella_function_archive where migration = 'zella_owner_save_rules'))
-     and v_live = '79b6850563a39bcdb7168b7f9ce2ed32' then
+     and v_live = 'fab2729a0a5f03f69e3cee53f38b13b6' then
     raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived owner save is missing; nothing was undone';
   end if;
   if to_regclass('public.zella_function_archive') is null then return; end if;
@@ -27,7 +27,7 @@ begin
       raise exception 'ROLLBACK_ARCHIVE_CHANGED: the archived % was changed; nothing was undone', a.signature;
     end if;
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
-    if v_now is null or v_now not in (a.definition_md5, '79b6850563a39bcdb7168b7f9ce2ed32') then
+    if v_now is null or v_now not in (a.definition_md5, 'fab2729a0a5f03f69e3cee53f38b13b6') then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_owner_save_rules; nothing was undone', a.signature;
     end if;
   end loop;
