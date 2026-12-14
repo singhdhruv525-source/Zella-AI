@@ -15,7 +15,7 @@ test("the rows follow the mock-up, in order", () => {
   for (const w of order) { const i = s.indexOf(w); assert.ok(i > at, `${w} after the row before it`); at = i; }
   assert.match(s, /"Every business gets its own Zella Voice number, never shared"/);
   assert.match(s, /\["new_number", "New Zella Voice number", "Customers call a new number"\]/);
-  assert.match(s, /\["call_forwarding", "Keep their number", "Their calls are forwarded to a Zella Voice number"\]/);
+  assert.match(s, /\["call_forwarding", "Call forwarding", "They keep their number and forward calls to a Zella Voice number"\]/);
   assert.match(s, /"Where calls go when the AI receptionist can't take them\. A line a person answers, not the number that forwards to Zella Voice\."/);
 });
 

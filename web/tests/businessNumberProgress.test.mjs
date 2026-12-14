@@ -74,7 +74,7 @@ test("a number an admin assigned by hand (no order): says so, never 'pick a numb
   assert.match(p.steps[0][1], /assigned on Numbers/i);
 });
 
-// Keep their number (owner, 14 Dec 2026: the approved mock-up create-phone-forward): the forwarding steps, the first one
+// Call forwarding (owner, 14 Dec 2026: the approved mock-up create-phone-forward; named Call forwarding by the owner): the forwarding steps, the first one
 // following the number's own progress, the others "Not yet" until the forwarding check is built
 test("forwarding shows the mock-up's four steps; the first follows the number", async () => {
   const { forwardingSteps } = await import("../src/admin/numberOrders.js");

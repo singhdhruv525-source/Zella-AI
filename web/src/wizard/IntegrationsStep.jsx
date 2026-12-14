@@ -20,7 +20,7 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
           <div className="wiz-choice-row" role="radiogroup" aria-label="Phone setup">
             {[
               ["new_number", "New Zella Voice number", "Customers call a new number"],
-              ["call_forwarding", "Keep their number", "Their calls are forwarded to a Zella Voice number"],
+              ["call_forwarding", "Call forwarding", "They keep their number and forward calls to a Zella Voice number"],
             ].map(([mode, label, description]) => (
               <button
                 type="button"
