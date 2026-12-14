@@ -127,7 +127,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [planLoading, setPlanLoading] = useState(false);   // the plan's read is on its way (the step's saving waits)
   const [planStatus, setPlanStatus] = useState(null);   // whether a plan is saved, no prices: { state, saved, version, error }
   const [planDirty, setPlanDirty] = useState(false);
-  const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty;
+  const [modelDirty, setModelDirty] = useState(false); // step 4's AI model, saved by its own card
+  const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty || modelDirty;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
@@ -350,6 +351,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (validatePhone(setup.receptionist.escalation.transferTo.phone)) return `Transfer phone number: ${validatePhone(setup.receptionist.escalation.transferTo.phone)}`;
       if (setup.receptionist.faqs.some((f) => f.question.trim() && !f.answer.trim())) return "Answer every FAQ, or remove the ones without an answer.";
     }
+    if (key === "receptionist" && modelDirty) return "The AI model has unsaved changes. Select Save model to save it, or Cancel to keep the saved one.";
     if (key === "plan" && planDirty) return "The plan has unsaved changes. Select Save plan and continue to save them, or discard them.";
     if (key === "addons" && addonsDirty) return "The add ons have unsaved changes. Select Save add ons to save them, or undo them.";
     if (key === "integrations") {
@@ -767,7 +769,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} />}
             {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} showErrors={showErrors} />}
-            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} businessName={setup.business.name} />}
+            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} businessName={setup.business.name} onModelDirty={setModelDirty} />}
             {STEPS[step].key === "integrations" && (
               <>
                 <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} businessId={businessId}

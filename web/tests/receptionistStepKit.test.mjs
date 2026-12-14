@@ -30,7 +30,7 @@ test("the rows follow the mock-up, in order, and the rest is kept closed below",
   for (const w of order) { const i = s.indexOf(w); assert.ok(i > at, `${w} in order`); at = i; }
   const more = s.slice(s.indexOf("<summary>FAQs and policies"));
   for (const w of ["Add FAQ", "POLICIES.map", "Extra communication instructions", "booking notes"]) assert.ok(more.includes(w), `${w} kept below`);
-  assert.match(s, /<ModelCard businessId=\{businessId\} bare \/>/);
+  assert.match(s, /<ModelCard businessId=\{businessId\} bare onDirty=\{onModelDirty\} \/>/);
   assert.doesNotMatch(s, /Sunshine Dental Clinic/);
   assert.doesNotMatch(s, /don't record me/);
 });

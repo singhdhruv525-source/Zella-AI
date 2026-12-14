@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Field, LoadState, Pill, SaveBar, useAsync, useForm } from "../settings/SettingsKit";
 import { modelError, modelRows, modelStatus, providerName } from "./aiModel";
@@ -12,8 +12,11 @@ const DEFAULT = "__platform_default__";
 // calls passed can be chosen, and only a Zella Voice owner saves (sql/zella_business_ai_model.sql decides both and
 // audits every save); other admins see it read only. The next call uses the saved model.
 
-function Editor({ businessId, data, onSaved, bare = false }) {
+function Editor({ businessId, data, onSaved, bare = false, onDirty }) {
   const form = useForm({ model: data.chosen ?? "", reason: "" });
+  // the wizard counts an unsaved choice as an unsaved change of the step (CodeAnt on #831)
+  useEffect(() => { onDirty?.(form.dirty); }, [form.dirty, onDirty]);
+  useEffect(() => () => onDirty?.(false), [onDirty]);
   // what the server answered to the last save, so the status line says what calls use now without a reload
   const [now, setNow] = useState(data);
   const v = form.values;
@@ -66,11 +69,11 @@ function Editor({ businessId, data, onSaved, bare = false }) {
   return <Card title="AI model" sub="The model this business's receptionist thinks with. Only models whose latest test calls passed can be chosen.">{body}</Card>;
 }
 
-export function ModelCard({ businessId, bare = false }) {
+export function ModelCard({ businessId, bare = false, onDirty }) {
   const state = useAsync(async () => {
     const { data, error } = await supabase.rpc("zella_business_model_get", { p_business_id: businessId });
     if (error) throw new Error(modelError(error));
     return data;
   }, [businessId]);
-  return <LoadState state={state}>{(data) => <Editor key={data.updated_at ?? "default"} businessId={businessId} data={data} bare={bare} />}</LoadState>;
+  return <LoadState state={state}>{(data) => <Editor key={data.updated_at ?? "default"} businessId={businessId} data={data} bare={bare} onDirty={onDirty} />}</LoadState>;
 }
