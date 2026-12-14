@@ -55,3 +55,16 @@ test("the switched off note has no internal setting name, and the chosen card is
   // coral: what is selected (owner, 14 Dec 2026: "Keep zella voice pallet")
   assert.match(read("../src/CreateBusinessWizard.css"), /\.wiz-builder \.wiz-choice\.selected \{ border: 2px solid var\(--zella-live\)/);
 });
+
+// CodeAnt (IntegrationsStep ~4-5, ~123): no unused imports, and the switch's words follow it: off says off
+test("the spam switch's words follow the switch, and nothing unused is imported", () => {
+  const s = step();
+  assert.doesNotMatch(s, /<strong>Spam protection on<\/strong>/);
+  assert.match(s, /function BareSpam\(\{ aside, enabled, children \}\)/);
+  assert.match(s, /<strong>\{enabled \? "Spam protection on" : "Spam protection off"\}<\/strong>/);
+  assert.match(s, /<Wrap\s+title="Spam protection"\s+description="On by default[^"]*"\s+aside=\{<Toggle [^\n]*\/>\}\s+enabled=\{value\.enabled\}\s+>/);
+  for (const name of ["Icon", "ConnectionRow"]) {
+    const used = s.split("\n").filter((l) => !l.startsWith("import ")).some((l) => new RegExp(`\\b${name}\\b`).test(l));
+    assert.ok(used || !new RegExp(`import[^;]*\\b${name}\\b`).test(s), `${name} is imported but not used`);
+  }
+});
