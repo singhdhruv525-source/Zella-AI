@@ -89,3 +89,13 @@ test("forwarding shows the mock-up's four steps; the first follows the number", 
   const done = forwardingSteps(businessNumberProgress({ businessId: "b1", orders: [], numbers: [{ status: "active", e164: "+14155550142" }] }));
   assert.equal(done[0][2], "done");
 });
+
+// CodeAnt on #829: a number of another location (main: false from business_detail) is not this business's own number
+test("a number that belongs to another location doesn't make the business's own number done", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [], numbers: [{ e164: "+14155550199", status: "active", main: false }] });
+  assert.equal(p.stage, "none"); assert.equal(p.canAsk, true);
+  const own = businessNumberProgress({ businessId: BIZ, orders: [], numbers: [{ e164: "+14155550100", status: "active", main: true }] });
+  assert.equal(own.stage, "assigned");
+  // an older server sends no main flag: counted as before
+  assert.equal(businessNumberProgress({ businessId: BIZ, orders: [], numbers: [{ e164: "+14155550100", status: "active" }] }).stage, "assigned");
+});
