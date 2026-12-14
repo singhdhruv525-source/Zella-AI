@@ -1,6 +1,7 @@
 -- Undoes sql/zella_owner_save_rules.sql exactly: Create Business's owner save comes back from zella_function_archive
 -- (it no longer checks the owner's email or phone). A save changed after that file is not overwritten (ROLLBACK_DRIFT,
--- nothing undone). No data is touched. Safe to run twice.
+-- nothing undone). It also stops when the archived save is missing (ROLLBACK_ARCHIVE_MISSING) or its text no longer
+-- matches what was archived (ROLLBACK_ARCHIVE_CHANGED). No data is touched. Safe to run twice.
 begin;
 set local client_min_messages = warning;
 do $$ begin
@@ -11,12 +12,22 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$
-declare a record; v_now text;
+declare a record; v_now text; v_live text := md5(pg_get_functiondef(to_regprocedure('public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)')));
 begin
+  -- this file's save is live but its archived original is gone: nothing to restore it from (CodeAnt on #833)
+  if (to_regclass('public.zella_function_archive') is null
+      or not exists (select 1 from public.zella_function_archive where migration = 'zella_owner_save_rules'))
+     and v_live = 'fab2729a0a5f03f69e3cee53f38b13b6' then
+    raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived owner save is missing; nothing was undone';
+  end if;
   if to_regclass('public.zella_function_archive') is null then return; end if;
   for a in select * from public.zella_function_archive where migration = 'zella_owner_save_rules' loop
+    -- the archived text is exactly what was archived (CodeAnt on #833)
+    if md5(a.definition) is distinct from a.definition_md5 then
+      raise exception 'ROLLBACK_ARCHIVE_CHANGED: the archived % was changed; nothing was undone', a.signature;
+    end if;
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
-    if v_now is null or v_now not in (a.definition_md5, '448cf83cc69217a562a0b6438f459c8c') then
+    if v_now is null or v_now not in (a.definition_md5, 'fab2729a0a5f03f69e3cee53f38b13b6') then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_owner_save_rules; nothing was undone', a.signature;
     end if;
   end loop;

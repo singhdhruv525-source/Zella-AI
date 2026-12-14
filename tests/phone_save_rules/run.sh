@@ -46,6 +46,10 @@ refusals() {   # each must FAIL before the file and PASS after it
   chk "$1: a fallback number outside the US is refused" "$(save new_number 512 '' '' '' +442071234567 none)" "FALLBACK_NOT_US"
   chk "$1: a fallback that is the forwarded line is refused (calls would loop)" "$(save call_forwarding '' $FWD always '' $FWD none)" "FALLBACK_SAME_LINE"
   chk "$1: a transfer number outside the US is refused" "$(save new_number 512 '' '' +33142000000 $GOOD none)" "TRANSFER_NOT_US"
+  # the one US number rule (zella_us_destination_problem): +1 isn't always the US (parent, ARC-7)
+  chk "$1: call forwarding from a Canadian +1 number is refused" "$(save call_forwarding '' +14165550100 always '' $GOOD none)" "FORWARD_NUMBER_NOT_US"
+  chk "$1: a premium 900 fallback number is refused" "$(save new_number 512 '' '' '' +19005550100 none)" "FALLBACK_NOT_US"
+  chk "$1: a Canadian +1 transfer number is refused" "$(save new_number 512 '' '' +14165550100 $GOOD none)" "TRANSFER_NOT_US"
   chk "$1: a calendar the screen never offers is refused" "$(save new_number 512 '' '' '' $GOOD yahoo)" "INVALID_INPUT"
   chk "$1: nothing was saved by the refused saves" "$(saved)" ""
   q "update public.businesses set setup_data = '{}' where id = '$A'" > /dev/null
@@ -70,6 +74,30 @@ echo "-- after the file"
 refusals after
 keeps after
 
+# CodeAnt on #834: the deploy steps' read only count (step 1) finds every saved choice a rule would refuse; the query is
+# read from the deploy steps themselves, so the two can't drift apart
+PRE=$(grep -o '`select count(\*) from public.businesses b cross join lateral.*;`' "$REPO/docs/admin/deploy-steps/202612142000-phone-save-rules.md" | tr -d '`')
+[ -n "$PRE" ] || bad "the deploy steps have the read only count"
+seed() { q "insert into public.businesses (name, industry_id, onboarding_status, timezone, setup_data) values ('Example Seed $1 Plumbing', (select id from public.industries where slug = 'plumbing'), 'owner_setup', 'America/Chicago', jsonb_build_object('integrations', '$2'::jsonb))" > /dev/null || bad "seed $1"; }
+n0=$(q "$PRE")
+OKI='{"phone":{"mode":"new_number","area_code":"415"},"transfer_number":"","fallback_number":"+15555550150","calendar":"none","email":"none","lead_sources":{"meta":false}}'
+seed good "$OKI"
+seed mode "$(echo "$OKI" | sed 's/"new_number"/"port_in"/')"
+seed area "$(echo "$OKI" | sed 's/"415"/"015"/')"
+seed fwdnone '{"phone":{"mode":"call_forwarding","area_code":"","forward_from":"","forward_when":"always"},"calendar":"none","email":"none","lead_sources":{}}'
+seed fwdforeign '{"phone":{"mode":"call_forwarding","area_code":"","forward_from":"+442071234567","forward_when":"always"},"calendar":"none","email":"none","lead_sources":{}}'
+seed fwdwhen '{"phone":{"mode":"call_forwarding","area_code":"","forward_from":"+15555550160","forward_when":"sometimes"},"calendar":"none","email":"none","lead_sources":{}}'
+seed newfwd '{"phone":{"mode":"new_number","area_code":"","forward_from":"+15555550160"},"calendar":"none","email":"none","lead_sources":{}}'
+seed fallback "$(echo "$OKI" | sed 's/"+15555550150"/"+442071234567"/')"
+seed sameline '{"phone":{"mode":"call_forwarding","area_code":"","forward_from":"+15555550160","forward_when":"always"},"fallback_number":"+15555550160","calendar":"none","email":"none","lead_sources":{}}'
+seed transfer "$(echo "$OKI" | sed 's/"transfer_number":""/"transfer_number":"+33142000000"/')"
+seed calendar "$(echo "$OKI" | sed 's/"calendar":"none"/"calendar":"icloud"/')"
+seed email "$(echo "$OKI" | sed 's/"email":"none"/"email":"yahoo"/')"
+seed leadkey "$(echo "$OKI" | sed 's/"meta":false/"tiktok":true/')"
+seed canada "$(echo "$OKI" | sed 's/"+15555550150"/"+14165550100"/')"
+seed leadtype "$(echo "$OKI" | sed 's/"meta":false/"meta":"yes"/')"
+chk "the read only count finds each kind of saved choice a rule refuses, and not a good one" "$(( $(q "$PRE") - n0 ))" "14"
+q "delete from public.businesses where name like 'Example Seed %'" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"
