@@ -72,7 +72,7 @@ const request = (d: ReturnType<typeof db>, kind = "purchase", e164 = "+141555501
   run(d, "number_order_request", { kind, e164, reason: "New front desk line", confirm: CONFIRM_WORD[kind], key: KEY }) as Promise<{ order: Json }>;
 
 Deno.test("every provider action needs a permission index.ts checks", () => {
-  assertEquals(Object.keys(PROVIDER_PERMISSIONS).sort(), ["messaging_profile_create", "messaging_profile_get", "number_order_cancel", "number_order_decide", "number_order_request", "number_order_resolve", "number_search", "provider_errors", "provider_overview"]);
+  assertEquals(Object.keys(PROVIDER_PERMISSIONS).sort(), ["messaging_numbers_attach", "messaging_profile_create", "messaging_profile_get", "number_order_cancel", "number_order_decide", "number_order_request", "number_order_resolve", "number_search", "provider_errors", "provider_overview"]);
   // the owner or the partner decides, whatever their admin role; the database checks it (sql/zella_number_order_approvers.sql)
   assertEquals(PROVIDER_PERMISSIONS.number_order_decide, "businesses.view");
   assertEquals(PROVIDER_PERMISSIONS.number_order_resolve, "businesses.view");
@@ -275,7 +275,7 @@ Deno.test("the overview never returns a key", async () => {
 
 
 // ---- each business's own messaging profile (owner, 14 Dec 2026), against the fake Telnyx ----
-function pdb(opts: { enabled?: boolean; state?: Json } = {}) {
+function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[] } = {}) {
   const calls: [string, Json][] = [];
   let row: Json = opts.state ?? { status: "none", profile_id: null };
   const admin = {
@@ -291,6 +291,8 @@ function pdb(opts: { enabled?: boolean; state?: Json } = {}) {
         row = { ...row, status: args.p_outcome, profile_id: args.p_profile_id ?? row.profile_id, error: args.p_error };
         return { data: { status: row.status, error: row.error }, error: null };
       }
+      if (fn === "zella_messaging_profile_numbers") return { data: row.status === "ready" ? { ready: true, profile_id: row.profile_id, to_attach: opts.toAttach ?? [] } : { ready: false }, error: null };
+      if (fn === "zella_messaging_profile_attached") { row = { ...row, attached: args.p_numbers }; return { data: { numbers_on_profile: (args.p_numbers as string[]).length }, error: null }; }
       if (fn === "zella_messaging_profile_get") return { data: row.status === "none" ? null : { status: row.status, error: row.error ?? null }, error: null };
       return { data: null, error: { message: "unexpected " + fn } };
     },
@@ -366,6 +368,29 @@ Deno.test("messaging profile: the read needs no keys and never calls Telnyx", as
   reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" } });
   const out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "read_only_admin", { env: env({ TELNYX_API_KEY: "" }), fetch: onlyFake }).handlers.messaging_profile_get() as Json;
   assertEquals(out.status, "ready"); assertEquals(seen.length, 0); assert(!JSON.stringify(out).includes("mp_1"));
+});
+
+Deno.test("messaging profile: the business's numbers are put on its profile at Telnyx; one Telnyx doesn't have is left off and named", async () => {
+  reset(); const d = pdb({ toAttach: ["+14155550101", "+14155550102"] });
+  answer = (m, p) => m === "POST" && p === "/telnyx/messaging_profiles" ? Response.json({ data: { id: "mp_3" } })
+    : m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? Response.json({ data: p.includes("14155550101") ? [{ id: "pn_1", phone_number: "+14155550101" }] : [] })
+    : m === "GET" ? Response.json({ data: [] }) : Response.json({ data: { id: "x" } });
+  const out = await createProfile(d);
+  assertEquals(out.status, "ready");
+  const patch = seen.filter((x) => x.method === "PATCH");
+  assertEquals(patch.map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_3"]]);
+  assertEquals(d.row().attached, ["+14155550101"]);
+  assertEquals([out.numbers_on_profile, out.numbers_not_found], [1, ["+14155550102"]]);
+});
+
+Deno.test("messaging profile: putting numbers on it again needs a ready profile and sends only what's missing", async () => {
+  reset(); let d = pdb();
+  const attach = (db: ReturnType<typeof pdb>) => providerHandlers(db.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake }).handlers.messaging_numbers_attach() as Promise<Json>;
+  const err = await assertRejects(() => attach(d), InputError);
+  assert(err.message.includes("messaging profile"), err.message); assertEquals(seen.length, 0);
+  d = pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: [] });
+  const out = await attach(d);
+  assertEquals(out.numbers_on_profile, undefined); assertEquals(seen.length, 0);
 });
 
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });

@@ -25,3 +25,12 @@ test("nothing readable is never shown as not made: it says it couldn't be checke
   const v = textingProfileView(null, { manage: true });
   assert.equal(v.word, "Couldn't check"); assert.equal(v.action, null); assert.equal(v.retry, true);
 });
+
+test("ready with numbers not on it yet: says how many, and offers to put them on (telephony.manage only)", () => {
+  const v = textingProfileView({ status: "ready", numbers_on_profile: 0, numbers_active: 1 }, { manage: true });
+  assert.equal(v.word, "Ready"); assert.match(v.numbers, /0 of 1/); assert.equal(v.action, "Put numbers on the profile");
+  assert.equal(textingProfileView({ status: "ready", numbers_on_profile: 0, numbers_active: 1 }, { manage: false }).action, null);
+  const all = textingProfileView({ status: "ready", numbers_on_profile: 1, numbers_active: 1 }, { manage: true });
+  assert.match(all.numbers, /1 of 1/); assert.equal(all.action, null);
+  assert.match(textingProfileView({ status: "ready", numbers_on_profile: 0, numbers_active: 0 }, { manage: true }).numbers, /No active number/);
+});

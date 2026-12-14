@@ -27,6 +27,7 @@ export const PROVIDER_PERMISSIONS: Record<string, string> = {
   provider_errors: "telephony.manage",
   messaging_profile_create: "telephony.manage",   // each business's own Telnyx messaging profile (owner, 14 Dec 2026)
   messaging_profile_get: "businesses.view",
+  messaging_numbers_attach: "telephony.manage",
 };
 
 export const NOT_CONNECTED = "Not connected yet. Buying and releasing numbers starts once the Telnyx and Vapi keys are added and a Zella Voice owner switches number orders on.";
@@ -365,11 +366,45 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         const r = await send("telnyx", `/messaging_profiles/${encodeURIComponent(profile)}/autoresp_configs`, { method: "POST", body: JSON.stringify(reply) });
         if (!r.ok) return await finish("failed", `Telnyx refused the ${reply.op.toUpperCase()} reply (${providerMessage(r.body, r.status)})`);
       }
-      return await finish("ready", null);
+      const done = await finish("ready", null);
+      // the profile is made either way; putting numbers on it can be tried again from the Texting card
+      let extra: Json = {};
+      try { extra = await attachNumbers(business); } catch { extra = { numbers_error: "The profile is made, but its numbers weren't put on it yet. Try Put numbers on the profile." }; }
+      return { ...done, ...extra };
     } catch (e) {
       if (!(e instanceof ProviderLost)) throw e;
       return await finish("failed", `${e.message}. Check the Telnyx portal for a profile named Zella Voice: ${String(c.business_name ?? "")}, then try again.`);
     }
+  };
+  // The business's own active numbers onto its ready profile at Telnyx: found by number (digits only, exact match), then
+  // put on the profile. Only what Telnyx put on is recorded; a number Telnyx doesn't have is named, never guessed.
+  const attachNumbers = async (business: string): Promise<Json> => {
+    const n = await rpc("zella_messaging_profile_numbers", { p_actor: userId, p_business: business });
+    if (n.ready !== true) throw new InputError("Make this business's messaging profile first.", 409);
+    const wanted = (Array.isArray(n.to_attach) ? n.to_attach as string[] : []).filter((e) => /^\+[1-9]\d{7,14}$/.test(e));
+    if (!wanted.length) return {};
+    const on: string[] = [], notFound: string[] = [], refused: string[] = [];
+    for (const e164 of wanted) {
+      try {
+        const found = await send("telnyx", `/phone_numbers?${new URLSearchParams({ "filter[phone_number]": e164.replace(/\D/g, "") })}`);
+        const id = clip((Array.isArray(found.body.data) ? found.body.data as Json[] : []).find((x) => x.phone_number === e164)?.id, 100);
+        if (!found.ok || !id) { notFound.push(e164); continue; }
+        const r = await send("telnyx", `/phone_numbers/${encodeURIComponent(id)}/messaging`, { method: "PATCH", body: JSON.stringify({ messaging_profile_id: n.profile_id }) });
+        (r.ok ? on : refused).push(e164);
+      } catch (e) {
+        if (!(e instanceof ProviderLost)) throw e;
+        refused.push(e164);
+      }
+    }
+    const rec = on.length ? await rpc("zella_messaging_profile_attached", { p_actor: userId, p_business: business, p_numbers: on }) : {};
+    return { ...rec, ...(notFound.length ? { numbers_not_found: notFound } : {}), ...(refused.length ? { numbers_refused: refused } : {}) };
+  };
+  const messaging_numbers_attach = async () => {
+    const business = text(fields.businessId, 40);
+    if (!/^[0-9a-f-]{36}$/i.test(business)) throw new InputError("Choose a business first.");
+    if (!cfg.telnyxKey) throw new InputError(TELNYX_NOT_CONNECTED, 409);
+    if (!(await enabled())) throw new InputError(ORDERS_OFF, 409);
+    return await attachNumbers(business);
   };
   const messaging_profile_get = async () => {
     const business = text(fields.businessId, 40);
@@ -379,7 +414,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
 
   const handlers: Record<string, () => Promise<unknown>> = {
     provider_overview, number_search, number_order_request, number_order_decide, number_order_cancel, number_order_resolve, provider_errors,
-    messaging_profile_create, messaging_profile_get,
+    messaging_profile_create, messaging_profile_get, messaging_numbers_attach,
   };
   // Every order step is audited by its database function, in the same transaction, so nothing is added here.
   const audited: Record<string, (r: Json) => Json> = {};

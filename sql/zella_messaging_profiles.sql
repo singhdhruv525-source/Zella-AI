@@ -12,8 +12,12 @@
 --   3. zella_messaging_profile_finish(actor, business, claim, outcome, profile id, error) (server only): only that claim
 --      (NOT_CLAIMED); ready or failed (INVALID_OUTCOME); audited telephony.messaging_profile_ready / _failed with the
 --      error words, never the provider id (DB-13).
---   4. zella_messaging_profile_get(actor, business) (server only): businesses.view; { status, error, updated_at } or
---      null. The provider id is never returned to a screen.
+--   4. zella_messaging_profile_get(actor, business) (server only): businesses.view; { status, error, updated_at,
+--      numbers_on_profile, numbers_active } or null. The provider id is never returned to a screen.
+--   5. zella_messaging_profile_numbers(actor, business) (server only): telephony.manage; the ready profile's id and the
+--      business's own active numbers not on it yet (to_attach), for owner-provision-business to put on it at Telnyx.
+--   6. zella_messaging_profile_attached(actor, business, numbers) (server only): telephony.manage; records the numbers
+--      Telnyx put on the profile, only the business's own active ones (TEN-5), audited telephony.messaging_numbers_attached.
 -- Every function is new: absent or exactly this file's, otherwise VERSION_MISMATCH. Safe to run twice. Read committed,
 -- under the zella_schema_change lock. Needs the owner's approval (NN-4). Verify: tests/messaging_profiles/run.sh.
 -- Rollback: sql/rollback/zella_messaging_profiles_rollback.sql (refuses while a profile is recorded, DB-4).
@@ -36,7 +40,9 @@ begin
   for f in select * from (values
       ('public.zella_messaging_profile_claim(uuid,uuid)', '2c6440afb443910c18e244a464ebe64d'),
       ('public.zella_messaging_profile_finish(uuid,uuid,uuid,text,text,text)', 'fcdd6bbeeebbc5de13d2188357b681aa'),
-      ('public.zella_messaging_profile_get(uuid,uuid)', '0bf0818369866e7122a4dc0b5b7cd607')) v(sig, want) loop
+      ('public.zella_messaging_profile_get(uuid,uuid)', '291e9acb652a96695b91e8a2378e3893'),
+      ('public.zella_messaging_profile_numbers(uuid,uuid)', 'a8347618ec8becd013b2953d6cbc561d'),
+      ('public.zella_messaging_profile_attached(uuid,uuid,text[])', '8099c3e7971d66bea25155c8a7d3354f')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null then
       if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
         raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
@@ -51,6 +57,7 @@ create table if not exists public.business_messaging_profiles (
   profile_id text check (profile_id is null or length(profile_id) between 1 and 100),
   status text not null default 'creating' check (status in ('creating', 'ready', 'failed')),
   error text check (error is null or length(error) <= 500),
+  attached_numbers text[] not null default '{}',
   claim_token uuid,
   claimed_at timestamptz,
   created_at timestamptz not null default now(),
@@ -111,13 +118,53 @@ CREATE OR REPLACE FUNCTION public.zella_messaging_profile_get(p_actor uuid, p_bu
 AS $function$
 begin
   if not public.zella_actor_can(p_actor, 'businesses.view') then raise exception 'NOT_ALLOWED'; end if;
-  return (select jsonb_build_object('status', status, 'error', error, 'updated_at', updated_at)
-            from public.business_messaging_profiles where business_id = p_business);
+  return (select jsonb_build_object('status', m.status, 'error', m.error, 'updated_at', m.updated_at,
+            'numbers_on_profile', (select count(*) from public.business_phone_numbers n where n.business_id = p_business and n.status = 'active' and n.e164 = any (m.attached_numbers)),
+            'numbers_active', (select count(*) from public.business_phone_numbers n where n.business_id = p_business and n.status = 'active'))
+            from public.business_messaging_profiles m where m.business_id = p_business);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.zella_messaging_profile_numbers(p_actor uuid, p_business uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare m public.business_messaging_profiles;
+begin
+  if not public.zella_actor_can(p_actor, 'telephony.manage') then raise exception 'NOT_ALLOWED'; end if;
+  select * into m from public.business_messaging_profiles where business_id = p_business;
+  if m.business_id is null or m.status <> 'ready' or m.profile_id is null then return jsonb_build_object('ready', false); end if;
+  return jsonb_build_object('ready', true, 'profile_id', m.profile_id,
+    'to_attach', coalesce((select jsonb_agg(n.e164 order by n.e164) from public.business_phone_numbers n
+                             where n.business_id = p_business and n.status = 'active' and not (n.e164 = any (m.attached_numbers))), '[]'::jsonb));
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.zella_messaging_profile_attached(p_actor uuid, p_business uuid, p_numbers text[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_new text[]; v_before text[];
+begin
+  if not public.zella_actor_can(p_actor, 'telephony.manage') then raise exception 'NOT_ALLOWED'; end if;
+  select attached_numbers into v_before from public.business_messaging_profiles where business_id = p_business and status = 'ready' for update;
+  if v_before is null then raise exception 'NOT_READY'; end if;
+  -- only this business's own active numbers (TEN-5)
+  select coalesce(array_agg(distinct n.e164 order by n.e164), '{}') into v_new from public.business_phone_numbers n
+   where n.business_id = p_business and n.status = 'active' and (n.e164 = any (p_numbers) or n.e164 = any (v_before));
+  update public.business_messaging_profiles set attached_numbers = v_new, updated_at = now() where business_id = p_business;
+  perform public.zella_actor_audit(p_actor, 'telephony.messaging_numbers_attached', 'business_messaging_profile', null, p_business,
+    jsonb_build_object('numbers', cardinality(v_before)), jsonb_build_object('numbers', cardinality(v_new)));
+  return jsonb_build_object('numbers_on_profile', cardinality(v_new));
 end $function$;
 
 revoke all on function public.zella_messaging_profile_claim(uuid, uuid), public.zella_messaging_profile_finish(uuid, uuid, uuid, text, text, text),
-  public.zella_messaging_profile_get(uuid, uuid) from public, anon, authenticated;
+  public.zella_messaging_profile_get(uuid, uuid), public.zella_messaging_profile_numbers(uuid, uuid),
+  public.zella_messaging_profile_attached(uuid, uuid, text[]) from public, anon, authenticated;
 grant execute on function public.zella_messaging_profile_claim(uuid, uuid), public.zella_messaging_profile_finish(uuid, uuid, uuid, text, text, text),
-  public.zella_messaging_profile_get(uuid, uuid) to service_role;
+  public.zella_messaging_profile_get(uuid, uuid), public.zella_messaging_profile_numbers(uuid, uuid),
+  public.zella_messaging_profile_attached(uuid, uuid, text[]) to service_role;
 
 commit;

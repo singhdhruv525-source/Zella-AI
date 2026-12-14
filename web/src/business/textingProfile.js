@@ -5,9 +5,13 @@ export function textingProfileView(p, { manage = false } = {}) {
     return { tone: "neutral", word: "Couldn't check", detail: "The texting profile couldn't be read. Nothing was changed.", action: null, retry: true };
   }
   switch (p.status) {
-    case "ready":
-      return { tone: "success", word: "Ready", action: null,
+    case "ready": {
+      const on = Number(p.numbers_on_profile ?? 0), active = Number(p.numbers_active ?? 0);
+      const numbers = active === 0 ? "No active number yet. Its number goes on the profile once it's assigned."
+        : `${on} of ${active} active ${active === 1 ? "number" : "numbers"} on the profile.`;
+      return { tone: "success", word: "Ready", numbers, action: manage && on < active ? "Put numbers on the profile" : null,
         detail: "Its own messaging profile at Telnyx: texts to the United States only, STOP and START replies name this business, and a daily spend limit." };
+    }
     case "creating":
       return { tone: "neutral", word: "Being made", action: null, detail: "Telnyx is making it. Check again in a minute." };
     case "failed":

@@ -1,6 +1,6 @@
 -- Rollback of sql/zella_messaging_profiles.sql: refuses while any business's profile is recorded (PROFILES_RECORDED:
 -- a rollback never deletes data, DB-4; the profiles live at Telnyx and are removed there first, from the dashboard);
--- otherwise drops the three functions (each only while it is this file's version: ROLLBACK_DRIFT) and the empty table.
+-- otherwise drops the five functions (each only while it is this file's version: ROLLBACK_DRIFT) and the empty table.
 -- Read committed, under the zella_schema_change lock. Safe to run twice.
 begin;
 set local client_min_messages = warning;
@@ -17,7 +17,9 @@ begin
   for f in select * from (values
       ('public.zella_messaging_profile_claim(uuid,uuid)', '2c6440afb443910c18e244a464ebe64d'),
       ('public.zella_messaging_profile_finish(uuid,uuid,uuid,text,text,text)', 'fcdd6bbeeebbc5de13d2188357b681aa'),
-      ('public.zella_messaging_profile_get(uuid,uuid)', '0bf0818369866e7122a4dc0b5b7cd607')) v(sig, want) loop
+      ('public.zella_messaging_profile_get(uuid,uuid)', '291e9acb652a96695b91e8a2378e3893'),
+      ('public.zella_messaging_profile_numbers(uuid,uuid)', 'a8347618ec8becd013b2953d6cbc561d'),
+      ('public.zella_messaging_profile_attached(uuid,uuid,text[])', '8099c3e7971d66bea25155c8a7d3354f')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null then
       if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
         raise exception 'ROLLBACK_DRIFT: % changed since this file; nothing was rolled back', f.sig;
@@ -28,5 +30,7 @@ end $$;
 drop function if exists public.zella_messaging_profile_claim(uuid, uuid);
 drop function if exists public.zella_messaging_profile_finish(uuid, uuid, uuid, text, text, text);
 drop function if exists public.zella_messaging_profile_get(uuid, uuid);
+drop function if exists public.zella_messaging_profile_numbers(uuid, uuid);
+drop function if exists public.zella_messaging_profile_attached(uuid, uuid, text[]);
 drop table if exists public.business_messaging_profiles;
 commit;

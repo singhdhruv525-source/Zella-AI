@@ -21,8 +21,12 @@ export default function TextingProfileCard({ businessId, manage }) {
   async function make() {
     setBusy(true); setSaid("");
     try {
-      const r = await callOwnerFunction("messaging_profile_create", { businessId });
-      setSaid(r?.status === "ready" ? "Made. Its messaging profile is ready." : "Not made. The reason is shown above.");
+      const attach = v.action === "Put numbers on the profile";
+      const r = await callOwnerFunction(attach ? "messaging_numbers_attach" : "messaging_profile_create", { businessId });
+      const missing = [...(r?.numbers_not_found ?? []), ...(r?.numbers_refused ?? [])];
+      setSaid(r?.numbers_error ? r.numbers_error
+        : missing.length ? `${attach ? "Done" : "Made"}, but ${missing.length === 1 ? "1 number wasn't" : `${missing.length} numbers weren't`} put on it at Telnyx. Try again, or check the number at Telnyx.`
+        : attach ? "Done. Its numbers are on the profile." : r?.status === "ready" ? "Made. Its messaging profile is ready." : "Not made. The reason is shown above.");
     } catch (e) { setSaid(`Not made: ${e.message} Nothing was changed.`); }
     finally { setBusy(false); setTick((t) => t + 1); }
   }
@@ -31,6 +35,7 @@ export default function TextingProfileCard({ businessId, manage }) {
       action={v.action && <button type="button" className="owner-secondary-button op-small" onClick={make} disabled={busy}>{busy ? "Making…" : v.action}</button>}>
       <p><Pill tone={v.tone}>{v.word}</Pill></p>
       <p className="op-muted">{v.detail}</p>
+      {v.numbers && <p>{v.numbers}</p>}
       {v.retry && <button type="button" className="owner-secondary-button op-small" onClick={() => { setP(undefined); setTick((t) => t + 1); }}>Try again</button>}
       {said && <p className="op-muted" role="status">{said}</p>}
     </Card>

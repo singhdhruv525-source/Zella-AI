@@ -46,19 +46,28 @@ c2=$(claim "$OWNER" "$BIZ"); C2=$(echo "$c2" | sed -E 's/.*"claim": "([0-9a-f-]+
 [ "$(fin "$C2" ready "'mp_1'")" = ready ] && ok "ready is recorded" || bad "ready"
 v=$(claim "$OWNER" "$BIZ"); [[ "$v" == *'"state": "ready"'* ]] && ok "a ready profile is never claimed again" || bad "ready claim $v"
 [ "$(q "select count(*) from public.audit_logs where business_id = '$BIZ' and action in ('telephony.messaging_profile_ready', 'telephony.messaging_profile_failed')")" = 2 ] && ok "each finish is audited on the business" || bad "audit"
+# the business's numbers on its profile: only its own active numbers, recorded and audited; the read counts them
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BIZ', '+15550170001', 'active'), ('$BIZ', '+15550170002', 'paused'), ('$SHUT', '+15550170003', 'active')" > /dev/null
+v=$(srv "select public.zella_messaging_profile_numbers('$OWNER', '$BIZ')::text")
+[[ "$v" == *'"profile_id": "mp_1"'* && "$v" == *'"to_attach": ["+15550170001"]'* ]] && ok "the numbers to put on the profile: this business's active ones only" || bad "numbers $v"
+v=$(srv "select public.zella_messaging_profile_numbers('$RO', '$BIZ')::text"); [[ "$v" == *NOT_ALLOWED* ]] && ok "only telephony.manage reads the profile id" || bad "ro numbers $v"
+srv "select public.zella_messaging_profile_attached('$OWNER', '$BIZ', array['+15550170001', '+15550170003', '+15550170002'])" > /dev/null
+[ "$(q "select array_to_string(attached_numbers, ',') from public.business_messaging_profiles where business_id = '$BIZ'")" = "+15550170001" ] && ok "only the business's own active numbers are recorded as on its profile" || bad "attached $(q "select attached_numbers from public.business_messaging_profiles")"
+[ "$(q "select count(*) from public.audit_logs where business_id = '$BIZ' and action = 'telephony.messaging_numbers_attached'")" = 1 ] && ok "putting numbers on the profile is audited" || bad "attach audit"
+v=$(srv "select public.zella_messaging_profile_numbers('$OWNER', '$BIZ')::text"); [[ "$v" == *'"to_attach": []'* ]] && ok "an attached number isn't put on again" || bad "to_attach after $v"
 v=$(srv "select public.zella_messaging_profile_get('$RO', '$BIZ')::text")
-[[ "$v" == *'"status": "ready"'* && "$v" != *mp_1* ]] && ok "the read needs businesses.view and shows the state, never the provider id" || bad "get $v"
+[[ "$v" == *'"status": "ready"'* && "$v" != *mp_1* && "$v" == *'"numbers_on_profile": 1'* && "$v" == *'"numbers_active": 1'* ]] && ok "the read needs businesses.view and shows the state and counts, never the provider id" || bad "get $v"
 for role in authenticated anon; do
-  v=$("${P[@]}" -d "$DB" -c "set role $role" -c "select public.zella_messaging_profile_get('$OWNER', '$BIZ')" 2>&1 | tail -1)
+  v=$("${P[@]}" -d "$DB" -c "set role $role" -c "select public.zella_messaging_profile_numbers('$OWNER', '$BIZ')" 2>&1 | tail -1)
   w=$("${P[@]}" -d "$DB" -c "set role $role" -c "select count(*) from public.business_messaging_profiles" 2>&1 | tail -1)
   [[ "$v" == *"permission denied"* && "$w" == *"permission denied"* ]] && ok "$role can't call the functions or read the table" || bad "$role $v $w"
 done
 [ "$(q "select relrowsecurity from pg_class where oid = 'public.business_messaging_profiles'::regclass")" = t ] && ok "row security on (TEN-2)" || bad "rls"
 
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *PROFILES_RECORDED* ]] && [ "$(q "select to_regclass('public.business_messaging_profiles') is not null")" = t ] && ok "the rollback refuses while a profile is recorded (DB-4)" || bad "rb refuse $v"
-q "delete from public.business_messaging_profiles" > /dev/null
+q "delete from public.business_messaging_profiles; delete from public.business_phone_numbers where e164 like '+1555017000%'" > /dev/null
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 \
-  && [ "$(q "select to_regclass('public.business_messaging_profiles') is null and to_regprocedure('public.zella_messaging_profile_claim(uuid,uuid)') is null")" = t ] && ok "rolls back twice, exactly" || bad "rollback"
+  && [ "$(q "select to_regclass('public.business_messaging_profiles') is null and to_regprocedure('public.zella_messaging_profile_claim(uuid,uuid)') is null and to_regprocedure('public.zella_messaging_profile_attached(uuid,uuid,text[])') is null")" = t ] && ok "rolls back twice, exactly" || bad "rollback"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1
 q "create function public.zella_messaging_profile_get(p_actor uuid, p_business uuid) returns jsonb language sql as \$\$ select null::jsonb \$\$" > /dev/null
