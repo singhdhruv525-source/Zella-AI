@@ -6,9 +6,8 @@
 // the same transaction, so nothing is added to the audit here.
 //
 // Recording is off for every business until a Zella Voice owner records legal approval with the caller disclosure line
-// (both empty today, pending legal review, D-27), in English and, beside it, Spanish (owner, 14 Dec 2026). Nothing here
-// changes the live call path: voice-rules and the assistant config don't read the policy yet; connecting them is a
-// separate change that needs its own approval.
+// (both empty today, pending legal review, D-27), in English and, beside it, Spanish (owner, 14 Dec 2026). Once
+// sql/zella_recording_per_plan.sql is applied, the assistant config and the opening follow the policy on every call.
 //
 // Retention periods start at the architecture's values, "pending legal review". The dry run lists what is past its
 // period and deletes nothing. No job is scheduled.

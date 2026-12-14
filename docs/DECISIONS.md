@@ -1599,7 +1599,20 @@ legal switch is turned on in production no new transcript is kept for any busine
 opening says "This is the AI receptionist." / "Le atiende la recepcionista de inteligencia artificial."; (4) a
 withdrawal of the legal approval no longer rewrites each business's own choice to off; (5) Vapi cannot stop a recording
 part way through a call (its live call controls have no such command, checked 14 Dec 2026), so "don't record me" is a
-follow-up: the receptionist offers a callback from a person, and that call's recording and transcript are not kept. (6)
+follow-up: the receptionist offers a callback from a person, and that call's recording and transcript are not kept
+(owner, 14 Dec 2026, option a: while recording is on the receptionist has a do_not_record tool; voice-rules marks the
+call it verified, `zella_call_recording_optout`, bound to the call Zella Voice served this business's assistant to,
+audited with no content; the database then keeps no transcript or recording link for that call whenever its report
+arrives, and removes any already kept, leaving "Not kept. The caller asked not to be recorded."; Vapi's own copy is
+deleted straight away, owner 14 Dec 2026: queued on the Vapi deletion queue with reason `caller_opt_out` once the call
+has ended, sent while `vapi_deletion_live` is on). Also owner, 14 Dec 2026: a caller of an English and Spanish
+business who switches to Spanish part way hears the Spanish opening, with the Spanish recording wording while
+recording is on, and the call goes on in Spanish; the same in reverse ("Same thing should happen"): a caller of a
+Spanish first business that also speaks English who switches to English hears the English opening, with the English
+recording wording while recording is on, and the call goes on in English (the first message stays in the business's primary language: Vapi
+fixes it before the caller speaks); an inbound call that ended before its opening finished (its words at 2 words a
+second, a slow rate on purpose) keeps no recording or transcript, and Vapi's copy is queued for deletion straight away
+(`opening_not_finished`). (6)
 `zella_recording_policy_guard` still only refuses a switch on before the legal approval and the English wording: a
 business's choice is its wish, as with the plan, and `zella_recording_effective` alone decides, including the wording
 for each language (a guard could not, because a later language or wording change would need it to rewrite choices);

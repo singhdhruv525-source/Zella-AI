@@ -1,10 +1,15 @@
--- Undoes sql/zella_recording_per_plan.sql exactly: the trigger and the seven new functions go, and the six replaced
+-- Undoes sql/zella_recording_per_plan.sql exactly: the trigger and the eleven new functions go, and the six replaced
 -- functions come back from zella_function_archive. A replaced function changed after that file is not overwritten
 -- (ROLLBACK_DRIFT, nothing undone). No business data is touched: transcripts already replaced by the "Not kept" line stay
 -- as they are (nothing was kept to bring back). The Spanish wording setting (recording_disclosure_text_es) goes only
 -- when that file added it (its note in the archive) and it is still empty; wording counsel approved and the owner saved
 -- is never deleted: it stays, unread by anything that remains, and is used again if the file is applied again (its
--- before and after values are also in audit_logs). Safe to run twice.
+-- before and after values are also in audit_logs). The table of callers' requests not to be recorded
+-- (call_recording_optouts) goes only while it is empty: a request is never deleted (DB-4); kept, nothing reads it.
+-- The Vapi deletion queue's check on reasons (provider_deletions_reason_check) comes back exactly unless a queued
+-- deletion uses one of the two reasons that file added (caller_opt_out, opening_not_finished): then it is kept, as the
+-- deletion is never dropped (DB-4), and the worker still sends it.
+-- Safe to run twice.
 begin;
 set local client_min_messages = warning;
 do $$ begin
@@ -22,9 +27,9 @@ begin
   for a in select * from public.zella_function_archive where migration = 'zella_recording_per_plan' and signature like 'public.%(%)' loop
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
     -- a function dropped since (v_now null) is drift too: never recreated by the loop below
-    if v_now is distinct from a.definition_md5 and (v_now is null or v_now not in ('2cc00ed075753beeecaf4cd9bca80cfc', 'b4c0ae6fb53cb56800e53590264ac697',
-                                                                 '7de86d2928777381c5bc9f4758229541', '094b114e5a1eb19fc3e6c8e78b28b9e5',
-                                                                 '3afcbcb428b092af5bb5aab69bda972d', 'b248d01bb88cf0b64cfd12d8e96ba9ab')) then
+    if v_now is distinct from a.definition_md5 and (v_now is null or v_now not in ('2cc00ed075753beeecaf4cd9bca80cfc', 'a399adfa1e2d372fa90c24fc6f05abe5',
+                                                                 '8855b416528f1a50618d982fb5ac77cf', '094b114e5a1eb19fc3e6c8e78b28b9e5',
+                                                                 '3afcbcb428b092af5bb5aab69bda972d', '50ae7f5ab6a9ef4e3e2f7d388c0903bb')) then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_recording_per_plan; nothing was undone', a.signature;
     end if;
   end loop;
@@ -46,6 +51,19 @@ drop function if exists public.zella_recording_status(uuid, uuid);
 drop function if exists public.zella_business_recording_status(uuid);
 drop function if exists public.zella_recording_status_body(uuid, boolean);
 drop function if exists public.zella_recording_calls_trg();
+drop function if exists public.zella_call_recording_optout(text, uuid);
+do $$ begin
+  if to_regclass('public.call_recording_optouts') is not null then
+    -- locked before counting and held to commit: a request being saved makes this wait, then it is counted and kept, so
+    -- none can land between the check and the drop (CodeAnt on #826)
+    lock table public.call_recording_optouts in access exclusive mode;
+    if exists (select 1 from public.call_recording_optouts) then
+      raise notice 'KEPT call_recording_optouts: callers'' requests not to be recorded are never deleted by a rollback (DB-4); nothing reads them now';
+    else
+      drop table public.call_recording_optouts;
+    end if;
+  end if;
+end $$;
 do $$ begin
   if to_regprocedure('public.zella_recording_effective(uuid)') is not null
      and (position('zella_recording_in_plan' in pg_get_functiondef('public.zella_recording_effective(uuid)'::regprocedure)) > 0
@@ -57,6 +75,25 @@ do $$ begin
     raise exception 'ROLLBACK_DRIFT: the four argument zella_recording_legal_set still calls the five argument one';
   end if;
 end $$;
+-- the deletion reasons: exactly production's again, unless a deletion uses one of this file's two (kept, DB-4)
+do $$ begin
+  if to_regclass('public.provider_deletions') is not null
+     and (select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = 'public.provider_deletions'::regclass and c.conname = 'provider_deletions_reason_check')
+         = $c$CHECK ((reason = ANY (ARRAY['retention'::text, 'customer_erasure'::text, 'business_deletion'::text, 'caller_opt_out'::text, 'opening_not_finished'::text])))$c$ then
+    -- no deletion with these reasons can be queued between the count and the change
+    lock table public.provider_deletions in share row exclusive mode;
+    if exists (select 1 from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')) then
+      raise notice 'KEPT provider_deletions_reason_check: queued Vapi deletions use caller_opt_out or opening_not_finished; they are never dropped (DB-4)';
+    else
+      alter table public.provider_deletions drop constraint provider_deletions_reason_check;
+      alter table public.provider_deletions add constraint provider_deletions_reason_check
+        check (reason in ('retention', 'customer_erasure', 'business_deletion'));
+    end if;
+  end if;
+end $$;
+drop function if exists public.zella_language_switch_prompt(uuid);
+drop function if exists public.zella_opening_seconds(uuid);
+drop function if exists public.zella_call_opening(uuid, text);
 drop function if exists public.zella_recording_in_plan(uuid);
 drop function if exists public.zella_recording_disclosure_gaps(uuid);
 drop function if exists public.zella_recording_legal_set(uuid, boolean, text, text, text);

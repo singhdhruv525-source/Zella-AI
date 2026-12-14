@@ -19,6 +19,18 @@
 #     wording for every language its receptionist speaks (any other language has none, so it doesn't record); the
 #     Spanish wording is saved with the five argument zella_recording_legal_set, the four argument call leaves it alone,
 #     and nobody writes it directly; the per business reads show the Spanish wording only when the plan includes Spanish;
+#   - a caller who asks not to be recorded (owner, 14 Dec 2026, option a): the do_not_record tool is offered only while
+#     recording is on; zella_call_recording_optout marks only a call this business's assistant was served to (or that is
+#     already recorded for it), never another business's; it is idempotent and audited with no content; a marked call
+#     keeps no transcript or recording link whether the end of call report comes before or after the mark (a short
+#     placeholder stays); an unmarked call is unchanged;
+#   - the platform read says calls follow the policy (live_call_path);
+#   - (owner, 14 Dec 2026) a caller of an English and Spanish business who switches to Spanish hears the Spanish opening,
+#     with the Spanish recording wording only while recording is on, then the call goes on in Spanish (the instruction
+#     is in the assembled config), and the same in reverse: a Spanish first business that also speaks English gets the
+#     English opening when the caller switches to English (owner, "Same thing should happen"); Vapi's own copy of a call whose caller asked not to be recorded, or that ended before
+#     the opening finished, is queued for deletion straight away (nothing is sent while vapi_deletion_live is off); a
+#     call that ended before the opening finished (2 words a second) keeps no transcript or recording link;
 #   - applies twice; the rollback restores every changed definition exactly and runs twice; it removes the Spanish
 #     setting this file added only while it is empty (saved wording is kept).
 set -uo pipefail
@@ -44,8 +56,11 @@ defs() { local f; f=$(q "select md5(string_agg(s || ':' || coalesce(md5(pg_get_f
   'public.zella_recording_legal_set(uuid,boolean,text,text)', 'public.zella_recording_in_plan(uuid)', 'public.zella_recording_calls_trg()',
   'public.zella_recording_status_body(uuid,boolean)', 'public.zella_business_recording_status(uuid)', 'public.zella_recording_status(uuid,uuid)',
   'public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'public.zella_recording_setting_guard()', 'public.zella_recording_policies(uuid)',
-  'public.zella_recording_disclosure_gaps(uuid)']) s")
+  'public.zella_recording_disclosure_gaps(uuid)', 'public.zella_call_recording_optout(text,uuid)', 'public.zella_call_opening(uuid,text)',
+  'public.zella_opening_seconds(uuid)', 'public.zella_language_switch_prompt(uuid)']) s")
+  f="$f:$(q "select md5(pg_get_constraintdef(oid)) from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_reason_check'")"
   # and the Spanish wording setting (owner, 14 Dec 2026): absent before the file
+  f="$f:$(q "select coalesce(to_regclass('public.call_recording_optouts')::text, 'no table')")"
   echo "$f:$(q "select coalesce((select value::text from public.platform_settings where key = 'recording_disclosure_text_es'), 'absent')")"; }
 
 OWNER=e9100000-0000-4000-8000-000000000001; OPS=e9100000-0000-4000-8000-000000000002; SUPPORT=e9100000-0000-4000-8000-000000000003
@@ -82,8 +97,11 @@ ENFR=$(biz "Bistro Lyon" beauty-salon en-US "Ava"); plan "$ENFR" 1 nova
 # owner, 14 Dec 2026: an English business that also speaks Spanish (its plan includes Spanish), and one that also speaks French
 ENES=$(biz "Bistro Bilingue" beauty-salon en-US "Ava"); plan "$ENES" 1 nova en,es
 ENFX=$(biz "Cafe Trois" beauty-salon en-US "Ava"); plan "$ENFX" 1 nova
-q "update public.business_languages set extra_languages = array['es-US'] where business_id = '$ENES';
-   update public.business_languages set extra_languages = array['fr'] where business_id = '$ENFX'" > /dev/null || bad "extra languages"
+# owner, 14 Dec 2026 ("Same thing should happen"): a Spanish first business that also speaks English
+ESEN=$(biz "Salon Madrid" beauty-salon es "Carmen"); plan "$ESEN" 1 nova en,es
+q "update public.business_languages set extra_languages = array['es'] where business_id = '$ENES';
+   update public.business_languages set extra_languages = array['fr'] where business_id = '$ENFX';
+   update public.business_languages set extra_languages = array['en-US'] where business_id = '$ESEN'" > /dev/null || bad "extra languages"
 q "update public.business_languages set greeting = 'Hi, you have reached Saved Greeting Salon. This call is recorded. How can we help?' where business_id = '$SAVD'" > /dev/null
 # a French business with the language list's own French opening (as setup saves it)
 q "update public.business_languages set greeting = (select g ->> 'greeting' from jsonb_array_elements(public.zella_language_catalog()) g where g ->> 'code' = 'fr') where business_id = '$FRNV'" > /dev/null
@@ -194,6 +212,102 @@ q "update public.calls set transcript = 'Removed under the retention policy.', r
 chk "the retention job can still replace an old transcript after a downgrade" "$(col "$CN" "transcript || ' / ' || coalesce(recording_url, 'none')")" "Removed under the retention policy. / none"
 plan "$NOVA" 3 nova
 
+# ---- the caller asks not to be recorded (owner, 14 Dec 2026, option a; D-294)
+ASKED="Not kept. The caller asked not to be recorded."
+optout() { srv "select public.zella_call_recording_optout('$1', '$2')::text"; }
+served() { q "insert into public.assistant_deliveries (business_id, provider_call_id, outcome) values ('$1', '$2', '${3:-served}')" > /dev/null; }
+tools() { q "select coalesce(string_agg(t #>> '{function,name}', ',' order by t #>> '{function,name}'), '') from jsonb_array_elements(public.zella_assistant_config('$1') #> '{assistant,model,tools}') t where t #>> '{function,name}' = 'do_not_record'"; }
+chk "recording on: the assistant has the do_not_record tool" "$(tools "$NOVA")" do_not_record
+chk "recording off: no do_not_record tool" "$(tools "$CORE")" ""
+v=$(q "select t #>> '{function,description}' from jsonb_array_elements(public.zella_assistant_config('$NOVA') #> '{assistant,model,tools}') t where t #>> '{function,name}' = 'do_not_record'")
+[[ "$v" == *"asks not to be recorded"* ]] && ok "the tool says when to use it" || bad "tool description: $v"
+v=$(optout opt-unknown "$NOVA"); [[ "$v" == *'"status": "not_verified"'* && "$v" == *'"ok": false'* ]] && ok "a call this business was never served is refused" || bad "unknown call: $v"
+served "$CADD" opt-other
+v=$(optout opt-other "$NOVA"); [[ "$v" == *not_verified* ]] && ok "another business's call is refused" || bad "other business: $v"
+served "$NOVA" opt-refused not_ready
+v=$(optout opt-refused "$NOVA"); [[ "$v" == *not_verified* ]] && ok "a call that wasn't served this business's assistant is refused" || bad "not served: $v"
+call "$CADD" opt-shared null null > /dev/null; served "$NOVA" test-opt-shared
+v=$(optout test-opt-shared "$NOVA"); [[ "$v" == *not_verified* ]] && ok "a call already recorded for another business is refused" || bad "shared id: $v"
+v=$(optout "" "$NOVA"); [[ "$v" == *not_verified* ]] && ok "no call id: refused" || bad "empty id: $v"
+chk "nothing was marked by the refusals" "$(q "select count(*) from public.call_recording_optouts")" 0
+# the mark during the call, then the end of call report
+served "$NOVA" opt-1
+v=$(optout opt-1 "$NOVA"); [[ "$v" == *'"ok": true'* && "$v" == *'"status": "noted"'* && "$v" == *"call them back"* ]] && ok "a served call is marked, and the receptionist offers a call back" || bad "mark: $v"
+v=$(optout opt-1 "$NOVA"); [[ "$v" == *'"ok": true'* ]] && ok "marking again is fine" || bad "mark again: $v"
+chk "marked once" "$(q "select count(*) from public.call_recording_optouts where provider_call_id = 'opt-1'")" 1
+chk "audited once" "$(q "select count(*) from public.audit_logs where action = 'call.recording_optout' and business_id = '$NOVA'")" 1
+q "insert into public.calls (business_id, direction, status, external_call_id, recording_url, transcript, summary, started_at, ended_at)
+   values ('$NOVA', 'inbound', 'completed', 'opt-1', 'https://recordings.example.com/o1.wav', $LONG, 'Asked about a haircut.', now() - interval '5 minutes', now())" > /dev/null
+chk "report after the mark: no transcript kept" "$(q "select transcript from public.calls where external_call_id = 'opt-1'")" "$ASKED"
+chk "report after the mark: no recording link kept" "$(q "select coalesce(recording_url, 'none') from public.calls where external_call_id = 'opt-1'")" none
+chk "report after the mark: no AI summary queued from it" "$(q "select count(*) from public.call_insights i join public.calls c on c.id = i.call_id where c.external_call_id = 'opt-1'")" 0
+q "update public.calls set transcript = $LONG, recording_url = 'https://recordings.example.com/o1b.wav' where external_call_id = 'opt-1'" > /dev/null
+chk "a report sent again: still nothing kept" "$(q "select transcript || ' / ' || coalesce(recording_url, 'none') from public.calls where external_call_id = 'opt-1'")" "$ASKED / none"
+# the end of call report first, then the mark
+CO2=$(call "$NOVA" opt-2 "'https://recordings.example.com/o2.wav'" "$LONG")
+chk "before the mark the transcript is kept, and its AI summary queued" "$(q "select left(transcript, 20) || ' / ' || (select count(*) from public.call_insights where call_id = '$CO2')::text from public.calls where id = '$CO2'")" "Caller: I would like / 1"
+v=$(optout opt-2 "$NOVA"); [[ "$v" == *not_verified* ]] && ok "a different call id is not this call" || bad "other id: $v"
+v=$(optout test-opt-2 "$NOVA"); [[ "$v" == *'"ok": true'* ]] && ok "a recorded call of this business can be marked" || bad "mark recorded: $v"
+chk "mark after the report: the transcript and the recording link are removed" "$(col "$CO2" "transcript || ' / ' || coalesce(recording_url, 'none')")" "$ASKED / none"
+chk "mark after the report: the waiting AI summary is removed" "$(q "select count(*) from public.call_insights where call_id = '$CO2'")" 0
+chk "mark after the report: the call's status and summary stay" "$(col "$CO2" "status || ' / ' || summary")" "completed / Asked about a haircut."
+# an unmarked call of the same business is unchanged
+CO3=$(call "$NOVA" opt-3 "'https://recordings.example.com/o3.wav'" "$LONG")
+chk "an unmarked call keeps its transcript and recording link" "$(col "$CO3" "left(transcript, 20) || ' / ' || recording_url")" "Caller: I would like / https://recordings.example.com/o3.wav"
+# Vapi's own copy goes straight away once the call has ended (owner, 14 Dec 2026), through the provider deletion queue
+pd() { q "select coalesce(string_agg(reason || ':' || status, ',' order by reason), 'none') from public.provider_deletions where external_id = '$1'"; }
+chk "Vapi's copy of the call marked during it is queued for deletion once it ended" "$(pd opt-1)" "caller_opt_out:queued"
+chk "Vapi's copy of the call marked after its report is queued for deletion" "$(pd test-opt-2)" "caller_opt_out:queued"
+chk "an unmarked call is not queued" "$(pd test-opt-3)" none
+served "$NOVA" opt-live; optout opt-live "$NOVA" > /dev/null
+chk "a call still going on is not queued yet" "$(pd opt-live)" none
+chk "nothing is sent while vapi_deletion_live is off" "$(srv "select public.zella_provider_deletions_claim(20)::text")" "[]"
+v=$(q "insert into public.provider_deletions (provider, object_kind, external_id, reason) values ('vapi', 'call', 'x-bad-reason', 'whatever')"); [[ "$v" == *provider_deletions_reason_check* ]] && ok "the deletion reasons are still checked" || bad "reason check: $v"
+
+# a report and a request not to be recorded at the same moment (CodeAnt on #826): whichever commits first, nothing is kept
+served "$NOVA" race-1; served "$NOVA" race-2
+( "${P[@]}" -d "$DB" -c "begin" -c "insert into public.calls (business_id, direction, status, external_call_id, recording_url, transcript, started_at, ended_at)
+    values ('$NOVA', 'inbound', 'completed', 'race-1', 'https://recordings.example.com/r1.wav', $LONG, now() - interval '5 minutes', now())" -c "select pg_sleep(2.5)" -c "commit" > /dev/null 2>&1 ) &
+racer=$!; sleep 1; optout race-1 "$NOVA" > /dev/null; wait "$racer"
+chk "a request made while the report is being saved: nothing kept" "$(q "select transcript || ' / ' || coalesce(recording_url, 'none') from public.calls where external_call_id = 'race-1'")" "$ASKED / none"
+( "${P[@]}" -d "$DB" -c "begin" -c "set role service_role" -c "select public.zella_call_recording_optout('race-2', '$NOVA')" -c "select pg_sleep(2.5)" -c "commit" > /dev/null 2>&1 ) &
+racer=$!; sleep 1
+q "insert into public.calls (business_id, direction, status, external_call_id, recording_url, transcript, started_at, ended_at)
+   values ('$NOVA', 'inbound', 'completed', 'race-2', 'https://recordings.example.com/r2.wav', $LONG, now() - interval '5 minutes', now())" > /dev/null; wait "$racer"
+chk "a report saved while the request is being saved: nothing kept" "$(q "select transcript || ' / ' || coalesce(recording_url, 'none') from public.calls where external_call_id = 'race-2'")" "$ASKED / none"
+chk "both are queued for deletion at Vapi" "$(pd race-1)$(pd race-2)" "caller_opt_out:queuedcaller_opt_out:queued"
+
+# a call that ended before the opening finished keeps nothing (owner, 14 Dec 2026): the opening at 2 words a second
+chk "the opening's length: $EN_REC at 2 words a second" "$(q "select public.zella_opening_seconds('$NOVA')")" 14
+short() { # business, id, seconds, direction
+  q "insert into public.calls (business_id, direction, status, external_call_id, recording_url, transcript, started_at, ended_at, duration_seconds)
+     values ('$1', '${4:-inbound}', 'completed', '$2', 'https://recordings.example.com/$2.wav', $LONG, now() - interval '$3 seconds', now(), $3) returning id" | head -1; }
+CS1=$(short "$NOVA" short-1 10)
+chk "a 10 second call (opening 14 seconds): no transcript or recording link kept" "$(col "$CS1" "transcript || ' / ' || coalesce(recording_url, 'none')")" "Not kept. The call ended before the opening finished. / none"
+chk "its Vapi copy is queued for deletion straight away" "$(pd short-1)" "opening_not_finished:queued"
+chk "no AI summary from it" "$(q "select count(*) from public.call_insights where call_id = '$CS1'")" 0
+CS2=$(short "$NOVA" short-2 14)
+chk "a call as long as the opening keeps its transcript" "$(col "$CS2" "left(transcript, 20)")" "Caller: I would like"
+chk "and is not queued" "$(pd short-2)" none
+CS3=$(short "$NOVA" short-3 5 outbound)
+chk "a call Zella Voice placed is not measured against the inbound opening" "$(col "$CS3" "left(transcript, 20)")" "Caller: I would like"
+CS4=$(q "insert into public.calls (business_id, direction, status, external_call_id, transcript, started_at) values ('$NOVA', 'inbound', 'answered', 'short-4', $LONG, now() - interval '3 seconds') returning id" | head -1)
+chk "a call still going on is not cut short" "$(col "$CS4" "left(transcript, 20)")" "Caller: I would like"
+q "update public.calls set ended_at = now(), duration_seconds = 6, status = 'completed' where id = '$CS4'" > /dev/null
+chk "when it ends 6 seconds in, nothing is kept" "$(col "$CS4" "transcript || ' / ' || coalesce(recording_url, 'none')")" "Not kept. The call ended before the opening finished. / none"
+CS5=$(q "insert into public.calls (business_id, direction, status, external_call_id, transcript, ended_at) values ('$NOVA', 'inbound', 'completed', 'short-5', $LONG, now()) returning id" | head -1)
+chk "a call of unknown length keeps its transcript" "$(col "$CS5" "left(transcript, 20)")" "Caller: I would like"
+v=$(q "select string_agg(new_data::text || coalesce(old_data::text, ''), ' ') from public.audit_logs where action = 'call.recording_optout'")
+[[ "$v" != *Caller* && "$v" != *recordings.example.com* && "$v" != *haircut* ]] && ok "the audit has no call content" || bad "audit content: $v"
+chk "the audit says what happened" "$(q "select string_agg((new_data ->> 'removed_from_call') , ',' order by created_at) from public.audit_logs where action = 'call.recording_optout' and new_data ->> 'provider_call_id' in ('opt-1', 'test-opt-2')")" "false,true"
+for role in authenticated anon; do
+  v=$("${P[@]}" -d "$DB" -c "set role $role" -c "select public.zella_call_recording_optout('opt-1', '$NOVA')" 2>&1 | tail -1)
+  [[ "$v" == *"permission denied"* ]] && ok "$role can't mark a call" || bad "$role optout $v"
+  v=$("${P[@]}" -d "$DB" -c "set role $role" -c "select count(*) from public.call_recording_optouts" 2>&1 | tail -1)
+  [[ "$v" == *"permission denied"* ]] && ok "$role can't read the marks" || bad "$role marks $v"
+done
+chk "the platform read says calls follow the policy" "$(srv "select public.zella_recording_policies('$OPS') ->> 'live_call_path'")" true
+
 # ---- legal approval
 approve false
 chk "legal approval withdrawn: nobody records" "$(eff "$NOVA")$(eff "$CADD")$(eff "$DENT")" fff
@@ -237,6 +351,28 @@ v=$(srv "select public.zella_recording_status('$OPS', '$ENES')::text")
 [[ "$v" == *'"reason": "no_disclosure_for_language"'* && "$v" == *'"languages_without_disclosure": ["es"]'* && "$v" == *'"disclosure_es": ""'* ]] \
   && ok "the admin read says why: no Spanish wording" || bad "admin ENES $v"
 chk "the Spanish wording saved again" "$(approve_es "$ES_SAY")" "$ES_SAY"
+# a caller who switches to Spanish part way (owner, 14 Dec 2026): the Spanish opening, then the call goes on in Spanish
+prompt() { q "select public.zella_assistant_config('$1') #>> '{assistant,model,messages,0,content}'"; }
+ES_SWITCH="Gracias por llamar a Bistro Bilingue. Le atiende Ava, recepcionista de inteligencia artificial. $ES_SAY ¿En qué puedo ayudarle hoy?"
+v=$(prompt "$ENES"); [[ "$v" == *"say exactly this once: \"$ES_SWITCH\" Then carry on in Spanish"* ]] && ok "English and Spanish business: the switch to Spanish says the Spanish opening with the Spanish recording wording" || bad "switch prompt: ${v: -700}"
+v=$(prompt "$NOVA"); [[ "$v" != *"Gracias por llamar"* && "$v" != *"$ES_SAY"* ]] && ok "an English only business has no Spanish opening" || bad "english only prompt has Spanish"
+v=$(prompt "$ESNV"); [[ "$v" != *"switches to Spanish"* ]] && ok "a Spanish business already opens in Spanish: no switch line" || bad "spanish business switch"
+srv "select public.zella_recording_policy_set('$OPS', '$ENES', false, 'Off for the switch test')" > /dev/null
+v=$(prompt "$ENES"); [[ "$v" == *"Gracias por llamar a Bistro Bilingue. Le atiende Ava, recepcionista de inteligencia artificial. ¿En qué puedo ayudarle hoy?"* && "$v" != *"$ES_SAY"* ]] \
+  && ok "recording off: the Spanish opening without any recording wording" || bad "switch prompt off: ${v: -400}"
+q "delete from public.business_recording_policies where business_id = '$ENES'" > /dev/null
+chk "the switch test put the business back on" "$(eff "$ENES")" t
+# the same in reverse (owner, "Same thing should happen"): a Spanish first business whose caller switches to English
+EN_SWITCH="Thank you for calling Salon Madrid. This is Carmen, the AI receptionist. $EN_SAY How may I assist you today?"
+chk "a Spanish first business that also speaks English records" "$(eff "$ESEN")" t
+v=$(prompt "$ESEN"); [[ "$v" == *"If the caller switches to English after the opening, before going on in English say exactly this once: \"$EN_SWITCH\" Then carry on in English"* && "$v" != *"switches to Spanish"* ]] \
+  && ok "Spanish and English business: the switch to English says the English opening with the English recording wording" || bad "english switch prompt: ${v: -700}"
+srv "select public.zella_recording_policy_set('$OPS', '$ESEN', false, 'Off for the switch test')" > /dev/null
+v=$(prompt "$ESEN"); [[ "$v" == *"\"Thank you for calling Salon Madrid. This is Carmen, the AI receptionist. How may I assist you today?\" Then carry on in English"* && "$v" != *"$EN_SAY"* ]] \
+  && ok "recording off: the English opening without any recording wording" || bad "english switch prompt off: ${v: -400}"
+q "delete from public.business_recording_policies where business_id = '$ESEN'" > /dev/null
+v=$(prompt "$ESNV"); [[ "$v" != *"switches to English"* && "$v" != *"switches to Spanish"* ]] && ok "a Spanish only business has no switch line" || bad "spanish only switch"
+v=$(prompt "$ENES"); [[ "$v" == *"switches to Spanish"* && "$v" != *"switches to English"* ]] && ok "the English first business still gets only the Spanish line" || bad "english first after reverse"
 chk "the audit keeps the Spanish wording before and after" \
   "$(q "select (old_data ->> 'disclosure_es') || ' / ' || (new_data ->> 'disclosure_es') from public.audit_logs where action = 'platform.recording_legal_set' order by created_at desc limit 1")" " / $ES_SAY"
 for stmt in "update public.platform_settings set value = '\"Grabamos.\"'::jsonb where key = 'recording_disclosure_text_es'" \
@@ -295,15 +431,30 @@ chk "the test put the function back" "$(defs)" "$pre"
 chk "the Spanish wording cleared before the rollback" "$(approve_es "")" ""
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back again" || bad "second rollback: $(echo "$out" | grep -m1 ERROR)"
+chk "the rollback keeps the callers' requests not to be recorded (DB-4)" "$(q "select count(*) from public.call_recording_optouts")" 5
+q "drop table public.call_recording_optouts" > /dev/null
+chk "the rollback keeps the deletion reasons while a deletion uses them (DB-4)" "$(q "select count(*) from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')")" 6
+q "delete from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')" > /dev/null
+out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back once they are gone" || bad "rollback after deletions: $(echo "$out" | grep -m1 ERROR)"
 chk "after the rollback every definition is exactly as before" "$(defs)" "$base"
 chk "after the rollback the archive is empty for this file" "$(q "select count(*) from public.zella_function_archive where migration = 'zella_recording_per_plan'")" 0
 out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && [ "$(defs)" = "$d1" ] && ok "applies again after the rollback" || bad "reapply: $(echo "$out" | grep -m1 ERROR)"
 # saved Spanish wording is never deleted by the rollback: the setting stays (nothing that remains reads it), all else exact
 approve_es "$ES_SAY" > /dev/null
+chk "a new copy has no marks" "$(q "select count(*) from public.call_recording_optouts")" 0
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back with Spanish wording saved" || bad "rollback with wording: $(echo "$out" | grep -m1 ERROR)"
 chk "the rollback keeps saved Spanish wording, every definition exact" "$(defs)" "${base%:absent}:\"$ES_SAY\""
 q "select set_config('zella.recording_legal', 'on', false); delete from public.platform_settings where key = 'recording_disclosure_text_es'" > /dev/null
 chk "with that setting removed by hand, exactly as before" "$(defs)" "$base"
+
+# a caller's request committed while the rollback waits is seen and kept, never dropped with the table (CodeAnt on #826)
+"${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 || bad "reapply for the in flight check"
+( "${P[@]}" -d "$DB" -c "begin" -c "insert into public.call_recording_optouts (business_id, provider_call_id) values ('$NOVA', 'in-flight-1')" -c "select pg_sleep(2.5)" -c "commit" > /dev/null 2>&1 ) &
+inflight=$!; sleep 1
+"$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1 || bad "rollback with a request in flight"
+wait "$inflight"
+chk "a request committed while the rollback waits is kept" "$(q "select count(*) from public.call_recording_optouts where provider_call_id = 'in-flight-1'")" 1
+q "drop table if exists public.call_recording_optouts" > /dev/null
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

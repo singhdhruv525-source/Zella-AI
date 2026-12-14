@@ -35,3 +35,10 @@ test("a withdrawal keeps both saved wordings", () => {
   assert.deepEqual(legalPayload(legalDialog(both, false), both, "Withdrawn"),
     { approved: false, disclosure: both.disclosure, disclosureEs: both.disclosure_es, reason: "Withdrawn", confirm: "APPROVED" });
 });
+
+test("the phone assistant line says calls follow the policy once the database says so", async () => {
+  const { phoneAssistantLine } = await import("../src/settings/panels/recordingWording.js");
+  assert.equal(phoneAssistantLine({ live_call_path: true }),
+    "Calls follow this policy. A call is recorded, and its transcript kept, only with legal approval, a plan that includes call recording, the business's own choice, and approved wording for every language its AI receptionist speaks. A caller who asks not to be recorded has nothing of that call kept.");
+  assert.match(phoneAssistantLine({ live_call_path: false }), /^Doesn't read this policy yet\./);
+});
