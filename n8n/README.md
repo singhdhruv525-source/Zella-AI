@@ -119,6 +119,13 @@ Run `sql/zella_outbound_calls.sql` (needs `zella_followups.sql` and the callback
 - Calling hours, do-not-contact and attempt limits apply as before. A person who cannot be called (opted out, no number) moves to a text, then an email.
 - A bad phone number is recorded as a failed attempt. A refused Vapi request counts as a failed attempt, so the normal retry rules apply.
 - The Vapi box ships with **no credential**; add the Vapi key by hand when going live.
+- **Each business's own assistant and number (D-276, built, not applied: `sql/zella_dedicated_receptionist_outbound.sql`).**
+  With `dedicated_receptionist_live` on, a business in the pilot gets `mode: 'dedicated'`: its own saved assistant, one
+  of its own active numbers (the number the original call came in on, else its oldest; never a paused one) and the
+  saved prompt's variables; the Plan adds the call's own variables and `zella_direction: 'outbound'`. While its
+  assistant isn't in step with its settings the database holds the item (15 minutes, no attempt used; the
+  overdue-callback alerts bring in a person) and never hands it out; the Plan also refuses a dedicated item missing
+  either id. Never the shared assistant or another business's number. With the switch off nothing changes.
 - The result of a call is handled by **Call Results** (`workflows/zella-call-results.json`, webhook `/webhook/zella/vapi`, protected by the same `X-Zella-Secret`). It runs only when a call ends. Since voice reliability phase 2 the assistant's server URL is the `voice-rules` edge function (it has to answer transfer requests, which this webhook can't); Call Results uses the same parsing code and stays as a fallback. Every Vapi-facing webhook (Brain Tools, Call Results, Voice Rules, Assistant Tools, Appointment Booking) now checks Vapi's HMAC signature in the database before anything else (`sql/zella_vapi_auth.sql`); Vapi must send both its credential and the `X-Zella-Secret` header.
 - It reads `zella_source` and `zella_id` from the call's metadata and records the outcome (answered, no answer, busy, voicemail, bad number, failed). A callback that connects is marked contacted. A follow-up task where the customer spoke goes to "wants a callback" for staff unless the assistant returns a clear outcome (rescheduled, declined). A report received twice is ignored.
 - **Stuck-call sweep:** a call placed but with no report after 45 minutes is freed and counted as a failed attempt (`zella_sweep_stuck_calls`, runs every 5 minutes in Supabase, no n8n runs). The 13 timed jobs now include it.
