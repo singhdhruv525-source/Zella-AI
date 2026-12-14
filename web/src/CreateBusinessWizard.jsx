@@ -30,6 +30,7 @@ import LocationsStep from "./wizard/LocationsStep";
 import { api as locationsApi } from "./business/locationsApi";
 import { locationsAfterRead, locationsNotice, locationsStepShown, locationsStepState } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
+import { fallbackSaved } from "./wizard/fallback.js";
 import { agreedRows, doneCount, finishBlockers, liveUpdateWords, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
@@ -653,7 +654,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const checks = businessId ? agreedRows(reviewRows(persisted, industries, persistedConfig, docsReady).rows, progress) : [];
   const failedSteps = new Set(checks.filter((r) => r.state === "failed").map((r) => r.key));
   const groups = railGroups(STEPS, progress, step, Boolean(businessId), failedSteps);
-  const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus });
+  const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus, fallback: fallbackSaved(persisted.integrations) });
   const headerSaved = saving ? "Saving…" : saveFailed ? savedHeader(saveFailed) : liveUpdateWords(persisted.liveSyncPending) || savedWords(savedAt, now);
   const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeOf(persisted, planStatus, savedKeys)]]?.label);
   const call = callPreview({

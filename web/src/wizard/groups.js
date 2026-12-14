@@ -68,10 +68,11 @@ export function agreedRows(rows, progress) {
 }
 
 // Why Finish is disabled, in the order to fix it; step: the step key that fixes it, or null
-export function finishBlockers({ ownerEmail, docsReady, dirty, planStatus }) {
+export function finishBlockers({ ownerEmail, docsReady, dirty, planStatus, fallback }) {
   const out = [];
   if (!ownerEmail) out.push({ text: "Add the owner's email.", step: "owner" });
   if (!docsReady) out.push({ text: "Upload the required documents.", step: "owner" });
+  if (fallback === false) out.push({ text: "Save the fallback number.", step: "integrations" });
   if (dirty) out.push({ text: "Save or discard the changes on this step.", step: null });
   if (!planStatus || planStatus.state === "loading") out.push({ text: "Checking the saved plan…", step: null });
   else if (planStatus.state === "error") out.push({ text: "The saved plan couldn't be checked.", step: "plan" });

@@ -3,6 +3,7 @@
 import { automationDefaultsFor } from "../industryAutomations";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "../onboardingConfig";
 import { voiceSummary } from "../settings/voiceChoices";
+import { fallbackSaved } from "./fallback.js";
 import { DAYS, DEFAULT_AUTOMATIONS, SPAM_DEFAULTS, TERM_FALLBACKS, emptyHours } from "./options";
 
 export function emptySetup() {
@@ -268,6 +269,9 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
       detail: `${r.name}, voice ${voice?.state === "error" ? (r.voiceId ? "saved, list unavailable" : "not checked, list unavailable") : voice?.state === "ok" ? voiceSummary(r.voiceId, voice.data) : "checking…"}, ${r.faqs.length} FAQs, ${r.capabilities.length} abilities` },
     { key: "integrations", title: "Phone and integrations", ok: true,
       detail: `${setup.integrations.phone.mode === "new_number" ? "New Zella Voice number" : `Call forwarding from ${setup.integrations.phone.existingNumber || "number not set"}`}, ${({ google: "Google Calendar", outlook: "Outlook Calendar" })[setup.integrations.calendar] ?? "no calendar yet"}, leads ${leads.length ? leads.join(", ") : "none"}` },
+    { key: "integrations", title: "Fallback number", ok: fallbackSaved(setup.integrations), required: true,
+      detail: fallbackSaved(setup.integrations) ? setup.integrations.fallbackNumber
+        : "Not saved. Where calls go when the AI receptionist can't take them (Phone and integrations)" },
     { key: "integrations", title: "Spam protection", ok: true,
       detail: !setup.spamAvailable ? "Not set up on Zella Voice yet" : setup.spam.enabled ? `On, suspicious callers ${setup.spam.call_screening === "screen" ? "screened" : "flagged"}` : "Off (platform rules still apply)" },
     { key: "automations", title: "Automations", ok: true, detail: `${enabledAutomations} turned on (paused until go live)` },
