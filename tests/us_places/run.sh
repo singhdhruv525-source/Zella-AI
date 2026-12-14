@@ -94,6 +94,19 @@ chk "no state saves (the state is optional)" "$(change "$US" "Example Austin Den
 chk "signed in people can't run the list" "$(role_can authenticated)" "f"
 chk "the public can't run the list" "$(role_can anon)" "f"
 
+# CodeAnt on #831: with its archive row gone, a save edited since that still uses the list must not lose it
+after_def=$(save_def)
+q "create table public._zusp_keep as select * from public.zella_function_archive where migration = 'zella_us_places';
+   delete from public.zella_function_archive where migration = 'zella_us_places'" > /dev/null
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)'::regprocedure),
+     'the United States only at launch', 'the United States only at launch (edited)'); end \$\$" > /dev/null
+out=$("${P[@]}" -f "$RB" 2>&1)
+case "$out" in *ROLLBACK_DRIFT*) ok "rollback stops when an edited save still uses the list";; *) bad "rollback stops when an edited save still uses the list (got: ${out:0:160})";; esac
+chk "the list is kept for it" "$(q "select to_regprocedure('public.zella_launch_place_problem(text, text, text)') is not null")" "t"
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)'::regprocedure),
+     'the United States only at launch (edited)', 'the United States only at launch'); end \$\$;
+   insert into public.zella_function_archive select * from public._zusp_keep; drop table public._zusp_keep" > /dev/null
+chk "the test put the save back" "$(save_def)" "$after_def"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"
