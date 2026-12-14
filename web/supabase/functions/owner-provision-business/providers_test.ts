@@ -72,7 +72,7 @@ const request = (d: ReturnType<typeof db>, kind = "purchase", e164 = "+141555501
   run(d, "number_order_request", { kind, e164, reason: "New front desk line", confirm: CONFIRM_WORD[kind], key: KEY }) as Promise<{ order: Json }>;
 
 Deno.test("every provider action needs a permission index.ts checks", () => {
-  assertEquals(Object.keys(PROVIDER_PERMISSIONS).sort(), ["number_order_cancel", "number_order_decide", "number_order_request", "number_order_resolve", "number_search", "provider_errors", "provider_overview"]);
+  assertEquals(Object.keys(PROVIDER_PERMISSIONS).sort(), ["messaging_profile_create", "messaging_profile_get", "number_order_cancel", "number_order_decide", "number_order_request", "number_order_resolve", "number_search", "provider_errors", "provider_overview"]);
   // the owner or the partner decides, whatever their admin role; the database checks it (sql/zella_number_order_approvers.sql)
   assertEquals(PROVIDER_PERMISSIONS.number_order_decide, "businesses.view");
   assertEquals(PROVIDER_PERMISSIONS.number_order_resolve, "businesses.view");
@@ -271,6 +271,101 @@ Deno.test("the overview never returns a key", async () => {
   const s = JSON.stringify(o);
   assert(!s.includes("test-telnyx") && !s.includes("test-vapi") && !s.includes("cred_test"));
   assertEquals((o as Json).connected, true);
+});
+
+
+// ---- each business's own messaging profile (owner, 14 Dec 2026), against the fake Telnyx ----
+function pdb(opts: { enabled?: boolean; state?: Json } = {}) {
+  const calls: [string, Json][] = [];
+  let row: Json = opts.state ?? { status: "none", profile_id: null };
+  const admin = {
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { value: opts.enabled ?? true }, error: null }) }) }) }),
+    rpc: async (fn: string, args: Json) => {
+      calls.push([fn, args]);
+      if (fn === "zella_messaging_profile_claim") {
+        if (row.status === "ready") return { data: { state: "ready" }, error: null };
+        row = { ...row, status: "creating", claim: "claim-1" };
+        return { data: { state: "claimed", claim: "claim-1", business_name: "Rivera Plumbing", profile_id: row.profile_id }, error: null };
+      }
+      if (fn === "zella_messaging_profile_finish") {
+        row = { ...row, status: args.p_outcome, profile_id: args.p_profile_id ?? row.profile_id, error: args.p_error };
+        return { data: { status: row.status, error: row.error }, error: null };
+      }
+      if (fn === "zella_messaging_profile_get") return { data: row.status === "none" ? null : { status: row.status, error: row.error ?? null }, error: null };
+      return { data: null, error: { message: "unexpected " + fn } };
+    },
+  } as unknown as SupabaseClient;
+  return { admin, calls, row: () => row };
+}
+const BIZ = "b1000000-0000-4000-8000-000000000001";
+const createProfile = (d: ReturnType<typeof pdb>, e = env()) =>
+  providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: e, fetch: onlyFake, timeoutMs: 2000 }).handlers.messaging_profile_create() as Promise<Json>;
+
+Deno.test("messaging profile: without the Telnyx key or with number orders off nothing is sent or recorded", async () => {
+  reset(); let d = pdb();
+  let err = await assertRejects(() => createProfile(d, env({ TELNYX_API_KEY: "" })), InputError);
+  assertEquals((err as InputError).status, 409); assertEquals([seen.length, d.calls.length], [0, 0]);
+  d = pdb({ enabled: false });
+  err = await assertRejects(() => createProfile(d), InputError);
+  assertEquals(err.message, ORDERS_OFF); assertEquals([seen.length, d.calls.length], [0, 0]);
+});
+
+Deno.test("messaging profile: made once at Telnyx, US only, its own spend limit, STOP and START replies naming the business", async () => {
+  reset(); const d = pdb();
+  answer = (m, p) => m === "POST" && p === "/telnyx/messaging_profiles" ? Response.json({ data: { id: "mp_1" } }, { status: 200 })
+    : m === "GET" ? Response.json({ data: [] }) : Response.json({ data: { id: "ar" } }, { status: 200 });
+  const out = await createProfile(d);
+  assertEquals(out.status, "ready", String(d.row().error));
+  const made = seen.filter((s) => s.method === "POST" && s.path === "/telnyx/messaging_profiles");
+  assertEquals(made.length, 1);
+  const b = made[0].body as Json;
+  assertEquals([b.whitelisted_destinations, b.daily_spend_limit_enabled, b.number_pool_settings ?? null, b.smart_encoding, b.webhook_api_version],
+    [["US"], true, null, false, "2"]);
+  assert(String(b.name).includes("Rivera Plumbing"));
+  const replies = seen.filter((s) => s.path === "/telnyx/messaging_profiles/mp_1/autoresp_configs" && s.method === "POST").map((s) => s.body as Json);
+  assertEquals(replies.map((r) => r.op).sort(), ["start", "stop"]);
+  for (const r of replies) { assert(String(r.resp_text).startsWith("Rivera Plumbing: "), String(r.resp_text)); assertEquals(r.country_code, "US"); assert(String(r.resp_text).length <= 160); }
+  assert((replies.find((r) => r.op === "stop")!.keywords as string[]).includes("STOP"));
+  assertEquals(d.row().profile_id, "mp_1");
+  for (const s of seen) assertEquals(s.auth, "Bearer test-telnyx");
+});
+
+Deno.test("messaging profile: a ready one is never made again", async () => {
+  reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" } });
+  const out = await createProfile(d);
+  assertEquals(out.status, "ready"); assertEquals(seen.length, 0);
+});
+
+Deno.test("messaging profile: replies refused is failed with the profile kept; the retry adds only what's missing, never a second profile", async () => {
+  reset(); const d = pdb();
+  answer = (m, p) => m === "POST" && p === "/telnyx/messaging_profiles" ? Response.json({ data: { id: "mp_2" } })
+    : m === "GET" ? Response.json({ data: [] }) : Response.json({ errors: [{ detail: "rule rejected" }] }, { status: 400 });
+  const out = await createProfile(d);
+  assertEquals(out.status, "failed"); assertEquals(d.row().profile_id, "mp_2");
+  reset();
+  answer = (m) => m === "GET" ? Response.json({ data: [{ op: "stop", keywords: ["STOP"] }] }) : Response.json({ data: { id: "ar" } });
+  const again = await createProfile(d);
+  assertEquals(again.status, "ready");
+  assertEquals(seen.filter((s) => s.path === "/telnyx/messaging_profiles" && s.method === "POST").length, 0);
+  assertEquals(seen.filter((s) => s.method === "POST").map((s) => (s.body as Json).op), ["start"]);
+});
+
+Deno.test("messaging profile: Telnyx refusing or not answering is failed, in words; nothing claimed is left open", async () => {
+  reset(); let d = pdb();
+  answer = () => Response.json({ errors: [{ detail: "bad request" }] }, { status: 422 });
+  let out = await createProfile(d);
+  assertEquals(out.status, "failed"); assert(String(d.row().error).includes("Telnyx refused"));
+  reset(); d = pdb();
+  answer = () => new Promise<Response>((r) => setTimeout(() => r(Response.json({})), 400));
+  out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake, timeoutMs: 100 }).handlers.messaging_profile_create() as Json;
+  assertEquals(out.status, "failed"); assert(String(d.row().error).includes("Check the Telnyx portal"), String(d.row().error));
+  await new Promise((r) => setTimeout(r, 450));
+});
+
+Deno.test("messaging profile: the read needs no keys and never calls Telnyx", async () => {
+  reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" } });
+  const out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "read_only_admin", { env: env({ TELNYX_API_KEY: "" }), fetch: onlyFake }).handlers.messaging_profile_get() as Json;
+  assertEquals(out.status, "ready"); assertEquals(seen.length, 0); assert(!JSON.stringify(out).includes("mp_1"));
 });
 
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });

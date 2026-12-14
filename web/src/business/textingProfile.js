@@ -1,0 +1,20 @@
+// A business's own Telnyx messaging profile in words (owner, 14 Dec 2026: each business has its own, made from the
+// dashboard, so a STOP to one business never blocks another). Pure: tested in tests/textingProfile.test.mjs.
+export function textingProfileView(p, { manage = false } = {}) {
+  if (!p || typeof p.status !== "string") {
+    return { tone: "neutral", word: "Couldn't check", detail: "The texting profile couldn't be read. Nothing was changed.", action: null, retry: true };
+  }
+  switch (p.status) {
+    case "ready":
+      return { tone: "success", word: "Ready", action: null,
+        detail: "Its own messaging profile at Telnyx: texts to the United States only, STOP and START replies name this business, and a daily spend limit." };
+    case "creating":
+      return { tone: "neutral", word: "Being made", action: null, detail: "Telnyx is making it. Check again in a minute." };
+    case "failed":
+      return { tone: "danger", word: "Not made", action: manage ? "Try again" : null,
+        detail: `${p.error || "Telnyx didn't finish it."} Trying again finishes the same profile; it never makes a second one.` };
+    default:
+      return { tone: "neutral", word: "Not made yet", action: manage ? "Create messaging profile" : null,
+        detail: "Texts from this business need its own messaging profile. Nothing is texted until texting is switched on." };
+  }
+}

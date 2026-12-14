@@ -25,6 +25,8 @@ export const PROVIDER_PERMISSIONS: Record<string, string> = {
   number_order_cancel: "telephony.manage",
   number_order_resolve: "businesses.view",
   provider_errors: "telephony.manage",
+  messaging_profile_create: "telephony.manage",   // each business's own Telnyx messaging profile (owner, 14 Dec 2026)
+  messaging_profile_get: "businesses.view",
 };
 
 export const NOT_CONNECTED = "Not connected yet. Buying and releasing numbers starts once the Telnyx and Vapi keys are added and a Zella Voice owner switches number orders on.";
@@ -32,6 +34,19 @@ export const ORDERS_OFF = "Number orders are switched off. A Zella Voice owner s
 // What the admin types to confirm. The server checks it too, so a script can't skip it.
 export const CONFIRM_WORD: Record<string, string> = { purchase: "BUY", release: "RELEASE" };
 export const PROVIDER_TIMEOUT_MS = 10_000;
+export const TELNYX_NOT_CONNECTED = "Not connected yet. The Telnyx key isn't added on the server.";
+
+// The keyword replies on a business's own profile (COM-7: every text names the business; NN-8: STOP stays STOP). HELP
+// is answered by Zella Voice itself (zella_inbound_replies: a help task for the business), so Telnyx isn't given one.
+export function keywordReplies(businessName: string) {
+  const name = businessName.trim().slice(0, 40) || "This business";
+  return [
+    { op: "stop", keywords: ["STOP"], resp_text: `${name}: you're unsubscribed and won't get more texts from this number. Reply START to resubscribe.`, country_code: "US" },
+    { op: "start", keywords: ["START"], resp_text: `${name}: you're subscribed again. Reply STOP to unsubscribe.`, country_code: "US" },
+  ];
+}
+// A new profile's first daily spend limit, in dollars, until the plans set it (owner's 2x rule, not built yet).
+const FIRST_DAILY_LIMIT = "1.00";
 
 const DEFAULT_TELNYX = "https://api.telnyx.com/v2";
 const DEFAULT_VAPI = "https://api.vapi.ai";
@@ -318,8 +333,53 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return out;
   };
 
+  // ---- each business's own messaging profile: a STOP to one business never blocks another (Telnyx keeps opt-outs per
+  // profile). Claim in the database, make or finish it at Telnyx, record ready or failed. A profile already made is
+  // finished, never made twice; a lost answer is failed with what to check, never retried here.
+  const messaging_profile_create = async () => {
+    const business = text(fields.businessId, 40);
+    if (!/^[0-9a-f-]{36}$/i.test(business)) throw new InputError("Choose a business first.");
+    if (!cfg.telnyxKey) throw new InputError(TELNYX_NOT_CONNECTED, 409);
+    if (!(await enabled())) throw new InputError(ORDERS_OFF, 409);
+    const c = await rpc("zella_messaging_profile_claim", { p_actor: userId, p_business: business });
+    if (c.state === "ready") return { status: "ready" };
+    let profile = clip(c.profile_id, 100);
+    const finish = (outcome: "ready" | "failed", error: string | null) => rpc("zella_messaging_profile_finish", {
+      p_actor: userId, p_business: business, p_claim: c.claim, p_outcome: outcome, p_profile_id: profile, p_error: error });
+    try {
+      if (!profile) {
+        const r = await send("telnyx", "/messaging_profiles", { method: "POST", body: JSON.stringify({
+          name: `Zella Voice: ${String(c.business_name ?? "").slice(0, 60)}`, enabled: true, whitelisted_destinations: ["US"],
+          webhook_api_version: "2", number_pool_settings: null, url_shortener_settings: null, mobile_only: false,
+          smart_encoding: false, mms_fall_back_to_sms: false, mms_transcoding: false,
+          daily_spend_limit_enabled: true, daily_spend_limit: FIRST_DAILY_LIMIT }) });
+        if (!r.ok || r.unreadable) return await finish("failed", `Telnyx refused the profile (${providerMessage(r.body, r.status)})`);
+        profile = clip((r.body.data as Json | undefined)?.id, 100);
+        if (!profile) return await finish("failed", "Telnyx made no profile id. Check the Telnyx portal, then try again.");
+      }
+      // only the replies not there yet (a retry after a failure adds what's missing)
+      const have = await send("telnyx", `/messaging_profiles/${encodeURIComponent(profile)}/autoresp_configs`);
+      const ops = new Set((Array.isArray(have.body.data) ? have.body.data as Json[] : []).map((x) => x.op));
+      for (const reply of keywordReplies(String(c.business_name ?? ""))) {
+        if (ops.has(reply.op)) continue;
+        const r = await send("telnyx", `/messaging_profiles/${encodeURIComponent(profile)}/autoresp_configs`, { method: "POST", body: JSON.stringify(reply) });
+        if (!r.ok) return await finish("failed", `Telnyx refused the ${reply.op.toUpperCase()} reply (${providerMessage(r.body, r.status)})`);
+      }
+      return await finish("ready", null);
+    } catch (e) {
+      if (!(e instanceof ProviderLost)) throw e;
+      return await finish("failed", `${e.message}. Check the Telnyx portal for a profile named Zella Voice: ${String(c.business_name ?? "")}, then try again.`);
+    }
+  };
+  const messaging_profile_get = async () => {
+    const business = text(fields.businessId, 40);
+    if (!/^[0-9a-f-]{36}$/i.test(business)) throw new InputError("Choose a business first.");
+    return (await rpc("zella_messaging_profile_get", { p_actor: userId, p_business: business })) ?? { status: "none" };
+  };
+
   const handlers: Record<string, () => Promise<unknown>> = {
     provider_overview, number_search, number_order_request, number_order_decide, number_order_cancel, number_order_resolve, provider_errors,
+    messaging_profile_create, messaging_profile_get,
   };
   // Every order step is audited by its database function, in the same transaction, so nothing is added here.
   const audited: Record<string, (r: Json) => Json> = {};

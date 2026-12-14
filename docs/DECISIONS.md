@@ -288,6 +288,7 @@ Not found (no record anywhere).
 | [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 | [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
 | [D-290](#d-290) | 13 Dec 2026 | Decided (built, switched off, not applied) | Only the business owner changes the plan, in the web CRM or by phone after a code check; upgrades start when paid (the provider's prorated amount, no setup fee difference); downgrades from the period end, cancellable; a plan version is written only when it takes effect | `claude/owner-plan-change`: `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`; `docs/PAYMENTS_ARCHITECTURE.md` §6.6b; `docs/ARCHITECTURE.md` §17.1b |
+| [D-293](#d-293) | 14 Dec 2026 | Decided (being built: #820 to #822 and this one) | Outside services are run from the admin dashboard: numbers picked, approved by the other owner in a popup, bought and assigned there; each business has its own Telnyx messaging profile; the Telnyx daily spend cap follows the plans; texting registration built alongside; Cartesia per business voice and usage | `sql/zella_number_order_assign.sql`, `sql/zella_messaging_profiles.sql`, `web/src/wizard/NumberOrderPanel.jsx`, `web/src/admin/ApprovalPopup.jsx` |
 
 ## Each decision
 
@@ -1573,6 +1574,25 @@ add-on keep 1 year, decided in one function, `zella_recording_period_days`. Lega
 `vapi_deletion_live` and the purge switch stay off. Built in `sql/zella_vapi_recording_30_days.sql` (built, not
 applied). `PRV-4`'s recordings line is proposed in the same pull request for the owner to approve. _(13 Dec 2026;
 Decided; rules: PRV-4, DB-5, NN-10, ARC-7; built, not applied)_
+
+### D-293
+
+**Outside services are run from the admin dashboard** (owner, 14 Dec 2026). The owner's words: "everything for what we are
+using external software we should be able to control from our dashboard"; "everything should be built from the admin
+dashboard"; "so I don't need to open Telnyx, everything should be approved from the admin dashboard".
+- **Numbers.** Create Business and the business's Phone tab pick a free number in the area code and ask to buy it; the
+  other Zella Voice owner approves (a popup on any admin page: "other owner should get the popup to approve"); the
+  number is bought at Telnyx, added to Vapi and assigned to the business without a step by hand.
+- **Texting.** Each business has its own Telnyx messaging profile made by the dashboard ("yes obviously that's how it
+  should work"), because Telnyx keeps opt-outs per profile and a STOP to one business must never block another (NN-8).
+  The Telnyx daily spend cap follows the plans, raised only with the owner's approval ("obviously yes"; the per text
+  price and margin are the owner's to set). Texting registration (10DLC) is submitted and tracked from the dashboard,
+  built alongside ("no, later, do it alongside").
+- **Cartesia.** Each business keeps its own voice, and its Cartesia use and cost are counted per business, through one
+  Cartesia account ("yes 1 and 2").
+- **Outside the dashboard, only** creating each service's account and first key (entered in Supabase by the owner),
+  and what needs the owner's own signature or card at the service.
+_(14 Dec 2026; Decided; rules: BIZ-3, NN-3, NN-8, COM-11, ARC-8, DEC-1, SEC-1)_
 
 ## Needs a number or conflicts
 
