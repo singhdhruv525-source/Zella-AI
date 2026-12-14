@@ -6,7 +6,7 @@
 --   1. business_messaging_profiles: one row per business (business_id is the key, TEN-1, TEN-10), the provider's profile
 --      id, ready / creating / failed, the last error and the claim. Server only: row security on, no policies, no grants.
 --   2. zella_messaging_profile_claim(actor, business) (server only): telephony.manage (NOT_ALLOWED), an open business
---      (BUSINESS_NOT_FOUND, BUSINESS_CLOSED). A ready profile answers { state: ready } and is never made again; a claim
+--      (BUSINESS_NOT_FOUND, BUSINESS_CLOSED, and BUSINESS_NOT_AVAILABLE while it is suspended). A ready profile answers { state: ready } and is never made again; a claim
 --      running for less than 5 minutes is PROFILE_BUSY; otherwise { state: claimed, claim, business_name, profile_id }
 --      (the profile id made so far, so a retry finishes it instead of making a second profile).
 --   3. zella_messaging_profile_finish(actor, business, claim, outcome, profile id, error) (server only): only that claim
@@ -38,7 +38,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_messaging_profile_claim(uuid,uuid)', '2c6440afb443910c18e244a464ebe64d'),
+      ('public.zella_messaging_profile_claim(uuid,uuid)', 'a4c9f80babbb17902021e6523e9892cf'),
       ('public.zella_messaging_profile_finish(uuid,uuid,uuid,text,text,text)', 'fcdd6bbeeebbc5de13d2188357b681aa'),
       ('public.zella_messaging_profile_get(uuid,uuid)', '291e9acb652a96695b91e8a2378e3893'),
       ('public.zella_messaging_profile_numbers(uuid,uuid)', 'a8347618ec8becd013b2953d6cbc561d'),
@@ -76,9 +76,10 @@ AS $function$
 declare b record; r public.business_messaging_profiles; v_claim uuid := gen_random_uuid();
 begin
   if not public.zella_actor_can(p_actor, 'telephony.manage') then raise exception 'NOT_ALLOWED'; end if;
-  select id, name, cancelled_at, is_active into b from public.businesses where id = p_business for share;
+  select id, name, cancelled_at, suspended_at, is_active into b from public.businesses where id = p_business for share;
   if b.id is null then raise exception 'BUSINESS_NOT_FOUND'; end if;
   if b.cancelled_at is not null then raise exception 'BUSINESS_CLOSED'; end if;
+  if b.suspended_at is not null then raise exception 'BUSINESS_NOT_AVAILABLE'; end if;
   insert into public.business_messaging_profiles (business_id) values (p_business) on conflict (business_id) do nothing;
   select * into r from public.business_messaging_profiles where business_id = p_business for update;
   if r.status = 'ready' then return jsonb_build_object('state', 'ready'); end if;

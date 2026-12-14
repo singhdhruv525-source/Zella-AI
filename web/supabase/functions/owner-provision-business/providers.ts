@@ -90,6 +90,8 @@ const REFUSALS: Record<string, [string, number]> = {
   INVALID_NUMBER: ["Enter the number with its country code, like +15551234567.", 400],
   INVALID_KIND: ["Choose buy or release.", 400],
   BUSINESS_NOT_FOUND: ["That business wasn't found.", 404],
+  BUSINESS_CLOSED: ["That business is closed. Nothing was changed.", 409],
+  BUSINESS_NOT_AVAILABLE: ["That business is suspended. Nothing was changed; try again once it is back.", 409],
   ALREADY_OURS: ["Zella Voice already has this number.", 409],
   RELEASE_IN_USE: ["This number is still assigned in Zella Voice. Pause and release it on Numbers first.", 409],
   ORDER_OPEN: ["There is already an open order for this number.", 409],
@@ -208,7 +210,8 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   const placePurchase = async (o: Json): Promise<[string, Json]> => {
     const body: Json = { phone_numbers: [{ phone_number: o.e164 }], customer_reference: `zella-voice-${o.id}` };
     if (cfg.connectionId) body.connection_id = cfg.connectionId;
-    if (cfg.messagingProfileId) body.messaging_profile_id = cfg.messagingProfileId;
+    // never a shared messaging profile: Telnyx keeps opt-outs per profile, so a STOP to one business would block every
+    // business on it (NN-8, D-293). The number goes on its own business's profile once it is assigned (below).
     const t = await send("telnyx", "/number_orders", { method: "POST", body: JSON.stringify(body) });
     if (!t.ok) return ["failed", { error: `Telnyx refused the order (${providerMessage(t.body, t.status)})` }];
     const d = (t.body.data ?? {}) as Json;
@@ -291,6 +294,14 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const order = await rpc("zella_number_order_finish", {
       p_actor: userId, p_id: id, p_outcome: outcome, p_order_id: r.orderId ?? null, p_number_id: r.numberId ?? null, p_vapi_id: r.vapiId ?? null, p_error: r.error ?? null,
     });
+    // a number bought for a business goes on that business's own messaging profile when it has one; any problem leaves
+    // it for "Put numbers on the profile" on the Texting card and never changes the purchase's answer
+    if (o.kind === "purchase" && outcome === "completed" && typeof o.business_id === "string" && o.business_id) {
+      try {
+        const n = await rpc("zella_messaging_profile_numbers", { p_actor: userId, p_business: o.business_id });
+        if (n.ready === true) return { order, messaging: await attachNumbers(String(o.business_id)) };
+      } catch { /* left for the Texting card */ }
+    }
     return { order };
   };
 
@@ -373,6 +384,10 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       }
       // only the replies not there yet (a retry after a failure adds what's missing)
       const have = await send("telnyx", `/messaging_profiles/${encodeURIComponent(profile)}/autoresp_configs`);
+      // a list Telnyx can't give back is never read as empty (that would add the STOP reply a second time)
+      if (!have.ok || have.unreadable || !Array.isArray(have.body.data)) {
+        return await finish("failed", `Telnyx couldn't list this profile's replies (${providerMessage(have.body, have.status)}), so none were added. Try again.`);
+      }
       const ops = new Set((Array.isArray(have.body.data) ? have.body.data as Json[] : []).map((x) => x.op));
       for (const reply of keywordReplies(String(c.business_name ?? ""))) {
         if (ops.has(reply.op)) continue;

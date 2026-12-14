@@ -37,7 +37,7 @@ const env = (over: Record<string, string> = {}) => {
 };
 
 // A stand in for the database: the order functions as a small state machine, and the number_orders_enabled setting.
-function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[] } = {}) {
+function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; profile?: boolean } = {}) {
   const calls: [string, Json][] = [];
   const orders = new Map<string, Json>();
   const admin = {
@@ -49,8 +49,10 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[] } = 
       calls.push([fn, args]);
       if (opts.refuse) return { data: null, error: { message: opts.refuse } };
       if (fn === "zella_number_orders_list") return { data: [...orders.values()], error: null };
+      if (fn === "zella_messaging_profile_numbers") return { data: opts.profile ? { ready: true, profile_id: "mp_9", to_attach: ["+14155550123"] } : { ready: false }, error: null };
+      if (fn === "zella_messaging_profile_attached") return { data: { numbers_on_profile: 1 }, error: null };
       if (fn === "zella_number_order_request") {
-        const o = { id: `o${orders.size + 1}`, kind: args.p_kind, e164: args.p_e164, status: "requested", vapi_phone_number_id: args.p_vapi_id };
+        const o = { id: `o${orders.size + 1}`, kind: args.p_kind, e164: args.p_e164, status: "requested", vapi_phone_number_id: args.p_vapi_id, business_id: args.p_business ?? null };
         orders.set(o.id, o); return { data: o, error: null };
       }
       const o = orders.get(String(args.p_id));
@@ -159,6 +161,37 @@ Deno.test("approval needs the number typed, then buys it once at Telnyx and adds
   seen.length = 0;
   await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Again", confirm: "+14155550123" }), InputError);
   assertEquals(seen.filter((s) => s.method === "POST"), []);
+});
+
+Deno.test("a bought number never goes on a shared messaging profile; it goes on its business's own profile once bought (CodeAnt on #823)", async () => {
+  reset(); const d = db({ profile: true });
+  const B = "b2000000-0000-4000-8000-000000000001";
+  await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", businessId: B, reason: "New business", confirm: "BUY", key: KEY });
+  answer = (m, p) => p === "/telnyx/number_orders" ? Response.json({ data: { id: "ord_1", status: "success", phone_numbers: [{ id: "pn_1", phone_number: "+14155550123" }] } })
+    : p === "/vapi/phone-number" ? Response.json({ id: "vapi_1" })
+    : m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550123" }] })
+    : m === "PATCH" ? Response.json({ data: {} }) : new Response("no", { status: 404 });
+  const out = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }, "zella_owner", env({ TELNYX_MESSAGING_PROFILE_ID: "shared_profile" })) as Json;
+  assertEquals((out.order as Json).status, "completed");
+  const buy = seen.find((x) => x.path === "/telnyx/number_orders")!;
+  assertEquals((buy.body as Json).messaging_profile_id, undefined);
+  assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_9"]]);
+});
+
+Deno.test("buying for a business with no messaging profile yet still completes; the number goes on it later", async () => {
+  reset(); const d = db();
+  await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", businessId: "b2000000-0000-4000-8000-000000000001", reason: "New business", confirm: "BUY", key: KEY });
+  answer = (_m, p) => p === "/telnyx/number_orders" ? Response.json({ data: { id: "ord_1", status: "success", phone_numbers: [{ id: "pn_1", phone_number: "+14155550123" }] } })
+    : p === "/vapi/phone-number" ? Response.json({ id: "vapi_1" }) : new Response("no", { status: 404 });
+  const out = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }) as Json;
+  assertEquals((out.order as Json).status, "completed"); assertEquals(seen.filter((x) => x.method === "PATCH").length, 0);
+});
+
+Deno.test("messaging profile: a reply list Telnyx can't give back adds nothing and is failed, never a second STOP reply (CodeAnt on #823)", async () => {
+  reset(); const d = pdb({ state: { status: "failed", profile_id: "mp_5" } });
+  answer = (m) => m === "GET" ? Response.json({ errors: [{ detail: "down" }] }, { status: 503 }) : Response.json({ data: { id: "x" } });
+  const out = await createProfile(d);
+  assertEquals(out.status, "failed"); assertEquals(seen.filter((x) => x.method === "POST").length, 0);
 });
 
 Deno.test("an order Telnyx is still processing is needs check, and Vapi is never asked", async () => {

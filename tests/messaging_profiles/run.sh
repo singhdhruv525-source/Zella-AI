@@ -35,6 +35,9 @@ q "insert into auth.users (id, email, invited_at) values ('$OWNER', 'owner@msp.t
 claim() { srv "select public.zella_messaging_profile_claim('$1', '$2')::text"; }
 v=$(claim "$RO" "$BIZ"); [[ "$v" == *NOT_ALLOWED* ]] && ok "only telephony.manage may claim" || bad "ro claim $v"
 v=$(claim "$OWNER" "$SHUT"); [[ "$v" == *BUSINESS_CLOSED* ]] && ok "a closed business is refused" || bad "closed $v"
+q "update public.businesses set suspended_at = now() where id = '$BIZ'" > /dev/null
+v=$(claim "$OWNER" "$BIZ"); [[ "$v" == *BUSINESS_NOT_AVAILABLE* ]] && ok "a suspended business is refused (CodeAnt on #823)" || bad "suspended $v"
+q "update public.businesses set suspended_at = null where id = '$BIZ'" > /dev/null
 c1=$(claim "$OWNER" "$BIZ"); C=$(echo "$c1" | sed -E 's/.*"claim": "([0-9a-f-]+)".*/\1/')
 [[ "$c1" == *'"state": "claimed"'* && "$c1" == *'"business_name": "Profile Test Plumbing"'* ]] && ok "a claim names the business, nothing made yet" || bad "claim $c1"
 v=$(claim "$OWNER" "$BIZ"); [[ "$v" == *PROFILE_BUSY* ]] && ok "a second claim while one runs is BUSY" || bad "busy $v"

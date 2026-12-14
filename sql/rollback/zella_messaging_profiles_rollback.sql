@@ -15,7 +15,7 @@ begin
     end if;
   end if;
   for f in select * from (values
-      ('public.zella_messaging_profile_claim(uuid,uuid)', '2c6440afb443910c18e244a464ebe64d'),
+      ('public.zella_messaging_profile_claim(uuid,uuid)', 'a4c9f80babbb17902021e6523e9892cf'),
       ('public.zella_messaging_profile_finish(uuid,uuid,uuid,text,text,text)', 'fcdd6bbeeebbc5de13d2188357b681aa'),
       ('public.zella_messaging_profile_get(uuid,uuid)', '291e9acb652a96695b91e8a2378e3893'),
       ('public.zella_messaging_profile_numbers(uuid,uuid)', 'a8347618ec8becd013b2953d6cbc561d'),
