@@ -51,6 +51,9 @@ drop function if exists public.zella_recording_calls_trg();
 drop function if exists public.zella_call_recording_optout(text, uuid);
 do $$ begin
   if to_regclass('public.call_recording_optouts') is not null then
+    -- locked before counting and held to commit: a request being saved makes this wait, then it is counted and kept, so
+    -- none can land between the check and the drop (CodeAnt on #826)
+    lock table public.call_recording_optouts in access exclusive mode;
     if exists (select 1 from public.call_recording_optouts) then
       raise notice 'KEPT call_recording_optouts: callers'' requests not to be recorded are never deleted by a rollback (DB-4); nothing reads them now';
     else

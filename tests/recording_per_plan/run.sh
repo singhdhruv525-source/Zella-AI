@@ -368,5 +368,14 @@ chk "the rollback keeps saved Spanish wording, every definition exact" "$(defs)"
 q "select set_config('zella.recording_legal', 'on', false); delete from public.platform_settings where key = 'recording_disclosure_text_es'" > /dev/null
 chk "with that setting removed by hand, exactly as before" "$(defs)" "$base"
 
+# a caller's request committed while the rollback waits is seen and kept, never dropped with the table (CodeAnt on #826)
+"${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 || bad "reapply for the in flight check"
+( "${P[@]}" -d "$DB" -c "begin" -c "insert into public.call_recording_optouts (business_id, provider_call_id) values ('$NOVA', 'in-flight-1')" -c "select pg_sleep(2.5)" -c "commit" > /dev/null 2>&1 ) &
+inflight=$!; sleep 1
+"$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1 || bad "rollback with a request in flight"
+wait "$inflight"
+chk "a request committed while the rollback waits is kept" "$(q "select count(*) from public.call_recording_optouts where provider_call_id = 'in-flight-1'")" 1
+q "drop table if exists public.call_recording_optouts" > /dev/null
+
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails
