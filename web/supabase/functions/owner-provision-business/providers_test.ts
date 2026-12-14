@@ -273,4 +273,27 @@ Deno.test("the overview never returns a key", async () => {
   assertEquals((o as Json).connected, true);
 });
 
+// Owner, 14 Dec 2026: the setup panel reads only its business's orders, so its open purchase never drops out behind 50
+// newer orders of other businesses (sql/zella_number_orders_per_business.sql)
+const BIZ = "b1000000-0000-4000-8000-000000000001";
+Deno.test("the overview for one business asks the database for that business's orders only", async () => {
+  reset(); const d = db();
+  await run(d, "provider_overview", { businessId: BIZ }, "platform_operations");
+  assertEquals(d.calls.filter(([fn]) => fn === "zella_number_orders_list").map(([, a]) => a), [{ p_actor: "admin-user", p_limit: 50, p_business: BIZ }]);
+  assertEquals(seen.length, 0);
+});
+
+Deno.test("the overview without a business is as before: the business is not sent at all", async () => {
+  reset(); const d = db();
+  await run(d, "provider_overview", {}, "platform_operations");
+  await run(d, "provider_overview", { businessId: "" }, "platform_operations");
+  assertEquals(d.calls.map(([, a]) => a), [{ p_actor: "admin-user", p_limit: 50 }, { p_actor: "admin-user", p_limit: 50 }]);
+});
+
+Deno.test("a business that isn't an id is refused before the database is asked", async () => {
+  reset(); const d = db();
+  const e = await assertRejects(() => run(d, "provider_overview", { businessId: "not-a-business" }, "platform_operations"), InputError) as InputError;
+  assertEquals([e.message, e.status, d.calls.length], ["That business wasn't found.", 400, 0]);
+});
+
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });

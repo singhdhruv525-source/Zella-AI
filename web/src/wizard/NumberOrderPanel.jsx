@@ -65,11 +65,12 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
     callOwnerFunction("me_admin").then((m) => { if (!off) setCanOrder(isPlatformOwner(m) || Boolean(m?.permissions?.includes("telephony.manage"))); }, () => { if (!off) setCanOrder(false); });
     return () => { off = true; };
   }, []);
-  // read once, and again after an action; a reply for an earlier business or tick is dropped
+  // read once, and again after an action; a reply for an earlier business or tick is dropped. Only this business's
+  // orders, so its open purchase never drops out behind newer orders of other businesses (owner, 14 Dec 2026)
   useEffect(() => {
     if (!businessId) return undefined;
     let off = false;
-    callOwnerFunction("provider_overview").then((d) => { if (!off) setLoad({ data: d }); }, (e) => { if (!off) setLoad({ error: e.message }); });
+    callOwnerFunction("provider_overview", { businessId }).then((d) => { if (!off) setLoad({ data: d }); }, (e) => { if (!off) setLoad({ error: e.message }); });
     return () => { off = true; };
   }, [businessId, tick]);
   const reload = () => { setLoad((l) => ({ ...l, loading: true, error: "" })); setTick((t) => t + 1); };

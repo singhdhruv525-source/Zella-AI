@@ -37,3 +37,10 @@ test("without numbers given, the panel reads the business's own numbers", () => 
   assert.match(src, /setReadNumbers\(d\?\.numbers\?\.available && Array\.isArray\(d\.numbers\.rows\) \? d\.numbers\.rows : undefined\)/);
   assert.match(src, /businessNumberProgress\(\{ businessId, orders: o\?\.orders, numbers: numbers \?\? readNumbers \}\)/);
 });
+
+// Owner, 14 Dec 2026: the overview is read for this business only, so its open purchase never drops out behind 50 newer
+// orders of other businesses and "Pick a free number and ask" isn't offered again (sql/zella_number_orders_per_business.sql)
+test("the panel reads the number orders of its own business only", () => {
+  assert.match(src, /callOwnerFunction\("provider_overview", \{ businessId \}\)/);
+  assert.doesNotMatch(src, /callOwnerFunction\("provider_overview"\)/);
+});

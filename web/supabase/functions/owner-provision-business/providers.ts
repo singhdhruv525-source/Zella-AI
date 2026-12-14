@@ -86,6 +86,7 @@ const REFUSALS: Record<string, [string, number]> = {
   NUMBER_RELEASE_OPEN: ["A release of this number is open, so it can't be assigned now.", 409],
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const mask = (n: unknown) => (typeof n === "string" && n.length > 4 ? `…${n.replace(/\D/g, "").slice(-4)}` : null);
 const clip = (v: unknown, max = 300) => (typeof v === "string" ? v.slice(0, max) : v == null ? null : String(v).slice(0, max));
 
@@ -146,8 +147,13 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return { ok: res.ok, status: res.status, body: body as Json, unreadable };
   };
 
+  // With a business (the setup panel), only that business's orders, so its own open purchase never drops out behind
+  // newer orders of other businesses (sql/zella_number_orders_per_business.sql). Without one (AI and phone pages), the
+  // 50 newest of all, as before; the business is then not sent at all.
   const provider_overview = async () => {
-    const orders = await rpc("zella_number_orders_list", { p_actor: userId, p_limit: 50 });
+    const businessId = text(fields.businessId, 40);
+    if (businessId && !UUID.test(businessId)) throw new InputError(REFUSALS.BUSINESS_NOT_FOUND[0], 400);
+    const orders = await rpc("zella_number_orders_list", businessId ? { p_actor: userId, p_limit: 50, p_business: businessId } : { p_actor: userId, p_limit: 50 });
     return {
       telnyx: Boolean(cfg.telnyxKey), vapi: Boolean(cfg.vapiKey), connected, enabled: await enabled(),
       vapiImport: Boolean(cfg.vapiCredentialId), orders, you: userId, confirmWords: CONFIRM_WORD,
@@ -179,7 +185,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (!CONFIRM_WORD[kind]) throw new InputError("Choose buy or release.");
     if (text(fields.confirm, 20) !== CONFIRM_WORD[kind]) throw new InputError(`Type ${CONFIRM_WORD[kind]} to confirm.`);
     const key = text(fields.key, 40);
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError(REFUSALS.KEY_REQUIRED[0]);
+    if (!UUID.test(key)) throw new InputError(REFUSALS.KEY_REQUIRED[0]);
     await requireLive();
     const order = await rpc("zella_number_order_request", {
       p_actor: userId, p_kind: kind, p_e164: text(fields.e164, 30), p_business: text(fields.businessId, 40) || null,
