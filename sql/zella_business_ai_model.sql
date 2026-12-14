@@ -50,7 +50,7 @@ begin
   -- production's version, sql/zella_recording_per_plan.sql's, or either one after this file
   if to_regprocedure('public.zella_assistant_config(uuid)') is null
      or md5(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure)) not in
-        ('36ba71051bc6382c08e782d0a9754e20', '7de86d2928777381c5bc9f4758229541', 'c7a61f718834af4aa822f26e294d1f14', 'd716cdc50fb488f69ac11f4080bbd3c6') then
+        ('36ba71051bc6382c08e782d0a9754e20', '8855b416528f1a50618d982fb5ac77cf', 'c7a61f718834af4aa822f26e294d1f14', '6d603e06934a166a52d2d3be94b254ea') then
     raise exception 'VERSION_MISMATCH: zella_assistant_config is not a version this file was written against';
   end if;
 end $$;
@@ -177,7 +177,7 @@ begin
       raise exception 'VERSION_MISMATCH: % is not this file''s version after applying it', f.sig;
     end if;
   end loop;
-  if md5(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure)) not in ('c7a61f718834af4aa822f26e294d1f14', 'd716cdc50fb488f69ac11f4080bbd3c6') then
+  if md5(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure)) not in ('c7a61f718834af4aa822f26e294d1f14', '6d603e06934a166a52d2d3be94b254ea') then
     raise exception 'VERSION_MISMATCH: zella_assistant_config is not this file''s version after applying it';
   end if;
 end $$;

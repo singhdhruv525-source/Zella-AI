@@ -27,7 +27,7 @@ begin
   end if;
   if to_regclass('public.zella_function_archive') is not null then
     for a in select * from public.zella_function_archive where migration = 'zella_business_ai_model' loop
-      if md5(pg_get_functiondef(to_regprocedure(a.signature))) not in ('c7a61f718834af4aa822f26e294d1f14', 'd716cdc50fb488f69ac11f4080bbd3c6', a.definition_md5) then
+      if md5(pg_get_functiondef(to_regprocedure(a.signature))) not in ('c7a61f718834af4aa822f26e294d1f14', '6d603e06934a166a52d2d3be94b254ea', a.definition_md5) then
         raise exception 'ROLLBACK_DRIFT: % changed after zella_business_ai_model; nothing was undone', a.signature;
       end if;
       execute a.definition;
