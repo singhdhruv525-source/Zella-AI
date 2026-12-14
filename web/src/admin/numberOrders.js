@@ -30,6 +30,17 @@ export function orderActions(row, { you, owner, manage, blocked }) {
   return { approve: decide && !blocked, reject: decide, cancel: Boolean(manage) && (row.requested_by === you || Boolean(owner)), resolve };
 }
 
+// The business's own numbers for the number panel: given by the page (the Phone tab), or read by the panel itself in
+// setup (business_detail), which can finish after the order read or fail. Only a read that succeeded for this business
+// and this reread (at) makes them known; until then the panel never offers a main number, and a failed read (or numbers
+// that weren't available) says so (CodeAnt 4921430245; the same as #832).
+export function panelNumbers({ given, read, at }) {
+  if (given !== undefined) return { known: true, failed: false, rows: given };
+  if (!read || read.at !== at) return { known: false, failed: false, rows: undefined };
+  if (read.failed || !Array.isArray(read.rows)) return { known: false, failed: true, rows: undefined };
+  return { known: true, failed: false, rows: read.rows };
+}
+
 // One business's way to its own Zella Voice number, for Create Business (Phone and integrations) and the business's
 // Phone tab (owner, 14 Dec 2026): picked and asked, approved by a second Zella Voice owner, then bought, linked to the AI
 // receptionist and assigned (sql/zella_number_order_assign.sql). The newest purchase for this business decides; an
