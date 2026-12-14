@@ -1,5 +1,6 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
+import { emptyTexting, textingFromServer } from "./textingSteps.js";
 import { automationDefaultsFor } from "../industryAutomations";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "../onboardingConfig";
 import { voiceSummary } from "../settings/voiceChoices";
@@ -12,6 +13,8 @@ export function emptySetup() {
       website: "", addressLine1: "", addressLine2: "", city: "", state: "",
       postalCode: "", country: "US", timezone: "",
     },
+    texting: emptyTexting(),
+    textingInfo: null,
     owner: { name: "", email: "", phone: "" },
     invitation: null,
     terminology: { industry: {}, overrides: {} },
@@ -101,6 +104,9 @@ export function fromServer(data, industries = []) {
 
   const hasConfig = Boolean(data.receptionist.personality);
 
+  // step 3's texting registration (D-303): null when the server has no texting tables yet
+  setup.texting = textingFromServer(data.texting, String(data.business?.name ?? "").trim() || "The business");
+  setup.textingInfo = data.texting && typeof data.texting === "object" ? data.texting : null;
   setup.receptionist = {
     ...setup.receptionist,
     name: data.receptionist.name || "AI Receptionist",

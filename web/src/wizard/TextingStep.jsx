@@ -1,0 +1,112 @@
+// Create a business, step 3's Texting registration (owner, 14 Dec 2026: "you build 10dlc in step 3"; approved mock-up
+// create-texting; D-303). US phone networks register every business that texts customers. Most of it comes from step 1;
+// the admin fills the gaps and asks to submit; a second Zella Voice owner approves. Nothing here is sent to Telnyx: until
+// the submission is built behind its switch, the Zella Voice team submits by hand. The database checks every field and
+// who may decide (sql/zella_texting_details.sql); this screen only shows it (UX-3).
+import { useEffect, useState } from "react";
+import { supabase } from "../supabase";
+import { callOwnerFunction } from "./api";
+import { KitField as Field } from "./kitField";
+import { NumberSteps } from "./NumberOrderPanel";
+import { textingStages } from "./textingSteps.js";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+
+const TYPES = [["", "Choose…"], ["sole_proprietor", "Sole proprietor"], ["llc", "Limited liability company"], ["corporation", "Corporation"],
+  ["partnership", "Partnership"], ["nonprofit", "Nonprofit"]];
+const USES = [["appointments", "Appointment confirmations and reminders"], ["replies", "Replies to customers who text"], ["missed_calls", "Missed call texts"]];
+
+export function TextingStep({ value, onChange, business, businessId, info, onInfo }) {
+  const details = info?.details ?? null;
+  const locked = ["waiting_approval", "approved_to_submit"].includes(details?.request_status);
+  const [me, setMe] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [said, setSaid] = useState({ text: "", bad: false });
+  const [reason, setReason] = useState("");
+  const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
+  const setUse = (k, on) => onChange({ ...value, useCases: on ? [...new Set([...value.useCases, k])] : value.useCases.filter((u) => u !== k) });
+
+  useEffect(() => { supabase.auth.getUser().then(({ data }) => setMe(data?.user?.id ?? null)).catch(() => setMe(null)); }, []);
+
+  async function ask() {
+    setBusy("ask"); setSaid({ text: "", bad: false });
+    try {
+      const r = await callOwnerFunction("setup_save_texting", { businessId, texting: { ...value, askToSubmit: true } });
+      onInfo({ ...info, details: { ...(details ?? {}), request_status: r.requestStatus, requested_by: me } });
+      setSaid({ text: "Asked to submit. A second Zella Voice owner decides next.", bad: false });
+    } catch (err) { setSaid({ text: err.message, bad: true }); } finally { setBusy(""); }
+  }
+  async function decide(approve) {
+    setBusy(approve ? "approve" : "decline"); setSaid({ text: "", bad: false });
+    const { data, error } = await supabase.rpc("zella_admin_texting_request_decide", { p_business: businessId, p_approve: approve, p_reason: reason });
+    setBusy("");
+    if (error) {
+      const words = { SECOND_PERSON_REQUIRED: "A second Zella Voice owner must decide, not the one who asked.", NOT_ALLOWED: "Your admin role can't decide texting registrations.",
+        REASON_REQUIRED: "Write why it's declined, 5 to 300 characters.", NOTHING_TO_DECIDE: "This request was already decided. Reload to see the decision." };
+      return setSaid({ text: `${words[error.message] ?? "The decision wasn't saved. Try again."} Nothing was changed.`, bad: true });
+    }
+    onInfo({ ...info, details: { ...(details ?? {}), request_status: data.requestStatus, decline_reason: approve ? null : reason } });
+    setSaid({ text: approve ? "Approved. The Zella Voice team submits it to the phone networks." : "Declined. The details can be changed and asked again.", bad: false });
+  }
+
+  if (info === null) {
+    return <p className="wiz-note" title="Needs sql/zella_texting_details.sql">Texting registration isn't switched on for Zella Voice yet. Setup can be finished without it; texts stay off until it is approved.</p>;
+  }
+  const address = [business.addressLine1, business.city, [business.state, business.postalCode].filter(Boolean).join(" ")].filter((x) => String(x ?? "").trim()).join(", ");
+  return (
+    <div className="owner-form-grid">
+      <Field label="Legal name" hint="Exactly as on the tax records. From step 1" bare>
+        <p className="tw:m-0 tw:min-h-11 tw:flex tw:items-center tw:text-sm">{business.legalName?.trim() || "Not given yet: add it in step 1"}</p>
+      </Field>
+      <Field label="Business type and tax ID" hint="A sole proprietor without a tax ID can register with lower limits" bare>
+        <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2">
+          <NativeSelect aria-label="Business type" value={value.businessType} onChange={set("businessType")} disabled={locked}>
+            {TYPES.map(([k, l]) => <NativeSelectOption key={k} value={k}>{l}</NativeSelectOption>)}
+          </NativeSelect>
+          <Input aria-label="Tax ID (EIN)" placeholder="12-3456789" inputMode="numeric" value={value.taxId} onChange={set("taxId")} disabled={locked} />
+        </div>
+      </Field>
+      <Field label="Address and website" hint="From step 1" bare>
+        <p className="tw:m-0 tw:min-h-11 tw:flex tw:items-center tw:text-sm">{[address || "No address yet: add it in step 1", business.website?.trim()].filter(Boolean).join(" · ")}</p>
+      </Field>
+      <Field label="Texts it sends" hint="From the automations chosen in setup" bare>
+        <div className="tw:flex tw:flex-col tw:gap-2">
+          {USES.map(([k, l]) => (
+            <label key={k} className={`wiz-tick ${value.useCases.includes(k) ? "checked" : ""}`}>
+              <input type="checkbox" checked={value.useCases.includes(k)} disabled={locked} onChange={(e) => setUse(k, e.target.checked)} /><span>{l}</span>
+            </label>
+          ))}
+          <label className="wiz-tick is-later"><input type="checkbox" disabled /><span>Offers and promotions</span></label>
+          <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Offers need each customer's own yes and a separate registration; off at launch.</p>
+        </div>
+      </Field>
+      <Field label="How customers agree" hint="Written for you from the business's setup">
+        <Textarea rows={2} value={value.optIn} onChange={set("optIn")} disabled={locked} maxLength={500} />
+      </Field>
+      <Field label="Sample text" hint="It must name the business and say STOP to opt out">
+        <Textarea rows={2} value={value.sampleText} onChange={set("sampleText")} disabled={locked} maxLength={320} />
+      </Field>
+      <Field label="Registration status" hint="Each stage is recorded with who did it" bare>
+        <div className="tw:flex tw:flex-col tw:gap-3">
+          <NumberSteps steps={textingStages(details, info?.registration)} />
+          {!locked && <Button type="button" variant="outline" className="tw:self-start" disabled={Boolean(busy)} onClick={ask}>{busy === "ask" ? "Asking…" : "Save and ask to submit"}</Button>}
+          {details?.request_status === "waiting_approval" && (me && me === details.requested_by
+            ? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Waiting for a second Zella Voice owner. The one who asked can't approve it.</p>
+            : (
+              <div className="tw:flex tw:flex-col tw:gap-2">
+                <Input aria-label="Why it's declined" placeholder="Why it's declined (only to decline)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
+                <div className="tw:flex tw:flex-wrap tw:gap-2">
+                  <Button type="button" disabled={Boolean(busy)} onClick={() => decide(true)}>{busy === "approve" ? "Approving…" : "Approve to submit"}</Button>
+                  <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => decide(false)}>{busy === "decline" ? "Declining…" : "Decline"}</Button>
+                </div>
+              </div>
+            ))}
+          {said.text && <p role={said.bad ? "alert" : "status"} className={`tw:m-0 tw:text-sm ${said.bad ? "tw:text-destructive" : "tw:text-muted-foreground"}`}>{said.text}</p>}
+          <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Submitting needs a second Zella Voice owner's approval; Telnyx's fees are shown to them first.</p>
+        </div>
+      </Field>
+    </div>
+  );
+}

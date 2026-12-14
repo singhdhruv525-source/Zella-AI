@@ -8,7 +8,7 @@ import { formatRelative } from "../lib/format.js";
 export const SETUP_GROUPS = Object.freeze([
   { name: "Business", steps: ["business"] },
   { name: "Owner", steps: ["owner"] },
-  { name: "Phone number", steps: ["integrations", "connections"] },
+  { name: "Phone number", steps: ["integrations", "texting", "connections"] },
   { name: "AI receptionist", steps: ["receptionist", "operations", "team"] },
   { name: "Before calls", steps: ["automations", "crm", "plan", "addons", "locations", "review"] },
 ]);

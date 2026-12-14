@@ -82,9 +82,9 @@ The panel beside the form that shows how the business will look and sound. Nothi
 
 | Where | Words |
 |---|---|
-| Overall, some done | 3 of 13 done |
-| Overall, none done | 0 of 13 done |
-| Overall, all done | 13 of 13 done |
+| Overall, some done | 3 of 14 done |
+| Overall, none done | 0 of 14 done |
+| Overall, all done | 14 of 14 done |
 | Group state: nothing saved | Not started |
 | Group state: some saved | In progress |
 | Group state: all required saved | Done |

@@ -17,7 +17,7 @@ const hoursOf = (spec) => Object.fromEntries(DAYS.map(([d]) => [d, spec[d] ?? { 
 // ---------------------------------------------------------------- rail groups
 test("the steps are grouped by the business journey, each real step exactly once (Add ons and Locations after Plan)", () => {
   assert.deepEqual(SETUP_GROUPS.map((g) => g.name), ["Business", "Owner", "Phone number", "AI receptionist", "Before calls"]);
-  assert.deepEqual(SETUP_GROUPS.map((g) => g.steps), [["business"], ["owner"], ["integrations", "connections"],
+  assert.deepEqual(SETUP_GROUPS.map((g) => g.steps), [["business"], ["owner"], ["integrations", "texting", "connections"],
     ["receptionist", "operations", "team"], ["automations", "crm", "plan", "addons", "locations", "review"]]);
   const all = SETUP_GROUPS.flatMap((g) => g.steps).sort();
   assert.deepEqual(all, WIZARD_STEPS.map((s) => s.key).sort());
@@ -25,7 +25,7 @@ test("the steps are grouped by the business journey, each real step exactly once
 
 test("rail labels say and, never an ampersand", () => {
   const labels = railGroups(visibleSteps(WIZARD_STEPS), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
-  assert.deepEqual(labels, ["Business", "Owner and verification", "Phone number", "Connections", "AI receptionist",
+  assert.deepEqual(labels, ["Business", "Owner and verification", "Phone number", "Texting registration", "Connections", "AI receptionist",
     "Hours and services", "Team", "Automations", "CRM setup", "Plan and pricing", "Add ons", "Review"]);
   const withLocations = railGroups(visibleSteps(WIZARD_STEPS, { locations: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
   assert.deepEqual(withLocations.slice(-4), ["Plan and pricing", "Add ons", "Locations", "Review"]);
@@ -75,9 +75,9 @@ test("before the first save only the first step can be opened", () => {
 
 // ---------------------------------------------------------------- one source for the rail and Review
 test("progress says how many steps are done, never the position on screen", () => {
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), { business: "done", owner: "done", team: "optional" }), "2 of 12 done");   // 12 shown: 13 with Locations, only when allowed
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), {}), "0 of 12 done");
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { locations: true }), {}), "0 of 13 done", "Locations only when the plan allows more than one");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), { business: "done", owner: "done", team: "optional" }), "2 of 13 done");   // 13 shown: 14 with Locations, only when allowed
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), {}), "0 of 13 done");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { locations: true }), {}), "0 of 14 done", "Locations only when the plan allows more than one");
 });
 
 test("Review rows agree with the rail: a step whose data is fine but not saved yet is Not yet on both", () => {

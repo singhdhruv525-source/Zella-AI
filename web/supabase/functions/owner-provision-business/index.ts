@@ -1,4 +1,5 @@
 import { integrationsPart } from "./setup_parts.ts";
+import { cleanTexting } from "./texting.ts";
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
 import { APP_URL_MISSING, EMAIL_SWITCH_UNKNOWN, FinishError, appUrlUsable, askEmailGate, finishSetupWith } from "./owner_invite.ts";
 import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
@@ -395,6 +396,18 @@ async function industryRuleList(admin: SupabaseClient, businessId: string) {
     );
 }
 
+// step 3's texting registration (D-303): the saved details and the phone networks' status; null when not set up yet
+async function loadTexting(admin: SupabaseClient, businessId: string) {
+  const [details, registration] = await Promise.all([
+    admin.from("texting_registration_details")
+      .select("business_type, tax_id, use_cases, opt_in, sample_text, request_status, requested_by, requested_at, decided_at, decline_reason")
+      .eq("business_id", businessId).maybeSingle(),
+    admin.from("texting_registrations").select("status, submitted_at, approved_at, rejected_at, rejection_reason").eq("business_id", businessId).maybeSingle(),
+  ]);
+  if (details.error && registration.error) return null;   // the files aren't applied: the screen says it can't be set up yet
+  return { details: details.error ? null : details.data ?? null, registration: registration.error ? null : registration.data ?? null };
+}
+
 async function loadSetup(admin: SupabaseClient, businessId: string) {
   const business = await getBusiness(admin, businessId);
 
@@ -470,6 +483,7 @@ async function loadSetup(admin: SupabaseClient, businessId: string) {
       voiceConfig: obj(config?.voice_config),
     },
     automations: automationsResult.data ?? [],
+    texting: await loadTexting(admin, businessId),
     dailyReport,
     industryRules: await industryRuleList(admin, businessId),
     ...(await loadOnboarding(admin, businessId, obj(business.setup_data))),
@@ -3322,6 +3336,8 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       setup_save_business: () => saveBusiness(fields, save),
       setup_save_owner: () => saveOwner(adminClient, fields, save),
       setup_save_terminology: () => saveTerminology(fields, save),
+      // step 3's texting registration (D-303): its details, checked and saved by the database
+      setup_save_texting: () => save("setup_save_texting", { p_business_id: requireId(fields.businessId), p_input: cleanTexting(obj(fields.texting)) }),
       setup_save_modules: () => saveModules(adminClient, fields),
       setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),
       setup_save_integrations: () => saveIntegrations(adminClient, fields, save),

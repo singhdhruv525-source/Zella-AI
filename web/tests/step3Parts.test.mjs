@@ -8,11 +8,12 @@ import { WIZARD_STEPS } from "../src/wizardProgress.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
-test("the Phone number group has the Phone number and Connections steps, in that order", () => {
+test("the Phone number group has the Phone number, Texting registration and Connections steps, in that order", () => {
   const i = WIZARD_STEPS.findIndex((s) => s.key === "integrations");
   assert.equal(WIZARD_STEPS[i].label, "Phone number");
-  assert.deepEqual(WIZARD_STEPS[i + 1], { key: "connections", label: "Connections", optional: true });
-  assert.match(src("wizard/groups.js"), /\{ name: "Phone number", steps: \["integrations", "connections"\] \}/);
+  assert.deepEqual(WIZARD_STEPS[i + 1], { key: "texting", label: "Texting registration", optional: true });
+  assert.deepEqual(WIZARD_STEPS[i + 2], { key: "connections", label: "Connections", optional: true });
+  assert.match(src("wizard/groups.js"), /\{ name: "Phone number", steps: \["integrations", "texting", "connections"\] \}/);
 });
 
 test("each part saves on its own: the Phone number part without the spam settings, Connections with them", () => {

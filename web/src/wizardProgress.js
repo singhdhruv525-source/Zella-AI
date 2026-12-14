@@ -11,6 +11,7 @@ export const WIZARD_STEPS = [
   { key: "owner", label: "Owner and verification" },
   { key: "integrations", label: "Phone number", optional: true },
   // step 3 in parts (owner, 14 Dec 2026: "Divide step three in parts ... Like 4")
+  { key: "texting", label: "Texting registration", optional: true },
   { key: "connections", label: "Connections", optional: true },
   { key: "receptionist", label: "AI receptionist" },
   { key: "operations", label: "Hours and services" },
