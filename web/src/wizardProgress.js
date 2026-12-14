@@ -119,6 +119,9 @@ export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFr
     // Hours and services on a draft with markers: its own marker, or the ladder before the first marker, as savedResume
     // reads it (the rail and where setup reopens agree); an older draft without markers keeps its data rule
     else if (step.key === "operations" && recorded) done = dataOk && (savedKeys.has("operations") || Object.hasOwn(savedSteps, "operations") || Boolean(before && rank(before) >= rank("industry_setup")));
+    // step 3's Connections and Texting registration parts: done from their own saved marker (the database records
+    // connections and texting), and Texting also from its saved details, its Review row (CodeAnt nitpick on #837)
+    else if (step.key === "connections" || step.key === "texting") done = savedKeys.has(step.key) || (recorded && Object.hasOwn(savedSteps, step.key)) || (mine.length > 0 && dataOk);
     else if (SAVED_AT[step.key]) done = Boolean(saved) && (mine.length === 0 || dataOk);
     else done = dataOk;
     const waiting = pending && typeof pending === "object" && Object.hasOwn(pending, step.key);

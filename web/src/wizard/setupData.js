@@ -1,6 +1,6 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
-import { emptyTexting, textingFromServer } from "./textingSteps.js";
+import { emptyTexting, textingFromServer, textingRow } from "./textingSteps.js";
 import { documentState } from "./ownerDocs.js";
 import { automationDefaultsFor } from "../industryAutomations";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "../onboardingConfig";
@@ -288,6 +288,8 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
     { key: "integrations", title: "Fallback number", ok: fallbackSaved(setup.integrations), required: true,
       detail: fallbackSaved(setup.integrations) ? setup.integrations.fallbackNumber
         : "Not saved. Where calls go when the AI receptionist can't take them (Phone and integrations)" },
+    // step 3's Texting registration, when the business texts its customers and it is on this server
+    ...(setup.integrations.textsCustomers === true && textingRow(setup.textingInfo) ? [textingRow(setup.textingInfo)] : []),
     { key: "integrations", title: "Spam protection", ok: true,
       detail: !setup.spamAvailable ? "Not set up on Zella Voice yet" : setup.spam.enabled ? `On, suspicious callers ${setup.spam.call_screening === "screen" ? "screened" : "flagged"}` : "Off (platform rules still apply)" },
     { key: "automations", title: "Automations", ok: true, detail: `${enabledAutomations} turned on (paused until go live)` },

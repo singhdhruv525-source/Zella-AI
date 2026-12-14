@@ -70,3 +70,14 @@ export function textingStages(details, registration) {
     ["Texting ready", "Texts can be switched on for this business", networksApproved ? "done" : "todo"],
   ];
 }
+
+// Review's Texting registration row, from what the server says (textingInfo): done once its details are saved (a request
+// status), never when they couldn't be read; null when texting registration isn't on this server
+const REQUEST_WORDS = { draft: "Details saved, not asked to submit yet", waiting_approval: "Waiting for a second Zella Voice owner",
+  approved_to_submit: "Approved to submit to the phone networks", declined: "Declined: change the details and ask again" };
+export function textingRow(info) {
+  if (!info) return null;
+  const status = info.details?.request_status;
+  return { key: "texting", title: "Texting registration", ok: !info.readFailed && Boolean(status), required: false,
+    detail: info.readFailed ? "The details couldn't be read" : REQUEST_WORDS[status] ?? "Not started" };
+}
