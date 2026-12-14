@@ -77,6 +77,24 @@ chk "a rejected photo ID still uses up a try" "$(attempts "$REJ")" "1"
 chk "with no photo ID the owner is asked to try again" "$(ident "$REJ" status)" "try_again"
 chk "a registration upload is kept (still listed)" "$(q "select count(*) from jsonb_array_elements(public.zella_onboarding_identity('$REJ') -> 'documents') d where d ->> 'kind' = 'business_registration'")" "1"
 
+# the rollback refuses anything but read committed: at repeatable read its snapshot predates the lock wait, so it could
+# see no archive rows and undo nothing (CodeAnt on #828)
+after=$(defs)
+out=$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)
+case "$out" in *ISOLATION_REQUIRED*) ok "rollback refuses repeatable read";; *) bad "rollback refuses repeatable read (got: ${out:0:160})";; esac
+chk "nothing undone at repeatable read" "$(defs)" "$after"
+# a replaced function dropped after the file: the rollback stops (ROLLBACK_DRIFT) and recreates nothing (CodeAnt on #828)
+saved=$(mktemp); "${P[@]}" -d "$DB" -c "select pg_get_functiondef('public.zella_admin_documents_page(jsonb)'::regprocedure)" > "$saved"
+grant=$(q "select count(*) from information_schema.routine_privileges where routine_name = 'zella_admin_documents_page' and grantee = 'authenticated'")
+q "drop function public.zella_admin_documents_page(jsonb)" > /dev/null
+out=$("${P[@]}" -d "$DB" -f "$RB" 2>&1)
+case "$out" in *ROLLBACK_DRIFT*) ok "rollback stops on a dropped function";; *) bad "rollback stops on a dropped function (got: ${out:0:160})";; esac
+chk "the dropped function is not recreated" "$(q "select to_regprocedure('public.zella_admin_documents_page(jsonb)') is null")" "t"
+# put it back as the file left it, for the exact rollback below
+"${P[@]}" -d "$DB" -f "$saved" > /dev/null 2>&1; rm -f "$saved"
+q "revoke all on function public.zella_admin_documents_page(jsonb) from public, anon" > /dev/null
+[ "$grant" != "0" ] && q "grant execute on function public.zella_admin_documents_page(jsonb) to authenticated" > /dev/null
+chk "the test put the function back" "$(defs)" "$after"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores every definition exactly" "$(defs)" "$before"
