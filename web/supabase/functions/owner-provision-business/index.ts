@@ -3332,7 +3332,10 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       setup_save_texting: async () => {
         const businessId = requireId(fields.businessId);
         // the reads show the tax ID only masked, so a save without a new one keeps the saved one (texting.ts)
-        return await save("setup_save_texting", { p_business_id: businessId, p_input: withTaxIdChoice(cleanTexting(obj(fields.texting))) });
+        const r = await save("setup_save_texting", { p_business_id: businessId, p_input: withTaxIdChoice(cleanTexting(obj(fields.texting))) });
+        // who asked is the admin this save ran for (p_actor, which the database records as requested_by), so the screen
+        // never takes it from its own lookup (CodeAnt nitpick on #837)
+        return r?.requestStatus === "waiting_approval" ? { ...r, requestedBy: user.id } : r;
       },
       setup_save_modules: () => saveModules(adminClient, fields),
       setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),

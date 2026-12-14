@@ -8,7 +8,7 @@ import { supabase } from "../supabase";
 import { callOwnerFunction } from "./api";
 import { KitField as Field } from "./kitField";
 import { NumberSteps } from "./NumberOrderPanel";
-import { afterAsk, savedTaxIdWords, textingStages } from "./textingSteps.js";
+import { afterAsk, decisionView, savedTaxIdWords, textingStages } from "./textingSteps.js";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -21,7 +21,7 @@ const USES = [["appointments", "Appointment confirmations and reminders"], ["rep
 export function TextingStep({ value, onChange, business, businessId, info, onInfo }) {
   const details = info?.details ?? null;
   const locked = ["waiting_approval", "approved_to_submit"].includes(details?.request_status);
-  const [me, setMe] = useState(null);
+  const [me, setMe] = useState(undefined);   // the signed in admin: undefined while looked up, null when that failed
   const [busy, setBusy] = useState("");
   const [said, setSaid] = useState({ text: "", bad: false });
   const [reason, setReason] = useState("");
@@ -29,6 +29,7 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
   // while asking or deciding is on its way the fields can't change, so the answer never meets edits it didn't carry
   // (CodeAnt 4921744002); a failure unlocks them with what was typed
   const frozen = locked || Boolean(busy);
+  const view = decisionView(details, me);
   const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
   const setUse = (k, on) => onChange({ ...value, useCases: on ? [...new Set([...value.useCases, k])] : value.useCases.filter((u) => u !== k) });
 
@@ -39,7 +40,7 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
     const sent = value;
     try {
       const r = await callOwnerFunction("setup_save_texting", { businessId, texting: { ...sent, askToSubmit: true } });
-      const next = afterAsk(info, sent, r.requestStatus, me);
+      const next = afterAsk(info, sent, r);
       onInfo(next.info, next.saved, sent);
       setReplacing(false);
       setSaid({ text: "Asked to submit. A second Zella Voice owner decides next.", bad: false });
@@ -118,9 +119,10 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
         <div className="tw:flex tw:flex-col tw:gap-3">
           <NumberSteps steps={textingStages(details, info?.registration)} />
           {!locked && <Button type="button" variant="outline" className="tw:self-start" disabled={Boolean(busy)} onClick={ask}>{busy === "ask" ? "Sending…" : "Save and ask to submit"}</Button>}
-          {details?.request_status === "waiting_approval" && (me && me === details.requested_by
-            ? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Waiting for a second Zella Voice owner. The one who asked can't approve it.</p>
-            : (
+          {view === "asker" && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Waiting for a second Zella Voice owner. The one who asked can't approve it.</p>}
+          {view === "checking" && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground" role="status">Checking who asked…</p>}
+          {view === "unknown" && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Waiting for a second Zella Voice owner. Reload the page to approve or decline it.</p>}
+          {view === "decide" && (
               <div className="tw:flex tw:flex-col tw:gap-2">
                 <Input aria-label="Why it's declined" placeholder="Why it's declined (only to decline)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
                 <div className="tw:flex tw:flex-wrap tw:gap-2">
@@ -128,7 +130,7 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
                   <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => decide(false)}>{busy === "decline" ? "Declining…" : "Decline"}</Button>
                 </div>
               </div>
-            ))}
+            )}
           {said.text && <p role={said.bad ? "alert" : "status"} className={`tw:m-0 tw:text-sm ${said.bad ? "tw:text-destructive" : "tw:text-muted-foreground"}`}>{said.text}</p>}
           <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Submitting needs a second Zella Voice owner's approval; Telnyx's fees are shown to them first.</p>
         </div>

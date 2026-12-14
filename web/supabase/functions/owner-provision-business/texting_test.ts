@@ -92,3 +92,12 @@ Deno.test("a failed details read says so, apart from a missing table and from no
   assertEquals(await loadTexting(reader({ texting_registration_details: { error: { code: "42P01" } } }).client, B), null);
   assertEquals((await loadTexting(reader({}).client, B))?.readFailed, undefined);
 });
+
+// CodeAnt nitpick on #837: the answer to asking to submit names who asked (the admin the save ran for), so the screen
+// never takes it from its own lookup
+Deno.test("asking to submit answers with who asked", () => {
+  const src = Deno.readTextFileSync(new URL("./index.ts", import.meta.url));
+  const at = src.indexOf("setup_save_texting: async () => {");
+  const body = src.slice(at, src.indexOf("setup_save_modules:", at));
+  assertEquals(/r\?\.requestStatus === "waiting_approval" \? \{ \.\.\.r, requestedBy: user\.id \} : r/.test(body), true);
+});

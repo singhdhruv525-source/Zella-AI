@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { textingStages, defaultOptIn, defaultSample, emptyTexting, textingFromServer, savedTaxIdWords, textingCommitted, afterAsk, keepTyped } from "../src/wizard/textingSteps.js";
+import { textingStages, defaultOptIn, defaultSample, emptyTexting, textingFromServer, savedTaxIdWords, textingCommitted, afterAsk, keepTyped, decisionView } from "../src/wizard/textingSteps.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const states = (s) => s.map(([, , st]) => st).join(",");
@@ -63,11 +63,11 @@ test("the saved tax ID is shown only as its last 4 digits", () => {
 test("asking to submit or deciding leaves nothing unsaved", () => {
   const info = { details: { request_status: "draft", tax_id_saved: true, tax_id_last4: "6789" }, registration: null };
   const sent = { ...emptyTexting(), businessType: "llc", taxId: "98-7654321" };
-  const next = afterAsk(info, sent, "waiting_approval", "me");
-  assert.deepEqual(next.info.details, { request_status: "waiting_approval", requested_by: "me", tax_id_saved: true, tax_id_last4: "4321" });
+  const next = afterAsk(info, sent, { requestStatus: "waiting_approval", requestedBy: "u-asker" });
+  assert.deepEqual(next.info.details, { request_status: "waiting_approval", requested_by: "u-asker", tax_id_saved: true, tax_id_last4: "4321" });
   assert.deepEqual(next.saved, { ...sent, taxId: "" });   // what the server saved; the new tax ID only masked from now on
   assert.equal("texting" in next, false);                 // nothing for the fields on screen
-  assert.equal(afterAsk(info, { ...sent, taxId: "" }, "waiting_approval", "me").info.details.tax_id_last4, "6789");
+  assert.equal(afterAsk(info, { ...sent, taxId: "" }, { requestStatus: "waiting_approval", requestedBy: "u-asker" }).info.details.tax_id_last4, "6789");
   // the fields keep what is on screen now; only a tax ID that is the one just saved leaves the form
   assert.deepEqual(keepTyped(sent, sent), { ...sent, taxId: "" });
   const typed = { ...sent, optIn: "typed meanwhile", taxId: "11-1111111" };
@@ -78,7 +78,7 @@ test("asking to submit or deciding leaves nothing unsaved", () => {
   assert.deepEqual(textingCommitted(saved, next.info), { ...saved, textingInfo: next.info });
   const w = src("CreateBusinessWizard.jsx");
   assert.match(w, /onInfo=\{\(info, saved, sent\) => \{ setSetup\(\(s\) => textingCommitted\(s, info, saved \? keepTyped\(s\.texting, sent\) : undefined\)\); setSaved\(\(s\) => \(s \? textingCommitted\(s, info, saved\) : s\)\); \}\}/);
-  assert.match(src("wizard/TextingStep.jsx"), /const sent = value;[\s\S]*const next = afterAsk\(info, sent, r\.requestStatus, me\);\s*onInfo\(next\.info, next\.saved, sent\);/);
+  assert.match(src("wizard/TextingStep.jsx"), /const sent = value;[\s\S]*const next = afterAsk\(info, sent, r\);\s*onInfo\(next\.info, next\.saved, sent\);/);
 });
 
 // CodeAnt 4921744002: while asking to submit or deciding is on its way, the fields can't be changed and the button says
@@ -113,4 +113,24 @@ test("Continue skips the texting save when texting isn't available or not chosen
   const branch = w.slice(w.indexOf('if (key === "texting") {'), w.indexOf('if (key === "connections") {'));
   assert.match(branch, /if \(!setup\.textingInfo \|\| setup\.integrations\.textsCustomers !== true\) return;/);
   assert.ok(branch.indexOf("return;") < branch.indexOf('write("setup_save_texting"'), "skipped before the save");
+});
+
+// CodeAnt nitpick on #837 (TextingStep ~117, textingSteps.js ~24): who asked comes from the server's answer, never from
+// the screen's own lookup of the signed in admin (which may be slow or fail), and the decision buttons show only once
+// that lookup has answered and it isn't the one who asked (the database refuses the one who asked)
+test("the requester comes from the server, and only a known second owner sees the decision", () => {
+  const info = { details: { request_status: "draft" } };
+  assert.equal(afterAsk(info, emptyTexting(), { requestStatus: "waiting_approval" }).info.details.requested_by, null);
+  const waiting = { request_status: "waiting_approval", requested_by: "u-asker" };
+  assert.equal(decisionView(waiting, undefined), "checking");   // the lookup hasn't answered
+  assert.equal(decisionView(waiting, null), "unknown");         // it failed
+  assert.equal(decisionView(waiting, "u-asker"), "asker");
+  assert.equal(decisionView(waiting, "u-other"), "decide");
+  assert.equal(decisionView({ request_status: "waiting_approval", requested_by: null }, "u-other"), "unknown");
+  assert.equal(decisionView({ request_status: "draft" }, "u-other"), null);
+  const s = src("wizard/TextingStep.jsx");
+  assert.match(s, /const \[me, setMe\] = useState\(undefined\);/);
+  assert.match(s, /const view = decisionView\(details, me\);/);
+  assert.match(s, /\{view === "decide" && \(/);
+  assert.doesNotMatch(s, /requested_by: me/);
 });

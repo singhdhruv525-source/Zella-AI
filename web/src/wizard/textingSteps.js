@@ -20,11 +20,22 @@ export const savedTaxIdWords = (details) => (details?.tax_id_saved && details.ta
 // What asking to submit saved: the details as the server now has them (a new tax ID only by its last 4 digits) and the
 // saved snapshot, which is what was sent, holding no tax ID once it is saved. Nothing here is for the fields on screen:
 // they keep what is there now (keepTyped; CodeAnt 4921743671).
-export function afterAsk(info, sent, requestStatus, me) {
+export function afterAsk(info, sent, answer) {
   const digits = String(sent.taxId ?? "").replace(/\D/g, "");
-  const details = { ...(info?.details ?? {}), request_status: requestStatus, requested_by: me,
+  // who asked is the server's answer (the admin the save ran for), never the screen's own lookup (CodeAnt on #837)
+  const details = { ...(info?.details ?? {}), request_status: answer?.requestStatus, requested_by: answer?.requestedBy ?? null,
     ...(digits ? { tax_id_saved: true, tax_id_last4: digits.slice(-4) } : {}) };
   return { info: { ...(info ?? {}), details }, saved: { ...sent, taxId: "" } };
+}
+
+// What a waiting request shows to the signed in admin (me: undefined while the lookup runs, null when it failed): the
+// decision only to a known admin who isn't the one who asked; the database refuses the one who asked either way.
+// null when nothing waits for a decision.
+export function decisionView(details, me) {
+  if (details?.request_status !== "waiting_approval") return null;
+  if (me === undefined) return "checking";
+  if (!me || !details.requested_by) return "unknown";
+  return me === details.requested_by ? "asker" : "decide";
 }
 
 // The fields on screen after a successful ask: what is there now, never the values captured when it was sent. Only a tax
