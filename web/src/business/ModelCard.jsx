@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Field, LoadState, Pill, SaveBar, useAsync, useForm } from "../settings/SettingsKit";
-import { modelError, modelRows, modelStatus } from "./aiModel";
+import { modelError, modelRows, modelStatus, providerName } from "./aiModel";
 
 // The business's own AI model, on the admin business page (AI receptionist tab). Owner, 14 Dec 2026 (D-295): each
 // business can have its own model, chosen from the admin dashboard. Only models on the allowed list whose latest test
@@ -31,6 +31,7 @@ function Editor({ businessId, data, onSaved }) {
 
   return (
     <Card title="AI model" sub="The model this business's receptionist thinks with. Only models whose latest test calls passed can be chosen.">
+      <p className="zs-muted">Provider: <b>{providerName(data)}</b>, through Vapi on calls. Each model is shown by its name in the approved list.</p>
       <Banner tone={now.chosen && !now.chosen_in_use ? "warn" : ""}><span role="status">{modelStatus(now)}</span></Banner>
       <div className="zs-choice" role="radiogroup" aria-label="AI model">
         {rows.map((r) => (

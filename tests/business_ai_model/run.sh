@@ -72,7 +72,7 @@ chk "the save is audited, with the reason" "$(q "select count(*) from public.aud
 
 g() { as "$1" "public.zella_business_model_get('$BIZ')::text"; }
 v=$(g "$OPS"); [[ "$v" == *'"chosen": "model-a"'* && "$v" == *'"can_edit": false'* && "$v" == *'"chosen_in_use": true'* && "$v" == *'"default": "model-default"'* ]] && ok "another admin reads it, without editing" || bad "ops get $v"
-v=$(g "$OWNER"); [[ "$v" == *'"can_edit": true'* && "$v" == *'"eval_state": "failed"'* && "$v" == *'"eval_state": "none"'* ]] && ok "the owner reads it with every model's latest evaluation" || bad "owner get $v"
+v=$(g "$OWNER"); [[ "$v" == *'"provider": "anthropic"'* && "$v" == *'"can_edit": true'* && "$v" == *'"eval_state": "failed"'* && "$v" == *'"eval_state": "none"'* ]] && ok "the owner reads it with every model's latest evaluation" || bad "owner get $v"
 v=$(g "$MEMBER"); [[ "$v" == *NOT_ALLOWED* ]] && ok "the business's own owner can't read it" || bad "member get $v"
 v=$("${P[@]}" -d "$DB" -c "set role anon" -c "select public.zella_business_model_get('$BIZ')" 2>&1 | tail -1); [[ "$v" == *"permission denied"* ]] && ok "anonymous can't call it" || bad "anon $v"
 v=$("${P[@]}" -d "$DB" -c "set role authenticated" -c "select public.zella_business_model_effective('$BIZ')" 2>&1 | tail -1); [[ "$v" == *"permission denied"* ]] && ok "signed in people can't call the server only part" || bad "effective $v"

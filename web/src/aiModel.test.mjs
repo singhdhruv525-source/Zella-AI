@@ -1,6 +1,6 @@
 // node web/src/aiModel.test.mjs: the AI model card's helpers (web/src/business/aiModel.js)
 import assert from "node:assert/strict";
-import { modelError, modelRows, modelStatus } from "./business/aiModel.js";
+import { modelError, modelRows, modelStatus, providerName } from "./business/aiModel.js";
 
 const data = {
   default: "model-default", chosen: "model-a", chosen_in_use: true, can_edit: true,
@@ -36,4 +36,6 @@ assert.match(modelError({ message: "Could not find the function public.zella_bus
 assert.match(modelError({ message: "boom" }), /couldn't confirm/);
 for (const r of rows) assert.ok(!/ - | – | — /.test(r.label + r.note + r.badge), "no dashes in text");
 
+assert.equal(providerName({ provider: "anthropic" }), "Anthropic");
+assert.equal(providerName({}), "Not set");
 console.log("aiModel: all passed");

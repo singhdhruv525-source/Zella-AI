@@ -56,3 +56,10 @@ export function modelError(error) {
   }
   return "Something went wrong. We couldn't confirm whether anything was saved; reload to check.";
 }
+
+// The company whose models these are, as stored in settings (voice_llm_provider)
+const PROVIDERS = { anthropic: "Anthropic" };
+export function providerName(data) {
+  const p = String(data?.provider ?? "").trim();
+  return PROVIDERS[p.toLowerCase()] ?? (p || "Not set");
+}

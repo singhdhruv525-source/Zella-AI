@@ -8,7 +8,7 @@
 --      platform's voice_llm_model. A model taken off the list or failing a later evaluation stops being used at the
 --      next call, with no other step.
 --   3. zella_business_model_get(business) (signed in Zella Voice admins with businesses.view, two step sign in through
---      zella_admin_can): the platform default, the business's choice and whether it is in use, and the allowed list
+--      zella_admin_can): the provider (voice_llm_provider), the platform default, the business's choice and whether it is in use, and the allowed list
 --      with each model's latest evaluation; can_edit for the owner and the partner.
 --   4. zella_business_model_save(business, model or null, reason) (the owner or the partner only, like every other AI
 --      model change, zella_ai_model_gate): a model on the allowed list with a passing latest evaluation, or null for
@@ -41,7 +41,7 @@ begin
   end if;
   for f in select * from (values
       ('public.zella_business_model_effective(uuid)', '93d2860f08c5edacaef2f6c7b7a2c5b1'),
-      ('public.zella_business_model_get(uuid)', 'eb47b9636ad8903df08cbc60b8b53ee9'),
+      ('public.zella_business_model_get(uuid)', '37f71efe4be377828f00b6c8aad09965'),
       ('public.zella_business_model_save(uuid,text,text)', '92c8120a899fa64f4060705d2ffa7999')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
@@ -96,6 +96,7 @@ begin
   v_default := nullif(trim(public.zella_setting('voice_llm_model', 'null'::jsonb) #>> '{}'), '');
   v_effective := public.zella_business_model_effective(p_business_id);
   return jsonb_build_object(
+    'provider', coalesce(nullif(trim(public.zella_setting('voice_llm_provider', '"anthropic"'::jsonb) #>> '{}'), ''), 'anthropic'),
     'default', v_default, 'chosen', m.model, 'effective', v_effective,
     'chosen_in_use', m.model is not null and m.model is not distinct from v_effective
                      and exists (select 1 from public.ai_model_choices c where c.setting_key = 'voice_llm_model' and c.value = m.model)
@@ -167,7 +168,7 @@ do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_business_model_effective(uuid)', '93d2860f08c5edacaef2f6c7b7a2c5b1'), ('public.zella_business_model_get(uuid)', 'eb47b9636ad8903df08cbc60b8b53ee9'),
+      ('public.zella_business_model_effective(uuid)', '93d2860f08c5edacaef2f6c7b7a2c5b1'), ('public.zella_business_model_get(uuid)', '37f71efe4be377828f00b6c8aad09965'),
       ('public.zella_business_model_save(uuid,text,text)', '92c8120a899fa64f4060705d2ffa7999')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not this file''s version after applying it', f.sig;
