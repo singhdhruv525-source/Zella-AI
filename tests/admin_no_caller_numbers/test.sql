@@ -20,15 +20,16 @@ insert into public.platform_admins (user_id, role) values ('c4000000-0000-0000-0
 -- calls: inbound with a number, outbound to a customer, inbound with no number; the customer's number is also written
 -- in the summary, transcript, note, escalation reason, failure details, a tool error and a callback
 insert into public.calls (id, business_id, direction, status, from_number, to_number, external_call_id, created_at, started_at,
-                          summary, transcript, outcome_note, escalation_reason, failure_context) values
+                          summary, transcript, outcome_note, escalation_reason, failure_context, failure_reason) values
   ('aaaaaaaa-1111-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-00000000d292', 'inbound', 'completed', '+15555550101', '+15550009000', 'nn-1',
    now() - interval '1 hour', now() - interval '1 hour',
    'Caller asked to be called back on (555) 555-0101 after 2026-12-14 10:30.', 'Caller: my number is +1 555 555 0101, or 555-0102 at work.',
-   'Call 555.555.0101 back', 'Wants a person at 5555550101', '{"provider": {"from": "+15555550101", "code": 42}}'),
+   'Call 555.555.0101 back', 'Wants a person at 5555550101', '{"provider": {"from": "+15555550101", "code": 42}}',
+   'Provider error: could not reach +15555550101'),
   ('aaaaaaaa-1111-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-00000000d292', 'outbound', 'completed', '+15550009000', '+15555550104', 'nn-2',
-   now() - interval '2 hours', now() - interval '2 hours', null, null, null, null, null),
+   now() - interval '2 hours', now() - interval '2 hours', null, null, null, null, null, null),
   ('aaaaaaaa-1111-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-00000000d292', 'inbound', 'completed', null, '+15550009000', 'nn-3',
-   now() - interval '3 hours', now() - interval '3 hours', null, null, null, null, null);
+   now() - interval '3 hours', now() - interval '3 hours', null, null, null, null, null, null);
 insert into public.ai_tool_calls (business_id, provider_call_id, tool, status, error)
 values ('aaaaaaaa-0000-4000-8000-00000000d292', 'nn-1', 'book', 'failed', 'Could not text +15555550101: refused');
 insert into public.callbacks (business_id, call_id, status, reason, outcome)
@@ -77,7 +78,7 @@ begin
 
   l := pg_temp.leaks(d1); if l is not null then raise exception 'call detail (inbound) shows customer digits: % in %', l, d1; end if;
   l := pg_temp.leaks(d2); if l is not null then raise exception 'call detail (outbound) shows customer digits: % in %', l, d2; end if;
-  raise warning 'PASS call details show no customer digits: summary, transcript, note, escalation, failure details, tool error, callback';
+  raise warning 'PASS call details show no customer digits: summary, transcript, note, escalation, failure reason and details, tool error, callback';
   if d1 #>> '{call,from}' is not null or d2 #>> '{call,to}' is not null then raise exception 'the customer side of a call should be empty'; end if;
   if d1 #>> '{call,to}' is null or d2 #>> '{call,from}' is null or d1 #>> '{call,number}' <> '+15550009000' then
     raise exception 'the business side of a call should stay: %', d1 -> 'call';

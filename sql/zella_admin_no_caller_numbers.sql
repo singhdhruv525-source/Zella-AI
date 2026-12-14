@@ -12,7 +12,7 @@
 --   The customer's side of a call or text is never sent: "caller" (calls list, Find a call) is null, the customer's
 --     "from"/"to" is null, and a new "caller_withheld" says whether the caller gave no number at all (keys kept, one key
 --     added; BE-8). The business's own number is sent as before.
---   Summaries, transcripts, outcome notes, escalation reasons, failure details, tool errors, callback outcomes, message bodies, email subjects and bodies, and text metadata pass through zella_hide_phone_numbers.
+--   Summaries, transcripts, outcome notes, escalation reasons, failure reasons and details, tool errors, callback outcomes, message bodies, email subjects and bodies, and text metadata pass through zella_hide_phone_numbers.
 --   Searching is unchanged: support still finds a call or a text by the digits a customer reads out (Find a call's last 4,
 --     the lists' 4 or more digits); no answer ever shows them.
 -- WHO CAN DO WHAT AFTER: as before; admins see less.
@@ -96,7 +96,8 @@ declare
   "known": ["6ec89a8c20c95ec1c8369213acebbc99"],
   "edits": [
    ["'caller', public.zella_admin_mask(case when f.direction = 'inbound' then f.from_number else f.to_number end),",
-    "'caller', null::text, 'caller_withheld', nullif(case when f.direction = 'inbound' then f.from_number else f.to_number end, '') is null,   /* D-292 */"]
+    "'caller', null::text, 'caller_withheld', nullif(case when f.direction = 'inbound' then f.from_number else f.to_number end, '') is null,   /* D-292 */"],
+   ["'failure_reason', f.failure_reason,", "'failure_reason', public.zella_hide_phone_numbers(f.failure_reason),"]
   ]
  },
  {
@@ -106,6 +107,7 @@ declare
    ["'from', public.zella_admin_mask(c.from_number), 'to', public.zella_admin_mask(c.to_number),",
     "'from', case when c.direction = 'outbound' then public.zella_admin_mask(c.from_number) end, 'to', case when c.direction = 'inbound' then public.zella_admin_mask(c.to_number) end,   /* D-292 */\n      'caller_withheld', nullif(case when c.direction = 'inbound' then c.from_number else c.to_number end, '') is null,"],
    ["'outcome_note', c.outcome_note,", "'outcome_note', public.zella_hide_phone_numbers(c.outcome_note),"],
+   ["'failure_reason', c.failure_reason,", "'failure_reason', public.zella_hide_phone_numbers(c.failure_reason),"],
    ["'escalation_reason', c.escalation_reason,", "'escalation_reason', public.zella_hide_phone_numbers(c.escalation_reason),"],
    ["'failure_context', c.failure_context,", "'failure_context', public.zella_hide_phone_numbers_json(c.failure_context),"],
    ["jsonb_build_object('summary', c.summary, 'transcript', c.transcript, 'recording_url'",
@@ -119,7 +121,8 @@ declare
   "known": ["c3628df2cc0bbc0c4485d47786343451"],
   "edits": [
    ["'caller', case when x.caller is null then null else '…' || right(regexp_replace(x.caller, '\\D', '', 'g'), 4) end)",
-    "'caller', null::text, 'caller_withheld', nullif(x.caller, '') is null)   /* D-292 */"]
+    "'caller', null::text, 'caller_withheld', nullif(x.caller, '') is null)   /* D-292 */"],
+   ["'failure_reason', x.failure_reason,", "'failure_reason', public.zella_hide_phone_numbers(x.failure_reason),"]
   ]
  },
  {
