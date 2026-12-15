@@ -35,3 +35,13 @@ export function phoneAssistantLine(p) {
     ? "Calls follow this policy. A call is recorded, and its transcript kept, only with legal approval, a plan that includes call recording, the business's own choice, and approved wording for every language its AI receptionist speaks. A caller who asks not to be recorded has nothing of that call kept by Zella Voice; the copy at the voice provider is deleted once provider deletion is switched on."
     : "Doesn't read this policy yet. Connecting it to live calls is a separate change that needs its own approval; until then Vapi's own settings decide.";
 }
+
+// Why a business's recording can't be switched on now, or "" when it can: legal approval first, then deletion at the
+// voice provider must be on (owner, 15 Dec 2026, D-304; provider_deletion_on from recording_policy_get, null when it
+// couldn't be read). The database refuses either way.
+export function recordingOnBlock(p) {
+  if (!p?.legal_approved) return "Recording can't be switched on until legal approval is recorded.";
+  if (p.provider_deletion_on === null) return "Whether deletion at the voice provider is on couldn't be checked, so recording can't be turned on now. Reload to try again.";
+  if (p.provider_deletion_on !== true) return "Recording can be turned on once deletion at the voice provider is switched on.";
+  return "";
+}

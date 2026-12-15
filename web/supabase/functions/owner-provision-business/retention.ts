@@ -71,6 +71,8 @@ export const REFUSALS: Record<string, [string, number]> = {
   DECISION_REQUIRED: ["Choose on or off.", 400],
   BUSINESS_NOT_FOUND: ["That business wasn't found.", 404],
   RECORDING_NOT_APPROVED: ["Recording stays off until a Zella Voice owner records the legal review and the caller disclosure line.", 409],
+  // owner, 15 Dec 2026 (D-304): recording only while deletion at the voice provider (vapi_deletion_live) is on
+  RECORDING_NEEDS_PROVIDER_DELETION: ["Recording can't be turned on until deletion at the voice provider is switched on. Nothing was saved.", 409],
   DISCLOSURE_REQUIRED: ["Enter the caller disclosure line legal approved before switching approval on.", 400],
   RECORDING_SETTING_OWNER_ONLY: ["Only a Zella Voice owner changes this, from the recording policy.", 403],
   RETENTION_SWITCH_OWNER_ONLY: ["Only a Zella Voice owner changes this, from Data retention.", 403],
@@ -124,7 +126,18 @@ export function retentionHandlers(admin: SupabaseClient, fields: Json, kit: Plat
   const { text, InputError } = kit;
   const rpc = rpcWith(admin, kit);
 
-  const recording_policy_get = () => rpc("zella_recording_policies", { p_actor: userId });
+  // the policy, and whether deletion at the voice provider is on (vapi_deletion_live, a JSON true): recording can be
+  // switched on only then (owner, 15 Dec 2026, D-304). null when the setting couldn't be read; the database's own
+  // answer wins when it gives one, and it refuses either way (RECORDING_NEEDS_PROVIDER_DELETION)
+  const recording_policy_get = async () => {
+    const [policy, setting] = await Promise.all([
+      rpc("zella_recording_policies", { p_actor: userId }),
+      admin.rpc("zella_setting", { p_key: "vapi_deletion_live", p_default: false }).then((r) => r, () => ({ data: null, error: true })),
+    ]);
+    const p = (policy ?? {}) as Json;
+    const fromSetting = setting.error ? null : setting.data === true;
+    return { ...p, provider_deletion_on: typeof p.provider_deletion_on === "boolean" ? p.provider_deletion_on : fromSetting };
+  };
 
   const recording_policy_set = async () => {
     const businessId = kit.requireId(fields.businessId);
