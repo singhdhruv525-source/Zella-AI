@@ -8,6 +8,10 @@ export const STATUS_ORDER = ["started", "business_info", "owner_setup", "industr
 // groups them as Business, Owner, Phone number, AI receptionist, Before calls). Save and continue follows this order.
 export const WIZARD_STEPS = [
   { key: "business", label: "Business" },
+  // right after Business (owner, 15 Dec 2026, D-309: "plan step should come at very first bcz there are phone number
+  // location everything is according to the plan"): what later steps offer follows the plan; the business must exist to
+  // hold it, so it can't come before Business
+  { key: "plan", label: "Plan and pricing" },
   { key: "owner", label: "Owner and verification" },
   { key: "integrations", label: "Phone number", optional: true },
   // step 3 in parts (owner, 14 Dec 2026: "Divide step three in parts ... Like 4")
@@ -18,7 +22,6 @@ export const WIZARD_STEPS = [
   { key: "team", label: "Team", optional: true },
   { key: "automations", label: "Automations" },
   { key: "crm", label: "CRM setup", optional: true },
-  { key: "plan", label: "Plan and pricing" },
   // after the plan, because what they offer depends on it: the add ons the plan allows (owner decision O7, PR #177) and,
   // only when the server says the business can have more than one location, Locations (approved mock-up MA2, D2)
   { key: "addons", label: "Add ons", optional: true },

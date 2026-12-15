@@ -15,10 +15,12 @@ const DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu
 const hoursOf = (spec) => Object.fromEntries(DAYS.map(([d]) => [d, spec[d] ?? { closed: false, open: "", close: "" }]));
 
 // ---------------------------------------------------------------- rail groups
-test("the steps are grouped by the business journey, each real step exactly once (Add ons and Locations after Plan)", () => {
+// the plan right after Business (owner, 15 Dec 2026, D-309): every later step offers what the plan includes
+test("the steps are grouped by the business journey, each real step exactly once (the plan right after Business)", () => {
   assert.deepEqual(SETUP_GROUPS.map((g) => g.name), ["Business", "Owner", "Phone number", "AI receptionist", "Before calls"]);
-  assert.deepEqual(SETUP_GROUPS.map((g) => g.steps), [["business"], ["owner"], ["integrations", "texting", "connections"],
-    ["receptionist", "operations", "team"], ["automations", "crm", "plan", "addons", "locations", "review"]]);
+  assert.deepEqual(SETUP_GROUPS.map((g) => g.steps), [["business", "plan"], ["owner"], ["integrations", "texting", "connections"],
+    ["receptionist", "operations", "team"], ["automations", "crm", "addons", "locations", "review"]]);
+  assert.deepEqual(WIZARD_STEPS.slice(0, 3).map((s) => s.key), ["business", "plan", "owner"]);
   const all = SETUP_GROUPS.flatMap((g) => g.steps).sort();
   assert.deepEqual(all, WIZARD_STEPS.map((s) => s.key).sort());
 });
@@ -26,10 +28,10 @@ test("the steps are grouped by the business journey, each real step exactly once
 test("rail labels say and, never an ampersand", () => {
   // Texting registration only when the business will text its customers (owner, 14 Dec 2026)
   const labels = railGroups(visibleSteps(WIZARD_STEPS, { texting: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
-  assert.deepEqual(labels, ["Business", "Owner and verification", "Phone number", "Texting registration", "Connections", "AI receptionist",
-    "Hours and services", "Team", "Automations", "CRM setup", "Plan and pricing", "Add ons", "Review"]);
+  assert.deepEqual(labels, ["Business", "Plan and pricing", "Owner and verification", "Phone number", "Texting registration", "Connections", "AI receptionist",
+    "Hours and services", "Team", "Automations", "CRM setup", "Add ons", "Review"]);
   const withLocations = railGroups(visibleSteps(WIZARD_STEPS, { locations: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
-  assert.deepEqual(withLocations.slice(-4), ["Plan and pricing", "Add ons", "Locations", "Review"]);
+  assert.deepEqual(withLocations.slice(-4), ["CRM setup", "Add ons", "Locations", "Review"]);
   assert.equal(railLabel({ label: "Plan and pricing" }), "Plan and pricing");
 });
 

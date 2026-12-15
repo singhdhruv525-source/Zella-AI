@@ -6,11 +6,11 @@ import { formatRelative } from "../lib/format.js";
 
 // Journey groups, by WIZARD_STEPS key, in the same order as WIZARD_STEPS (and Save and continue).
 export const SETUP_GROUPS = Object.freeze([
-  { name: "Business", steps: ["business"] },
+  { name: "Business", steps: ["business", "plan"] },
   { name: "Owner", steps: ["owner"] },
   { name: "Phone number", steps: ["integrations", "texting", "connections"] },
   { name: "AI receptionist", steps: ["receptionist", "operations", "team"] },
-  { name: "Before calls", steps: ["automations", "crm", "plan", "addons", "locations", "review"] },
+  { name: "Before calls", steps: ["automations", "crm", "addons", "locations", "review"] },
 ]);
 
 // The step's own label, with "and" for the ampersand (as the Businesses list says it)
