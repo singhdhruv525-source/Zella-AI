@@ -26,7 +26,7 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
     "public.zella_business_lifecycle_trigger()": "5a129578475b36b8ac893073f4cf6123"
 }';
   added constant jsonb := '{
-    "public.zella_auto_reload_spent(uuid,timestamp with time zone)": "4ece93082a3edcb481ac1559d3029adb"
+    "public.zella_auto_reload_spent(uuid,timestamp with time zone)": "d27ef6c154dde5a5e2a48eaa333bdb83"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop

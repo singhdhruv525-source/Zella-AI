@@ -541,6 +541,12 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      select '${B}2', 'minutes_100', 'minutes', 100, v.cents, 'granted', 'auto_reload', 'Auto reload test', gen_random_uuid(), 'reload-havana-' || v.cents, v.at
        from (values (100, timestamptz '2037-11-01 03:30+00'), (2000, timestamptz '2037-11-01 04:30+00'), (30000, timestamptz '2037-11-01 05:30+00')) v(cents, at);
      select public.zella_auto_reload_spent('${B}2', timestamptz '2037-11-15 12:00+00'); rollback" 32000
+  t "[$1] F7: asked for a moment in the month, a reload bought after that moment (20 Nov) doesn't count: only what was spent by then (CodeAnt on #838)" \
+    "begin; update public.businesses set timezone = 'America/Havana' where id = '${B}2'; set session_replication_role = replica;
+     insert into public.pack_purchases (business_id, pack_code, resource, quantity, price_cents, status, source, reason, period_id, idempotency_key, purchased_at)
+     select '${B}2', 'minutes_100', 'minutes', 100, v.cents, 'granted', 'auto_reload', 'Auto reload test', gen_random_uuid(), 'reload-later-' || v.cents, v.at
+       from (values (2000, timestamptz '2037-11-01 04:30+00'), (30000, timestamptz '2037-11-01 05:30+00'), (400000, timestamptz '2037-11-20 12:00+00')) v(cents, at);
+     select public.zella_auto_reload_spent('${B}2', timestamptz '2037-11-15 12:00+00'); rollback" 32000
   t "[$1] F7: the cap check and the call gate both use it (no UTC month left)" \
     "select count(*) from pg_proc where proname in ('zella_billing_maybe_reload', 'zella_call_gate') and prosrc ~ 'zella_auto_reload_spent' and prosrc !~ 'date_trunc\(''month'', now\(\)\)'" 2
   # F8: AI caps count the business's month (sql/zella_business_clock.sql): a summary claimed 30 minutes before it doesn't count

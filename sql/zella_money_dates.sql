@@ -87,7 +87,7 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
     ]
 }';
   added constant jsonb := '{
-    "public.zella_auto_reload_spent(uuid,timestamp with time zone)": "4ece93082a3edcb481ac1559d3029adb"
+    "public.zella_auto_reload_spent(uuid,timestamp with time zone)": "d27ef6c154dde5a5e2a48eaa333bdb83"
 }';
 begin
   if to_regprocedure('public.zella_when_words(timestamptz,text,boolean)') is null then
@@ -129,11 +129,13 @@ create or replace function public.zella_auto_reload_spent(p_business uuid, p_at 
 language sql stable security definer set search_path = public as $$
   -- a purchase counts when its business date is in this month: zella_business_month's start is the later of a
   -- repeated midnight, so the first one (04:00Z on 1 Nov 2037 in Havana) would be lost; the bound a day earlier only
-  -- lets the index narrow the rows
+  -- lets the index narrow the rows. Only what was bought by p_at counts: asked for an earlier moment, a later purchase
+  -- in the same month is not spent yet
   select coalesce(sum(p.price_cents), 0)::bigint
     from (select (public.zella_business_month(p_business, p_at)).month_start s, public.zella_subject_time_zone(p_business, null) tz) m
     join public.pack_purchases p on p.business_id = p_business and p.source = 'auto_reload' and p.status in ('pending', 'granted')
-     and p.purchased_at >= m.s - interval '1 day' and (p.purchased_at at time zone m.tz)::date >= (m.s at time zone m.tz)::date;
+     and p.purchased_at >= m.s - interval '1 day' and (p.purchased_at at time zone m.tz)::date >= (m.s at time zone m.tz)::date
+     and p.purchased_at <= p_at;
 $$;
 
 
