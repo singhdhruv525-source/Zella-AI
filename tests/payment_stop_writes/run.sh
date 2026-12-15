@@ -228,7 +228,7 @@ q "update public.business_members set status = 'active' where user_id = '${U}a'"
 [ "$(mem "$MA" "select public.zella_owner_set_fallback_number('$A', 'not a number')")" = INVALID_FALLBACK_NUMBER ] && ok "a fallback that isn't a phone number is refused" || bad "fallback invalid"
 [ "$(mem "$MA" "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"transfer_enabled\": false}'::jsonb where agent_id = 'ca000000-0000-0000-0000-0000000002d1'")" = PAYMENT_REQUIRED ] && ok "other receptionist settings are still refused" || bad "agent other"
 # an invitation sent before the stop can still be accepted (they join, and their writes are refused like everyone's),
-# through the app's staff acceptance (production's zella_accept_my_invitations takes owner invitations only since)
+# through the app's staff acceptance, called as the app's role (authenticated), so its execute grant is part of the check (production's zella_accept_my_invitations takes owner invitations only since)
 IU=ca000000-0000-0000-0000-0000000002e1; INV2=ca000000-0000-0000-0000-0000000002e2
 SID=ca000000-0000-0000-0000-0000000002e3
 E=$(q "insert into auth.users (id, email, invited_at, email_confirmed_at) values ('$IU', 'joiner@aiphone.test', now(), now());
@@ -236,7 +236,7 @@ E=$(q "insert into auth.users (id, email, invited_at, email_confirmed_at) values
    insert into auth.identities (user_id, provider, email, identity_data) values ('$IU', 'email', 'joiner@aiphone.test', '{\"email\": \"joiner@aiphone.test\", \"email_verified\": true}'::jsonb);
    insert into public.business_members (business_id, user_id, role, status) values ('$A', '$IU', 'staff', 'invited');
    insert into public.business_invitations (id, business_id, email, owner_name, invited_by, role, status, auth_user_id) values ('$INV2', '$A', 'joiner@aiphone.test', 'Pat', '$MA', 'staff', 'sent', '$IU')" 2>&1) || bad "accept seed: $E"
-R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU" "$SID")" -c "select public.zella_accept_staff_invitations_v2() ->> 'accepted'" 2>&1 | tail -1)
+R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU" "$SID")" -c "set role authenticated" -c "select public.zella_accept_staff_invitations_v2() ->> 'accepted'" 2>&1 | tail -1)
 [ "$(q "select status from public.business_members where business_id = '$A' and user_id = '$IU'")" = active ] && [ "$(mem "$IU" "update public.customers set notes = 'joiner' where id = '$CU'")" = PAYMENT_REQUIRED ] \
   && ok "an invitation sent before the stop is accepted; the new member's writes are refused like everyone's" || bad "accept: $R / $(q "select coalesce(status, 'none') from public.business_members where business_id = '$A' and user_id = '$IU'")"
 # CodeAnt on #676 (P2): the same through the function the app calls today (BusinessAuth.jsx:
@@ -246,7 +246,7 @@ E=$(q "insert into auth.users (id, email, invited_at, email_confirmed_at) values
    insert into auth.sessions (id, user_id) values ('$SID2', '$IU2');
    insert into auth.identities (user_id, provider, email, identity_data) values ('$IU2', 'email', 'joiner2@aiphone.test', '{\"email\": \"joiner2@aiphone.test\", \"email_verified\": true}'::jsonb);
    insert into public.business_invitations (id, business_id, email, owner_name, invited_by, role, status, auth_user_id) values ('$INVV', '$A', 'joiner2@aiphone.test', 'Sam', '$MA', 'staff', 'sent', '$IU2')" 2>&1) || bad "v2 seed: $E"
-R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner2@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU2" "$SID2")" -c "select public.zella_accept_staff_invitations_v2()" 2>&1 | tail -1)
+R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner2@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU2" "$SID2")" -c "set role authenticated" -c "select public.zella_accept_staff_invitations_v2()" 2>&1 | tail -1)
 [ "$(q "select status from public.business_members where business_id = '$A' and user_id = '$IU2'")" = active ] && [ "$(q "select status from public.business_invitations where id = '$INVV'")" = accepted ] \
   && [ "$(mem "$IU2" "update public.customers set notes = 'joiner2' where id = '$CU'")" = PAYMENT_REQUIRED ] \
   && ok "through zella_accept_staff_invitations_v2 (the app's call) too: joined, invitation accepted, their writes refused" || bad "v2 accept: $R / $(q "select coalesce((select status from public.business_members where business_id = '$A' and user_id = '$IU2'), 'none') || '|' || (select status from public.business_invitations where id = '$INVV')")"
