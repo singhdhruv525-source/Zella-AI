@@ -169,16 +169,33 @@ q "update public.platform_emails set created_at = now() - interval '30 minutes',
    update public.platform_settings set value = to_jsonb(now() - interval '1 hour') where key = 'email_live_on_at'" > /dev/null
 "${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_live_switch:email_live:', 0)); select pg_sleep(1.5);
               update public.platform_settings set value = to_jsonb(clock_timestamp()) where key = 'email_live_on_at'; commit;" > /dev/null 2>&1 &
-# the claim starts only once that session holds the switch lock (seen in its sleep, after taking it), never on a timer
-for _ in $(seq 1 100); do
-  [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and wait_event = 'PgSleep' and query like '%zella_live_switch:email_live:%'")" = 1 ] && break
-  sleep 0.05
-done
-GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where dedupe_key like 'email:M6:switch-race:%'"); wait
+# the claim starts only once that session holds the switch lock (seen in its sleep, after taking it), never on a timer;
+# if it is never seen, the check fails rather than run without the race
+holding() { for _ in $(seq 1 200); do
+    [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and wait_event = 'PgSleep' and query like '%$1%'")" = 1 ] && return 0
+    sleep 0.05; done; return 1; }
+if holding 'zella_live_switch:email_live:'; then
+  GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where dedupe_key like 'email:M6:switch-race:%'")
+else GOT="the other session was never seen holding the lock"; fi; wait
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
 [ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:switch-race:${U}01'")" = dry_run ] \
   && ok "a switch change during a claim: the claim waits for it and uses the new switch-on moment (the earlier email finishes as a dry run)" \
   || bad "switch race: claimed \"$GOT\", $(q "select status from public.platform_emails where dedupe_key = 'email:M6:switch-race:${U}01'")"
+
+# a direct switch-off (the service role may write off straight to platform_settings, without the switch lock): written
+# but not committed when a claim starts, the claim waits for it and then sees email off, so it hands nothing over
+# (CodeAnt on #839)
+srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:direct-off:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+q "update public.platform_emails set next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:M6:direct-off:${U}01';
+   insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value;
+   update public.platform_settings set value = to_jsonb(now() - interval '1 day') where key = 'email_live_on_at'" > /dev/null
+"${P[@]}" -c "begin; update public.platform_settings set value = 'false'::jsonb, updated_at = now() where key = 'email_live'; select pg_sleep(1.5); commit; -- direct-off" > /dev/null 2>&1 &
+if holding 'direct-off'; then
+  GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where dedupe_key like 'email:M6:direct-off:%'")
+else GOT="the other session was never seen writing"; fi; wait
+[ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:direct-off:${U}01'")" = dry_run ] \
+  && ok "a direct switch-off written during a claim: the claim waits for it, sees email off and hands nothing over" \
+  || bad "direct off: claimed \"$GOT\", $(q "select status from public.platform_emails where dedupe_key = 'email:M6:direct-off:${U}01'")"
 
 # ---- M8: a number move approved, to the losing business's owners only; never the receiving business
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550199', 'active'), ('$BA', '+15555550198', 'active')" > /dev/null

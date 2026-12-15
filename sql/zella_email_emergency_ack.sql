@@ -54,7 +54,7 @@ declare s text;
   }';
   claim constant text := 'public.zella_claim_platform_emails(integer)';
   claim_live constant text := 'f05db377b15f10778136364372000f61';
-  claim_mine constant text := '1b13b0be260fb40cba973543db7dd448';
+  claim_mine constant text := '58e2d6339135322afd05d1fd04d37f27';
 begin
   if to_regprocedure(claim) is null then raise exception 'VERSION_MISMATCH: % is missing (sql/zella_email_delivery.sql)', claim; end if;
   if md5(pg_get_functiondef(claim::regprocedure)) = claim_live then
@@ -115,7 +115,10 @@ begin
   -- the switch's own lock, shared, before the switch and its cutoff are read: a switch change (zella_live_switches
   -- takes it exclusively) waits for this claim, and this read sees one that committed first (CodeAnt on #838)
   perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:email_live:', 0));
-  v_live := coalesce((select value::text = 'true' from public.platform_settings where key = 'email_live'), false);
+  -- and the switch's row, read with a share lock: a direct switch-off (the service role may write off straight to
+  -- platform_settings, without the switch lock) waits for this claim, and one written first is seen here (CodeAnt on #839)
+  select value::text = 'true' into v_live from public.platform_settings where key = 'email_live' for share;
+  v_live := coalesce(v_live, false);
   v_on_at := (select (value #>> '{}')::timestamptz from public.platform_settings where key = 'email_live_on_at' and jsonb_typeof(value) = 'string');
   -- zella_email_delivery: members. An email for one person who is no longer an active member is cancelled.
   update public.platform_emails e set status = 'suppressed', last_error = 'no longer an active member of the business'
