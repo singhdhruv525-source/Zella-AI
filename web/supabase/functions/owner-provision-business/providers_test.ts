@@ -589,3 +589,16 @@ Deno.test("the business's own number, and a replacement without its reason, are 
   const e = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }), InputError) as InputError;
   assertEquals([e.message, seen.length], [cases[0][1], 0]);
 });
+
+// CodeAnt on #823 (providers.ts:377): a business id must be a real UUID, not any 36 hex digits and hyphens, so a
+// malformed one is refused in words before anything reaches the database or Telnyx
+Deno.test("messaging profile actions refuse a malformed business id before anything is read or sent", async () => {
+  for (const bad of ["-".repeat(36), "b1000000-0000-4000-8000-00000000000-", "b10000000000-4000-8000-0000000000001"]) {
+    for (const action of ["messaging_profile_create", "messaging_numbers_attach", "messaging_profile_get"]) {
+      reset(); const d = pdb();
+      const h = providerHandlers(d.admin, { businessId: bad }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake, timeoutMs: 2000 }).handlers as Record<string, () => Promise<unknown>>;
+      const err = await assertRejects(() => h[action](), InputError);
+      assertEquals([err.message, seen.length, d.calls.length], ["Choose a business first.", 0, 0], `${action} ${bad}`);
+    }
+  }
+});

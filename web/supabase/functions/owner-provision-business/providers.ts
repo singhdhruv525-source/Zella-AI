@@ -372,9 +372,11 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   // ---- each business's own messaging profile: a STOP to one business never blocks another (Telnyx keeps opt-outs per
   // profile). Claim in the database, make or finish it at Telnyx, record ready or failed. A profile already made is
   // finished, never made twice; a lost answer is failed with what to check, never retried here.
+  // a real UUID, never any 36 hex digits and hyphens, so a malformed id is refused here in words (CodeAnt on #823)
+  const BUSINESS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const messaging_profile_create = async () => {
     const business = text(fields.businessId, 40);
-    if (!/^[0-9a-f-]{36}$/i.test(business)) throw new InputError("Choose a business first.");
+    if (!BUSINESS_ID.test(business)) throw new InputError("Choose a business first.");
     if (!cfg.telnyxKey) throw new InputError(TELNYX_NOT_CONNECTED, 409);
     if (!(await enabled())) throw new InputError(ORDERS_OFF, 409);
     return await makeProfile(business);
@@ -457,14 +459,14 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   };
   const messaging_numbers_attach = async () => {
     const business = text(fields.businessId, 40);
-    if (!/^[0-9a-f-]{36}$/i.test(business)) throw new InputError("Choose a business first.");
+    if (!BUSINESS_ID.test(business)) throw new InputError("Choose a business first.");
     if (!cfg.telnyxKey) throw new InputError(TELNYX_NOT_CONNECTED, 409);
     if (!(await enabled())) throw new InputError(ORDERS_OFF, 409);
     return await attachNumbers(business);
   };
   const messaging_profile_get = async () => {
     const business = text(fields.businessId, 40);
-    if (!/^[0-9a-f-]{36}$/i.test(business)) throw new InputError("Choose a business first.");
+    if (!BUSINESS_ID.test(business)) throw new InputError("Choose a business first.");
     return (await rpc("zella_messaging_profile_get", { p_actor: userId, p_business: business })) ?? { status: "none" };
   };
 
