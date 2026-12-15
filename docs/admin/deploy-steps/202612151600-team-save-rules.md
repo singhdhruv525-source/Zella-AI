@@ -14,7 +14,7 @@ the same window, after the database file. The web app's team step and CRM team p
 2. Apply `sql/zella_team_save_rules.sql` at read committed. Verify: the first query gives
    `e753df1eb7b63a1bdb1354439791d8f0`, and
    `select tgenabled from pg_trigger where tgname = 'zella_staff_member_rules_trg';` gives `O`. Record it in
-   `sql/MANIFEST`, remove `docs/admin/deploy-order.d/202612151530-zella_team_save_rules.txt`, refresh the fingerprint.
+   `sql/MANIFEST`, remove `docs/admin/deploy-order.d/202612151600-zella_team_save_rules.txt`, refresh the fingerprint.
 3. Deploy `owner-provision-business` (its own approval), and check the deployed version equals the reviewed source.
 4. Rollback if needed: redeploy the previous `owner-provision-business`, then run
    `sql/rollback/zella_team_save_rules_rollback.sql` (read committed): it restores the save exactly and drops the
