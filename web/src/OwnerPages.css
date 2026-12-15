@@ -71,6 +71,10 @@
   padding: 6px 11px;
   font-size: 12px;
 }
+/* on a touch screen a small button is still the touch size (UX-19), as the kit's buttons are */
+@media (pointer: coarse) {
+  .op-small { min-height: var(--zella-tap-min); }
+}
 
 /* Pills */
 .op-pill {
