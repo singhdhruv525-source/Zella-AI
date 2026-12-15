@@ -3,7 +3,7 @@
 // Request and reply shapes follow Vapi's ServerMessage schema (@vapi-ai/server-sdk 3.0.0): a tool-calls request is
 // answered with { results: [{ name, toolCallId, result | error }] }, one entry per tool call, each a single-line string,
 // always HTTP 200. Call events (status-update, end-of-call-report) are planned by the shared vapi-call-events.js.
-import { planCallEvent } from "../_shared/vapi-call-events.js";
+import { planCallCost, planCallEvent } from "../_shared/vapi-call-events.js";
 import { BRAIN_TOOLS, planBrainTool, toolArgs, toolCallList, toolName, vapiCallContext } from "../_shared/vapi-brain-tools.js";
 export { brainInvalidReply, brainToolReply } from "../_shared/vapi-brain-tools.js";
 
@@ -25,7 +25,7 @@ export type Plan =
   | { kind: "assistant"; providerCallId: string | null; calledNumber: string | null; vapiNumberId: string | null }
   | { kind: "transfer"; providerCallId: string | null; calledNumber: string | null; vapiNumberId: string | null; callerNumber: string | null }
   | { kind: "status"; record: Json }
-  | { kind: "report"; rpc: "zella_record_call_result" | "zella_record_inbound_call"; record: Json };
+  | { kind: "report"; rpc: "zella_record_call_result" | "zella_record_inbound_call"; record: Json; cost: Json | null };
 
 const ACTIONS = ["rules", "message", "emergency", "transfer"];
 const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? v as Json : {});
@@ -49,8 +49,9 @@ export function plan(body: unknown): Plan {
   if (m.type === "status-update" || m.type === "end-of-call-report") {
     const ev = planCallEvent(m);
     if (ev.status) return { kind: "status", record: ev.status };
-    if (ev.record) return { kind: "report", rpc: "zella_record_call_result", record: ev.record };
-    if (ev.inbound) return { kind: "report", rpc: "zella_record_inbound_call", record: ev.inbound };
+    const cost = planCallCost(m) as Json | null;
+    if (ev.record) return { kind: "report", rpc: "zella_record_call_result", record: ev.record, cost };
+    if (ev.inbound) return { kind: "report", rpc: "zella_record_inbound_call", record: ev.inbound, cost };
     return { kind: "ignore", reply: {} };
   }
 
