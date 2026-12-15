@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NAME_MAX, ROLE_MAX, finishPerson, hasProblem, initials, knownIds, lowerWord, personProblems, phoneShown, rowState, staffWords } from "../src/wizard/teamStep.js";
+import { NAME_MAX, ROLE_MAX, finishPerson, hasProblem, initials, knownIds, lowerWord, staffPhoneProblem, personProblems, phoneShown, rowState, staffWords } from "../src/wizard/teamStep.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
@@ -139,4 +139,20 @@ test("the team save sends the ids of the saved members the screen loaded, and on
   assert.deepEqual(knownIds(null), []);
   assert.deepEqual(knownIds(undefined), []);
   assert.equal(knownIds(Array.from({ length: 60 }, (_, i) => ({ id: `c7d00000-0000-4000-8000-${String(i).padStart(12, "0")}` }))).length, 50);
+});
+
+// CodeAnt on #840 (BusinessTeam.jsx:76): the CRM's team page checks a phone by the same US rule as the wizard (the
+// database's STAFF_PHONE_NOT_US), before saving and in words; an unchanged phone saved before the rule is kept
+test("the CRM team page refuses a Canadian phone before saving, as the wizard does", () => {
+  assert.match(staffPhoneProblem("+14165550199"), /Canada/, "a 416 number is refused in words");
+  assert.match(staffPhoneProblem("+14165550199", "+15125550142"), /Canada/, "a change to a 416 number too");
+  assert.equal(staffPhoneProblem("+15125550142"), "", "a US number passes");
+  assert.equal(staffPhoneProblem(""), "", "no phone is fine");
+  assert.equal(staffPhoneProblem("+442071234567", "+442071234567"), "", "an unchanged saved non US phone is kept");
+  assert.notEqual(staffPhoneProblem("+442071234567"), "", "a new non US phone is refused");
+  assert.notEqual(staffPhoneProblem("?512 55"), "", "a half typed number is refused");
+  const crm = src("BusinessTeam.jsx");
+  assert.match(crm, /import \{[^}]*\bstaffPhoneProblem\b[^}]*\} from "\.\/wizard\/teamStep\.js"/);
+  assert.match(crm, /const phoneProblem = staffPhoneProblem\(form\.phone, member\?\.phone \?\? ""\);\s*if \(phoneProblem\) return setError\(`Phone: \$\{phoneProblem\}`\);/);
+  assert.doesNotMatch(crm, /validatePhone/, "the any country check is gone from the team page");
 });
