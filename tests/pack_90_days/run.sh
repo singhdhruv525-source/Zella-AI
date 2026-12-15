@@ -8,6 +8,9 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zella_price_pack_$$}   # one per run: concurrent runs never drop each other's database (CodeAnt on #838)
+# only a database this run creates: a name that already exists is refused, never dropped (CodeAnt on #838)
+[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \
+  || { echo "REFUSED: $DB already exists; this test only uses a database it creates itself" >&2; exit 1; }
 # the database this run builds is dropped when it ends, however it ends
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
 # the base is production now (owner-pay, the rollover cap and the billing tab reads are in sql/MANIFEST) plus the
