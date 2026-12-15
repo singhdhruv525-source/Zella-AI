@@ -70,13 +70,21 @@ if [ -n "$UNTIL" ]; then
 fi
 for f in "${FILES[@]}"; do [ -f "$REPO/sql/$f.sql" ] || { echo "build_live: sql/$f.sql is listed in sql/MANIFEST but missing" >&2; exit 1; }; done
 
+# the functions sql/live/production_text.sql swaps to production's text: only a file that names one can put it back to
+# the repository's version, so only after such a file is that script run again (CodeAnt on #844: once per file was a
+# new session and the whole script about 300 times a build)
+mapfile -t PT_NAMES < <(grep -oE "to_regprocedure\('public\.[a-z_0-9]+" "$REPO/sql/live/production_text.sql" | sed 's/.*public\.//' | sort -u)
+[ "${#PT_NAMES[@]}" -gt 0 ] || { echo "build_live: no function names found in sql/live/production_text.sql" >&2; exit 1; }
+
 apply_files() { # db, then files in order until $UNTIL
   local db=$1 f out
   for f in "${FILES[@]}"; do
     [ "$f" = "$UNTIL" ] && return 0
     out=$("${P[@]}" -d "$db" -f "$REPO/sql/$f.sql" 2>&1) || { echo "build_live: $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
-    # production's exact text after each file (each block acts only on the repository's exact version, once), so a
-    # later file's md5 version guard sees what production had when it was applied (zella_business_clock, 15 Dec 2026)
+    # production's exact text after each file that names one of its functions (each block acts only on the
+    # repository's exact version, once), so a later file's md5 version guard sees what production had when it was
+    # applied (zella_business_clock, 15 Dec 2026)
+    grep -qwF "${PT_NAMES[@]/#/-e}" "$REPO/sql/$f.sql" || continue
     out=$("${P[@]}" -d "$db" -f "$REPO/sql/live/production_text.sql" 2>&1) || { echo "build_live: production_text after $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
   done
 }
