@@ -34,11 +34,11 @@ import { NAME_MAX, ROLE_MAX, TEAM_LIMIT, finishPerson, hasProblem, initials, per
 const EMPTY = { name: "", title: "", phone: "", email: "" };
 const subtle = "tw:bg-[var(--zella-subtle)]";
 
-function PersonMenu({ name, onEdit, onRemove }) {
+function PersonMenu({ name, onEdit, onRemove, saving }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label={`Actions for ${name}`}><Icon name="more_horiz" /></Button>
+        <Button type="button" variant="ghost" size="icon" disabled={saving} aria-label={`Actions for ${name}`}><Icon name="more_horiz" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="tw:w-52">
         <DropdownMenuLabel className="tw:truncate">{name}</DropdownMenuLabel>
@@ -51,7 +51,7 @@ function PersonMenu({ name, onEdit, onRemove }) {
 }
 
 // Empty State 12: what will appear here and how (UX-11); the step can be skipped
-function NothingYet({ words, onAdd }) {
+function NothingYet({ words, onAdd, saving }) {
   return (
     <Empty className="tw:border tw:border-dashed tw:border-border">
       <EmptyMedia className="tw:mb-2 tw:w-full tw:max-w-72 tw:flex-col tw:gap-3" aria-hidden="true">
@@ -66,14 +66,14 @@ function NothingYet({ words, onAdd }) {
         <EmptyTitle className="tw:font-semibold">No {words.manyLower} added yet</EmptyTitle>
         <EmptyDescription>Add the people callers can book with. You can skip this step: bookings then follow the business's opening hours.</EmptyDescription>
       </EmptyHeader>
-      <EmptyContent><Button type="button" variant="outline" onClick={onAdd}><Icon name="person_add" size="sm" />Add {words.oneLower}</Button></EmptyContent>
+      <EmptyContent><Button type="button" variant="outline" disabled={saving} onClick={onAdd}><Icon name="person_add" size="sm" />Add {words.oneLower}</Button></EmptyContent>
     </Empty>
   );
 }
 
 // Form Layout 4's staff card in a Sheet: one person's details. was: that person as last saved (null when new); a detail
 // saved before the rule is kept while it isn't changed (teamStep.js personProblems, finishPerson).
-function PersonSheet({ open, person, adding, was, words, onDone, onClose }) {
+function PersonSheet({ open, person, adding, was, words, saving, onDone, onClose }) {
   const kept = was?.phone ?? "";
   const [draft, setDraft] = useState(person);
   const [phoneText, setPhoneText] = useState(() => usPhoneText(person.phone));
@@ -92,6 +92,7 @@ function PersonSheet({ open, person, adding, was, words, onDone, onClose }) {
       document.getElementById(`team-${first}`)?.focus();
       return;
     }
+    if (saving) return;
     onDone(finishPerson(draft, was));
   };
   const title = adding ? `Add ${words.oneLower}` : `Edit ${person.name || words.oneLower}`;
@@ -114,13 +115,13 @@ function PersonSheet({ open, person, adding, was, words, onDone, onClose }) {
             <FieldSeparator />
             <Field data-invalid={Boolean(shown("name")) || undefined}>
               <FieldLabel htmlFor="team-name">Name</FieldLabel>
-              <Input id="team-name" ref={nameRef} value={draft.name} autoComplete="off" aria-invalid={Boolean(shown("name"))}
+              <Input id="team-name" disabled={saving} ref={nameRef} value={draft.name} autoComplete="off" aria-invalid={Boolean(shown("name"))}
                 aria-describedby="team-name-msg" onChange={(e) => set({ name: e.target.value })} onBlur={blur("name")} />
               {shown("name") ? <FieldError id="team-name-msg">{shown("name")}</FieldError> : <FieldDescription id="team-name-msg">Required. Up to {NAME_MAX} characters.</FieldDescription>}
             </Field>
             <Field data-invalid={Boolean(shown("title")) || undefined}>
               <FieldLabel htmlFor="team-title">Role</FieldLabel>
-              <Input id="team-title" value={draft.title} placeholder={words.one} autoComplete="off" aria-invalid={Boolean(shown("title"))}
+              <Input id="team-title" disabled={saving} value={draft.title} placeholder={words.one} autoComplete="off" aria-invalid={Boolean(shown("title"))}
                 aria-describedby="team-title-msg" onChange={(e) => set({ title: e.target.value })} onBlur={blur("title")} />
               {shown("title") ? <FieldError id="team-title-msg">{shown("title")}</FieldError> : <FieldDescription id="team-title-msg">Optional. Up to {ROLE_MAX} characters. Left empty, the CRM shows {words.one}.</FieldDescription>}
             </Field>
@@ -128,7 +129,7 @@ function PersonSheet({ open, person, adding, was, words, onDone, onClose }) {
               <FieldLabel htmlFor="team-phone">Mobile phone</FieldLabel>
               <InputGroup>
                 <InputGroupAddon><Icon name="call" size="sm" /></InputGroupAddon>
-                <InputGroupInput id="team-phone" type="tel" inputMode="tel" autoComplete="off" value={phoneText} placeholder="(512) 555 0100"
+                <InputGroupInput id="team-phone" disabled={saving} type="tel" inputMode="tel" autoComplete="off" value={phoneText} placeholder="(512) 555 0100"
                   aria-invalid={Boolean(shown("phone"))} aria-describedby="team-phone-msg"
                   onChange={(e) => { setPhoneText(e.target.value); set({ phone: usPhoneValue(e.target.value, kept) }); }} onBlur={blur("phone")} />
               </InputGroup>
@@ -138,7 +139,7 @@ function PersonSheet({ open, person, adding, was, words, onDone, onClose }) {
               <FieldLabel htmlFor="team-email">Email</FieldLabel>
               <InputGroup>
                 <InputGroupAddon><Icon name="mail" size="sm" /></InputGroupAddon>
-                <InputGroupInput id="team-email" type="email" autoComplete="off" value={draft.email} placeholder="name@business.com"
+                <InputGroupInput id="team-email" disabled={saving} type="email" autoComplete="off" value={draft.email} placeholder="name@business.com"
                   aria-invalid={Boolean(shown("email"))} aria-describedby="team-email-msg" onChange={(e) => set({ email: e.target.value })} onBlur={blur("email")} />
               </InputGroup>
               {shown("email") ? <FieldError id="team-email-msg">{shown("email")}</FieldError> : <FieldDescription id="team-email-msg">Optional.</FieldDescription>}
@@ -146,7 +147,7 @@ function PersonSheet({ open, person, adding, was, words, onDone, onClose }) {
           </FieldGroup>
           <SheetFooter className="tw:mt-auto tw:flex-row tw:justify-end tw:gap-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit">{adding ? "Add to the list" : "Keep changes"}</Button>
+            <Button type="submit" disabled={saving}>{saving ? "Saving…" : adding ? "Add to the list" : "Keep changes"}</Button>
           </SheetFooter>
         </form>
       </SheetContent>
@@ -155,15 +156,18 @@ function PersonSheet({ open, person, adding, was, words, onDone, onClose }) {
 }
 
 // value: the team on screen; saved: the team as last saved (null before a save), for the New and Changed marks;
-// refused: { member, message } from the last save's answer, the person the database refused (cleared on any change)
-export function TeamStep({ value, onChange, config, terminology, saved, refused }) {
+// refused: { member, message } from the last save's answer, the person the database refused (cleared on any change);
+// saving: the wizard is saving this step; adding, editing and removing wait until it finishes (as the Locations step), so
+// the reload after the save never replaces an edit made meanwhile
+export function TeamStep({ value, onChange, config, terminology, saved, refused, saving = false }) {
   const words = staffWords(termFor(terminology, "staff"), termFor(terminology, "staff_plural"));
   const [editing, setEditing] = useState(null);   // { at: index or -1 for a new person, person, was, n: a fresh form each time }
   const opened = useRef(0);
   const [removing, setRemoving] = useState(null); // index
   const full = value.length >= TEAM_LIMIT;
-  const add = () => { if (!full) setEditing({ at: -1, person: { ...EMPTY }, was: null, n: ++opened.current }); };
+  const add = () => { if (!full && !saving) setEditing({ at: -1, person: { ...EMPTY }, was: null, n: ++opened.current }); };
   const edit = (i) => {
+    if (saving) return;
     const p = value[i];
     const was = (saved ?? []).find((m) => p.id && m.id === p.id) ?? null;
     setEditing({ at: i, person: { name: p.name ?? "", title: p.title ?? "", phone: p.phone ?? "", email: p.email ?? "" }, was, n: ++opened.current });
@@ -186,12 +190,12 @@ export function TeamStep({ value, onChange, config, terminology, saved, refused 
           <CardDescription>{config?.teamHint || "Each person works the opening hours until their own hours are set in the CRM."}</CardDescription>
           {value.length > 0 && (
             <CardAction>
-              <Button type="button" variant="outline" disabled={full} onClick={add}><Icon name="person_add" size="sm" />Add {words.oneLower}</Button>
+              <Button type="button" variant="outline" disabled={full || saving} onClick={add}><Icon name="person_add" size="sm" />Add {words.oneLower}</Button>
             </CardAction>
           )}
         </CardHeader>
         <CardContent>
-          {value.length === 0 ? <NothingYet words={words} onAdd={add} /> : (
+          {value.length === 0 ? <NothingYet words={words} onAdd={add} saving={saving} /> : (
             <ItemGroup aria-label={words.many} className="tw:gap-0">
               {value.map((p, i) => {
                 const state = rowState(p, saved);
@@ -216,7 +220,7 @@ export function TeamStep({ value, onChange, config, terminology, saved, refused 
                       </ItemDescription>
                       {problem && <p className="tw:m-0 tw:text-[13px] tw:text-destructive">{problem}</p>}
                     </ItemContent>
-                    <ItemActions><PersonMenu name={name} onEdit={() => edit(i)} onRemove={() => setRemoving(i)} /></ItemActions>
+                    <ItemActions><PersonMenu name={name} onEdit={() => edit(i)} onRemove={() => setRemoving(i)} saving={saving} /></ItemActions>
                   </Item>
                 );
               })}
@@ -234,7 +238,7 @@ export function TeamStep({ value, onChange, config, terminology, saved, refused 
         )}
       </Card>
 
-      {editing && <PersonSheet key={editing.n} open person={editing.person} adding={editing.at < 0} was={editing.was} words={words}
+      {editing && <PersonSheet key={editing.n} open person={editing.person} adding={editing.at < 0} was={editing.was} words={words} saving={saving}
         onDone={done} onClose={() => setEditing(null)} />}
 
       <AlertDialog open={removed !== null} onOpenChange={(o) => { if (!o) setRemoving(null); }}>
@@ -249,7 +253,7 @@ export function TeamStep({ value, onChange, config, terminology, saved, refused 
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => { onChange(value.filter((_, n) => n !== removing)); setRemoving(null); }}>Remove</AlertDialogAction>
+            <AlertDialogAction variant="destructive" disabled={saving} onClick={() => { if (saving) return; onChange(value.filter((_, n) => n !== removing)); setRemoving(null); }}>Remove</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

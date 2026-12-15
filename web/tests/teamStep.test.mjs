@@ -111,3 +111,23 @@ test("the save check and the person form compare with that person's saved detail
   assert.match(t, /onDone\(finishPerson\(draft, was\)\)/);
   assert.match(t, /usPhoneValue\(e\.target\.value, kept\)/);
 });
+
+// while the team save is on its way the list can't change (as the Locations step: LocationsStep saving), so the reload
+// after the save never replaces an edit made meanwhile (CodeAnt on #840)
+test("while the team saves, adding, editing and removing people wait for it", () => {
+  assert.match(src("CreateBusinessWizard.jsx"), /<TeamStep value=\{setup\.team\}[^>]*\bsaving=\{saving\}/);
+  const t = src("wizard/TeamStep.jsx");
+  const team = t.slice(0, t.indexOf("export function DailyReportStep"));
+  assert.match(team, /export function TeamStep\(\{[^}]*\bsaving = false\b[^}]*\}\)/);
+  assert.match(team, /const add = \(\) => \{ if \(!full && !saving\)/);
+  assert.match(team, /const edit = \(i\) => \{\s*if \(saving\) return;/);
+  assert.match(team, /disabled=\{full \|\| saving\} onClick=\{add\}/, "the Add button");
+  assert.match(team, /<NothingYet words=\{words\} onAdd=\{add\} saving=\{saving\} \/>/);
+  assert.match(team, /<Button type="button" variant="outline" disabled=\{saving\} onClick=\{onAdd\}>/, "the empty state's Add button");
+  assert.match(team, /<Button type="button" variant="ghost" size="icon" disabled=\{saving\} aria-label=\{`Actions for \$\{name\}`\}>/, "each person's menu");
+  // the person form, if open: every field and Keep changes wait, with the wizard's own saving words
+  for (const id of ["team-name", "team-title", "team-phone", "team-email"]) assert.match(team, new RegExp(`id="${id}"[^>]*disabled=\\{saving\\}`), id);
+  assert.match(team, /<Button type="submit" disabled=\{saving\}>\{saving \? "Saving…" : adding \? "Add to the list" : "Keep changes"\}<\/Button>/);
+  assert.match(team, /<AlertDialogAction variant="destructive" disabled=\{saving\}/, "Remove");
+  assert.match(team, /if \(saving\) return;\s*onDone\(finishPerson\(draft, was\)\)/);
+});
