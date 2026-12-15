@@ -108,7 +108,7 @@ test("last test call: passed or failed with its date; none only when the checkli
 test("plan: Not available, no plan, or the plan in words; the price only when the server shows prices", () => {
   assert.deepEqual(planUsageView({}).plan, { state: "unknown", title: NOT, detail: "" });
   assert.equal(planUsageView({ plan: { available: false } }).plan.state, "unknown");
-  assert.deepEqual(planUsageView({ plan: { available: true, plan: null } }).plan, { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan & pricing." });
+  assert.deepEqual(planUsageView({ plan: { available: true, plan: null } }).plan, { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan and pricing." });
   const p = { tier: "growth", billing_interval: "monthly", version: 3, price_cents: 9900 };
   assert.deepEqual(planUsageView({ plan: { available: true, plan: p, pricesShown: true } }).plan, { state: "ready", title: "Growth plan, monthly", detail: "Version 3, $99.00" });
   const hidden = planUsageView({ plan: { available: true, plan: { tier: "growth", billing_interval: "monthly", version: 3 }, pricesShown: false } }).plan;
@@ -174,4 +174,16 @@ test("CodeAnt on #804: transfers routed to the fallback number need the fallback
 test("#810's activation.lastTestAvailable: false makes the test call row Not available, whatever the checklist says", () => {
   const r = row({ activation: { available: true, lastTest: null, lastTestAvailable: false, report: { checks: [{ key: "test_call", ok: false }] } } }, "test_call");
   assert.equal(r.text, "Not available");
+});
+
+// CodeAnt on #837: past the cap business_detail also sends older active numbers and the main one (older: true), so the
+// list is longer than 20; they are counted apart and the words stay true
+test("numbers read past the cap are counted apart from the newest 20", () => {
+  const newest = [...Array(20)].map((_, i) => ({ id: `n${i}`, status: i < 5 ? "active" : "pending" }));
+  const older = [{ id: "o1", status: "active", older: true }, { id: "o2", status: "active", older: true }];
+  assert.equal(row({ numbers: { available: true, capped: true, rows: [...newest, ...older] } }, "numbers").text,
+    "5 of 20 active of the newest 20, and 2 older active numbers");
+  assert.equal(row({ numbers: { available: true, capped: true, rows: [...newest, older[0]] } }, "numbers").text,
+    "5 of 20 active of the newest 20, and 1 older active number");
+  assert.equal(row({ numbers: { available: true, capped: true, rows: [...newest, older[0]] } }, "numbers").tone, "warning");
 });

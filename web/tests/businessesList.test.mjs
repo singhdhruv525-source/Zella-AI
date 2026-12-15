@@ -28,8 +28,9 @@ test("a draft's stage label names the step the wizard reopens at (BIZ-27)", () =
     assert.equal(STAGE_LABELS[status], `Draft, next step: ${step.label}`);
   }
   // journey order (owner decision, 1 Dec 2026): Phone comes after the owner
-  assert.equal(stageLabel("owner_setup"), "Draft, next step: Phone & integrations");
-  assert.equal(stageLabel("industry_setup"), "Draft, next step: Phone & integrations");
+  // step 3 in parts (D-302): its first part is called Phone number
+  assert.equal(stageLabel("owner_setup"), "Draft, next step: Phone number");
+  assert.equal(stageLabel("industry_setup"), "Draft, next step: Phone number");
   assert.equal(stageLabel("automation_setup"), "Draft, next step: CRM setup");
   // an older status the wizard doesn't know reopens at the first step, and says so (never the raw value)
   assert.equal(resumeStep("plan_setup").key, "business");
@@ -48,7 +49,7 @@ test("the wizard reads its steps and resume points from wizardProgress.js", () =
   const wizard = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
   // the steps shown are worked out in the wizard from the same list (Locations only when the plan allows more, 2 Dec 2026)
   assert.match(wizard, /import \{ DAYS, STEPS as ALL_STEPS \} from "\.\/wizard\/options";/);
-  assert.match(wizard, /visibleSteps\(ALL_STEPS, \{ locations: locationsOn \}\)/);
+  assert.match(wizard, /visibleSteps\(ALL_STEPS, \{ locations: locationsOn, texting: textingOn \}\)/);
   assert.match(wizard, /Object\.entries\(RESUME_AT\)/);
   for (const f of [wizard, options]) assert.doesNotMatch(f, /owner_setup: STEP\./, "no second copy of the resume map");
 });

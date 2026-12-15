@@ -1,0 +1,3 @@
+# Owner, 14 Dec 2026 (D-302): Create Business step 3 in parts. After zella_phone_save_rules. Deploy together with
+# owner-provision-business (it sends the part).
+sql: sql/zella_setup_parts.sql

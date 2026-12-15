@@ -16,8 +16,8 @@ set local search_path = public;
 
 do $$
 declare
-  c_view_src constant text := 'c989772614930589957e2a0196ef9e22';
-  c_view_tgt constant text := 'f4639c304f716753d0a565daad66e4fa';
+  c_view_src constant text := '982045c8236a407b76eebbf03dbfe8c8';
+  c_view_tgt constant text := 'd97d6aaa1c3e7304948e2e4d3302f3f7';
   fns constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_retention_candidates(text,timestamp with time zone)', '137b17437685034c5661ad1b7ddd33f9', '729da95407656d0cd3715b64aa7884f7',
       $s$where p_class = 'call_recordings' and c.recording_url is not null and coalesce(c.ended_at, c.created_at) < p_cutoff

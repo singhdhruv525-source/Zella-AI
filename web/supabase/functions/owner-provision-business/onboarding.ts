@@ -39,7 +39,8 @@ export const ONBOARDING_PERMISSIONS: Record<string, string> = {
 
 export const DOCUMENT_BUCKET = "business-documents";
 const DOCUMENT_KINDS = ["business_registration", "owner_identity", "tax_registration", "professional_license"] as const;
-export const REQUIRED_DOCUMENTS = ["business_registration", "owner_identity"] as const;
+// Only the owner's photo ID is required; a business registration is optional (owner, 14 Dec 2026, D-296).
+export const REQUIRED_DOCUMENTS = ["owner_identity"] as const;
 const DOCUMENT_TYPES: Record<string, string> = {
   "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic",
 };
@@ -55,8 +56,11 @@ export function missingTable(error: { code?: string; message?: string } | null) 
   return Boolean(error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|could not find the table/i.test(error.message ?? "")));
 }
 
-// Opening hours as the wizard sends them ({ mon: { closed, open, close } }), checked, in two shapes:
-// table rows for business_hours (weekday 0 = Sunday) and the knowledge-base form the AI reads.
+// Opening hours as the wizard sends them ({ mon: { closed, open, close, extra } }), checked, in two shapes:
+// table rows for business_hours (weekday 0 = Sunday) and the knowledge-base form the AI reads. extra: the day's later
+// ranges, after a break (owner, 14 Dec 2026, step 5); each is its own row, so bookings and the AI receptionist's
+// instructions (zella_brain_prompt_base lists every row) see the break. At most 3 ranges a day, in order, no overlap.
+export const MAX_RANGES_A_DAY = 3;
 export function cleanHours(input: Json, kit: OnboardingKit) {
   const rows: { weekday: number; opens: string; closes: string }[] = [];
   const kb: Json = {};
@@ -66,10 +70,18 @@ export function cleanHours(input: Json, kit: OnboardingKit) {
     const open = kit.text(h.open, 5);
     const close = kit.text(h.close, 5);
     if (!open && !close) { kb[day] = { not_set: true }; continue; }
-    if (!TIME_RE.test(open) || !TIME_RE.test(close)) throw new kit.InputError(`Enter both opening and closing times for ${day}`);
-    if (close <= open) throw new kit.InputError(`On ${day} the closing time must be after the opening time`);
-    rows.push({ weekday, opens: open, closes: close });
-    kb[day] = { closed: false, open, close };
+    const extra = Array.isArray(h.extra) ? h.extra.map((r) => kit.obj(r)) : [];
+    if (extra.length + 1 > MAX_RANGES_A_DAY) throw new kit.InputError(`On ${day} there can be at most ${MAX_RANGES_A_DAY} time ranges`);
+    const ranges = [{ open, close }, ...extra.map((r) => ({ open: kit.text(r.open, 5), close: kit.text(r.close, 5) }))];
+    let last = "";
+    for (const r of ranges) {
+      if (!TIME_RE.test(r.open) || !TIME_RE.test(r.close)) throw new kit.InputError(`Enter both opening and closing times for ${day}`);
+      if (r.close <= r.open) throw new kit.InputError(`On ${day} the closing time must be after the opening time`);
+      if (last && r.open < last) throw new kit.InputError(`On ${day} the hours overlap: each range must start after the one before it ends`);
+      last = r.close;
+      rows.push({ weekday, opens: r.open, closes: r.close });
+    }
+    kb[day] = ranges.length > 1 ? { closed: false, open, close, ranges } : { closed: false, open, close };
   }
   return { rows, kb };
 }
@@ -362,16 +374,13 @@ export async function loadOnboarding(admin: SupabaseClient, businessId: string, 
   };
 }
 
-// Finishing needs both required documents uploaded and not rejected, once document storage exists.
+// Finishing Create Business needs no document (D-296): the owner verifies their photo ID after the invitation, in their
+// own setup, and the business can't go live before it is verified (zella_activation_checks). The read stays, so a
+// documents table that can't be read is still reported (available: false); it never stops the finish (CodeAnt on #832).
 export async function documentsReady(admin: SupabaseClient, businessId: string) {
-  const { data, error } = await admin.from("business_verification_documents")
+  const { error } = await admin.from("business_verification_documents")
     .select("kind, status").eq("business_id", businessId).neq("status", "replaced");
-  if (error) {
-    if (missingTable(error)) return { ready: true, missing: [] as string[], available: false };
-    throw error;
-  }
-  const missing = missingDocuments(data ?? []);
-  return { ready: missing.length === 0, missing, available: true };
+  return { ready: true, missing: [] as string[], available: !error };
 }
 
 // The required kinds a business still needs: none uploaded, or only rejected ones (replaced rows left out first).
