@@ -80,11 +80,15 @@ function numbers(data) {
   const n = data?.numbers;
   if (!n?.available || !Array.isArray(n.rows)) return unknown("numbers", title);
   if (!n.rows.length) return { key: "numbers", title, tone: "danger", text: "No number assigned" };
-  const active = n.rows.filter((x) => x?.status === "active").length;
-  // business_detail sends the newest 20 at most (DETAIL_LIMITS.numbers): a full list is said as that, never the whole
-  const capped = n.rows.length >= NUMBERS_SENT ? ` of the newest ${NUMBERS_SENT}` : "";
-  if (active === n.rows.length) return { key: "numbers", title, tone: "ok", text: `${formatCount(active)} active${capped}` };
-  return { key: "numbers", title, tone: active ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(n.rows.length)} active${capped}` };
+  // business_detail sends the newest 20 (DETAIL_LIMITS.numbers) and, past that cap, older active numbers and the main
+  // one, marked older: those are counted apart, so "the newest 20" is only ever said of the newest (CodeAnt on #837)
+  const rows = n.rows.filter((x) => !x?.older);
+  const extra = n.rows.length - rows.length;
+  const active = rows.filter((x) => x?.status === "active").length;
+  const capped = rows.length >= NUMBERS_SENT ? ` of the newest ${NUMBERS_SENT}` : "";
+  const more = extra ? `, and ${formatCount(extra)} older active number${extra === 1 ? "" : "s"}` : "";
+  if (active === rows.length) return { key: "numbers", title, tone: "ok", text: `${formatCount(active)} active${capped}${more}` };
+  return { key: "numbers", title, tone: active || extra ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(rows.length)} active${capped}${more}` };
 }
 
 // the provider records on the Phone and integrations tab; their error text never shows here (SEC-14)

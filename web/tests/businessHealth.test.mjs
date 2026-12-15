@@ -175,3 +175,15 @@ test("#810's activation.lastTestAvailable: false makes the test call row Not ava
   const r = row({ activation: { available: true, lastTest: null, lastTestAvailable: false, report: { checks: [{ key: "test_call", ok: false }] } } }, "test_call");
   assert.equal(r.text, "Not available");
 });
+
+// CodeAnt on #837: past the cap business_detail also sends older active numbers and the main one (older: true), so the
+// list is longer than 20; they are counted apart and the words stay true
+test("numbers read past the cap are counted apart from the newest 20", () => {
+  const newest = [...Array(20)].map((_, i) => ({ id: `n${i}`, status: i < 5 ? "active" : "pending" }));
+  const older = [{ id: "o1", status: "active", older: true }, { id: "o2", status: "active", older: true }];
+  assert.equal(row({ numbers: { available: true, capped: true, rows: [...newest, ...older] } }, "numbers").text,
+    "5 of 20 active of the newest 20, and 2 older active numbers");
+  assert.equal(row({ numbers: { available: true, capped: true, rows: [...newest, older[0]] } }, "numbers").text,
+    "5 of 20 active of the newest 20, and 1 older active number");
+  assert.equal(row({ numbers: { available: true, capped: true, rows: [...newest, older[0]] } }, "numbers").tone, "warning");
+});

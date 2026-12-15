@@ -414,3 +414,19 @@ Deno.test("business_detail: an older active main number is there behind 21 newer
     assertEquals(new Set(got.map((r) => r.id)).size, got.length);
   }
 });
+
+// CodeAnt on #837 (detail.ts ~669): past the cap the list carries more than the newest 20 (older active numbers and the
+// main one), so the rows read past the cap say so (older: true) and the list says it was capped; the page then counts
+// them apart and never calls the whole list "the newest 20"
+Deno.test("business_detail: rows read past the cap are marked, and the list says it was capped", async () => {
+  const many = Array.from({ length: 25 }, (_, i) => ({ id: `n${i}`, e164: `+155501001${String(i).padStart(2, "0")}`,
+    status: i === 24 ? "active" : "pending", location_id: null, created_at: `2026-12-${String(25 - i).padStart(2, "0")}T00:00:00Z` }));
+  const out = await businessDetail(fakeAdmin({ ...V2_ROWS, business_phone_numbers: many }).client, BIZ, new Set(["businesses.view"]), deps);
+  const rows = out.numbers.rows as Record<string, unknown>[];
+  assertEquals(out.numbers.capped, true);
+  assertEquals(rows.filter((r) => !r.older).length, 20);
+  assertEquals(rows.filter((r) => r.older).map((r) => r.id), ["n24"]);
+  const few = await businessDetail(fakeAdmin({ ...V2_ROWS, business_phone_numbers: many.slice(0, 3) }).client, BIZ, new Set(["businesses.view"]), deps);
+  assertEquals(few.numbers.capped, false);
+  assertFalse((few.numbers.rows as Record<string, unknown>[]).some((r) => r.older));
+});

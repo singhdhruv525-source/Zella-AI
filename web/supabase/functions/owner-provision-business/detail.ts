@@ -659,20 +659,22 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
     ]);
 
   // the read is capped at the newest numbers; an active one older than those is read too, so the business's own number is
-  // never missed (the setup panel would offer to buy another; CodeAnt on #832)
-  if (numbers.available && numbers.rows.length >= DETAIL_LIMITS.numbers) {
+  // never missed (the setup panel would offer to buy another; CodeAnt on #832). Rows read past the cap say so (older), and
+  // the list says it was capped, so the page counts them apart from the newest (CodeAnt on #837)
+  const capped = numbers.available && numbers.rows.length >= DETAIL_LIMITS.numbers;
+  const older = (rows: Row[]) => rows.map((r) => ({ ...r, older: true }));
+  if (capped && numbers.available) {
     const active = await optional(() => admin.from("business_phone_numbers").select("id, e164, label, status, created_at, location_id")
       .eq("business_id", businessId).eq("status", "active").order("created_at", { ascending: false }).limit(DETAIL_LIMITS.numbers),
       (d) => ({ rows: (d as Row[]) ?? [] }));
     if (active.available) {
       const seen = new Set(numbers.rows.map((r) => r.id));
-      numbers.rows = [...numbers.rows, ...active.rows.filter((r) => !seen.has(r.id))];
+      numbers.rows = [...numbers.rows, ...older(active.rows.filter((r) => !seen.has(r.id)))];
     }
   }
 
   // each number says whether it is the main location's (the business's own number, CodeAnt on #829): a number of another
   // location is not. Without the main location read, every number counts as before.
-  const capped = numbers.available && numbers.rows.length >= DETAIL_LIMITS.numbers;
   if (numbers.available && (capped || numbers.rows.some((r) => r.location_id))) {
     const main = await optional(() => admin.from("locations").select("id").eq("business_id", businessId).eq("is_main", true).maybeSingle(),
       (d) => ({ id: ((d as Row | null)?.id as string | undefined) ?? null }));
@@ -690,7 +692,7 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
           : Promise.resolve({ available: false as const }),
       ]);
       const seen = new Set(numbers.rows.map((r) => r.id));
-      for (const o of own) if (o.available) numbers.rows = [...numbers.rows, ...o.rows.filter((r) => !seen.has(r.id))];
+      for (const o of own) if (o.available) numbers.rows = [...numbers.rows, ...older(o.rows.filter((r) => !seen.has(r.id)))];
     }
     numbers.rows = numbers.rows.map((r) => ({ ...r, main: isMain(r) }));
   } else if (numbers.available) {
@@ -713,7 +715,7 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
       totals: usageSummary(buckets.available ? buckets.rows : []),
       balances: buckets.available ? buckets.rows : [],
     },
-    numbers,
+    numbers: numbers.available ? { ...numbers, capped } : numbers,
     alerts,
     // lastTestAvailable: false when the read failed, so the page says "not available" instead of "none yet"
     activation: { ...activation, lastTest: lastTest.available ? lastTest.test : null, lastTestAvailable: lastTest.available },
