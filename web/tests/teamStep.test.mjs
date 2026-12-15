@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NAME_MAX, ROLE_MAX, hasProblem, initials, lowerWord, personProblems, phoneShown, rowState, staffWords } from "../src/wizard/teamStep.js";
+import { NAME_MAX, ROLE_MAX, finishPerson, hasProblem, initials, lowerWord, personProblems, phoneShown, rowState, staffWords } from "../src/wizard/teamStep.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
@@ -25,7 +25,7 @@ test("a person's problems match the database rule, field by field", () => {
   assert.notEqual(personProblems({ ...ok, phone: "?4165550199" }).phone, "", "a Canadian number");
   assert.notEqual(personProblems({ ...ok, phone: "+19005550100" }).phone, "", "a premium number");
   assert.notEqual(personProblems({ ...ok, email: "not-an-email" }).email, "");
-  assert.equal(personProblems({ ...ok, phone: "+442071234567" }, "+442071234567").phone, "", "a phone saved before the rule is kept while unchanged");
+  assert.equal(personProblems({ ...ok, phone: "+442071234567" }, { ...ok, phone: "+442071234567" }).phone, "", "a phone saved before the rule is kept while unchanged");
 });
 
 test("new and changed people are marked until they are saved", () => {
@@ -76,4 +76,38 @@ test("a name and role at the limit in emoji are accepted; one character more is 
 test("initials keep a whole emoji or other wide character", () => {
   assert.equal(initials("😀 Lopez"), "😀L");
   assert.equal(initials("𝒜da Lopez"), "𝒜L");
+});
+
+// a person saved before the rule keeps their name, role and email while they aren't changed, as the database does
+// (zella_staff_member_rules checks a field only when it is new or changed; CodeAnt on #840): the screen never blocks a
+// save over a value the database would keep, and checks a changed one
+test("a name, role or email saved before the rule is kept while unchanged; a changed one is checked", () => {
+  const was = { id: "a", name: "n".repeat(150), title: "r".repeat(90), phone: "+442071234567", email: "Not An Email" };
+  const same = personProblems({ ...was }, was);
+  assert.equal(hasProblem(same), false, JSON.stringify(same));
+  assert.match(personProblems({ ...was, name: "n".repeat(151) }, was).name, /up to 120 characters/);
+  assert.match(personProblems({ ...was, title: "r".repeat(91) }, was).title, /up to 80 characters/);
+  assert.notEqual(personProblems({ ...was, email: "still not an email" }, was).email, "");
+  assert.notEqual(personProblems({ ...was, phone: "+442071234568" }, was).phone, "", "a changed phone is checked");
+  assert.match(personProblems({ ...was, name: "" }, { ...was, name: "" }).name, /Enter the person's name/, "a name is always needed");
+  // a new person (nothing saved) is checked in full
+  assert.notEqual(personProblems({ ...was, id: "" }, null).name, "");
+});
+
+test("Keep changes leaves a field saved before exactly as saved, and tidies only what changed", () => {
+  const was = { id: "a", name: " Maria Lopez ", title: "Colorist ", phone: "", email: "Maria@Example.com" };
+  assert.deepEqual(finishPerson({ name: " Maria Lopez ", title: "Colorist ", phone: "", email: "Maria@Example.com" }, was),
+    { name: " Maria Lopez ", title: "Colorist ", phone: "", email: "Maria@Example.com" });
+  assert.deepEqual(finishPerson({ name: " Maria Lo ", title: "Senior ", phone: "", email: " New@Example.com " }, was),
+    { name: "Maria Lo", title: "Senior", phone: "", email: "new@example.com" });
+  assert.deepEqual(finishPerson({ name: " Sam ", title: "", phone: "", email: " Sam@X.com" }, null), { name: "Sam", title: "", phone: "", email: "sam@x.com" });
+});
+
+test("the save check and the person form compare with that person's saved details", () => {
+  const w = src("CreateBusinessWizard.jsx");
+  assert.match(w, /const was = \(saved\?\.team \?\? \[\]\)\.find\(\(s\) => m\.id && s\.id === m\.id\) \?\? null;\s*const problems = personProblems\(m, was\);/);
+  const t = src("wizard/TeamStep.jsx");
+  assert.match(t, /const problems = personProblems\(draft, was\);/);
+  assert.match(t, /onDone\(finishPerson\(draft, was\)\)/);
+  assert.match(t, /usPhoneValue\(e\.target\.value, kept\)/);
 });

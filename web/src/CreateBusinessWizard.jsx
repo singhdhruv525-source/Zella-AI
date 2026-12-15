@@ -363,10 +363,11 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     if (key === "team") {
       if (setup.team.length > TEAM_LIMIT) return `The team limit is ${TEAM_LIMIT} people. Remove people before saving.`;
       // the staff rule's answer first (teamStep.js; the database decides, sql/zella_team_save_rules.sql); the person is
-      // marked on their row, as a refusal from the save would be. A phone saved before the rule stays while unchanged.
+      // marked on their row, as a refusal from the save would be. A name, role, phone or email saved before the rule
+      // stays while it is unchanged (compared with that person as saved).
       for (const [i, m] of setup.team.entries()) {
-        const kept = (saved?.team ?? []).find((s) => m.id && s.id === m.id)?.phone ?? "";
-        const problems = personProblems(m, kept);
+        const was = (saved?.team ?? []).find((s) => m.id && s.id === m.id) ?? null;
+        const problems = personProblems(m, was);
         const first = ["name", "title", "phone", "email"].find((k) => problems[k]);
         if (first) {
           setTeamRefused({ member: i, message: problems[first] });

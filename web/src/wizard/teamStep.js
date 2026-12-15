@@ -18,18 +18,28 @@ export function staffWords(one, many) {
   return { one, many, oneLower: lowerWord(one), manyLower: lowerWord(many) };
 }
 
-// a person's problems, field by field ("" when fine); kept: the phone saved before, kept while it isn't changed
-export function personProblems(p, kept = "") {
+// a person's problems, field by field ("" when fine). was: that person as last saved (null for a new person). As the
+// database (zella_staff_member_rules), a field is checked when it is new or changed: a name, role, phone or email saved
+// before the rule stays while it is exactly as saved. A name is always needed.
+const unchanged = (p, was, k) => Boolean(was) && String(p[k] ?? "") === String(was[k] ?? "");
+export function personProblems(p, was = null) {
   const name = String(p.name ?? "").trim();
   const title = String(p.title ?? "").trim();
   const phone = String(p.phone ?? "");
   return {
     // characters, as the database counts them (PostgreSQL length), never UTF-16 code units
-    name: !name ? "Enter the person's name." : [...name].length > NAME_MAX ? `Use a name of up to ${NAME_MAX} characters.` : "",
-    title: [...title].length > ROLE_MAX ? `Use a role of up to ${ROLE_MAX} characters.` : "",
-    phone: phone ? usPhoneProblem(usPhoneText(phone), kept) : "",
-    email: checkEmail(p.email),
+    name: !name ? "Enter the person's name." : !unchanged(p, was, "name") && [...name].length > NAME_MAX ? `Use a name of up to ${NAME_MAX} characters.` : "",
+    title: !unchanged(p, was, "title") && [...title].length > ROLE_MAX ? `Use a role of up to ${ROLE_MAX} characters.` : "",
+    phone: phone ? usPhoneProblem(usPhoneText(phone), was?.phone ?? "") : "",
+    email: unchanged(p, was, "email") ? "" : checkEmail(p.email),
   };
+}
+
+// the person the form keeps: a field exactly as saved stays as saved (so the database sees it unchanged); a changed one
+// is tidied (name and role trimmed, email trimmed and in lower case)
+export function finishPerson(draft, was = null) {
+  const tidy = { name: draft.name.trim(), title: draft.title.trim(), phone: draft.phone, email: draft.email.trim().toLowerCase() };
+  return Object.fromEntries(Object.entries(tidy).map(([k, v]) => [k, unchanged(draft, was, k) ? draft[k] : v]));
 }
 export const hasProblem = (problems) => Object.values(problems).some(Boolean);
 

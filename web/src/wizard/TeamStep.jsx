@@ -29,7 +29,7 @@ import { Toggle } from "./fields";
 import { REPORT_HOURS, REPORT_ROLES } from "./options";
 import { newMemberKey, termFor } from "./setupData";
 import { usPhoneText, usPhoneValue } from "./usPhone.js";
-import { NAME_MAX, ROLE_MAX, TEAM_LIMIT, hasProblem, initials, personProblems, phoneShown, rowState, staffWords } from "./teamStep.js";
+import { NAME_MAX, ROLE_MAX, TEAM_LIMIT, finishPerson, hasProblem, initials, personProblems, phoneShown, rowState, staffWords } from "./teamStep.js";
 
 const EMPTY = { name: "", title: "", phone: "", email: "" };
 const subtle = "tw:bg-[var(--zella-subtle)]";
@@ -71,14 +71,16 @@ function NothingYet({ words, onAdd }) {
   );
 }
 
-// Form Layout 4's staff card in a Sheet: one person's details. kept: the phone saved before, kept while it isn't changed.
-function PersonSheet({ open, person, adding, kept, words, onDone, onClose }) {
+// Form Layout 4's staff card in a Sheet: one person's details. was: that person as last saved (null when new); a detail
+// saved before the rule is kept while it isn't changed (teamStep.js personProblems, finishPerson).
+function PersonSheet({ open, person, adding, was, words, onDone, onClose }) {
+  const kept = was?.phone ?? "";
   const [draft, setDraft] = useState(person);
   const [phoneText, setPhoneText] = useState(() => usPhoneText(person.phone));
   const [tried, setTried] = useState(false);
   const [left, setLeft] = useState({});
   const nameRef = useRef(null);
-  const problems = personProblems(draft, kept);
+  const problems = personProblems(draft, was);
   const shown = (k) => (tried || left[k] ? problems[k] : "");
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const blur = (k) => () => setLeft((l) => ({ ...l, [k]: true }));
@@ -90,7 +92,7 @@ function PersonSheet({ open, person, adding, kept, words, onDone, onClose }) {
       document.getElementById(`team-${first}`)?.focus();
       return;
     }
-    onDone({ ...draft, name: draft.name.trim(), title: draft.title.trim(), email: draft.email.trim().toLowerCase() });
+    onDone(finishPerson(draft, was));
   };
   const title = adding ? `Add ${words.oneLower}` : `Edit ${person.name || words.oneLower}`;
   return (
@@ -156,15 +158,15 @@ function PersonSheet({ open, person, adding, kept, words, onDone, onClose }) {
 // refused: { member, message } from the last save's answer, the person the database refused (cleared on any change)
 export function TeamStep({ value, onChange, config, terminology, saved, refused }) {
   const words = staffWords(termFor(terminology, "staff"), termFor(terminology, "staff_plural"));
-  const [editing, setEditing] = useState(null);   // { at: index or -1 for a new person, person, kept, n: a fresh form each time }
+  const [editing, setEditing] = useState(null);   // { at: index or -1 for a new person, person, was, n: a fresh form each time }
   const opened = useRef(0);
   const [removing, setRemoving] = useState(null); // index
   const full = value.length >= TEAM_LIMIT;
-  const add = () => { if (!full) setEditing({ at: -1, person: { ...EMPTY }, kept: "", n: ++opened.current }); };
+  const add = () => { if (!full) setEditing({ at: -1, person: { ...EMPTY }, was: null, n: ++opened.current }); };
   const edit = (i) => {
     const p = value[i];
-    const was = (saved ?? []).find((m) => p.id && m.id === p.id);
-    setEditing({ at: i, person: { name: p.name ?? "", title: p.title ?? "", phone: p.phone ?? "", email: p.email ?? "" }, kept: was?.phone ?? "", n: ++opened.current });
+    const was = (saved ?? []).find((m) => p.id && m.id === p.id) ?? null;
+    setEditing({ at: i, person: { name: p.name ?? "", title: p.title ?? "", phone: p.phone ?? "", email: p.email ?? "" }, was, n: ++opened.current });
   };
   const done = (person) => {
     if (editing.at < 0) onChange([...value, { id: "", key: newMemberKey(), ...person }]);
@@ -232,7 +234,7 @@ export function TeamStep({ value, onChange, config, terminology, saved, refused 
         )}
       </Card>
 
-      {editing && <PersonSheet key={editing.n} open person={editing.person} adding={editing.at < 0} kept={editing.kept} words={words}
+      {editing && <PersonSheet key={editing.n} open person={editing.person} adding={editing.at < 0} was={editing.was} words={words}
         onDone={done} onClose={() => setEditing(null)} />}
 
       <AlertDialog open={removed !== null} onOpenChange={(o) => { if (!o) setRemoving(null); }}>
