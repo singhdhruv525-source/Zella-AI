@@ -112,3 +112,13 @@ test("the Phone tab always shows the number panel, and lets it read the numbers 
   // the panel reads them itself only when none are given
   assert.match(src, /if \(!businessId \|\| numbers !== undefined\) return undefined;/);
 });
+
+// CodeAnt on #832: the panel's and the forwarding guide's styles use the design tokens (web/src/styles/tokens.css,
+// docs/DESIGN_SYSTEM.md), never a literal font size or spacing
+test("the number panel's styles use the typography and spacing tokens", () => {
+  const css = readFileSync(new URL("../src/wizard/NumberOrderPanel.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /font-size:\s*\d/);
+  assert.doesNotMatch(css, /\b(gap|padding-left):\s*\d+px/);
+  assert.match(css, /\.fwd-steps > li > span \{ color: var\(--zella-text-2\); font-size: var\(--zella-text-base\); \}/);
+  assert.match(css, /\.fwd-code code \{[^}]*font-size: var\(--zella-text-md\)/);
+});
