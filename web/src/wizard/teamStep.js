@@ -61,7 +61,8 @@ export function rowState(person, saved) {
   if (!person.id) return "new";
   const was = (saved ?? []).find((m) => m.id === person.id);
   if (!was) return "new";
-  const same = ["name", "title", "phone", "email"].every((k) => String(was[k] ?? "").trim() === String(person[k] ?? "").trim());
+  // exact, as the save compares (finishPerson): a value that differs only by spaces or case is saved, so it shows as changed
+  const same = ["name", "title", "phone", "email"].every((k) => String(was[k] ?? "") === String(person[k] ?? ""));
   return same ? "" : "changed";
 }
 

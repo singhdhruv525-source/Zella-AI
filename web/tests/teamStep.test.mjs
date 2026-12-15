@@ -34,6 +34,9 @@ test("new and changed people are marked until they are saved", () => {
   assert.equal(rowState({ id: "a", name: "Maria Lopez", title: "", phone: "", email: "" }, saved), "");
   assert.equal(rowState({ id: "a", name: "Maria Lopez", title: "Colorist", phone: "", email: "" }, saved), "changed");
   assert.equal(rowState({ id: "b", name: "Jordan" }, null), "new");
+  // the same exact comparison as the save (finishPerson keeps a field exactly as saved, else tidies it): a value that
+  // differs only by spaces or case is saved changed, so the row says changed (CodeAnt on #840)
+  assert.equal(rowState({ id: "a", name: "Maria Lopez ", title: "", phone: "", email: "" }, saved), "changed");
 });
 
 test("phones show the US way without a dash, and initials come from the name", () => {
@@ -170,4 +173,11 @@ test("the CRM team page refuses a Canadian phone before saving, as the wizard do
   assert.match(crm, /import \{[^}]*\bstaffPhoneProblem\b[^}]*\} from "\.\/wizard\/teamStep\.js"/);
   assert.match(crm, /const phoneProblem = staffPhoneProblem\(form\.phone, member\?\.phone \?\? ""\);\s*if \(phoneProblem\) return setError\(`Phone: \$\{phoneProblem\}`\);/);
   assert.doesNotMatch(crm, /validatePhone/, "the any country check is gone from the team page");
+});
+
+// CodeAnt on #840 (TeamStep.jsx:98): a long name without spaces wraps in the sheet's title, never overflows it
+test("team sheet title wraps a long name", async () => {
+  const { readFileSync } = await import("node:fs");
+  const step = readFileSync(new URL("../src/wizard/TeamStep.jsx", import.meta.url), "utf8");
+  assert.match(step, /<SheetTitle className="tw:min-w-0 tw:break-words tw:\[overflow-wrap:anywhere\]">\{title\}<\/SheetTitle>/);
 });

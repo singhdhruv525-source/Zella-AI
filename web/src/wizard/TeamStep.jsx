@@ -101,7 +101,7 @@ function PersonSheet({ open, person, adding, was, words, saving, onDone, onClose
       <SheetContent side="right" className="tw:w-full tw:overflow-y-auto tw:sm:max-w-md" onOpenAutoFocus={(e) => { e.preventDefault(); nameRef.current?.focus(); }}>
         <form onSubmit={done} noValidate className="tw:flex tw:min-h-full tw:flex-col">
           <SheetHeader>
-            <SheetTitle>{title}</SheetTitle>
+            <SheetTitle className="tw:min-w-0 tw:break-words tw:[overflow-wrap:anywhere]">{title}</SheetTitle>
             <SheetDescription>They work the business's opening hours until their own hours are set in the CRM.</SheetDescription>
           </SheetHeader>
           <FieldGroup className="tw:px-4">
