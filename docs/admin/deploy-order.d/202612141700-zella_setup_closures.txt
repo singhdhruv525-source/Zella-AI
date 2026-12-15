@@ -1,0 +1,3 @@
+# Owner, 14 Dec 2026 (D-297): closed days in Create Business. Admins get audited functions; the rules move into one
+# private function the members' functions use too. Deploy with owner-provision-business (its setup_closures actions).
+sql: sql/zella_setup_closures.sql

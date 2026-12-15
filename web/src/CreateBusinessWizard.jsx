@@ -42,11 +42,13 @@ import { Card } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import SetupStepper from "./wizard/SetupStepper.jsx";
 import { displayIdentity } from "./admin/spaces/identity.js";
+import { dayProblem } from "./wizard/hoursRanges.js";
 
 // what each step is for, under its heading (owner-approved mock-up, 14 Dec 2026); a step without a line here shows its
 // own sections' words instead
 const STEP_INTRO = {
   business: "Who the business is. The industry decides its words, modules and AI receptionist wording.",
+  operations: "When the business is open, what it does, and how visits are booked. The AI receptionist says only what is here.",
   receptionist: "Who callers talk to: its name, voice and opening, the AI model it thinks with, and what it may do.",
   integrations: "The number callers reach the AI receptionist on, and where calls go when it can't take them.",
   texting: "US phone networks must approve every business that texts customers. Most of this is filled in from earlier steps; check it and fill the gaps.",
@@ -340,9 +342,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       const label = Object.fromEntries(DAYS);
       for (const [day] of DAYS) {
         const h = hours[day];
-        if (h.closed || (!h.open && !h.close)) continue;
-        if (!h.open || !h.close) return `${label[day]}: enter both the opening and the closing time, or mark it closed.`;
-        if (h.close <= h.open) return `${label[day]}: the closing time must be after the opening time.`;
+        if (h.closed || (!h.open && !h.close && !(h.extra ?? []).length)) continue;
+        // the same rule the server applies (onboarding.ts cleanHours), breaks included (hoursRanges.js)
+        const problem = dayProblem(h);
+        if (problem) return `${label[day]}: ${problem.charAt(0).toLowerCase()}${problem.slice(1)}`;
       }
       if (!DAYS.some(([day]) => !hours[day].closed && hours[day].open)) return "Enter the opening hours for at least one day.";
       const missing = missingDetails(config, setup.operations.details);
@@ -823,7 +826,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                 <DocumentsSection businessId={businessId} documents={setup.documents} available={setup.documentsAvailable} onChange={update("documents")} onRefresh={refreshDocuments} />
               </>
             )}
-            {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} />}
+            {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} timezone={setup.business.timezone} businessId={businessId} showErrors={showErrors} />}
             {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} showErrors={showErrors} />}
             {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} callerGreeting={setup.callerGreeting} greetingStale={greetingStale} onModelDirty={setModelDirty} />}
             {STEPS[step].key === "integrations" && (

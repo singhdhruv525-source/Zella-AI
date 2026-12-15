@@ -51,6 +51,9 @@ const REFUSALS: Record<string, [string, number]> = {
   FALLBACK_NUMBER_NOT_ALLOWED: ["The fallback number must be a US number. International, Canadian, Caribbean and premium rate (900 or 976) numbers can't be used at launch. Nothing was saved.", 400],
   RECEPTIONIST_NAME_INVALID: ["Give the AI receptionist a name of up to 80 characters. Nothing was saved.", 400],
   CAPABILITY_NOT_AVAILABLE: ["Reply to text messages isn't available yet. Untick it to save. Nothing was saved.", 400],
+  // step 5's opening hours (sql/zella_hours_ranges.sql)
+  HOURS_TOO_MANY: ["A day can have at most 3 opening times (two breaks). Nothing was saved.", 400],
+  HOURS_OVERLAP: ["Two opening times on the same day overlap. Fix the times so one ends before the next begins. Nothing was saved.", 400],
   // step 3's texting registration (sql/zella_texting_details.sql)
   TEXTING_DETAILS_INVALID: ["Something in the texting registration isn't one of the choices offered. Nothing was saved.", 400],
   TAX_ID_INVALID: ["Enter the 9 digit tax ID (EIN), like 12-3456789. Nothing was saved.", 400],

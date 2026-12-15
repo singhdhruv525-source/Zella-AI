@@ -7,6 +7,7 @@ import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "../onboardingConf
 import { voiceSummary } from "../settings/voiceChoices";
 import { fallbackSaved } from "./fallback.js";
 import { DAYS, DEFAULT_AUTOMATIONS, SPAM_DEFAULTS, TERM_FALLBACKS, emptyHours } from "./options";
+import { dayFromRows } from "./hoursRanges.js";
 
 export function emptySetup() {
   return {
@@ -102,7 +103,7 @@ export function fromServer(data, industries = []) {
   for (const [day] of DAYS) {
     const saved = kb.hours?.[day];
     if (saved?.closed) hours[day] = { closed: true, open: "", close: "" };
-    else if (saved?.open) hours[day] = { closed: false, open: saved.open, close: saved.close };
+    else if (saved?.open) hours[day] = { closed: false, open: saved.open, close: saved.close, extra: Array.isArray(saved.ranges) ? saved.ranges.slice(1) : [] };
   }
 
   const hasConfig = Boolean(data.receptionist.personality);
@@ -188,10 +189,8 @@ export function fromServer(data, industries = []) {
   const opsHours = emptyHours();
   if (data.hours?.length) {
     for (const [day] of DAYS) {
-      const rows = data.hours.filter((r) => days[r.weekday] === day);
-      opsHours[day] = rows.length
-        ? { closed: false, open: String(rows[0].opens).slice(0, 5), close: String(rows[rows.length - 1].closes).slice(0, 5) }
-        : { closed: true, open: "", close: "" };
+      // every range of the day, a break kept (hoursRanges.js); never merged into first open to last close
+      opsHours[day] = dayFromRows(data.hours.filter((r) => days[r.weekday] === day));
     }
   } else {
     Object.assign(opsHours, hours);

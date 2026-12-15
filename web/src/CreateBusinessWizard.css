@@ -1110,3 +1110,20 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 }
 .wiz-spam-row [data-slot="native-select-wrapper"] { flex-shrink: 0; width: min(260px, 100%); }
 .wiz-spam-row [data-slot="native-select-wrapper"] select { max-width: none; width: 100%; }
+
+/* step 5 (Hours and services, shadcn UI Kit): one line a day, a switch, its ranges with breaks, and the Yes or No choice */
+.wiz-days { display: flex; flex-direction: column; }
+.wiz-day { display: grid; grid-template-columns: 96px auto minmax(0, 1fr); align-items: start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--zella-border); }
+.wiz-day:first-child { border-top: 0; padding-top: 0; }
+.wiz-day-name { font-size: 14px; font-weight: 500; color: var(--text-primary); padding-top: 10px; }
+.wiz-day > [data-slot="switch"] { margin-top: 12px; }
+.wiz-day[data-closed] .wiz-day-name, .wiz-day[data-closed] > span:last-child { padding-top: 0; align-self: center; }
+.wiz-day[data-closed] > [data-slot="switch"] { margin-top: 0; align-self: center; }
+.wiz-day-ranges { display: flex; flex-direction: column; gap: 8px; }
+.wiz-day-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wiz-yesno { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); align-self: flex-start; }
+.wiz-yesno [data-slot="button"] { min-width: 64px; }
+@media (max-width: 699px) { .wiz-day { grid-template-columns: 1fr auto; } .wiz-day-ranges, .wiz-day > span:last-child { grid-column: 1 / -1; } }
+
+/* step 5's Yes or No (approved mock-up create-hours): the chosen one is coral, as the palette says */
+.wiz-yesno [role="radio"][aria-checked="true"] { background: var(--zella-primary-soft); box-shadow: inset 0 0 0 2px var(--zella-live); color: var(--zella-text); }

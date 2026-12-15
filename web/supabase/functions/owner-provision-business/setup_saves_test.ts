@@ -188,3 +188,16 @@ Deno.test("step 3's texting registration refusals are answered in words (D-303);
     assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
   }
 });
+
+Deno.test("opening hours refusals are answered in words (D-304); nothing was saved", async () => {
+  const cases: [string, RegExp][] = [
+    ["HOURS_TOO_MANY", /^A day can have at most 3 opening times \(two breaks\)\. Nothing was saved\.$/],
+    ["HOURS_OVERLAP", /^Two opening times on the same day overlap\. Fix the times so one ends before the next begins\. Nothing was saved\.$/],
+  ];
+  for (const [code, words] of cases) {
+    const c = caller({ error: { code: "P0001", message: code } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_operations", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [400, code], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+});
