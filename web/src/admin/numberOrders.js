@@ -41,17 +41,50 @@ export function panelNumbers({ given, read, at }) {
   return { known: true, failed: false, rows: read.rows };
 }
 
+// A failed number search in the product's words: the server passes Telnyx's own details on a 502 (and a lost answer
+// names the error), so only our own refusals (4xx: the area code, ordering off, not connected) keep their words
+// (CodeAnt on #832)
+export function searchFailedWords(e) {
+  const status = Number(e?.status);
+  if (status >= 400 && status < 500 && typeof e?.message === "string" && e.message.trim()) return e.message;
+  return "Numbers couldn't be searched right now. Try again, or try another area code.";
+}
+
+// A replacement of the business's own main number (owner, 15 Dec 2026): asked for from the Numbers page's buy dialog
+// once a business is chosen, with a reason of 5 to 300 characters (the database checks it again,
+// REPLACEMENT_REASON_REQUIRED). Nothing for a release, a purchase for no business, or when not ticked.
+export const REPLACEMENT_REASON_WORDS = "Say why the business's number is being replaced, in 5 to 300 characters.";
+// the reason box's cap, in characters as the check and the database count them (the browser's maxLength counts UTF-16
+// units, so an emoji would use two)
+export const capReason = (v) => [...String(v ?? "")].slice(0, 300).join("");
+export function replacementFields(f, buy) {
+  if (!buy || !f?.businessId || !f.replace) return {};
+  const reason = String(f.replaceReason ?? "").trim();
+  const chars = [...reason].length;   // characters as the database counts them (char_length), not UTF-16 units
+  if (chars < 5 || chars > 300) throw new Error(REPLACEMENT_REASON_WORDS);
+  return { replacement: true, replacementReason: reason };
+}
+
 // One business's way to its own Zella Voice number, for Create Business (Phone and integrations) and the business's
 // Phone tab (owner, 14 Dec 2026): picked and asked, approved by a second Zella Voice owner, then bought, linked to the AI
 // receptionist and assigned (sql/zella_number_order_assign.sql). The newest purchase for this business decides; an
 // active number of its own is done whatever the orders say. Each step is [title, detail, done|current|attention|todo].
 const CLOSED = { rejected: "The last request was rejected.", cancelled: "The last request was canceled.", failed: "The last purchase failed at Telnyx." };
 export function businessNumberProgress({ businessId, orders, numbers }) {
-  // only the business's own (main location's) numbers: one of another location says main: false (CodeAnt on #829)
-  const nums = (Array.isArray(numbers) ? numbers : []).filter((n) => n?.main !== false);
-  const active = nums.find((n) => n?.status === "active");
-  const mine = (Array.isArray(orders) ? orders : []).filter((o) => o?.kind === "purchase" && o.business_id === businessId)
+  // ids compared in lowercase: an id typed or passed in capitals is the same business (CodeAnt on #832)
+  const me = String(businessId ?? "").toLowerCase();
+  const purchases = (Array.isArray(orders) ? orders : []).filter((o) => o?.kind === "purchase" && me !== "" && String(o.business_id ?? "").toLowerCase() === me)
     .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  // what each number was bought for, by its newest order: one an extra (add-on) or location order bought is not the
+  // business's own number, even on the main location (CodeAnt on #832)
+  const boughtFor = new Map();
+  for (const o of purchases) if (o.e164 && !boughtFor.has(o.e164)) boughtFor.set(o.e164, o.purpose ?? "main");
+  // only the business's own (main location's) numbers: one of another location says main: false (CodeAnt on #829)
+  const nums = (Array.isArray(numbers) ? numbers : []).filter((n) => n?.main !== false && (boughtFor.get(n?.e164) ?? "main") === "main");
+  const active = nums.find((n) => n?.status === "active");
+  // the business's own (main) number orders only: an extra (add-on) or location number order never stands in for it
+  // (owner, 14 Dec 2026); an order listed before purpose existed counts as main, as before
+  const mine = purchases.filter((o) => (o.purpose ?? "main") === "main");
   const o = mine[0] ?? null;
   const num = (e) => formatPhone(e) || "the number";
   const step = (state1, state2, state3, d3 = "Added to the AI receptionist and to this business", asked = o) => [
