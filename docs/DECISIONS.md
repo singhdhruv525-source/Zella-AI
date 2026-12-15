@@ -288,6 +288,7 @@ Not found (no record anywhere).
 | [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 | [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
 | [D-290](#d-290) | 13 Dec 2026 | Decided (built, switched off, not applied) | Only the business owner changes the plan, in the web CRM or by phone after a code check; upgrades start when paid (the provider's prorated amount, no setup fee difference); downgrades from the period end, cancellable; a plan version is written only when it takes effect | `claude/owner-plan-change`: `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`; `docs/PAYMENTS_ARCHITECTURE.md` §6.6b; `docs/ARCHITECTURE.md` §17.1b |
+| [D-304](#d-304) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
 
 ## Each decision
 
@@ -1586,6 +1587,20 @@ and the business can't go live before it is verified (the go live checks are unc
 `sql/zella_photo_id_only.sql` and `owner-provision-business` (built, not applied or deployed). The Persona link in the
 invitation is the next piece, built switched off; Persona becomes a sub-processor (PRV-8) when the owner turns it on.
 _(14 Dec 2026; Decided; rules: PRV-1, PRV-8, BIZ-3; built, not applied)_
+
+### D-304
+
+**A second main number only as a replacement, with a reason (owner, 15 Dec 2026: "Do it as recommended").** While a
+business has an active main number of its own, approving or buying another main number purchase for it is refused
+(`BUSINESS_HAS_MAIN_NUMBER`) unless the purchase was asked for as a replacement of that number, with a reason of 5 to
+300 characters (`REPLACEMENT_REASON_REQUIRED`; only a main number purchase can be a replacement,
+`REPLACEMENT_MAIN_ONLY`). The business's main number follows the setup panel's rule, in one database function
+(`zella_business_has_main_number`): an active number with no location, on the main location, or on any location when
+there is no main location, and not one an extra (add-on) or location purchase bought. Each order records `replacement`
+and `replacement_reason`. The Numbers page's buy dialog offers "Replace this business's number" with a reason box once
+a business is chosen. Extra and location numbers are unaffected, and the plan's number allowance still applies to a
+replacement. Built in `sql/zella_number_orders_per_business.sql` and `owner-provision-business` (PR #832; built, not
+applied or deployed). _(15 Dec 2026; Decided; rules: NN-6, ARC-7, UX-3; built, not applied)_
 
 ## Needs a number or conflicts
 

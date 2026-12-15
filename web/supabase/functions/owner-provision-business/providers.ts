@@ -68,6 +68,8 @@ const REFUSALS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role doesn't allow this.", 403],
   OWNER_REQUIRED: ["Only a Zella Voice owner can approve a number order, never the person who asked.", 403],
   SECOND_PERSON_REQUIRED: ["Someone else has to approve this: the person who asked can't approve their own order.", 403],
+  // before REASON_REQUIRED: a refusal is matched by the first code its message contains, and this one contains it
+  REPLACEMENT_REASON_REQUIRED: ["Say why the business's number is being replaced, in 5 to 300 characters.", 400],
   REASON_REQUIRED: ["Give a short reason (it goes in the audit log).", 400],
   KEY_REQUIRED: ["Something went wrong preparing the order. Close the dialog and try again.", 400],
   KEY_REUSED: ["Something went wrong preparing the order. Close the dialog and try again.", 409],
@@ -79,6 +81,9 @@ const REFUSALS: Record<string, [string, number]> = {
   // before ORDER_OPEN: a refusal is matched by the first code its message contains, and this one contains ORDER_OPEN
   BUSINESS_MAIN_ORDER_OPEN: ["This business already has an open order for its main number. Wait for it to finish or cancel it first. An extra number is ordered with the extra phone number add-on.", 409],
   ORDER_OPEN: ["There is already an open order for this number.", 409],
+  // a second main number while the business has one: only as a replacement, with its reason (owner, 15 Dec 2026)
+  BUSINESS_HAS_MAIN_NUMBER: ["This business already has its own number. To buy another main number, ask again as a replacement of its number, with the reason.", 409],
+  REPLACEMENT_MAIN_ONLY: ["Only the business's own main number can be replaced. Extra and location numbers are ordered as they are.", 400],
   // the plan's number allowance (plan plus add-ons), checked when asked, approved and just before buying
   PHONE_NUMBER_LIMIT_REACHED: ["This business's plan has no room for another phone number. Add the extra phone number add-on or move the business to a bigger plan, then ask again.", 409],
   NOT_FOUND: ["Order not found.", 404],
@@ -197,6 +202,9 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const order = await rpc("zella_number_order_request", {
       p_actor: userId, p_kind: kind, p_e164: text(fields.e164, 30), p_business: text(fields.businessId, 40) || null,
       p_vapi_id: kind === "release" ? text(fields.vapiPhoneNumberId, 100) || null : null, p_reason: text(fields.reason, 300), p_key: key,
+      // a replacement of the business's main number (owner, 15 Dec 2026): only a real true, with its reason passed on
+      // whole (a long one is refused by the database, never cut and saved); a plain purchase sends neither
+      ...(fields.replacement === true ? { p_replacement: true, p_replacement_reason: text(fields.replacementReason, 1000) } : {}),
     });
     return { order };
   };

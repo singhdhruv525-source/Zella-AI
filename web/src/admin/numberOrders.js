@@ -50,6 +50,17 @@ export function searchFailedWords(e) {
   return "Numbers couldn't be searched right now. Try again, or try another area code.";
 }
 
+// A replacement of the business's own main number (owner, 15 Dec 2026): asked for from the Numbers page's buy dialog
+// once a business is chosen, with a reason of 5 to 300 characters (the database checks it again,
+// REPLACEMENT_REASON_REQUIRED). Nothing for a release, a purchase for no business, or when not ticked.
+export const REPLACEMENT_REASON_WORDS = "Say why the business's number is being replaced, in 5 to 300 characters.";
+export function replacementFields(f, buy) {
+  if (!buy || !f?.businessId || !f.replace) return {};
+  const reason = String(f.replaceReason ?? "").trim();
+  if (reason.length < 5 || reason.length > 300) throw new Error(REPLACEMENT_REASON_WORDS);
+  return { replacement: true, replacementReason: reason };
+}
+
 // One business's way to its own Zella Voice number, for Create Business (Phone and integrations) and the business's
 // Phone tab (owner, 14 Dec 2026): picked and asked, approved by a second Zella Voice owner, then bought, linked to the AI
 // receptionist and assigned (sql/zella_number_order_assign.sql). The newest purchase for this business decides; an

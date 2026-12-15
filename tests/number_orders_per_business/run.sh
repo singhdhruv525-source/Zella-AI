@@ -13,6 +13,9 @@
 #     argument call still works (a main purchase); existing purchases are classified once (main, extra, location);
 #   - a request key used again for another purpose, business, reason or (a release) Vapi number id is refused (KEY_REUSED);
 #     the same request repeats, its reason and id compared as stored (trimmed); also when two arrive at the same moment;
+#   - a main purchase is approved and bought only while the business has no active main number, unless it is a
+#     replacement with a reason of 5 to 300 characters (BUSINESS_HAS_MAIN_NUMBER, REPLACEMENT_REASON_REQUIRED,
+#     REPLACEMENT_MAIN_ONLY); zella_business_has_main_number is the panel's rule;
 #   - from the claim until it completes or fails, a purchase holds its slot against a hand assignment (zella_number_orders_reserved);
 #   - the plan's allowance (plan plus add-ons): within it fine; at it refused when asked; a limit lowered between asking
 #     and approving refused at approval, and between approving and buying refused at the claim (nothing is placed);
@@ -39,15 +42,18 @@ as() { q "do \$\$ declare r text; begin perform set_config('request.jwt.claims',
   raise warning 'R=%', r; end \$\$" 2>&1 | sed -n 's/.*R=//p' | head -1; }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
 SIGS="'public.zella_number_orders_list(uuid,integer)', 'public.zella_number_orders_list(uuid,integer,uuid)',
-  'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)', 'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text)',
+  'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)', 'public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text,boolean,text)',
   'public.zella_number_order_decide(uuid,uuid,boolean,text)', 'public.zella_number_order_claim(uuid,uuid)', 'public.zella_number_order_fits(uuid,uuid)',
   'public.zella_addons_request_numbers(uuid,uuid,jsonb,text)', 'public.zella_location_number_order(uuid,text,text,uuid)',
-  'public.zella_number_orders_reserved_trg()'"
+  'public.zella_number_orders_reserved_trg()', 'public.zella_business_has_main_number(uuid)'"
 # every definition and grant this file touches ('absent' when a function doesn't exist), the column, the constraint and
 # the trigger
 defs() { q "select md5(string_agg(s || ':' || coalesce(md5(pg_get_functiondef(to_regprocedure(s))) || ':' || coalesce((select proacl::text from pg_proc where oid = to_regprocedure(s)), 'default'), 'absent'), '|' order by s))
   || ':' || (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'number_orders' and column_name = 'purpose')
   || ':' || (select count(*) from pg_constraint where conrelid = 'public.number_orders'::regclass and conname = 'number_orders_purpose_check')
+  || ':' || (select coalesce(string_agg(column_name || ' ' || data_type || ' ' || coalesce(column_default, '') || ' ' || is_nullable, ',' order by column_name), '') from information_schema.columns
+             where table_schema = 'public' and table_name = 'number_orders' and column_name in ('replacement', 'replacement_reason'))
+  || ':' || (select count(*) from pg_constraint where conrelid = 'public.number_orders'::regclass and conname = 'number_orders_replacement_check')
   || ':' || coalesce((select md5(pg_get_triggerdef(oid)) || tgenabled::text from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved'), 'no trigger')
   from unnest(array[$SIGS]) s"; }
 
@@ -62,6 +68,8 @@ key() { cat /proc/sys/kernel/random/uuid; }
 # a purchase through the seven argument call every caller uses today (main, after the file)
 req() { srv "select public.zella_number_order_request('$OPS', 'purchase', '$2', '$1', null, 'New business number', '$(key)') ->> 'id'"; }
 reqp() { srv "select public.zella_number_order_request('$OPS', 'purchase', '$2', '$1', null, 'Test order', '$(key)', '$3') ->> 'id'"; }
+# a replacement of the main number (owner, 15 Dec 2026): business, number, its reason as SQL, purpose, kind, key
+reqr() { srv "select public.zella_number_order_request('$OPS', '${5:-purchase}', '$2', '$1', null, 'Replacing the number', '${6:-$(key)}', '${4:-main}', true, $3) ->> 'id'"; }
 st() { q "select status from public.number_orders where id = '$1'"; }
 purpose() { q "select coalesce(purpose, 'none') from public.number_orders where id = '$1'"; }
 plan() { # business, version, phone numbers on the plan (the owner's price list v11)
@@ -120,7 +128,7 @@ out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && ok "the file applies" || { bad "app
 d1=$(defs); out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && [ "$(defs)" = "$d1" ] && ok "the file applies again, changing nothing" || bad "second apply: $(echo "$out" | grep -m1 -E 'ERROR|No such file')"
 chk "only the new list and request remain (no second overloads)" \
   "$(q "select string_agg(oid::regprocedure::text, ',' order by proname) from pg_proc where proname in ('zella_number_orders_list', 'zella_number_order_request') and pronamespace = 'public'::regnamespace")" \
-  "zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text),zella_number_orders_list(uuid,integer,uuid)"
+  "zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text,boolean,text),zella_number_orders_list(uuid,integer,uuid)"
 
 # ---- existing purchases classified once
 chk "existing purchases: Alpha's is main, the add-on's extra, a linked or audited location's location, a release none" \
@@ -211,7 +219,8 @@ chk "an approved extra number doesn't block the main one's approval" "$(purpose 
 chk "and the main one doesn't block the extra one being bought" "$(claim "$OGX")" placing
 
 # ---- the plan's number allowance (Lima: a plan with 2 numbers, 1 active)
-OLm=$(req "$L" "+15125550601")
+# Lima has its own main number already, so its new main number is asked for as a replacement (owner, 15 Dec 2026)
+OLm=$(reqr "$L" "+15125550601" "'Moving to a local number'")
 chk "within the allowance (1 active + this one = 2): asked" "$(st "$OLm")" requested
 chk "at the allowance (1 active + 1 open + 1 = 3 of 2): refused when asked" "$(reqp "$L" "+15125550602" location)" PHONE_NUMBER_LIMIT_REACHED
 chk "an extra number before the add-on counts: refused" "$(srv "select public.zella_addons_request_numbers('$OPS', '$L', '[\"+15125550603\"]'::jsonb, 'save-1')")" PHONE_NUMBER_LIMIT_REACHED
@@ -286,6 +295,49 @@ chk "the same request at the same moment: the same order, repeated" \
   "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550963', '$C', null, 'Second line', '$KD', 'extra') ->> 'repeated'")" true
 wait "$HOLD"
 chk "still one order for that key" "$(q "select count(*) from public.number_orders where idempotency_key = '$KD'")" 1
+
+# Owner, 15 Dec 2026 ("Do it as recommended"): a main number purchase is approved and bought only while the business
+# has no active main number of its own, unless it is asked for as a replacement, with a reason of 5 to 300 characters
+chk "a replacement without a reason: refused" "$(reqr "$GB" "+15125550971" null)" REPLACEMENT_REASON_REQUIRED
+chk "a replacement with a reason under 5 characters (as stored, trimmed): refused" "$(reqr "$GB" "+15125550971" "'  Old '")" REPLACEMENT_REASON_REQUIRED
+chk "a replacement with a reason over 300 characters: refused" "$(reqr "$GB" "+15125550971" "repeat('x', 301)")" REPLACEMENT_REASON_REQUIRED
+chk "an extra number can't be a replacement" "$(reqr "$GB" "+15125550971" "'The old one is broken'" extra)" REPLACEMENT_MAIN_ONLY
+chk "nor a release" "$(srv "select public.zella_number_order_request('$OPS', 'release', '+15125550971', '$GB', null, 'Not needed', '$(key)', 'main', true, 'The old one is broken') ->> 'id'")" REPLACEMENT_MAIN_ONLY
+chk "no order was made by any of them" "$(q "select count(*) from public.number_orders where e164 = '+15125550971'")" 0
+# India: an active number with no location, its own main number
+IN=$(biz "India Salon")
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$IN', '+15125550970', 'active')" > /dev/null || bad "India's number"
+OI1=$(req "$IN" "+15125550972")
+chk "a second main number while the business has one: asked, but approving it is refused" \
+  "$(st "$OI1")/$(decide "$OI1")/$(st "$OI1")" requested/BUSINESS_HAS_MAIN_NUMBER/requested
+srv "select public.zella_number_order_cancel('$OPS', '$OI1', 'Should be a replacement')" > /dev/null
+KI=$(key); OI2=$(reqr "$IN" "+15125550973" "'  The old number gets spam calls  '" main purchase "$KI")
+chk "asked as a replacement, with its reason as stored (trimmed)" \
+  "$(q "select replacement || '/' || replacement_reason from public.number_orders where id = '$OI2'")" "true/The old number gets spam calls"
+chk "the same key without the replacement: KEY_REUSED" \
+  "$(srv "select public.zella_number_order_request('$OPS', 'purchase', '+15125550973', '$IN', null, 'Replacing the number', '$KI') ->> 'id'")" KEY_REUSED
+chk "the same key with another replacement reason: KEY_REUSED" "$(reqr "$IN" "+15125550973" "'Another reason given'" main purchase "$KI")" KEY_REUSED
+chk "a replacement is approved and bought while the business has its number" "$(decide "$OI2")/$(claim "$OI2")" approved/placing
+# Juliet: a main purchase approved before the business got a number by hand; buying it is refused
+JU=$(biz "Juliet Salon"); OJ=$(req "$JU" "+15125550974")
+chk "approved while the business has no number" "$(decide "$OJ")" approved
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$JU', '+15125550975', 'active')" > /dev/null || bad "Juliet's number"
+chk "then a number assigned by hand: buying the main purchase is refused, nothing is sent" "$(claim "$OJ")/$(st "$OJ")" BUSINESS_HAS_MAIN_NUMBER/approved
+# what counts as the business's main number: the panel's rule (no location or the main location, active, and not one an
+# extra or location purchase bought)
+KL=$(biz "Kilo Two Salon")
+KLM=$(q "select public.zella_location_main('$KL')")
+KLO=$(q "insert into public.locations (business_id, name) values ('$KL', 'Harbour') returning id" | head -1)
+q "insert into public.business_phone_numbers (business_id, e164, status, location_id) values ('$KL', '+15125550976', 'active', '$KLO'), ('$KL', '+15125550977', 'paused', '$KLM')" > /dev/null || bad "Kilo Two's numbers"
+OX2=$(reqp "$KL" "+15125550978" extra); q "update public.number_orders set status = 'completed' where id = '$OX2'" > /dev/null
+q "insert into public.business_phone_numbers (business_id, e164, status, location_id) values ('$KL', '+15125550978', 'active', '$KLM')" > /dev/null || bad "Kilo Two's extra number"
+chk "another location's active number, a paused main one and an extra number on the main location aren't its main number" \
+  "$(q "select public.zella_business_has_main_number('$KL')")" f
+OK2=$(req "$KL" "+15125550979")
+chk "so its main purchase is approved" "$(decide "$OK2")" approved
+q "insert into public.business_phone_numbers (business_id, e164, status, location_id) values ('$KL', '+15125550980', 'active', '$KLM')" > /dev/null || bad "Kilo Two's main number"
+chk "an active number on the main location is its main number" "$(q "select public.zella_business_has_main_number('$KL')")" t
+chk "and one added with no location (India: the main location is filled in)" "$(q "select public.zella_business_has_main_number('$IN')")" t
 
 # CodeAnt on #832: from the claim until the order completes or fails, the purchase holds its slot against a hand
 # assignment too (Hotel: a plan with 3 numbers, 1 active, two purchases being bought)
