@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { textingStages, defaultOptIn, defaultSample, emptyTexting, textingFromServer, savedTaxIdWords, textingCommitted, afterAsk, keepTyped, decisionView } from "../src/wizard/textingSteps.js";
+import { missingTextingDetails, textingStages, defaultOptIn, defaultSample, emptyTexting, textingFromServer, savedTaxIdWords, textingCommitted, afterAsk, keepTyped, decisionView } from "../src/wizard/textingSteps.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const states = (s) => s.map(([, , st]) => st).join(",");
@@ -133,4 +133,23 @@ test("the requester comes from the server, and only a known second owner sees th
   assert.match(s, /const view = decisionView\(details, me\);/);
   assert.match(s, /\{view === "decide" && \(/);
   assert.doesNotMatch(s, /requested_by: me/);
+});
+
+// CodeAnt on #837 (textingSteps.js ~63): a saved draft marked Details collected done even with required details missing.
+// Done only when every detail the database needs to ask (its TEXTING_DETAILS_INCOMPLETE list) is there, or once a request
+// is waiting or approved
+test("Details collected is done only with every required detail, or once asked", () => {
+  const business = { legalName: "Glow LLC", addressLine1: "1 Main St", city: "Austin", state: "TX", postalCode: "78701" };
+  const full = { request_status: "draft", business_type: "llc", tax_id_saved: true, use_cases: ["replies"], opt_in: "a", sample_text: "b" };
+  assert.deepEqual(missingTextingDetails(full, business), []);
+  assert.equal(states(textingStages(full, null, business)).split(",")[0], "done");
+  assert.deepEqual(missingTextingDetails({ ...full, tax_id_saved: false }, business), ["tax_id"]);
+  assert.deepEqual(missingTextingDetails({ ...full, business_type: "sole_proprietor", tax_id_saved: false }, business), []);
+  assert.deepEqual(missingTextingDetails({ request_status: "draft" }, { ...business, legalName: " ", city: "" }),
+    ["legal_name", "address", "business_type", "tax_id", "use_cases", "opt_in", "sample_text"]);
+  assert.equal(states(textingStages({ ...full, opt_in: "" }, null, business)).split(",")[0], "current");
+  assert.equal(states(textingStages({ ...full, sample_text: null }, null, { ...business })).split(",")[0], "current");
+  // asked or approved: done whatever the screen holds
+  assert.equal(states(textingStages({ request_status: "waiting_approval" }, null, {})).split(",")[0], "done");
+  assert.match(src("wizard/TextingStep.jsx"), /textingStages\(details, info\?\.registration, business\)/);
 });

@@ -51,8 +51,27 @@ export const textingCommitted = (snapshot, info, texting) => ({ ...snapshot, tex
 export const defaultOptIn = (name) => `Customers call or text ${name}, or book online and tick the text box. Every text names the business and says how to stop.`;
 export const defaultSample = (name) => `${name}: your appointment is tomorrow at 9:00 AM. Reply STOP to opt out.`;
 
-// the 6 stages, [title, detail, state] with state done, current, attention or todo (words, never only a colour: UX-14)
-export function textingStages(details, registration) {
+// What the database still needs before it lets the details be asked to submit, in its own order and names
+// (zella_setup_save_texting, TEXTING_DETAILS_INCOMPLETE): the saved details (details, from the server, the tax ID only as
+// saved or not) and the business from step 1
+const blank = (v) => !String(v ?? "").trim();
+export function missingTextingDetails(details, business) {
+  const d = details ?? {}, b = business ?? {};
+  const out = [];
+  if (blank(b.legalName)) out.push("legal_name");
+  if ([b.addressLine1, b.city, b.state, b.postalCode].some(blank)) out.push("address");
+  if (blank(d.business_type)) out.push("business_type");
+  if (d.business_type !== "sole_proprietor" && !d.tax_id_saved) out.push("tax_id");
+  if (!Array.isArray(d.use_cases) || d.use_cases.length === 0) out.push("use_cases");
+  if (blank(d.opt_in)) out.push("opt_in");
+  if (blank(d.sample_text)) out.push("sample_text");
+  return out;
+}
+
+// the 6 stages, [title, detail, state] with state done, current, attention or todo (words, never only a colour: UX-14).
+// Details collected is done once asked (waiting or approved), or for a saved draft with every detail the database needs
+// (CodeAnt on #837); business: step 1's answers
+export function textingStages(details, registration, business = null) {
   const asked = details?.request_status;
   const reg = registration?.status ?? "not_started";
   const declined = asked === "declined";
@@ -60,7 +79,8 @@ export function textingStages(details, registration) {
   const networksApproved = approvedToSubmit && reg === "approved";
   const rejected = approvedToSubmit && reg === "rejected";
   return [
-    ["Details collected", "Legal name, tax ID, address, website, what texts are sent", asked && !declined ? "done" : "current"],
+    ["Details collected", "Legal name, tax ID, address, website, what texts are sent",
+      ["waiting_approval", "approved_to_submit"].includes(asked) || (asked === "draft" && missingTextingDetails(details, business).length === 0) ? "done" : "current"],
     ["Approved to submit", declined ? `Declined: ${details.decline_reason ?? ""}` : "A second Zella Voice owner checks the details and the Telnyx fees",
       approvedToSubmit ? "done" : declined ? "attention" : asked === "waiting_approval" ? "current" : "todo"],
     ["Brand approved", rejected ? `Rejected: ${registration.rejection_reason ?? ""}` : "The phone networks check the business is real; usually a few days",

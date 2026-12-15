@@ -117,7 +117,7 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
       </Field>
       <Field label="Registration status" hint="Each stage is recorded with who did it" bare>
         <div className="tw:flex tw:flex-col tw:gap-3">
-          <NumberSteps steps={textingStages(details, info?.registration)} />
+          <NumberSteps steps={textingStages(details, info?.registration, business)} />
           {!locked && <Button type="button" variant="outline" className="tw:self-start" disabled={Boolean(busy)} onClick={ask}>{busy === "ask" ? "Sending…" : "Save and ask to submit"}</Button>}
           {view === "asker" && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Waiting for a second Zella Voice owner. The one who asked can't approve it.</p>}
           {view === "checking" && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground" role="status">Checking who asked…</p>}
