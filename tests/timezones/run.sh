@@ -16,7 +16,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 #   before  applies, rolls back and applies them again on the state they were written for, and the T4 recalculation of
 #           reminders already waiting when they are applied (both need a database without them)
 #   today   checks production holds them and refuses a re-run it wasn't written for, then runs every behavior check on
-#           production plus the pending files up to sql/zella_business_clock.sql (tests/lib/pending_until.sh), the
+#           production plus the pending files up to sql/zella_business_clock.sql (tests/lib/state_before.sh), the
 #           state they now live in. sql/zella_business_clock.sql was rebased onto production and refuses on "before"
 if [ -z "${ZBASE:-}" ]; then
   zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
@@ -99,7 +99,7 @@ setrem() { q "update public.automations set trigger_config = '$2' where business
 if [ "$ZBASE" = before ]; then
   echo "NOTE the behavior checks run on the today base (production plus the pending files up to sql/zella_business_clock.sql); here only T4 follows"
 else
-"$REPO/tests/lib/pending_until.sh" $DB zella_tool_policy_shared || { bad "the pending files up to sql/zella_business_clock.sql"; echo "$passes passed, $fails failed"; exit 1; }
+"$REPO/tests/lib/state_before.sh" $DB zella_tool_policy_shared || { bad "the pending files up to sql/zella_business_clock.sql"; echo "$passes passed, $fails failed"; exit 1; }
 "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; echo "$passes passed, $fails failed"; exit 1; }
 
 
