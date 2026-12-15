@@ -13,10 +13,9 @@ export function callerWord(row, value = row?.caller) {
 }
 
 // A text's "to" or "from": the customer's side (who sent an inbound text, who received an outbound one) is never
-// drawn; the business's own side is.
+// drawn, and the server sends it as null, so it reads hidden whatever arrives; the business's own side is drawn.
 export function textParty(m, side) {
-  const value = m?.[side] ?? null;
   const customer = (m?.direction === "inbound") === (side === "from");
-  if (!value) return "Not recorded";
-  return customer ? NUMBER_HIDDEN : value;
+  if (customer) return NUMBER_HIDDEN;
+  return m?.[side] || "Not recorded";
 }

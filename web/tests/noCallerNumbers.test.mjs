@@ -26,6 +26,10 @@ test("a text's customer side is never drawn; the business's side is", () => {
   assert.equal(textParty(outbound, "to"), NUMBER_HIDDEN);
   assert.equal(textParty(outbound, "from"), "…9000");
   assert.equal(textParty({ direction: "outbound", from: null, to: null }, "from"), "Not recorded");
+  // the server sends null for the customer's side, always (sql/zella_admin_no_caller_numbers.sql): it reads hidden,
+  // never "Not recorded" (CodeAnt nitpick on #818, callerNumber.js:20)
+  assert.equal(textParty({ direction: "inbound", from: null, to: "…9000" }, "from"), NUMBER_HIDDEN);
+  assert.equal(textParty({ direction: "outbound", from: "…9000", to: null }, "to"), NUMBER_HIDDEN);
 });
 
 test("no admin screen draws a caller's digits", () => {
