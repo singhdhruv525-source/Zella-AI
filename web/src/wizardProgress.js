@@ -191,7 +191,8 @@ export const planSettled = (planStatus) => planStatus?.state === "ok" || planSta
 
 // Unsaved changes: compare what is on screen with what was last saved. Documents upload straight away, so they
 // never count as unsaved.
-const comparable = (setup) => JSON.stringify({ ...setup, documents: undefined, invitation: undefined });
+// What callers hear (callerGreeting) is read from the server, never typed, so it never counts either.
+const comparable = (setup) => JSON.stringify({ ...setup, documents: undefined, invitation: undefined, callerGreeting: undefined });
 export const hasUnsavedChanges = (setup, saved) => Boolean(saved) && comparable(setup) !== comparable(saved);
 
 // Whether the wizard loads the voice list again (CreateBusinessWizard.jsx). The server lists only voices in the

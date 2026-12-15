@@ -135,6 +135,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [planLoading, setPlanLoading] = useState(false);   // the plan's read is on its way (the step's saving waits)
   const [planStatus, setPlanStatus] = useState(null);   // whether a plan is saved, no prices: { state, saved, version, error }
   const [planDirty, setPlanDirty] = useState(false);
+  const [greetingStale, setGreetingStale] = useState(false);   // a receptionist save since callerGreeting was read
   const [modelDirty, setModelDirty] = useState(false); // step 4's AI model, saved by its own card
   const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty || modelDirty;
   const dirtyRef = useRef(false);
@@ -387,6 +388,19 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     return "";
   }
 
+  // What callers hear now, read again after a receptionist save (setup_load's callerGreeting). Until it answers the step
+  // says the new greeting applies from the next call; a failed read keeps saying that, never the old words. The newest
+  // read wins.
+  const greetingRead = useRef(0);
+  const refreshGreeting = (id) => {
+    const mine = ++greetingRead.current;
+    callOwnerFunction("setup_load", { businessId: id }).then((d) => {
+      if (mine !== greetingRead.current) return;
+      setSetup((s) => ({ ...s, callerGreeting: typeof d?.callerGreeting === "string" ? d.callerGreeting : null }));
+      setGreetingStale(false);
+    }, () => {});
+  };
+
   // a save call; once one goes through, a later failure on this step says only part was saved
   const write = async (name, body) => {
     const answer = await callOwnerFunction(name, body);
@@ -484,6 +498,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           restrictions: r.restrictions.split("\n").map((line) => line.trim()).filter(Boolean),
         },
       }));
+      // the greeting callers hear may have changed: never show the old one as current; read it again (CodeAnt on #837)
+      setGreetingStale(true);
+      refreshGreeting(businessId);
       return;
     }
 
@@ -805,7 +822,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} />}
             {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} showErrors={showErrors} />}
-            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} callerGreeting={setup.callerGreeting} onModelDirty={setModelDirty} />}
+            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} callerGreeting={setup.callerGreeting} greetingStale={greetingStale} onModelDirty={setModelDirty} />}
             {STEPS[step].key === "integrations" && (
               <>
                 <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} businessId={businessId} />

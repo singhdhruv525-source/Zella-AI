@@ -58,7 +58,7 @@ function VoiceField({ value, onChange, voice }) {
 // has it saved keeps it ticked, and can untick it.
 const LATER = { handle_sms: "Coming later" };
 
-export function ReceptionistStep({ value, onChange, terminology, showErrors, faqPrompts = [], voice, businessId, callerGreeting, onModelDirty }) {
+export function ReceptionistStep({ value, onChange, terminology, showErrors, faqPrompts = [], voice, businessId, callerGreeting, greetingStale = false, onModelDirty }) {
   const set = (key) => (event) => onChange({ ...value, [key]: event.target.value });
   const asked = new Set(value.faqs.map((f) => f.question.trim().toLowerCase()));
   const prompts = faqPrompts.filter((q) => !asked.has(q.toLowerCase()));
@@ -84,7 +84,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
           {businessId && (
             <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">
               <span className="tw:font-medium tw:text-foreground">Callers hear now: </span>
-              {callerGreeting ?? "The greeting can't be shown right now. It is still used on calls."}
+              {greetingStale ? "Saved. Callers hear the new greeting from the next call." : callerGreeting ?? "The greeting can't be shown right now. It is still used on calls."}
             </p>
           )}
         </Field>
