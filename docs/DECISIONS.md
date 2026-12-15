@@ -1852,7 +1852,9 @@ those four false (fails closed, `SEC-9`); **no saved plan true** (owner's change
 `zella_plan_limits_closed`, no saved plan means no plan based limit; all five production businesses are the owner's
 test businesses with no saved plan); Zella Voice admins unaffected. A saved plan is read as `zella_plan_limits_closed`
 reads it, its tier from the version in force now. The web CRM asks before a workspace opens; setup sends a Core owner
-to the app words. Not changed: `zella_capabilities` (the industry features, a different thing). _(15 Dec 2026; Decided;
+to the app words. Until the app is published, those words say "The Zella Voice app is coming soon. We'll email you as
+soon as it's ready." (owner, 15 Dec 2026), never a store to download it from. Not changed: `zella_capabilities` (the
+industry features, a different thing). _(15 Dec 2026; Decided;
 rules: UX-3, NN-6, SEC-9, BIL-8, NN-4, QA-1; ARCHITECTURE REQ-MOB-01a; built, not applied)_
 
 ## Needs a number or conflicts

@@ -10,7 +10,8 @@ export const WEB_CRM_NOT_IN_PLAN = "WEB_CRM_NOT_IN_PLAN";
 export const APP_ONLY_WORDS = Object.freeze({
   title: "Your plan uses the Zella Voice app",
   refusal: "Your plan includes the Zella Voice app, not the web CRM.",
-  download: "Download the Zella Voice app from the App Store or Google Play and sign in with the same email. Your customers, bookings, calls and messages are all there.",
+  // owner, 15 Dec 2026: until the app is published (then: where to download it and to sign in with the same email)
+  download: "The Zella Voice app is coming soon. We'll email you as soon as it's ready.",
   upgrade: "Want the web CRM too? The Nova, Apex and Custom plans include it. The business owner can change the plan by calling the Zella Voice team.",
 });
 

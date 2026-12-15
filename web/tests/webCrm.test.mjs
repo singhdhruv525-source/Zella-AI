@@ -44,7 +44,9 @@ test("the stable code is worded, with Zella Voice in full and no dashes", () => 
     assert.doesNotMatch(words, /[—–]|[A-Za-z]-[A-Za-z]| - /, words);
     assert.doesNotMatch(words, /\bZella\b(?! Voice)/, words);
   }
-  assert.match(APP_ONLY_WORDS.download, /App Store or Google Play/);
+  // owner, 15 Dec 2026: until the app is published, Core owners are told it is coming and that they will be emailed
+  assert.equal(APP_ONLY_WORDS.download, "The Zella Voice app is coming soon. We'll email you as soon as it's ready.");
+  assert.doesNotMatch(Object.values(APP_ONLY_WORDS).join(" "), /App Store|Google Play|Download/, "nothing sends them to a store yet");
 });
 
 test("setup sends an app only owner to the app words and everyone else to /app; the CRM waits for the server", () => {

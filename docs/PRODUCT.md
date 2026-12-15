@@ -444,7 +444,8 @@ downgrade to Core: D-78). A team-created owner's invite link opens the app on a 
   owner's test businesses with no saved plan). Zella Voice admins: yes. The tier is the plan version in force now, so a
   paid upgrade to Nova opens the web CRM at once and a downgrade to Core closes it when that version takes effect.
 - **The web client refuses:** the web CRM (`/app`) asks before a workspace opens; for a no it shows "Your plan uses the
-  Zella Voice app" with the download words, and any other business the person belongs to. Setup's last step sends a
+  Zella Voice app" and, until the app is published, "The Zella Voice app is coming soon. We'll email you as soon as
+  it's ready." (owner, 15 Dec 2026), and any other business the person belongs to. Setup's last step sends a
   Core owner to the same words instead of `/app`. Until the function is applied, the web CRM opens as before.
 - **Not enforced on the server yet:** the web CRM and the app use the same tables, functions and row security with the
   same sign in token, and nothing in a request tells them apart, so the database can't refuse the web CRM while the app
