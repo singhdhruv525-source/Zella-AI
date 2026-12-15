@@ -441,12 +441,15 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (n.ready !== true) throw new InputError("Make this business's messaging profile first.", 409);
     const wanted = (Array.isArray(n.to_attach) ? n.to_attach as string[] : []).filter((e) => /^\+[1-9]\d{7,14}$/.test(e));
     if (!wanted.length) return {};
-    const on: string[] = [], notFound: string[] = [], refused: string[] = [];
+    const on: string[] = [], notFound: string[] = [], refused: string[] = [], unchecked: string[] = [];
     for (const e164 of wanted) {
       try {
         const found = await send("telnyx", `/phone_numbers?${new URLSearchParams({ "filter[phone_number]": e164.replace(/\D/g, "") })}`);
-        const id = clip((Array.isArray(found.body.data) ? found.body.data as Json[] : []).find((x) => x.phone_number === e164)?.id, 100);
-        if (!found.ok || !id) { notFound.push(e164); continue; }
+        // a lookup Telnyx refused or answered unreadably says nothing about the number: named as not checked, never
+        // as missing (CodeAnt on #823)
+        if (!found.ok || found.unreadable || !Array.isArray(found.body.data)) { unchecked.push(e164); continue; }
+        const id = clip((found.body.data as Json[]).find((x) => x.phone_number === e164)?.id, 100);
+        if (!id) { notFound.push(e164); continue; }
         const r = await send("telnyx", `/phone_numbers/${encodeURIComponent(id)}/messaging`, { method: "PATCH", body: JSON.stringify({ messaging_profile_id: n.profile_id }) });
         (r.ok ? on : refused).push(e164);
       } catch (e) {
@@ -455,7 +458,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       }
     }
     const rec = on.length ? await rpc("zella_messaging_profile_attached", { p_actor: userId, p_business: business, p_numbers: on }) : {};
-    return { ...rec, ...(notFound.length ? { numbers_not_found: notFound } : {}), ...(refused.length ? { numbers_refused: refused } : {}) };
+    return { ...rec, ...(notFound.length ? { numbers_not_found: notFound } : {}), ...(refused.length ? { numbers_refused: refused } : {}), ...(unchecked.length ? { numbers_unchecked: unchecked } : {}) };
   };
   const messaging_numbers_attach = async () => {
     const business = text(fields.businessId, 40);

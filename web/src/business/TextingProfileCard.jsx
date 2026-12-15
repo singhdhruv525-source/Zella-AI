@@ -24,7 +24,7 @@ export default function TextingProfileCard({ businessId, manage }) {
     try {
       const attach = v.action === "Put numbers on the profile";
       const r = await callOwnerFunction(attach ? "messaging_numbers_attach" : "messaging_profile_create", { businessId });
-      const missing = [...(r?.numbers_not_found ?? []), ...(r?.numbers_refused ?? [])];
+      const missing = [...(r?.numbers_not_found ?? []), ...(r?.numbers_refused ?? []), ...(r?.numbers_unchecked ?? [])];
       setSaid(r?.numbers_error ? r.numbers_error
         : missing.length ? `${attach ? "Done" : "Made"}, but ${missing.length === 1 ? "1 number wasn't" : `${missing.length} numbers weren't`} put on it at Telnyx. Try again, or check the number at Telnyx.`
         : attach ? "Done. Its numbers are on the profile." : r?.status === "ready" ? "Made. Its messaging profile is ready." : "Not made. The reason is shown above.");

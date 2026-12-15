@@ -484,6 +484,19 @@ Deno.test("messaging profile: the business's numbers are put on its profile at T
   assertEquals([out.numbers_on_profile, out.numbers_not_found], [1, ["+14155550102"]]);
 });
 
+// CodeAnt on #823 (providers.ts:446): a lookup Telnyx refuses or answers unreadably is never told as "Telnyx doesn't
+// have it": that number is named as not checked, and nothing is put on the profile for it
+Deno.test("messaging profile: a number whose lookup failed is named as not checked, never as missing", async () => {
+  reset(); const d = pdb({ toAttach: ["+14155550101", "+14155550102"] });
+  answer = (m, p) => m === "POST" && p === "/telnyx/messaging_profiles" ? Response.json({ data: { id: "mp_4" } })
+    : m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? (p.includes("14155550101") ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550101" }] }) : Response.json({ errors: [{ detail: "down" }] }, { status: 503 }))
+    : m === "GET" ? Response.json({ data: [] }) : Response.json({ data: { id: "x" } });
+  const out = await createProfile(d);
+  assertEquals(out.status, "ready");
+  assertEquals([out.numbers_on_profile, out.numbers_not_found ?? null, out.numbers_unchecked], [1, null, ["+14155550102"]]);
+  assertEquals(seen.filter((x) => x.method === "PATCH").length, 1);
+});
+
 Deno.test("messaging profile: putting numbers on it again needs a ready profile and sends only what's missing", async () => {
   reset(); let d = pdb();
   const attach = (db: ReturnType<typeof pdb>) => providerHandlers(db.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake }).handlers.messaging_numbers_attach() as Promise<Json>;
