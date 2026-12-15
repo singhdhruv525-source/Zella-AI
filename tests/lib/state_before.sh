@@ -3,6 +3,11 @@
 # suite, whether the file is still pending or already applied. Never production (QA-1).
 #   applied (in sql/MANIFEST): production as it stood just before it (tests/lib/build_live.sh <db> --until <name>,
 #     built afresh), so its suite keeps testing it after it is recorded as applied
+#     It is built from the repository's files, so it holds what they say, not a slip that exists only in production:
+#     sql/zella_business_clock.sql's copying slip in zella_admin_scheduler_health (15 Dec 2026) is not rebuilt, so the
+#     copy has the tested version. A suite that needs production's slipped state makes it itself and proves its md5
+#     against production's (tests/scheduler_health_fix/run.sh). Production's own text where it differs from the files is
+#     in sql/live/production_text.sql, for the build of production now.
 #   pending: the database must already hold production now (tests/lib/build_live.sh); every pending file before it in
 #     the deploy order is applied (tests/lib/pending_until.sh)
 #   tests/lib/state_before.sh <db> <name>     <name> without .sql
