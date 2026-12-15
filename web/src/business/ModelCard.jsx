@@ -60,7 +60,7 @@ function Editor({ businessId, data, onSaved, bare = false, onDirty }) {
           </Field>
           <SaveBar form={form} onSave={save} disabled={!modelSaveReady(v, now.chosen)} label="Save model" />
         </>
-      ) : <Banner>Only a Zella Voice owner can change a business's AI model.</Banner>}
+      ) : <Banner>Only the Zella Voice owner or partner can change a business's AI model.</Banner>}
     </>
   );
   // bare: inside a setup step's own row (Create a business, step 4), which already names it
