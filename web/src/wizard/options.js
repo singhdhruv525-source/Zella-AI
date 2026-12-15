@@ -98,7 +98,7 @@ export const DAYS = [
 ];
 
 export const emptyHours = () =>
-  Object.fromEntries(DAYS.map(([day]) => [day, { closed: false, open: "", close: "" }]));
+  Object.fromEntries(DAYS.map(([day]) => [day, { closed: false, open: "", close: "", extra: [] }]));
 
 export const DEFAULT_AUTOMATIONS = emptyAutomations();
 

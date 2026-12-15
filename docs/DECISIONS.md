@@ -1787,6 +1787,33 @@ built, not applied):
      in words.
 _(15 Dec 2026; Decided; rules: PRV-2, PRV-4, COM-10, DB-4, NN-3, REQ-BIL-34; built, not applied or deployed)_
 
+### D-297
+
+**Create a business, step 5: opening hours with breaks, and closed days (owner, 14 Dec 2026).** The owner approved the
+step 5 mock-up (`create-hours`) and asked for it built on the shadcn UI Kit ("yes build step 5"). Read on production
+through Supabase first: `business_hours` already holds several ranges a day and `zella_brain_prompt_base` lists every
+row to the AI receptionist, so a break needs no database change; the setup screen and `owner-provision-business`
+(`cleanHours`) now send and read every range (at most 3 a day, in order, no overlap) instead of merging a day into one.
+Closed days (holidays, days off, special hours) already had `business_closures` and the members' own functions, which a
+Zella Voice admin can't use; `sql/zella_setup_closures.sql` gives admins audited functions with a named permission
+(`TEN-6`) and moves the rules into one private function both use (`ARC-7`). Each closed day saves on its own, at once.
+Also written down: `docs/admin/SCREEN_BUILD_CHECKLIST.md`, how every screen is built (owner: "make sure we follow this
+throughout"). _(14 Dec 2026; Decided; rules: TEN-6, ARC-7, DB-13, UX-1, BRD-3; built, not applied)_
+
+### D-306
+
+**Create Business step 5 (Hours and services), redone with the owner's checklist (15 Dec 2026, "build step 5"; approved
+mock-up create-hours).** Built on the combined Create Business branch (#837). The rule "a day has at most 3 opening
+times, and they never overlap" was on the screen and in the edge function only (`ARC-2`, `NN-6`); now
+`zella_replace_business_hours`, which Create Business and the business's own settings both use, refuses
+`HOURS_TOO_MANY` and `HOURS_OVERLAP` and keeps the hours saved before (`sql/zella_hours_ranges.sql`; production had no
+day breaking either, read only, 15 Dec 2026). The screen: a day asks for its times only after a save was tried (times
+typed wrong show at once); required industry questions say "Required for" the industry instead of an asterisk; the
+chosen Yes or No is coral on the coral tint with dark text (white on coral would be too faint, `UX-19`). The closed days
+(D-297, `sql/zella_setup_closures.sql`) and breaks come from the earlier build. The short description row stays though
+the mock-up leaves it out: the AI receptionist uses it (agent's call, named to the owner). Built, not applied.
+_(15 Dec 2026; Decided; rules: ARC-2, NN-6, DB-12, UX-10, UX-14, UX-19; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
