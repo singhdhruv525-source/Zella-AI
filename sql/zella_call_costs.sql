@@ -1,4 +1,4 @@
--- Zella Voice: each call's cost as Vapi reports it, kept per business (owner, 14 Dec 2026, D-293: "Cartesia should also
+-- Zella Voice: each call's cost as Vapi reports it, kept per business (owner, 14 Dec 2026, D-310: "Cartesia should also
 -- be used separately for every business": each business's voice use and cost counted on its own, through one account;
 -- CST-1, CST-3). The voice-rules edge function reads the cost from Vapi's end-of-call report (_shared/vapi-call-events.js
 -- planCallCost) and calls 1 after recording the call.

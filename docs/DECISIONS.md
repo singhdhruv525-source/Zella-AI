@@ -290,6 +290,7 @@ Not found (no record anywhere).
 | [D-290](#d-290) | 13 Dec 2026 | Decided (built, switched off, not applied) | Only the business owner changes the plan, in the web CRM or by phone after a code check; upgrades start when paid (the provider's prorated amount, no setup fee difference); downgrades from the period end, cancellable; a plan version is written only when it takes effect | `claude/owner-plan-change`: `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`; `docs/PAYMENTS_ARCHITECTURE.md` §6.6b; `docs/ARCHITECTURE.md` §17.1b |
 | [D-305](#d-305) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
 | [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
+| [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
 
 ## Each decision
 
@@ -1840,6 +1841,19 @@ stored, nothing when the record has none. The call is always reconciled, whateve
 is kept in the call's reconcile notes. Built in `sql/zella_call_costs.sql` as a version guarded edit of
 `zella_reconcile_call` (archived, exact rollback), after `sql/zella_call_answered.sql` in the deploy order (PR #824;
 built, not applied). _(15 Dec 2026; Decided; rules: DB-3, DB-4, DB-11, TEN-3, BE-4, CST-1; built, not applied)_
+
+### D-310
+
+**Each business's call costs counted on its own (owner, 14 Dec 2026: "Cartesia should also be used separately for every
+business").** Each business's voice use and cost is counted on its own, through one
+account. Each call's cost as Vapi reports it in the end-of-call report (total,
+transport, speech to text, model, voice, Vapi; the voice provider and characters) is kept in whole millionths of a US
+dollar under the call's own business (`call_costs`, server only, row security on), found from the call and never given
+by the caller; the first report is kept. The two Zella Voice owners read it per business and per voice provider with a
+two step sign in (`zella_owner_call_costs`); nobody at a business sees it. voice-rules records it after the call's
+record (`_shared/vapi-call-events.js` planCallCost); a call whose report was lost gets it when reconciled (D-309). Built
+in `sql/zella_call_costs.sql` (PR #824; built, not applied or deployed). _(14 Dec 2026; Decided; rules: CST-1, CST-3,
+TEN-1, TEN-3, TEN-5, DB-11; built, not applied)_
 
 ## Needs a number or conflicts
 

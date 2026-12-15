@@ -1,4 +1,4 @@
-# Each call's cost as Vapi reports it, per business (owner, 14 Dec 2026, D-293: Cartesia use and cost per business).
+# Each call's cost as Vapi reports it, per business (owner, 14 Dec 2026, D-310: Cartesia use and cost per business).
 # New table and functions only. Then deploy voice-rules (owner's approval), which records each call's cost after the call.
 # It also edits zella_reconcile_call as sql/zella_call_answered.sql leaves it (owner, 15 Dec 2026: reconciliation records
 # the cost too), so that file goes first.
