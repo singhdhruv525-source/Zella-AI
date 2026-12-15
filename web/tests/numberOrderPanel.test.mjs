@@ -100,3 +100,15 @@ test("a failed number search is worded by the product, never the provider", asyn
   assert.equal(searchFailedWords(Object.assign(new Error(""), { status: 409 })), words);
   assert.match(src, /catch \(e\) \{ setSearching\(areaNow\.current === asked \? searchFailedWords\(e\) : ""\); \}/);
 });
+
+// CodeAnt on #832: the Phone tab showed the number panel only when business_detail's numbers were available, so a
+// failed numbers read hid ordering and the panel's own read and Try again. The panel always shows on the tab; it gets the
+// tab's numbers when they were read, and otherwise reads them itself (checking, or the read failed with Try again)
+test("the Phone tab always shows the number panel, and lets it read the numbers when the tab has none", () => {
+  const tab = readFileSync(new URL("../src/business/PhoneTab.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(tab, /\{data\.numbers\?\.available && \(\s*<Card title="Zella Voice number"/);
+  assert.match(tab, /<Card title="Zella Voice number"/);
+  assert.match(tab, /numbers=\{data\.numbers\?\.available && Array\.isArray\(data\.numbers\.rows\) \? data\.numbers\.rows : undefined\}/);
+  // the panel reads them itself only when none are given
+  assert.match(src, /if \(!businessId \|\| numbers !== undefined\) return undefined;/);
+});
