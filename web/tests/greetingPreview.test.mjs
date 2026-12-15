@@ -40,3 +40,13 @@ test("after a receptionist save the old greeting is never shown as current", asy
   assert.equal(hasUnsavedChanges({ a: 1, callerGreeting: "new" }, { a: 1, callerGreeting: "old" }), false);
   assert.equal(hasUnsavedChanges({ a: 2, callerGreeting: "old" }, { a: 1, callerGreeting: "old" }), true);
 });
+
+// CodeAnt on #837 (CreateBusinessWizard.css ~1097): the FAQs and policies summary hides the native marker, so it shows
+// its own sign that turns when open
+test("the FAQs and policies summary shows a sign that turns when open", () => {
+  const s = src("wizard/ReceptionistStep.jsx");
+  assert.match(s, /<summary>FAQs and policies <span className="wiz-more-note">[\s\S]*?<\/span><Icon name="expand_more" size="sm" className="wiz-more-sign" \/><\/summary>/);
+  const css = src("CreateBusinessWizard.css");
+  assert.match(css, /\.wiz-more > summary \{ list-style: none; \}/);
+  assert.match(css, /\.wiz-more\[open\] > summary \.wiz-more-sign \{ transform: rotate\(180deg\); \}/);
+});

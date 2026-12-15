@@ -136,7 +136,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
       </div>
 
       <details className="wiz-more">
-        <summary>FAQs and policies <span className="wiz-more-note">Optional now: {faqCount} FAQ{faqCount === 1 ? "" : "s"}, {policyCount} polic{policyCount === 1 ? "y" : "ies"}. The owner can add them later.</span></summary>
+        <summary>FAQs and policies <span className="wiz-more-note">Optional now: {faqCount} FAQ{faqCount === 1 ? "" : "s"}, {policyCount} polic{policyCount === 1 ? "y" : "ies"}. The owner can add them later.</span><Icon name="expand_more" size="sm" className="wiz-more-sign" /></summary>
         <Section title="FAQs" description="Questions customers often ask, with the business's real answers.">
           {prompts.length > 0 && (
             <div className="wiz-chip-row wiz-prompts">
