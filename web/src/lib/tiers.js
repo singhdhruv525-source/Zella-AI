@@ -12,8 +12,8 @@ export function tierLabel(key) {
 }
 
 // Which plans get the web CRM (owner, 10 Dec 2026, D-278; was Apex and Custom, D-77): Nova, Apex and Custom get the web
-// CRM and the app; Core is app only. This only says it on the plan cards; the server decides access (UX-3) once its
-// plan capability is built (docs/ARCHITECTURE.md REQ-MOB-01a).
+// CRM and the app; Core is app only. This only says it on the plan cards; the server decides access (zella_web_crm,
+// D-307, docs/ARCHITECTURE.md REQ-MOB-01a; web/src/lib/webCrm.js follows its answer).
 const WEB_CRM = new Set(["nova", "apex", "custom"]);
 export const hasWebCrm = (tier) => WEB_CRM.has(tier);
 // the plan card's line: words first, the tick or cross only repeats them

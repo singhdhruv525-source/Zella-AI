@@ -5,6 +5,7 @@ import { autopayWords } from "../billing/payState.js";
 import { keyIsSpent, formatMoney } from "../billing/checkoutMachine";
 import { addonsTotal, consentHash, offerFrom, planConsent, selectionKey, toggle } from "../billing/addons.js";
 import { Actions, EmptyNote, ErrorText, useAction } from "./kit";
+import { APP_ONLY_WORDS } from "../lib/webCrm";
 import { allowance, billingPeriod, errorCode, languageWords, money, paymentPassed, paymentState, tierName } from "./steps";
 
 // Screens 5 to 7: Your plan, Pay, and You're all set.
@@ -169,12 +170,27 @@ export function PaymentScreen({ api, state, onState, onComplete }) {
 }
 
 // You're all set: what happens next, the go live checklist as the server reports it, and the way into the CRM.
-export function DoneScreen({ state, onComplete }) {
+// Where the owner goes next is the server's answer (zella_web_crm, REQ-MOB-01a, D-307): a plan without the web CRM (Core)
+// gets the app words here; everyone else goes to the web CRM (/app), which asks the server again when it opens.
+export function DoneScreen({ api, state, onComplete }) {
   const action = useAction();
+  const [appOnly, setAppOnly] = useState(false);
   const checks = Array.isArray(state.go_live?.checks) ? state.go_live.checks : [];
   async function open() {
     const ok = state.completed_at ? true : await action.run(() => onComplete("done", { stay: true }));
-    if (ok) window.location.assign(`/app?business=${encodeURIComponent(state.business_id)}`);
+    if (!ok) return;
+    if (await api.webCrm(state.business_id) === "app_only") { setAppOnly(true); return; }
+    window.location.assign(`/app?business=${encodeURIComponent(state.business_id)}`);
+  }
+  if (appOnly) {
+    return (
+      <section className="zob-card zob-section" aria-labelledby="zob-apponly">
+        <h2 id="zob-apponly">{APP_ONLY_WORDS.title}</h2>
+        <p className="zob-lead">Thank you. {state.business_name} is set up. {APP_ONLY_WORDS.refusal}</p>
+        <p>{APP_ONLY_WORDS.download}</p>
+        <p>{APP_ONLY_WORDS.upgrade}</p>
+      </section>
+    );
   }
   return (
     <>

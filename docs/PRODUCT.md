@@ -46,8 +46,8 @@ or, when it wants a Custom plan or can't sign up itself, is created by the Zella
 sends an invite link. On a phone the link asks to download the Zella Voice app (or opens it); on a computer it finishes
 setup on the web and offers the app too: set password, verify documents, review the plan, pay (while payments are
 live), then the dashboard. The app is for every business. The web CRM dashboard is for Nova, Apex and Custom
-businesses (which can also use the app); Core is app only and the server will block it from the web CRM (owner,
-4 Dec 2026, D-77; Nova added 10 Dec 2026, D-278; what happens on a downgrade to Core is open, D-78). Nothing goes live until the owner's identity is verified, a
+businesses (which can also use the app); Core is app only (owner, 4 Dec 2026, D-77; Nova added 10 Dec 2026, D-278;
+what happens on a downgrade to Core is open, D-78). The web CRM gate (D-307, built, not applied): Decided by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app (option 2) (§8.10). Nothing goes live until the owner's identity is verified, a
 plan is chosen, payment is confirmed (once payments are live; while they are off, going live doesn't wait for payment)
 and the go live checks pass. No demo or sample data is ever loaded into production.
 
@@ -381,7 +381,10 @@ What a business owner sees after opening their invitation, at `/welcome/setup` (
 invitation (owner, 4 Dec 2026): businesses that want a Custom plan and anyone who can't sign up themselves, created by
 the Zella Voice team. On a phone the link first asks them to download the Zella Voice app, or opens it when installed,
 and the same steps run in the app (planned, §8.10); on a computer they run here on the web, which also offers the app. After setup a Nova, Apex or Custom business lands on the
-web dashboard; a Core business is pointed to the app, since Core has no web CRM (D-278). The server
+web dashboard; a Core business is pointed to the app, since Core has no web CRM (D-278). Built, not applied (D-307):
+You're all set asks the server (`zella_web_crm`) when the owner chooses Open my CRM; a plan without the web CRM gets
+the app words ("Your plan uses the Zella Voice app": download it from the App Store or Google Play and sign in with the
+same email) and everyone else goes to `/app`. The server
 side is described in `docs/OWNER_ONBOARDING_CONTRACT.md` (built on its own branch, not applied or deployed); the
 screens call only what it lists and the database decides every rule. Every screen has a progress bar (step n of 7),
 Finish later (the owner comes back to the same step, from the email link or from a "Finish setting up" banner in the
@@ -430,8 +433,25 @@ keep the slim icon rail and desktops keep the sidebar, unchanged.
 ### 8.10 The Zella Voice app and self sign-up (planned)
 
 Decided by the owner on 4 Dec 2026 (`docs/ARCHITECTURE.md` §23.1f, REQ-LC-03, REQ-MOB-01 and REQ-MOB-13 to 17). The app is published in the United States only (REQ-MOB-16). It is for every business. The web CRM dashboard is
-for Nova, Apex and Custom businesses; Core is app only, blocked from the web CRM by the server (owner, 4 Dec
-2026, D-77; Nova added 10 Dec 2026, D-278; downgrade to Core: D-78). A team-created owner's invite link opens the app on a phone (REQ-MOB-01a). **Status: planned, not
+for Nova, Apex and Custom businesses; Core is app only (owner, 4 Dec 2026, D-77; Nova added 10 Dec 2026, D-278;
+downgrade to Core: D-78). A team-created owner's invite link opens the app on a phone (REQ-MOB-01a).
+
+**The web CRM gate (D-307; built, not applied, needs the owner's approval like any batch).** Decided by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app (option 2).
+- **The server decides:** `zella_web_crm(business)` (`sql/zella_web_crm_gate.sql`, member or Zella Voice admin with
+  `businesses.view` only). A saved Nova, Apex or Custom plan: yes. A saved Core plan: no, `WEB_CRM_NOT_IN_PLAN`. A saved
+  plan whose tier can't be read or isn't one of those four (for example the old Base and Pro): no (fails closed,
+  `SEC-9`). No saved plan: yes (`BIL-8`: no saved plan means no plan based limit; all five production businesses are the
+  owner's test businesses with no saved plan). Zella Voice admins: yes. The tier is the plan version in force now, so a
+  paid upgrade to Nova opens the web CRM at once and a downgrade to Core closes it when that version takes effect.
+- **The web client refuses:** the web CRM (`/app`) asks before a workspace opens; for a no it shows "Your plan uses the
+  Zella Voice app" with the download words, and any other business the person belongs to. Setup's last step sends a
+  Core owner to the same words instead of `/app`. Until the function is applied, the web CRM opens as before.
+- **Not enforced on the server yet:** the web CRM and the app use the same tables, functions and row security with the
+  same sign in token, and nothing in a request tells them apart, so the database can't refuse the web CRM while the app
+  keeps working. A Core member's own data stays reachable through the same API the app uses. Full enforcement comes
+  with the app's first pull request (option 2): the app proves it is the app (App Attest, Play Integrity) and every
+  other client needs this capability.
+- Tests: `tests/web_crm_gate/run.sh` (isolated copy of production plus the pending queue), `web/tests/webCrm.test.mjs`. **Status: planned, not
 built.** The screens will be designed with the UXKIN plugin, using the owner's Stitch file as the reference for layout and
 flow. The look (D-58) is decided with the owner before app work starts. The app is built with React Native, one shared
 codebase (owner, 4 Dec 2026, D-59 closed).
@@ -846,7 +866,7 @@ list's counts (owner, 4 Dec 2026); the add-ons list's "9 Essentials" names a sub
 | CRM contacts | 1,000 | 10,000 | 50,000 | 100,000 |
 | Recordings | add-on | 30 days | 90 days | 1 year |
 | Support | email | chat and email | priority, named manager | priority, named account manager |
-| Web CRM (the app is on every plan) | no, app only | yes | yes | yes |
+| Web CRM (the app is on every plan; D-307: decided by the server, refused by the web client, not yet enforced on the server) | no, app only | yes | yes | yes |
 | Activation | 3 business days | 5 business days | 7 business days | 10 to 15 business days |
 
 The plan cards (`web/src/plan/PlanCards.jsx`, used by the Create Business plan step now and by the CRM's plan change
