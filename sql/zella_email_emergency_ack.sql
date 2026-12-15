@@ -31,6 +31,12 @@
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here: the platform outbox holds every
 -- email while email_live is off (NN-3, ARC-8).
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;
@@ -39,14 +45,14 @@ declare s text;
     "public.zella_email_people(uuid,text[],uuid)": ["f9585a8782e2d3c79a52c91cc8171369", "sql/zella_email_must.sql"],
     "public.zella_email_failed(uuid,text)": ["aaf2be8ae5ee650766ba380a3bfd5d1a", "sql/zella_email_must.sql"],
     "public.zella_business_time_text(uuid,timestamp with time zone,boolean)": ["f0f484ff5d3feca4811281b9ac7a1171", "sql/zella_location_number_billing.sql"],
-    "public.zella_emergency_ack_check()": ["4512626912c88ab98e5af6c0c9731416", "sql/zella_emergency_ack.sql (claude/aiphone-backend)"]
+    "public.zella_emergency_ack_check()": ["b09662f7a71a06afa2b88006c8d01a46", "sql/zella_emergency_ack.sql (claude/aiphone-backend)"]
   }';
   owned constant jsonb := '{
     "public.zella_email_emergency_ack_trg()": "453765ff82231c52215401fa177a8520"
   }';
   claim constant text := 'public.zella_claim_platform_emails(integer)';
-  claim_live constant text := '37785b054c46bffc72ff418e90846f39';
-  claim_mine constant text := '7d8b8b82c46c970be4c654fcb7903d3b';
+  claim_live constant text := 'f05db377b15f10778136364372000f61';
+  claim_mine constant text := '88d2e239aac2de58ba2e4ca5ba740bca';
 begin
   if to_regprocedure(claim) is null then raise exception 'VERSION_MISMATCH: % is missing (sql/zella_email_delivery.sql)', claim; end if;
   if md5(pg_get_functiondef(claim::regprocedure)) = claim_live then
@@ -100,6 +106,8 @@ create or replace function public.zella_claim_platform_emails(p_limit integer DE
  SET search_path TO 'public'
 AS $function$
 declare v_live boolean := coalesce((select value::text = 'true' from public.platform_settings where key = 'email_live'), false);
+        -- the moment email was last switched on (zella_email_live_on_at_trg); null before this file or while never on
+        v_on_at timestamptz := (select (value #>> '{}')::timestamptz from public.platform_settings where key = 'email_live_on_at' and jsonb_typeof(value) = 'string');
         r record;
 begin
   -- zella_email_delivery: members. An email for one person who is no longer an active member is cancelled.
@@ -127,6 +135,12 @@ begin
                   where c.id::text = substring(q.dedupe_key from '^email:M6:([0-9a-f-]{36})') and c.business_id = q.business_id
                     and (c.escalation_acknowledged_at is not null or c.escalation_resolved_at is not null)));
     return;
+  end if;
+  -- owner decision 4 Dec 2026 ("Don't send old ones"): an email queued before email was switched on is never sent; it
+  -- finishes as a dry run with a plain reason, like the emails the claim finished while email was off
+  if v_on_at is not null then
+    update public.platform_emails set status = 'dry_run', last_error = 'Queued before email was switched on'
+     where status = 'queued' and created_at < v_on_at;
   end if;
   return query
     update public.platform_emails e set status = 'sending', attempts = e.attempts + 1, claimed_at = now(), claim_token = gen_random_uuid(),

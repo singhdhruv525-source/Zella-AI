@@ -20,7 +20,7 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
     "public.zella_appointment_conflict_guard()": "cc0e58d273ac2e0506e68cbd85e8ef03",
     "public.zella_check_trials()": "cabbbb4dcc522561cc6666758d0fef6d",
     "public.zella_invite_staff(uuid,text,text,text)": "8b480d541fd8029546b18ce828bdd688",
-    "public.zella_resend_invitation(uuid)": "a0c7a9e4e89dbbe930f0b1a1aa41781b"
+    "public.zella_resend_invitation(uuid)": "4046c1e0284549bc77c61efcb594df12"
 }';
   added constant jsonb := '{
     "public.zella_appointment_timezone_trg()": "d8f120b378dc216440bf052d9d32dc42",
@@ -39,7 +39,7 @@ begin
       if not exists (select 1 from public.zella_function_archive where migration = 'zella_invitation_resend_authorization' and signature = s) then
         raise exception 'ROLLBACK_DRIFT: the invitation resend check is installed but its archive row is missing';
       end if;
-      v := case v when '969860489ef3702d74d58988c103af75' then replaced ->> s else 'bc0872cbffde6dc83f1bb89943aef9bf' end;
+      v := case v when '969860489ef3702d74d58988c103af75' then replaced ->> s else '72d8d381ea0a50575411dcd0ad8bbc22' end;
     elsif s = 'public.zella_resend_invitation(uuid)'
           and exists (select 1 from public.zella_function_archive where migration = 'zella_invitation_resend_authorization' and signature = s) then
       -- the decision below comes from that archive row, so it must match the function: an unguarded function with the
@@ -47,7 +47,7 @@ begin
       raise exception 'ROLLBACK_DRIFT: the invitation resend archive row is left over a function without its check; run the recovery that sql/zella_invitation_resend_authorization.sql gives first';
     end if;
     if v = replaced ->> s then n_after := n_after + 1;
-    elsif v = (select r.before from (values ('public.zella_appointment_conflict_guard()', 'a3765b572fdccfa54a30e144253d3795'), ('public.zella_check_trials()', '1efa5063ca7fb33990eaab928f4ffad3'), ('public.zella_invite_staff(uuid,text,text,text)', 'cab03bae58b60089f19b480b7f6f58ee'), ('public.zella_resend_invitation(uuid)', 'bc0872cbffde6dc83f1bb89943aef9bf')) r(sig, before) where r.sig = s) then n_before := n_before + 1;
+    elsif v = (select r.before from (values ('public.zella_appointment_conflict_guard()', 'a3765b572fdccfa54a30e144253d3795'), ('public.zella_check_trials()', '1efa5063ca7fb33990eaab928f4ffad3'), ('public.zella_invite_staff(uuid,text,text,text)', 'cab03bae58b60089f19b480b7f6f58ee'), ('public.zella_resend_invitation(uuid)', '72d8d381ea0a50575411dcd0ad8bbc22')) r(sig, before) where r.sig = s) then n_before := n_before + 1;
     else raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
   end loop;
@@ -195,6 +195,13 @@ begin
   select * into i from public.business_invitations where id = p_invitation_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   if not public.zella_has_role(i.business_id, array['owner', 'admin']) then raise exception 'NOT_ALLOWED'; end if;
+  /* zella_invite_email_gate (D-187): while invitation emails are off, Send again changes nothing. The switch's own lock,
+     shared: a switch change waits for this resend, and this read sees one that committed first (CodeAnt on #704) */
+  perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0));
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'auth_invite_emails_live'), false) is not true then raise exception 'INVITE_EMAILS_OFF'; end if;
+  /* D-199: Send again's limits and re-dating moved to zella_staff_invite_resend, which staff-invite runs right before the
+     email; this call changes and counts nothing */
+  return;
   if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CANNOT_RESEND'; end if;
   /* zella_invitation_limits: once every 10 minutes per invitation, and the business's invitation limits */
   -- only after an email actually went out (status sent): a resend that sent nothing can be tried again at once
@@ -230,7 +237,7 @@ begin
     return;   -- the check is not installed (the block at the top refused any archive row left without it)
   end if;
   g := replace(d, anchor, guard || anchor);
-  if md5(d) <> 'bc0872cbffde6dc83f1bb89943aef9bf' or md5(g) <> '9bac27f52a66cdc8211352dfad9d2396' then
+  if md5(d) <> '72d8d381ea0a50575411dcd0ad8bbc22' or md5(g) <> '9bac27f52a66cdc8211352dfad9d2396' then
     raise exception 'ROLLBACK_DRIFT: could not put the invitation resend check back on production''s version';
   end if;
   update public.zella_function_archive set definition = d, definition_md5 = md5(d)

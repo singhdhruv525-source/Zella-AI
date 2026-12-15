@@ -16,7 +16,8 @@ begin
   execute p_sql;
   raise exception 'Expected TENANT_MISMATCH: %', p_what;
 exception when check_violation then
-  if sqlerrm not like 'TENANT_MISMATCH: call_id %' then raise; end if;
+  -- the constraint's message, or the same refusal (23514) made earlier by the writer itself (sql/zella_emergency_callback_late_failure.sql)
+  if sqlerrm not like 'TENANT_MISMATCH: call_id %' and sqlerrm <> 'TENANT_MISMATCH: the call is not one of this business''s' then raise; end if;
 end $$;
 
 -- the writer, the failure report and direct table writes, as the server role that may call them
@@ -115,6 +116,8 @@ begin
       'upsert with A''s call, guard off', null, null, 'cf000000-0000-0000-0000-0000000000a2', null, 'staff', null);
     raise exception 'Expected the foreign key to refuse the upsert of B''s callback with A''s call';
   exception when foreign_key_violation then null;
+    -- or the writer's own check refuses it first (23514, sql/zella_emergency_callback_late_failure.sql): refused either way
+    when check_violation then if sqlerrm <> 'TENANT_MISMATCH: the call is not one of this business''s' then raise; end if;
   end;
 end $$;
 alter table public.callbacks enable trigger zz_tenant_call_link;

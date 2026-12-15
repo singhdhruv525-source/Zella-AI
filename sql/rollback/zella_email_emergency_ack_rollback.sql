@@ -4,6 +4,12 @@
 -- file. Refuses (ROLLBACK_DRIFT) if a function that file made has changed since. Roll this back before the source
 -- migration it needs. Safe to run twice.
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;
@@ -17,10 +23,10 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_claim_platform_emails(integer)') is not null
-     and md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) not in ('7d8b8b82c46c970be4c654fcb7903d3b', '37785b054c46bffc72ff418e90846f39') then
+     and md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) not in ('88d2e239aac2de58ba2e4ca5ba740bca', 'f05db377b15f10778136364372000f61') then
     raise exception 'ROLLBACK_DRIFT: zella_claim_platform_emails is not a version zella_email_emergency_ack.sql knows';
   end if;
-  if md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) = '7d8b8b82c46c970be4c654fcb7903d3b' then
+  if md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) = '88d2e239aac2de58ba2e4ca5ba740bca' then
     execute (select definition from public.zella_function_archive where migration = 'zella_email_emergency_ack' and signature = 'public.zella_claim_platform_emails(integer)');
   end if;
   delete from public.zella_function_archive where migration = 'zella_email_emergency_ack';
