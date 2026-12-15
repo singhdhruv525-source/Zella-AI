@@ -15,17 +15,17 @@ import { Icon } from "@/Icon";
 const SETUP = {
   badges: [["warning", "Setting up"], ["neutral", "12 of 14 checks open"]],
   line: "Plumbing · Workspace active · AI receptionist off",
-  tabs: [["Overview"], ["Calls", "0"], ["Automations"], ["Activity"], ["AI receptionist", "!", "Not set up"], ["Phone & integrations", "!", "No number"],
+  tabs: [["Overview"], ["Calls", "0"], ["Automations"], ["Activity"], ["AI receptionist", "!", "Not set up"], ["Phone and integrations", "!", "No number"],
     ["People", "!", "No owner"], ["Configuration"], ["Locations"], ["Billing"], ["Support"]],
   stats: [["Owner", "No owner yet", "Invite one from People"], ["Plan", "No plan", "Set it on Billing"],
-    ["Phone number", "None yet", "Assign on Phone & integrations"], ["Calls", "0", "No calls yet"]],
+    ["Phone number", "None yet", "Assign on Phone and integrations"], ["Calls", "0", "No calls yet"]],
   activity: [["Saved the setup steps", "Business and owner details", "49 minutes ago"], ["Chose the industry", "Plumbing", "1 hour ago"],
     ["Created the business", "Plumbing, America/New_York", "1 hour ago"]],
 };
 const LIVE = {
   badges: [["success", "Live"]],
   line: "Plumbing · Workspace active · AI receptionist answering",
-  tabs: [["Overview"], ["Calls", "128"], ["Automations"], ["Activity"], ["AI receptionist"], ["Phone & integrations"],
+  tabs: [["Overview"], ["Calls", "128"], ["Automations"], ["Activity"], ["AI receptionist"], ["Phone and integrations"],
     ["People", "3"], ["Configuration"], ["Locations"], ["Billing"], ["Support", "1"]],
   // the four cards the real page draws (business/vitals.js liveTiles): there is no 30 day or answered by the AI count
   stats: [["Calls", "1,284", "All time"], ["Open support tickets", "1", "Open or in progress"],

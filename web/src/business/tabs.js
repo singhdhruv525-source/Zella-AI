@@ -8,7 +8,7 @@ export const DETAIL_TABS = [
   { slug: "people", label: "People" },
   { slug: "locations", label: "Locations" },
   { slug: "receptionist", label: "AI receptionist" },
-  { slug: "phone", label: "Phone & integrations" },
+  { slug: "phone", label: "Phone and integrations" },
   { slug: "automations", label: "Automations" },
   { slug: "calls", label: "Calls" },
   { slug: "activity", label: "Activity" },
