@@ -68,7 +68,7 @@ and says the two new refusals in plain words; deploy it, and the web app, in the
    `select md5(pg_get_triggerdef(oid)) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_number_orders_reserved';`
    gives `84c1045c14b9b2211aab22a1dbead7e0`; and `select count(*) from public.number_orders where kind = 'purchase' and purpose is null;`
    gives 0. Then record it in `sql/MANIFEST`, remove
-   `docs/admin/deploy-order.d/202612142100-zella_number_orders_per_business.txt`, refresh
+   `docs/admin/deploy-order.d/202612142130-zella_number_orders_per_business.txt`, refresh
    `sql/live/production.fingerprint` read only.
 3. Deploy `owner-provision-business` and the web app (each its own approval), and check the deployed versions equal the
    reviewed source.

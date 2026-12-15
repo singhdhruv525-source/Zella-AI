@@ -3,7 +3,7 @@
 - **Built on `claude/number-orders-per-business` (PR #832, based on `claude/setup-step3`), not applied, not deployed:**
   `sql/zella_number_orders_per_business.sql` and its rollback; `provider_overview` takes an optional business and the
   setup panel passes its own; the panel follows the business's newest main purchase; deploy steps
-  `docs/admin/deploy-steps/202612142100-number-orders-per-business.md`.
+  `docs/admin/deploy-steps/202612142130-number-orders-per-business.md`.
 - **Owner decisions (14 Dec 2026):** "They can have two number if they purchase": one open main number order per
   business, extra (add-on) and location numbers alongside it. "Our pricing plans includes that": a number is ordered
   only within the plan plus add-ons, checked when asked, approved and before buying.
