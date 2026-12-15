@@ -70,9 +70,12 @@ ok "the source migrations apply from their own branches (git show into a scratch
 # a file in production (sql/MANIFEST) had its apply and rollback cycle before it was deployed, and later files build on
 # what it made: applying it again must still change nothing (DB-2). Every pending one: the whole cycle
 for M in "${FILES[@]}"; do echo "-- $M"
-  # (or, where a later file in production changed what it made, it refuses with VERSION_MISMATCH and changes nothing)
+  # (or, where a later file in production changed what it made, it refuses with VERSION_MISMATCH on that one function
+  # and changes nothing: only these, each named, so a missing prerequisite or other drift still fails)
   if in_production $M; then S_M=$(snapshot); apply $M; rc=$?
-    { [ $rc = 0 ] || grep -q VERSION_MISMATCH <<< "$(apply_err $M)"; } && [ "$(snapshot)" = "$S_M" ] && ok "in production: applying it again changes nothing" || bad "$M reapply: $(apply_err $M)"
+    case $M in zella_email_number_moves) superseded='public.zella_email_number_move_trg()';; *) superseded='';; esac
+    { [ $rc = 0 ] || { [ -n "$superseded" ] && grep -qF "VERSION_MISMATCH: $superseded is not the version this file makes" <<< "$(apply_err $M)"; }; } \
+      && [ "$(snapshot)" = "$S_M" ] && ok "in production: applying it again changes nothing" || bad "$M reapply: $(apply_err $M)"
   else apply_cycle $M; fi
 done
 [ "$(q "select count(*) from cron.job where jobname = 'zella_email_read_only_sweep'")" = 1 ] && ok "M1: the read only sweep runs as a database scheduled job (ARC-5)" || bad "cron"

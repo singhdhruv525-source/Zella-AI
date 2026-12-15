@@ -1,3 +1,4 @@
-# AA27, American dates: the three business email functions live since 13 Dec 2026 (zella_business_email_send) write
-# "Dec 15, 2026", never "15 Dec 2026". Found by tests/datetime in the deploy queue repair (15 Dec 2026).
+# AA27, American dates: makes the three business email functions live since 13 Dec 2026 (zella_business_email_send)
+# write "Dec 15, 2026"; until this file is applied they write "15 Dec 2026". Found by tests/datetime in the deploy queue
+# repair (15 Dec 2026).
 sql: sql/zella_business_email_dates.sql
