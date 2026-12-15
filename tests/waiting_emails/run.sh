@@ -169,7 +169,12 @@ q "update public.platform_emails set created_at = now() - interval '30 minutes',
    update public.platform_settings set value = to_jsonb(now() - interval '1 hour') where key = 'email_live_on_at'" > /dev/null
 "${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_live_switch:email_live:', 0)); select pg_sleep(1.5);
               update public.platform_settings set value = to_jsonb(clock_timestamp()) where key = 'email_live_on_at'; commit;" > /dev/null 2>&1 &
-sleep 0.5; GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where dedupe_key like 'email:M6:switch-race:%'"); wait
+# the claim starts only once that session holds the switch lock (seen in its sleep, after taking it), never on a timer
+for _ in $(seq 1 100); do
+  [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and wait_event = 'PgSleep' and query like '%zella_live_switch:email_live:%'")" = 1 ] && break
+  sleep 0.05
+done
+GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where dedupe_key like 'email:M6:switch-race:%'"); wait
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
 [ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:switch-race:${U}01'")" = dry_run ] \
   && ok "a switch change during a claim: the claim waits for it and uses the new switch-on moment (the earlier email finishes as a dry run)" \
