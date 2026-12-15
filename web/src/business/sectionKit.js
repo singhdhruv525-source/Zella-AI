@@ -298,7 +298,9 @@ export function hoursSentence(hours) {
   if (!hours || typeof hours !== "object") return "";
   const day = DAY_NAMES.map(([k, name]) => {
     const h = hours[k];
-    const text = h?.closed ? "closed" : h?.open ? `${twelve(h.open)} to ${twelve(h.close)}` : null;
+    // every range of a split day: the saved ranges, else the first range and the setup's extra (CodeAnt on #816)
+    const ranges = Array.isArray(h?.ranges) && h.ranges.length ? h.ranges : [{ open: h?.open, close: h?.close }, ...(Array.isArray(h?.extra) ? h.extra : [])];
+    const text = h?.closed ? "closed" : h?.open ? ranges.filter((r) => r?.open).map((r) => `${twelve(r.open)} to ${twelve(r.close)}`).join(" and ") : null;
     return { name, text };
   });
   const parts = [];

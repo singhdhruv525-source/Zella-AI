@@ -663,6 +663,11 @@ test("hours in one sentence, 12 hour times, closed days said; nothing saved is e
   assert.equal(hoursSentence({ mon: { open: "08:30", close: "17:15" } }), "Monday 8:30 AM to 5:15 PM");
   assert.equal(hoursSentence({}), "");
   assert.equal(hoursSentence(null), "");
+  // split shifts: every range of the day (the saved ranges, or the setup's extra), never only the first (CodeAnt on #816)
+  const split = { open: "09:00", close: "12:00", ranges: [{ open: "09:00", close: "12:00" }, { open: "13:00", close: "17:00" }] };
+  assert.equal(hoursSentence({ mon: split, tue: split, wed: { open: "09:00", close: "12:00" } }),
+    "Monday to Tuesday 9 AM to 12 PM and 1 PM to 5 PM, Wednesday 9 AM to 12 PM");
+  assert.equal(hoursSentence({ mon: { open: "09:00", close: "12:00", extra: [{ open: "13:00", close: "17:00" }] } }), "Monday 9 AM to 12 PM and 1 PM to 5 PM");
 });
 
 test("activity lines: no ids, JSON or internal settings; money and stored words said plainly", () => {
