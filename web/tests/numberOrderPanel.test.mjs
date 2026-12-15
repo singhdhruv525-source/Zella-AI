@@ -67,3 +67,10 @@ test("the panel offers a main number only once the business's numbers are known"
   assert.equal((src.match(/\{p\.canAsk && !nums\.known && \(nums\.failed/g) ?? []).length, 2);
   assert.match(src, /This business's numbers couldn't be read, so no number is offered yet\. Nothing was asked\./);
 });
+
+// CodeAnt on #837 (NumberOrderPanel ~131): finishing setup doesn't need the Zella Voice number (finishBlockers and the
+// server's finish check need the fallback number, not this one), so the panel never says it does
+test("the panel says going live waits for the number, not finishing setup", () => {
+  assert.doesNotMatch(src, /Finishing setup waits for the Zella Voice number/);
+  assert.match(src, /Setup can be finished meanwhile; going live waits for the Zella Voice number\. Steps 2 to 4 come with the forwarding check\./);
+});

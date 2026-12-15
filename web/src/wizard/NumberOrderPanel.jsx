@@ -128,7 +128,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
       <NumberSteps steps={rows && forwarding ? forwardingSteps(p) : p.steps} />
       {p.note && <p className="op-muted">{p.note}</p>}
       {rows && forwarding
-        ? <p className="op-muted">Finishing setup waits for the Zella Voice number. Steps 2 to 4 come with the forwarding check.</p>
+        ? <p className="op-muted">Setup can be finished meanwhile; going live waits for the Zella Voice number. Steps 2 to 4 come with the forwarding check.</p>
         : !p.canAsk && p.stage !== "assigned" && <p className="op-muted">Setup can carry on meanwhile.</p>}
     </>
   );
