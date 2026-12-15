@@ -491,4 +491,98 @@ Deno.test("messaging profile: putting numbers on it again needs a ready profile 
   assertEquals(out.numbers_on_profile, undefined); assertEquals(seen.length, 0);
 });
 
+// Owner, 14 Dec 2026: the setup panel reads only its business's orders, so its open purchase never drops out behind 50
+// newer orders of other businesses (sql/zella_number_orders_per_business.sql)
+Deno.test("the overview for one business asks the database for that business's orders only", async () => {
+  reset(); const d = db();
+  await run(d, "provider_overview", { businessId: BIZ }, "platform_operations");
+  assertEquals(d.calls.filter(([fn]) => fn === "zella_number_orders_list").map(([, a]) => a), [{ p_actor: "admin-user", p_limit: 50, p_business: BIZ }]);
+  assertEquals(seen.length, 0);
+});
+
+Deno.test("the overview without a business is as before: the business is not sent at all", async () => {
+  reset(); const d = db();
+  await run(d, "provider_overview", {}, "platform_operations");
+  await run(d, "provider_overview", { businessId: null }, "platform_operations");
+  assertEquals(d.calls.map(([, a]) => a), [{ p_actor: "admin-user", p_limit: 50 }, { p_actor: "admin-user", p_limit: 50 }]);
+});
+
+// CodeAnt on #832: a business that is sent but isn't an id (empty, only spaces, not text) is refused, never read as no
+// business, which would return every business's orders
+Deno.test("a business sent empty, as spaces or not as text is refused, never read as all businesses", async () => {
+  for (const businessId of ["", "   ", 42, true, {}, [BIZ]]) {
+    reset(); const d = db();
+    const e = await assertRejects(() => run(d, "provider_overview", { businessId }, "platform_operations"), InputError) as InputError;
+    assertEquals([e.message, e.status, d.calls.length], ["That business wasn't found.", 400, 0], String(JSON.stringify(businessId)));
+  }
+});
+
+Deno.test("a business that doesn't exist is refused in words, not shown as an empty list", async () => {
+  reset(); const d = db({ refuse: "BUSINESS_NOT_FOUND" });
+  const e = await assertRejects(() => run(d, "provider_overview", { businessId: BIZ }, "platform_operations"), InputError) as InputError;
+  assertEquals([e.message, e.status], ["That business wasn't found.", 404]);
+});
+
+Deno.test("a business that isn't an id is refused before the database is asked", async () => {
+  reset(); const d = db();
+  const e = await assertRejects(() => run(d, "provider_overview", { businessId: "not-a-business" }, "platform_operations"), InputError) as InputError;
+  assertEquals([e.message, e.status, d.calls.length], ["That business wasn't found.", 400, 0]);
+});
+
+// Owner, 14 Dec 2026: one open main number order per business, and the plan's number allowance, in plain words
+Deno.test("a second open main number order is refused in its own words, not as an open order for the number", async () => {
+  reset(); const d = db({ refuse: "BUSINESS_MAIN_ORDER_OPEN" });
+  const e = await assertRejects(() => request(d), InputError) as InputError;
+  assertEquals([e.message, e.status, seen.length], ["This business already has an open order for its main number. Wait for it to finish or cancel it first. An extra number is ordered with the extra phone number add-on.", 409, 0]);
+});
+
+Deno.test("a number beyond the plan is refused when asked, approved or about to be bought, and nothing is sent", async () => {
+  const words = "This business's plan has no room for another phone number. Add the extra phone number add-on or move the business to a bigger plan, then ask again.";
+  reset(); let d = db({ refuse: "PHONE_NUMBER_LIMIT_REACHED" });
+  let e = await assertRejects(() => request(d), InputError) as InputError;
+  assertEquals([e.message, e.status], [words, 409]);
+  reset(); d = db({ refuse: "PHONE_NUMBER_LIMIT_REACHED" });
+  d.orders.set("o1", { id: "o1", kind: "purchase", e164: "+14155550123", status: "requested" });
+  e = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }), InputError) as InputError;
+  assertEquals([e.message, e.status, seen.length], [words, 409, 0]);
+});
+
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });
+
+// Owner, 15 Dec 2026 ("Do it as recommended"): a second main number while the business has one is approved and bought
+// only as a replacement, asked for with a reason; the Numbers page passes both, and every refusal is in plain words
+Deno.test("a replacement is asked for with its reason; a plain purchase sends neither", async () => {
+  reset(); let d = db();
+  await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", businessId: "b1000000-0000-4000-8000-000000000001", reason: "New number",
+    confirm: "BUY", key: KEY, replacement: true, replacementReason: "  The old number gets spam calls  " });
+  const a = d.calls[0][1];
+  assertEquals([a.p_replacement, a.p_replacement_reason], [true, "The old number gets spam calls"]);
+  reset(); d = db();
+  await request(d);
+  assertEquals(["p_replacement" in d.calls[0][1], "p_replacement_reason" in d.calls[0][1]], [false, false]);
+  // only a real true marks a replacement; a reason without it is not sent
+  reset(); d = db();
+  await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New number", confirm: "BUY", key: KEY, replacement: "true", replacementReason: "Spam calls" });
+  assertEquals(["p_replacement" in d.calls[0][1], "p_replacement_reason" in d.calls[0][1]], [false, false]);
+  // a reason too long is passed on whole, so the database refuses it rather than a cut one being saved
+  reset(); d = db();
+  await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", reason: "New number", confirm: "BUY", key: KEY, replacement: true, replacementReason: "x".repeat(301) });
+  assertEquals(String(d.calls[0][1].p_replacement_reason).length, 301);
+});
+
+Deno.test("the business's own number, and a replacement without its reason, are refused in plain words", async () => {
+  const cases: [string, string, number][] = [
+    ["BUSINESS_HAS_MAIN_NUMBER", "This business already has its own number. To buy another main number, ask again as a replacement of its number, with the reason.", 409],
+    ["REPLACEMENT_REASON_REQUIRED", "Say why the business's number is being replaced, in 5 to 300 characters.", 400],
+    ["REPLACEMENT_MAIN_ONLY", "Only the business's own main number can be replaced. Extra and location numbers are ordered as they are.", 400],
+  ];
+  for (const [code, words, status] of cases) {
+    reset(); const d = db({ refuse: code });
+    const e = await assertRejects(() => request(d), InputError) as InputError;
+    assertEquals([e.message, e.status], [words, status]);
+  }
+  reset(); const d = db({ refuse: "BUSINESS_HAS_MAIN_NUMBER" });
+  d.orders.set("o1", { id: "o1", kind: "purchase", e164: "+14155550123", status: "requested" });
+  const e = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }), InputError) as InputError;
+  assertEquals([e.message, seen.length], [cases[0][1], 0]);
+});

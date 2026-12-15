@@ -84,6 +84,8 @@ const REFUSALS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role doesn't allow this.", 403],
   OWNER_REQUIRED: ["Only a Zella Voice owner can approve a number order, never the person who asked.", 403],
   SECOND_PERSON_REQUIRED: ["Someone else has to approve this: the person who asked can't approve their own order.", 403],
+  // before REASON_REQUIRED: a refusal is matched by the first code its message contains, and this one contains it
+  REPLACEMENT_REASON_REQUIRED: ["Say why the business's number is being replaced, in 5 to 300 characters.", 400],
   REASON_REQUIRED: ["Give a short reason (it goes in the audit log).", 400],
   KEY_REQUIRED: ["Something went wrong preparing the order. Close the dialog and try again.", 400],
   KEY_REUSED: ["Something went wrong preparing the order. Close the dialog and try again.", 409],
@@ -94,7 +96,14 @@ const REFUSALS: Record<string, [string, number]> = {
   BUSINESS_NOT_AVAILABLE: ["That business is suspended. Nothing was changed; try again once it is back.", 409],
   ALREADY_OURS: ["Zella Voice already has this number.", 409],
   RELEASE_IN_USE: ["This number is still assigned in Zella Voice. Pause and release it on Numbers first.", 409],
+  // before ORDER_OPEN: a refusal is matched by the first code its message contains, and this one contains ORDER_OPEN
+  BUSINESS_MAIN_ORDER_OPEN: ["This business already has an open order for its main number. Wait for it to finish or cancel it first. An extra number is ordered with the extra phone number add-on.", 409],
   ORDER_OPEN: ["There is already an open order for this number.", 409],
+  // a second main number while the business has one: only as a replacement, with its reason (owner, 15 Dec 2026)
+  BUSINESS_HAS_MAIN_NUMBER: ["This business already has its own number. To buy another main number, ask again as a replacement of its number, with the reason.", 409],
+  REPLACEMENT_MAIN_ONLY: ["Only the business's own main number can be replaced. Extra and location numbers are ordered as they are.", 400],
+  // the plan's number allowance (plan plus add-ons), checked when asked, approved and just before buying
+  PHONE_NUMBER_LIMIT_REACHED: ["This business's plan has no room for another phone number. Add the extra phone number add-on or move the business to a bigger plan, then ask again.", 409],
   NOT_FOUND: ["Order not found.", 404],
   NOT_PENDING: ["This order has already been decided.", 409],
   NOT_APPROVED: ["This order isn't approved, or is already being placed.", 409],
@@ -105,6 +114,7 @@ const REFUSALS: Record<string, [string, number]> = {
   NUMBER_RELEASE_OPEN: ["A release of this number is open, so it can't be assigned now.", 409],
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const mask = (n: unknown) => (typeof n === "string" && n.length > 4 ? `…${n.replace(/\D/g, "").slice(-4)}` : null);
 const clip = (v: unknown, max = 300) => (typeof v === "string" ? v.slice(0, max) : v == null ? null : String(v).slice(0, max));
 
@@ -165,8 +175,16 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return { ok: res.ok, status: res.status, body: body as Json, unreadable };
   };
 
+  // With a business (the setup panel), only that business's orders, so its own open purchase never drops out behind
+  // newer orders of other businesses (sql/zella_number_orders_per_business.sql). Without one (AI and phone pages), the
+  // 50 newest of all, as before; the business is then not sent at all.
   const provider_overview = async () => {
-    const orders = await rpc("zella_number_orders_list", { p_actor: userId, p_limit: 50 });
+    // only a business not sent at all (or null) reads every business's orders; one sent empty, as spaces or not as text
+    // is refused, never read as none (CodeAnt on #832)
+    const sent = fields.businessId !== undefined && fields.businessId !== null;
+    const businessId = sent ? text(fields.businessId, 40) : "";
+    if (sent && !UUID.test(businessId)) throw new InputError(REFUSALS.BUSINESS_NOT_FOUND[0], 400);
+    const orders = await rpc("zella_number_orders_list", businessId ? { p_actor: userId, p_limit: 50, p_business: businessId } : { p_actor: userId, p_limit: 50 });
     return {
       telnyx: Boolean(cfg.telnyxKey), vapi: Boolean(cfg.vapiKey), connected, enabled: await enabled(),
       vapiImport: Boolean(cfg.vapiCredentialId), orders, you: userId, confirmWords: CONFIRM_WORD,
@@ -198,11 +216,14 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (!CONFIRM_WORD[kind]) throw new InputError("Choose buy or release.");
     if (text(fields.confirm, 20) !== CONFIRM_WORD[kind]) throw new InputError(`Type ${CONFIRM_WORD[kind]} to confirm.`);
     const key = text(fields.key, 40);
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError(REFUSALS.KEY_REQUIRED[0]);
+    if (!UUID.test(key)) throw new InputError(REFUSALS.KEY_REQUIRED[0]);
     await requireLive();
     const order = await rpc("zella_number_order_request", {
       p_actor: userId, p_kind: kind, p_e164: text(fields.e164, 30), p_business: text(fields.businessId, 40) || null,
       p_vapi_id: kind === "release" ? text(fields.vapiPhoneNumberId, 100) || null : null, p_reason: text(fields.reason, 300), p_key: key,
+      // a replacement of the business's main number (owner, 15 Dec 2026): only a real true, with its reason passed on
+      // whole (a long one is refused by the database, never cut and saved); a plain purchase sends neither
+      ...(fields.replacement === true ? { p_replacement: true, p_replacement_reason: text(fields.replacementReason, 1000) } : {}),
     });
     return { order };
   };
