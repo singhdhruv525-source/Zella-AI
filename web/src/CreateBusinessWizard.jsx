@@ -18,7 +18,7 @@ import { CrmSetupStep } from "./wizard/CrmSetupStep";
 import { ConnectionsStep, IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
 import { TextingStep } from "./wizard/TextingStep";
 import { areaCodeProblem } from "./wizard/usPhone.js";
-import { keepTyped, textingCommitted } from "./wizard/textingSteps.js";
+import { keepTyped, textingCommitted, textingTaxProblem } from "./wizard/textingSteps.js";
 import { OperationsStep } from "./wizard/OperationsStep";
 import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
@@ -321,6 +321,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   function validate() {
     const key = STEPS[step].key;
     // the saved texting details couldn't be read: nothing is saved over them (CodeAnt 4921442135)
+    // a new tax ID needs the EIN tick (owner, 15 Dec 2026, D-304); the database checks it again
+    if (key === "texting" && textingTaxProblem(setup.texting)) return textingTaxProblem(setup.texting);
     if (key === "texting" && setup.textingInfo?.readFailed) return "The texting details couldn't be read, so nothing was saved on this step. Reload the page to try again.";
     if (key === "business") {
       if (!setup.business.name.trim()) return "Enter the business name.";
@@ -373,10 +375,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     if (key === "addons" && addonsDirty) return "The add ons have unsaved changes. Select Save add ons to save them, or undo them.";
     if (key === "integrations") {
       if (validatePhone(setup.integrations.transferNumber)) return `Call transfer number: ${validatePhone(setup.integrations.transferNumber)}`;
-      const fallbackProblem = validatePhone(setup.integrations.fallbackNumber, { required: true });
+      // the Phone number part saves without the fallback number (owner, 15 Dec 2026, D-304); finishing setup needs it
+      // (finishBlockers), and a bad one, or the forwarded line, is still refused here
+      const fallbackProblem = validatePhone(setup.integrations.fallbackNumber);
       if (fallbackProblem) return `Fallback number: ${fallbackProblem}`;
       const digits = (v) => String(v ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
-      if (setup.integrations.phone.mode === "call_forwarding" && digits(setup.integrations.fallbackNumber) === digits(setup.integrations.phone.existingNumber)) {
+      if (setup.integrations.phone.mode === "call_forwarding" && setup.integrations.fallbackNumber.trim() && digits(setup.integrations.fallbackNumber) === digits(setup.integrations.phone.existingNumber)) {
         return "Fallback number: use a different line from the business number that forwards to Zella Voice, or calls would loop.";
       }
       if (areaCodeProblem(setup.integrations.phone.areaCode)) return `Area code: ${areaCodeProblem(setup.integrations.phone.areaCode)}`;

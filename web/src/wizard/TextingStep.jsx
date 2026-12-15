@@ -8,7 +8,8 @@ import { supabase } from "../supabase";
 import { callOwnerFunction } from "./api";
 import { KitField as Field } from "./kitField";
 import { NumberSteps } from "./NumberOrderPanel";
-import { afterAsk, decisionView, savedTaxIdWords, textingStages } from "./textingSteps.js";
+import { afterAsk, decisionView, newTaxId, savedTaxIdWords, taxIdShown, textingStages, textingTaxProblem } from "./textingSteps.js";
+import { einPrefixProblem } from "./einPrefixes.js";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -36,6 +37,7 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
   useEffect(() => { supabase.auth.getUser().then(({ data }) => setMe(data?.user?.id ?? null)).catch(() => setMe(null)); }, []);
 
   async function ask() {
+    if (textingTaxProblem(value)) return setSaid({ text: `${textingTaxProblem(value)} Nothing was saved.`, bad: true });
     setBusy("ask"); setSaid({ text: "", bad: false });
     const sent = value;
     try {
@@ -72,12 +74,13 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
       <Field label="Legal name" hint="Exactly as on the tax records. From step 1" bare>
         <p className="tw:m-0 tw:min-h-11 tw:flex tw:items-center tw:text-sm">{business.legalName?.trim() || "Not given yet: add it in step 1"}</p>
       </Field>
-      <Field label="Business type and tax ID" hint="A sole proprietor without a tax ID can register with lower limits" bare>
+      <Field label="Business type and tax ID" hint="A sole proprietor registers without a tax ID, with lower limits" bare>
         <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2">
           <NativeSelect aria-label="Business type" value={value.businessType} onChange={set("businessType")} disabled={frozen}>
             {TYPES.map(([k, l]) => <NativeSelectOption key={k} value={k}>{l}</NativeSelectOption>)}
           </NativeSelect>
-          {savedTaxIdWords(details) && !replacing && !value.taxId
+          {/* a sole proprietor registers without a tax ID: no field, and none is sent (owner, 15 Dec 2026, D-304) */}
+          {taxIdShown(value.businessType) && (savedTaxIdWords(details) && !replacing && !value.taxId
             ? (
               <div className="tw:flex tw:min-h-11 tw:items-center tw:gap-2 tw:text-sm">
                 <span>Tax ID (EIN): {savedTaxIdWords(details)}</span>
@@ -87,13 +90,22 @@ export function TextingStep({ value, onChange, business, businessId, info, onInf
             : (
               <div className="tw:flex tw:items-center tw:gap-2">
                 <Input aria-label="Tax ID (EIN)" placeholder={savedTaxIdWords(details) ? "New tax ID, 12-3456789" : "12-3456789"} inputMode="numeric"
-                  value={value.taxId} onChange={set("taxId")} disabled={frozen} />
+                  value={value.taxId} onChange={(e) => onChange({ ...value, taxId: e.target.value, einConfirmed: false })} disabled={frozen}
+                  aria-invalid={Boolean(einPrefixProblem(value.taxId))} />
                 {savedTaxIdWords(details) && !frozen && (
-                  <Button type="button" variant="ghost" size="sm" onClick={() => { setReplacing(false); onChange({ ...value, taxId: "" }); }}>Keep saved</Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => { setReplacing(false); onChange({ ...value, taxId: "", einConfirmed: false }); }}>Keep saved</Button>
                 )}
               </div>
-            )}
+            ))}
         </div>
+        {taxIdShown(value.businessType) && einPrefixProblem(value.taxId) && <p className="tw:m-0 tw:text-sm tw:text-destructive" role="alert">{einPrefixProblem(value.taxId)} Check the number on the business's IRS letter.</p>}
+        {/* a new tax ID needs the admin's tick; a kept one doesn't (D-304) */}
+        {taxIdShown(value.businessType) && newTaxId(value.taxId) && (
+          <label className={`wiz-tick ${value.einConfirmed === true ? "checked" : ""}`}>
+            <input type="checkbox" required checked={value.einConfirmed === true} disabled={frozen} onChange={(e) => onChange({ ...value, einConfirmed: e.target.checked })} />
+            <span>This is the business's EIN from its IRS letter, not a personal Social Security number.</span>
+          </label>
+        )}
       </Field>
       <Field label="Address and website" hint="From step 1" bare>
         <p className="tw:m-0 tw:min-h-11 tw:flex tw:items-center tw:text-sm">{[address || "No address yet: add it in step 1", business.website?.trim()].filter(Boolean).join(" · ")}</p>

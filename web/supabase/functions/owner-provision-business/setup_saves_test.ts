@@ -174,7 +174,10 @@ Deno.test("a lost answer is 'could not be confirmed', never 'Nothing was saved';
 Deno.test("step 3's texting registration refusals are answered in words (D-303); nothing was saved", async () => {
   const cases: [string, RegExp][] = [
     ["TEXTING_DETAILS_INVALID", /^Something in the texting registration isn't one of the choices offered\. Nothing was saved\.$/],
-    ["TAX_ID_INVALID", /^Enter the 9 digit tax ID \(EIN\), like 12-3456789\. Nothing was saved\.$/],
+    // owner, 15 Dec 2026 (D-304): the tax ID is an EIN the IRS issues, confirmed as the business's, never a sole proprietor's
+    ["TAX_ID_INVALID", /^That isn't an EIN the IRS issues\. Check the number on the business's IRS letter\. Nothing was saved\.$/],
+    ["TAX_ID_CONFIRMATION_REQUIRED", /^Tick to confirm this is the business's EIN, not a personal Social Security number\. Nothing was saved\.$/],
+    ["TAX_ID_NOT_FOR_SOLE_PROPRIETOR", /^A sole proprietor registers without a tax ID\. Nothing was saved\.$/],
     ["MARKETING_NOT_AVAILABLE", /^Offers and promotions can't be texted at launch\. Untick them to save\. Nothing was saved\.$/],
     ["SAMPLE_TEXT_INVALID", /^The sample text must name the business and say how to stop, with the word STOP\. Nothing was saved\.$/],
     ["TEXTING_DETAILS_INCOMPLETE", /^Fill in every detail before asking to submit: legal name, address, business type, tax ID \(unless a sole proprietor\), the texts it sends, how customers agree and a sample text\. Nothing was saved\.$/],

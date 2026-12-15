@@ -1771,7 +1771,21 @@ built, not applied):
 3. After a request not to be recorded, the AI follow-up tasks made from the call stay as "Call back requested. The caller
    asked not to be recorded." and its emergency notice as "Emergency reported on a call. Details weren't kept at the
    caller's request." (from the request and from the calls trigger, so a report that comes later is the same).
-_(15 Dec 2026; Decided; rules: PRV-2, PRV-4, COM-10, DB-4, NN-3; built, not applied)_
+4. Screen and edge part (`owner-provision-business`, the setup wizard, the recording policy panel):
+   - The Phone number part saves without the fallback number; a malformed one, or one equal to the forwarded line, is still
+     refused. Finishing setup still needs it (`finishBlockers`), and Review lists it as required. Closes CodeAnt 4921199412.
+   - Texting registration: a new tax ID needs the admin's tick "This is the business's EIN from its IRS letter, not a
+     personal Social Security number." (sent as `ein_confirmed`); a kept one needs no new tick. A sole proprietor never sees
+     the tax ID field: the edge function sends no tax ID and `keep_tax_id` false for them. An EIN whose first two digits
+     aren't on the IRS list gets a hint on screen (`web/src/wizard/einPrefixes.js`, kept the same as `irs_ein_prefixes`);
+     the database decides. Refusals in words: `TAX_ID_INVALID`, `TAX_ID_CONFIRMATION_REQUIRED`,
+     `TAX_ID_NOT_FOR_SOLE_PROPRIETOR`.
+   - Call recording: a business's recording can be switched on only while deletion at the voice provider is on. The
+     recording policy read says whether it is (`provider_deletion_on`, from the database's answer or the
+     `vapi_deletion_live` setting; unknown when it can't be read); until then On stays off and disabled with "Recording can
+     be turned on once deletion at the voice provider is switched on.", and `RECORDING_NEEDS_PROVIDER_DELETION` is answered
+     in words.
+_(15 Dec 2026; Decided; rules: PRV-2, PRV-4, COM-10, DB-4, NN-3, REQ-BIL-34; built, not applied or deployed)_
 
 ## Needs a number or conflicts
 

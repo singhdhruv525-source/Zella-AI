@@ -3,7 +3,7 @@ import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, Table, useAsync, when } from "../SettingsKit";
 import BusinessPicker from "./BusinessPicker";
 import { isPlatformOwner } from "../../lib/platformOwner.js";
-import { disclosureFacts, hasSpanish, legalDialog, legalPayload, phoneAssistantLine } from "./recordingWording.js";
+import { disclosureFacts, hasSpanish, legalDialog, legalPayload, phoneAssistantLine, recordingOnBlock } from "./recordingWording.js";
 
 // Settings > Legal > Policy configuration: recording on or off per business
 // (owner-provision-business retention.ts, sql/zella_recording_policy.sql). Off for every business until a Zella Voice
@@ -61,18 +61,19 @@ export default function RecordingPolicy({ me }) {
           </Confirm>
         )}
         {dialog && "business" in dialog && (
-          <Confirm title="Recording for a business" reason word={dialog.on ? "RECORD" : undefined} confirmLabel="Save" onClose={() => setDialog(null)}
+          <Confirm title="Recording for a business" reason word={dialog.on && !recordingOnBlock(p) ? "RECORD" : undefined} confirmLabel="Save" onClose={() => setDialog(null)}
             onConfirm={async (reason) => {
               if (!dialog.business) throw new Error("Choose a business.");
-              await call("recording_policy_set", { businessId: dialog.business, on: dialog.on, reason, confirm: "RECORD" });
+              await call("recording_policy_set", { businessId: dialog.business, on: dialog.on && !recordingOnBlock(p), reason, confirm: "RECORD" });
               state.reload();
             }}>
             <div className="zs-grid">
               <BusinessPicker value={dialog.business} onChange={(business) => setDialog((d) => ({ ...d, business }))} />
-              <Field label="Recording"><select value={dialog.on ? "on" : "off"} onChange={(e) => setDialog({ ...dialog, on: e.target.value === "on" })}>
-                <option value="off">Off</option><option value="on" disabled={!p.legal_approved}>On{p.legal_approved ? "" : " (after legal review)"}</option></select></Field>
+              <Field label="Recording"><select value={dialog.on && !recordingOnBlock(p) ? "on" : "off"} onChange={(e) => setDialog({ ...dialog, on: e.target.value === "on" })}>
+                <option value="off">Off</option><option value="on" disabled={Boolean(recordingOnBlock(p))}>On{p.legal_approved ? "" : " (after legal review)"}</option></select></Field>
             </div>
-            {!p.legal_approved && <Banner tone="warn">Recording can't be switched on until legal approval is recorded.</Banner>}
+            {/* legal approval first, then deletion at the voice provider must be on (owner, 15 Dec 2026, D-304) */}
+            {recordingOnBlock(p) && <Banner tone="warn">{recordingOnBlock(p)}</Banner>}
           </Confirm>
         )}
       </>

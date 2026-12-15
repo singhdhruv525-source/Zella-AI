@@ -282,3 +282,26 @@ Deno.test("stuck deletions: retrying one needs a fresh code, and the database de
     assertEquals([(err as InputError).status, (err as InputError).message.includes(words)], [status, true], code);
   }
 });
+
+// Owner, 15 Dec 2026 (D-304): recording can be switched on only while deletion at the voice provider is on
+// (vapi_deletion_live). The policy read says whether it is, from the platform setting (null when it couldn't be read),
+// and the database's refusal has its own words.
+Deno.test("the recording policy says whether deletion at the voice provider is on", async () => {
+  const answer = (on: unknown, err?: string) => (fn: string) =>
+    fn === "zella_setting" ? (err ? { error: err } : { data: on }) : { data: { legal_approved: true, businesses: [] } };
+  const on = db(answer(true));
+  assertEquals(await run(on, "recording_policy_get", {}), { legal_approved: true, businesses: [], provider_deletion_on: true });
+  assertEquals(on.calls.find(([fn]) => fn === "zella_setting")?.[1], { p_key: "vapi_deletion_live", p_default: false });
+  assertEquals((await run(db(answer(false)), "recording_policy_get", {}) as Json).provider_deletion_on, false);
+  assertEquals((await run(db(answer("true")), "recording_policy_get", {}) as Json).provider_deletion_on, false);   // only a JSON true is on
+  assertEquals((await run(db(answer(null, "connection reset")), "recording_policy_get", {}) as Json).provider_deletion_on, null);
+  // the database's own answer wins when it gives one
+  const own = db((fn) => fn === "zella_setting" ? { data: false } : { data: { legal_approved: true, businesses: [], provider_deletion_on: true } });
+  assertEquals((await run(own, "recording_policy_get", {}) as Json).provider_deletion_on, true);
+});
+
+Deno.test("switching recording on while provider deletion is off is refused in words", async () => {
+  const d = db((fn) => fn === "zella_recording_policy_set" ? { error: "RECORDING_NEEDS_PROVIDER_DELETION" } : { data: {} });
+  const e = await assertRejects(() => run(d, "recording_policy_set", { businessId: BIZ, on: true, reason: "Asked by owner", confirm: RECORDING_ON_WORD }));
+  assertEquals((e as Error).message, "Recording can't be turned on until deletion at the voice provider is switched on. Nothing was saved.");
+});
