@@ -25,7 +25,9 @@ checks() {
   [ "$(q "select to_char(timestamptz '2026-12-15 15:00+00' at time zone 'America/New_York', 'Mon FMDD, YYYY')")" = "Dec 15, 2026" ] \
     && ok "the words a person sees: Dec 15, 2026" || bad "date words"
 }
-if [ "${BEFORE:-}" = 1 ]; then checks; echo "$passes passed, $fails failed (before the file: they should fail)"; exit 0; fi
+# before the file: the two checks of the functions' own text must fail (the third, the date words, holds either way);
+# the run fails when they don't, so a check that stopped catching the missing file shows
+if [ "${BEFORE:-}" = 1 ]; then checks; echo "$passes passed, $fails failed (before the file: the two text checks must fail)"; [ $fails -eq 2 ]; exit $?; fi
 before=$(q "$FP")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
 after=$(q "$FP"); checks

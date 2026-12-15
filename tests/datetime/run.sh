@@ -164,7 +164,12 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     # these checks read every function (AA27 above all), so they run on the state after the whole queue, as production
     # will be once it is deployed: the pending files after zella_money_dates too (sql/zella_business_email_dates.sql
     # among them, which puts the three business email setup dates in American order)
-    REST=$(node "$REPO/scripts/deploy_order.mjs" | awk '$2 !~ /^skip:/ {print $1}' | awk 'on {print; exit} /^zella_money_dates$/ {on = 1}')
+    # the order is read first: a failed read fails this pass, never runs it on part of the queue
+    ORDER_NOW=$(node "$REPO/scripts/deploy_order.mjs") || { bad "[$1] scripts/deploy_order.mjs failed"; return; }
+    ORDER_NOW=$(awk '$2 !~ /^skip:/ {print $1}' <<< "$ORDER_NOW")
+    grep -qx zella_money_dates <<< "$ORDER_NOW" || { bad "[$1] sql/zella_money_dates.sql is not in the deploy order"; return; }
+    REST=$(awk 'on {print; exit} /^zella_money_dates$/ {on = 1}' <<< "$ORDER_NOW")
+    # empty only when sql/zella_money_dates.sql is the last pending file
     [ -z "$REST" ] || "$REPO/tests/lib/pending_until.sh" "$DB" --all "$REST" || { bad "[$1] the pending files after sql/zella_money_dates.sql"; return; }
   fi
   "${P[@]}" -f "$REPO/tests/datetime/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; return; }

@@ -18,7 +18,8 @@ DB=${ZT_DB:-zonbpack90_$$_${RANDOM}}; TPL=${ZPG_TEMPLATE:-zlive}
 # sql/zella_pack_90_days.sql in the deploy order (tests/lib/pending_until.sh; deploy queue repair, 15 Dec 2026), so the
 # order guard below still meets the state before that file
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
-"$REPO/tests/lib/pending_until.sh" $DB zella_pack_90_days || { echo "FAIL the pending files before sql/zella_pack_90_days.sql"; exit 1; }
+"$REPO/tests/lib/pending_until.sh" $DB zella_pack_90_days || { echo "FAIL the pending files before sql/zella_pack_90_days.sql"
+  psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 code() { "${P[@]}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1; }

@@ -119,6 +119,18 @@ begin
     -- or the writer's own check refuses it first (23514, sql/zella_emergency_callback_late_failure.sql): refused either way
     when check_violation then if sqlerrm <> 'TENANT_MISMATCH: the call is not one of this business''s' then raise; end if;
   end;
+  -- so the update branch is also reached without the writer: an upsert written directly, conflicting with B's open
+  -- callback (its own id), sets A's call on it; only the foreign key can refuse it here
+  begin
+    insert into public.callbacks (id, business_id, call_id, reason, priority, status, contact_number)
+    select c.id, c.business_id, 'cf000000-0000-0000-0000-0000000000a2', c.reason, c.priority, c.status, c.contact_number
+      from public.callbacks c
+     where c.business_id = 'cf000000-0000-0000-0000-00000000000b' and c.contact_number = '+15555550121'
+    on conflict (id) do update set call_id = excluded.call_id;
+    if not found then raise exception 'B''s open callback for +15555550121 is missing, so the update branch was not reached'; end if;
+    raise exception 'Expected the foreign key to refuse the update branch of B''s upsert with A''s call';
+  exception when foreign_key_violation then null;
+  end;
 end $$;
 alter table public.callbacks enable trigger zz_tenant_call_link;
 
