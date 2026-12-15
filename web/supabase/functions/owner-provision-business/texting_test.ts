@@ -103,3 +103,12 @@ Deno.test("asking to submit answers with who asked", () => {
   const body = src.slice(at, src.indexOf("setup_save_modules:", at));
   assertEquals(/r\?\.requestStatus === "waiting_approval" \? \{ \.\.\.r, requestedBy: user\.id \} : r/.test(body), true);
 });
+
+// CodeAnt on #837 (texting.ts ~47): a failed read of the phone networks' status is not "no status": an approved or
+// declined registration would show as pending. It is told apart like a failed details read; a missing table stays "none"
+Deno.test("a failed registration status read says so", async () => {
+  const out = await loadTexting(reader({ texting_registration_details: { data: { business_type: "llc" } },
+    texting_registrations: { error: { code: "57014", message: "statement timeout" } } }).client, B);
+  assertEquals(out, { readFailed: true, details: null, registration: null });
+  assertEquals((await loadTexting(reader({ texting_registrations: { error: { code: "42P01" } } }).client, B))?.readFailed, undefined);
+});

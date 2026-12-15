@@ -44,6 +44,12 @@ export async function loadTexting(admin: any, businessId: string) {
     console.error("Texting details read failed", details.error);
     return { readFailed: true, details: null, registration: null };
   }
+  // the networks' status: a missing table is "none yet"; any other failed read is told apart, never shown as no status
+  // (an approved or declined registration would look pending; CodeAnt on #837)
+  if (registration.error && !["42P01", "PGRST205"].includes(registration.error.code ?? "")) {
+    console.error("Texting registration read failed", registration.error);
+    return { readFailed: true, details: null, registration: null };
+  }
   return { details: taxIdView(details.data ?? null), registration: registration.error ? null : registration.data ?? null };
 }
 
