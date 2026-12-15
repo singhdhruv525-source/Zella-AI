@@ -58,6 +58,15 @@ test("the panel is shown on Call forwarding, with their number and when calls fo
   assert.match(step, /forwardWhen=\{value\.phone\.forwardWhen\} theirNumber=\{value\.phone\.existingNumber\}/);
 });
 
+// CodeAnt on #832: before the Zella Voice number is bought, the dial step never reads "Turn on forwarding" beside
+// "Not yet"; it says the code to dial comes once the number is bought
+test("the guide's dial step, before the number is bought, says when the code comes", () => {
+  const guide = readFileSync(new URL("../src/wizard/ForwardingGuide.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(guide, /<span>Not yet<\/span>/);
+  assert.match(guide, /\{plan\.waiting \? "Forwarding comes next"/);
+  assert.match(guide, /\{plan\.waiting \? <span>The code to dial on \{theirNumber \? formatPhone\(theirNumber\) : "the business phone"\} shows here once the Zella Voice number is bought\.<\/span>/);
+});
+
 // CodeAnt (ForwardingGuide ~44): before the Zella Voice number is bought there is nothing to forward to, so the test
 // step says it comes after forwarding is on, not to call now
 test("the test call is asked for only once there is a number to forward to", () => {

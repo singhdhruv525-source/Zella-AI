@@ -54,13 +54,14 @@ export default function PhoneTab({ data, setupData, phone, esc, can, businessId,
         ) : <Empty>Phone and integrations step not completed yet.</Empty>}
       </Card>
 
-      {/* the business's own Zella Voice number: picked, approved by a second owner, bought and assigned (owner, 14 Dec 2026) */}
-      {data.numbers?.available && (
-        <Card title="Zella Voice number" description="Asked for here; a second Zella Voice owner approves every purchase.">
-          <NumberOrderPanel businessId={businessId} areaCode={phone?.area_code ?? ""} numbers={data.numbers.rows}
-            forwarding={phone?.mode === "call_forwarding" || phone?.mode === "existing_number"} />
-        </Card>
-      )}
+      {/* the business's own Zella Voice number: picked, approved by a second owner, bought and assigned (owner, 14 Dec 2026).
+          Always shown: without the tab's numbers the panel reads them itself, and says when that read failed, with Try
+          again; it offers a number only once they are known (CodeAnt on #832) */}
+      <Card title="Zella Voice number" description="Asked for here; a second Zella Voice owner approves every purchase.">
+        <NumberOrderPanel businessId={businessId} areaCode={phone?.area_code ?? ""}
+          numbers={data.numbers?.available && Array.isArray(data.numbers.rows) ? data.numbers.rows : undefined}
+          forwarding={phone?.mode === "call_forwarding" || phone?.mode === "existing_number"} />
+      </Card>
       {/* the fallback number is the Phone numbers card's last row; without the card (an older server) it stays a line */}
       <NumbersCard numbers={data.numbers} canAssign={can?.("telephony.manage")} businessId={businessId} fallback={esc ? esc.fallback_number ?? "" : undefined} />
       {esc && !data.numbers && <p className="op-muted">Fallback number, where calls go when the AI receptionist can't take them: {esc.fallback_number || "not set"}.</p>}

@@ -100,6 +100,58 @@ test("a number that belongs to another location doesn't make the business's own 
   assert.equal(businessNumberProgress({ businessId: BIZ, orders: [], numbers: [{ e164: "+14155550100", status: "active" }] }).stage, "assigned");
 });
 
+// Owner, 14 Dec 2026 (CodeAnt on #832): the business's own number follows its newest MAIN purchase; a newer extra
+// (add-on) or location number order never stands in for it. An order from before purpose existed counts as main.
+test("the newest main purchase is followed, never a newer extra or location one", () => {
+  const main = order("requested", { id: "m1", purpose: "main", created_at: "2026-12-14T10:00:00Z" });
+  const extra = order("rejected", { id: "x1", purpose: "extra", created_at: "2026-12-14T11:00:00Z" });
+  const loc = order("approved", { id: "l1", purpose: "location", created_at: "2026-12-14T12:00:00Z" });
+  const p = businessNumberProgress({ businessId: BIZ, orders: [loc, extra, main], numbers: [] });
+  assert.equal(p.order.id, "m1");
+  assert.equal(p.stage, "waiting");
+  assert.equal(p.canAsk, false);
+});
+
+test("with only extra or location orders the main number can still be asked for", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [order("requested", { purpose: "extra" }), order("approved", { purpose: "location" })], numbers: [] });
+  assert.equal(p.order, null);
+  assert.equal(p.canAsk, true);
+});
+
+test("an order without a purpose (listed before the database change) counts as main, as before", () => {
+  const p = businessNumberProgress({ businessId: BIZ, orders: [order("requested")], numbers: [] });
+  assert.equal(p.stage, "waiting");
+});
+
+// CodeAnt on #832: a business id in capitals is the same business as the database's lowercase one
+test("the business is matched whatever the letter case of its id", () => {
+  const id = "b1000000-0000-4000-8000-00000000abcd";
+  const p = businessNumberProgress({ businessId: id.toUpperCase(), orders: [order("requested", { business_id: id })], numbers: [] });
+  assert.equal(p.stage, "waiting");
+  const q = businessNumberProgress({ businessId: id, orders: [order("requested", { business_id: id.toUpperCase() })], numbers: [] });
+  assert.equal(q.stage, "waiting");
+});
+
+// CodeAnt on #832: an active number on the main location that an extra (add-on) or location order bought is not the
+// business's own number, so the main number can still be asked for
+test("an active add-on or location number on the main location is not the business's own number", () => {
+  const extra = order("completed", { id: "x1", e164: "+14155550177", purpose: "extra" });
+  const loc = order("completed", { id: "l1", e164: "+14155550178", purpose: "location" });
+  const nums = [{ e164: "+14155550177", status: "active", main: true }, { e164: "+14155550178", status: "active", main: true }];
+  const p = businessNumberProgress({ businessId: BIZ, orders: [extra, loc], numbers: nums });
+  assert.equal(p.stage, "none");
+  assert.equal(p.canAsk, true);
+});
+
+test("a number its main order bought, or one assigned by hand, is still the business's own number", () => {
+  const main = order("completed", { id: "m1", e164: "+14155550179", purpose: "main" });
+  const p = businessNumberProgress({ businessId: BIZ, orders: [main], numbers: [{ e164: "+14155550179", status: "active", main: true }] });
+  assert.equal(p.stage, "assigned");
+  const q = businessNumberProgress({ businessId: BIZ, orders: [order("completed", { id: "x2", e164: "+14155550180", purpose: "extra" })],
+    numbers: [{ e164: "+14155550181", status: "active", main: true }] });
+  assert.equal(q.stage, "assigned");
+});
+
 // CodeAnt (numberOrders ~46): with an active number and a newer purchase for a different number, the steps named the
 // purchase's number as the one asked for while the assigned number is another. The steps speak of the active number:
 // its own purchase when there is one, else assigned by hand.
