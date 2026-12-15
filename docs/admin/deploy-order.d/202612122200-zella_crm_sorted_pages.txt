@@ -1,0 +1,5 @@
+# Batch 1b (CRM sorted pages, 12 Dec 2026): adds zella_sort_cursor, zella_leads_page_sorted and zella_clients_page,
+# and changes nothing that exists. Needs only production (zella_batch3_pagination: zella_b3_member, zella_b3_like). No
+# pending file touches those functions or the customers table's columns it reads, so its place in the order is free.
+# Apply before the web app that calls the new functions ships; roll the web app back before running the rollback.
+sql: sql/zella_crm_sorted_pages.sql

@@ -105,7 +105,7 @@ function registry() {
       page("me", "My profile", (c) => <MyProfilePanel email={c.email} />, "name picture"),
       page("security", "Account security", (c) => <AccountSecurityPanel email={c.email} adminRequired />, "password mfa sessions revoke devices login history"),
       page("notifications", "Personal notifications", () => <P.AdminNotifications />, "email alerts digest admin notifications"),
-      page("appearance", "Appearance", () => <AppearancePanel />, "theme glass dark background wallpaper picture sidebar dock look notification sound chime"),
+      page("appearance", "Appearance", () => <AppearancePanel />, "sidebar dock notification sound chime"),
       page("signout", "Sign out", (c) => <SignOutPanel who="you" onSignOut={c.onSignOut} />, "logout"),
     ] },
   ];
@@ -136,9 +136,9 @@ export default function SettingsPage({ section, sub, ...handlers }) {
   const moved = movedTo(section, sub);
   useEffect(() => { if (moved) navigate(moved, { replace: true }); }, [moved]);
   const { me, error, context } = useSettingsContext(handlers);
-  if (moved) return <section className="owner-page"><Loading /></section>;
+  if (moved) return <section className="owner-page"><Loading page /></section>;
   if (error) return <section className="owner-page"><Banner tone="error">Couldn't load Settings: {error}</Banner></section>;
-  if (!me) return <section className="owner-page"><Loading /></section>;
+  if (!me) return <section className="owner-page"><Loading page /></section>;
   return (
     <SettingsWorkspace
       description={`Signed in as ${adminRoleLabel(me)}${me.mfa ? ", with two step sign in" : ""}`}

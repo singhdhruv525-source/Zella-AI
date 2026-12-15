@@ -1,0 +1,5 @@
+# Backend check 13 Dec 2026 (follow up of CodeAnt on #791): the in-app "Keep my plan" refuses once the end date has
+# passed (PLAN_ENDED). Replaces zella_owner_continue_plan behind a version guard (production's body, 77e597cd:
+# sql/baseline's, which no file in sql/MANIFEST replaces). The web app's words for PLAN_ENDED ship in the same pull
+# request; before it is deployed the screens show the generic message with the code.
+sql: sql/zella_owner_continue_plan_ended.sql

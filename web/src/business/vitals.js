@@ -52,3 +52,29 @@ export const vitalTiles = (data) => [ownerTile(data), planTile(data), numberTile
 
 // the letters on the business's badge: first letters of the first two words ("Glow Studio" -> "GS")
 export const initials = (name) => String(name ?? "").trim().split(/\s+/).slice(0, 2).map((w) => w[0] ?? "").join("").toUpperCase() || "?";
+
+// The page's four stat cards (owner-approved mock-up). Before live: owner, plan, phone number and calls.
+export const setupTiles = (data) => [ownerTile(data), planTile(data), numberTile(data), callsTile(data)];
+
+// After live: calls (all time), open support tickets, open alerts and plan, each from what business_detail sent. The
+// server sends the newest 10 tickets, so a full list says its count is of those. No figure is made up: there is no
+// "last 30 days" or "answered by the AI" count in the data.
+const TICKETS_SENT = 10;
+const OPEN_TICKETS = new Set(["open", "in_progress"]);
+export function ticketsTile(data) {
+  const t = data?.tickets;
+  if (!Array.isArray(t)) return { label: "Open support tickets", value: "Not available", note: "" };
+  const open = t.filter((x) => OPEN_TICKETS.has(x?.status)).length;
+  const note = t.length >= TICKETS_SENT ? `Of the newest ${TICKETS_SENT} tickets` : open ? "Open or in progress" : "None open";
+  return { label: "Open support tickets", value: open.toLocaleString("en-US"), note, tone: open ? "warning" : undefined };
+}
+const ALERTS_SENT = 10;   // DETAIL_LIMITS.alerts in business_detail
+export function alertsTile(data) {
+  const a = data?.alerts;
+  if (!a?.available || typeof a.count !== "number") return { label: "Open alerts", value: "Not available", note: "" };
+  // countExact (business_detail since #810) says whether the database counted them. Otherwise the count is the rows
+  // sent, which stop at 10: fewer than a full page is every open alert, a full page may be more, so it is "10+"
+  const capped = a.countExact !== true && Array.isArray(a.rows) && a.rows.length >= ALERTS_SENT && a.count === a.rows.length;
+  return { label: "Open alerts", value: a.count.toLocaleString("en-US") + (capped ? "+" : ""), note: a.count ? "Not resolved" : "Nothing needs attention", tone: a.count ? "warning" : undefined };
+}
+export const liveTiles = (data) => [callsTile(data), ticketsTile(data), alertsTile(data), planTile(data)];

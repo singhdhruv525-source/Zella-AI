@@ -1,0 +1,4 @@
+# 13 Dec 2026, owner decisions on the plan change (D-290): a plan version is written only when it takes effect. Replaces
+# production's plan change functions (zella_stripe_plan_change.sql, zella_location_number_billing.sql,
+# zella_extra_line_money_rules.sql versions) and zella_billing_plan_current; no pending file changes any of them
+sql: sql/zella_plan_change_on_effect.sql

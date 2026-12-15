@@ -2,9 +2,11 @@ import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts
 import { APP_URL_MISSING, EMAIL_SWITCH_UNKNOWN, FinishError, appUrlUsable, askEmailGate, finishSetupWith } from "./owner_invite.ts";
 import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
 import { withCors } from "../_shared/cors.ts";
+import { errorTag } from "../_shared/error_tag.ts";
 import { readJsonLimited } from "../_shared/body.ts";
 import { clientIp } from "../_shared/client_ip.ts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { fetchWithTimeout } from "../_shared/timeout_fetch.ts";
 import { PERMISSIONS, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
 import { resolveUsers } from "./users.ts";
 import { codeEnteredAt, FRESH_CODE_MAX_AGE_SECONDS, freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
@@ -289,7 +291,7 @@ async function sendOwnerEmail(admin: SupabaseClient, email: string, name: string
   const existing = await findUserByEmail(admin, email.toLowerCase());
   if (!existing) return { error: "This email has a Zella Voice account, but the account couldn't be looked up. Try again." };
   const publicClient = createClient(Deno.env.get("SUPABASE_URL") ?? "",
-    Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "", { auth: { persistSession: false } });
+    Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "", { auth: { persistSession: false }, global: { fetch: fetchWithTimeout() } });
   const { error: linkError } = await publicClient.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: ownerWelcomeUrl(appUrl) } });
   if (linkError) {
     console.error("Owner sign in link failed", linkError.name ?? "unknown", linkError.status ?? "");
@@ -955,13 +957,13 @@ export async function writeAudit(admin: SupabaseClient, ctx: AuditContext, entry
     user_agent: ctx.userAgent,
   });
   if (!error) return true;
-  console.error("Audit log write failed", error);
+  console.error("Audit log write failed", errorTag(error));
   const { error: alertError } = await admin.rpc("zella_platform_alert", {
     p_kind: "audit_write_failed", p_title: "An admin action was not recorded in the audit log",
     p_detail: `${entry.action} by admin ${ctx.userId}`, p_severity: "urgent", p_business_id: entry.business_id ?? null,
     p_dedupe_key: entry.action, p_meta: { audit_action: entry.action, entity_type: entry.entity_type ?? null },
   });
-  if (alertError) console.error("Audit failure alert failed", alertError);
+  if (alertError) console.error("Audit failure alert failed", errorTag(alertError));
   return false;
 }
 
@@ -2692,17 +2694,30 @@ async function continuePlanUrl(businessId: string, cancelAt: string) {
 
 // Sends an event to n8n, which sends the emails. Never throws: a failed email
 // must not undo the admin's action, but the result is reported back.
-async function sendToN8n(event: string, payload: Json) {
+// The payload holds the owner's email, so it is only sent with the shared secret: without N8N_WEBHOOK_SECRET nothing
+// is sent (fails closed) and the event is reported as not sent.
+export async function sendToN8n(event: string, payload: Json) {
   const url = Deno.env.get("N8N_WEBHOOK_URL");
   if (!url) return { sent: false, reason: "Email sending isn't switched on yet." };
 
   const secret = Deno.env.get("N8N_WEBHOOK_SECRET");
+  if (!secret) {
+    console.warn("n8n event not sent: N8N_WEBHOOK_SECRET is not set");
+    return { sent: false, reason: "Email sending isn't fully set up yet." };
+  }
+  // the secret travels in a header, so only over https (an http address would send it unencrypted)
+  let https = false;
+  try { https = new URL(url).protocol === "https:"; } catch { /* not a URL */ }
+  if (!https) {
+    console.warn("n8n event not sent: N8N_WEBHOOK_URL is not an https address");
+    return { sent: false, reason: "Email sending isn't fully set up yet." };
+  }
   try {
     const response = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+        Authorization: `Bearer ${secret}`,
       },
       body: JSON.stringify({ event, sent_at: new Date().toISOString(), ...payload }),
       signal: AbortSignal.timeout(8000),
@@ -2711,7 +2726,7 @@ async function sendToN8n(event: string, payload: Json) {
       ? { sent: true, reason: null }
       : { sent: false, reason: "The email service didn't accept it." };
   } catch (error) {
-    console.error("n8n event failed", event, error);
+    console.error("n8n event failed", event, errorTag(error));   // the event name is a fixed string; never the payload
     return { sent: false, reason: "The email service couldn't be reached." };
   }
 }
@@ -2939,7 +2954,7 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
     });
     if (memberError) {
       // BIZ-02: the email went out but the owner has no seat to accept, so say so and keep it on the invitation
-      console.error("Owner membership insert failed", memberError);
+      console.error("Owner membership insert failed", errorTag(memberError));
       await admin.from("business_invitations").update({ last_error: "The owner's seat couldn't be created." }).eq("id", invitation.id);
       return withBefore({ businessId, email: invitation.email, invitationStatus: "sent", warning: "The invitation was sent, but the owner's seat could not be created. Check the invitation before they sign in.",
         ...(sent.existingAccount ? { existingAccount: true } : {}) }, { status: invitation.status });
@@ -3098,6 +3113,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       {
         global: {
           headers: { Authorization: authorization },
+          fetch: fetchWithTimeout(),
         },
         auth: {
           persistSession: false,
@@ -3118,13 +3134,14 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     // Server-side client, used only after the caller's role is known.
     const adminClient = createClient(supabaseUrl, serverSecretKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: fetchWithTimeout() },
     });
 
     // The caller's platform role (any of the seven), read with the server key: the caller's own database session can't
     // be used for this, because an admin who hasn't finished two step sign in is refused by the database (ACC-34).
     let role: string | null = null;
     try { role = await callerRole(adminClient, user.id); }
-    catch (e) { console.error("Platform admin verification failed", e); return respond({ error: "Could not verify platform admin access" }, 500); }
+    catch (e) { console.error("Platform admin verification failed", errorTag(e)); return respond({ error: "Could not verify platform admin access" }, 500); }
     if (!role) {
       await recordRefusal(adminClient, requestContext(req, user.id), { code: "NOT_ADMIN" });   // ACC-15
       return respond({ error: "Platform admin access required" }, 403);
@@ -3236,7 +3253,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         subscriptionsResult.error;
 
       if (queryError) {
-        console.error("Dashboard data query failed", queryError);
+        console.error("Dashboard data query failed", errorTag(queryError));
         return respond(
           { error: "The businesses didn't load. Try again." },
           500,
@@ -3409,11 +3426,11 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         const addon = (error as { addon?: unknown }).addon;
         return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}) } : { error: error.message }, error.status);
       }
-      console.error(`Setup action ${action} failed`, error);
+      console.error(`Setup action ${action} failed`, errorTag(error));
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);
     }
   } catch (error) {
-    console.error("Platform dashboard function failed", error);
+    console.error("Platform dashboard function failed", errorTag(error));
     return respond({ error: "That didn't work, and it isn't clear whether anything was saved. Reload the page to check, then try again." }, 500);
   }
 }));

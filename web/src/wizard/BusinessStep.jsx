@@ -2,7 +2,7 @@
 // to what it does.
 import { EmailField, PhoneField, TimeZoneSelect, UrlField } from "../formFields";
 import IndustryBadge from "../admin/spaces/IndustryBadge.jsx";
-import { identityOf } from "../admin/spaces/identity.js";
+import { displayIdentity } from "../admin/spaces/identity.js";
 import { Field, Section } from "./fields";
 import { COUNTRIES } from "./options";
 
@@ -37,7 +37,7 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
             </select>
             {chosen && (
               <span className="sp-wiz-industry">
-                <IndustryBadge identity={identityOf(chosen)} name={shownName} />
+                <IndustryBadge identity={displayIdentity(chosen)} name={shownName} />
                 <span><b>{shownName}</b>, {chosen.name}</span>
               </span>
             )}

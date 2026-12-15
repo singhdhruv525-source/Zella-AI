@@ -1,0 +1,5 @@
+# Backend check 13 Dec 2026, item 7 (owner: "you do item 7"; SCL-3): audit_logs, notifications and automation_runs
+# become monthly partitioned tables. Last in the order so every pending change to these tables (columns, indexes,
+# policies) is already applied and copied over. Each table is locked for the copy (a few hundred rows on production).
+# The backups (<table>_pre_partition) stay until a separately approved step drops them.
+sql: sql/zella_partition_monthly_1.sql

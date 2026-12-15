@@ -1,4 +1,5 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
+import { ZellaLoader } from "./ui/ZellaLoader";
 import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
@@ -142,12 +143,14 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const [modal, setModal] = useState(null);
   // A walk-in is a booking that starts now; the form opens on today's date and the current time.
   const [bookInitial, setBookInitial] = useState(null);
+  const [todayDay, setTodayDay] = useState(null);   // the day Today is showing, so the phone's New booking books on it
   const openBooking = (opts) => {
     if (opts?.walkIn) {
       const [date, time] = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
         .format(new Date()).split(", ");
       setBookInitial({ date, time });
-    } else setBookInitial(opts?.record ? { record: opts.record, customer: opts.customer } : null);
+    } else if (opts?.date) setBookInitial({ date: opts.date });   // a booking for the day being looked at (Today's chosen day)
+    else setBookInitial(opts?.record ? { record: opts.record, customer: opts.customer } : null);
     setModal("book");
   };
   const [refreshKey, setRefreshKey] = useState(0);
@@ -201,8 +204,14 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     setBusy(true);
     setError("");
     try {
-      const { error: rpcError } = await supabase.rpc("zella_owner_continue_plan", { p_business_id: workspace.id });
+      const { data: kept, error: rpcError } = await supabase.rpc("zella_owner_continue_plan", { p_business_id: workspace.id });
       if (rpcError) throw rpcError;
+      // false: nothing was scheduled any more (continued elsewhere meanwhile); never say it continued when it didn't
+      if (kept !== true) {
+        setError("Nothing changed: your plan has no scheduled end any more.");
+        await onReload();
+        return;
+      }
       setNotice("Your plan will continue. Thanks for staying with Zella Voice.");
       await onReload();
     } catch (err) {
@@ -297,7 +306,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     ? { key: "walkin", label: nav.data?.industry?.slug === "restaurant" ? "Seat a walk in" : "Add a walk in", icon: "directions_walk", onClick: () => openBooking({ walkIn: true }) } : null;
   // P10: one main action per page, in the thumb zone
   const action = !phone ? null
-    : ["today", "calendar"].includes(current.key) && canBook ? { label: `New ${term("appointment").toLowerCase()}`, icon: "add", onClick: () => openBooking() }
+    : ["today", "calendar"].includes(current.key) && canBook ? { label: `New ${term("appointment").toLowerCase()}`, icon: "add", onClick: () => openBooking(current.key === "today" && todayDay ? { date: todayDay } : undefined) }
       : current.key === "today" && canLead ? { label: "Add lead", icon: "person_add", onClick: () => setModal("lead") }
         : current.key === "tables" && walkIn ? walkIn
           : current.key === "tasks" && canLead ? { label: "New task", icon: "add_task", onClick: () => setModal("task") }
@@ -339,6 +348,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     <>
       {key === "today" && (
         <BusinessToday
+          onDayChange={setTodayDay}
           refresh={`${refreshKey}:${todayBump}`}
           onTaskDone={signals.refresh}
           workspace={workspace}
@@ -552,7 +562,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
               </button>
             </div>
           )}
-          {error && <div className="ba-banner error">{error}</div>}
+          {error && <div className="ba-banner error" role="alert">{error}</div>}
           <InviteBanner status={invites} email={email} onRetry={onReload} />
           {workspace.role === "owner" && (
             // if the banner's code can't load, say so without blocking the CRM (a new page load fetches it again)
@@ -650,7 +660,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
 function Loading({ text }) {
   return (
     <main className="ba-auth">
-      <p className="ba-muted">{text}</p>
+      <ZellaLoader size="page" label={text} />
     </main>
   );
 }

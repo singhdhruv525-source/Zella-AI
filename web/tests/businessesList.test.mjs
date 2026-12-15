@@ -111,6 +111,8 @@ test("View is the main action once setup is done; setup buttons need businesses.
   assert.deepEqual(rowActions({ stage: "live", setupDone: true }, false), { main: "view", setup: null });
   assert.deepEqual(rowActions({ stage: "cancelled", setupDone: true }, true), { main: "view", setup: null });
   assert.deepEqual(rowActions({ stage: "draft", onboarding_status: "testing" }, true), { main: "view", setup: "Edit setup" });
+  // the server refuses finishing setup while a business is suspended (CodeAnt on #812): no Continue setup then
+  assert.deepEqual(rowActions({ stage: "suspended", setupDone: false }, true), { main: "view", setup: null });
 });
 
 test("the request carries only the filters that are set", () => {
@@ -177,7 +179,8 @@ test("the Businesses page has no marketing banner and gates its write buttons (U
   const shell = readFileSync(new URL("../src/OwnerDashboard.jsx", import.meta.url), "utf8");
   assert.ok(!page.includes("owner-info-banner") && !shell.includes("owner-info-banner"));
   assert.ok(!page.includes("One platform. Separate business workspaces."));
-  assert.match(page, /\{canManage && \(\s*<button className="owner-primary-button" type="button" onClick=\{onCreate\}>/);
+  // the kit's primary button (D-283): a Button with no variant is the midnight primary
+  assert.match(page, /action=\{canManage \? \{ label: "Create business", icon: "add", onClick: onCreate, phoneBar: true \} : null\}/);
   assert.match(shell, /canManage=\{can\("businesses\.manage"\)\}/);
   assert.match(shell, /onCreateBusiness=\{can\("businesses\.manage"\) \?/);
   assert.match(shell, /can=\{can\}/);
@@ -293,7 +296,7 @@ test("the list asks the resume read for its page's drafts and gives each card it
   assert.match(page, /const drafts = next\.rows\.filter\(\(r\) => !setupDone\(r\.onboarding_status\) && !r\.cancelled_at\)\.map\(\(r\) => r\.id\);/);
   assert.match(page, /rpc\("zella_admin_setup_resume", \{ p_ids: drafts \}\)/);
   assert.match(page, /const stage = stageCell\(b, b\.resume\);/);
-  assert.match(page, /\{stage\.note && <small className="sp-brow-next">\{stage\.note\}<\/small>\}/, "the card shows the step the wizard opens");
+  assert.match(page, /\{stage\.note && <small className="[^"]*">\{stage\.note\}<\/small>\}/, "the card shows the step the wizard opens");
   assert.equal(withResume([{ id: "a" }, { id: "b" }], [{ id: "a", status: "ai_setup" }]).map((r) => r.resume?.status ?? null).join(","), "ai_setup,");
 });
 
@@ -311,4 +314,14 @@ test("the next step while the resume read runs, and when it fails", () => {
   const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
   assert.match(page, /rows: markResume\(next\.rows, drafts, "loading"\)/);
   assert.match(page, /setList\(\(l\) => \(l && l\.key === key \? \{ \.\.\.l, rows: markResume\(l\.rows, drafts, "failed"\) \} : l\)\);/);
+});
+
+test("CodeAnt on #814: Settings, Onboarding offers no Continue setup for a suspended draft (the server refuses it)", () => {
+  const panel = readFileSync(new URL("../src/settings/panels/Onboarding.jsx", import.meta.url), "utf8");
+  assert.match(panel, /\{!b\.suspended_at && <button type="button" className="zs-btn sm" onClick=\{\(\) => openSetup\(b\.id\)\}>Continue setup<\/button>\}/);
+  // onboarding_overview sends whether each draft is suspended
+  const edge = readFileSync(new URL("../supabase/functions/owner-provision-business/settings.ts", import.meta.url), "utf8");
+  const fn = edge.slice(edge.indexOf("onboarding_overview: async"), edge.indexOf("billing_overview: async"));
+  assert.match(fn, /select\("id, name, onboarding_status, suspended_at, industry_id,/);
+  assert.match(fn, /return \{ id, name: b\.name, onboarding_status: b\.onboarding_status, suspended_at: b\.suspended_at \?\? null,/);
 });

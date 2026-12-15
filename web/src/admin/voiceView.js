@@ -52,7 +52,7 @@ export function voiceSwitches(s) {
   ];
 }
 
-// Phone numbers and time zones in words (docs/DESIGN_SYSTEM.md, Writing: phones use spaces). The same rules as the
+// Phone numbers and time zones in words (docs/WRITING.md, Writing: phones use spaces). The same rules as the
 // shared lib/format.js on the design system branch; switch to it once that lands.
 const blank = (v) => v === null || v === undefined || v === "";
 
