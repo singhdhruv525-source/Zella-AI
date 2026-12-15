@@ -57,7 +57,9 @@ test("the step is built from the kit parts of the approved mock-up, with no old 
 test("a refused person is marked from the save's answer, and the save sends the whole list", () => {
   const w = src("CreateBusinessWizard.jsx");
   assert.match(w, /setup_save_team", \{ businessId, team: setup\.team \}/, "the edge function leaves out unnamed rows and maps places");
-  assert.match(src("wizard/api.js"), /member/);
+  // the code that reads the refused person's place, not just the word (a comment could hold it; CodeAnt on #840)
+  assert.match(src("wizard/api.js"), /if \(Number\.isInteger\(body\?\.member\)\) member = body\.member;/);
+  assert.match(src("wizard/api.js"), /throw Object\.assign\(new Error\(message\), \{[^}]*\bmember\b[^}]*\}\)/);
 });
 
 // the limits count characters as the database does (PostgreSQL length), not UTF-16 code units (CodeAnt on #840):
@@ -68,4 +70,10 @@ test("a name and role at the limit in emoji are accepted; one character more is 
   assert.equal(personProblems({ name, title }).title, "");
   assert.notEqual(personProblems({ name: name + "😀", title }).name, "");
   assert.notEqual(personProblems({ name, title: title + "😀" }).title, "");
+});
+
+// a name starting with an emoji (or any character outside the basic plane) keeps the whole character, never half of it
+test("initials keep a whole emoji or other wide character", () => {
+  assert.equal(initials("😀 Lopez"), "😀L");
+  assert.equal(initials("𝒜da Lopez"), "𝒜L");
 });

@@ -56,6 +56,8 @@ refusals() {   # each must FAIL before the file and PASS after it
   chk "$1: the refusal names the second person (place 1)" "$(detail "[$GOOD,{\"name\":\"Sam Patel\",\"phone\":\"+14165550199\"}]")" "1"
   chk "$1: a refused save saved nobody" "$(active)" "$n"
   chk "$1: a direct write to the table follows the rule too (the CRM)" "$(direct "insert into public.staff_members (business_id, name, email) values ('$A', 'Direct Person', 'nope')")" "STAFF_EMAIL_INVALID"
+  # only tabs and new lines is no name either (CodeAnt on #840: btrim alone trims spaces only)
+  chk "$1: a name of only tabs and new lines is refused (a direct write too)" "$(direct "insert into public.staff_members (business_id, name) values ('$A', E'\\t\\n')")" "STAFF_NAME_REQUIRED"
   chk "$1: a direct change to a refused phone is refused" "$(direct "update public.staff_members set phone = '+14165550199' where id = '$OLD'")" "STAFF_PHONE_NOT_US"
   q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'; update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
 }

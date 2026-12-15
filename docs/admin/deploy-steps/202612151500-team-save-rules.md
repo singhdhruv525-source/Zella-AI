@@ -12,7 +12,7 @@ the same window, after the database file. The web app's team step and CRM team p
    `select count(*) from public.staff_members where length(btrim(name)) > 120 or length(coalesce(title, '')) > 80 or (coalesce(phone, '') <> '' and (phone !~ '^\+1[0-9]{10}$' or public.zella_us_destination_problem(phone) is not null)) or (coalesce(email, '') <> '' and not public.zella_valid_email(email));`
    (a row it counts stays as it is; only a change to that field is checked).
 2. Apply `sql/zella_team_save_rules.sql` at read committed. Verify: the first query gives
-   `bd903b867483f24cea40518aa2b1224e`, and
+   `e753df1eb7b63a1bdb1354439791d8f0`, and
    `select tgenabled from pg_trigger where tgname = 'zella_staff_member_rules_trg';` gives `O`. Record it in
    `sql/MANIFEST`, remove `docs/admin/deploy-order.d/202612151500-zella_team_save_rules.txt`, refresh the fingerprint.
 3. Deploy `owner-provision-business` (its own approval), and check the deployed version equals the reviewed source.

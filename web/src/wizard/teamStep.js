@@ -48,4 +48,5 @@ export function phoneShown(value) {
   return /^\d{10}$/.test(t) ? `(${t.slice(0, 3)}) ${t.slice(3, 6)} ${t.slice(6)}` : t;
 }
 
-export const initials = (name) => String(name ?? "").trim().split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
+// the first whole character of each word ([...w][0]), never half of an emoji or other wide character
+export const initials = (name) => String(name ?? "").trim().split(/\s+/).filter(Boolean).map((w) => [...w][0]).slice(0, 2).join("").toUpperCase() || "?";
