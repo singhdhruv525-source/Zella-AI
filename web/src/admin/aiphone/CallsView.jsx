@@ -1,5 +1,5 @@
-// Calls (design 2.1 to 2.3, 2.8, 3.4): call counts for the chosen period, the call list (server paged, callers masked
-// to their last 4 digits) and one call's record in a side panel. Reads zella_admin_voice_overview, zella_admin_calls
+// Calls (design 2.1 to 2.3, 2.8, 3.4): call counts for the chosen period, the call list (server paged, callers'
+// numbers hidden, D-292) and one call's record in a side panel. Reads zella_admin_voice_overview, zella_admin_calls
 // and zella_admin_call_detail; the last 24 hours use the honest numbers of zella_aiphone_today. The daily charts,
 // failures by reason, tool latency per tool, calls at once and the step by step call explainer have no server read
 // yet, so each says "Not built yet" instead of a made up chart (NN-11).
@@ -63,7 +63,7 @@ export default function CallsView({ ctx }) {
         <NotBuilt title="Daily tool response and the slowest tools">Needs a daily tool latency summary per tool against the 800 ms target.</NotBuilt>
         <NotBuilt title="Calls at once and businesses near their limit">Needs the voice provider account&apos;s limit and each business&apos;s peak.</NotBuilt>
       </div>
-      <div className="ap-sect"><h3>Call list</h3><span className="ap-muted">Callers show only their last 4 digits</span></div>
+      <div className="ap-sect"><h3>Call list</h3><span className="ap-muted">Callers' numbers are hidden. Search by the last 4 digits a caller reads out.</span></div>
       <Chips label="Show calls" items={CALL_FILTERS.map(([key, label]) => ({ key, label }))} value={chip} onChange={(k) => { setChip(k); setOffset(0); }} />
       <div className={`ap-ld ap-apex${picked ? " open" : ""}`}>
         <div className="ap-lcol">

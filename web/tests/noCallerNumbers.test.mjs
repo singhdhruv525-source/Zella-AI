@@ -39,6 +39,9 @@ test("no admin screen draws a caller's digits", () => {
     assert.doesNotMatch(s, /r\.caller \?\?|c\.caller\.replace|String\(c\.(caller|from)\)/, `${f} draws the caller value`);
   }
   assert.match(src("admin/aiphone/CallsView.jsx"), /callerWord\(c\)/);
+  // the call list's words say numbers are hidden, never that the last 4 digits show (CodeAnt nitpick on #818)
+  assert.doesNotMatch(src("admin/aiphone/CallsView.jsx"), /show only their last 4 digits|masked\s+(\/\/\s+)?to their last 4 digits/);
+  assert.match(src("admin/aiphone/CallsView.jsx"), /Callers' numbers are hidden/);
   assert.match(src("admin/aiphone/TodayView.jsx"), /callerWord\(c\)/);
   assert.match(src("business/CallsTab.jsx"), /callerWord\(r\)/);
   assert.match(src("admin/MessagingPage.jsx"), /textParty\(m, "to"\)/);
