@@ -472,6 +472,14 @@ export function callsView(c, now = Date.now()) {
   return { value: Number(c.today) || 0, note: `${Number(c.same_day_last_week) || 0} last ${day} by ${timeText(c.compared_until)}` };
 }
 
+// a location card's metric with no view: Loading until the card's read answers, Couldn't load when it failed, and
+// Not sent for this location when the card came without that metric, never "Loading" for a read that finished (UX-1)
+export function metricGap(read) {
+  if (!read) return { value: "…", note: "Loading" };
+  if (read.cardError || !read.card) return { value: "Not available", note: "Couldn't load" };
+  return { value: "Not available", note: "Not sent for this location" };
+}
+
 // action first, then overdue work among live ones (mock-up order), inside a group the server's order
 export function sortCards(items, cards = {}) {
   const rank = (l) => { const s = stateOf(l); return s === "need" ? 0 : s === "setup" ? 1 : s === "live" && Number(cards[l.id]?.waiting?.overdue) > 0 ? 2 : s === "live" ? 3 : s === "paused" ? 4 : 5; };

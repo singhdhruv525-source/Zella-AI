@@ -14,7 +14,7 @@ import { api, useLocationReads } from "./locationsApi";
 import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
   goLiveView, nextStepView, textingWord, weekRows, weekdayIn, readErrorWords, termsOf, cardRows, holdLine, historyCursor, numberRoute, requestsNotice,
-  sortCards, waitingView, openNowView, openNowTotal, staffView, callsView, numberModeWord, numberNext, historyRow,
+  sortCards, waitingView, openNowView, openNowTotal, metricGap, staffView, callsView, numberModeWord, numberNext, historyRow,
   holdTarget,
 } from "./locations.js";
 import { screenZone } from "../lib/time";
@@ -447,7 +447,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
           ["Waiting", waitV && { value: waitV.total, note: waitV.overdue ? waitV.overdueText : waitV.text, need: waitV.overdue > 0, small: waitV.backfill }],
           ["Staff", staffV && { value: staffV.value, note: staffV.note }]].map(([label, v]) => (v
           ? <StatCard key={label} label={label} value={v.value} note={v.note} tone={v.need ? "danger" : undefined}>{v.small && <span className="tw:text-xs tw:text-muted-foreground">{v.small}</span>}</StatCard>
-          : <StatCard key={label} label={label} value={cardBad ? "Not available" : "…"} note={cardBad ? "Couldn't load" : "Loading"} />))}
+          : <StatCard key={label} label={label} {...metricGap(read)} />))}
       </div>
       {read?.settingsError && <Notice tone="danger" alert action={<Button type="button" variant="outline" size="sm" onClick={refresh}>Try again</Button>}>{l.name}'s settings couldn't load. Nothing has changed.</Notice>}
       {settings && (
@@ -503,7 +503,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
           <P><span className={waitV.overdue ? "tw:font-semibold tw:text-[var(--zella-danger)]" : undefined}>{waitV.text}{waitV.overdue ? `, ${waitV.overdueText}` : ""}.</span></P>
           {waitV.backfill && <P quiet>{waitV.backfill}</P>}
           {waitV.total === 0 && st === "setup" && <P quiet>Callbacks and calls that need a person show here once {l.name} is live.</P>}
-        </> : <P quiet>{cardBad ? "Couldn't load what's waiting. Nothing has changed." : "Loading"}</P>}
+        </> : <P quiet>{cardBad ? "Couldn't load what's waiting. Nothing has changed." : card ? "What's waiting wasn't sent for this location." : "Loading"}</P>}
       </Section>
       <History l={l} abbr={abbr} gen={`${locs.at}:${tick}`} />
 

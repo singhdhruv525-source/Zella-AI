@@ -154,8 +154,8 @@ test("Calls tab: no caller numbers at all, no search by digits, the same read, r
   // the read is the one it was, with no search text (BIZ-22) and no status filter: zella_admin_calls filters by one exact
   // status or outcome only, so All, Answered, Transferred and Missed can't be asked for honestly (left out, reported)
   // the arguments are callArgs (tested above): no search text, p_filter only where the server has it (owner, 13 Dec 2026)
-  assert.match(tab, /rpc\("zella_admin_calls", callArgs\(businessId, \{ \.\.\.base, filter \}\)\)/);
-  assert.match(tab, /const base = \{ offset, from: since\(CALL_DAYS\), limit: CALLS_PAGE \};/);
+  assert.match(tab, /reader\.current = callsReader\(\(a\) => rpc\("zella_admin_calls", a\)\);/);
+  assert.match(tab, /args: \(f, withFilter\) => callArgs\(businessId, \{ offset, from: since\(CALL_DAYS\), limit: CALLS_PAGE, filter: f, withFilter \}\),/);
   assert.doesNotMatch(tab, /r\.caller|r\.number|\.e164|numbers\?\.rows/, "no caller and no number reaches the table");
   assert.doesNotMatch(tab, />Caller<|>Number<|"Caller"|"Number"/);
   assert.doesNotMatch(code("business/CallsTab.jsx"), /masked/i);
@@ -522,14 +522,50 @@ test("Calls filter: a server without p_filter (PGRST202 or an unknown argument) 
   for (const e of [{ code: "42501", message: "NOT_ALLOWED" }, { message: "Couldn't reach the server." }, null]) assert.equal(filterUnsupported(e), false);
 });
 
+test("CodeAnt on #816: on a server without p_filter, the filtered read's fallback and the rerun its cleared filter starts send one plain query", async () => {
+  const kit = await import("../src/business/sectionKit.js");
+  assert.equal(typeof kit.callsReader, "function", "sectionKit.js has callsReader");
+  const sent = [];
+  const read = async (a) => { sent.push(a); if ("p_filter" in a) throw { code: "PGRST202", message: "Could not find the function" }; return { rows: [], total: 3, n: sent.length }; };
+  const reader = kit.callsReader(read);
+  const args = (offset) => (f, withFilter) => callArgs("b1", { filter: f, offset, from: "x", withFilter });
+  const d1 = {};
+  let off = 0;
+  const turnOff = () => { off += 1; };
+  // Missed picked: the filtered read fails as unsupported, the plain list is read, the tabs hide and the filter clears
+  const first = reader({ key: ["b1", 0, d1], filterOn: true, filter: "missed", args: args(0), turnOff });
+  const answer = await first;
+  assert.equal(off, 1);
+  // the cleared filter reruns the read (React drops the first one's answer): it shares the plain query already sent
+  const again = await reader({ key: ["b1", 0, d1], filterOn: false, filter: null, args: args(0), turnOff });
+  assert.deepEqual(again, answer);
+  assert.equal(sent.filter((a) => "p_filter" in a).length, 1, "one filtered try");
+  assert.equal(sent.filter((a) => !("p_filter" in a)).length, 1, "one plain query, not two");
+  // a later page, or a Try again of the same page, reads afresh
+  await reader({ key: ["b1", 10, d1], filterOn: false, filter: null, args: args(10), turnOff });
+  await reader({ key: ["b1", 10, d1], filterOn: false, filter: null, args: args(10), turnOff });
+  assert.equal(sent.filter((a) => !("p_filter" in a)).length, 3);
+  // All picked (no filter to clear, so no rerun): the fallback's own plain read is the answer and nothing is kept for later
+  const sent0 = sent.length;
+  const d2 = {};
+  assert.equal((await reader({ key: ["b1", 0, d2], filterOn: true, filter: null, args: args(0), turnOff })).n, sent0 + 2);
+  await reader({ key: ["b1", 0, d2], filterOn: false, filter: null, args: args(0), turnOff });
+  assert.equal(sent.length, sent0 + 3);
+  // any other failure is said as one, and the filter stays on
+  const failing = kit.callsReader(async () => { throw { code: "42501", message: "NOT_ALLOWED" }; });
+  await assert.rejects(failing({ key: ["b1", 0, d1], filterOn: true, filter: "missed", args: args(0), turnOff }), { code: "42501" });
+  assert.equal(off, 2);
+});
+
 test("Calls tab: the tabs send p_filter; without #805 they hide and the plain list shows, never an error or an empty list", () => {
   const tab = src("business/CallsTab.jsx");
   // the filter is off only for the page load it failed on; Refresh (a new detail answer) asks again
   assert.match(tab, /const \[filterOffFor, setFilterOffFor\] = useState\(null\);\n  const filterOn = filterOffFor === null \|\| filterOffFor !== data;/);
-  // the read tries with p_filter, and on an unsupported answer reads again without it and hides the tabs
-  assert.match(tab, /if \(!filterOn \|\| !filterUnsupported\(e\)\) throw e;/);
-  assert.match(tab, /setFilterOffFor\(data\); setFilter\(null\);/);
-  assert.match(tab, /return rpc\("zella_admin_calls", callArgs\(businessId, \{ \.\.\.base, filter: null, withFilter: false \}\)\);/);
+  // the read tries with p_filter, and on an unsupported answer reads again without it and hides the tabs (callsReader,
+  // tested above: one plain query, shared with the rerun the cleared filter starts)
+  assert.match(tab, /key: \[businessId, offset, data\], filterOn, filter,/);
+  assert.match(tab, /turnOff: \(\) => \{ setFilterOffFor\(data\); setFilter\(null\); \},/);
+  assert.match(tab, /\}\), \[businessId, offset, filter, data\]\);/);
   assert.match(tab, /\{filterOn && <div role="group" aria-label="Show calls"/);
   // filters, not tabs: each is a toggle button (aria-pressed), so no arrow key keyboard model is promised (CodeAnt on #816)
   assert.match(tab, /<button key=\{l\} type="button" aria-pressed=\{filter === k\} onClick=/);
@@ -924,7 +960,8 @@ test("CodeAnt on #816: People says 100 or more at business_detail's member limit
   assert.match(people, /members\.length >= SHOWN_MEMBERS \? `\$\{SHOWN_MEMBERS\} or more people` : `\$\{members\.length\} \$\{members\.length === 1 \? "person" : "people"\}`/);
   const calls = readFileSync(new URL("../src/business/CallsTab.jsx", import.meta.url), "utf8");
   // one unsupported answer turns the filter off for that read only; each page reload asks again
-  assert.match(calls, /if \(!filterOn \|\| !filterUnsupported\(e\)\) throw e;\n      setFilterOffFor\(data\); setFilter\(null\);/);
+  assert.match(calls, /turnOff: \(\) => \{ setFilterOffFor\(data\); setFilter\(null\); \},/);
+  assert.match(calls, /const filterOn = filterOffFor === null \|\| filterOffFor !== data;/);
 });
 
 test("CodeAnt on #816: a history answer from before a refresh never lands on the newer history", () => {

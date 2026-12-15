@@ -376,7 +376,7 @@ test("CodeAnt on #804: the readiness card never says no test call when the activ
 test("CodeAnt on #804: Refresh reads the Calls tab's own list again (each page reload, as Recent calls)", () => {
   const calls = src("business/CallsTab.jsx");
   // the kit tab's read (owner, 13 Dec 2026: the filter tabs) keeps data in its dependencies
-  assert.match(calls, /\}, \[businessId, offset, filter, data\]\);   \/\/ data: each reload of the page \(Refresh included\) reads the calls again/);
+  assert.match(calls, /\}\)?, \[businessId, offset, filter, data\]\);   \/\/ data: each reload of the page \(Refresh included\) reads the calls again/);
 });
 
 test("CodeAnt on #804: a paused business (setup finished, not live) says Paused, never Setting up, and Edit setup isn't primary", () => {

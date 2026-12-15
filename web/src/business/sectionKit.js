@@ -241,6 +241,28 @@ export function filterUnsupported(e) {
   return /p_filter|could not find the function|function .*zella_admin_calls.* does not exist/i.test(String(e.message ?? ""));
 }
 
+// Reads one page of calls. A server without p_filter (before #805) answers the plain list instead, and turnOff() hides
+// the tabs and clears the filter. Clearing a picked filter reruns the read while this one is in flight; that rerun
+// (same business, page and page load, the key) shares the plain query already sent, so one goes out (CodeAnt on #816).
+export function callsReader(read) {
+  let plain = null;   // { key, answer }: the fallback's plain read, kept only for the rerun its cleared filter starts
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  return async ({ key, filterOn, filter, args, turnOff }) => {
+    const kept = plain;
+    plain = null;
+    if (!filterOn) return kept && same(kept.key, key) ? kept.answer : read(args(null, false));
+    try {
+      return await read(args(filter, true));
+    } catch (e) {
+      if (!filterUnsupported(e)) throw e;
+      const answer = read(args(null, false));
+      if (filter !== null && filter !== undefined) plain = { key, answer };   // All has no filter to clear: no rerun
+      turnOff();
+      return answer;
+    }
+  };
+}
+
 // One call's panel from zella_admin_call_detail: what the Calls row says, and the AI's summary only once an admin who
 // may opened it (p_with_content, audited by the server). The read's masked from and to are never copied (PRV-7).
 export function callDetailView(d, tz = "America/New_York") {

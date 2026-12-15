@@ -17,7 +17,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { cn } from "@/lib/utils";
 import { formatCount } from "../lib/format.js";
 import { BodyState, EmptyBlock, Facts, Pager, Section } from "./kit";
-import { CALL_FILTERS, callArgs, callDetailView, callRows, filterUnsupported, listState, pagerView, wentLive } from "./sectionKit.js";
+import { CALL_FILTERS, callArgs, callDetailView, callRows, callsReader, listState, pagerView, wentLive } from "./sectionKit.js";
 
 const CALL_DAYS = 365;   // the tab's window; older calls are on AI and phone, Calls
 const CALLS_PAGE = 10;   // ten a page, near the owner-approved mock-up's five (compare/differences.md, 13 Dec 2026)
@@ -70,17 +70,15 @@ export default function CallsTab({ data, b, businessId, setTab }) {
   const [filterOffFor, setFilterOffFor] = useState(null);
   const filterOn = filterOffFor === null || filterOffFor !== data;
   const [picked, setPicked] = useState(null);
-  const list = useLoad(async () => {
-    const base = { offset, from: since(CALL_DAYS), limit: CALLS_PAGE };
-    if (!filterOn) return rpc("zella_admin_calls", callArgs(businessId, { ...base, filter: null, withFilter: false }));
-    try {
-      return await rpc("zella_admin_calls", callArgs(businessId, { ...base, filter }));
-    } catch (e) {
-      if (!filterOn || !filterUnsupported(e)) throw e;
-      setFilterOffFor(data); setFilter(null);
-      return rpc("zella_admin_calls", callArgs(businessId, { ...base, filter: null, withFilter: false }));
-    }
-  }, [businessId, offset, filter, data]);   // data: each reload of the page (Refresh included) reads the calls again
+  // the read, and on a server without p_filter its one plain fallback (callsReader): the rerun the cleared filter
+  // starts shares that query, never sends a second (CodeAnt on #816)
+  const reader = useRef(null);
+  if (!reader.current) reader.current = callsReader((a) => rpc("zella_admin_calls", a));
+  const list = useLoad(() => reader.current({
+    key: [businessId, offset, data], filterOn, filter,
+    args: (f, withFilter) => callArgs(businessId, { offset, from: since(CALL_DAYS), limit: CALLS_PAGE, filter: f, withFilter }),
+    turnOff: () => { setFilterOffFor(data); setFilter(null); },
+  }), [businessId, offset, filter, data]);   // data: each reload of the page (Refresh included) reads the calls again
   const state = listState(list);
   // the business's own clock (DB-10): "Today, 10:42 AM", with the exact time on hover
   const tz = data?.business?.timezone ?? b?.timezone ?? "America/New_York";
