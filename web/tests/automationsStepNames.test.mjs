@@ -14,11 +14,12 @@ test("AutoSelect gives its select the label it is passed as an accessible name",
   assert.match(fn, /aria-label=\{label\}/);
 });
 
+// the approved mock-up create-automations (D-309): the choices are in a Sheet, each select with a FieldLabel tied to it
 test("every select in the Automations step names itself", () => {
-  const uses = step.match(/<AutoSelect\b.*?\/>/g) ?? [];
-  assert.ok(uses.length >= 16, `found ${uses.length} selects`);
-  const unnamed = uses.filter((u) => !/\blabel="[^"]+"/.test(u));
-  assert.deepEqual(unnamed, []);
+  const uses = step.match(/<NativeSelect\b[^>]*>/g) ?? [];
+  assert.ok(uses.length >= 4, `found ${uses.length} selects`);
+  assert.deepEqual(uses.filter((u) => !/\bid=\{/.test(u) && !/\bid="/.test(u)), [], "each select has an id its FieldLabel points at");
+  assert.ok((step.match(/<FieldLabel htmlFor=/g) ?? []).length >= uses.length, "a FieldLabel for each select");
 });
 
 // Design review (UX-19): on a phone, the reminder chips and the inline checkboxes ("Send a text if they don't answer")
@@ -39,8 +40,9 @@ test("every automation option select on the Automations page names itself", () =
 });
 
 // Setup offers every waitlist choice the database saves (1, 2, 3 or 5 people, zella_crm_controls.sql), as the
-// Automations page does, so a business saved with 2 reloads as 2 (CodeAnt nitpick, PR #286).
+// Automations page does, so a business saved with 2 reloads as 2 (CodeAnt nitpick, PR #286): both use the one list
 test("setup's waitlist offer choices match the saved values", () => {
-  const use = step.match(/<AutoSelect label="Waitlist offers: people to offer to".*?\/>/)?.[0] ?? "";
-  assert.match(use, /options=\{\[\[1, "1"\], \[2, "2"\], \[3, "3"\], \[5, "5"\]\]\}/);
+  assert.match(step, /import \{ AUTOMATION_OPTIONS,[^}]*\} from "\.\.\/automationOptions"/);
+  const opts = readFileSync(new URL("../src/automationOptions.js", import.meta.url), "utf8");
+  assert.match(opts, /\{ key: "offers", label: "Offer to", options: \[\[1, "1 person"\], \[2, "2 people"\], \[3, "3 people"\], \[5, "5 people"\]\] \}/);
 });

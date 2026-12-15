@@ -12,7 +12,8 @@ import { RESUME_AT, committedSnapshot, hasUnsavedChanges, namedStep, openingStep
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
-import { AutomationsCombinedStep } from "./wizard/AutomationsStep";
+import { AutomationsPlanStep } from "./wizard/AutomationsStep";
+import { withinPlan } from "./wizard/automationPlan.js";
 import { BusinessStep } from "./wizard/BusinessStep";
 import { CrmSetupStep } from "./wizard/CrmSetupStep";
 import { ConnectionsStep, IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
@@ -23,7 +24,7 @@ import { OperationsStep } from "./wizard/OperationsStep";
 import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
 import { ReviewStep } from "./wizard/ReviewStep";
-import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
+import { TeamStep } from "./wizard/TeamStep";
 import { TEAM_LIMIT, personProblems } from "./wizard/teamStep.js";
 import { UnsavedConfirm } from "./ui/ConfirmPopup";
 import { callOwnerFunction } from "./wizard/api";
@@ -55,6 +56,7 @@ const STEP_INTRO = {
   texting: "US phone networks must approve every business that texts customers. Most of this is filled in from earlier steps; check it and fill the gaps.",
   connections: "The calendar, mailbox and lead sources the business uses, and how calls and texts that look like spam are handled. Each one shows Not connected until it is connected and verified after setup.",
   owner: "Who owns the business. They get the invitation when you finish setup, then verify their photo ID.",
+  automations: "What Zella Voice does on its own for this business, and when, as its plan allows.",
   team: "Who callers can book with. The AI receptionist offers their free times.",
 };
 import { WIZARD_HELD } from "./copy/inviteOutcome";
@@ -107,6 +109,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [error, setError] = useState("");
   // the team step's person the staff rule refused ({ member, message }), from the save's answer or the step's check
   const [teamRefused, setTeamRefused] = useState(null);
+  // the automations step: what the plan includes (its read), and an automation the save refused ({ automation, message })
+  const automationPlan = useRef(null);
+  const [automationRefused, setAutomationRefused] = useState(null);
   const [loadError, setLoadError] = useState(""); // a draft that didn't load shows only this and Try again (UX-1)
   // false, or why the last save failed (groups.js saveOutcome): "refused" ("Not saved"), "unconfirmed" ("Save not
   // confirmed": it may have gone through) or "partial" ("Partly saved")
@@ -303,7 +308,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   }, [error]);
 
   // Changing an answer clears the last "fix this" message, so it never describes a problem that's gone.
-  const update = (key) => (value) => { setError(""); if (key === "team") setTeamRefused(null); setSetup((current) => ({ ...current, [key]: value })); };
+  const update = (key) => (value) => { setError(""); if (key === "team") setTeamRefused(null); if (key === "automations" || key === "industryRules") setAutomationRefused(null); setSetup((current) => ({ ...current, [key]: value })); };
 
   // Picking an industry also picks that industry's usual automations. The wording
   // (terminology) follows from the industry on the next save.
@@ -547,9 +552,11 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
     if (key === "automations") {
       const report = setup.dailyReport;
+      // only what the plan includes goes on (the step shows the rest off; the database refuses it anyway, D-309)
+      const planned = withinPlan(automationPlan.current, setup.automations, setup.industryRules);
       await write("setup_save_automations", {
-        businessId, industryRules: setup.industryRules,
-        automations: { ...setup.automations, daily_report: { enabled: report.enabled, hour: report.enabled ? Number(report.hour) : null, roles: report.roles, period: report.period } },
+        businessId, industryRules: planned.industryRules,
+        automations: { ...planned.automations, daily_report: { enabled: report.enabled, hour: report.enabled ? Number(report.hour) : null, roles: report.roles, period: report.period } },
       });
     }
   }
@@ -590,6 +597,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       const outcome = saveOutcome(err, wrote.current);
       setSaveFailed(outcome);
       if (key === "team" && Number.isInteger(err?.member)) setTeamRefused({ member: err.member, message: err.message });
+      if (key === "automations" && typeof err?.automation === "string") setAutomationRefused({ automation: err.automation, message: err.message });
       setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !refusedAnswer(err) }));
     } finally {
       busy.current = false;
@@ -860,10 +868,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                 spam={<SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} bare />} />
             )}
             {STEPS[step].key === "automations" && (
-              <>
-                <AutomationsCombinedStep value={setup.automations} onChange={update("automations")} rules={setup.industryRules} onRules={update("industryRules")} terminology={terminology} industryName={industry?.name} />
-                <DailyReportStep value={setup.dailyReport} onChange={update("dailyReport")} timezone={setup.business.timezone} showErrors={showErrors} />
-              </>
+              <AutomationsPlanStep businessId={businessId} value={setup.automations} onChange={update("automations")} rules={setup.industryRules} onRules={update("industryRules")}
+                report={setup.dailyReport} onReport={update("dailyReport")} terminology={terminology} industryName={industry?.name} timezone={setup.business.timezone}
+                showErrors={showErrors} onPlan={(info) => { automationPlan.current = info; }} refused={automationRefused} onGoTo={(k) => request(STEP[k])} />
             )}
             {STEPS[step].key === "crm" && <CrmSetupStep businessId={businessId} terminology={terminology} onTerminology={update("terminology")} modules={setup.modules} onModules={update("modules")} />}
             {/* the plan step has its own loading, error and primary action (Save plan and continue, or Continue) */}

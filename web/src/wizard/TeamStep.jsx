@@ -25,8 +25,6 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
-import { Toggle } from "./fields";
-import { REPORT_HOURS, REPORT_ROLES } from "./options";
 import { newMemberKey, termFor } from "./setupData";
 import { usPhoneText, usPhoneValue } from "./usPhone.js";
 import { NAME_MAX, ROLE_MAX, TEAM_LIMIT, hasProblem, initials, personProblems, phoneShown, rowState, staffWords } from "./teamStep.js";
@@ -252,52 +250,5 @@ export function TeamStep({ value, onChange, config, terminology, saved, refused 
         </AlertDialogContent>
       </AlertDialog>
     </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Automations (on/off, then optional fine-tuning) and CRM setup (optional)
-// ---------------------------------------------------------------------------
-
-export function DailyReportStep({ value, onChange, timezone, showErrors }) {
-  const set = (patch) => onChange({ ...value, ...patch });
-  const needsHour = value.enabled && value.hour === "";
-  return (
-    <div className="wiz-automation-list">
-     <div className={`wiz-automation ${value.enabled ? "on" : ""}`}>
-      <div className="wiz-module-top">
-        <div>
-          <strong>Daily report</strong>
-          <p>A summary of calls, bookings and follow ups, sent in the CRM once a day at the time you choose.</p>
-        </div>
-        <Toggle checked={value.enabled} label="Daily report" onChange={(enabled) => set({ enabled })} />
-      </div>
-      {value.enabled && (
-        <div className="wiz-automation-body">
-          <label className="wiz-inline">
-            Send at{" "}
-            <select value={value.hour} aria-invalid={showErrors && needsHour} onChange={(e) => set({ hour: e.target.value })}>
-              <option value="">Choose a time</option>
-              {REPORT_HOURS.map(([h, label]) => <option key={h} value={String(h)}>{label}</option>)}
-            </select>{" "}
-            business time{timezone ? ` (${timezone})` : ""}, covering{" "}
-            <select value={value.period} onChange={(e) => set({ period: e.target.value })}>
-              <option value="yesterday">the previous day</option>
-              <option value="last_24_hours">the last 24 hours</option>
-            </select>
-          </label>
-          <div className="wiz-chip-row">
-            {REPORT_ROLES.map(([role, label]) => (
-              <label key={role} className={`wiz-chip ${value.roles.includes(role) ? "on" : ""}`}>
-                <input type="checkbox" checked={value.roles.includes(role)}
-                  onChange={(e) => set({ roles: e.target.checked ? [...value.roles, role] : value.roles.filter((r) => r !== role) })} />
-                {label}
-              </label>
-            ))}
-          </div>
-        </div>
-      )}
-     </div>
-    </div>
   );
 }
