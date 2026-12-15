@@ -13,9 +13,23 @@
 --   3. zella_owner_call_costs(from, to): the owner or the partner, with a two step sign in (O3, like
 --      zella_owner_billing_costs): per business, the calls with a cost, the totals per part, and per voice provider the
 --      calls, voice cost and characters. The 500 costliest businesses, and more: true when there were more.
--- Every function is new: absent or exactly this file's, otherwise VERSION_MISMATCH. Safe to run twice. Read committed,
--- under the zella_schema_change lock. Needs the owner's approval (NN-4). Verify: tests/call_costs/run.sh. Rollback:
--- sql/rollback/zella_call_costs_rollback.sql (refuses while costs are recorded, DB-4).
+--   4. zella_call_cost_reconcile(provider call id, provider record) (server only, called by 5): a call whose end-of-call
+--      report was lost gets its cost from the same Vapi provider record reconciliation already reads (owner, 15 Dec 2026,
+--      option (b); before, such a call was restored without its cost). planCallCost's fields and units for Vapi's call
+--      object ("cost", else costBreakdown.total; costBreakdown's parts; the first "voice" item of "costs"); a part that
+--      is not a number from 0 to under 100000 dollars is not stored, as planCallCost does; nothing when the record has
+--      no cost. Recorded through 1, so the business is the call's and the first cost is kept.
+--   5. zella_reconcile_call (edited): after restoring the call, records its cost through 4 and notes the answer in the
+--      call's reconcile notes (metadata.reconcile_cost: recorded, already, none, refused or failed). A cost that can't be
+--      stored never stops the call's reconciliation. Edited once, by two exact text edits, on the version at this file's
+--      place in the deploy order: production's plus sql/zella_call_answered.sql (md5 8c7d4a8a469f4964d0fea9ca6b8a080a,
+--      so that file goes first: after: in its deploy order file); the result must be 640e83020f7a5f2799aa7860917ef605.
+--      The original is archived first (zella_function_archive) for the exact rollback; its grants are kept.
+-- New functions: absent or exactly this file's; zella_reconcile_call: the version named or already this file's.
+-- Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice. Read committed, under the zella_schema_change lock.
+-- Needs the owner's approval (NN-4). Verify: tests/call_costs/run.sh (built as production plus the pending files before
+-- this one). Rollback: sql/rollback/zella_call_costs_rollback.sql (refuses while costs are recorded, DB-4; puts
+-- zella_reconcile_call back byte for byte).
 begin;
 set local client_min_messages = warning;
 do $$ begin
@@ -29,12 +43,21 @@ set local lock_timeout = '3s';
 do $$
 declare f record;
 begin
-  if to_regprocedure('public.zella_platform_is_approver(uuid)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null then
+  if to_regprocedure('public.zella_platform_is_approver(uuid)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
+     or to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_caller_spoke(jsonb)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  -- the one function this file edits: the version at this file's place in the deploy order (production's plus
+  -- sql/zella_call_answered.sql), or already this file's
+  if to_regprocedure('public.zella_reconcile_call(text,integer,jsonb)') is null
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_reconcile_call(text,integer,jsonb)')))
+        not in ('8c7d4a8a469f4964d0fea9ca6b8a080a', '640e83020f7a5f2799aa7860917ef605') then
+    raise exception 'VERSION_MISMATCH: public.zella_reconcile_call(text,integer,jsonb) is missing or not the version this file was written against; nothing was changed';
   end if;
   for f in select * from (values
       ('public.zella_record_call_cost(text,bigint,bigint,bigint,bigint,bigint,bigint,text,integer)', '5a140f5540bd37f72ecc297db42cd2bc'),
       ('public.zella_call_costs_business()', '4c32f8501318a6137c725e7b46a005a9'),
+      ('public.zella_call_cost_reconcile(text,jsonb)', '2c2871c35d9f43cdef5955a13d7cac41'),
       ('public.zella_owner_call_costs(timestamp with time zone,timestamp with time zone)', '436592f06347ac0aeca86723d74afb56')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null then
       if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
@@ -134,8 +157,83 @@ begin
     'more', (select count(distinct k.business_id) from public.call_costs k where k.recorded_at >= p_from and k.recorded_at < p_to) > 500);
 end $function$;
 
+-- 4. reconciliation records the cost too (owner, 15 Dec 2026, option (b)): a call whose end-of-call report was lost is
+-- restored from Vapi's provider record (zella_reconcile_call); its cost comes from that same record. The fields and
+-- units are planCallCost's (_shared/vapi-call-events.js) for Vapi's call object: the total is "cost" when it is a
+-- number, else costBreakdown.total; the parts are costBreakdown's transport, stt, llm, tts and vapi; the voice provider
+-- and characters are those of the first "voice" item of "costs" (characters else costBreakdown.ttsCharacters). A part
+-- that is not a number from 0 to under 100000 dollars is not stored (null, as planCallCost does); with no part at all
+-- nothing is stored ('none'). Recorded through zella_record_call_cost, so its rules hold: the business is the call's,
+-- the first cost is kept ('already'). Its answer goes in the call's reconcile notes (metadata.reconcile_cost); a cost
+-- the database refuses ('refused' for INVALID_COST, 'failed' for anything else) never stops the call's reconciliation.
+CREATE OR REPLACE FUNCTION public.zella_call_cost_reconcile(p_provider_call_id text, p_call jsonb)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  j jsonb := case when jsonb_typeof(p_call) = 'object' then p_call else '{}'::jsonb end;
+  b jsonb; v jsonb; c record; v_provider text; v_chars integer;
+begin
+  b := case when jsonb_typeof(j -> 'costBreakdown') = 'object' then j -> 'costBreakdown' else '{}'::jsonb end;
+  select e into v from jsonb_array_elements(case when jsonb_typeof(j -> 'costs') = 'array' then j -> 'costs' else '[]'::jsonb end) with ordinality x (e, n)
+   where jsonb_typeof(e) = 'object' and e -> 'type' = '"voice"'::jsonb order by n limit 1;
+  v_provider := case when jsonb_typeof(v #> '{voice,provider}') = 'string' and v #>> '{voice,provider}' ~ '^[A-Za-z0-9-]{1,30}$'
+                     then lower(v #>> '{voice,provider}') end;
+  -- (a value is made a number only inside a CASE: a WHERE may test its parts in any order, and a string never casts)
+  select floor(y::float8 + 0.5)::integer into v_chars
+    from (values (1, case when jsonb_typeof(v -> 'characters') = 'number' then (v -> 'characters')::numeric end),
+                 (2, case when jsonb_typeof(b -> 'ttsCharacters') = 'number' then (b -> 'ttsCharacters')::numeric end)) w (n, y)
+   where y >= 0 and y < 1000000000 order by n limit 1;
+  -- whole millionths of a dollar, rounded as planCallCost rounds (Math.round of the dollars times a million)
+  select max(m) filter (where k = 'total') total, max(m) filter (where k = 'transport') transport, max(m) filter (where k = 'stt') stt,
+         max(m) filter (where k = 'llm') llm, max(m) filter (where k = 'tts') tts, max(m) filter (where k = 'vapi') vapi
+    into c
+    from (values ('total', case when jsonb_typeof(j -> 'cost') = 'number' then j -> 'cost' else b -> 'total' end),
+                 ('transport', b -> 'transport'), ('stt', b -> 'stt'), ('llm', b -> 'llm'), ('tts', b -> 'tts'), ('vapi', b -> 'vapi')) p (k, x)
+    cross join lateral (select case when jsonb_typeof(p.x) = 'number' then p.x::numeric end y) r
+    cross join lateral (select case when r.y >= 0 and r.y < 100000 then floor(r.y::float8 * 1000000::float8 + 0.5)::bigint end m) q;
+  if num_nonnulls(c.total, c.transport, c.stt, c.llm, c.tts, c.vapi) = 0 then return 'none'; end if;
+  begin
+    return public.zella_record_call_cost(p_provider_call_id, c.total, c.transport, c.stt, c.llm, c.tts, c.vapi, v_provider, v_chars) ->> 'result';
+  exception when others then
+    return case when sqlerrm like 'INVALID_COST%' then 'refused' else 'failed' end;
+  end;
+end $function$;
+
+-- 5. zella_reconcile_call calls it, an edit made once on the version named (archived first for the exact rollback)
+do $patch$
+declare
+  sig constant text := 'public.zella_reconcile_call(text,integer,jsonb)';
+  was constant text := '8c7d4a8a469f4964d0fea9ca6b8a080a';
+  want constant text := '640e83020f7a5f2799aa7860917ef605';
+  edits constant jsonb := $j$[
+   ["  ts text;\nbegin\n",
+    "  ts text;\n  v_cost text;\nbegin\n"],
+   ["  update public.calls set metadata = metadata || jsonb_build_object('reconcile_status', 'reconciled', 'reconciled_at', now()) where id = c.id;\n",
+    "  -- zella_call_costs (owner, 15 Dec 2026): the call's cost from the same record, by the live report's rules; never stops this\n  v_cost := public.zella_call_cost_reconcile(p_provider_call_id, j);\n  update public.calls set metadata = metadata || jsonb_build_object('reconcile_status', 'reconciled', 'reconciled_at', now(), 'reconcile_cost', v_cost) where id = c.id;\n"]
+  ]$j$;
+  d text; m text; x jsonb; n integer;
+begin
+  d := pg_get_functiondef(to_regprocedure(sig)); m := md5(d);
+  if m = want then return; end if;   -- this file's version already: a second run changes nothing
+  if m <> was then raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%); nothing was changed', sig, m; end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_call_costs', sig, d, m) on conflict (migration, signature) do nothing;
+  for x in select * from jsonb_array_elements(edits) loop
+    n := (length(d) - length(replace(d, x ->> 0, ''))) / length(x ->> 0);
+    if n <> 1 then raise exception 'VERSION_MISMATCH: % holds the code to change % times, not once; nothing was changed', sig, n; end if;
+    d := replace(d, x ->> 0, x ->> 1);
+  end loop;
+  execute d;
+  if md5(pg_get_functiondef(to_regprocedure(sig))) <> want then
+    raise exception 'VERSION_MISMATCH: the edited % is not this file''s version (%); nothing was changed', sig, md5(pg_get_functiondef(to_regprocedure(sig)));
+  end if;
+end $patch$;
+
 revoke all on function public.zella_call_costs_business(), public.zella_record_call_cost(text, bigint, bigint, bigint, bigint, bigint, bigint, text, integer),
-  public.zella_owner_call_costs(timestamptz, timestamptz) from public, anon, authenticated;
+  public.zella_owner_call_costs(timestamptz, timestamptz), public.zella_call_cost_reconcile(text, jsonb) from public, anon, authenticated;
 grant execute on function public.zella_record_call_cost(text, bigint, bigint, bigint, bigint, bigint, bigint, text, integer) to service_role;
 grant execute on function public.zella_owner_call_costs(timestamptz, timestamptz) to authenticated;
 

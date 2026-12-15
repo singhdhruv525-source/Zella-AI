@@ -289,6 +289,7 @@ Not found (no record anywhere).
 | [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
 | [D-290](#d-290) | 13 Dec 2026 | Decided (built, switched off, not applied) | Only the business owner changes the plan, in the web CRM or by phone after a code check; upgrades start when paid (the provider's prorated amount, no setup fee difference); downgrades from the period end, cancellable; a plan version is written only when it takes effect | `claude/owner-plan-change`: `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`; `docs/PAYMENTS_ARCHITECTURE.md` §6.6b; `docs/ARCHITECTURE.md` §17.1b |
 | [D-305](#d-305) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
+| [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
 
 ## Each decision
 
@@ -1828,6 +1829,17 @@ chosen Yes or No is coral on the coral tint with dark text (white on coral would
 (D-297, `sql/zella_setup_closures.sql`) and breaks come from the earlier build. The short description row stays though
 the mock-up leaves it out: the AI receptionist uses it (agent's call, named to the owner). Built, not applied.
 _(15 Dec 2026; Decided; rules: ARC-2, NN-6, DB-12, UX-10, UX-14, UX-19; built, not applied)_
+
+### D-309
+
+**A reconciled call gets its cost too (owner, 15 Dec 2026, option (b)).** Before, when the end-of-call report was lost,
+`zella_record_call_cost` answered `unknown_call` or was never reached, and reconciliation restored the call from Vapi's
+call record but not its cost. Now reconciliation records the cost from that same record, by the same rules as the live
+report: planCallCost's fields and units (`_shared/vapi-call-events.js`), the first cost kept, an invalid part never
+stored, nothing when the record has none. The call is always reconciled, whatever happens to its cost; the cost's answer
+is kept in the call's reconcile notes. Built in `sql/zella_call_costs.sql` as a version guarded edit of
+`zella_reconcile_call` (archived, exact rollback), after `sql/zella_call_answered.sql` in the deploy order (PR #824;
+built, not applied). _(15 Dec 2026; Decided; rules: DB-3, DB-4, DB-11, TEN-3, BE-4, CST-1; built, not applied)_
 
 ## Needs a number or conflicts
 
