@@ -142,7 +142,7 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
         description={members.length
           ? `${members.length >= SHOWN_MEMBERS ? `${SHOWN_MEMBERS} or more people` : `${members.length} ${members.length === 1 ? "person" : "people"}`} ${suspendedN ? `in this business's workspace, ${suspendedText}` : "with access to this business's workspace"}.${data.contactsMasked && !revealed ? " Emails are partly hidden." : ""}`
           : "No one has joined yet."}
-        action={canManage && data.contactsMasked && members.length > 0 && (revealed
+        action={canManage && data.contactsMasked && (members.length > 0 || invitations.length > 0) && (revealed
           ? <span className="tw:text-sm tw:text-muted-foreground">Contact details shown for this visit. Leaving the page hides them again.</span>
           : <Button type="button" variant="outline" size="sm" onClick={() => setDialog("reveal")}>Show contact details</Button>)}>
         {members.length ? (

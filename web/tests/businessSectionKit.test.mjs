@@ -314,7 +314,7 @@ test("People tab: kit tables, emails as the server sent them, the same dialogs a
   const tab = src("business/PeopleTab.jsx");
   // emails arrive masked from the server; the page never unmasks them itself (only the audited reveal answers it)
   assert.match(tab, /const emailOf = \(kind, id, masked\) => revealed\?\.\[kind\]\?\.find\(\(x\) => \(x\.user_id \?\? x\.id\) === id\)\?\.email \?\? masked;/);
-  assert.match(tab, /canManage && data\.contactsMasked && members\.length > 0 && \(/);
+  assert.match(tab, /canManage && data\.contactsMasked && \(members\.length > 0 \|\| invitations\.length > 0\) && \(/);
   assert.match(tab, /run: call\("business_contacts_reveal"\)/);
   // the dialogs are the ones they were
   for (const f of ['"member_set_role"', 'call("member_set_status"', '"member_mfa_reset"', 'call("invitation_cancel"', "<EmailsOffPopup ", "<RolePicker "]) assert.ok(tab.includes(f), f);
@@ -766,7 +766,7 @@ test("People density: last sign in as Today or the date, waiting invitations as 
   assert.match(tab, /i\.id === invitation\?\.id && canResend/);
   assert.match(tab, /\{i\.last_error && <span/);
   // Show contact details only when there is someone to show
-  assert.match(tab, /canManage && data\.contactsMasked && members\.length > 0 && \(revealed/);
+  assert.match(tab, /canManage && data\.contactsMasked && \(members\.length > 0 \|\| invitations\.length > 0\) && \(revealed/);
 });
 
 test("Configuration density: one line module rows, Discard only with changes, terms as facts, no strip", () => {
@@ -1196,4 +1196,11 @@ test("Activity, People and the call panel say only what the loaded rows show (Co
   assert.doesNotMatch(calls, />Open summary</);
   assert.match(calls, />Open the call's notes</);
   assert.match(calls, /Opening the call's notes \(its summary, if one was recorded\) is recorded in the audit log under your name\./);
+});
+
+// CodeAnt on #816: invitations with no members yet still offer Show contact details (their emails are masked too)
+test("People: Show contact details is offered when there are only invitations", () => {
+  const people = src("business/PeopleTab.jsx");
+  assert.doesNotMatch(people, /data\.contactsMasked && members\.length > 0 && \(revealed/);
+  assert.match(people, /data\.contactsMasked && \(members\.length > 0 \|\| invitations\.length > 0\) && \(revealed/);
 });
