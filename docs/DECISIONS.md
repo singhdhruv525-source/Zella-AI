@@ -95,7 +95,7 @@ Not found (no record anywhere).
 | [D-74](#d-74) | 4 Dec 2026 | Decided | A failed add-on renewal | main (merged), ARCHITECTURE §17.3 |
 | [D-75](#d-75) | 4 Dec 2026 | Open | Backend questions on limits | open question (ARCHITECTURE §23.2) |
 | [D-76](#d-76) | 5 Dec 2026 | Decided (reconfirmed 5 Dec 2026) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open); ARCHITECTURE §23.1g |
-| [D-77](#d-77) | 4 Dec 2026 | Decided | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
+| [D-77](#d-77) | 4 Dec 2026 | Decided (changed by D-278) | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
 | [D-78](#d-78) | 4 Dec 2026 | Open | Web CRM access after a downgrade to Core (D-278) | open question (ARCHITECTURE §23.2) |
 | [D-79](#d-79) | 4 Dec 2026 | Decided | Who approves Custom prices, discounts and trials | main (merged), rulebook header, ARCHITECTURE §23.2 |
 | [D-80](#d-80) | 4 Dec 2026 | Decided | Two Zella Voice owners | main (merged); code [#247](https://github.com/singhdhruv525-source/Zella-AI/pull/247) (merged) |
@@ -284,7 +284,7 @@ Not found (no record anywhere).
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
-| [D-278](#d-278) | 10 Dec 2026 | Decided | Nova gets the web CRM as well as the app; only Core is app only | ARCHITECTURE REQ-MOB-01a |
+| [D-278](#d-278) | 10 Dec 2026 | Decided | Nova gets the web CRM as well as the app; only Core is app only (reconfirmed 15 Dec 2026) | ARCHITECTURE REQ-MOB-01a |
 | [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
 | [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 | [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
@@ -598,7 +598,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-77
 
-**Smaller plans and the web CRM.** The web CRM is only for Apex and Custom; Core and Nova are app only, blocked on the server. Changed on 10 Dec 2026 by D-278: Nova gets the web CRM too. _(4 Dec 2026; Decided; rules: NN-6, UX-3; main (merged), ARCHITECTURE REQ-MOB-01a)_ Owner's words: "yes they cant access the crm" (4 Dec 2026).
+**Smaller plans and the web CRM.** The web CRM is only for Apex and Custom; Core and Nova are app only, blocked on the server. Changed on 10 Dec 2026 by D-278 (reconfirmed 15 Dec 2026): Nova gets the web CRM too; only Core is app only. _(4 Dec 2026; Decided (changed by D-278); rules: NN-6, UX-3; main (merged), ARCHITECTURE REQ-MOB-01a)_ Owner's words: "yes they cant access the crm" (4 Dec 2026).
 
 ### D-78
 
@@ -1380,7 +1380,7 @@ merge made every other open pull request conflict. Each change now has its own f
 
 ### D-278
 
-**Nova gets the web CRM.** Nova businesses get the web CRM dashboard as well as the app, like Apex and Custom. Only Core is app only and is blocked from the web CRM by the server. This changes D-77 (4 Dec 2026). The server block (a plan capability such as `web_crm`) is not built yet, so nothing in production changes. D-78 now asks when web access ends on a downgrade to Core. Owner's words: "Let nove also have app or crm both" (10 Dec 2026). _(10 Dec 2026; Decided; rules: NN-6, UX-3; ARCHITECTURE REQ-MOB-01a)_
+**Nova gets the web CRM.** Nova businesses get the web CRM dashboard as well as the app, like Apex and Custom. Only Core is app only and is blocked from the web CRM by the server. This changes D-77 (4 Dec 2026). The server block (a plan capability such as `web_crm`) is not built yet, so nothing in production changes. D-78 now asks when web access ends on a downgrade to Core. Owner's words: "Let nove also have app or crm both" (10 Dec 2026); reconfirmed: "nove includes both crm and app" (15 Dec 2026). _(10 Dec 2026, reconfirmed 15 Dec 2026; Decided; rules: NN-6, UX-3; ARCHITECTURE REQ-MOB-01a)_
 
 ### D-279
 
@@ -1544,7 +1544,7 @@ used on other branches). Recorded as the main session relayed them (`DEC-3`):
   `business_members.sms_alerts`; it has been on by default since 28 Oct 2026, so an owner who never turned it off
   counts as allowing texts). Never readable: hashed for checking; the sent words are masked or wiped; no admin screen
   shows it.
-- **App-only owners (Core, Nova):** the phone path covers them; the mobile app's screen is not in this repository.
+- **App-only owners (Core; Nova has the web CRM since D-278):** the phone path covers them; the mobile app's screen is not in this repository.
 - **Limits after a paid upgrade** (owner, 13 Dec 2026, on CodeAnt thread 4905926826 of #811): once a paid upgrade takes
   effect, the seat, phone number and location limits rise at once to the new plan's, as the prorated minutes and texts
   do; downgrades keep their period-end timing (`sql/zella_plan_limits_upgrade_now.sql`).
