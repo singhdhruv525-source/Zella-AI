@@ -7,7 +7,7 @@ import { callLength, callWhat, callWhen } from "./sectionKit.js";
 export const RECENT_CALLS = 4;
 const CALL_DAYS = 365;   // the Calls tab's window (CallsTab.jsx)
 
-// the Calls tab's arguments, first page, five rows
+// the Calls tab's arguments, first page, RECENT_CALLS (four) rows
 export function recentCallsArgs(businessId, now = new Date()) {
   return {
     p_from: new Date(now.getTime() - CALL_DAYS * 864e5).toISOString(), p_to: null, p_business: businessId, p_direction: null,
