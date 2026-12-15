@@ -1814,6 +1814,22 @@ chosen Yes or No is coral on the coral tint with dark text (white on coral would
 the mock-up leaves it out: the AI receptionist uses it (agent's call, named to the owner). Built, not applied.
 _(15 Dec 2026; Decided; rules: ARC-2, NN-6, DB-12, UX-10, UX-14, UX-19; built, not applied)_
 
+### D-308
+
+**Create Business, the team step (owner, 15 Dec 2026: "yes build the team step"; approved mock-up create-team).** Built on
+the combined Create Business branch, from the owner's shadcn UI Kit (List 16, Empty State 12, Form Layout 4's staff card in
+a Sheet, AlertDialog). Read on production through Supabase first (read only, 15 Dec 2026): `zella_setup_save_team` (md5
+`a35631a984a4d95995a3470b5c9efa78`) saved up to 50 people with no check of their details, which were checked in the edge
+function only, and the CRM's own team page writes `staff_members` straight through its row policies, with no check at all;
+1 staff row in production, and it passes every new rule. Now one rule in the database for both (`ARC-2`, `ARC-7`,
+`NN-6`): a name (up to 120 characters, never cut short), a role up to 80, a US phone (+1 and ten digits, by
+`zella_us_destination_problem`) and an email (`zella_valid_email`), on a trigger for every writer; a value saved before
+the rule stays while it isn't changed. Refusals: `STAFF_NAME_REQUIRED`, `STAFF_NAME_TOO_LONG`, `STAFF_ROLE_TOO_LONG`,
+`STAFF_PHONE_NOT_US`, `STAFF_EMAIL_INVALID`; the team save names the refused person's place, and the screen marks that
+row. The CRM's team page takes US numbers only and says the same words. The step's heading stays Team (the step's one
+name across the rail and Review), and its card uses the industry's word. Built, not applied.
+_(15 Dec 2026; Decided; rules: ARC-2, ARC-7, NN-6, BIZ-8, DB-12, UX-1, UX-9, UX-14; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

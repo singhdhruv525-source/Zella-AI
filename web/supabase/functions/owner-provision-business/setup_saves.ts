@@ -74,7 +74,7 @@ const REFUSALS: Record<string, [string, number]> = {
   FALLBACK_NOT_US: ["Enter a US fallback number. Nothing was saved.", 400],
   FALLBACK_SAME_LINE: ["The fallback number must be a different line from the number that forwards to Zella Voice, or calls would loop. Nothing was saved.", 400],
   TRANSFER_NOT_US: ["Enter a US transfer number, or leave it empty. Nothing was saved.", 400],
-  // the team step's people (sql/zella_team_save_rules.sql, D-307); the refusal also names the person (member)
+  // the team step's people (sql/zella_team_save_rules.sql, D-308); the refusal also names the person (member)
   STAFF_NAME_REQUIRED: ["Enter a name for this person. Nothing was saved.", 400],
   STAFF_NAME_TOO_LONG: ["Use a name of up to 120 characters for this person. Nothing was saved.", 400],
   STAFF_ROLE_TOO_LONG: ["Use a role of up to 80 characters for this person. Nothing was saved.", 400],

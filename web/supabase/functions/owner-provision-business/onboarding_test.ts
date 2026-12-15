@@ -46,7 +46,7 @@ Deno.test("the team and spam saves go to their database save with the palette, t
   const spam = saves[1][1].p_input as Record<string, unknown>;
   assertEquals([saves[1][0], spam.repeat_call_limit, spam.call_screening, "business_id" in spam], ["setup_save_spam", 50, "screen", false]);
 });
-// D-307: the staff rule is the database's; the edge cuts nothing short and names the refused person by their place
+// D-308: the staff rule is the database's; the edge cuts nothing short and names the refused person by their place
 Deno.test("the team save sends each named person as typed and names a refused one by their place on screen", async () => {
   const sent: Record<string, unknown>[][] = [];
   const long = "n".repeat(130);

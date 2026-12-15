@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sql/zella_team_save_rules.sql (Create Business, the team step, D-307) on an ISOLATED copy of production's structure
+# sql/zella_team_save_rules.sql (Create Business, the team step, D-308) on an ISOLATED copy of production's structure
 # (never production; QA-1). Test data only (SEC-4). Nothing is called, sent or switched on.
 # Checks:
 #   - before the file, a person with a name over 120 characters, a role over 80, a phone that isn't a US number (Canada,

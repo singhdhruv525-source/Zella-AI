@@ -24,6 +24,7 @@ import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
 import { ReviewStep } from "./wizard/ReviewStep";
 import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
+import { TEAM_LIMIT, personProblems } from "./wizard/teamStep.js";
 import { UnsavedConfirm } from "./ui/ConfirmPopup";
 import { callOwnerFunction } from "./wizard/api";
 import { Badge } from "./wizard/fields";
@@ -54,6 +55,7 @@ const STEP_INTRO = {
   texting: "US phone networks must approve every business that texts customers. Most of this is filled in from earlier steps; check it and fill the gaps.",
   connections: "The calendar, mailbox and lead sources the business uses, and how calls and texts that look like spam are handled. Each one shows Not connected until it is connected and verified after setup.",
   owner: "Who owns the business. They get the invitation when you finish setup, then verify their photo ID.",
+  team: "Who callers can book with. The AI receptionist offers their free times.",
 };
 import { WIZARD_HELD } from "./copy/inviteOutcome";
 
@@ -103,6 +105,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [loading, setLoading] = useState(Boolean(initialBusinessId));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // the team step's person the staff rule refused ({ member, message }), from the save's answer or the step's check
+  const [teamRefused, setTeamRefused] = useState(null);
   const [loadError, setLoadError] = useState(""); // a draft that didn't load shows only this and Try again (UX-1)
   // false, or why the last save failed (groups.js saveOutcome): "refused" ("Not saved"), "unconfirmed" ("Save not
   // confirmed": it may have gone through) or "partial" ("Partly saved")
@@ -299,7 +303,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   }, [error]);
 
   // Changing an answer clears the last "fix this" message, so it never describes a problem that's gone.
-  const update = (key) => (value) => { setError(""); setSetup((current) => ({ ...current, [key]: value })); };
+  const update = (key) => (value) => { setError(""); if (key === "team") setTeamRefused(null); setSetup((current) => ({ ...current, [key]: value })); };
 
   // Picking an industry also picks that industry's usual automations. The wording
   // (terminology) follows from the industry on the next save.
@@ -357,11 +361,17 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (bad) return `${bad.label}: enter a number from ${bad.min} to ${bad.max}.`;
     }
     if (key === "team") {
-      if (setup.team.length > 50) return "The team limit is 50 members. Remove members before saving.";
-      for (const m of setup.team) {
-        if (!m.name.trim() && (m.title || m.phone || m.email)) return "Every team member needs a name, or remove the empty row.";
-        if (checkEmail(m.email)) return `${m.name || "Team member"} email: ${checkEmail(m.email)}`;
-        if (validatePhone(m.phone)) return `${m.name || "Team member"} phone: ${validatePhone(m.phone)}`;
+      if (setup.team.length > TEAM_LIMIT) return `The team limit is ${TEAM_LIMIT} people. Remove people before saving.`;
+      // the staff rule's answer first (teamStep.js; the database decides, sql/zella_team_save_rules.sql); the person is
+      // marked on their row, as a refusal from the save would be. A phone saved before the rule stays while unchanged.
+      for (const [i, m] of setup.team.entries()) {
+        const kept = (saved?.team ?? []).find((s) => m.id && s.id === m.id)?.phone ?? "";
+        const problems = personProblems(m, kept);
+        const first = ["name", "title", "phone", "email"].find((k) => problems[k]);
+        if (first) {
+          setTeamRefused({ member: i, message: problems[first] });
+          return `${m.name?.trim() || "A person on the list"}: ${problems[first]} Edit them, or remove them from the list.`;
+        }
       }
     }
     if (key === "automations" && setup.dailyReport.enabled) {
@@ -476,7 +486,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
 
     if (key === "team") {
-      await write("setup_save_team", { businessId, team: setup.team.filter((m) => m.name.trim()) });
+      // the whole list: the edge function leaves out a row with no name and names a refused person by their place here
+      await write("setup_save_team", { businessId, team: setup.team });
       await reload(businessId, false); // new team members get their ids
       return;
     }
@@ -578,6 +589,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       focusError.current = true;
       const outcome = saveOutcome(err, wrote.current);
       setSaveFailed(outcome);
+      if (key === "team" && Number.isInteger(err?.member)) setTeamRefused({ member: err.member, message: err.message });
       setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !refusedAnswer(err) }));
     } finally {
       busy.current = false;
@@ -831,7 +843,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               </>
             )}
             {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} timezone={setup.business.timezone} businessId={businessId} showErrors={showErrors} />}
-            {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} showErrors={showErrors} />}
+            {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} saved={saved?.team ?? null} refused={teamRefused} />}
             {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} callerGreeting={setup.callerGreeting} greetingStale={greetingStale} onModelDirty={setModelDirty} />}
             {STEPS[step].key === "integrations" && (
               <>

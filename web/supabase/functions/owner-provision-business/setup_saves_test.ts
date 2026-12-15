@@ -64,7 +64,7 @@ Deno.test("the database's refusals are answered in words with their stable code;
   }
 });
 
-// the team step's people (sql/zella_team_save_rules.sql, D-307): the words, and the person named from the detail
+// the team step's people (sql/zella_team_save_rules.sql, D-308): the words, and the person named from the detail
 Deno.test("a team member the staff rule refuses is said in words and named by their place", async () => {
   const cases: [string, RegExp][] = [
     ["STAFF_NAME_REQUIRED", /^Enter a name for this person\. Nothing was saved\.$/],

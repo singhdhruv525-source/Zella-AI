@@ -435,7 +435,9 @@ test("the wizard opens where the Businesses card says, and says when the live re
 // save is the same member (never matched by name and email)
 test("a new team member carries a client key into the team save", () => {
   const step = src("wizard/TeamStep.jsx");
-  assert.match(step, /onChange\(\[\.\.\.value, \{ id: "", key: newMemberKey\(\), name: "", title: "", phone: "", email: "" \}\]\)/);
+  // the team step (D-308): a person added from the sheet gets a new key; the save sends the whole list (the edge function
+  // leaves out a row with no name and names a refused person by their place on screen)
+  assert.match(step, /onChange\(\[\.\.\.value, \{ id: "", key: newMemberKey\(\), \.\.\.person \}\]\)/);
   assert.match(src("wizard/setupData.js"), /export const newMemberKey = \(\) => /);
-  assert.match(src("CreateBusinessWizard.jsx"), /write\("setup_save_team", \{ businessId, team: setup\.team\.filter\(\(m\) => m\.name\.trim\(\)\) \}\)/);
+  assert.match(src("CreateBusinessWizard.jsx"), /write\("setup_save_team", \{ businessId, team: setup\.team \}\)/);
 });

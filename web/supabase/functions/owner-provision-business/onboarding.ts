@@ -171,7 +171,7 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     const businessId = requireId(fields.businessId);
     if (!Array.isArray(fields.team) || fields.team.length > 50) throw new InputError("Enter a team list of at most 50 members");
     // Each person's name, role, phone and email follow the staff rule in the database (sql/zella_team_save_rules.sql,
-    // D-307: the same rule for the CRM); nothing is cut short here, so a name or role that is too long is refused, never
+    // D-308: the same rule for the CRM); nothing is cut short here, so a name or role that is too long is refused, never
     // shortened. A person with no name is left out; "at" keeps each sent person's place in the screen's list, so a
     // refusal names the person to fix.
     const people = fields.team.map((item, at) => {

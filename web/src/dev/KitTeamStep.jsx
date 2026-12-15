@@ -243,7 +243,7 @@ export function KitTeamStep() {
   return (
     <div className="tw:flex tw:flex-col tw:gap-6">
       <div className="tw:flex tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-dashed tw:border-border tw:p-3">
-        <span className="tw:text-xs tw:text-muted-foreground">Mock-up controls (not part of the screen)</span>
+        <span className="tw:text-xs tw:text-muted-foreground">Mockup controls (not part of the screen)</span>
         <Switcher value={industry} onChange={setIndustry} options={Object.entries(INDUSTRIES).map(([k, v]) => [k, v.name])} label="Industry" />
         <Switcher value={state} onChange={setState} options={STATES} label="State" />
       </div>

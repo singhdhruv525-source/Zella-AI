@@ -18,12 +18,12 @@ begin
   v_now := md5(pg_get_functiondef(to_regprocedure('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)')));
   v_problem := md5(pg_get_functiondef(to_regprocedure('public.zella_staff_member_problem(text, text, text, text)')));
   v_rules := md5(pg_get_functiondef(to_regprocedure('public.zella_staff_member_rules()')));
-  if v_now is null or v_now not in ('a35631a984a4d95995a3470b5c9efa78', '86fe249f5465ed1cd3b8fa86ebe34a5b')
+  if v_now is null or v_now not in ('a35631a984a4d95995a3470b5c9efa78', 'bd903b867483f24cea40518aa2b1224e')
      or coalesce(v_problem, 'e1fe3ea7a3ab3a76cfc9dd864b47af85') <> 'e1fe3ea7a3ab3a76cfc9dd864b47af85'
      or coalesce(v_rules, 'a6a2d32c565096403a3d24a41cb9a43d') <> 'a6a2d32c565096403a3d24a41cb9a43d' then
     raise exception 'ROLLBACK_DRIFT: the team save or the staff rule changed after zella_team_save_rules; nothing was undone';
   end if;
-  if v_now = '86fe249f5465ed1cd3b8fa86ebe34a5b' then
+  if v_now = 'bd903b867483f24cea40518aa2b1224e' then
     select * into a from public.zella_function_archive where migration = 'zella_team_save_rules' and signature = 'public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)';
     if not found then raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived zella_setup_save_team is gone; nothing was undone'; end if;
     if md5(a.definition) <> a.definition_md5 or a.definition_md5 <> 'a35631a984a4d95995a3470b5c9efa78' then

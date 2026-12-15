@@ -1,4 +1,4 @@
--- Zella Voice: the team's details follow one set of rules, in the database (Create Business, the team step, D-307;
+-- Zella Voice: the team's details follow one set of rules, in the database (Create Business, the team step, D-308;
 -- owner, 15 Dec 2026: "yes build the team step"; ARC-2, NN-6: the rules were in the edge function only).
 --   zella_staff_member_problem (new): the one rule for a person's details, as a stable code (DB-12):
 --     STAFF_NAME_REQUIRED (an empty name), STAFF_NAME_TOO_LONG (over 120 characters), STAFF_ROLE_TOO_LONG (a role over
@@ -34,7 +34,7 @@ do $$ begin
   if to_regprocedure('public.zella_us_destination_problem(text)') is null then raise exception 'VERSION_MISMATCH: zella_us_destination_problem is missing'; end if;
   if to_regprocedure('public.zella_valid_email(text)') is null then raise exception 'VERSION_MISMATCH: zella_valid_email is missing'; end if;
   if to_regprocedure('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('a35631a984a4d95995a3470b5c9efa78', '86fe249f5465ed1cd3b8fa86ebe34a5b') then
+     or md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('a35631a984a4d95995a3470b5c9efa78', 'bd903b867483f24cea40518aa2b1224e') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_team is missing or not the version this file was written against';
   end if;
   -- the rule's own two functions are new: either absent, or already this file's
@@ -155,7 +155,7 @@ begin
          where id = v_try and business_id = p_business_id and is_active and id <> all (v_kept) and id <> all (v_reserved);
       end if;
     end if;
-    -- the person's details follow the staff rules (zella_staff_member_rules on the table, D-307); a refusal names this
+    -- the person's details follow the staff rules (zella_staff_member_rules on the table, D-308); a refusal names this
     -- entry's place in the detail and rolls the whole save back
     begin
       if v_id is not null then
@@ -195,7 +195,7 @@ end $function$;
 
 -- each function is now exactly this file's (the save's grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '86fe249f5465ed1cd3b8fa86ebe34a5b'
+  if md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> 'bd903b867483f24cea40518aa2b1224e'
      or md5(pg_get_functiondef('public.zella_staff_member_problem(text, text, text, text)'::regprocedure)) <> 'e1fe3ea7a3ab3a76cfc9dd864b47af85'
      or md5(pg_get_functiondef('public.zella_staff_member_rules()'::regprocedure)) <> 'a6a2d32c565096403a3d24a41cb9a43d'
      or not exists (select 1 from pg_trigger where tgname = 'zella_staff_member_rules_trg' and tgrelid = 'public.staff_members'::regclass and tgenabled = 'O') then
