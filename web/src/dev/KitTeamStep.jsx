@@ -1,16 +1,32 @@
-// Mock-up only (/dev/mockups/create-team): Create a business, step 6 (the team, in the industry's own word), laid out
-// from the owner's shadcn UI Kit "List 16" team member list (blocks/dashboard-ui/list) with a Sheet to add or edit one
-// person and a Dialog to remove one. Static example data with fake 555 01xx numbers; the built step keeps the real
-// save (zella_setup_save_team through owner-provision-business). Every state is shown with the switch at the top.
+// Mock-up only (/dev/mockups/create-team): Create a business, the team step, in the industry's own word. Built from
+// the owner's shadcn UI Kit (shadcnuikit.com):
+//   the list        List 16 (blocks/dashboard-ui/list): Card with CardAction, Item rows, Avatar, a per person menu
+//   nothing yet     Empty State 12 (blocks/dashboard-ui/empty-state): Empty with skeleton rows and one action
+//   add or edit     Form Layout 4 (blocks/dashboard-ui/form-layouts, its staff profile card) in a Sheet: an initials
+//                   preview, Field rows, InputGroup with a phone and a mail icon, FieldError, FieldDescription
+//   remove          AlertDialog; refused and couldn't load: Alert; saving: Spinner; saved: the kit's saved note
+// Static example data with fake 555 01xx numbers. The built step keeps the real save (zella_setup_save_team through
+// owner-provision-business). The switch at the top shows every state; it is not part of the screen.
 import { useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { FormField } from "@/components/zv/FormField.jsx";
+import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 
@@ -27,115 +43,187 @@ const INDUSTRIES = {
     people: [["Alex Morgan", "Partner", "", "alex@example.com", "saved"]] },
 };
 const STATES = [["list", "With people"], ["empty", "Empty"], ["loading", "Loading"], ["error", "Couldn't load"],
-  ["saving", "Saving"], ["saved", "Saved"], ["refused", "Refused"], ["sheet", "Add or edit"], ["remove", "Remove"], ["full", "50 reached"]];
+  ["saving", "Saving"], ["saved", "Saved"], ["refused", "Refused"], ["add", "Add"], ["edit", "Edit"], ["remove", "Remove"],
+  ["full", "50 reached"]];
+const CANADA = "Enter a US phone number with its area code. This one is in Canada.";
 
+// the industry's word inside a sentence: lower case, except words written all in capitals (HVAC)
+const lower = (w) => w.split(" ").map((x) => (x.length > 1 && x === x.toUpperCase() ? x : x.toLowerCase())).join(" ");
 const phoneText = (d) => (d ? `(${d.slice(0, 3)}) ${d.slice(3, 6)} ${d.slice(6)}` : "");
-const initials = (name) => name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+const initials = (name) => name.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
 
-function Person({ p, word, problem }) {
-  const [name, role, phone, email, state] = p;
-  const detail = [role || word, phoneText(phone), email].filter(Boolean).join(" · ");
+// the mock-up's own switch (not part of the screen): buttons that wrap on a phone
+function Switcher({ value, onChange, options, label }) {
   return (
-    <li className="tw:flex tw:items-center tw:gap-3 tw:border-b tw:border-border tw:py-3 tw:last:border-b-0">
-      <span aria-hidden="true" className="tw:flex tw:size-10 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:bg-[var(--zella-subtle)] tw:text-sm tw:font-semibold tw:text-foreground">{initials(name)}</span>
-      <div className="tw:min-w-0 tw:flex-1">
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
-          <span className="tw:text-sm tw:font-semibold tw:text-foreground">{name}</span>
-          {problem ? <StatusBadge tone="danger">Needs attention</StatusBadge>
-            : state === "new" ? <StatusBadge tone="info">New, not saved yet</StatusBadge>
-            : state === "changed" ? <StatusBadge tone="info">Changed, not saved yet</StatusBadge> : null}
+    <div role="group" aria-label={label} className="tw:flex tw:flex-wrap tw:gap-1.5">
+      {options.map(([k, v]) => <Button key={k} size="sm" variant={value === k ? "default" : "outline"} aria-pressed={value === k} onClick={() => onChange(k)}>{v}</Button>)}
+    </div>
+  );
+}
+
+function PersonMenu({ name, onEdit, onRemove }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={`Actions for ${name}`}><Icon name="more_horiz" /></Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="tw:w-48">
+        <DropdownMenuLabel className="tw:truncate">{name}</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={onEdit}><Icon name="edit" size="sm" />Edit details</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={onRemove}><Icon name="person_remove" size="sm" />Remove from the list</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function People({ people, word, refused, go }) {
+  return (
+    <ItemGroup aria-label={word.many} className="tw:gap-0">
+      {people.map(([name, role, phone, email, state], i) => {
+        const problem = refused && i === people.length - 1 ? CANADA : "";
+        return (
+          <Item key={name} size="sm" className="tw:rounded-none tw:border-x-0 tw:border-t-0 tw:border-b-border tw:px-0 tw:py-3 tw:last:border-b-0">
+            <ItemMedia>
+              <Avatar className="tw:size-10"><AvatarFallback className="tw:bg-[var(--zella-subtle)] tw:text-sm tw:font-semibold">{initials(name)}</AvatarFallback></Avatar>
+            </ItemMedia>
+            <ItemContent className="tw:min-w-0">
+              <ItemTitle className="tw:flex-wrap">
+                {name}
+                {problem ? <StatusBadge tone="danger">Needs attention</StatusBadge>
+                  : state === "new" ? <StatusBadge tone="info">New, not saved yet</StatusBadge>
+                  : state === "changed" ? <StatusBadge tone="info">Changed, not saved yet</StatusBadge> : null}
+              </ItemTitle>
+              <ItemDescription className="tw:flex tw:flex-wrap tw:gap-x-1">
+                {[role || word.one, phoneText(phone), email].filter(Boolean).map((t, n) => <span key={t} className="tw:whitespace-nowrap">{n ? `· ${t}` : t}</span>)}
+              </ItemDescription>
+              {problem && <p className="tw:m-0 tw:text-[13px] tw:text-destructive">{problem}</p>}
+            </ItemContent>
+            <ItemActions><PersonMenu name={name} onEdit={() => go("edit")} onRemove={() => go("remove")} /></ItemActions>
+          </Item>
+        );
+      })}
+    </ItemGroup>
+  );
+}
+
+function Loading({ many }) {
+  return (
+    <div aria-busy="true" aria-label={`Loading ${many}`}>
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="tw:flex tw:items-center tw:gap-3 tw:border-b tw:border-border tw:py-3 tw:last:border-b-0">
+          <Skeleton className="tw:size-10 tw:rounded-full" />
+          <div className="tw:flex tw:flex-1 tw:flex-col tw:gap-2"><Skeleton className="tw:h-4 tw:w-40" /><Skeleton className="tw:h-3 tw:w-64 tw:max-w-full" /></div>
         </div>
-        <p className="tw:m-0 tw:truncate tw:text-[13px] tw:text-muted-foreground">{detail}</p>
-        {problem && <p className="tw:m-0 tw:text-[13px] tw:text-destructive">{problem}</p>}
-      </div>
-      <div className="tw:flex tw:shrink-0 tw:gap-1">
-        <Button variant="ghost" size="icon" aria-label={`Edit ${name}`}><Icon name="edit" /></Button>
-        <Button variant="ghost" size="icon" aria-label={`Remove ${name}`}><Icon name="person_remove" /></Button>
-      </div>
-    </li>
+      ))}
+    </div>
   );
 }
 
-function Rows({ people, word, refused }) {
+function NothingYet({ word, go }) {
   return (
-    <ul className="tw:m-0 tw:list-none tw:p-0" aria-label={word.many}>
-      {people.map((p, i) => <Person key={p[0]} p={p} word={word.one} problem={refused && i === people.length - 1 ? "Enter a US phone number with its area code. This one is in Canada." : ""} />)}
-    </ul>
+    <Empty className="tw:border tw:border-dashed tw:border-border">
+      <EmptyMedia className="tw:mb-2 tw:w-full tw:max-w-72 tw:flex-col tw:gap-3" aria-hidden="true">
+        {[0, 1].map((row) => (
+          <Card key={row} className="tw:w-full tw:flex-row tw:items-center tw:gap-3 tw:px-4 tw:py-3">
+            <Avatar className="tw:size-8"><AvatarFallback className="tw:bg-[var(--zella-subtle)]"><Icon name="person" size="sm" /></AvatarFallback></Avatar>
+            <div className="tw:flex tw:flex-1 tw:flex-col tw:gap-1.5"><Skeleton className="tw:h-2 tw:w-full tw:rounded-full" /><Skeleton className="tw:h-2 tw:w-2/3 tw:rounded-full" /></div>
+          </Card>
+        ))}
+      </EmptyMedia>
+      <EmptyHeader className="tw:max-w-md">
+        <EmptyTitle className="tw:font-semibold">No {lower(word.many)} added yet</EmptyTitle>
+        <EmptyDescription>Add the people callers can book with. You can skip this step: bookings then follow the business's opening hours.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent><Button variant="outline" onClick={() => go("add")}><Icon name="person_add" size="sm" />Add {lower(word.one)}</Button></EmptyContent>
+    </Empty>
   );
 }
 
-function Body({ state, word }) {
-  const many = word.many.toLowerCase();
-  if (state === "loading") {
-    return <div aria-busy="true" aria-label={`Loading ${many}`}>{[0, 1, 2].map((i) => (
-      <div key={i} className="tw:flex tw:items-center tw:gap-3 tw:border-b tw:border-border tw:py-3 tw:last:border-b-0">
-        <Skeleton className="tw:size-10 tw:rounded-full" /><div className="tw:flex-1 tw:space-y-2"><Skeleton className="tw:h-4 tw:w-40" /><Skeleton className="tw:h-3 tw:w-64" /></div>
-      </div>))}</div>;
-  }
-  if (state === "error") {
-    return (
-      <div role="alert" className="tw:flex tw:flex-col tw:items-center tw:gap-2 tw:py-10 tw:text-center">
-        <Icon name="error" />
-        <p className="tw:m-0 tw:text-sm tw:font-semibold">We couldn't load the {many}</p>
-        <p className="tw:m-0 tw:max-w-sm tw:text-[13px] tw:text-muted-foreground">Nothing was changed. Check the connection and try again.</p>
-        <Button variant="outline">Try again</Button>
-      </div>
-    );
-  }
-  if (state === "empty") {
-    return (
-      <div className="tw:flex tw:flex-col tw:items-center tw:gap-2 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-dashed tw:border-border tw:py-10 tw:text-center">
-        <span aria-hidden="true" className="tw:flex tw:size-10 tw:items-center tw:justify-center tw:rounded-[var(--zella-radius-control)] tw:bg-[var(--zella-subtle)]"><Icon name="groups" /></span>
-        <p className="tw:m-0 tw:text-sm tw:font-semibold">No {many} added yet</p>
-        <p className="tw:m-0 tw:max-w-sm tw:text-[13px] tw:text-muted-foreground">Add the people callers can book with. You can skip this: bookings then follow the business's opening hours.</p>
-        <Button variant="outline"><Icon name="person_add" />Add {word.one.toLowerCase()}</Button>
-      </div>
-    );
-  }
-  const people = state === "full" ? Array.from({ length: 6 }, (_, i) => word.people[i % word.people.length]).map((p, i) => [`${p[0]} ${i + 1}`, ...p.slice(1, 4), "saved"]) : word.people;
-  const shown = state === "saved" ? people.map((p) => [...p.slice(0, 4), "saved"])
-    : state === "refused" ? people.map((p, i) => (i === people.length - 1 ? [p[0], p[1], "4165550199", p[3], p[4]] : p)) : people;
-  return <Rows people={shown} word={word} refused={state === "refused"} />;
+function CouldNotLoad({ many }) {
+  return (
+    <Alert variant="destructive" className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]">
+      <Icon name="error" />
+      <AlertTitle>We couldn't load the {many}</AlertTitle>
+      <AlertDescription>
+        <p className="tw:m-0">Nothing was changed. Check the connection and try again.</p>
+        <Button variant="outline" className="tw:mt-2">Try again</Button>
+      </AlertDescription>
+    </Alert>
+  );
 }
 
-function PersonSheet({ open, word, onOpenChange }) {
-  const one = word.one.toLowerCase();
+// Form Layout 4's staff profile card, in a Sheet: the initials preview follows the name as it is typed
+function PersonSheet({ mode, word, onClose }) {
+  const one = lower(word.one);
+  const editing = mode === "edit";
+  const [name, setName] = useState(editing ? "Jordan Lee" : "Sam Patel");
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={mode === "add" || mode === "edit"} onOpenChange={(open) => { if (!open) onClose(); }}>
       <SheetContent side="right" className="tw:w-full tw:sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>Add {one}</SheetTitle>
+          <SheetTitle>{editing ? `Edit ${name || one}` : `Add ${one}`}</SheetTitle>
           <SheetDescription>They work the business's opening hours until their own hours are set in the CRM.</SheetDescription>
         </SheetHeader>
-        <div className="tw:flex tw:flex-col tw:gap-4 tw:px-4">
-          <FormField id="tm-name" label="Name" hint="Required. Up to 120 characters."><Input defaultValue="Sam Patel" /></FormField>
-          <FormField id="tm-role" label="Role" hint={`Optional. Shown in the CRM, for example ${word.one}.`}><Input placeholder={word.one} /></FormField>
-          <FormField id="tm-phone" label="Mobile phone" hint="Optional. A US number." error="Enter a US phone number with its area code. This one is in Canada."><Input inputMode="tel" defaultValue="(416) 555 0199" /></FormField>
-          <FormField id="tm-email" label="Email" hint="Optional."><Input type="email" placeholder="name@business.com" /></FormField>
-        </div>
+        <FieldGroup className="tw:px-4">
+          <Field orientation="horizontal" className="tw:items-center">
+            <Avatar className="tw:size-12"><AvatarFallback className="tw:bg-[var(--zella-subtle)] tw:font-semibold">{initials(name)}</AvatarFallback></Avatar>
+            <div className="tw:min-w-0">
+              <p className="tw:m-0 tw:truncate tw:text-sm tw:font-semibold">{name || `New ${one}`}</p>
+              <FieldDescription>Shown in the CRM and to the AI receptionist.</FieldDescription>
+            </div>
+          </Field>
+          <FieldSeparator />
+          <Field>
+            <FieldLabel htmlFor="tm-name">Name</FieldLabel>
+            <Input id="tm-name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+            <FieldDescription>Required.</FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="tm-role">Role</FieldLabel>
+            <Input id="tm-role" maxLength={80} defaultValue={editing ? "Colorist" : ""} placeholder={word.one} />
+            <FieldDescription>Optional. Left empty, the CRM shows {word.one}.</FieldDescription>
+          </Field>
+          <Field data-invalid={!editing}>
+            <FieldLabel htmlFor="tm-phone">Mobile phone</FieldLabel>
+            <InputGroup>
+              <InputGroupAddon><Icon name="call" size="sm" /></InputGroupAddon>
+              <InputGroupInput id="tm-phone" inputMode="tel" aria-invalid={!editing} aria-describedby="tm-phone-msg" defaultValue={editing ? "" : "(416) 555 0199"} placeholder="(512) 555 0100" />
+            </InputGroup>
+            {editing ? <FieldDescription id="tm-phone-msg">Optional. A US number.</FieldDescription> : <FieldError id="tm-phone-msg">{CANADA}</FieldError>}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="tm-email">Email</FieldLabel>
+            <InputGroup>
+              <InputGroupAddon><Icon name="mail" size="sm" /></InputGroupAddon>
+              <InputGroupInput id="tm-email" type="email" defaultValue={editing ? "jordan@example.com" : ""} placeholder="name@business.com" />
+            </InputGroup>
+            <FieldDescription>Optional.</FieldDescription>
+          </Field>
+        </FieldGroup>
         <SheetFooter className="tw:flex-row tw:justify-end tw:gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={() => onOpenChange(false)}>Add to the list</Button>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{editing ? "Keep changes" : "Add to the list"}</Button>
         </SheetFooter>
       </SheetContent>
     </Sheet>
   );
 }
 
-function RemoveDialog({ open, onOpenChange }) {
+function RemoveDialog({ open, onClose }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Remove Jordan Lee?</DialogTitle>
-          <DialogDescription>When you save, Jordan Lee is switched off and can't be booked. Past bookings keep the name. Nothing is deleted, and you can add Jordan Lee again later.</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Keep</Button>
-          <Button variant="destructive" onClick={() => onOpenChange(false)}>Remove</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <AlertDialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove Jordan Lee?</AlertDialogTitle>
+          <AlertDialogDescription>When you save, Jordan Lee is switched off and can't be booked. Past bookings keep the name. Nothing is deleted, and you can add Jordan Lee again later.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep</AlertDialogCancel>
+          <AlertDialogAction variant="destructive">Remove</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -143,14 +231,21 @@ export function KitTeamStep() {
   const [industry, setIndustry] = useState("salon");
   const [state, setState] = useState("list");
   const word = INDUSTRIES[industry];
-  const count = state === "full" ? 50 : ["empty", "loading", "error"].includes(state) ? null : word.people.length;
+  const many = lower(word.many);
+  const noList = ["empty", "loading", "error"].includes(state);
   const busy = state === "saving";
+  const people = state === "full"
+    ? Array.from({ length: 6 }, (_, i) => { const p = word.people[i % word.people.length]; return [`${p[0]} ${i + 1}`, p[1], p[2], p[3], "saved"]; })
+    : state === "saved" ? word.people.map((p) => [...p.slice(0, 4), "saved"])
+    : state === "refused" ? word.people.map((p, i) => (i === word.people.length - 1 ? [p[0], p[1], "4165550199", p[3], p[4]] : p))
+    : word.people;
+  const unsaved = ["list", "add", "edit", "remove"].includes(state) && people.some((p) => p[4] !== "saved");
   return (
     <div className="tw:flex tw:flex-col tw:gap-6">
       <div className="tw:flex tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-dashed tw:border-border tw:p-3">
         <span className="tw:text-xs tw:text-muted-foreground">Mock-up controls (not part of the screen)</span>
-        <Tabs value={industry} onValueChange={setIndustry}><TabsList>{Object.entries(INDUSTRIES).map(([k, v]) => <TabsTrigger key={k} value={k}>{v.name}</TabsTrigger>)}</TabsList></Tabs>
-        <Tabs value={state} onValueChange={setState}><TabsList className="tw:h-auto tw:flex-wrap">{STATES.map(([k, v]) => <TabsTrigger key={k} value={k}>{v}</TabsTrigger>)}</TabsList></Tabs>
+        <Switcher value={industry} onChange={setIndustry} options={Object.entries(INDUSTRIES).map(([k, v]) => [k, v.name])} label="Industry" />
+        <Switcher value={state} onChange={setState} options={STATES} label="State" />
       </div>
 
       <div>
@@ -160,23 +255,28 @@ export function KitTeamStep() {
       </div>
 
       {state === "refused" && (
-        <div role="alert" className="tw:rounded-[var(--zella-radius-control)] tw:border tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)] tw:p-3 tw:text-sm tw:text-[var(--zella-danger)]">
-          <strong>Nothing was saved.</strong> One {word.one.toLowerCase()} needs a fix, marked below. Fix it and save again.
-        </div>
+        <Alert variant="destructive" role="alert" className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]">
+          <Icon name="error" />
+          <AlertTitle>Nothing was saved</AlertTitle>
+          <AlertDescription>One {lower(word.one)} needs a fix, marked below. Fix it and save again.</AlertDescription>
+        </Alert>
       )}
 
       <Card>
         <CardHeader>
-          <CardTitle className="tw:flex tw:items-center tw:gap-2"><h2 className="tw:m-0 tw:text-base tw:font-semibold">{word.many}</h2><StatusBadge tone={word.badge[0]}>{word.badge[1]}</StatusBadge></CardTitle>
+          <CardTitle className="tw:flex tw:flex-wrap tw:items-center tw:gap-2"><h2 className="tw:m-0 tw:text-base tw:font-semibold">{word.many}</h2><StatusBadge tone={word.badge[0]}>{word.badge[1]}</StatusBadge></CardTitle>
           <CardDescription>Each person works the opening hours until their own hours are set in the CRM.</CardDescription>
-          {!["empty", "loading", "error"].includes(state) && (
-            <CardAction><Button variant="outline" disabled={busy || state === "full"}><Icon name="person_add" />Add {word.one.toLowerCase()}</Button></CardAction>
-          )}
+          {!noList && <CardAction><Button variant="outline" disabled={busy || state === "full"} onClick={() => setState("add")}><Icon name="person_add" size="sm" />Add {lower(word.one)}</Button></CardAction>}
         </CardHeader>
-        <CardContent><Body state={state} word={word} /></CardContent>
-        {count !== null && (
-          <CardFooter className="tw:flex tw:flex-col tw:items-start tw:gap-1 tw:text-[13px] tw:text-muted-foreground">
-            <span>{count} of 50 {word.many.toLowerCase()}</span>
+        <CardContent>
+          {state === "loading" ? <Loading many={many} />
+            : state === "error" ? <CouldNotLoad many={many} />
+            : state === "empty" ? <NothingYet word={word} go={setState} />
+            : <People people={people} word={word} refused={state === "refused"} go={setState} />}
+        </CardContent>
+        {!noList && (
+          <CardFooter className="tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:text-[13px] tw:text-muted-foreground">
+            <span>{state === "full" ? 50 : people.length} of 50 {many}</span>
             {state === "full" && <span role="status" className="tw:text-foreground">The list is full at 50. Remove someone before adding another.</span>}
             <span>Removing someone switches them off when you save. Past bookings keep their name.</span>
           </CardFooter>
@@ -184,17 +284,20 @@ export function KitTeamStep() {
       </Card>
 
       <div className="tw:sticky tw:bottom-0 tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:bg-[var(--zella-bg)] tw:py-3">
-        <span role="status" className="tw:text-[13px] tw:text-muted-foreground">
-          {state === "saving" ? "Saving…" : state === "saved" ? `Saved just now. ${word.people.length} ${word.many.toLowerCase()} on the team.` : state === "refused" ? "Not saved" : ["list"].includes(state) && word.people.some((p) => p[4] !== "saved") ? "Changes not saved yet" : ""}
-        </span>
+        <p role="status" className="tw:m-0 tw:flex tw:items-center tw:gap-1.5 tw:text-[13px] tw:text-muted-foreground">
+          {state === "saved" && <span className="tw:text-[var(--zella-success)]"><Icon name="check_circle" size="sm" /></span>}
+          {state === "saving" ? "Saving the list" : state === "saved" ? `Saved just now. ${people.length} ${many} on the team.` : state === "refused" ? "Not saved" : unsaved ? "Changes not saved yet" : ""}
+        </p>
         <div className="tw:flex tw:gap-2">
           <Button variant="outline" disabled={busy}>Back</Button>
-          <Button disabled={busy || ["loading", "error"].includes(state)}>{busy ? "Saving…" : state === "empty" ? "Skip for now" : "Save and continue"}</Button>
+          <Button disabled={busy || state === "loading" || state === "error"}>
+            {busy && <Spinner label="Saving" />}{busy ? "Saving" : state === "empty" ? "Skip for now" : "Save and continue"}
+          </Button>
         </div>
       </div>
 
-      <PersonSheet open={state === "sheet"} word={word} onOpenChange={() => setState("list")} />
-      <RemoveDialog open={state === "remove"} onOpenChange={() => setState("list")} />
+      <PersonSheet key={state} mode={state} word={word} onClose={() => setState("list")} />
+      <RemoveDialog open={state === "remove"} onClose={() => setState("list")} />
     </div>
   );
 }
