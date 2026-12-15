@@ -3,7 +3,7 @@
 # for, approved and claimed, a purchase holding its slot from the claim until it completes or fails (new trigger
 # zella_number_orders_reserved on business_phone_numbers, after the applied zella_number_capacity_lock), and the list
 # read for one business, and a second main number approved and bought only as a replacement with a reason (owner,
-# 15 Dec 2026, D-304: number_orders.replacement and replacement_reason, zella_business_has_main_number). Replaces, at production's versions,
+# 15 Dec 2026, D-305: number_orders.replacement and replacement_reason, zella_business_has_main_number). Replaces, at production's versions,
 # zella_number_orders_list and zella_number_order_request (new signatures, old ones dropped), zella_number_order_decide,
 # zella_number_order_claim (sql/zella_number_order_approvers.sql), zella_addons_request_numbers
 # (sql/zella_business_addons.sql) and zella_location_number_order (sql/zella_location_numbers.sql). No pending file

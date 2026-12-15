@@ -27,7 +27,7 @@ Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1
   `zella_number_orders_reserved` on `business_phone_numbers` (function `zella_number_orders_reserved_trg`), runs after
   `zella_number_capacity_lock`, under the same business lock the claim takes.
 
-- **A second main number only as a replacement (owner, 15 Dec 2026, D-304).** While the business has an active main
+- **A second main number only as a replacement (owner, 15 Dec 2026, D-305).** While the business has an active main
   number of its own (`zella_business_has_main_number`: an active number with no location, on the main location, or on
   any location when there is no main one, and not one an extra or location purchase bought), approving or buying a main
   purchase is refused (`BUSINESS_HAS_MAIN_NUMBER`) unless it was asked for as a replacement with a reason of 5 to 300
