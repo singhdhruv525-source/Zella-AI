@@ -1,12 +1,16 @@
 // Kit parts used by the Create Business team step (D-308; CodeAnt on #840): an input group's addon puts focus in the
-// group's own field, an input or a textarea. Rendered on the server through Vite (needs web/node_modules: npm ci).
+// group's own field, an input or a textarea; an item group is a list a screen reader names as one, each item a list item,
+// with the same look. Rendered on the server through Vite (needs web/node_modules: npm ci).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
 const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent" });
 after(() => vite.close());
 const group = await vite.ssrLoadModule("/src/components/ui/input-group.jsx");
+const item = await vite.ssrLoadModule("/src/components/ui/item.jsx");
 
 // a stand in for the group's element: querySelector answers tag names and the control's data-slot, as the browser does
 const fakeGroup = (children) => ({
@@ -33,3 +37,31 @@ test("clicking an input group's addon focuses the group's textarea, or its input
   assert.equal(field.focused, 0, "a click on a button in the addon leaves focus with the button");
 });
 
+test("an item group is a list and each of its items a list item, with the same look", () => {
+  const html = renderToStaticMarkup(h(item.ItemGroup, { "aria-label": "Stylists" },
+    h(item.Item, { size: "sm" }, "Maria Lopez"), h(item.Item, { size: "sm" }, "Sam Patel")));
+  assert.match(html, /^<div role="list" data-slot="item-group"[^>]*aria-label="Stylists"/);
+  const rows = html.match(/<div[^>]*data-slot="item"[^>]*>/g);
+  assert.equal(rows.length, 2);
+  for (const row of rows) assert.match(row, /role="listitem"/);
+  // the look is the same: the item keeps its classes (a div, nothing added to its class)
+  const alone = renderToStaticMarkup(h(item.Item, { size: "sm" }, "Maria Lopez"));
+  assert.doesNotMatch(alone, /role=/, "an item outside a group is not a list item");
+  assert.equal(rows[0].match(/class="([^"]*)"/)[1], alone.match(/class="([^"]*)"/)[1]);
+  // a role given by the caller wins
+  assert.match(renderToStaticMarkup(h(item.ItemGroup, null, h(item.Item, { role: "option" }, "x"))), /data-slot="item"[^>]*role="option"|role="option"[^>]*data-slot="item"/);
+});
+
+test("the team step's roster (List 16) renders as a list of its people, one list item each", async () => {
+  const { TeamStep } = await vite.ssrLoadModule("/src/wizard/TeamStep.jsx");
+  const team = [{ id: "a", name: "Maria Lopez", title: "Colorist", phone: "+15125550142", email: "maria@example.com" },
+    { id: "", key: "k", name: "Sam Patel", title: "", phone: "", email: "" }];
+  const html = renderToStaticMarkup(h(TeamStep, { value: team, onChange: () => {}, config: {}, terminology: {}, saved: [team[0]], refused: null }));
+  const list = html.match(/<div role="list" data-slot="item-group"[^>]*>/);
+  assert.ok(list, "the roster is a list");
+  assert.match(list[0], /aria-label="[^"]+"/, "named by the industry's word");
+  assert.equal((html.match(/role="listitem" data-slot="item"/g) ?? []).length, 2, "one list item per person");
+  assert.match(html, /Maria Lopez/);
+  assert.match(html, /\(512\) 555 0142/);
+  assert.match(html, /New, not saved yet/);
+});
