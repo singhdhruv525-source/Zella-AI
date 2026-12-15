@@ -6,7 +6,7 @@
 // the server checks telephony.manage, the switch and the keys again, whatever this shows (UX-3).
 import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "./api";
-import { businessNumberProgress, forwardingSteps, ordersBlocked, panelNumbers } from "../admin/numberOrders";
+import { businessNumberProgress, forwardingSteps, ordersBlocked, panelNumbers, searchFailedWords } from "../admin/numberOrders";
 import { formatPhone } from "../lib/format.js";
 import { areaCodeProblem } from "./usPhone.js";
 import { isPlatformOwner } from "../lib/platformOwner.js";
@@ -78,11 +78,12 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
     callOwnerFunction("me_admin").then((m) => { if (!off) setCanOrder(isPlatformOwner(m) || Boolean(m?.permissions?.includes("telephony.manage"))); }, () => { if (!off) setCanOrder(false); });
     return () => { off = true; };
   }, []);
-  // read once, and again after an action; a reply for an earlier business or tick is dropped
+  // read once, and again after an action; a reply for an earlier business or tick is dropped. Only this business's
+  // orders, so its open purchase never drops out behind newer orders of other businesses (owner, 14 Dec 2026)
   useEffect(() => {
     if (!businessId) return undefined;
     let off = false;
-    callOwnerFunction("provider_overview").then((d) => { if (!off) setLoad({ data: d }); }, (e) => { if (!off) setLoad({ error: e.message }); });
+    callOwnerFunction("provider_overview", { businessId }).then((d) => { if (!off) setLoad({ data: d }); }, (e) => { if (!off) setLoad({ error: e.message }); });
     return () => { off = true; };
   }, [businessId, tick]);
   const reload = () => { setLoad((l) => ({ ...l, loading: true, error: "" })); setTick((t) => t + 1); };
@@ -110,7 +111,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
       if (areaNow.current !== asked) { setSearching(""); return; }
       setFound({ area: asked, rows: r.rows }); setSearching(r.rows.length ? "" : "No free numbers in that area code. Try a nearby one.");
       if (r.rows[0]) setPick(r.rows[0].e164);
-    } catch (e) { setSearching(areaNow.current === asked ? e.message : ""); }
+    } catch (e) { setSearching(areaNow.current === asked ? searchFailedWords(e) : ""); }
   }
   async function ask() {
     setBusy(true); setSaid({ text: "", tone: "" });
@@ -140,9 +141,9 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
       {askable && !blocked && canOrder === false && (
         <p className="op-muted" role="note">An admin who can manage phone numbers asks for the number here. Setup can carry on meanwhile.</p>
       )}
-      {p.canAsk && !nums.known && (nums.failed
-        ? <p className="op-error" role="alert">This business's numbers couldn't be read, so no number is offered yet. Nothing was asked. <button type="button" className="owner-secondary-button" onClick={reload}>Try again</button></p>
-        : <p className="op-muted" role="status">Checking this business's numbers…</p>)}
+      {nums.failed
+        ? <p className="op-error" role="alert">This business's numbers couldn't be read, so its number can't be confirmed here and no new one is offered. Nothing was asked. <button type="button" className="owner-secondary-button" onClick={reload}>Try again</button></p>
+        : p.canAsk && !nums.known && <p className="op-muted" role="status">Checking this business's numbers…</p>}
       {askable && !blocked && !load.loading && canOrder && (
         <div className="nop-pick">
           <div className="ao-actions">
@@ -211,9 +212,9 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
       {askable && !blocked && canOrder === false && (
         <p className="op-muted" role="note">An admin who can manage phone numbers asks for the number here. Setup can carry on meanwhile.</p>
       )}
-      {p.canAsk && !nums.known && (nums.failed
-        ? <p className="op-error" role="alert">This business's numbers couldn't be read, so no number is offered yet. Nothing was asked. <button type="button" className="owner-secondary-button" onClick={reload}>Try again</button></p>
-        : <p className="op-muted" role="status">Checking this business's numbers…</p>)}
+      {nums.failed
+        ? <p className="op-error" role="alert">This business's numbers couldn't be read, so its number can't be confirmed here and no new one is offered. Nothing was asked. <button type="button" className="owner-secondary-button" onClick={reload}>Try again</button></p>
+        : p.canAsk && !nums.known && <p className="op-muted" role="status">Checking this business's numbers…</p>}
       {askable && !blocked && !load.loading && canOrder && (
         <div className="nop-pick">
           <div className="ao-actions">

@@ -86,7 +86,10 @@ function numbers(data) {
   const extra = n.rows.length - rows.length;
   const active = rows.filter((x) => x?.status === "active").length;
   const capped = rows.length >= NUMBERS_SENT ? ` of the newest ${NUMBERS_SENT}` : "";
-  const more = extra ? `, and ${formatCount(extra)} older active number${extra === 1 ? "" : "s"}` : "";
+  // the older active numbers are read at most 20, newest first (DETAIL_LIMITS.numbers), and the newest 20 can hold some of
+  // them: with 20 or more active seen in all, there may be more, so it says at least, never all of them (CodeAnt on #832)
+  const atLeast = active + extra >= NUMBERS_SENT ? "at least " : "";
+  const more = extra ? `, and ${atLeast}${formatCount(extra)} older active number${extra === 1 ? "" : "s"}` : "";
   if (active === rows.length) return { key: "numbers", title, tone: "ok", text: `${formatCount(active)} active${capped}${more}` };
   return { key: "numbers", title, tone: active || extra ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(rows.length)} active${capped}${more}` };
 }
