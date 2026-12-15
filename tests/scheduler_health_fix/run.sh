@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # sql/zella_scheduler_health_fix.sql: puts back the tested zella_admin_scheduler_health() after the copying slip of
-# 15 Dec 2026 ("jsonb_each(v_jobs) e(k, v)" for "jsonb_each(v_intents) e(k, v)"). On an ISOLATED copy of production plus
-# the pending files before it (tests/lib/build_live.sh, tests/lib/state_before.sh); never production (QA-1).
+# 15 Dec 2026 ("jsonb_each(v_jobs) e(k, v)" for "jsonb_each(v_intents) e(k, v)"). On an ISOLATED copy of production as it
+# was just before it (tests/lib/build_live.sh, tests/lib/state_before.sh: applied, so sql/MANIFEST up to it); never
+# production (QA-1).
 # The copy is built from the files, so it has the tested version; the test first makes production's slipped version
 # from it with the same exact text change and proves its md5 is production's (1cda0f9a...).
 #   tests/scheduler_health_fix/run.sh            slipped -> fixed, run again, roll back exactly, twice, apply again,
@@ -12,7 +13,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTEST_DB:-zt_scheduler_health_fix}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
-"$REPO/tests/lib/state_before.sh" "$DB" zella_scheduler_health_fix || { echo "FAIL the pending files before this one"; exit 1; }
+"$REPO/tests/lib/state_before.sh" "$DB" zella_scheduler_health_fix || { echo "FAIL the state before this one"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | grep -v '^$' | tail -1; }
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }

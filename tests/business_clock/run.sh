@@ -14,7 +14,8 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztzf_live}
 DB=${ZTEST_DB:-ztzf_business_clock}
-# the base is production now plus the pending files before this one in the deploy order (tests/lib/state_before.sh;
+# the base is production as it was just before this file (tests/lib/state_before.sh: the file is applied, so sql/MANIFEST
+# up to it, rebuilt; a pending file would get production now plus the pending files before it;
 # deploy queue repair, 15 Dec 2026: the files this suite once applied itself are in production since)
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
@@ -23,7 +24,7 @@ fails=0; passes=0
 ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
-base() { "$REPO/tests/lib/state_before.sh" $DB zella_business_clock || { bad "the pending files before sql/zella_business_clock.sql"; echo "$passes passed, $fails failed"; exit 1; }; }
+base() { "$REPO/tests/lib/state_before.sh" $DB zella_business_clock || { bad "the state before sql/zella_business_clock.sql"; echo "$passes passed, $fails failed"; exit 1; }; }
 
 base
 M="$REPO/sql/zella_business_clock.sql"; MRB="$REPO/sql/rollback/zella_business_clock_rollback.sql"
