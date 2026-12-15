@@ -69,7 +69,7 @@ function Item({
 }) {
   const Comp = asChild ? Slot.Root : "div"
   const inGroup = React.useContext(InItemGroup)
-  return (
+  const row = (
     <Comp
       role={inGroup && !asChild ? "listitem" : undefined}
       data-slot="item"
@@ -79,6 +79,9 @@ function Item({
       {...props}
     />
   )
+  // an item rendered as a link (asChild) inside a group sits in its own list item, so the link keeps its role and the
+  // list its count (CodeAnt on pull request 840)
+  return inGroup && asChild ? <div role="listitem">{row}</div> : row
 }
 
 const itemMediaVariants = cva(

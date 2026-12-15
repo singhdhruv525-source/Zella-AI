@@ -85,6 +85,12 @@ refusals after
 keeps after
 chk "the rule's function isn't callable by signed in users or the public" \
   "$(q "select has_function_privilege('authenticated', 'public.zella_staff_member_problem(text, text, text, text)', 'execute')::text || has_function_privilege('anon', 'public.zella_staff_member_problem(text, text, text, text)', 'execute')::text")" "falsefalse"
+# a half installed rule (one of its functions missing while the save is this file's) is drift: the rollback refuses
+# and changes nothing (CodeAnt on #840); the function is renamed away and back, so nothing else is touched
+q "alter function public.zella_staff_member_problem(text, text, text, text) rename to zz_tsr_away" > /dev/null
+chk "the rollback refuses a half installed rule (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
+chk "the refused rollback changed nothing" "$(save_def)$(q "select count(*) from pg_trigger where tgname = 'zella_staff_member_rules_trg'")" "e753df1eb7b63a1bdb1354439791d8f01"
+q "alter function public.zz_tsr_away(text, text, text, text) rename to zella_staff_member_problem" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before"

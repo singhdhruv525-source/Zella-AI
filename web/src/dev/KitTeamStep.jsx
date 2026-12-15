@@ -235,7 +235,7 @@ export function KitTeamStep() {
   const noList = ["empty", "loading", "error"].includes(state);
   const busy = state === "saving";
   const people = state === "full"
-    ? Array.from({ length: 6 }, (_, i) => { const p = word.people[i % word.people.length]; return [`${p[0]} ${i + 1}`, p[1], p[2], p[3], "saved"]; })
+    ? Array.from({ length: 50 }, (_, i) => { const p = word.people[i % word.people.length]; return [`${p[0]} ${i + 1}`, p[1], p[2], p[3], "saved"]; })
     : state === "saved" ? word.people.map((p) => [...p.slice(0, 4), "saved"])
     : state === "refused" ? word.people.map((p, i) => (i === word.people.length - 1 ? [p[0], p[1], "4165550199", p[3], p[4]] : p))
     : word.people;
@@ -276,7 +276,7 @@ export function KitTeamStep() {
         </CardContent>
         {!noList && (
           <CardFooter className="tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:text-[13px] tw:text-muted-foreground">
-            <span>{state === "full" ? 50 : people.length} of 50 {many}</span>
+            <span>{people.length} of 50 {many}</span>
             {state === "full" && <span role="status" className="tw:text-foreground">The list is full at 50. Remove someone before adding another.</span>}
             <span>Removing someone switches them off when you save. Past bookings keep their name.</span>
           </CardFooter>

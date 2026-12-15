@@ -18,7 +18,10 @@ begin
   v_now := md5(pg_get_functiondef(to_regprocedure('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)')));
   v_problem := md5(pg_get_functiondef(to_regprocedure('public.zella_staff_member_problem(text, text, text, text)')));
   v_rules := md5(pg_get_functiondef(to_regprocedure('public.zella_staff_member_rules()')));
+  -- the rule's two functions are exactly this file's, or absent only while the save is still the version before it
+  -- (the file not applied, or this rollback already run); a half installed rule is drift (CodeAnt on #840)
   if v_now is null or v_now not in ('a35631a984a4d95995a3470b5c9efa78', 'e753df1eb7b63a1bdb1354439791d8f0')
+     or (v_now = 'e753df1eb7b63a1bdb1354439791d8f0' and (v_problem is null or v_rules is null))
      or coalesce(v_problem, '471bc105711ed78de2efe551e24ff4d6') <> '471bc105711ed78de2efe551e24ff4d6'
      or coalesce(v_rules, 'a6a2d32c565096403a3d24a41cb9a43d') <> 'a6a2d32c565096403a3d24a41cb9a43d' then
     raise exception 'ROLLBACK_DRIFT: the team save or the staff rule changed after zella_team_save_rules; nothing was undone';

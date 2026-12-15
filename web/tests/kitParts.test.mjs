@@ -66,6 +66,25 @@ test("an item group is a list and each of its items a list item, with the same l
   assert.match(renderToStaticMarkup(h(item.ItemGroup, null, h(item.Item, { role: "option" }, "x"))), /data-slot="item"[^>]*role="option"|role="option"[^>]*data-slot="item"/);
 });
 
+// CodeAnt on #840 (item.jsx:74): an item rendered as a link inside a group is still a list item: a list item around the
+// link, so the link keeps its own role and the list its count
+test("a linked item inside an item group sits in a list item and stays a link", () => {
+  const html = renderToStaticMarkup(h(item.ItemGroup, null,
+    h(item.Item, { asChild: true }, h("a", { href: "/staff/1" }, "Maria Lopez")), h(item.Item, null, "Sam Patel")));
+  assert.equal((html.match(/role="listitem"/g) ?? []).length, 2, "both rows are list items");
+  assert.match(html, /<div role="listitem"><a [^>]*data-slot="item"[^>]*>Maria Lopez<\/a><\/div>/);
+  assert.doesNotMatch(html, /<a [^>]*role=/, "the link keeps its own role");
+  assert.doesNotMatch(renderToStaticMarkup(h(item.Item, { asChild: true }, h("a", { href: "/x" }, "x"))), /listitem/, "a linked item outside a group is just a link");
+});
+
+// CodeAnt on #840 (KitTeamStep.jsx:237): the mock-up's full state shows the 50 it counts
+test("the team step mock-up's full list shows 50 people and counts the rows it shows", async () => {
+  const { readFileSync } = await import("node:fs");
+  const mock = readFileSync(new URL("../src/dev/KitTeamStep.jsx", import.meta.url), "utf8");
+  assert.match(mock, /state === "full"\s*\? Array\.from\(\{ length: 50 \}/);
+  assert.doesNotMatch(mock, /state === "full" \? 50 : people\.length/);
+});
+
 test("the team step's roster (List 16) renders as a list of its people, one list item each", async () => {
   const { TeamStep } = await vite.ssrLoadModule("/src/wizard/TeamStep.jsx");
   const team = [{ id: "a", name: "Maria Lopez", title: "Colorist", phone: "+15125550142", email: "maria@example.com" },
