@@ -28,3 +28,16 @@ test("the number's progress is numbered steps: a tick when done, a coral ring no
 });
 
 // More settings is gone: its settings are the Connections part (step 3 in parts, D-302; tests/step3Parts.test.mjs)
+
+// CodeAnt on #837 (NumberOrderPanel.css ~29): the file is tokens only (UX-13), so the forwarding guide's spacing, width and
+// type sizes come from web/src/styles/tokens.css, not raw pixels
+test("the forwarding guide's rules use the tokens only", () => {
+  const css = src("wizard/NumberOrderPanel.css");
+  const fwd = css.slice(css.indexOf("/* How to turn on forwarding"));
+  for (const rule of fwd.match(/\.fwd[^{]*\{[^}]*\}/g) ?? []) {
+    const body = rule.slice(rule.indexOf("{")).replace(/var\([^)]*\)/g, "").replace(/calc\([^)]*\)/g, "").replace(/\b1px solid\b/g, "");   // a hairline has no token
+    assert.doesNotMatch(body, /\d+(px|rem|em)\b/, rule);
+  }
+  assert.match(fwd, /\.fwd-steps > li > span \{[^}]*font-size: var\(--zella-text-base\)/);
+  assert.match(fwd, /\.fwd-code code \{[^}]*font-size: var\(--zella-text-md\)/);
+});
