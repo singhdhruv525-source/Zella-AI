@@ -1,7 +1,7 @@
 // Create a business, the automations step by the business's plan (owner approved mock-up create-automations, 15 Dec
 // 2026: "yes build it"; D-311). Built from the owner's shadcn UI Kit, as the mock-up: List 3 (a switch list with icon
 // tiles and a live count) grouped by the price list's packs, a Sheet to change one automation's timing, channel and how
-// the owner hears, a row for call recordings and transcripts by plan, and a card for the daily report.
+// the owner hears, a card for two way AI texting (AiTextingCard.jsx), a row for call recordings and transcripts by plan, and a card for the daily report.
 // The plan decides what can be switched on: the database answers what the plan in effect includes
 // (zella_setup_automation_plan, through owner-provision-business setup_automation_plan) and refuses anything else on
 // save (sql/zella_automation_plan_rules.sql); this screen never offers it on. The timing and channel choices are the
@@ -213,7 +213,7 @@ export function DailyReportCard({ value, onChange, timezone, showErrors }) {
 // value: the wizard's automations ({ [kind]: { enabled, settings } }); rules: the industry's own ([{ name, description,
 // enabled, notifyVia }]); report: the daily report; onPlan(info): the plan answer, so the save sends only what the plan
 // includes; refused: { automation, message } from the last save; onGoTo(stepKey): open another step
-export function AutomationsPlanStep({ businessId, value, onChange, rules = [], onRules, report, onReport, terminology, industryName, timezone, showErrors, onPlan, refused, onGoTo }) {
+export function AutomationsPlanStep({ businessId, value, onChange, rules = [], onRules, report, onReport, terminology, industryName, timezone, showErrors, onPlan, refused, onGoTo, texting }) {
   const [state, setState] = useState({ status: "loading", info: null, error: "" });
   const [tries, setTries] = useState(0);
   const [editing, setEditing] = useState(null);
@@ -326,6 +326,9 @@ export function AutomationsPlanStep({ businessId, value, onChange, rules = [], o
           Texts and calls follow each customer's consent and the contact hours in the rules. Nothing is sent while the business is still being set up.
         </CardFooter>
       </Card>
+
+      {/* two way AI texting (owner, 15 Dec 2026): its own card, read and save (AiTextingCard.jsx) */}
+      {texting?.(planName)}
 
       {plan && <Recordings rec={info?.recordings} planName={planName} onOpen={() => onGoTo?.("receptionist")} />}
 

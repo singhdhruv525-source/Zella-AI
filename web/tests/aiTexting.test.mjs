@@ -1,0 +1,41 @@
+// Two way AI texting in the automations step (owner, 15 Dec 2026): what the card says and what the save sends come from
+// the database's answer (contract v1), never from a price typed here.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { blockedLine, canSwitchOn, draftFrom, textingInput, textingTag, waitingFor } from "../src/wizard/aiTexting.js";
+
+const base = { offer: "included", enabled: false, bookingsByText: true, maxRepliesPerHour: 3, regulated: false, platformLive: false, textingReady: { registrationApproved: false, numberActive: false } };
+
+test("the badge: included, the add-on's price on the plan, added on, or not offered", () => {
+  assert.deepEqual(textingTag(base, "Apex"), { tone: "success", text: "Included in Apex" });
+  assert.deepEqual(textingTag({ ...base, offer: "addon", addonPriceMinor: 1900, addonActive: false }, "Core"), { tone: "neutral", text: "$19 a month on Core" });
+  assert.deepEqual(textingTag({ ...base, offer: "addon", addonPriceMinor: 1900, addonActive: true }, "Nova"), { tone: "success", text: "Added on" });
+  assert.equal(textingTag({ ...base, offer: "not_offered" }, "Core").text, "Not available on this plan");
+});
+
+test("it can be switched on only when the plan includes it or its add-on is active, and never for a regulated industry", () => {
+  assert.equal(canSwitchOn(base), true);
+  assert.equal(canSwitchOn({ ...base, offer: "addon", addonActive: false }), false);
+  assert.equal(canSwitchOn({ ...base, offer: "addon", addonActive: true }), true);
+  assert.equal(canSwitchOn({ ...base, regulated: true }), false);
+  assert.equal(canSwitchOn(null), false);
+  assert.equal(blockedLine({ ...base, offer: "addon", addonPriceMinor: 1900, addonActive: false }, "Core"), "Not in Core. Add it for $19 a month on the Add ons step, or choose Apex, to switch it on.");
+  assert.match(blockedLine({ ...base, regulated: true }, "Apex"), /Every text goes to the business's team/);
+  assert.equal(blockedLine(base, "Apex"), null);
+});
+
+test("it says what it waits for: texting going live, then the registration and the number", () => {
+  assert.equal(waitingFor(base), "live");
+  assert.equal(waitingFor({ ...base, platformLive: true }), "ready");
+  assert.equal(waitingFor({ ...base, platformLive: true, textingReady: { registrationApproved: true, numberActive: true } }), null);
+});
+
+test("the save sends only the three fields, only when something changed, and never on when it can't be", () => {
+  assert.equal(textingInput(base, draftFrom(base)), null);
+  assert.equal(textingInput(null, { enabled: true }), null);
+  assert.deepEqual(textingInput(base, { ...draftFrom(base), enabled: true, extra: 1 }), { enabled: true, bookingsByText: true, maxRepliesPerHour: 3 });
+  const core = { ...base, offer: "addon", addonActive: false };
+  assert.equal(textingInput(core, { ...draftFrom(core), enabled: true }), null);
+  assert.deepEqual(draftFrom({}), { enabled: false, bookingsByText: true, maxRepliesPerHour: 3 });
+  assert.equal(draftFrom({ maxRepliesPerHour: 9 }).maxRepliesPerHour, 3);
+});
