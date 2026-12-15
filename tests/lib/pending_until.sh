@@ -11,7 +11,10 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 DB=${1:?database}; UNTIL=${2:?name or --all}; FROM=${3:-}
-P=(psql -X -h "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" -p "${ZPG_PORT:-55433}" -U postgres -qtA -v ON_ERROR_STOP=1 -d "$DB")
+ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec}; ZPG_PORT=${ZPG_PORT:-55433}
+# the isolated test server and a test database only, checked before anything is applied (QA-1; CodeAnt on #838)
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtA -v ON_ERROR_STOP=1 -d "$DB")
 found=0; started=0; [ -z "$FROM" ] && started=1
 while read -r name rest; do
   [ -z "$name" ] && continue
