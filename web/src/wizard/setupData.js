@@ -289,7 +289,7 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
       detail: fallbackSaved(setup.integrations) ? setup.integrations.fallbackNumber
         : "Not saved. Where calls go when the AI receptionist can't take them (Phone and integrations)" },
     // step 3's Texting registration, when the business texts its customers and it is on this server
-    ...(setup.integrations.textsCustomers === true && textingRow(setup.textingInfo) ? [textingRow(setup.textingInfo)] : []),
+    ...(setup.integrations.textsCustomers === true && textingRow(setup.textingInfo, setup.business) ? [textingRow(setup.textingInfo, setup.business)] : []),
     { key: "integrations", title: "Spam protection", ok: true,
       detail: !setup.spamAvailable ? "Not set up on Zella Voice yet" : setup.spam.enabled ? `On, suspicious callers ${setup.spam.call_screening === "screen" ? "screened" : "flagged"}` : "Off (platform rules still apply)" },
     { key: "automations", title: "Automations", ok: true, detail: `${enabledAutomations} turned on (paused until go live)` },

@@ -91,13 +91,18 @@ export function textingStages(details, registration, business = null) {
   ];
 }
 
-// Review's Texting registration row, from what the server says (textingInfo): done once its details are saved (a request
-// status), never when they couldn't be read; null when texting registration isn't on this server
+// Review's Texting registration row, from what the server says (textingInfo) and step 1's business: done once a request
+// is waiting or approved, or a saved draft has every detail the database needs (missingTextingDetails), the same rule as
+// the step's Details collected (CodeAnt on #837); never when the details couldn't be read; null when texting
+// registration isn't on this server
 const REQUEST_WORDS = { draft: "Details saved, not asked to submit yet", waiting_approval: "Waiting for a second Zella Voice owner",
   approved_to_submit: "Approved to submit to the phone networks", declined: "Declined: change the details and ask again" };
-export function textingRow(info) {
+export function textingRow(info, business = null) {
   if (!info) return null;
   const status = info.details?.request_status;
-  return { key: "texting", title: "Texting registration", ok: !info.readFailed && Boolean(status), required: false,
-    detail: info.readFailed ? "The details couldn't be read" : REQUEST_WORDS[status] ?? "Not started" };
+  const complete = status === "draft" && missingTextingDetails(info.details, business).length === 0;
+  const ok = !info.readFailed && (["waiting_approval", "approved_to_submit"].includes(status) || complete);
+  return { key: "texting", title: "Texting registration", ok, required: false,
+    detail: info.readFailed ? "The details couldn't be read"
+      : status === "draft" && !complete ? "Details saved, some still missing" : REQUEST_WORDS[status] ?? "Not started" };
 }

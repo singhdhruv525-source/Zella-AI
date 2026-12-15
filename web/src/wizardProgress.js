@@ -133,7 +133,10 @@ export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFr
     else if (step.key === "operations" && recorded) done = dataOk && (savedKeys.has("operations") || Object.hasOwn(savedSteps, "operations") || Boolean(before && rank(before) >= rank("industry_setup")));
     // step 3's Connections and Texting registration parts: done from their own saved marker (the database records
     // connections and texting), and Texting also from its saved details, its Review row (CodeAnt nitpick on #837)
-    else if (step.key === "connections" || step.key === "texting") done = savedKeys.has(step.key) || (recorded && Object.hasOwn(savedSteps, step.key)) || (mine.length > 0 && dataOk);
+    else if (step.key === "connections") done = savedKeys.has(step.key) || (recorded && Object.hasOwn(savedSteps, step.key)) || (mine.length > 0 && dataOk);
+    // Texting registration: only from its Review row (every detail the database needs, or a request waiting or approved;
+    // textingRow), never from its saved marker alone, so it agrees with the step's Details collected (CodeAnt on #837)
+    else if (step.key === "texting") done = mine.length > 0 && dataOk;
     else if (SAVED_AT[step.key]) done = Boolean(saved) && (mine.length === 0 || dataOk);
     else done = dataOk;
     const waiting = pending && typeof pending === "object" && Object.hasOwn(pending, step.key);
