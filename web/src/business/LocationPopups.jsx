@@ -179,7 +179,8 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
         <dl className="tw:m-0 tw:grid tw:grid-cols-[auto_minmax(0,1fr)] tw:gap-x-3 tw:gap-y-2 tw:px-4 tw:py-3 tw:text-sm">
           {f.line1.trim() && f.city.trim() && <><dt className="tw:text-muted-foreground">Address</dt><dd className="tw:m-0">{f.line1.trim()}, {f.city.trim()}</dd></>}
           <dt className="tw:text-muted-foreground">Today</dt><dd className="tw:m-0">{todayText ? (todayText === "Closed" ? "Closed today" : `${todayText}${abbr ? ` ${abbr}` : ""}`) : srcState === "loading" ? "Loading" : srcState === "unavailable" ? "Couldn't load the hours" : mainOwn("hours") ? "The business's hours, not shown here" : "The business's hours"}</dd>
-          <dt className="tw:text-muted-foreground">Go live</dt><dd className="tw:m-0"><span className="tw:mb-1 tw:flex tw:gap-0.5" aria-hidden="true">{Array.from({ length: 10 }, (_, k) => <i key={k} className={cn("tw:h-1.5 tw:flex-1 tw:rounded-full", k === 0 ? "tw:bg-[var(--zella-danger)]" : "tw:bg-border")} />)}</span>0 of 10 done, next: number</dd>
+          {/* the count is the server's once it's added: a business or copied location may have checks done already (CodeAnt on pull request 816) */}
+          <dt className="tw:text-muted-foreground">Go live</dt><dd className="tw:m-0">Counted once it's added</dd>
         </dl>
       </Card>
       <div className="zp-cap"><Icon name="graphic_eq" />How a call will sound</div>

@@ -962,3 +962,11 @@ test("every test in this file has its own title", () => {
   const twice = titles.filter((t, i) => titles.indexOf(t) !== i);
   assert.deepEqual(twice, []);
 });
+
+// CodeAnt on #816: the add pop up's preview never claims a go live count it doesn't know (a business or copied location
+// may already have checks done); the count is the server's once the location is added
+test("add location preview: no made up go live count", () => {
+  const src = readFileSync(new URL("../src/business/LocationPopups.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /0 of 10 done/);
+  assert.match(src, /Go live<\/dt><dd className="tw:m-0">Counted once it's added<\/dd>/);
+});
