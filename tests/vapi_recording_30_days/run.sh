@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# sql/zella_vapi_recording_30_days.sql on an ISOLATED copy of production (tests/lib/build_live.sh) with
-# sql/zella_retention_30_days.sql applied first. Never production (QA-1). Test data only (SEC-4).
+# sql/zella_vapi_recording_30_days.sql on an ISOLATED copy of production (tests/lib/build_live.sh) with the pending
+# files before it in the deploy order applied first (tests/lib/pending_until.sh). Never production (QA-1). Test data only (SEC-4).
 # Owner, 13 Dec 2026 (D-291): no own copy of recordings; Vapi's copy is deleted at 30 days (the call_recordings period),
 # no longer after both periods; our own transcript keeps its 90 days; past 30 days the server no longer offers a
 # recording. Legal hold always wins; vapi_deletion_live stays off, so nothing is sent. The period is the business's own:
@@ -33,7 +33,11 @@ defs() { q "select md5(string_agg(x, '|' order by x)) from (
   union all select 'new:' || (to_regprocedure('public.zella_recording_period_days(uuid)') is not null) || (to_regprocedure('public.zella_recording_past_period(uuid,timestamp with time zone)') is not null)
   union all select 'mv:' || count(*) from public.zella_migration_values where migration = 'zella_vapi_recording_30_days') t"; }
 
-out=$(apply "$REPO/sql/zella_retention_30_days.sql") || { echo "FAIL zella_retention_30_days: $out"; exit 1; }
+# the pending files before it in the deploy order (zella_retention_30_days, zella_call_answered_readers, ...), as the
+# deploy meets them (tests/lib/pending_until.sh)
+"$REPO/tests/lib/pending_until.sh" "$DB" zella_vapi_recording_30_days || { echo "FAIL the pending files before this one"; exit 1; }
+# fixture: the launch gate (sql/zella_industry_launch_gate.sql) lets a business be made only in a launched industry
+q "update public.industries set launch_state = 'launched' where launch_state is distinct from 'launched'" > /dev/null || exit 1
 "${P[@]}" -d "$DB" -c "select set_config('zella.retention_switch', 'on', false);
   update public.platform_settings set value = 'true' where key = 'retention_purge_enabled';
   update public.data_retention_policies set legal_status = 'approved' where data_class in ('call_recordings', 'call_transcripts');" > /dev/null || exit 1

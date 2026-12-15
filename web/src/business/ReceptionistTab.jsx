@@ -1,9 +1,11 @@
 // One business's page, AI receptionist tab. Moved from BusinessDetails.jsx unchanged (BIZ-30); the page shell passes
 // what it worked out from business_detail. Languages are set here by the Zella Voice team (LanguagesCard); the voice
-// list follows them, so it reloads after a language save.
+// list follows them, so it reloads after a language save. The AI model card (ModelCard) is the business's own model,
+// chosen by a Zella Voice owner (owner, 14 Dec 2026, D-295).
 import { useState } from "react";
 import { VoicePanel } from "../settings/VoicePanel";
 import { LanguagesCard } from "./LanguagesCard";
+import { ModelCard } from "./ModelCard";
 import { CallersGetCard, RoutingCard } from "./ReceptionistCards";
 import { Card, Facts, Empty, label, DAYS, POLICY_LABELS } from "./shared";
 
@@ -41,6 +43,7 @@ export default function ReceptionistTab({ data, r, kb, esc, voice, term, busines
 
       <div className="zs ao-embed"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>
       <div className="zs ao-embed"><VoicePanel key={languagesSaved} businessId={businessId} /></div>
+      <div className="zs ao-embed"><ModelCard businessId={businessId} /></div>
 
       <Card title={term("services")} description={`${kb.services?.length || 0} added`} action={edit("operations")}>
         {kb.services?.length ? (

@@ -35,7 +35,7 @@
 --   zella_retention_candidates  md5(prosrc) 137b17437685034c5661ad1b7ddd33f9 -> 729da95407656d0cd3715b64aa7884f7
 --   zella_retention_auto_run    md5(prosrc) 98fe3e5396dbc437b1e4b27eab0ddfce -> 0c394263bae5701206d9a3c31f77b312
 --   zella_get_call_recording    md5(prosrc) d90f8af52715cb3f6c817bc5932e9ef4 -> a2341f7b659aa908bec6d0cce6d6bfb1
---   calls_view                  md5(pg_get_viewdef) c989772614930589957e2a0196ef9e22 -> f4639c304f716753d0a565daad66e4fa
+--   calls_view                  md5(pg_get_viewdef) 982045c8236a407b76eebbf03dbfe8c8 (after zella_call_answered_readers) -> d97d6aaa1c3e7304948e2e4d3302f3f7
 -- The earlier view text is kept in zella_migration_values for the rollback.
 begin;
 do $$ begin
@@ -48,8 +48,8 @@ set local search_path = public;
 
 do $$
 declare
-  c_view_src constant text := 'c989772614930589957e2a0196ef9e22';
-  c_view_tgt constant text := 'f4639c304f716753d0a565daad66e4fa';
+  c_view_src constant text := '982045c8236a407b76eebbf03dbfe8c8';
+  c_view_tgt constant text := 'd97d6aaa1c3e7304948e2e4d3302f3f7';
   c_view_old constant text := $s$WHEN zella_can_read_call_content(business_id) THEN recording_url$s$;
   c_view_new constant text := $t$WHEN zella_can_read_call_content(business_id) AND NOT zella_recording_past_period(business_id, COALESCE(ended_at, created_at)) THEN recording_url$t$;
   c_period_md5 constant text := '5188d5f773aa693272b0d03b69bd0dee';

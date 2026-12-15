@@ -1,0 +1,3 @@
+# Owner, 14 Dec 2026 (D-303): step 3's Texting registration details and the second owner's decision. Deploy together
+# with owner-provision-business (the save and setup_load's texting read).
+sql: sql/zella_texting_details.sql
