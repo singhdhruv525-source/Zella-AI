@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# sql/zella_ai_texting.sql: two way AI texting, the server rules (architecture §14.3). On an ISOLATED copy of production
+# plus the pending files before it (tests/lib/build_live.sh, tests/lib/pending_until.sh); never production (QA-1). No
+# provider is called and nothing is texted: the switches are turned on only inside this throwaway database.
+#   tests/ai_texting/run.sh            apply, every rule, cross business and wrong role, run again, exact rollback
+#   BEFORE=1 tests/ai_texting/run.sh   the checks without the file (every one must fail)
+set -uo pipefail
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTEST_DB:-zt_ai_texting}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+"$REPO/tests/lib/pending_until.sh" "$DB" zella_ai_texting || { echo "FAIL the pending files before this one"; exit 1; }
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\|WARNING\| *\^\)' | grep -v '^$' | tail -1; }
+# as <user> <sql>: signed in as that user (two step sign in done), role authenticated, rolled back afterwards
+as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+set local role authenticated; $2; rollback;" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\|ROLLBACK\|SET\|BEGIN\)' | grep -v '^$' | tail -1; }
+passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+t() { local name=$1 want=$2 got=$3; [ "$got" = "$want" ] && ok "$name" || bad "$name: wanted '$want', got '$got'"; }
+F="$REPO/sql/zella_ai_texting.sql"; RB="$REPO/sql/rollback/zella_ai_texting_rollback.sql"
+SNAP() { "${P[@]}" -f "$REPO/tests/release_rehearsal/schema.sql" | md5sum | cut -c1-32; }
+
+OWN=a7000000-0000-0000-0000-000000000001; RO=a7000000-0000-0000-0000-000000000002
+AO=a7000000-0000-0000-0000-000000000003; AS=a7000000-0000-0000-0000-000000000004; BO=a7000000-0000-0000-0000-000000000005
+A=b7000000-0000-0000-0000-00000000000a; B=b7000000-0000-0000-0000-00000000000b; C=b7000000-0000-0000-0000-00000000000c
+D=b7000000-0000-0000-0000-00000000000d; E=b7000000-0000-0000-0000-00000000000e; R=b7000000-0000-0000-0000-00000000000f
+N=b7000000-0000-0000-0000-000000000010
+IND=c7000000-0000-0000-0000-000000000001; IREG=c7000000-0000-0000-0000-000000000002
+REQ=d7000000-0000-0000-0000-000000000001
+CV=$(q "select version from public.pricing_catalog_versions where is_current")
+
+# fixtures: the price list's ai_texting rows (as the owner's v12 carries them, D-(pending)) are written into the current
+# version of this throwaway copy; the frozen-version trigger is bypassed for this fixture only
+"${P[@]}" -c "set session_replication_role = replica;
+   insert into public.pricing_addons (catalog_version, addon_code, kind, name, sort_order, price_cents, currency, billing)
+   values ('$CV', 'ai_texting', 'service', 'Two way AI texting', 999, 1900, 'USD', 'monthly') on conflict do nothing;
+   insert into public.pricing_addon_plans (catalog_version, addon_code, plan_code, availability, price_cents, max_quantity) values
+     ('$CV', 'ai_texting', 'plan_core', 'price', 1900, 1), ('$CV', 'ai_texting', 'plan_nova', 'price', 1900, 1),
+     ('$CV', 'ai_texting', 'plan_apex', 'included', null, null), ('$CV', 'ai_texting', 'plan_custom', 'contract', null, null) on conflict do nothing" > /dev/null
+"${P[@]}" -c "insert into auth.users (id, email, invited_at) values ('$OWN', 'owner@zella.test', now()), ('$RO', 'readonly@zella.test', now()),
+     ('$AO', 'owner@a.test', now()), ('$AS', 'staff@a.test', now()), ('$BO', 'owner@b.test', now());
+   insert into public.platform_admins (user_id, role, is_active) values ('$OWN', 'zella_owner', true), ('$RO', 'read_only_admin', true);
+   insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'businesses.view') on conflict do nothing;
+   insert into public.industries (id, name, slug, is_active, regulated, launch_state) values ('$IND', 'Test Salons', 'zt-salons', true, false, 'launched'), ('$IREG', 'Test Dental', 'zt-dental', true, true, 'launched');
+   insert into public.businesses (id, name, timezone, industry_id, onboarding_status) values
+     ('$A', 'A Test Salon', 'America/New_York', '$IND', 'active'), ('$B', 'B Test Plumbing', 'America/New_York', '$IND', 'active'),
+     ('$C', 'C Test Spa', 'America/New_York', '$IND', 'active'), ('$D', 'D Test Custom', 'America/New_York', '$IND', 'active'),
+     ('$E', 'E Test Custom', 'America/New_York', '$IND', 'active'), ('$R', 'R Test Dental', 'America/New_York', '$IREG', 'active'),
+     ('$N', 'N Test New', 'America/New_York', '$IND', 'started');
+   insert into public.profiles (id) values ('$AO'), ('$AS'), ('$BO') on conflict do nothing;
+   insert into public.business_members (business_id, user_id, role, status) values ('$A', '$AO', 'owner', 'active'), ('$A', '$AS', 'staff', 'active'), ('$B', '$BO', 'owner', 'active');
+   insert into public.custom_plan_requests (id, business_id, plan_values, idempotency_key, values_hash, request_hash, requested_by, status)
+     values ('$REQ', '$E', '{\"tier\": \"custom\", \"ai_texting\": true}', 'zt-req-e', 'h', 'h', '$OWN', 'approved')" > /dev/null || { echo "setup failed"; exit 1; }
+plan() { q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash, catalog_version)
+   values ('$1', coalesce((select max(version) from public.business_plans where business_id = '$1'), 0) + 1, '$2', 'monthly', 0, 0, 0, 0, 1, 1, 1, '{en}', '$3', 'h', '$CV') returning ai_texting" | head -1; }
+cust() { q "insert into public.customers (business_id, first_name, phone) values ('$1', 'Casey', '$2') returning id" | head -1; }
+
+checks() {
+  # --- who may have it -------------------------------------------------------------------------------------------
+  plan $A apex zt-plan-a >/dev/null; plan $B core zt-plan-b >/dev/null; plan $C nova zt-plan-c >/dev/null; plan $D custom zt-plan-d >/dev/null; plan $R apex zt-plan-r >/dev/null
+  t "a Custom plan made from an approved request takes its ai_texting choice" t "$(plan $E custom "custom:$REQ")"
+  t "a Core plan row never carries ai_texting" f "$(q "select ai_texting from public.business_plans where business_id = '$B'")"
+  q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status) values ('$C', '$CV', 'ai_texting', 1, 'chosen')" > /dev/null
+  L() { q "select public.zella_setup_load_ai_texting('$OWN', '$1') ->> '$2'"; }
+  t "Apex: included" included "$(L $A offer)"
+  t "Core without the add-on: add-on offered" addon "$(L $B offer)"
+  t "Core: the add-on price comes from the price list" 1900 "$(L $B addonPriceMinor)"
+  t "Nova with the add-on chosen: add-on, active" "addon true" "$(L $C offer) $(L $C addonActive)"
+  t "Custom without it in its plan" custom_not_included "$(L $D offer)"
+  t "Custom with it in its plan" included "$(L $E offer)"
+  t "no plan yet: not offered" not_offered "$(L $N offer)"
+  t "the platform switch reads off" false "$(L $A platformLive)"
+  t "the evaluation refuses ai_texting on Core" t "$(q "select (public.zella_plan_evaluate_internal('{\"tier\": \"core\", \"billing_interval\": \"monthly\", \"ai_texting\": true}') -> 'errors') ? 'ai_texting'")"
+  t "the evaluation keeps a Custom plan's choice" true "$(q "select public.zella_plan_evaluate_internal('{\"tier\": \"custom\", \"billing_interval\": \"monthly\", \"ai_texting\": true}') #>> '{values,ai_texting}'")"
+  # --- the setup save ---------------------------------------------------------------------------------------------
+  S() { q "select public.zella_setup_save_ai_texting('${3:-$OWN}', '$1', '$2'::jsonb, '{}'::jsonb) ->> 'enabled'"; }
+  t "Core without the add-on can't turn it on" PLAN_NOT_INCLUDED "$(S $B '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
+  t "Custom without it can't turn it on" PLAN_NOT_INCLUDED "$(S $D '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
+  t "a regulated industry can't turn it on" REGULATED_STAFF_ONLY "$(S $R '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
+  t "off can always be saved" false "$(S $B '{"enabled": false, "bookingsByText": false, "maxRepliesPerHour": 2}')"
+  t "Nova with the add-on turns it on" true "$(S $C '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
+  t "Custom with it turns it on" true "$(S $E '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
+  t "Apex turns it on" true "$(S $A '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 1}')"
+  for bad_in in '{"enabled": true}' '{"enabled": "yes", "bookingsByText": true, "maxRepliesPerHour": 3}' '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 6}' \
+                '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 2.5}' '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3, "businessId": "x"}' '[]'; do
+    t "refused input $bad_in" INVALID_INPUT "$(S $A "$bad_in")"
+  done
+  t "an unknown business" NOT_FOUND "$(S b7000000-0000-0000-0000-0000000000ff '{"enabled": false, "bookingsByText": true, "maxRepliesPerHour": 3}')"
+  t "an admin without businesses.manage" NOT_ALLOWED "$(S $A '{"enabled": false, "bookingsByText": true, "maxRepliesPerHour": 3}' $RO)"
+  t "the load needs the same admin" NOT_ALLOWED "$(q "select public.zella_setup_load_ai_texting('$RO', '$A')")"
+  t "each change is audited with before and after" "1 1" "$(q "select count(*) || ' ' || coalesce(max(new_data ->> 'maxRepliesPerHour'), '') from public.audit_logs where business_id = '$A' and action = 'ai_texting.settings_updated'")"
+  # --- who can call and read what (TEN-7, SEC-7) ---------------------------------------------------------------------
+  t "a signed in user can't run the setup save" permission \
+    "$(as $AO "select public.zella_setup_save_ai_texting('$AO', '$A', '{}'::jsonb, '{}'::jsonb)")"
+  t "a signed in user can't claim work" permission "$(as $AO "select public.zella_ai_text_claim(5)")"
+  t "the business's owner reads its settings" 1 "$(as $AO "select count(*) from public.business_ai_texting")"
+  t "another business's owner reads none of them" 0 "$(as $BO "select count(*) from public.business_ai_texting where business_id = '$A'")"
+  t "staff don't read the settings" 0 "$(as $AS "select count(*) from public.business_ai_texting")"
+  t "a signed in user can't write the settings" permission \
+    "$(as $AO "update public.business_ai_texting set max_replies_per_hour = 5")"
+  # --- an inbound text becomes one work item ------------------------------------------------------------------------
+  CA=$(cust $A +15555550120); CB=$(cust $B +15555550121); CC=$(cust $C +15555550122); CR=$(cust $R +15555550123)
+  IN() { q "select public.zella_handle_inbound_sms_keyword('$1', '$2', '$3') ->> 'action'" >/dev/null; }
+  ITEMS() { q "select count(*) from public.ai_text_replies where business_id = '$1'"; }
+  IN $A +15555550120 "Hi, can I come in on Tuesday?"
+  t "a text to a business with it on makes one work item" 1 "$(ITEMS $A)"
+  t "it is threaded into a text conversation the AI owns" "sms true 1" "$(q "select c.channel || ' ' || c.ai_handled || ' ' || (select count(*) from public.conversation_messages m where m.conversation_id = c.id and m.sender_type = 'customer') from public.conversations c where c.business_id = '$A'")"
+  t "the inbound text is linked to the conversation" 1 "$(q "select count(*) from public.sms_messages s join public.ai_text_replies r on r.inbound_sms_id = s.id and s.conversation_id = r.conversation_id where s.business_id = '$A'")"
+  IN $B +15555550121 "Is the shop open Sunday?"
+  t "a business with it off: no work item" 0 "$(ITEMS $B)"
+  IN $A +15555550199 "Who is this?"
+  t "an unknown number: no work item (the team is told as before)" 1 "$(ITEMS $A)"
+  IN $C +15555550122 "STOP"
+  t "STOP never reaches the AI" 0 "$(ITEMS $C)"
+  t "STOP still opts out at once" f "$(q "select public.zella_can_contact('$C', '$CC', 'sms', 'transactional')")"
+  IN $C +15555550122 "HELP"; t "HELP never reaches the AI" 0 "$(ITEMS $C)"
+  t "a second item for the same inbound text is refused (one reply per text)" ai_text_replies_one_per_inbound \
+    "$("${P[@]}" -c "insert into public.ai_text_replies (business_id, conversation_id, inbound_sms_id, customer_id) select business_id, conversation_id, inbound_sms_id, customer_id from public.ai_text_replies where business_id = '$A' limit 1" 2>&1 | grep -o 'ai_text_replies_one_per_inbound' | head -1)"
+  SB=$(q "select id from public.sms_messages where business_id = '$B' and direction = 'inbound' limit 1")
+  t "an item can't point at another business's conversation" ai_text_replies_conversation_same_biz \
+    "$("${P[@]}" -c "insert into public.ai_text_replies (business_id, conversation_id, inbound_sms_id) select '$B', conversation_id, '$SB' from public.ai_text_replies where business_id = '$A' limit 1" 2>&1 | grep -o 'ai_text_replies_[a-z_]*same_biz' | head -1)"
+  # --- the claim decides (switches, readiness, ownership) -------------------------------------------------------------
+  CL() { q "select public.zella_ai_text_claim(10)" >/dev/null; }
+  ST() { q "select status || ' ' || coalesce(reason, '') from public.ai_text_replies where business_id = '$1' order by created_at desc limit 1"; }
+  CL; t "no own number yet: a dry run with the reason" "dry_run no_own_number" "$(ST $A)"
+  q "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15555550101', 'active'), ('$E', '+15555550105', 'active');
+     insert into public.texting_registrations (business_id, status, approved_at) values ('$A', 'approved', now()), ('$E', 'approved', now())" > /dev/null
+  IN $A +15555550120 "Tuesday at 3 works?"; CL
+  t "AI texting off: a dry run with the reason (nothing sent)" "dry_run ai_texting_off" "$(ST $A)"
+  q "update public.platform_settings set value = 'true' where key = 'ai_texting_live'" > /dev/null
+  IN $A +15555550120 "Or Wednesday?"; CL
+  t "texting off: a dry run with the reason" "dry_run texting_off" "$(ST $A)"
+  t "no text was queued while either switch was off" 0 "$(q "select count(*) from public.sms_messages where business_id = '$A' and direction = 'outbound'")"
+  q "insert into public.platform_settings (key, value) values ('sms_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+  IN $A +15555550120 "Wednesday at 10?"
+  ENV=$(q "select public.zella_ai_text_claim(10)")
+  I1=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'itemId'"); T1=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'claimToken'")
+  t "both switches on and ready: claimed for the AI" "claimed " "$(ST $A)"
+  t "the envelope carries the text and the first name" "Wednesday at 10? Casey" "$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'inboundText'") $(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'customerFirstName'")"
+  t "the envelope carries no phone number" f "$(q "select '$ENV' like '%5555550120%'")"
+  # --- tools are bound to the claimed item ----------------------------------------------------------------------------
+  t "a wrong claim token is refused" CLAIM_INVALID "$(q "select public.zella_ai_text_tool('$I1', gen_random_uuid(), 'booking', 'availability', '{}'::jsonb)")"
+  t "an unknown tool is refused" BAD_TOOL "$(q "select public.zella_ai_text_tool('$I1', '$T1', 'transfer', 'call', '{}'::jsonb)")"
+  q "update public.business_ai_texting set bookings_by_text = false where business_id = '$A'" > /dev/null
+  t "bookings by text off: booking is refused and logged" "not_allowed 1" \
+    "$(q "select public.zella_ai_text_tool('$I1', '$T1', 'booking', 'book', '{\"start\": \"2030-01-01T15:00:00Z\"}'::jsonb) ->> 'status'") $(q "select jsonb_array_length(tool_log) from public.ai_text_replies where id = '$I1'")"
+  q "update public.business_ai_texting set bookings_by_text = true where business_id = '$A'" > /dev/null
+  t "a reply that says a booking changed without the backend confirming is refused" BOOKING_NOT_CONFIRMED \
+    "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"reply\", \"text\": \"You are booked.\", \"bookingChanged\": true}'::jsonb)")"
+  t "a bad outcome is refused" INVALID_INPUT "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"reply\", \"text\": 7}'::jsonb)")"
+  t "a reply is queued" queued "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"reply\", \"text\": \"Wednesday at 10 is open. Shall I book it?\"}'::jsonb) ->> 'result'")"
+  t "exactly one text, queued, from the conversation, with the stop line" "1 queued true" \
+    "$(q "select count(*) || ' ' || max(status) || ' ' || bool_and(message_body like '%STOP%') from public.sms_messages where business_id = '$A' and direction = 'outbound'")"
+  t "the AI's message is in the conversation" 1 "$(q "select count(*) from public.conversation_messages where business_id = '$A' and sender_type = 'ai'")"
+  t "the reply is metered once" 1 "$(q "select count(*) from public.usage_records where business_id = '$A' and usage_type = 'ai_text_reply'")"
+  t "a second report with the same token is refused" CLAIM_INVALID "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"reply\", \"text\": \"Again\"}'::jsonb)")"
+  # --- the reply cap hands over (REQ-MSG-42) --------------------------------------------------------------------------
+  IN $A +15555550120 "Yes please"; CL
+  t "past the hourly cap: handed to the team" "handed_over reply_limit" "$(ST $A)"
+  t "the conversation is now the team's" f "$(q "select ai_handled from public.conversations where business_id = '$A'")"
+  t "the team got a notification record" 1 "$(q "select count(*) from public.staff_notifications where business_id = '$A' and kind = 'ai_texting_handover'")"
+  IN $A +15555550120 "Hello?"; CL
+  t "the team owns it: the AI stays silent" "skipped team_owns_conversation" "$(ST $A)"
+  # --- Custom business E: handover, takeover during work, failures --------------------------------------------------
+  CE=$(cust $E +15555550125)
+  IN $E +15555550125 "This is the third time, I am furious"
+  ENV=$(q "select public.zella_ai_text_claim(10)"); I2=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'itemId'"); T2=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'claimToken'")
+  t "another business's token can't report this item" CLAIM_INVALID "$(q "select public.zella_ai_text_report('$I2', '$T1', '{\"kind\": \"failed\"}'::jsonb)")"
+  t "an upset customer is handed over" handed_over "$(q "select public.zella_ai_text_report('$I2', '$T2', '{\"kind\": \"handover\", \"reason\": \"angry\", \"note\": \"Third complaint about the same booking.\"}'::jsonb) ->> 'result'")"
+  t "high priority, the team's, with the note" "high false Third complaint about the same booking." \
+    "$(q "select c.priority || ' ' || c.ai_handled || ' ' || r.handover_note from public.conversations c join public.ai_text_replies r on r.conversation_id = c.id where r.id = '$I2'")"
+  q "update public.conversations set ai_handled = true, handover_at = null where business_id = '$E'" > /dev/null   # handed back (zella_inbox_handover(.., true))
+  IN $E +15555550125 "Sorry, can I move my visit?"
+  ENV=$(q "select public.zella_ai_text_claim(10)"); I3=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'itemId'"); T3=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'claimToken'")
+  q "update public.conversations set ai_handled = false, handover_at = now() where business_id = '$E'" > /dev/null   # a team member took over meanwhile
+  t "a takeover during the work wins: nothing is texted" "skipped 0" \
+    "$(q "select public.zella_ai_text_report('$I3', '$T3', '{\"kind\": \"reply\", \"text\": \"Sure.\"}'::jsonb) ->> 'result'") $(q "select count(*) from public.sms_messages where business_id = '$E' and direction = 'outbound'")"
+  q "update public.conversations set ai_handled = true, handover_at = null where business_id = '$E'" > /dev/null
+  IN $E +15555550125 "Are you there?"
+  ENV=$(q "select public.zella_ai_text_claim(10)"); I4=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'itemId'"); T4=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'claimToken'")
+  t "a failure is retried later" "retry pending" "$(q "select public.zella_ai_text_report('$I4', '$T4', '{\"kind\": \"failed\"}'::jsonb) ->> 'result'") $(q "select status from public.ai_text_replies where id = '$I4'")"
+  q "update public.ai_text_replies set attempts = max_attempts, status = 'claimed', claim_token = gen_random_uuid(), claim_expires_at = now() - interval '1 second' where id = '$I4'" > /dev/null; CL
+  t "a timed out claim with no tries left is a dead letter with an alert" "dead_letter 1" \
+    "$(q "select status from public.ai_text_replies where id = '$I4'") $(q "select count(*) from public.platform_alerts where business_id = '$E' and kind = 'ai_text_dead_letter'")"
+  # --- opt-out after the text arrived, a keyword rule, regulated, message only --------------------------------------
+  IN $E +15555550125 "One more question"
+  q "update public.customers set do_not_sms = true where id = '$CE'" > /dev/null; CL
+  t "opted out before the claim: skipped" "skipped opted_out" "$(ST $E)"
+  q "update public.customers set do_not_sms = false where id = '$CE'" > /dev/null
+  IN $E +15555550125 "Thanks"
+  q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, max_attempts) values ('$E', '$CE', 'reply_after_hours', 'sms', now(), 2)" > /dev/null; CL
+  t "a keyword rule already answered: skipped (one reply only)" "skipped keyword_rule_replied" "$(ST $E)"
+  q "insert into public.business_ai_texting (business_id, enabled) values ('$R', true)" > /dev/null
+  IN $R +15555550123 "Can you tell me about my results?"; CL
+  t "a regulated industry: always the team" "handed_over regulated_industry" "$(ST $R)"
+  q "insert into public.business_message_only (business_id, reason, set_by) values ('$E', 'test', '$OWN') on conflict do nothing" > /dev/null 2>&1
+  if [ "$(q "select public.zella_message_only('$E')")" = t ]; then
+    IN $E +15555550125 "Last one"; CL; t "message only mode: skipped" "skipped message_only" "$(ST $E)"
+  else bad "could not put E in message only mode for the check"; fi
+  # --- a typed inbox reply still works as before (one text path) ------------------------------------------------------
+  q "insert into public.business_members (business_id, user_id, role, status) values ('$E', '$AO', 'staff', 'active')" > /dev/null
+  t "a typed inbox reply is queued through the same path" queued \
+    "$(as $AO "select public.zella_inbox_reply((select id from public.conversations where business_id = '$E' limit 1), 'We will call you today.')")"
+}
+
+if [ "${BEFORE:-}" = 1 ]; then
+  checks; echo "$passes passed, $fails failed (before the file: the checks must fail)"; [ $passes -le 6 ]; exit $?
+fi
+before=$(SNAP)
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
+after=$(SNAP)
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(SNAP)" = "$after" ] && ok "a second run changes nothing (DB-2)" || bad "second run"
+t "the switch exists, off, in the switch list" "false 1" "$(q "select value::text from public.platform_settings where key = 'ai_texting_live'") $(q "select count(*) from public.live_switch_catalog where key = 'ai_texting_live'")"
+t "the API roles can't turn the switch on directly" SECOND_PERSON_REQUIRED "$(q "set role service_role; update public.platform_settings set value = 'true' where key = 'ai_texting_live'")"
+t "row security is on for both tables, with the two step sign in policy" 4 \
+  "$(q "select count(*) from pg_class c join pg_policy p on p.polrelid = c.oid where c.relname in ('business_ai_texting', 'ai_text_replies') and c.relrowsecurity and p.polname in ('zella_mfa_required', 'business_ai_texting_read', 'ai_text_replies_read')")"
+checks
+# the rollback: refuses while work items or switched on settings exist, then exact
+fp=$(SNAP)
+t "the rollback refuses while work items exist, nothing changed" "ROLLBACK_DRIFT $fp" "$(q "$(cat "$RB")") $(SNAP)"
+"${P[@]}" -c "delete from public.ai_text_replies; update public.business_ai_texting set enabled = false; update public.platform_settings set value = 'false' where key = 'ai_texting_live';
+  delete from public.business_plans where tier = 'custom' and ai_texting" > /dev/null 2>&1 || bad "clearing the test rows"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(SNAP)" = "$before" ] && ok "the rollback puts every schema item back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(SNAP)" = "$before" ] && ok "the rollback runs twice" || bad "second rollback"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(SNAP)" = "$after" ] && ok "applies again after the rollback" || bad "re-apply"
+"${P[@]}" -c "create or replace function public.zella_ai_text_claim(p_limit integer default 10) returns jsonb language sql as 'select null::jsonb'" > /dev/null
+drift=$(SNAP)
+t "the rollback refuses a changed function, nothing changed" "ROLLBACK_DRIFT $drift" "$(q "$(cat "$RB")") $(SNAP)"
+t "the file refuses a changed function, nothing changed" "VERSION_MISMATCH $drift" "$(q "$(cat "$F")") $(SNAP)"
+echo "$passes passed, $fails failed"; [ $fails = 0 ]
