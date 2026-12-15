@@ -85,12 +85,15 @@ test("the repository's folder keeps the old deploy-order.txt order for every fil
     // superseded by production's zella_staff_invite_resend (D-199); owner, 15 Dec 2026 (deploy queue repair, #838)
     zella_invitation_resend_authorization: "sql/zella_invitation_resend_authorization.sql",
   };
+  // every retired file, whether or not it is still in the old fixture's list: never back in the order, never applied,
+  // and gone from sql/ (restoring the order entry with the file is refused too; CodeAnt on #841)
+  for (const [n, file] of Object.entries(RETIRED)) {
+    assert.equal(outNames.includes(n), false, `${n} is retired but back in the deploy order`);
+    assert.equal(existsSync(join(REPO, file)), false, `${n} is retired but ${file} is still there`);
+    assert.doesNotMatch(manifest, new RegExp(`^${n}\\b`, "m"), `${n} is retired but listed as applied`);
+  }
   for (const n of gone) {
-    if (n in RETIRED) {
-      assert.equal(existsSync(join(REPO, RETIRED[n])), false, `${n} is retired but ${RETIRED[n]} is still there`);
-      assert.doesNotMatch(manifest, new RegExp(`^${n}\\b`, "m"), `${n} is retired but listed as applied`);
-      continue;
-    }
+    if (n in RETIRED) continue;
     assert.match(manifest, new RegExp(`^${n}\\b`, "m"), `${n} left the order without being applied`);
   }
 });
