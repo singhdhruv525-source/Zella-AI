@@ -6,7 +6,7 @@ import { Pill } from "../OwnerOverview";
 import { Card } from "./shared";
 import { actThenRead, doneText, failedText, textingProfileView } from "./textingProfile.js";
 
-export default function TextingProfileCard({ businessId, manage }) {
+export default function TextingProfileCard({ businessId, manage, business }) {
   const [p, setP] = useState(undefined);
   const [readAt, setReadAt] = useState(0);
   const [tick, setTick] = useState(0);
@@ -24,7 +24,7 @@ export default function TextingProfileCard({ businessId, manage }) {
   useEffect(() => { current.current = businessId; return () => { current.current = null; }; }, [businessId]);
   useEffect(() => { read(); }, [read, tick]);
   if (p === undefined) return <Card title="Texting"><p className="op-muted" role="status">Checking the texting profile…</p></Card>;
-  const v = textingProfileView(p, { manage, now: readAt });
+  const v = textingProfileView(p, { manage, now: readAt, business });
   async function make() {
     setSaid("");
     const attach = v.action === "Put numbers on the profile";

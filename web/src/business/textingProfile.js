@@ -10,9 +10,16 @@ function blockedBy(p) {
   if (p.orders_on === false) return "Number orders are switched off. A Zella Voice owner switches them on in Platform settings; until then nothing is sent to Telnyx.";
   return null;
 }
+// The claim refuses a canceled business (BUSINESS_CLOSED) and a suspended one (BUSINESS_NOT_AVAILABLE), so making the
+// profile is never offered there (CodeAnt on #823). Putting numbers on a ready profile isn't refused by it, so it stays.
+function closedFor(b) {
+  if (b?.cancelled_at) return "This business is canceled, so its messaging profile can't be made.";
+  if (b?.suspended_at) return "This business is suspended, so its messaging profile can't be made until it is back.";
+  return null;
+}
 export function textingProfileView(p, opts = {}) {
   const v = view(p, opts);
-  const why = v.action && p ? blockedBy(p) : null;
+  const why = v.action && p ? blockedBy(p) ?? (v.action !== "Put numbers on the profile" ? closedFor(opts.business) : null) : null;
   return why ? { ...v, action: null, blocked: why } : v;
 }
 function view(p, { manage = false, now = 0 } = {}) {

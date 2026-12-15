@@ -131,3 +131,31 @@ test("a make Telnyx never answered says to try again in 5 minutes", () => {
   const lost = "Telnyx didn't answer in time and may still be making this business's messaging profile. Try again in 5 minutes: it finds the profile if Telnyx made it, and never makes a second one.";
   assert.equal(doneText({ status: "creating", error: lost }, false), lost);
 });
+
+// CodeAnt on #823 (PhoneTab.jsx:70): the claim refuses a canceled business (BUSINESS_CLOSED) and a suspended one
+// (BUSINESS_NOT_AVAILABLE), so the card never offers making the profile there and says why. Putting numbers on a ready
+// profile isn't refused by the claim, so it stays
+test("a canceled or suspended business is never offered making its profile, and the card says why", () => {
+  for (const status of ["none", "failed"]) {
+    const c = textingProfileView({ status, error: "x" }, { manage: true, business: { cancelled_at: "2026-12-01T00:00:00Z" } });
+    assert.equal(c.action, null); assert.match(c.blocked, /canceled/);
+    const s = textingProfileView({ status, error: "x" }, { manage: true, business: { suspended_at: "2026-12-01T00:00:00Z" } });
+    assert.equal(s.action, null); assert.match(s.blocked, /suspended/);
+  }
+  const stale = textingProfileView({ status: "creating", updated_at: "2026-12-01T00:00:00Z" }, { manage: true, now: Date.parse("2026-12-02T00:00:00Z"), business: { suspended_at: "2026-12-01T00:00:00Z" } });
+  assert.equal(stale.action, null);
+  // a canceled business that is also suspended is said as canceled
+  assert.match(textingProfileView({ status: "none" }, { manage: true, business: { cancelled_at: "x", suspended_at: "y" } }).blocked, /canceled/);
+  const ready = textingProfileView({ status: "ready", numbers_on_profile: 0, numbers_active: 1 }, { manage: true, business: { suspended_at: "x" } });
+  assert.equal(ready.action, "Put numbers on the profile");
+  assert.equal(textingProfileView({ status: "none" }, { manage: true, business: {} }).action, "Create messaging profile");
+});
+
+test("the Phone tab gives the Texting card the business, so it knows when making is refused", async () => {
+  const { readFileSync } = await import("node:fs");
+  const tab = readFileSync(new URL("../src/business/PhoneTab.jsx", import.meta.url), "utf8");
+  const card = readFileSync(new URL("../src/business/TextingProfileCard.jsx", import.meta.url), "utf8");
+  assert.match(tab, /<TextingProfileCard businessId=\{businessId\} business=\{b\}/);
+  assert.match(tab, /export default function PhoneTab\(\{[^}]*\bb\b/);
+  assert.match(card, /textingProfileView\(p, \{ manage, now: readAt, business \}\)/);
+});

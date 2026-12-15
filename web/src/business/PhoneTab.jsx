@@ -35,7 +35,7 @@ export function ConnectionsCard({ connections }) {
   );
 }
 
-export default function PhoneTab({ data, setupData, phone, esc, can, businessId, edit = () => null }) {
+export default function PhoneTab({ data, b, setupData, phone, esc, can, businessId, edit = () => null }) {
   return (
     <div className="op-stack">
       <Card title="Setup choices" description="What the business asked for during setup." action={edit("integrations")}>
@@ -67,7 +67,7 @@ export default function PhoneTab({ data, setupData, phone, esc, can, businessId,
       <NumbersCard numbers={data.numbers} canAssign={can?.("telephony.manage")} businessId={businessId} fallback={esc ? esc.fallback_number ?? "" : undefined} />
       {esc && !data.numbers && <p className="op-muted">Fallback number, where calls go when the AI receptionist can't take them: {esc.fallback_number || "not set"}.</p>}
       <ConnectionsCard connections={data.connections} />
-      <TextingProfileCard businessId={businessId} manage={can?.("telephony.manage")} />
+      <TextingProfileCard businessId={businessId} business={b} manage={can?.("telephony.manage")} />
       {data.integrations.length > 0 && (
         <Card title="Other provider records" description="Store and other provider connections recorded for this business. Numbers, calendars and lead sources are checked above.">
         <div className="owner-table-wrap" tabIndex={0}>
