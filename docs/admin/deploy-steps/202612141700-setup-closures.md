@@ -10,7 +10,9 @@ hours with breaks (`cleanHours`); deploy it in the same window, after the databa
 
 1. Before (read only): the two members' functions are the versions this file was written against:
    `select md5(pg_get_functiondef('public.zella_add_business_closure(uuid,date,date,text,time,time)'::regprocedure)), md5(pg_get_functiondef('public.zella_delete_business_closure(uuid)'::regprocedure));`
-   gives `f11db8217743a29ff1892c6dbf9ea6b9`, `95d41f0d14420b6890103e3d907d91ed` (read on production, 14 Dec 2026).
+   gives `ed6cfe5082aa4d29542120f3b367eafa`, `95d41f0d14420b6890103e3d907d91ed`: production's member functions after
+   `sql/zella_business_clock.sql` (applied before this file; it makes the closed day check use the business's own date,
+   which this file keeps in `zella_closure_insert`). Production alone gives `f11db8217743a29ff1892c6dbf9ea6b9` first.
 2. Apply at read committed. Verify: the same query gives `176b27dd818f638265fef6da9cbc1df2`,
    `e89da8dc57bdc01ec8aa16d974da6dcf`, and `select to_regprocedure('public.zella_setup_closure_add(uuid,uuid,date,date,text,time,time)') is not null;`
    is true. Then record it in `sql/MANIFEST`, remove `docs/admin/deploy-order.d/202612141700-zella_setup_closures.txt`,

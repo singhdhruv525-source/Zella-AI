@@ -33,7 +33,7 @@ begin
   end if;
   -- new functions: absent, or exactly this file's
   for f in select * from (values
-      ('public.zella_closure_insert(uuid,uuid,date,date,text,time,time)', '0a69cf1ec8282a048617c0d2c8202984'),
+      ('public.zella_closure_insert(uuid,uuid,date,date,text,time,time)', 'd7dbe2dfb1ff947f9286ec4b71d9dd5b'),
       ('public.zella_closure_remove(business_closures,uuid)', 'd252f3d8750119a2635214b3533fa599'),
       ('public.zella_setup_closures(uuid,uuid)', '2c674b2f106b906c356ddd0305a2e7f2'),
       ('public.zella_setup_closure_add(uuid,uuid,date,date,text,time,time)', '9caa512364bdf26a81b494b1f525c6ab'),
@@ -44,7 +44,7 @@ begin
   end loop;
   -- replaced functions: the version this file was written against, or already this file's
   for f in select * from (values
-      ('public.zella_add_business_closure(uuid,date,date,text,time,time)', 'f11db8217743a29ff1892c6dbf9ea6b9', '176b27dd818f638265fef6da9cbc1df2'),
+      ('public.zella_add_business_closure(uuid,date,date,text,time,time)', 'ed6cfe5082aa4d29542120f3b367eafa', '176b27dd818f638265fef6da9cbc1df2'),
       ('public.zella_delete_business_closure(uuid)', '95d41f0d14420b6890103e3d907d91ed', 'e89da8dc57bdc01ec8aa16d974da6dcf')) v(sig, was, want) loop
     if to_regprocedure(f.sig) is null or md5(pg_get_functiondef(to_regprocedure(f.sig))) not in (f.was, f.want) then
       raise exception 'VERSION_MISMATCH: % is missing or not the version this file was written against', f.sig;
@@ -56,7 +56,7 @@ end $$;
 insert into public.zella_function_archive (migration, signature, definition, definition_md5)
 select 'zella_setup_closures', s, pg_get_functiondef(to_regprocedure(s)), md5(pg_get_functiondef(to_regprocedure(s)))
   from unnest(array['public.zella_add_business_closure(uuid,date,date,text,time,time)', 'public.zella_delete_business_closure(uuid)']) s
- where md5(pg_get_functiondef(to_regprocedure(s))) in ('f11db8217743a29ff1892c6dbf9ea6b9', '95d41f0d14420b6890103e3d907d91ed')
+ where md5(pg_get_functiondef(to_regprocedure(s))) in ('ed6cfe5082aa4d29542120f3b367eafa', '95d41f0d14420b6890103e3d907d91ed')
 on conflict (migration, signature) do nothing;
 
 -- 1. the rules for a closed day, once (ARC-7): checks, the row and its audit record (DB-13), for whoever is acting
@@ -69,7 +69,8 @@ AS $function$
 declare v_id uuid; v_label text := coalesce(nullif(left(trim(coalesce(p_label, '')), 80), ''), 'Closed');
 begin
   if p_starts_on is null or p_ends_on is null or p_ends_on < p_starts_on then raise exception 'BAD_DATES'; end if;
-  if p_ends_on < current_date - 1 then raise exception 'IN_THE_PAST'; end if;
+  -- the business's own today (zella_business_clock, applied before this file), never the server's date
+  if p_ends_on < public.zella_business_today(p_business_id) then raise exception 'IN_THE_PAST'; end if;
   if p_ends_on - p_starts_on > 366 then raise exception 'BAD_DATES'; end if;
   if (p_opens is null) <> (p_closes is null) or (p_opens is not null and p_closes <= p_opens) then raise exception 'BAD_HOURS'; end if;
   insert into public.business_closures (business_id, starts_on, ends_on, label, opens, closes)
@@ -182,7 +183,7 @@ do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_closure_insert(uuid,uuid,date,date,text,time,time)', '0a69cf1ec8282a048617c0d2c8202984'),
+      ('public.zella_closure_insert(uuid,uuid,date,date,text,time,time)', 'd7dbe2dfb1ff947f9286ec4b71d9dd5b'),
       ('public.zella_closure_remove(business_closures,uuid)', 'd252f3d8750119a2635214b3533fa599'),
       ('public.zella_setup_closures(uuid,uuid)', '2c674b2f106b906c356ddd0305a2e7f2'),
       ('public.zella_setup_closure_add(uuid,uuid,date,date,text,time,time)', '9caa512364bdf26a81b494b1f525c6ab'),

@@ -17,6 +17,9 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zclos_tpl_$ZSFX}
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+# the state this file meets when it is deployed: production plus the pending files before it in the deploy order
+# (sql/zella_business_clock.sql among them, which changes zella_add_business_closure first; tests/lib/pending_until.sh)
+"$REPO/tests/lib/pending_until.sh" "$DB" zella_setup_closures || { echo "FAIL the pending files before sql/zella_setup_closures.sql"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_setup_closures.sql"; RB="$REPO/sql/rollback/zella_setup_closures_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
