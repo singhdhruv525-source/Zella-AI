@@ -1,5 +1,5 @@
--- Undoes sql/zella_automation_plan_rules.sql exactly: the four replaced functions come back from zella_function_archive
--- (the setup save no longer checks timings and channels, call attempts allow 3 again, the industry defaults no longer
+-- Undoes sql/zella_automation_plan_rules.sql exactly: the three replaced functions come back from zella_function_archive
+-- (the setup save no longer checks timings and channels, the industry defaults no longer
 -- look at the plan), and the plan trigger and the four new functions are dropped. It refuses (ROLLBACK_DRIFT, nothing
 -- undone) when any of them is missing or changed after that file, and (ROLLBACK_ARCHIVE_MISSING,
 -- ROLLBACK_ARCHIVE_CHANGED) when an archived function is gone or changed. No data is touched. Safe to run twice.
@@ -17,7 +17,6 @@ declare f record; a record; v_now text;
 begin
   -- the replaced functions: this file's version (to undo) or the original (already undone), nothing else
   for f in select * from (values
-      ('public.zella_clean_automation_config(text, jsonb)', '2891d840b4fb6e53359fe8f9156094c1', 'd689c9b7cfc8d6c33ed82165dfd7c9f7'),
       ('public.zella_apply_industry_automations(uuid)', '7faa67fef4a15ffaf0f3b40f6ce466bf', '8b5228bbae723b50ae170088ac263dc5'),
       ('public.zella_apply_industry_defaults(uuid)', 'f75f6089d784c610fa12f5615b58f0be', 'f7cd462ecd62fce9b783d9d54b68f587'),
       ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '34a812614a62d8b42f375dc23a498ec5', '0c6b163dff673fc49bdc9ac7b6794423')) as x(sig, was, now) loop
@@ -36,7 +35,6 @@ begin
     end if;
   end loop;
   for f in select * from (values
-      ('public.zella_clean_automation_config(text, jsonb)', '2891d840b4fb6e53359fe8f9156094c1', 'd689c9b7cfc8d6c33ed82165dfd7c9f7'),
       ('public.zella_apply_industry_automations(uuid)', '7faa67fef4a15ffaf0f3b40f6ce466bf', '8b5228bbae723b50ae170088ac263dc5'),
       ('public.zella_apply_industry_defaults(uuid)', 'f75f6089d784c610fa12f5615b58f0be', 'f7cd462ecd62fce9b783d9d54b68f587'),
       ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '34a812614a62d8b42f375dc23a498ec5', '0c6b163dff673fc49bdc9ac7b6794423')) as x(sig, was, now) loop
@@ -47,7 +45,7 @@ begin
       raise exception 'ROLLBACK_ARCHIVE_CHANGED: the archived % changed; nothing was undone', f.sig;
     end if;
   end loop;
-  for f in select * from (values ('public.zella_clean_automation_config(text, jsonb)'), ('public.zella_apply_industry_automations(uuid)'),
+  for f in select * from (values ('public.zella_apply_industry_automations(uuid)'),
       ('public.zella_apply_industry_defaults(uuid)'), ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)')) as x(sig) loop
     select * into a from public.zella_function_archive where migration = 'zella_automation_plan_rules' and signature = f.sig;
     if found then execute a.definition; end if;

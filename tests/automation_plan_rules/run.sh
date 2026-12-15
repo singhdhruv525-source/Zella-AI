@@ -4,9 +4,9 @@
 # Checks:
 #   - before the file, a plan's automations aren't checked: Core switches on a Follow-up Plus automation, AI call-back and
 #     Win back; any plan switches on an automation in no pack; a business with no plan switches on a paid pack's; the
-#     setup save takes a timing that isn't offered; 3 AI call attempts are allowed (these checks must fail);
+#     setup save takes a timing that isn't offered (these checks must fail);
 #   - after it, each is refused (AUTOMATION_NOT_IN_PLAN with the automation's name, AUTOMATION_SETTING_INVALID with its
-#     kind, BAD_FIELD for 3 attempts), saving nothing; the step's read says what the plan includes;
+#     kind), saving nothing; the step's read says what the plan includes;
 #   - Essentials on Core, a pack Nova includes, a paid pack chosen as an add-on on Core, the business's own industry
 #     automation on Core, an automation already on, and the usual setup save all still work; the industry defaults on
 #     Core add a pack's automation switched off instead of failing;
@@ -26,7 +26,7 @@ q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1; }
 code() { sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|{"role"\)' | grep . | head -1; }
 run() { local out; out=$("${P[@]}" -c "$1" 2>&1); if [[ "$out" == *ERROR* ]]; then echo "$out" | code; else echo "written"; fi; }
 detail() { "${P[@]}" -c "$1" 2>&1 | sed -n 's/^DETAIL: *//p' | head -1; }
-defs() { q "select string_agg(md5(pg_get_functiondef(to_regprocedure(s))), ',' order by s) from unnest(array['public.zella_clean_automation_config(text, jsonb)', 'public.zella_apply_industry_automations(uuid)', 'public.zella_apply_industry_defaults(uuid)', 'public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)']) s"; }
+defs() { q "select string_agg(md5(pg_get_functiondef(to_regprocedure(s))), ',' order by s) from unnest(array['public.zella_apply_industry_automations(uuid)', 'public.zella_apply_industry_defaults(uuid)', 'public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)']) s"; }
 
 U=e9600000-0000-4000-8000-00000000000
 q "insert into auth.users (id, email, invited_at) values ('${U}1', 'ops@automationplans.test', now());
@@ -80,7 +80,6 @@ refusals() {   # each must FAIL before the file and PASS after it
   chk "$1: the setup save refuses AI call-back on Core" "$(save "$CORE" "$(std new_lead_callback true '{"minutes_after":5,"notify_via":"both"}')")" "AUTOMATION_NOT_IN_PLAN"
   chk "$1: and saves nothing" "$(saved_on "$CORE")" "1"
   chk "$1: the setup save refuses a timing that isn't offered" "$(save "$NOVA" "$(std no_show_follow_up true '{"minutes_after":45,"channel":"sms"}')")" "AUTOMATION_SETTING_INVALID"
-  chk "$1: 3 AI call attempts are refused (at most 2, COM-4)" "$(run "select public.zella_clean_automation_config('missed_call_follow_up', '{\"max_attempts\":3}')")" "BAD_FIELD"
   chk "$1: the step reads what Core includes" "$(q "select public.zella_setup_automation_plan('${U}1', '$CORE') #>> '{plan,tier}'")" "core"
   clear
 }

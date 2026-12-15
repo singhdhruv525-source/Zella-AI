@@ -11,13 +11,13 @@
 --     (AUTOMATION_NOT_IN_PLAN, its name in the detail); one already on stays on (a downgrade's effect on running
 --     automations is a separate decision).
 --   zella_setup_automation_plan (new, server only, businesses.view): what the automations step shows by plan.
---   zella_clean_automation_config (replaced): AI call attempts are 1 or 2, never 3 (COM-4, D-103), as the screens offer.
 --   zella_apply_industry_automations, zella_apply_industry_defaults (replaced): a default the plan doesn't include is
 --     added switched off, so choosing an industry before a plan never fails.
 --   zella_setup_save_automations (replaced): the timing and channel choices go through zella_clean_automation_config, the
 --     CRM's one rule; a choice not offered is refused (AUTOMATION_SETTING_INVALID, the automation's kind in the detail).
--- Who can do what after it: unchanged for people; the new functions are server only. No data is changed (production,
--- read only, 15 Dec 2026: 0 automations with 3 call attempts; automations already on stay on).
+-- Who can do what after it: unchanged for people; the new functions are server only. No data is changed (automations
+-- already on stay on). The 2 call attempts cap is sql/zella_call_attempts_cap.sql's (D-103, D1), not this file's: the
+-- setup save uses zella_clean_automation_config as it is when this file runs.
 -- Each replaced function must be exactly the version this file was written against, or already this file's; otherwise
 -- VERSION_MISMATCH. They are archived first (zella_function_archive). Safe to run twice. Read committed, under the
 -- zella_schema_change lock. Needs the owner's approval (NN-4), with the owner-provision-business deploy that puts the
@@ -42,7 +42,6 @@ begin
     if to_regclass(t) is null then raise exception 'VERSION_MISMATCH: % is missing', t; end if;
   end loop;
   for f in select * from (values
-      ('public.zella_clean_automation_config(text, jsonb)', '2891d840b4fb6e53359fe8f9156094c1', 'd689c9b7cfc8d6c33ed82165dfd7c9f7'),
       ('public.zella_apply_industry_automations(uuid)', '7faa67fef4a15ffaf0f3b40f6ce466bf', '8b5228bbae723b50ae170088ac263dc5'),
       ('public.zella_apply_industry_defaults(uuid)', 'f75f6089d784c610fa12f5615b58f0be', 'f7cd462ecd62fce9b783d9d54b68f587'),
       ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '34a812614a62d8b42f375dc23a498ec5', '0c6b163dff673fc49bdc9ac7b6794423')) as x(sig, was, now) loop
@@ -57,16 +56,12 @@ begin
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s', f.sig;
     end if;
   end loop;
-  if (select count(*) from public.automations where trigger_type in ('missed_call_follow_up', 'new_lead_callback') and trigger_config ->> 'max_attempts' = '3') > 0 then
-    raise exception 'VERSION_MISMATCH: an automation has 3 call attempts; the owner decides what it becomes before this file';
-  end if;
 end $$;
 
 -- archive the replaced functions (first run only: the archive keeps the originals)
 insert into public.zella_function_archive (migration, signature, definition, definition_md5)
 select 'zella_automation_plan_rules', s, pg_get_functiondef(to_regprocedure(s)), md5(pg_get_functiondef(to_regprocedure(s)))
-  from (values ('public.zella_clean_automation_config(text, jsonb)', '2891d840b4fb6e53359fe8f9156094c1'),
-               ('public.zella_apply_industry_automations(uuid)', '7faa67fef4a15ffaf0f3b40f6ce466bf'),
+  from (values ('public.zella_apply_industry_automations(uuid)', '7faa67fef4a15ffaf0f3b40f6ce466bf'),
                ('public.zella_apply_industry_defaults(uuid)', 'f75f6089d784c610fa12f5615b58f0be'),
                ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '34a812614a62d8b42f375dc23a498ec5')) x(s, was)
  where md5(pg_get_functiondef(to_regprocedure(s))) = x.was
@@ -211,61 +206,6 @@ end $function$;
 revoke all on function public.zella_setup_automation_plan(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.zella_setup_automation_plan(uuid, uuid) to service_role;
 
-CREATE OR REPLACE FUNCTION public.zella_clean_automation_config(p_type text, p_cfg jsonb)
- RETURNS jsonb
- LANGUAGE plpgsql
- IMMUTABLE
- SET search_path TO 'public'
-AS $function$
-declare
-  v_out jsonb := '{}'::jsonb;
-  k text; v jsonb;
-  v_nums text[]; v_text text[];
-begin
-  if p_cfg is null or jsonb_typeof(p_cfg) <> 'object' then return '{}'::jsonb; end if;
-  for k, v in select * from jsonb_each(p_cfg) loop
-    v_nums := null; v_text := null;
-    case
-      when k = 'hours_before' and p_type = 'appointment_reminder' then
-        if jsonb_typeof(v) <> 'array' or jsonb_array_length(v) = 0 then raise exception 'BAD_FIELD:hours_before'; end if;
-        if exists (select 1 from jsonb_array_elements_text(v) e where e not in ('0.25','0.5','1','2','4','24','48')) then raise exception 'BAD_FIELD:hours_before'; end if;
-        v_out := v_out || jsonb_build_object(k, (select jsonb_agg(distinct e::numeric order by e::numeric) from jsonb_array_elements_text(v) e));
-        continue;
-      when k = 'hours_before' and p_type = 'appointment_confirmation' then v_nums := array['24','48','72'];
-      when k = 'minutes_after' and p_type = 'no_show_follow_up' then v_nums := array['10','15','30','60'];
-      when k = 'minutes_after' and p_type = 'missed_call_follow_up' then v_nums := array['0','5','15','30'];
-      when k = 'minutes_after' and p_type = 'new_lead_callback' then v_nums := array['0','5','15','60'];
-      when k = 'max_attempts' and p_type in ('missed_call_follow_up','new_lead_callback') then v_nums := array['1','2'];   -- COM-4: at most 2 call attempts
-      when k = 'max_attempts' and p_type = 'quote_follow_up' then v_nums := array['1','2','3'];
-      when k = 'contact_within_minutes' and p_type = 'new_lead_callback' then v_nums := array['5','15','30','60'];
-      when k = 'escalate_after_minutes' and p_type = 'new_lead_callback' then v_nums := array['30','60','120','240'];
-      when k = 'retry_after_hours' and p_type = 'new_lead_callback' then v_nums := array['1','4','24'];
-      when k = 'hours_after' and p_type = 'post_appointment_follow_up' then v_nums := array['2','24','72'];
-      when k = 'hours_after' and p_type = 'quote_follow_up' then v_nums := array['24','48','72'];
-      when k = 'days_inactive' and p_type = 'lead_reactivation' then v_nums := array['14','30','60','90'];
-      when k = 'offers' and p_type = 'waitlist_offer' then v_nums := array['1','2','3','5'];
-      when k = 'offer_minutes' and p_type = 'waitlist_offer' then v_nums := array['15','30','60'];
-      when k = 'fallback_sms' and p_type in ('missed_call_follow_up','new_lead_callback') then
-        if jsonb_typeof(v) <> 'boolean' then raise exception 'BAD_FIELD:fallback_sms'; end if;
-        v_out := v_out || jsonb_build_object(k, v);
-        continue;
-      when k = 'notify_via' then v_text := array['sms','email','both'];
-      when k = 'channel' and p_type in ('appointment_reminder', 'appointment_confirmation') then v_text := array['sms','email']; /* zella_channel_review */
-      when k = 'channel' and p_type = 'waitlist_offer' then v_text := array['sms'];
-      when k = 'channel' and p_type in ('no_show_follow_up','staff_unavailable') then v_text := array['sms','call'];
-      when k = 'channel' and p_type in ('post_appointment_follow_up','quote_follow_up','lead_reactivation') then v_text := array['sms','email'];
-      else raise exception 'BAD_FIELD:%', k;
-    end case;
-    if v_nums is not null then
-      if jsonb_typeof(v) <> 'number' or not ((v #>> '{}') = any (v_nums)) then raise exception 'BAD_FIELD:%', k; end if;
-      v_out := v_out || jsonb_build_object(k, (v #>> '{}')::int);
-    else
-      if jsonb_typeof(v) <> 'string' or not ((v #>> '{}') = any (v_text)) then raise exception 'BAD_FIELD:%', k; end if;
-      v_out := v_out || jsonb_build_object(k, v);
-    end if;
-  end loop;
-  return v_out;
-end $function$;
 
 CREATE OR REPLACE FUNCTION public.zella_apply_industry_automations(p_business_id uuid)
  RETURNS integer
@@ -440,7 +380,7 @@ do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_clean_automation_config(text, jsonb)', 'd689c9b7cfc8d6c33ed82165dfd7c9f7'), ('public.zella_apply_industry_automations(uuid)', '8b5228bbae723b50ae170088ac263dc5'),
+      ('public.zella_apply_industry_automations(uuid)', '8b5228bbae723b50ae170088ac263dc5'),
       ('public.zella_apply_industry_defaults(uuid)', 'f7cd462ecd62fce9b783d9d54b68f587'), ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '0c6b163dff673fc49bdc9ac7b6794423'),
       ('public.zella_automation_pack(uuid, text, text)', 'cb9933ef00c95fdd7986e2cedcc3dda9'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
       ('public.zella_automation_plan_guard()', 'afe49b1c15447a8d00c19cf72abc2e13'), ('public.zella_setup_automation_plan(uuid, uuid)', '6d3c76cef11c3f83692ad896588d1722')) as x(sig, now) loop
