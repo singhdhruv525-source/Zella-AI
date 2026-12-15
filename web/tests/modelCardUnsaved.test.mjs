@@ -36,3 +36,17 @@ test("Save needs a changed model, not only a reason", async () => {
   assert.equal(modelSaveReady({ model: "m-b", reason: "no" }, "m-a"), false);
   assert.match(card, /<SaveBar form=\{form\} onSave=\{save\} disabled=\{!modelSaveReady\(v, now\.chosen\)\} label="Save model" \/>/);
 });
+
+// CodeAnt on #837 (ModelCard ~32): after a save the status line follows the save's answer (chosen and effective), so a
+// reset to the platform default names the default calls use now, not the one from the first read
+test("the status after a save follows the save's answer", async () => {
+  const { afterModelSave, modelStatus } = await import("../src/business/aiModel.js");
+  const first = { default: "model-old", chosen: "model-x", chosen_in_use: true };
+  const reset = afterModelSave(first, { chosen: null, effective: "model-new" });
+  assert.deepEqual(reset, { default: "model-new", chosen: null, chosen_in_use: false });
+  assert.equal(modelStatus(reset), "Calls use the platform default (model-new).");
+  assert.deepEqual(afterModelSave(first, { chosen: null, effective: null }).default, null);
+  assert.deepEqual(afterModelSave({ default: "d" }, { chosen: "m", effective: "m" }), { default: "d", chosen: "m", chosen_in_use: true });
+  assert.deepEqual(afterModelSave({ default: "d" }, { chosen: "m", effective: "d" }), { default: "d", chosen: "m", chosen_in_use: false });
+  assert.match(card, /setNow\(\(d\) => afterModelSave\(d, res\)\);/);
+});

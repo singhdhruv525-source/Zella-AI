@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Field, LoadState, Pill, SaveBar, useAsync, useForm } from "../settings/SettingsKit";
-import { modelError, modelRows, modelSaveReady, modelStatus, providerName } from "./aiModel";
+import { afterModelSave, modelError, modelRows, modelSaveReady, modelStatus, providerName } from "./aiModel";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 // the platform default's own value in the radio group (a Radix item needs a non-empty value)
@@ -29,7 +29,7 @@ function Editor({ businessId, data, onSaved, bare = false, onDirty }) {
         p_business_id: businessId, p_model: values.model || null, p_reason: values.reason.trim(),
       });
       if (error) throw new Error(modelError(error));
-      setNow((d) => ({ ...d, chosen: res?.chosen ?? null, chosen_in_use: res?.chosen != null && res?.effective === res?.chosen }));
+      setNow((d) => afterModelSave(d, res));
       onSaved?.();
       return { model: res?.chosen ?? "", reason: "" };
     }, "Saved and recorded in Activity. The next call uses it; calls in progress keep their model.");

@@ -68,3 +68,11 @@ export function providerName(data) {
 // Whether Save is offered: a model other than the saved one (the save refuses the same one as UNCHANGED) and a reason of
 // at least 3 characters. values: the card's form ({ model, reason }, "" is the platform default); chosen: the saved one.
 export const modelSaveReady = (values, chosen) => (values.model || "") !== (chosen ?? "") && values.reason.trim().length >= 3;
+
+// The status after a save, from the save's answer ({ chosen, effective }): with no model chosen, effective is the
+// platform default calls use now, which may differ from the first read's (CodeAnt on #837)
+export function afterModelSave(now, res) {
+  const chosen = res?.chosen ?? null;
+  const effective = res?.effective ?? null;
+  return { ...now, ...(chosen == null ? { default: effective } : {}), chosen, chosen_in_use: chosen != null && effective === chosen };
+}
