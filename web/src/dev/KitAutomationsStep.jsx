@@ -117,7 +117,7 @@ function Recordings({ plan }) {
   );
 }
 
-// two way AI texting (owner, 15 Dec 2026): included in Apex and Custom, $19 a month on Core and Nova; off until Zella Voice
+// two way AI texting (owner, 15 Dec 2026): included in Apex, $19 a month on Core and Nova, set per business on Custom; off until Zella Voice
 // texting is live (sms_live off, registration not approved). Contract from the two way texting session (v1, not built yet).
 function TwoWayTexting({ plan, mode }) {
   const name = PLANS[plan][0];

@@ -11,6 +11,11 @@ test("the badge: included, the add-on's price on the plan, added on, or not offe
   assert.deepEqual(textingTag({ ...base, offer: "addon", addonPriceMinor: 1900, addonActive: false }, "Core"), { tone: "neutral", text: "$19 a month on Core" });
   assert.deepEqual(textingTag({ ...base, offer: "addon", addonPriceMinor: 1900, addonActive: true }, "Nova"), { tone: "success", text: "Added on" });
   assert.equal(textingTag({ ...base, offer: "not_offered" }, "Core").text, "Not available on this plan");
+  // Custom is set business by business (owner, 15 Dec 2026, contract v2)
+  assert.deepEqual(textingTag(base, "Custom"), { tone: "success", text: "Included in this Custom plan" });
+  assert.deepEqual(textingTag({ ...base, offer: "custom_not_included" }, "Custom"), { tone: "neutral", text: "Not in this Custom plan" });
+  assert.equal(canSwitchOn({ ...base, offer: "custom_not_included" }), false);
+  assert.equal(blockedLine({ ...base, offer: "custom_not_included" }, "Custom"), "Not in this business's Custom plan. Change the Custom plan to include it.");
 });
 
 test("it can be switched on only when the plan includes it or its add-on is active, and never for a regulated industry", () => {

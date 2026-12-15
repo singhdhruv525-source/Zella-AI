@@ -15,7 +15,7 @@
   exempt (`CreateBusinessWizard.css`), as they sit in a 44px row or inside a sentence.
 - **Open:** what a downgrade does to automations already on; single automations bought one by one on Core; the price
   list's automations the app doesn't run yet; the preview's next step (CRM setup) needs its own fake answers to screenshot.
-- **Two way AI texting on the step (owner, 15 Dec 2026, "ys build it"):** a card built from contract v1 of the two way
-  texting session (`AiTextingCard.jsx`, `aiTexting.js`). It calls `setup_load_ai_texting` and `setup_save_ai_texting`
+- **Two way AI texting on the step (owner, 15 Dec 2026, "ys build it"):** a card built from contract v2 of the two way
+  texting session (Custom: set business by business) (`AiTextingCard.jsx`, `aiTexting.js`). It calls `setup_load_ai_texting` and `setup_save_ai_texting`
   on `owner-provision-business`; that session builds the functions and the server actions. Until they exist the card
   says it couldn't read the settings and the step still saves. Shown in the preview with invented answers only.

@@ -566,7 +566,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         businessId, industryRules: planned.industryRules,
         automations: { ...planned.automations, daily_report: { enabled: report.enabled, hour: report.enabled ? Number(report.hour) : null, roles: report.roles, period: report.period } },
       });
-      // two way AI texting: its own save, only when its read worked and something changed (contract v1)
+      // two way AI texting: its own save, only when its read worked and something changed (contract v2)
       const input = textingInput(aiTextingInfo.current, aiTexting);
       if (input) {
         try {

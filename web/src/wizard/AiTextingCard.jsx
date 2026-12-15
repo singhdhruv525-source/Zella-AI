@@ -1,6 +1,6 @@
 // Two way AI texting in the automations step (owner approved mock-up create-automations, 15 Dec 2026: "ys build it").
 // Built from the owner's shadcn UI Kit, as the mock-up: a Card with a Switch, an Alert while texting isn't live, a
-// Checkbox field and a NativeSelect. It reads its own state (setup_load_ai_texting, contract v1 from the two way texting
+// Checkbox field and a NativeSelect. It reads its own state (setup_load_ai_texting, contract v2 from the two way texting
 // session); the wizard's Save and continue saves it (setup_save_ai_texting), only when something changed. A failed read
 // never blocks the step: the card says so and offers Try again.
 import { useEffect, useRef, useState } from "react";
