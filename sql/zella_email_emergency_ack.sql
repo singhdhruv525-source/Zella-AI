@@ -54,7 +54,7 @@ declare s text;
   }';
   claim constant text := 'public.zella_claim_platform_emails(integer)';
   claim_live constant text := 'f05db377b15f10778136364372000f61';
-  claim_mine constant text := '3443b01d0b3a519e0a3d58fd2d12e823';
+  claim_mine constant text := '58e2d6339135322afd05d1fd04d37f27';
 begin
   if to_regprocedure(claim) is null then raise exception 'VERSION_MISMATCH: % is missing (sql/zella_email_delivery.sql)', claim; end if;
   if md5(pg_get_functiondef(claim::regprocedure)) = claim_live then
@@ -107,11 +107,19 @@ create or replace function public.zella_claim_platform_emails(p_limit integer DE
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare v_live boolean := coalesce((select value::text = 'true' from public.platform_settings where key = 'email_live'), false);
+declare v_live boolean;
         -- the moment email was last switched on (zella_email_live_on_at_trg); null before this file or while never on
-        v_on_at timestamptz := (select (value #>> '{}')::timestamptz from public.platform_settings where key = 'email_live_on_at' and jsonb_typeof(value) = 'string');
+        v_on_at timestamptz;
         r record;
 begin
+  -- the switch's own lock, shared, before the switch and its cutoff are read: a switch change (zella_live_switches
+  -- takes it exclusively) waits for this claim, and this read sees one that committed first (CodeAnt on #838)
+  perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:email_live:', 0));
+  -- and the switch's row, read with a share lock: a direct switch-off (the service role may write off straight to
+  -- platform_settings, without the switch lock) waits for this claim, and one written first is seen here (CodeAnt on #839)
+  select value::text = 'true' into v_live from public.platform_settings where key = 'email_live' for share;
+  v_live := coalesce(v_live, false);
+  v_on_at := (select (value #>> '{}')::timestamptz from public.platform_settings where key = 'email_live_on_at' and jsonb_typeof(value) = 'string');
   -- zella_email_delivery: members. An email for one person who is no longer an active member is cancelled.
   update public.platform_emails e set status = 'suppressed', last_error = 'no longer an active member of the business'
    where e.status in ('queued', 'sending') and e.user_id is not null
