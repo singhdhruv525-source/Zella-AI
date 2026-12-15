@@ -83,13 +83,14 @@ export default function PhoneTab({ data, b, setupData, phone, esc, can, business
       )}
       <ConnectionsCard connections={data.connections} numbers={data.numbers} calendar={setupData.integrations?.calendar}
         fallback={esc ? esc.fallback_number ?? "" : undefined} action={action} />
-      {/* the business's own Zella Voice number: picked, approved by a second owner, bought and assigned (owner, 14 Dec 2026) */}
-      {data.numbers?.available && (
-        <Section title="Zella Voice number" description="Asked for here; a second Zella Voice owner approves every purchase.">
-          <NumberOrderPanel businessId={businessId} areaCode={phone?.area_code ?? ""} numbers={data.numbers.rows}
-            forwarding={phone?.mode === "call_forwarding" || phone?.mode === "existing_number"} />
-        </Section>
-      )}
+      {/* the business's own Zella Voice number: picked, approved by a second owner, bought and assigned (owner, 14 Dec 2026).
+          Always shown: without the tab's numbers the panel reads them itself, and says when that read failed, with Try
+          again; it offers a number only once they are known (CodeAnt on #832) */}
+      <Section title="Zella Voice number" description="Asked for here; a second Zella Voice owner approves every purchase.">
+        <NumberOrderPanel businessId={businessId} areaCode={phone?.area_code ?? ""}
+          numbers={data.numbers?.available && Array.isArray(data.numbers.rows) ? data.numbers.rows : undefined}
+          forwarding={phone?.mode === "call_forwarding" || phone?.mode === "existing_number"} />
+      </Section>
       {esc && !data.numbers && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Fallback number, where calls go when the AI receptionist can't take them: {esc.fallback_number || "not set"}.</p>}
 
       {(setupData.integrations || data.integrations.length > 0) && (

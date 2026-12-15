@@ -13,7 +13,7 @@ test("the picker is hidden while the business's number is being read again", () 
 test("search results belong to the area code they were searched for", () => {
   assert.match(src, /const asked = area;/);
   assert.match(src, /if \(areaNow\.current !== asked\) \{ setSearching\(""\); return; \}/);
-  assert.match(src, /catch \(e\) \{ setSearching\(areaNow\.current === asked \? e\.message : ""\); \}/);
+  assert.match(src, /catch \(e\) \{ setSearching\(areaNow\.current === asked \? searchFailedWords\(e\) : ""\); \}/);
   assert.match(src, /setFound\(\{ area: asked, rows: r\.rows \}\)/);
   assert.match(src, /const shown = found && found\.area === area \? found\.rows : null;/);
   assert.doesNotMatch(src, /found\?\.length|found\.map/);
@@ -36,6 +36,13 @@ test("without numbers given, the panel reads the business's own numbers", () => 
   assert.match(src, /callOwnerFunction\("business_detail", \{ businessId \}\)/);
   assert.match(src, /setReadNumbers\(d\?\.numbers\?\.available && Array\.isArray\(d\.numbers\.rows\) \? \{ at, rows: d\.numbers\.rows \}/);
   assert.match(src, /businessNumberProgress\(\{ businessId, orders: o\?\.orders, numbers: nums\.rows \}\)/);
+});
+
+// Owner, 14 Dec 2026: the overview is read for this business only, so its open purchase never drops out behind 50 newer
+// orders of other businesses and "Pick a free number and ask" isn't offered again (sql/zella_number_orders_per_business.sql)
+test("the panel reads the number orders of its own business only", () => {
+  assert.match(src, /callOwnerFunction\("provider_overview", \{ businessId \}\)/);
+  assert.doesNotMatch(src, /callOwnerFunction\("provider_overview"\)/);
 });
 
 // CodeAnt on #832: in setup the business's numbers are read by business_detail, which can finish after the order read or
@@ -64,8 +71,58 @@ test("the panel offers a main number only once the business's numbers are known"
   assert.match(src, /const askable = p\.canAsk && nums\.known;/);
   assert.doesNotMatch(src, /\{p\.canAsk && !blocked/);
   assert.equal((src.match(/\{askable && !blocked && !load\.loading && canOrder && \(/g) ?? []).length, 2);
-  assert.equal((src.match(/\{p\.canAsk && !nums\.known && \(nums\.failed/g) ?? []).length, 2);
-  assert.match(src, /This business's numbers couldn't be read, so no number is offered yet\. Nothing was asked\./);
+  // until known: checking, or the read failed (the next test: shown whatever the order says)
+  assert.equal((src.match(/p\.canAsk && !nums\.known && <p className="op-muted" role="status">Checking this business's numbers…<\/p>/g) ?? []).length, 2);
+  assert.match(src, /This business's numbers couldn't be read, so its number can't be confirmed here and no new one is offered\. Nothing was asked\./);
+});
+
+// CodeAnt on #832: a failed read of the business's numbers is shown with Try again whatever the order says: with an open
+// or bought purchase (no request offered) too, where the bought step can't be confirmed without them
+test("a failed numbers read is always shown with Try again, not only when a number could be asked for", () => {
+  assert.doesNotMatch(src, /\{p\.canAsk && !nums\.known && \(nums\.failed/);
+  assert.equal((src.match(/\{nums\.failed\s*\? <p className="op-error" role="alert">This business's numbers couldn't be read/g) ?? []).length, 2);
+  assert.equal((src.match(/: p\.canAsk && !nums\.known && <p className="op-muted" role="status">Checking this business's numbers…<\/p>\}/g) ?? []).length, 2);
+  assert.match(src, /This business's numbers couldn't be read, so its number can't be confirmed here and no new one is offered\. Nothing was asked\. <button type="button" className="owner-secondary-button" onClick=\{reload\}>Try again<\/button>/);
+});
+
+// CodeAnt on #832: a failed search never shows the provider's own text (the server passes Telnyx's details on a 502);
+// only our own refusals (4xx: the area code, ordering off, not connected) keep their words
+test("a failed number search is worded by the product, never the provider", async () => {
+  const { searchFailedWords } = await import("../src/admin/numberOrders.js");
+  const words = "Numbers couldn't be searched right now. Try again, or try another area code.";
+  assert.equal(searchFailedWords(Object.assign(new Error("Telnyx refused the search (422: raw detail from Telnyx)"), { status: 502 })), words);
+  assert.equal(searchFailedWords(Object.assign(new Error("Telnyx didn't answer (TypeError)"), { status: 502 })), words);
+  assert.equal(searchFailedWords(Object.assign(new Error("boom"), { status: 500 })), words);
+  assert.equal(searchFailedWords(new Error("anything without a status")), words);
+  assert.equal(searchFailedWords(null), words);
+  assert.equal(searchFailedWords(Object.assign(new Error("Enter a three digit US area code, like 415."), { status: 400 })), "Enter a three digit US area code, like 415.");
+  assert.equal(searchFailedWords(Object.assign(new Error("Buying numbers is switched off."), { status: 409 })), "Buying numbers is switched off.");
+  assert.equal(searchFailedWords(Object.assign(new Error(""), { status: 409 })), words);
+  assert.match(src, /catch \(e\) \{ setSearching\(areaNow\.current === asked \? searchFailedWords\(e\) : ""\); \}/);
+});
+
+// CodeAnt on #832: the Phone tab showed the number panel only when business_detail's numbers were available, so a
+// failed numbers read hid ordering and the panel's own read and Try again. The panel always shows on the tab; it gets the
+// tab's numbers when they were read, and otherwise reads them itself (checking, or the read failed with Try again)
+test("the Phone tab always shows the number panel, and lets it read the numbers when the tab has none", () => {
+  const tab = readFileSync(new URL("../src/business/PhoneTab.jsx", import.meta.url), "utf8");
+  // the kit layout (#816) draws it as a Section, not a Card
+  assert.doesNotMatch(tab, /\{data\.numbers\?\.available && \(\s*<(Card|Section) title="Zella Voice number"/);
+  assert.match(tab, /<Section title="Zella Voice number"/);
+  assert.match(tab, /numbers=\{data\.numbers\?\.available && Array\.isArray\(data\.numbers\.rows\) \? data\.numbers\.rows : undefined\}/);
+  // the panel reads them itself only when none are given
+  assert.match(src, /if \(!businessId \|\| numbers !== undefined\) return undefined;/);
+});
+
+// CodeAnt on #832: the panel's and the forwarding guide's styles use the design tokens (web/src/styles/tokens.css,
+// docs/DESIGN_SYSTEM.md), never a literal font size or spacing
+test("the number panel's styles use the typography and spacing tokens", () => {
+  const css = readFileSync(new URL("../src/wizard/NumberOrderPanel.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /font-size:\s*\d/);
+  const fwd = css.split("\n").filter((l) => l.startsWith(".fwd")).join("\n");
+  assert.doesNotMatch(fwd, /\b(gap|padding-left|padding|min-height):\s*\d+px/);
+  assert.match(css, /\.fwd-steps > li > span \{ color: var\(--text-secondary\); font-size: var\(--zella-text-base\); \}/);
+  assert.match(css, /\.fwd-code code \{[^}]*font-size: var\(--zella-text-md\)/);
 });
 
 // CodeAnt on #837 (NumberOrderPanel ~131): finishing setup doesn't need the Zella Voice number (finishBlockers and the

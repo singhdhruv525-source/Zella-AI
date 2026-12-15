@@ -1116,5 +1116,5 @@ test("main's #837 cards kept in the kit layout: the AI model in the receptionist
   assert.match(r, /<div id="bd-rc-model" className="zs ao-embed tw:min-w-0"><ModelCard businessId=\{businessId\} \/><\/div>/);
   const p = src("business/PhoneTab.jsx");
   assert.match(p, /<Section title="Zella Voice number" description="Asked for here; a second Zella Voice owner approves every purchase\.">/);
-  assert.match(p, /<NumberOrderPanel businessId=\{businessId\} areaCode=\{phone\?\.area_code \?\? ""\} numbers=\{data\.numbers\.rows\}/);
+  assert.match(p, /<NumberOrderPanel businessId=\{businessId\} areaCode=\{phone\?\.area_code \?\? ""\}\s+numbers=\{data\.numbers\?\.available && Array\.isArray\(data\.numbers\.rows\) \? data\.numbers\.rows : undefined\}/);
 });
