@@ -113,7 +113,7 @@ begin
   -- new functions: absent, or exactly this file's
   for f in select * from (values
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'),
-      ('public.zella_recording_calls_trg()', '802ab87f341e391d68256a93f0b40c8e'),
+      ('public.zella_recording_calls_trg()', '6f5cd9e08fcf791e1bdc8c6862c54572'),
       ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'),
       ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'),
@@ -580,7 +580,9 @@ begin
       new.recording_url := null;
       -- nor the call's summary (CodeAnt 4921757488)
       if nullif(btrim(coalesce(new.summary, '')), '') is not null and new.summary not in (v_not_kept, v_asked, v_short) then new.summary := v_short; end if;
-      if (v_t or v_r) and nullif(btrim(coalesce(new.external_call_id, '')), '') is not null then
+      -- Vapi's own copy goes whatever Zella Voice kept (CodeAnt 4921040031): Vapi records and transcribes the call itself;
+      -- queued once per call (the queue ignores a repeat)
+      if nullif(btrim(coalesce(new.external_call_id, '')), '') is not null then
         perform public.zella_queue_provider_deletion(new.business_id, new.external_call_id, 'opening_not_finished');
       end if;
       if tg_op = 'UPDATE' then delete from public.call_insights i where i.call_id = new.id; end if;
@@ -757,7 +759,7 @@ do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '802ab87f341e391d68256a93f0b40c8e'),
+      ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '6f5cd9e08fcf791e1bdc8c6862c54572'),
       ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '2cc00ed075753beeecaf4cd9bca80cfc'),
       ('public.zella_call_greeting(uuid,text)', 'a399adfa1e2d372fa90c24fc6f05abe5'), ('public.zella_assistant_config(uuid)', '8855b416528f1a50618d982fb5ac77cf'),

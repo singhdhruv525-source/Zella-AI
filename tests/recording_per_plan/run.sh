@@ -329,6 +329,11 @@ chk "no AI summary from it" "$(q "select count(*) from public.call_insights wher
 CS6=$(q "insert into public.calls (business_id, direction, status, external_call_id, transcript, summary, started_at, ended_at, duration_seconds)
      values ('$NOVA', 'inbound', 'completed', 'short-6', $LONG, 'Asked about a haircut.', now() - interval '8 seconds', now(), 8) returning id" | head -1)
 chk "a call cut short keeps no call summary either" "$(col "$CS6" summary)" "Not kept. The call ended before the opening finished."
+# one with neither a transcript nor a recording link kept: Vapi's copy still goes (CodeAnt 4921040031)
+v=$(q "insert into public.calls (business_id, direction, status, external_call_id, from_number, started_at, ended_at, duration_seconds)
+   values ('$NOVA', 'inbound', 'completed', 'short-7', '+15125550187', now() - interval '5 seconds', now(), 5) returning external_call_id")
+[ "$v" = "short-7" ] || bad "the call cut short with nothing kept could not be saved (setup): $v"
+chk "a call cut short with nothing kept: its Vapi copy is still queued for deletion" "$(pd short-7)" "opening_not_finished:queued"
 CS2=$(short "$NOVA" short-2 14)
 chk "a call as long as the opening keeps its transcript" "$(col "$CS2" "left(transcript, 20)")" "Caller: I would like"
 chk "and is not queued" "$(pd short-2)" none
@@ -490,8 +495,8 @@ out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgre
 # 9 requests: the 7 above, and dl-1 and dl-2 (the two at the same moment as a report)
 chk "the rollback keeps the callers' requests not to be recorded (DB-4)" "$(q "select count(*) from public.call_recording_optouts")" 9
 q "drop table public.call_recording_optouts" > /dev/null
-# 11 deletions: the 8 above, and short-6, dl-1 and dl-2
-chk "the rollback keeps the deletion reasons while a deletion uses them (DB-4)" "$(q "select count(*) from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')")" 11
+# 12 deletions: the 8 above, and short-6, short-7, dl-1 and dl-2
+chk "the rollback keeps the deletion reasons while a deletion uses them (DB-4)" "$(q "select count(*) from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')")" 12
 q "delete from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')" > /dev/null
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back once they are gone" || bad "rollback after deletions: $(echo "$out" | grep -m1 ERROR)"
 chk "after the rollback every definition is exactly as before" "$(defs)" "$base"

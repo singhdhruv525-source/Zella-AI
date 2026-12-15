@@ -47,7 +47,7 @@ before, the separate step that turns on the legal switch, if transcripts should 
    `3afcbcb428b092af5bb5aab69bda972d`, `50ae7f5ab6a9ef4e3e2f7d388c0903bb`; the new
    `zella_recording_legal_set(uuid,boolean,text,text,text)` gives `ff70f890ec79a96c881ff477c73778a5` and
    `zella_recording_disclosure_gaps(uuid)` `f4fa65d7d779f640d2515b75a22000fc`, `zella_call_recording_optout(text,uuid)`
-   `570deee186fc59f42127bd2c38c1073d`, `zella_recording_calls_trg()` `802ab87f341e391d68256a93f0b40c8e`,
+   `570deee186fc59f42127bd2c38c1073d`, `zella_recording_calls_trg()` `6f5cd9e08fcf791e1bdc8c6862c54572`,
    `zella_call_opening(uuid,text)` `6383b035ae4c5f70ff51bd9b8f321bb8`, `zella_language_switch_prompt(uuid)`
    `4cbb01ee41001b7d6ba6e51be57d8a31` and `zella_opening_seconds(uuid)` `0e7ce7094c391d75f82742c4a384b3e6`;
    `call_recording_optouts` exists and is empty; the reason check adds `'caller_opt_out'::text,
