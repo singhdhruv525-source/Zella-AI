@@ -20,4 +20,16 @@ DB=zstate_before_$$
 if "$HERE/state_before.sh" "$DB" "$last" > /dev/null 2>&1; then ok "an applied file ($last) gets the state just before it"
 else bad "an applied file ($last) was refused"; fi
 psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null 2>&1
+# and the state is the one before the file, not after it (CodeAnt on #845): sql/zella_business_clock.sql (applied) marks
+# every function it rewrites with /* zella_business_clock */, so just before it no function holds the mark; production
+# now (build_live.sh, every applied file) holds it, which shows the check can tell the two apart
+mark() { psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d "$1" -c "select count(*) from pg_proc where prosrc like '%/* zella_business_clock */%'" 2>&1; }
+if "$HERE/state_before.sh" "$DB" zella_business_clock > /dev/null 2>&1; then
+  n=$(mark "$DB"); [ "$n" = 0 ] && ok "the state before zella_business_clock lacks its change" || bad "the state before zella_business_clock already holds its change ($n functions)"
+else bad "zella_business_clock was refused"; fi
+psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null 2>&1
+if "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null 2>&1; then
+  n=$(mark "$DB"); [ "$n" -gt 0 ] 2>/dev/null && ok "production now holds zella_business_clock's change ($n functions), so the check above can fail" || bad "production now lacks zella_business_clock's mark ($n)"
+else bad "build_live.sh failed"; fi
+psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null 2>&1
 [ "$fails" = 0 ]

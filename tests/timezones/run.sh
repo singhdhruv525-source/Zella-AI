@@ -95,7 +95,7 @@ setrem() { q "update public.automations set trigger_config = '$2' where business
 # the later migrations (owner decisions AA20-AA22, 2 Dec 2026): reminders keep 07:00-21:00 on the business's clock with
 # the customer's night check on top, and a time that can't fit is kept as skipped. sql/zella_usage_month.sql,
 # sql/zella_admin_access_safety.sql, sql/zella_live_switches.sql and sql/zella_contact_window.sql are in production;
-# sql/zella_business_clock.sql is pending (and refuses on "before", where the behavior checks no longer run)
+# sql/zella_business_clock.sql is applied too (and refuses on "before", where the behavior checks no longer run)
 if [ "$ZBASE" = before ]; then
   echo "NOTE the behavior checks run on the today base (production up to sql/zella_business_clock.sql); here only T4 follows"
 else
