@@ -57,7 +57,8 @@ export const REPLACEMENT_REASON_WORDS = "Say why the business's number is being 
 export function replacementFields(f, buy) {
   if (!buy || !f?.businessId || !f.replace) return {};
   const reason = String(f.replaceReason ?? "").trim();
-  if (reason.length < 5 || reason.length > 300) throw new Error(REPLACEMENT_REASON_WORDS);
+  const chars = [...reason].length;   // characters as the database counts them (char_length), not UTF-16 units
+  if (chars < 5 || chars > 300) throw new Error(REPLACEMENT_REASON_WORDS);
   return { replacement: true, replacementReason: reason };
 }
 

@@ -28,3 +28,14 @@ test("the buy dialog offers the replacement once a business is chosen, and sends
   assert.match(src, /const replacing = replacementFields\(f, buy\);/);
   assert.match(src, /key: dialog\.key, \.\.\.replacing \}\);/);
 });
+
+// CodeAnt on #832 (numberOrders.js ~60): the database counts characters (char_length), not UTF-16 units, so the screen
+// does too: three emoji are three characters and refused, five are allowed
+test("the replacement reason is counted in characters, as the database counts them", async () => {
+  const { replacementFields } = await import("../src/admin/numberOrders.js");
+  const f = (replaceReason) => replacementFields({ businessId: "b", replace: true, replaceReason }, true);
+  assert.throws(() => f("😀😀😀"));
+  assert.deepEqual(f("😀😀😀😀😀"), { replacement: true, replacementReason: "😀😀😀😀😀" });
+  assert.throws(() => f("😀".repeat(301)));
+  assert.deepEqual(f("😀".repeat(300)).replacement, true);
+});
