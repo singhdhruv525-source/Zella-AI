@@ -193,6 +193,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
       <CheckRow checked={cancelClashes && !partial} onChange={setCancelClashes} disabled={busy || partial}>Cancel these {clashes.length} and tell the {terms.customers}</CheckRow>
       {partial && <Muted>More than 500 {terms.appointments} wait here, so not every clash could be shown. Move the ones that fit first, then come back to cancel the rest.</Muted>}
       {!(cancelClashes && !partial) && <Muted>Left as they are, they stay at {word}, and closing is refused until they're moved or canceled.</Muted>}</Box>}
+    {partial && clashes.length === 0 && <Muted>Only the first 500 of the {terms.appointments} waiting here were checked. Any of the rest that clash stay at {word}, and closing is refused until they're moved or canceled. Move these first, then come back.</Muted>}
     {regulated && <Box title="Drafts for you to approve"><p className="tw:m-0">This industry is sensitive, so nothing is sent: each message becomes a draft. A person approves it, within the contact hours and only where the {terms.customers} can be reached.</p></Box>}
     <Reason value={moveReason} onChange={setMoveReason} placeholder="Who asked, and how" />
     <div><Button type="button" variant="outline" disabled={busy || !canManage || !preview || moveReason.trim().length < 3}

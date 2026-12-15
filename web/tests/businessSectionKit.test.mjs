@@ -1204,3 +1204,9 @@ test("People: Show contact details is offered when there are only invitations", 
   assert.doesNotMatch(people, /data\.contactsMasked && members\.length > 0 && \(revealed/);
   assert.match(people, /data\.contactsMasked && \(members\.length > 0 \|\| invitations\.length > 0\) && \(revealed/);
 });
+
+// CodeAnt on #816: a partial preview whose first 500 all fit still says the rest weren't checked and may block closing
+test("Close a location: a partial preview with no clash shown still says the rest weren't checked", () => {
+  const c = src("business/LocationClose.jsx");
+  assert.match(c, /\{partial && clashes\.length === 0 && <Muted>Only the first 500 of the \{terms\.appointments\} waiting here were checked\. Any of the rest that clash stay at \{word\}, and closing is refused until they're moved or canceled\. Move these first, then come back\.<\/Muted>\}/);
+});
