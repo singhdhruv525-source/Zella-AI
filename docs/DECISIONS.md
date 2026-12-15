@@ -288,6 +288,7 @@ Not found (no record anywhere).
 | [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 | [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
 | [D-290](#d-290) | 13 Dec 2026 | Decided (built, switched off, not applied) | Only the business owner changes the plan, in the web CRM or by phone after a code check; upgrades start when paid (the provider's prorated amount, no setup fee difference); downgrades from the period end, cancellable; a plan version is written only when it takes effect | `claude/owner-plan-change`: `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`; `docs/PAYMENTS_ARCHITECTURE.md` §6.6b; `docs/ARCHITECTURE.md` §17.1b |
+| [D-292](#d-292) | 14 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | The admin dashboard never shows a customer's phone number, not even its last 4 digits; support still searches by them | owner |
 | [D-305](#d-305) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
 | [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
@@ -1576,6 +1577,23 @@ add-on keep 1 year, decided in one function, `zella_recording_period_days`. Lega
 `vapi_deletion_live` and the purge switch stay off. Built in `sql/zella_vapi_recording_30_days.sql` (built, not
 applied). `PRV-4`'s recordings line is proposed in the same pull request for the owner to approve. _(13 Dec 2026;
 Decided; rules: PRV-4, DB-5, NN-10, ARC-7; built, not applied)_
+
+### D-292
+
+**The admin dashboard never shows a customer's phone number, not even its last 4 digits (owner, 14 Dec 2026: "caller
+number your recommendation").** The owner's rule of 13 Dec 2026 ("numbers should not be disclosed to admin dashbord")
+met two earlier designs that showed them: Find a call (AA5, 2 Dec 2026) showed the caller's last 4 digits, and Show
+contact details (REQ-LC-19) revealed the last 10 callers' full numbers with a reason. The owner chose the
+recommendation: (1) support still finds a call or a text by the digits a customer reads out (Find a call's last 4, the
+lists' 4 or more digits), but no answer ever shows them; (2) every admin read sends only the business's own side of a
+call or text, with `caller_withheld` saying whether the caller gave no number; (3) a phone number written in a summary,
+transcript, note, escalation reason, failure detail, tool error, callback outcome, text or email becomes "[number
+hidden]" (numbers spoken as words are not found, a known limit); (4) Show contact details no longer reveals callers'
+numbers (staff and connection emails stay revealable with a reason). Emails' addresses are not phone numbers and are
+unchanged. Built in `sql/zella_admin_no_caller_numbers.sql` (built, not applied), the screens (`lib/callerNumber.js`:
+"Number hidden" or "Number withheld", never digits, also before the server change is applied) and
+`owner-provision-business` (`revealContacts`). Open: audit and activity summaries can hold a contact field changed by
+a person (thread on #816); they follow this rule in a follow-up.
 
 ### D-294
 
