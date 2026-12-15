@@ -1574,6 +1574,246 @@ add-on keep 1 year, decided in one function, `zella_recording_period_days`. Lega
 applied). `PRV-4`'s recordings line is proposed in the same pull request for the owner to approve. _(13 Dec 2026;
 Decided; rules: PRV-4, DB-5, NN-10, ARC-7; built, not applied)_
 
+### D-294
+
+**Call recording and transcripts follow the plan, with the opening the owner approved (owner, 14 Dec 2026).** Counsel
+has reviewed recording ("legal review is done"). The owner approved this opening, in English and Spanish, with the
+receptionist's own name: "Thank you for calling {Business name}. This is {Receptionist name}, the AI receptionist.
+Please note that this call may be recorded and transcribed. How may I assist you today?" and "Gracias por llamar a
+{Business name}. Le atiende {Receptionist name}, recepcionista de inteligencia artificial. Le informamos que esta
+llamada puede ser grabada y transcrita. ¿En qué puedo ayudarle hoy?"; without recording, the same minus the recording
+sentence. The recording sentence callers hear is the wording counsel approved, as saved with the legal approval,
+in the call's language: English (`recording_disclosure_text`) on an English call, Spanish (`recording_disclosure_text_es`)
+on a Spanish call, each exactly as saved, with no fixed sentence and no fallback (owner, 14 Dec 2026, "Yes spanish as
+well"). A business records only when there is saved wording for every language its receptionist speaks (primary and
+extra languages); any other language has no approved wording, so a business that speaks one does not record, and an
+English and Spanish business with no Spanish wording does not record at all (owner, 14 Dec 2026). Accepted defaults the same day: recording and transcripts follow the plan (Nova, Apex and Custom include
+them; Core only with the $19 add-on; a downgrade turns them off from the next call); healthcare, dental and legal are
+off by default with a per-business override; "don't record me" is honored. A business whose plan doesn't include them
+sees "Call recording is not included in your plan", and when they go further the CRM offers the add-on or the plan
+that includes it (owner, 14 Dec 2026). Built in `sql/zella_recording_per_plan.sql` (built, not applied). Calls made by
+this session, for the owner to check: (1) every sensitive industry is off by default (`industries.sensitive`:
+healthcare, dental, legal and financial services), not only the three named; (2) transcripts are kept only when the
+caller heard the recording sentence, so recording and transcripts are one switch, as they are one add-on; until the
+legal switch is turned on in production no new transcript is kept for any business; (3) with no receptionist name, the
+opening says "This is the AI receptionist." / "Le atiende la recepcionista de inteligencia artificial."; (4) a
+withdrawal of the legal approval no longer rewrites each business's own choice to off; (5) Vapi cannot stop a recording
+part way through a call (its live call controls have no such command, checked 14 Dec 2026), so "don't record me" is a
+follow-up: the receptionist offers a callback from a person, and Zella Voice keeps that call's recording and
+transcript nowhere (owner, 14 Dec 2026, option a: while recording is on the receptionist has a do_not_record tool; voice-rules marks the
+call it verified, `zella_call_recording_optout`, bound to the call Zella Voice served this business's assistant to,
+audited with no content; the database then keeps no transcript or recording link for that call whenever its report
+arrives, and removes any already kept, with any AI summary of it, leaving "Not kept. The caller asked not to be
+recorded."; Vapi's own copy is queued for deletion straight away once the call has ended, owner 14 Dec 2026, reason
+`caller_opt_out`, and deleted only once the owner turns `vapi_deletion_live` on: off in production today, so until then
+Vapi's copy stays at Vapi). Also owner, 14 Dec 2026: a caller of an English and Spanish
+business who switches to Spanish part way hears the Spanish opening, with the Spanish recording wording while
+recording is on, and the call goes on in Spanish; the same in reverse ("Same thing should happen"): a caller of a
+Spanish first business that also speaks English who switches to English hears the English opening, with the English
+recording wording while recording is on, and the call goes on in English (the first message stays in the business's primary language: Vapi
+fixes it before the caller speaks); an inbound call that ended before its opening finished (its words at 2 words a
+second, a slow rate on purpose) keeps no recording or transcript at Zella Voice, and Vapi's copy is queued for deletion
+straight away (`opening_not_finished`), deleted only once `vapi_deletion_live` is on (it stays at Vapi until then). (6)
+`zella_recording_policy_guard` still only refuses a switch on before the legal approval and the English wording: a
+business's choice is its wish, as with the plan, and `zella_recording_effective` alone decides, including the wording
+for each language (a guard could not, because a later language or wording change would need it to rewrite choices);
+(7) the rollback removes the Spanish setting only if the file added it and it is still empty, and keeps saved wording.
+The production switch (`recording_legal_approved`) is turned on only with the owner's separate approval. `PRV-4`'s
+recording line is proposed in the same pull request. Also decided the same day and recorded here: a business with no
+EIN registers texting as a sole proprietor (one number, the owner's mobile confirmed by a code, the date of birth sent
+to the registry and never stored); the owner approves the texting wording once; Finish setup goes ahead without a
+number and going live waits for it. _(14 Dec 2026; Decided; rules: PRV-2, PRV-4, AI-7, AI-8, COM-7, BIL-8, P3, P5;
+built, not applied)_
+### D-295
+
+**Each business can have its own AI model, chosen from the admin dashboard (owner, 14 Dec 2026).** "Every business
+should have their own AI model, we can select that from our admin dashboard." The owner approved the mock-up the same
+day ("build it"). A Zella Voice owner (the owner or the partner) chooses, with a reason, a model from the allowed list
+(`ai_model_choices` for `voice_llm_model`) whose latest recorded evaluation passed, or leaves the business on the
+platform default; every choice is audited and reaches the next call. A model taken off the list or failing a later
+evaluation stops being used for that business at its next call, with no other step. Other admins read it. Calls made by
+this session: (1) like every AI model change, only the two owners choose (`AI-15`, `NN-3`); (2) evaluations are per
+model, not yet per industry, because `ai_model_eval_runs` has no industry; `REQ-VOX-10` asks for the per-industry set,
+which comes with the evaluation runner; (3) no evaluation runner records results yet, so in production nothing can be
+chosen until one does: every business stays on the platform model. Built in `sql/zella_business_ai_model.sql` (built,
+not applied). The knowledge base was already separate per business (`knowledge_items`, `knowledge_versions` and
+`knowledge_gaps` carry `business_id` with row security on; owner asked the same day). _(14 Dec 2026; Decided; rules:
+AI-10, AI-15, AI-19, NN-3, TEN-1; built, not applied)_
+### D-296
+
+**Only the owner's photo ID is required; a business registration is optional (owner, 14 Dec 2026).** "Small business
+might not have business registration so for them we can do is only there government id", and the ID "needs to be
+verified when the link is sent to them through persona". The owner's identity needs only the photo ID; a registration,
+when uploaded, is still kept and checked in Verification, but nothing waits for it, and a rejected registration no
+longer uses up an identity try; tries already used up by rejected registrations under the old rule are given back
+(owner, 14 Dec 2026: only photo ID tries count, so no owner is left stuck in review). Finishing Create Business needs no document: the owner verifies the photo ID after the
+invitation, in their own setup (Persona once it is switched on; a manual upload checked in Verification until then),
+and the business can't go live before it is verified (the go live checks are unchanged). Built in
+`sql/zella_photo_id_only.sql` and `owner-provision-business` (built, not applied or deployed). The Persona link in the
+invitation is the next piece, built switched off; Persona becomes a sub-processor (PRV-8) when the owner turns it on.
+_(14 Dec 2026; Decided; rules: PRV-1, PRV-8, BIZ-3; built, not applied)_
+
+### D-298
+
+**Create Business step 1: the database keeps businesses in the United States, and the screen matches its mock-up
+(owner, 14 Dec 2026: "start again from step 1", "match the mockup").** `BIZ-8` was enforced only on the screen; now
+Create Business's save (`zella_setup_save_business`) refuses a country, state or time zone outside the one list
+`zella_launch_place_problem` holds (country US; the 50 state codes and DC; the eight US zones step 1 offers), with
+`COUNTRY_NOT_OFFERED`, `STATE_NOT_OFFERED` or `TIMEZONE_NOT_OFFERED`, and saves nothing. Only a value the save sets or
+changes is checked, so a business saved before (one production business has Asia/Calcutta) keeps working until its
+place is changed. Not a trigger on `businesses`: 277 test files and the Canada billing tests write other places, and the
+platform stays multi-country ready; a new country is a reviewed change to the list. The CRM settings save
+(`zella_save_business_profile`) adopts the list when that screen is rebuilt (agent's call, named here). The screen:
+no time zone assumed (step 1 asks for one), one plain US phone box, one street line (a saved second line stays shown),
+no asterisks, "1 step" under a one-step group, "0 of 11 steps done" in place of Preview and Close for a new business,
+"Nothing saved yet", a muted Create draft button that still says what is missing, the breadcrumb "Platform /
+Businesses / Create a business". The kit's corners are the Zella Voice tokens (controls 10px, cards 14px). Built in
+`sql/zella_us_places.sql` and `owner-provision-business` (built, not applied or deployed).
+_(14 Dec 2026; Decided; rules: BIZ-8, ARC-2, NN-6, ARC-7, DB-12, UX-13; built, not applied)_
+
+### D-299
+
+**Create Business step 2: the database checks the owner's email and phone, and the screen matches its mock-up (owner,
+14 Dec 2026: "yes build step 2").** The checks were in the screen and the edge function only (`ARC-2`, `NN-6`). Now
+`zella_setup_save_owner` refuses an owner email that isn't an email address (`OWNER_EMAIL_INVALID`) and an owner phone
+that isn't empty or a US number, +1 and ten digits (`OWNER_PHONE_NOT_US`, `BIZ-8`), and saves nothing: no invitation,
+no phone. A phone saved before the rule is kept while it isn't changed. The screen (approved mock-up
+`/dev/mockups/create-owner`): label-left kit rows with no asterisks, the plain US phone box shared with step 1
+(`wizard/UsPhone.jsx`), the invitation as a row with its status in words, and each document as a row, the photo ID
+first, with its status and one upload button. The mock-up shows two documents; the tax registration and the professional
+license stay as optional rows too, so nothing that worked is taken away (agent's call, named to the owner). Built in
+`sql/zella_owner_save_rules.sql` and `owner-provision-business` (built, not applied or deployed).
+_(14 Dec 2026; Decided; rules: ARC-2, NN-6, BIZ-8, DB-12, UX-14; built, not applied)_
+
+### D-300
+
+**Create Business step 3: the database checks the phone choices, and the screen matches its mock-ups (owner, 14 Dec
+2026, steps redone with the full checklist).** Every step 3 check was in the edge function only (`ARC-2`, `NN-6`). Now
+`zella_setup_save_integrations` refuses, before anything is written: a phone choice or forwarding rule the screen never
+offers (`PHONE_CHOICE_INVALID`), an area code that isn't 3 digits (`AREA_CODE_INVALID`), call forwarding without the
+business's own US number (`FORWARD_NUMBER_REQUIRED`, `FORWARD_NUMBER_NOT_US`), a fallback or transfer number outside
+the US (`FALLBACK_NOT_US`, `TRANSFER_NOT_US`, `BIZ-8`), a fallback that is the forwarded line, so calls would loop
+(`FALLBACK_SAME_LINE`), and a calendar, email or lead source the screen never offers (`INVALID_INPUT`). Saved values all
+pass (production, read only, 14 Dec 2026). The screen (mock-ups `create-phone-new` and `create-phone-forward`): plain
+US phone boxes with no asterisks (`wizard/UsPhone.jsx`), the chosen card in coral (the palette), the number's progress
+as numbered steps with a word on each (`UX-14`), and More settings with an open and close sign. The option's name stays
+"Call forwarding" (owner, 14 Dec 2026). Built in `sql/zella_phone_save_rules.sql` and `owner-provision-business`
+(built, not applied or deployed).
+_(14 Dec 2026; Decided; rules: ARC-2, NN-6, BIZ-8, DB-12, UX-14; built, not applied)_
+
+### D-301
+
+**Create Business step 4: the database checks the receptionist's choices, the greeting shown is the call path's own,
+and the screen follows the palette (owner, 14 Dec 2026).** The edge function only filtered step 4's choices, so anything
+else sent was stored (`ARC-2`, `NN-6`). Now `zella_setup_save_receptionist` refuses a name that is empty or over 80
+characters (`RECEPTIONIST_NAME_INVALID`), a tone, ability or hand over reason the screen never offers (`INVALID_INPUT`),
+and "Reply to text messages" newly turned on while two-way AI texting is not built (`CAPABILITY_NOT_AVAILABLE`,
+`COM-12`); one business saved it before and keeps it while it stays on. A transfer number outside the US was already
+refused by `zella_agent_routing_guard` (`TRANSFER_NUMBER_NOT_ALLOWED`, the one US number rule
+`zella_us_destination_problem`); its words are now on this screen too, the same as the admin screens'. The greeting
+preview is what the call path builds (`zella_call_greeting`, read by `setup_load` as `callerGreeting`; CodeAnt
+4920301762 on #831): no copy of the opening is kept in the web app, so the two can't drift, and a read that fails says
+so. The chosen voice, model, tone and abilities are coral (the palette); the transfer number is the plain US box. Built
+in `sql/zella_receptionist_save_rules.sql` and `owner-provision-business` (built, not applied or deployed).
+_(14 Dec 2026; Decided; rules: ARC-2, ARC-7, NN-6, NN-11, COM-12, DB-12, UX-14; built, not applied)_
+
+### D-302
+
+**Create Business step 3 in parts, like step 4 (owner, 14 Dec 2026: "Divide step three in parts ... Like 4"; approved
+mock-ups create-phone-new, create-texting and create-connections).** The Phone number group has its own steps under
+it: Phone number (the phone choice, the number, its status and the fallback number), Texting registration (the 10DLC
+details; built next, D-303) and Connections (the calendar, mailbox, sending address, lead sources and spam protection,
+which were under "More settings"). Each part saves on its own: `zella_setup_save_integrations` takes the part and marks
+it saved ("integrations" or "connections"), Connections carrying the spam settings; a save with no part (an older
+screen) works as before (`sql/zella_setup_parts.sql`, built, not applied). On/off switches there are coral (the
+palette). Phone number stays marked optional for now: making it required would change where existing drafts reopen;
+finishing setup needs no Zella Voice number, only a valid fallback number saved (E.164, not the forwarded
+line; `finishBlockers` and `setupProblems`, REQ-BIL-34) (agent's call, named to the owner).
+_(14 Dec 2026; Decided; rules: ARC-2, UX-7, UX-14; built, not applied)_
+
+### D-303
+
+**Create Business step 3, Texting registration, part 1 (owner, 14 Dec 2026: "you build 10dlc in step 3"; "You won't
+need to log in to Telnyx for each business"; approved mock-up create-texting).** The details US phone networks need
+(10DLC, `COM-10`) are collected in setup: legal name and address from step 1, and the website from step 1 when the
+business has one (it is optional there, and a business without a website still registers, so asking to submit doesn't
+need it); business type and tax ID; the
+kinds of texts (appointments, replies, missed call texts; offers and promotions refused at launch, `COM-2`); how
+customers agree and a sample text, written for the business and checked to name it and say STOP (`COM-7`). They live in
+a new private table, `texting_registration_details` (row security on, nothing granted to signed in people; the tax ID
+never in an audit row, `PRV-2`, `DB-13`). "Save and ask to submit" needs every detail and locks them; a second Zella
+Voice owner approves it, or declines it with a reason (5 to 300 characters, `REASON_REQUIRED`; an approval needs none
+and keeps none), never the one who asked (`zella_admin_texting_request_decide`).
+Part 2, later and behind a switch that starts off (`ARC-8`, `NN-3`): after approval Zella Voice submits to Telnyx and
+the networks' answers update the status by themselves; the registry becomes a sub-processor then (`PRV-8`, owner
+approval). Until part 2, the Zella Voice team submits by hand and records it as today. A sole proprietor without an EIN
+registers the lower limit way; a personal tax number (SSN) is never collected. The tab shows only when needed (owner, 14 Dec 2026: "The text registration should be only open if needed", "yes add
+that question"): the Phone number page asks "Will this business text its customers?", answered from the industry (all
+28 offer texting, so Yes) and changeable; it is saved with the phone choices (`texts_customers`, a yes or no the
+database checks), and asking to submit is refused for a business that said no (`TEXTING_NOT_CHOSEN`). Built in `sql/zella_texting_details.sql`
+and `owner-provision-business` (built, not applied or deployed).
+_(14 Dec 2026; Decided; rules: COM-2, COM-7, COM-10, TEN-2, PRV-2, DB-13, ARC-8; built, not applied)_
+
+### D-304
+
+**Recording only while Vapi's copy is deleted, a guarded tax ID, and no call words after "don't record me" (owner, 15
+Dec 2026: "Do it as recommended").** Database part (`sql/zella_recording_per_plan.sql`, `sql/zella_texting_details.sql`,
+built, not applied):
+1. Nothing records while `vapi_deletion_live` is off (`zella_recording_effective`), so "will not be kept" is always
+   true, and no opening or Vapi setting says a call is recorded then. Turning a business's recording on is refused then,
+   saving nothing (`RECORDING_NEEDS_PROVIDER_DELETION`, a trigger on `business_recording_policies`, whoever writes it);
+   the status says `provider_deletion_off`.
+2. A new tax ID must be 9 digits whose first two the IRS issues (`irs_ein_prefixes`, the one list, from the IRS page "How
+   EINs are assigned and valid EIN prefixes"; `TAX_ID_INVALID`) and needs `ein_confirmed` true
+   (`TAX_ID_CONFIRMATION_REQUIRED`), saved with who confirmed it and when; a kept tax ID keeps its confirmation; a sole
+   proprietor gives or keeps none (`TAX_ID_NOT_FOR_SOLE_PROPRIETOR`) and is never asked for one; `keep_tax_id` false
+   with no `tax_id` clears a saved one. The rollback refuses while a confirmed tax ID is saved (`EIN_CONFIRMATION_KEPT`).
+3. After a request not to be recorded, the AI follow-up tasks made from the call stay as "Call back requested. The caller
+   asked not to be recorded." and its emergency notice as "Emergency reported on a call. Details weren't kept at the
+   caller's request." (from the request and from the calls trigger, so a report that comes later is the same).
+4. Screen and edge part (`owner-provision-business`, the setup wizard, the recording policy panel):
+   - The Phone number part saves without the fallback number; a malformed one, or one equal to the forwarded line, is still
+     refused. Finishing setup still needs it (`finishBlockers`), and Review lists it as required. Closes CodeAnt 4921199412.
+   - Texting registration: a new tax ID needs the admin's tick "This is the business's EIN from its IRS letter, not a
+     personal Social Security number." (sent as `ein_confirmed`); a kept one needs no new tick. A sole proprietor never sees
+     the tax ID field: the edge function sends no tax ID and `keep_tax_id` false for them. An EIN whose first two digits
+     aren't on the IRS list gets a hint on screen (`web/src/wizard/einPrefixes.js`, kept the same as `irs_ein_prefixes`);
+     the database decides. Refusals in words: `TAX_ID_INVALID`, `TAX_ID_CONFIRMATION_REQUIRED`,
+     `TAX_ID_NOT_FOR_SOLE_PROPRIETOR`.
+   - Call recording: a business's recording can be switched on only while deletion at the voice provider is on. The
+     recording policy read says whether it is (`provider_deletion_on`, from the database's answer or the
+     `vapi_deletion_live` setting; unknown when it can't be read); until then On stays off and disabled with "Recording can
+     be turned on once deletion at the voice provider is switched on.", and `RECORDING_NEEDS_PROVIDER_DELETION` is answered
+     in words.
+_(15 Dec 2026; Decided; rules: PRV-2, PRV-4, COM-10, DB-4, NN-3, REQ-BIL-34; built, not applied or deployed)_
+
+### D-297
+
+**Create a business, step 5: opening hours with breaks, and closed days (owner, 14 Dec 2026).** The owner approved the
+step 5 mock-up (`create-hours`) and asked for it built on the shadcn UI Kit ("yes build step 5"). Read on production
+through Supabase first: `business_hours` already holds several ranges a day and `zella_brain_prompt_base` lists every
+row to the AI receptionist, so a break needs no database change; the setup screen and `owner-provision-business`
+(`cleanHours`) now send and read every range (at most 3 a day, in order, no overlap) instead of merging a day into one.
+Closed days (holidays, days off, special hours) already had `business_closures` and the members' own functions, which a
+Zella Voice admin can't use; `sql/zella_setup_closures.sql` gives admins audited functions with a named permission
+(`TEN-6`) and moves the rules into one private function both use (`ARC-7`). Each closed day saves on its own, at once.
+Also written down: `docs/admin/SCREEN_BUILD_CHECKLIST.md`, how every screen is built (owner: "make sure we follow this
+throughout"). _(14 Dec 2026; Decided; rules: TEN-6, ARC-7, DB-13, UX-1, BRD-3; built, not applied)_
+
+### D-306
+
+**Create Business step 5 (Hours and services), redone with the owner's checklist (15 Dec 2026, "build step 5"; approved
+mock-up create-hours).** Built on the combined Create Business branch (#837). The rule "a day has at most 3 opening
+times, and they never overlap" was on the screen and in the edge function only (`ARC-2`, `NN-6`); now
+`zella_replace_business_hours`, which Create Business and the business's own settings both use, refuses
+`HOURS_TOO_MANY` and `HOURS_OVERLAP` and keeps the hours saved before (`sql/zella_hours_ranges.sql`; production had no
+day breaking either, read only, 15 Dec 2026). The screen: a day asks for its times only after a save was tried (times
+typed wrong show at once); required industry questions say "Required for" the industry instead of an asterisk; the
+chosen Yes or No is coral on the coral tint with dark text (white on coral would be too faint, `UX-19`). The closed days
+(D-297, `sql/zella_setup_closures.sql`) and breaks come from the earlier build. The short description row stays though
+the mock-up leaves it out: the AI receptionist uses it (agent's call, named to the owner). Built, not applied.
+_(15 Dec 2026; Decided; rules: ARC-2, NN-6, DB-12, UX-10, UX-14, UX-19; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -1687,6 +1927,7 @@ in another row: D-25 and D-63 (`BIL-6`), D-2 and D-23 (`COM-4`), D-23, D-41 and 
 | `TEN-9` | D-66, D-86, D-90, D-91, D-231, D-94, D-115, D-152, D-160, D-163, D-172, D-173, D-181, D-183 | Add: "Only managers, admins and owners assign work; staff never assign or claim records. Billing audit records are hidden from staff and viewers. No member of a business, owners included, ever sees Zella Voice's costs or profit. Zella Voice admins set a member's role up to Manager only, never change or deactivate a business Admin, and the business owner is told of every role change they make. Only the business owner buys add-ons, downgrades the plan, connects Google and sets closed days. While the business is paused for payment, staff, managers and viewers see only that service is paused, with no billing details." |
 | `TEN-3 / TEN-15` | D-166, D-167, D-169 | Add to `TEN-3`: "This holds for every request, automation, workflow, scheduled job, webhook and background task: the business comes from trusted records, never from a business ID in the payload, which is only a clue to check. Every related record and every action must belong to that same business; a mismatch is refused, recorded and alerted. Code that uses the service role checks this explicitly, because that credential bypasses row security, and uses the least privilege needed." Add to `TEN-15`: "Every such scenario has a test with mixed records from two businesses and a diagram in `docs/TENANT_ISOLATION_AUDIT.md`. A dedicated tenant isolation specialist reviews every change that touches tenant data, row security, SECURITY DEFINER functions, worker envelopes, webhooks or service role use, and keeps the suite complete. (D-166, a callback linked only to a call of its own business, is already covered by `TEN-5`.)" D-167 also touches `TEN-4` and `TEN-11`, which already say identity is derived and never taken from a request body or the model; no change is proposed to them. Its background-work part is in the `TEN-13` row. |
 | `TEN-13` | D-109, D-120, D-167, D-179 | Add: "This covers every automation, workflow, scheduled job, webhook and background task: the business comes from the trusted stored record, never the payload, and every external change (for example a calendar event) is checked with the provider to belong to that business before it is made. Mismatched or unverifiable data is refused, recorded with a reason and alerted, never guessed. Queues move to the verified envelope one at a time; once a queue has moved, a completion without its claim token is refused." |
+| `PRV-4` | D-291, D-294 | Replace "Call recording stays off until recording consent and caller disclosures have been reviewed." with: "Counsel reviewed recording consent and the caller disclosure (14 Dec 2026). A call is recorded and its transcript kept only when the business's plan includes them (or the add-on is active), the business has not switched them off (sensitive industries start off), the owner's legal switch is on, and the caller heard the recording wording counsel approved in the call's language (English or Spanish, each exactly as saved with the legal approval; a business whose receptionist speaks a language with no approved wording does not record). A caller who asks not to be recorded is offered a callback from a person; Zella Voice keeps that call's recording and transcript nowhere, and Vapi's copy is deleted once the Vapi deletion switch is on (queued until then)." |
 | `PRV-5` | D-135, D-139, D-193 | Add: "Deleting a business's customer erases everything about them within 30 days (notes, messages, call and appointment notes, addresses, every free-text field). Only the opt-out list (`NN-8`), a short record that the deletion was done, and payment amounts needed for taxes, with names and descriptions removed, are kept. Until the export file purge is switched on at go-live, an owner's export link made before a customer's erasure keeps working to its 7-day expiry." |
 | `PRV-3` | D-84, D-88, D-92, D-175 to D-177, D-185, D-196 | Add: "A business's own export includes its sensitive data (transcripts and recordings only when its plan includes them; until that plan setting exists they are left out and the screens say so). It comes as one file per table, not one archive, and the owner sees each download, with a notice on the first. Only the business owner asks for it, confirming with a fresh two step code, and only they receive it, by an expiring link or in the CRM; the Zella Voice owners are told, and Zella Voice staff never open it. A cancelled business's final export is prepared automatically when the cancellation starts and needs no code: the link alone is enough, a Zella Voice page with one download button, valid 7 days, for one business and one export, stored as a hash, each download audited. An export holds only the business's own data, from an explicit list of tables that is closed by default; Zella Voice's internal records about the business stay out unless counsel says a record must be included; a test fails when a table is not classified." |
 | `COM-11` | D-89, D-97 to D-102 | Add to `COM-11`: "A port-out is accepted only after Zella Voice verifies it with the business through a number or email already on record; unpaid bills never block it; porting the last number cancels the plan at the end of the paid period. When a cancellation takes effect, the business's numbers are released at once (a port-out in progress holds its number, and a rejected port-out keeps it 7 days so the business can fix the details, a corrected carrier request in those days holding it again) and only records are kept. A released number goes to a different business only with a Zella Voice owner's approval and the 24 hour hold; back to the same business needs no approval." |

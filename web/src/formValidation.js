@@ -152,6 +152,14 @@ export function validatePhone(value, { required = false } = {}) {
 }
 
 // What to split an existing saved number into for display: { iso, national }.
+// The country of a saved number ("+..."), for a phone box that offers only +1 plus the saved number's own country:
+// a value that arrives after the box first shows (a reload) moves it; an empty or half typed value ("?...") doesn't
+export function savedCountryAfter(prevIso, value) {
+  const v = String(value ?? "");
+  if (!v.startsWith("+")) return prevIso;
+  return splitPhone(v, prevIso).iso || prevIso;
+}
+
 export function splitPhone(value, preferIso) {
   const v = String(value ?? "").trim();
   if (v.startsWith("?")) return { iso: preferIso, national: v.slice(1) };

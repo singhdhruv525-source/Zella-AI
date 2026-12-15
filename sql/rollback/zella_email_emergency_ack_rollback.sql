@@ -26,10 +26,10 @@ begin
   if to_regprocedure('public.zella_claim_platform_emails(integer)') is null then
     raise exception 'ROLLBACK_DRIFT: zella_claim_platform_emails is missing; it was removed after zella_email_emergency_ack.sql';
   end if;
-  if md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) not in ('3443b01d0b3a519e0a3d58fd2d12e823', 'f05db377b15f10778136364372000f61') then
+  if md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) not in ('58e2d6339135322afd05d1fd04d37f27', 'f05db377b15f10778136364372000f61') then
     raise exception 'ROLLBACK_DRIFT: zella_claim_platform_emails is not a version zella_email_emergency_ack.sql knows';
   end if;
-  if md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) = '3443b01d0b3a519e0a3d58fd2d12e823' then
+  if md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) = '58e2d6339135322afd05d1fd04d37f27' then
     execute (select definition from public.zella_function_archive where migration = 'zella_email_emergency_ack' and signature = 'public.zella_claim_platform_emails(integer)');
   end if;
   delete from public.zella_function_archive where migration = 'zella_email_emergency_ack';
