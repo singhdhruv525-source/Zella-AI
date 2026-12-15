@@ -68,3 +68,8 @@ test("the orders page says the messaging profile's outcome after approving and a
   assert.doesNotMatch(src, /Nothing is sent to a provider from here/);
   assert.match(src, /this business's messaging profile is then made at Telnyx/);
 });
+
+test("a messaging profile Telnyx may still be making is said as still being made after a purchase", () => {
+  assert.equal(orderDoneWords({ messaging: { status: "creating", error: "Telnyx didn't answer in time." } }, "Outcome recorded."),
+    "Outcome recorded. Telnyx didn't answer in time.");
+});

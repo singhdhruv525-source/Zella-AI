@@ -37,6 +37,8 @@ export const CONFIRM_WORD: Record<string, string> = { purchase: "BUY", release: 
 export const PROVIDER_TIMEOUT_MS = 10_000;
 // a purchase whose business's messaging profile couldn't be checked or made (another request making it, or an error)
 export const PROFILE_PENDING = "The number is bought, but this business's messaging profile wasn't checked or made just now. Open the business's Phone tab: Texting shows what's left to do.";
+// a create of a business's messaging profile that Telnyx never answered: the claim is held, so nothing is made twice
+export const PROFILE_LOST_CREATE = "Telnyx didn't answer in time and may still be making this business's messaging profile. Try again in 5 minutes: it finds the profile if Telnyx made it, and never makes a second one.";
 export const TELNYX_NOT_CONNECTED = "Not connected yet. The Telnyx key isn't added on the server.";
 
 // The keyword replies on a business's own profile (COM-7: every text names the business; NN-8: STOP stays STOP). HELP
@@ -425,11 +427,20 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         profile = clip(same[0]?.id, 100);
       }
       if (!profile) {
-        const r = await send("telnyx", "/messaging_profiles", { method: "POST", body: JSON.stringify({
-          name, enabled: true, whitelisted_destinations: ["US"],
-          webhook_api_version: "2", number_pool_settings: null, url_shortener_settings: null, mobile_only: false,
-          smart_encoding: false, mms_fall_back_to_sms: false, mms_transcoding: false,
-          daily_spend_limit_enabled: true, daily_spend_limit: FIRST_DAILY_LIMIT }) });
+        let r: Awaited<ReturnType<typeof send>>;
+        try {
+          r = await send("telnyx", "/messaging_profiles", { method: "POST", body: JSON.stringify({
+            name, enabled: true, whitelisted_destinations: ["US"],
+            webhook_api_version: "2", number_pool_settings: null, url_shortener_settings: null, mobile_only: false,
+            smart_encoding: false, mms_fall_back_to_sms: false, mms_transcoding: false,
+            daily_spend_limit_enabled: true, daily_spend_limit: FIRST_DAILY_LIMIT }) });
+        } catch (e) {
+          // a create Telnyx never answered may still be going through, so a retry straight away could find no profile
+          // by name and make a second one. The claim is not finished: the database holds it for 5 minutes (PROFILE_BUSY),
+          // then the retry finds the profile by its exact name (CodeAnt on #823)
+          if (!(e instanceof ProviderLost)) throw e;
+          return { status: "creating", error: PROFILE_LOST_CREATE };
+        }
         if (!r.ok || r.unreadable) return await finish("failed", `Telnyx refused the profile (${providerMessage(r.body, r.status)})`);
         profile = clip((r.body.data as Json | undefined)?.id, 100);
         if (!profile) return await finish("failed", "Telnyx made no profile id. Check the Telnyx portal, then try again.");

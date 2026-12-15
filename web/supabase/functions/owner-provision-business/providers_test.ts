@@ -420,6 +420,8 @@ Deno.test("the overview never returns a key", async () => {
 function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?: boolean; leftOut?: string[] } = {}) {
   const calls: [string, Json][] = [];
   let row: Json = opts.state ?? { status: "none", profile_id: null };
+  // as the database: a claim not finished is held for 5 minutes (PROFILE_BUSY), then taken over; the clock is the fake's
+  let now = 0;
   const admin = {
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { value: opts.enabled ?? true }, error: null }) }) }) }),
     rpc: async (fn: string, args: Json) => {
@@ -427,11 +429,12 @@ function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?
       if (fn === "zella_messaging_profile_claim") {
         if (opts.busy) return { data: null, error: { message: "PROFILE_BUSY" } };
         if (row.status === "ready") return { data: { state: "ready" }, error: null };
-        row = { ...row, status: "creating", claim: "claim-1" };
+        if (row.claim && now - Number(row.claimedAt) < 5 * 60_000) return { data: null, error: { message: "PROFILE_BUSY" } };
+        row = { ...row, status: "creating", claim: "claim-1", claimedAt: now };
         return { data: { state: "claimed", claim: "claim-1", business_name: "Rivera Plumbing", profile_id: row.profile_id }, error: null };
       }
       if (fn === "zella_messaging_profile_finish") {
-        row = { ...row, status: args.p_outcome, profile_id: args.p_profile_id ?? row.profile_id, error: args.p_error };
+        row = { ...row, status: args.p_outcome, profile_id: args.p_profile_id ?? row.profile_id, error: args.p_error, claim: null };
         return { data: { status: row.status, error: row.error }, error: null };
       }
       if (fn === "zella_messaging_profile_numbers") return { data: row.status === "ready" ? { ready: true, profile_id: row.profile_id, to_attach: opts.toAttach ?? [] } : { ready: false }, error: null };
@@ -445,7 +448,7 @@ function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?
       return { data: null, error: { message: "unexpected " + fn } };
     },
   } as unknown as SupabaseClient;
-  return { admin, calls, row: () => row };
+  return { admin, calls, row: () => row, later: (ms: number) => { now += ms; } };
 }
 const BIZ = "b1000000-0000-4000-8000-000000000001";
 const createProfile = (d: ReturnType<typeof pdb>, e = env()) =>
@@ -533,11 +536,39 @@ Deno.test("messaging profile: Telnyx refusing or not answering is failed, in wor
   answer = (m) => m === "GET" ? Response.json({ data: [] }) : Response.json({ errors: [{ detail: "bad request" }] }, { status: 422 });
   let out = await createProfile(d);
   assertEquals(out.status, "failed"); assert(String(d.row().error).includes("Telnyx refused"));
+  // the profile was made, but listing its replies got no answer: failed, the claim released, the profile kept
   reset(); d = pdb();
-  answer = (m) => m === "GET" ? Response.json({ data: [] }) : new Promise<Response>((r) => setTimeout(() => r(Response.json({})), 400));
+  answer = (m, p) => m === "GET" && p.startsWith("/telnyx/messaging_profiles?") ? Response.json({ data: [] })
+    : m === "POST" ? Response.json({ data: { id: "mp_7" } }) : new Promise<Response>((r) => setTimeout(() => r(Response.json({ data: [] })), 400));
   out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake, timeoutMs: 100 }).handlers.messaging_profile_create() as Json;
   assertEquals(out.status, "failed"); assert(String(d.row().error).includes("never makes a second one"), String(d.row().error));
+  assertEquals([d.row().claim, d.row().profile_id], [null, "mp_7"]);
   await new Promise((r) => setTimeout(r, 450));
+});
+
+// CodeAnt on #823 (providers.ts:414): a create Telnyx never answered may still be going through, so a retry straight
+// away could find no profile by name and make a second one. The claim is kept (5 minutes, as any claim not finished),
+// so the retry waits until Telnyx has had time to finish, then finds the profile by its exact name
+Deno.test("messaging profile: a create Telnyx never answered keeps the claim, so no retry makes a second profile meanwhile", async () => {
+  reset(); const d = pdb();
+  answer = (m) => m === "GET" ? Response.json({ data: [] }) : new Promise<Response>((r) => setTimeout(() => r(Response.json({ data: { id: "mp_lost" } })), 400));
+  const first = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake, timeoutMs: 100 }).handlers.messaging_profile_create() as Json;
+  assertEquals(first.status, "creating"); assert(String(first.error).includes("5 minutes"), String(first.error));
+  assertEquals(d.calls.filter(([fn]) => fn === "zella_messaging_profile_finish"), []);
+  assertEquals(d.row().status, "creating");
+  await new Promise((r) => setTimeout(r, 450));
+  // a retry within the 5 minutes is refused as being made, and nothing is sent
+  reset(); d.later(60_000);
+  const busy = await assertRejects(() => createProfile(d), InputError);
+  assertEquals((busy as InputError).status, 409); assertEquals(seen, []);
+  // after it, the retry finds the profile Telnyx made and never makes a second one
+  reset(); d.later(5 * 60_000);
+  const name = `Zella Voice: Rivera Plumbing (${BIZ})`;
+  answer = (m, p) => m === "GET" && p.startsWith("/telnyx/messaging_profiles?") ? Response.json({ data: [{ id: "mp_lost", name }] })
+    : m === "GET" ? Response.json({ data: [] }) : Response.json({ data: { id: "ar" } });
+  const again = await createProfile(d);
+  assertEquals(again.status, "ready"); assertEquals(d.row().profile_id, "mp_lost");
+  assertEquals(seen.filter((x) => x.method === "POST" && x.path === "/telnyx/messaging_profiles").length, 0);
 });
 
 Deno.test("messaging profile: after a lost answer the retry finds the profile Telnyx made by its exact name, never makes a second (CodeAnt on #823)", async () => {
@@ -545,9 +576,9 @@ Deno.test("messaging profile: after a lost answer the retry finds the profile Te
   // the lookup finds nothing, then the made profile's answer is lost on the way back
   answer = (m) => m === "GET" ? Response.json({ data: [] }) : new Promise<Response>((r) => setTimeout(() => r(Response.json({ data: { id: "mp_lost" } })), 400));
   const first = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake, timeoutMs: 100 }).handlers.messaging_profile_create() as Json;
-  assertEquals(first.status, "failed"); assertEquals(d.row().profile_id ?? null, null);
+  assertEquals(first.status, "creating"); assertEquals(d.row().profile_id ?? null, null);
   await new Promise((r) => setTimeout(r, 450));
-  reset();
+  reset(); d.later(5 * 60_000);
   const name = `Zella Voice: Rivera Plumbing (${BIZ})`;
   // another business with the same name and the same first 8 characters of its id is never taken for this one
   const twin = `Zella Voice: Rivera Plumbing (${BIZ.slice(0, 8)}-0000-4000-8000-000000000099)`;

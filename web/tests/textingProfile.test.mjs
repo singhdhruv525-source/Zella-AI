@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { textingProfileView } from "../src/business/textingProfile.js";
+import { doneText, textingProfileView } from "../src/business/textingProfile.js";
 
 test("no profile yet: says so, and offers to create it only to telephony.manage", () => {
   const v = textingProfileView({ status: "none" }, { manage: true });
@@ -79,7 +79,6 @@ test("no action is offered while Telnyx isn't connected or number orders are off
 });
 
 test("after putting numbers on: a number that left the business meanwhile is named, never counted as done (CodeAnt on #823)", async () => {
-  const { doneText } = await import("../src/business/textingProfile.js");
   assert.equal(doneText({ numbers_on_profile: 2 }, true), "Done. Its numbers are on the profile.");
   const t = doneText({ numbers_on_profile: 1, numbers_left_business: ["+14155550102"] }, true);
   assert.match(t, /1 number left this business/); assert.match(t, /business that has it now/); assert.doesNotMatch(t, /^Done\. Its numbers are on/);
@@ -124,4 +123,11 @@ test("Texting card: the busy word names the action under way", async () => {
   const card = readFileSync(new URL("../src/business/TextingProfileCard.jsx", import.meta.url), "utf8");
   assert.doesNotMatch(card, /busy \? "Making…" : v\.action/);
   assert.match(card, /busy \? \(busy === "attach" \? "Putting numbers on…" : "Making…"\) : v\.action/);
+});
+
+// CodeAnt on #823 (providers.ts:414): a create Telnyx never answered keeps its claim; the card says to try again later,
+// never "Not made"
+test("a make Telnyx never answered says to try again in 5 minutes", () => {
+  const lost = "Telnyx didn't answer in time and may still be making this business's messaging profile. Try again in 5 minutes: it finds the profile if Telnyx made it, and never makes a second one.";
+  assert.equal(doneText({ status: "creating", error: lost }, false), lost);
 });

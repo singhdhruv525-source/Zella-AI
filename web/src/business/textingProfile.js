@@ -49,6 +49,8 @@ function view(p, { manage = false, now = 0 } = {}) {
 // on this business's profile (CodeAnt on #823)
 export function doneText(r, attach) {
   if (r?.numbers_error) return r.numbers_error;
+  // a make Telnyx never answered: its claim is held, so the words say when to try again (CodeAnt on #823)
+  if (r?.status === "creating" && r.error) return r.error;
   const missing = [...(r?.numbers_not_found ?? []), ...(r?.numbers_refused ?? []), ...(r?.numbers_unchecked ?? [])].length;
   const left = (r?.numbers_left_business ?? []).length;
   const head = attach ? "Done" : "Made";

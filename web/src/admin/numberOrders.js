@@ -37,6 +37,7 @@ export function orderDoneWords(r, said) {
   const m = r?.messaging;
   if (!m || typeof m !== "object") return said;
   if (m.numbers_error) return `${said} ${m.numbers_error}`;
+  if (m.status === "creating" && m.error) return `${said} ${m.error}`;
   if (m.status === "failed") return `${said} This business's messaging profile wasn't made. Open the business's Phone tab: Texting says why and can try again.`;
   const missing = [...(m.numbers_not_found ?? []), ...(m.numbers_refused ?? []), ...(m.numbers_unchecked ?? [])].length;
   if (missing) return `${said} ${missing === 1 ? "1 of the business's numbers wasn't" : `${missing} of the business's numbers weren't`} put on its messaging profile. Open the business's Phone tab: Texting shows what's left to do.`;
