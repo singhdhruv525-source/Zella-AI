@@ -178,7 +178,11 @@ NEW_MD5=$(rmd5)
 # main's other three versions of Send again (date cosmetics, and either with the resend authorization check), each built
 # here from main's own files: the change gives each its expected md5 and the rollback puts each back exactly
 DCB() { sed -n '/^-- ---- replaced: public.zella_resend_invitation(uuid)/,/^end \$function\$;/p' "$REPO/sql/zella_date_cosmetics.sql" | "${P[@]}" -f - > /dev/null; }
-AUTH() { q "delete from public.zella_function_archive where migration = 'zella_invitation_resend_authorization'" > /dev/null; "${P[@]}" -f "$REPO/sql/zella_invitation_resend_authorization.sql" > /dev/null 2>&1; }
+# the resend authorization check was retired from the queue (superseded by production's zella_staff_invite_resend, owner
+# 15 Dec 2026), so its file is read from main's last commit that had it (git show, never into this branch)
+AUTH_SRC=c2613a7e915e2c29f14fb536825ed1dcd9d00c89
+AUTH() { q "delete from public.zella_function_archive where migration = 'zella_invitation_resend_authorization'" > /dev/null
+  git -C "$REPO" show "$AUTH_SRC:sql/zella_invitation_resend_authorization.sql" | "${P[@]}" -f - > /dev/null 2>&1; }
 for v in "AUTH:9bac27f52a66cdc8211352dfad9d2396:8b2784077dd6906ed3be668af5e54171" "DCB:a0c7a9e4e89dbbe930f0b1a1aa41781b:4046c1e0284549bc77c61efcb594df12" \
          "AUTH:969860489ef3702d74d58988c103af75:f4b829df83ca6d2ae3c2dda6797c5fa1"; do
   IFS=: read -r how base want <<< "$v"

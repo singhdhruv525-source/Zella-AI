@@ -1,6 +1,6 @@
 ## American dates in the business email setup (owner, 15 Dec 2026, AA27)
 
-Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1`). Never through the Supabase MCP.
+Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1`). Applied through the Supabase connection, only after the owner's approval of that exact batch.
 Independent of the other pending files; the deploy order puts it last (`docs/admin/deploy-order.d/202612151200-zella_business_email_dates.txt`).
 
 `sql/zella_business_email_dates.sql` changes only the date format of three functions applied on 13 Dec 2026

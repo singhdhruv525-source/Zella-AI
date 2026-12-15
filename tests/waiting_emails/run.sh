@@ -140,6 +140,25 @@ srv "select count(*) from public.zella_claim_platform_emails(20)" > /dev/null
 [ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:$CX:${U}01'")" = suppressed ] \
   && ok "M6: a call acknowledged between the withdrawal and the claim is not handed over; the next run withdraws it (NN-11)" || bad "M6 race: claimed \"$GOT\""
 
+# an email still sending from an earlier live period (claimed, never answered, then email switched off and on again)
+# finishes as a dry run with a plain reason and is never handed over again ("don't send old ones", owner 4 Dec and
+# 15 Dec 2026); one claimed in the current live period and not answered is still tried again
+for k in stale-send fresh-send; do
+  srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:$k:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+done
+q "update public.platform_emails set status = 'sending', attempts = 1, created_at = now() - interval '2 days', claimed_at = now() - interval '2 days',
+     next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:M6:stale-send:${U}01';
+   update public.platform_emails set status = 'sending', attempts = 1, created_at = now() - interval '30 minutes', claimed_at = now() - interval '20 minutes',
+     next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:M6:fresh-send:${U}01'" > /dev/null
+q "insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+q "update public.platform_settings set value = to_jsonb(now() - interval '1 hour') where key = 'email_live_on_at'" > /dev/null
+GOT=$(srv "select coalesce(string_agg(dedupe_key, ',' order by dedupe_key), '') from public.zella_claim_platform_emails(20) where dedupe_key like 'email:M6:%-send:%'")
+q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
+[ "$GOT" = "email:M6:fresh-send:${U}01" ] \
+  && [ "$(q "select status || '/' || last_error from public.platform_emails where dedupe_key = 'email:M6:stale-send:${U}01'")" = "dry_run/Sending was not confirmed before email was switched off" ] \
+  && ok "an email still sending from before email was switched on again finishes as a dry run and is not handed over; one from the current live period is tried again" \
+  || bad "stale sending: claimed \"$GOT\", $(q "select status || '/' || coalesce(last_error, '-') from public.platform_emails where dedupe_key = 'email:M6:stale-send:${U}01'")"
+
 # ---- M8: a number move approved, to the losing business's owners only; never the receiving business
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550199', 'active'), ('$BA', '+15555550198', 'active')" > /dev/null
 N1=$(q "select id from public.business_phone_numbers where e164 = '+15555550199'"); N2=$(q "select id from public.business_phone_numbers where e164 = '+15555550198'")
@@ -432,4 +451,16 @@ race() { # migration table insert
   && ok "a pause, grant or transfer written while its rollback runs is kept: the rollback waits for it and refuses" || bad "rollback race"
 CD=$(call "$BA" emergency 30); srv "select public.zella_emergency_ack_check()" > /dev/null
 [ "$(q "select count(*) from public.emergency_ack_alerts where call_id = '$CD'")/$(n M6 "$BA")" = "1/1" ] && ok "after the rollback the source works as before and queues nothing" || bad "source after rollback"
+
+# the claim missing (dropped by someone else): M6's rollback refuses it as drift (ROLLBACK_DRIFT), never a raw error,
+# and changes nothing; with the claim put back from the archive it rolls back as before (CodeAnt on #838)
+apply zella_email_emergency_ack || bad "M6 apply again: $(apply_err zella_email_emergency_ack)"
+CLAIM_DEF=$(q "select pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)")
+q "drop function public.zella_claim_platform_emails(integer)" > /dev/null
+[ "$(rollback_try zella_email_emergency_ack)" = ROLLBACK_DRIFT ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_email_emergency_ack'")" = 1 ] \
+  && ok "M6 rollback: a missing claim is refused as drift (ROLLBACK_DRIFT) and the archive row is kept" || bad "M6 rollback with the claim missing: $(grep -m1 ERROR "$ZLOG/rollback_zella_email_emergency_ack")"
+"${P[@]}" -c "$CLAIM_DEF" > /dev/null; q "grant execute on function public.zella_claim_platform_emails(integer) to service_role; revoke all on function public.zella_claim_platform_emails(integer) from public, anon, authenticated" > /dev/null
+rollback zella_email_emergency_ack && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_email_emergency_ack'")" = 0 ] \
+  && ok "M6 rollback with the claim back: runs and removes the archive row" || bad "M6 rollback after the claim was put back: $(grep -m1 ERROR "$ZLOG/rollback_zella_email_emergency_ack")"
+
 loc_done

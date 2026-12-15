@@ -14,8 +14,10 @@
 --     the provider (or records them as a dry run), an M6 whose call was acknowledged or resolved meanwhile is withdrawn
 --     (status suppressed, "withdrawn: the emergency call was acknowledged"), never sent late (NN-11). Only queued
 --     rows: a row already sending may have reached the provider and keeps its key. The claim itself skips a queued M6
---     whose call is acknowledged by then, so an acknowledgement between the two steps is never missed. Everything else
---     in the claim is unchanged.
+--     whose call is acknowledged by then, so an acknowledgement between the two steps is never missed. One more change
+--     (owner, 15 Dec 2026, "don't send old ones"): an email still sending from an earlier live period, claimed before
+--     email was last switched on, finishes as a dry run and is never handed over again. Everything else in the claim
+--     is unchanged.
 --   An email that can't be queued never fails the check: it raises a platform alert (zella_email_failed, AUT-4).
 -- Dependencies, in apply order: sql/zella_email_must.sql (this branch), then sql/zella_emergency_ack.sql from
 --   claude/aiphone-backend (e5720ad8; after sql/zella_platform_approvers.sql there). Absent or a different version:
@@ -52,7 +54,7 @@ declare s text;
   }';
   claim constant text := 'public.zella_claim_platform_emails(integer)';
   claim_live constant text := 'f05db377b15f10778136364372000f61';
-  claim_mine constant text := '88d2e239aac2de58ba2e4ca5ba740bca';
+  claim_mine constant text := '3443b01d0b3a519e0a3d58fd2d12e823';
 begin
   if to_regprocedure(claim) is null then raise exception 'VERSION_MISMATCH: % is missing (sql/zella_email_delivery.sql)', claim; end if;
   if md5(pg_get_functiondef(claim::regprocedure)) = claim_live then
@@ -137,10 +139,13 @@ begin
     return;
   end if;
   -- owner decision 4 Dec 2026 ("Don't send old ones"): an email queued before email was switched on is never sent; it
-  -- finishes as a dry run with a plain reason, like the emails the claim finished while email was off
+  -- finishes as a dry run with a plain reason, like the emails the claim finished while email was off. So does one still
+  -- sending from an earlier live period (claimed before this switch on, never answered): owner, 15 Dec 2026
   if v_on_at is not null then
     update public.platform_emails set status = 'dry_run', last_error = 'Queued before email was switched on'
      where status = 'queued' and created_at < v_on_at;
+    update public.platform_emails set status = 'dry_run', last_error = 'Sending was not confirmed before email was switched off'
+     where status = 'sending' and claimed_at < v_on_at;
   end if;
   return query
     update public.platform_emails e set status = 'sending', attempts = e.attempts + 1, claimed_at = now(), claim_token = gen_random_uuid(),

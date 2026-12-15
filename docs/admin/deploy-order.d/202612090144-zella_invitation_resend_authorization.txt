@@ -1,2 +1,0 @@
-sql: sql/zella_invitation_resend_authorization.sql
-skip: superseded, never apply: production's zella_staff_invite_resend (D-199) already enforces this role policy (owner invitations NOT_ALLOWED, admin invitations owner only) and zella_resend_invitation returns before changing anything (read only, 15 Dec 2026)

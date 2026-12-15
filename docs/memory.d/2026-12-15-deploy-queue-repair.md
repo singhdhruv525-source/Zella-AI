@@ -36,8 +36,10 @@ would have dropped live rules.
 
 **Held (skip: with the reason in each order file):** `zella_email_industry_updates` and `zella_email_safety_lines`
 need `zella_admin_industries` (claude/industries-backend, not merged); `zella_email_read_only` needs
-`zella_billing_read_only` (claude/business-manage-backend, not merged). `zella_invitation_resend_authorization` is
-superseded: production's `zella_staff_invite_resend` already enforces the same role policy.
+`zella_billing_read_only` (claude/business-manage-backend, not merged). `zella_invitation_resend_authorization` was
+superseded (production's `zella_staff_invite_resend` already enforces the same role policy) and is retired (owner, 15 Dec
+2026): its file, rollback, order file and suite are removed, and so are its two blocks in date cosmetics' rollback, which
+could not be reached. `tests/invite_emails_switch` reads it from main's last commit that had it.
 
 **Proof:** local, isolated copy only (QA-1): every remaining file applies in deploy order
 (`tests/release_rehearsal/run.sh`). Production is unchanged; each batch still needs the owner's approval (NN-4).
@@ -54,3 +56,11 @@ production (unreachable there), each replaced by a drift check.
 
 **Lesson:** a file that pins a whole function's md5 goes stale as soon as another file changing that function is
 applied first. Before a deploy, rehearse the whole queue on a fresh copy of production, never file by file.
+
+**Owner decisions on the review (15 Dec 2026, "yes" to both as recommended):**
+
+- `zella_invitation_resend_authorization` is retired (see above).
+- `zella_claim_platform_emails` (`sql/zella_email_emergency_ack.sql`): an email still sending from an earlier live period
+  (claimed before email was last switched on, never answered) finishes as a dry run ("Sending was not confirmed before
+  email was switched off") and is never handed over again, like "don't send old ones" (4 Dec). One claimed in the
+  current live period is still tried again. Test: `tests/waiting_emails` (failed before, 141 passed after).
