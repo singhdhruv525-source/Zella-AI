@@ -1118,3 +1118,13 @@ test("main's #837 cards kept in the kit layout: the AI model in the receptionist
   assert.match(p, /<Section title="Zella Voice number" description="Asked for here; a second Zella Voice owner approves every purchase\.">/);
   assert.match(p, /<NumberOrderPanel businessId=\{businessId\} areaCode=\{phone\?\.area_code \?\? ""\}\s+numbers=\{data\.numbers\?\.available && Array\.isArray\(data\.numbers\.rows\) \? data\.numbers\.rows : undefined\}/);
 });
+
+// CodeAnt on #816 (PhoneTab.jsx:94): the fallback number shows exactly once. In the phone card when the connection
+// checks loaded; otherwise on its own line, whether or not the numbers loaded.
+test("the fallback number shows on its own line exactly when the connection cards don't", () => {
+  const p = src("business/PhoneTab.jsx");
+  assert.match(p, /export const connectionCardsShown = \(connections\) => Boolean\(connections\?\.available && connections\.state\);/);
+  assert.match(p, /if \(!connectionCardsShown\(connections\)\) \{/);
+  assert.match(p, /\{esc && !connectionCardsShown\(data\.connections\) && <p /);
+  assert.doesNotMatch(p, /esc && !data\.numbers &&/);
+});

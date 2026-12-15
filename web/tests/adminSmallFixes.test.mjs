@@ -35,7 +35,7 @@ test("Phone tab: the Connections card reads business_detail's connections, says 
   // the density pass (13 Dec 2026): the cards also take the business's numbers and the card actions come from the tab
   assert.match(tab, /<ConnectionsCard connections=\{data\.connections\} numbers=\{data\.numbers\}/);
   // a missing connections answer (an older server) shows the unavailable card, never nothing
-  assert.match(tab, /if \(!connections \|\| !connections\.available \|\| !connections\.state\)/);
+  assert.match(tab, /export const connectionCardsShown = \(connections\) => Boolean\(connections\?\.available && connections\.state\);[\s\S]*if \(!connectionCardsShown\(connections\)\)/);
   // live also needs the business itself switched on (zella_connection_state.sql), so the cards show that one too; the
   // kit's connection cards (owner-approved mock-up, 13 Dec 2026) come from sectionKit.js connectionCards
   const kit = src("business/sectionKit.js");

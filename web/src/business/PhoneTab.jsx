@@ -21,8 +21,11 @@ import NumberOrderPanel from "../wizard/NumberOrderPanel";
 // The one definition of connected, answering and live (sql/zella_connection_state.sql, docs/PRODUCT.md §9.1), the same
 // the Overview, AI receptionists and Integrations pages read: business_detail's `connections`, as one card each
 // (sectionKit.js connectionCards). action(c): the card's action, or null.
+// whether the connection cards render (the checks loaded): the fallback number shows in the phone card then, and on its
+// own line otherwise (CodeAnt on pull request 816)
+export const connectionCardsShown = (connections) => Boolean(connections?.available && connections.state);
 export function ConnectionsCard({ connections, numbers, calendar, fallback, action = () => null }) {
-  if (!connections || !connections.available || !connections.state) {
+  if (!connectionCardsShown(connections)) {
     return (
       <Section title="Connections">
         <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Connection checks didn't load, or aren't switched on yet. Refresh to try again, or ask the Zella Voice team.</p>
@@ -91,7 +94,7 @@ export default function PhoneTab({ data, b, setupData, phone, esc, can, business
           numbers={data.numbers?.available && Array.isArray(data.numbers.rows) ? data.numbers.rows : undefined}
           forwarding={phone?.mode === "call_forwarding" || phone?.mode === "existing_number"} />
       </Section>
-      {esc && !data.numbers && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Fallback number, where calls go when the AI receptionist can't take them: {esc.fallback_number || "not set"}.</p>}
+      {esc && !connectionCardsShown(data.connections) && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Fallback number, where calls go when the AI receptionist can't take them: {esc.fallback_number || "not set"}.</p>}
 
       {(setupData.integrations || data.integrations.length > 0) && (
         <Details title="Details" note={[setupData.integrations && "What the business asked for in setup", data.integrations.length > 0 && "other provider records"].filter(Boolean).join(", ")}>
