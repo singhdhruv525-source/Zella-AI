@@ -1,0 +1,17 @@
+// CodeAnt on #837 (sql/zella_receptionist_save_rules.sql ~54): the edge cut the receptionist's name to 80 characters
+// before the database's check, so a longer name was saved cut short instead of refused (RECEPTIONIST_NAME_INVALID).
+// The edge now passes it whole (capped far above the rule), and the screen says so before saving.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+
+test("a receptionist name over 80 characters is refused, never cut short", () => {
+  const edge = read("../supabase/functions/owner-provision-business/index.ts");
+  assert.doesNotMatch(edge, /agent_name: text\(input\.name, 80\)/);
+  assert.match(edge, /agent_name: text\(input\.name, 500\) \|\| "AI Receptionist"/);
+  const w = read("../src/CreateBusinessWizard.jsx");
+  const branch = w.slice(w.indexOf('if (key === "receptionist") {'));
+  assert.match(branch, /String\(setup\.receptionist\.name \?\? ""\)\.trim\(\)\.length > 80\) return "Give the AI receptionist a name of up to 80 characters\.";/);
+});

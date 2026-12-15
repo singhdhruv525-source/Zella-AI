@@ -4,6 +4,12 @@
 -- midnight stored, since the old check can't hold them and no row is deleted (DB-4): the owner changes those hours
 -- first. Refuses (ROLLBACK_DRIFT) when a function has changed since. Safe to run twice.
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 begin

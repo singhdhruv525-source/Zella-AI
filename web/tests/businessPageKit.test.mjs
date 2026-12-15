@@ -300,7 +300,7 @@ test("CodeAnt on #804: the mock-up's needs-action dot is said in the tab's name,
   const m = src("dev/KitBusinessProfile.jsx");
   assert.doesNotMatch(m, /needs action/);
   assert.match(m, /aria-label=\{n === "!" \? `\$\{t\}, \$\{hint\}` : undefined\}/);
-  for (const [tab, hint] of [["AI receptionist", "Not set up"], ["Phone & integrations", "No number"], ["People", "No owner"]]) assert.ok(m.includes(`["${tab}", "!", "${hint}"]`), tab);
+  for (const [tab, hint] of [["AI receptionist", "Not set up"], ["Phone and integrations", "No number"], ["People", "No owner"]]) assert.ok(m.includes(`["${tab}", "!", "${hint}"]`), tab);
   assert.match(m, /tw:bg-\[var\(--zella-warning\)\]" aria-hidden="true" \/>/);
 });
 

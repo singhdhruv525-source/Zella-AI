@@ -72,7 +72,7 @@ export default function IntegrationsPage({ onOpenBusiness }) {
         <div className="owner-panel-heading">
           <div>
             <h2>Asked for and connected</h2>
-            <p>From each business's Phone & integrations setup step.</p>
+            <p>From each business's Phone and integrations setup step.</p>
           </div>
         </div>
         <div className="owner-table-wrap" tabIndex={0}>
@@ -101,7 +101,7 @@ export default function IntegrationsPage({ onOpenBusiness }) {
                 </tr>
               ))}
               {!requests?.length && (
-                <tr><td colSpan={6}><div className="op-empty">{emptyText(state, requests ? "No business has completed the Phone & integrations step yet." : "Not reported.", "integrations")}</div></td></tr>
+                <tr><td colSpan={6}><div className="op-empty">{emptyText(state, requests ? "No business has completed the Phone and integrations step yet." : "Not reported.", "integrations")}</div></td></tr>
               )}
             </tbody>
           </table>

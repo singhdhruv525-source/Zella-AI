@@ -67,9 +67,9 @@ export const CAPABILITIES = [
 ];
 
 export const ESCALATION_TRIGGERS = [
-  ["customer_requests_human", "Customer asks for a person"],
+  ["customer_requests_human", "Caller asks for a person"],
   ["unknown_answer", "AI receptionist doesn't know the answer"],
-  ["upset_customer", "Customer is upset"],
+  ["upset_customer", "Caller is upset"],
   ["emergency", "Emergency"],
   ["sensitive_issue", "Sensitive issue"],
   ["complex_request", "Complex request"],
@@ -98,7 +98,7 @@ export const DAYS = [
 ];
 
 export const emptyHours = () =>
-  Object.fromEntries(DAYS.map(([day]) => [day, { closed: false, open: "", close: "" }]));
+  Object.fromEntries(DAYS.map(([day]) => [day, { closed: false, open: "", close: "", extra: [] }]));
 
 export const DEFAULT_AUTOMATIONS = emptyAutomations();
 

@@ -82,3 +82,4 @@ Deno.test("no message names a provider or a model, and the brand is in full", ()
     assertEquals(/vapi|telnyx|Zella(?! Voice)/.test(msg), false, msg);
   }
 });
+

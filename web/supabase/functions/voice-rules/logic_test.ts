@@ -1,4 +1,4 @@
-import { assistantReply, authHeaders, CANT_TAKE, CLOSED_MESSAGE, FORWARD_MESSAGE, brainInvalidReply, brainToolReply, FAILED, plan, toolResult, transferReply, UNSUPPORTED, unsupported } from "./logic.ts";
+import { assistantReply, optOutCall, OPTOUT_FAILED, authHeaders, CANT_TAKE, CLOSED_MESSAGE, FORWARD_MESSAGE, brainInvalidReply, brainToolReply, FAILED, plan, toolResult, transferReply, UNSUPPORTED, unsupported } from "./logic.ts";
 import { eventTime, planCallEvent } from "../_shared/vapi-call-events.js";
 
 function eq(a: unknown, b: unknown, m: string) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(m + ": " + JSON.stringify(a) + " !== " + JSON.stringify(b)); }
@@ -256,4 +256,29 @@ Deno.test("call cost: nothing to record without a call id, without any cost, for
 Deno.test("call cost: an end-of-call report plans its cost next to its record", () => {
   const p = plan({ message: { type: "end-of-call-report", endedReason: "customer-ended-call", durationSeconds: 65, cost: 0.2, call: callObj } }) as Record<string, unknown>;
   eq([p.kind, (p.cost as Record<string, unknown>)?.p_total_micros], ["report", 200000], "report cost");
+});
+// owner, 14 Dec 2026 (option a, D-294): the caller asks not to be recorded; sql/zella_recording_per_plan.sql
+Deno.test("do_not_record is planned for the verified call, with nothing taken from the model's arguments", () => {
+  const p = plan(toolMsg([{ id: "tc1", name: "do_not_record", arguments: { call_id: "someone-else", business_id: "x" } }]));
+  if (p.kind !== "tools") throw new Error("not tools");
+  eq([p.calls[0].kind, p.calls[0].args], ["optout", {}], "planned as an opt out, arguments dropped");
+  eq(p.providerCallId, "call-1", "the call id comes from the signed message");
+});
+Deno.test("do_not_record marks only a call it can verify", async () => {
+  const seen: unknown[] = [];
+  const rpc = (fn: string, a: Record<string, unknown>) => { seen.push([fn, a]); return Promise.resolve({ data: { ok: true, status: "noted", say: "Noted. Tell the caller." }, error: null }); };
+  // no call id or no business for the number: refused, the database is not asked
+  for (const [callId, biz] of [[null, BIZ], ["call-1", null], ["", BIZ]] as const) {
+    const r = await optOutCall(rpc, callId, biz, "tc1");
+    eq([r.name, r.toolCallId, r.error], ["do_not_record", "tc1", OPTOUT_FAILED], "refused " + callId + "/" + biz);
+  }
+  eq(seen, [], "nothing asked");
+  const ok = await optOutCall(rpc, "call-1", BIZ, "tc2");
+  eq(seen, [["zella_call_recording_optout", { p_provider_call_id: "call-1", p_business_id: BIZ }]], "bound to the verified call and business");
+  eq(parse(ok), { status: "noted", instruction: "Noted. Tell the caller." }, "the instruction");
+  // the database refuses (not this business's call), fails, or is unreachable: the receptionist says so honestly
+  const refused = await optOutCall(() => Promise.resolve({ data: { ok: false, status: "not_verified", say: "This could not be noted." }, error: null }), "call-1", BIZ, "tc3");
+  eq(refused.error, "This could not be noted.", "database refusal");
+  const down = await optOutCall(() => Promise.resolve({ data: null, error: { message: "unreachable" } }), "call-1", BIZ, "tc4");
+  eq(down.error, OPTOUT_FAILED, "failure");
 });
