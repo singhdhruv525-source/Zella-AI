@@ -15,13 +15,15 @@ function caller(answer: { data?: unknown; error?: { code?: string; message?: str
   return { client: client as unknown as SupabaseClient, calls };
 }
 
-// ten with step 3's texting registration (D-303)
-Deno.test("each of the ten saves has its one database function", () => {
+// ten with step 3's texting registration (D-303), eleven with two way AI texting
+Deno.test("each of the eleven saves has its one database function", () => {
   assertEquals(SAVE_FUNCTIONS, {
     setup_save_business: "zella_setup_save_business", setup_save_owner: "zella_setup_save_owner", setup_save_operations: "zella_setup_save_operations",
     setup_save_team: "zella_setup_save_team", setup_save_receptionist: "zella_setup_save_receptionist", setup_save_integrations: "zella_setup_save_integrations",
     setup_save_spam: "zella_setup_save_spam", setup_save_automations: "zella_setup_save_automations", setup_save_terminology: "zella_setup_save_terminology",
     setup_save_texting: "zella_setup_save_texting",
+    // two way AI texting on the Automations step (ai_texting.ts, sql/zella_ai_texting.sql)
+    setup_save_ai_texting: "zella_setup_save_ai_texting",
   });
 });
 
