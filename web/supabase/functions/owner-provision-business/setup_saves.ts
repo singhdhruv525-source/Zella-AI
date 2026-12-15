@@ -53,7 +53,11 @@ const REFUSALS: Record<string, [string, number]> = {
   CAPABILITY_NOT_AVAILABLE: ["Reply to text messages isn't available yet. Untick it to save. Nothing was saved.", 400],
   // step 3's texting registration (sql/zella_texting_details.sql)
   TEXTING_DETAILS_INVALID: ["Something in the texting registration isn't one of the choices offered. Nothing was saved.", 400],
-  TAX_ID_INVALID: ["Enter the 9 digit tax ID (EIN), like 12-3456789. Nothing was saved.", 400],
+  // the tax ID is an EIN the IRS issues (its prefixes, irs_ein_prefixes), ticked as the business's, never a sole
+  // proprietor's (owner, 15 Dec 2026, D-304)
+  TAX_ID_INVALID: ["That isn't an EIN the IRS issues. Check the number on the business's IRS letter. Nothing was saved.", 400],
+  TAX_ID_CONFIRMATION_REQUIRED: ["Tick to confirm this is the business's EIN, not a personal Social Security number. Nothing was saved.", 400],
+  TAX_ID_NOT_FOR_SOLE_PROPRIETOR: ["A sole proprietor registers without a tax ID. Nothing was saved.", 400],
   MARKETING_NOT_AVAILABLE: ["Offers and promotions can't be texted at launch. Untick them to save. Nothing was saved.", 400],
   SAMPLE_TEXT_INVALID: ["The sample text must name the business and say how to stop, with the word STOP. Nothing was saved.", 400],
   TEXTING_DETAILS_INCOMPLETE: ["Fill in every detail before asking to submit: legal name, address, business type, tax ID (unless a sole proprietor), the texts it sends, how customers agree and a sample text. Nothing was saved.", 400],

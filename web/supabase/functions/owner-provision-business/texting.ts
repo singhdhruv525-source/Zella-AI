@@ -12,6 +12,8 @@ export function cleanTexting(input: Json) {
     opt_in: text(input.optIn, 500),
     sample_text: text(input.sampleText, 320),
     ask_to_submit: input.askToSubmit === true,
+    // the admin's tick that a new tax ID is the business's EIN, not a personal Social Security number (D-304)
+    ein_confirmed: input.einConfirmed === true,
   };
 }
 
@@ -57,9 +59,12 @@ export async function loadTexting(admin: any, businessId: string) {
 // database keeps the saved one itself, under the row lock its save takes (keep_tax_id, sql/zella_texting_details.sql),
 // so a replace made at the same moment is never undone by sending an old value back.
 const MASKED = /[•*]/;
-export function withTaxIdChoice(input: ReturnType<typeof cleanTexting>) {
-  // a new tax ID has digits and no mask; anything else (empty, masked, a stray hyphen) keeps the saved one (CodeAnt on #837)
-  if (input.tax_id && /\d/.test(input.tax_id) && !MASKED.test(input.tax_id)) return { ...input, keep_tax_id: false };
-  const { tax_id: _unused, ...rest } = input;
+export function withTaxIdChoice(input: Json): Json {
+  const { tax_id, ein_confirmed, ...rest } = input;
+  // a sole proprietor registers without a tax ID: none is sent and none is kept (owner, 15 Dec 2026, D-304)
+  if (input.business_type === "sole_proprietor") return { ...rest, keep_tax_id: false };
+  // a new tax ID has digits and no mask, and goes with the EIN tick; anything else (empty, masked, a stray hyphen)
+  // keeps the saved one, which needs no new tick (CodeAnt on #837; D-304)
+  if (typeof tax_id === "string" && /\d/.test(tax_id) && !MASKED.test(tax_id)) return { ...rest, tax_id, ein_confirmed, keep_tax_id: false };
   return { ...rest, keep_tax_id: true };
 }

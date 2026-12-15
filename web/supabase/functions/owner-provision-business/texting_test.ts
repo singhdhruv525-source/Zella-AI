@@ -7,7 +7,7 @@ Deno.test("only the registration's own fields go to the database, trimmed and ca
   const out = cleanTexting({ businessType: " llc ", taxId: " 12-3456789 ", useCases: ["appointments", 3, "replies"], optIn: "x".repeat(600),
     sampleText: " Hi STOP ", askToSubmit: true, extra: "dropped" });
   assertEquals(out, { business_type: "llc", tax_id: "12-3456789", use_cases: ["appointments", "replies"], opt_in: "x".repeat(500),
-    sample_text: "Hi STOP", ask_to_submit: true });
+    sample_text: "Hi STOP", ask_to_submit: true, ein_confirmed: false });
 });
 
 Deno.test("asking to submit is only an explicit true", () => {
@@ -111,4 +111,19 @@ Deno.test("a failed registration status read says so", async () => {
     texting_registrations: { error: { code: "57014", message: "statement timeout" } } }).client, B);
   assertEquals(out, { readFailed: true, details: null, registration: null });
   assertEquals((await loadTexting(reader({ texting_registrations: { error: { code: "42P01" } } }).client, B))?.readFailed, undefined);
+});
+
+// Owner, 15 Dec 2026 (D-304): a new tax ID goes with the admin's tick that it is the business's EIN, not a personal
+// Social Security number (ein_confirmed); a kept one needs no new tick; a sole proprietor sends no tax ID and keeps none
+Deno.test("the EIN tick goes with a new tax ID only, and a sole proprietor sends no tax ID at all", () => {
+  const fresh = withTaxIdChoice(cleanTexting({ businessType: "llc", taxId: "98-7654321", einConfirmed: true }));
+  assertEquals([fresh.tax_id, fresh.keep_tax_id, fresh.ein_confirmed], ["98-7654321", false, true]);
+  assertEquals(withTaxIdChoice(cleanTexting({ businessType: "llc", taxId: "98-7654321" })).ein_confirmed, false);
+  assertEquals(withTaxIdChoice(cleanTexting({ businessType: "llc", taxId: "98-7654321", einConfirmed: "yes" })).ein_confirmed, false);
+  const kept = withTaxIdChoice(cleanTexting({ businessType: "llc", taxId: "", einConfirmed: true }));
+  assertEquals([kept.keep_tax_id, "tax_id" in kept, "ein_confirmed" in kept], [true, false, false]);
+  for (const taxId of ["98-7654321", "", "•••••6789"]) {
+    const sole = withTaxIdChoice(cleanTexting({ businessType: "sole_proprietor", taxId, einConfirmed: true }));
+    assertEquals([sole.keep_tax_id, "tax_id" in sole, "ein_confirmed" in sole], [false, false, false], taxId);
+  }
 });
