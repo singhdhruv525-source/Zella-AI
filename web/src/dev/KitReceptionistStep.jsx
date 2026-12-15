@@ -1,5 +1,5 @@
 // Mock-up: Create a business, AI receptionist (step 4 in the rail), from the owner's shadcn UI Kit: Form Layout 1 (titled
-// sections, each with its own card), radio cards, checkbox groups, Input Group, Item rows and Alert. Owner, 15 Dec
+// sections, each with its own card), Form Layout 16 (tabs), a summary list with a side panel, radio cards, checkbox groups, Input Group, Item rows and Alert. Owner, 15 Dec
 // 2026: every business keeps every voice ("everyone have every voice"); the texting tick goes, and texting replies are
 // set on the Automations step. Not part of the app: shown at /dev/mockups/create-receptionist.
 import { useState } from "react";
@@ -14,7 +14,9 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle }
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
@@ -79,33 +81,70 @@ function Checks({ items, legend, text }) {
   );
 }
 
+// the three layouts the owner compares: A sections on one page (Form Layout 1), B tabs with a dot on the part that
+// needs attention (Form Layout 16), C a summary row for each part with Edit opening a side panel (as the Team step)
+function Layout({ layout, parts, problem }) {
+  const [tab, setTab] = useState(parts[0].key);
+  const [open, setOpen] = useState(null);
+  if (layout === "tabs") {
+    const part = parts.find((x) => x.key === tab) ?? parts[0];
+    return (
+      <div className="tw:flex tw:flex-col tw:gap-4">
+        <Tabs value={tab} onValueChange={setTab}>
+          <div className="tw:overflow-x-auto">
+            <TabsList variant="line" className="tw:h-auto">
+              {parts.map((x) => <TabsTrigger key={x.key} value={x.key} className="tw:min-h-[44px]">{x.title}{problem === x.key && <span aria-label="Needs attention" className="tw:size-2 tw:rounded-full tw:bg-destructive" />}</TabsTrigger>)}
+            </TabsList>
+          </div>
+        </Tabs>
+        <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{part.text}</p>
+        <Card><CardContent className="tw:flex tw:flex-col tw:gap-6">{part.body}</CardContent></Card>
+      </div>
+    );
+  }
+  if (layout === "summary") {
+    const part = parts.find((x) => x.key === open);
+    return (
+      <>
+        <Card>
+          <CardContent>
+            <ItemGroup className="tw:gap-0">
+              {parts.map((x) => (
+                <Item key={x.key} size="sm" className="tw:rounded-none tw:border-x-0 tw:border-t-0 tw:border-b-border tw:px-0 tw:py-4 tw:last:border-b-0">
+                  <ItemContent className="tw:min-w-0">
+                    <ItemTitle className="tw:flex-wrap">{x.title}{problem === x.key && <StatusBadge tone="danger">Needs attention</StatusBadge>}</ItemTitle>
+                    <ItemDescription className="tw:line-clamp-none">{x.summary}</ItemDescription>
+                  </ItemContent>
+                  <ItemActions><Button variant="outline" size="sm" onClick={() => setOpen(x.key)}>Edit</Button></ItemActions>
+                </Item>
+              ))}
+            </ItemGroup>
+          </CardContent>
+        </Card>
+        <Sheet open={Boolean(part)} onOpenChange={(o) => { if (!o) setOpen(null); }}>
+          <SheetContent className="tw:w-full tw:overflow-y-auto tw:sm:max-w-xl">
+            {part && (<>
+              <SheetHeader><SheetTitle>{part.title}</SheetTitle><SheetDescription>{part.text}</SheetDescription></SheetHeader>
+              <div className="tw:flex tw:flex-col tw:gap-6 tw:px-4">{part.body}</div>
+              <SheetFooter><Button variant="outline" onClick={() => setOpen(null)}>Cancel</Button><Button onClick={() => setOpen(null)}>Keep changes</Button></SheetFooter>
+            </>)}
+          </SheetContent>
+        </Sheet>
+      </>
+    );
+  }
+  return <>{parts.map((x) => <Section key={x.key} title={x.title} text={x.text}>{x.body}</Section>)}</>;
+}
+
 export function KitReceptionistStep() {
   const [state, setState] = useState("ready");
   const [tone, setTone] = useState("professional");
   const [voice, setVoice] = useState("default");
   const [model, setModel] = useState("default");
   const busy = state === "saving";
-  return (
-    <div className="tw:flex tw:flex-col tw:gap-8">
-      <div className="tw:flex tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-dashed tw:border-border tw:p-3">
-        <span className="tw:text-xs tw:text-muted-foreground">Mockup controls (not part of the screen)</span>
-        <Switcher value={state} onChange={setState} options={STATES} label="State" />
-      </div>
-
-      <div>
-        <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Step 6 of 12</p>
-        <h1 className="tw:m-0 tw:text-2xl tw:font-semibold tw:tracking-[-0.025em]">AI receptionist</h1>
-        <p className="tw:m-0 tw:mt-1 tw:text-sm tw:text-muted-foreground">Who callers talk to: its name, voice and opening, the AI model it thinks with, and what it may do.</p>
-      </div>
-
-      {state === "refused" && (
-        <Alert variant="destructive" role="alert" className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]">
-          <Icon name="error" /><AlertTitle>Nothing was saved</AlertTitle>
-          <AlertDescription>This plan includes 1 language. Move the business to a plan with Spanish first, or choose English.</AlertDescription>
-        </Alert>
-      )}
-
-      <Section title="Name and voice" text="What callers hear first. The owner can change the voice later in Settings.">
+  const [layout, setLayout] = useState("sections");
+  const parts = [
+    { key: "voice", title: "Identity and voice", text: "The receptionist's name, language, voice and greeting. The owner can change the voice later in Settings.", summary: "Ava, English, the Zella Voice default voice, the approved greeting", body: (<>
         <FieldGroup className="tw:grid tw:gap-4 tw:sm:grid-cols-2">
           <Field><FieldLabel htmlFor="r-name">Name</FieldLabel><Input id="r-name" defaultValue="Ava" /><FieldDescription>Callers hear it in the greeting.</FieldDescription></Field>
           <Field data-invalid={state === "refused" || undefined}>
@@ -142,9 +181,8 @@ export function KitReceptionistStep() {
           <FieldDescription>The recording sentence is said only while recording is on.</FieldDescription>
           <p className="tw:m-0 tw:rounded-[var(--zella-radius-control)] tw:bg-[var(--zella-subtle)] tw:p-3 tw:text-sm"><span className="tw:font-medium">Callers hear now: </span>Thanks for calling Example Salon. This is Ava, an AI receptionist. How can I help you today?</p>
         </Field>
-      </Section>
-
-      <Section title="How it talks" text="Its tone, and the AI model it thinks with.">
+    </>) },
+    { key: "talk", title: "Conversation style", text: "The tone it uses with callers, and the AI model it runs on.", summary: "Professional, the platform default AI model", body: (<>
         <Field><FieldLabel>Tone</FieldLabel><RadioCards value={tone} onChange={setTone} items={TONES} label="Tone" cols="tw:sm:grid-cols-2 tw:xl:grid-cols-3" /></Field>
         <FieldSeparator />
         <Field>
@@ -152,18 +190,16 @@ export function KitReceptionistStep() {
           <FieldDescription>Only models whose latest test calls passed. A change needs a reason, recorded in Activity, and is saved with its own button.</FieldDescription>
           <RadioCards value={model} onChange={setModel} items={[["default", "Platform default", "Follows the platform default, now and if it changes later"], ["other", "No other models yet", "Add one and run its test calls under AI and phone"]]} label="Model" />
         </Field>
-      </Section>
-
-      <Section title="What it can do" text="The AI receptionist won't do anything that isn't ticked here.">
-        <Checks items={CAN} legend="It may" />
+    </>) },
+    { key: "can", title: "Allowed actions", text: "The AI receptionist only takes the actions selected here.", summary: "6 of 9: answers questions and calls, books and reschedules, collects details, takes messages", body: (<>
+        <Checks items={CAN} legend="Permitted actions" />
         <Item variant="muted" size="sm">
-          <ItemContent><ItemTitle>Replies to customers' texts</ItemTitle><ItemDescription>Two way AI texting is set on the Automations step, by the business's plan.</ItemDescription></ItemContent>
+          <ItemContent><ItemTitle>Text message replies</ItemTitle><ItemDescription>Two way AI texting is set on the Automations step, by the business's plan.</ItemDescription></ItemContent>
           <ItemActions><Button variant="outline" size="sm">Open Automations</Button></ItemActions>
         </Item>
-      </Section>
-
-      <Section title="Hand over to a person" text="When it transfers the call, or takes a message if nobody answers.">
-        <Checks items={HAND} legend="Hand over when" />
+    </>) },
+    { key: "hand", title: "Call transfer and escalation", text: "When a call goes to a person, who receives it, and what the receptionist must never say. If nobody answers, it takes a message.", summary: "4 reasons, to the business owner. 0 things it must never say", body: (<>
+        <Checks items={HAND} legend="Transfer the call when" />
         <FieldSeparator />
         <FieldGroup className="tw:grid tw:gap-4 tw:sm:grid-cols-2">
           <Field><FieldLabel htmlFor="h-to">Transfer to</FieldLabel>
@@ -176,9 +212,8 @@ export function KitReceptionistStep() {
         <FieldSeparator />
         <Field><FieldLabel htmlFor="h-never">Never say or do</FieldLabel>
           <Textarea id="h-never" rows={3} placeholder={"Never give medical advice\nNever promise a same day appointment"} /><FieldDescription>One per line.</FieldDescription></Field>
-      </Section>
-
-      <Section title="FAQs and policies" text="Optional now. The business's own answers; the owner can add more later.">
+    </>) },
+    { key: "faqs", title: "FAQs and policies", text: "Optional now. The business's own answers to common questions; the owner can add more later.", summary: "1 FAQ, no policies yet. Optional", body: (<>
         <Field>
           <FieldLabel>FAQs</FieldLabel>
           <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
@@ -204,7 +239,30 @@ export function KitReceptionistStep() {
           <Field><FieldLabel htmlFor="n-1">Extra instructions</FieldLabel><Textarea id="n-1" rows={2} placeholder="For example, always confirm the caller's name before ending the call." /></Field>
           <Field><FieldLabel htmlFor="n-2">Appointment booking notes</FieldLabel><Textarea id="n-2" rows={2} placeholder="For example, new customers need a 60 minute slot." /></Field>
         </FieldGroup>
-      </Section>
+    </>) },
+  ];
+  return (
+    <div className="tw:flex tw:flex-col tw:gap-8">
+      <div className="tw:flex tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-dashed tw:border-border tw:p-3">
+        <span className="tw:text-xs tw:text-muted-foreground">Mockup controls (not part of the screen)</span>
+        <Switcher value={layout} onChange={setLayout} options={[["sections", "A. Sections"], ["tabs", "B. Tabs"], ["summary", "C. Summary rows"]]} label="Layout" />
+        <Switcher value={state} onChange={setState} options={STATES} label="State" />
+      </div>
+
+      <div>
+        <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Step 6 of 12</p>
+        <h1 className="tw:m-0 tw:text-2xl tw:font-semibold tw:tracking-[-0.025em]">AI receptionist</h1>
+        <p className="tw:m-0 tw:mt-1 tw:text-sm tw:text-muted-foreground">The AI receptionist's identity and voice, conversation style, allowed actions and call transfers.</p>
+      </div>
+
+      {state === "refused" && (
+        <Alert variant="destructive" role="alert" className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]">
+          <Icon name="error" /><AlertTitle>Nothing was saved</AlertTitle>
+          <AlertDescription>This plan includes 1 language. Move the business to a plan with Spanish first, or choose English.</AlertDescription>
+        </Alert>
+      )}
+
+      <Layout layout={layout} parts={parts} problem={state === "refused" ? "voice" : ""} />
 
       <div className="tw:sticky tw:bottom-0 tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:bg-[var(--zella-bg)] tw:py-3">
         <p role="status" className="tw:m-0 tw:flex tw:items-center tw:gap-1.5 tw:text-[13px] tw:text-muted-foreground">
