@@ -1,0 +1,54 @@
+// What a plan sets for the later Create Business steps (Plan and pricing is step 2; owner, 15 Dec 2026): every number
+// and price comes from the database's read of the price list (zella_plan_step_next_steps), in the owner's billing words.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { nextStepRows, readNextSteps } from "../src/plan/nextSteps.js";
+
+const CORE = { phone_numbers: 1, locations: 1, users: 2, ai_voices: 2, concurrent_calls: 2, automation_runs: 1000,
+  extra_phone_number: { availability: "price", price_cents: 1500 }, extra_location: { availability: "not_available", price_cents: null },
+  extra_user: { availability: "price", price_cents: 1500 }, recordings: { availability: "price", price_cents: 1900, retention_days: null },
+  packs: [{ code: "essentials", name: "Essentials", inclusion: "included" }, { code: "follow_up_plus", name: "Follow-up Plus", inclusion: "add_on", price_cents: 1900 },
+    { code: "industry_events", name: "Industry pack: Events", inclusion: "if_own_industry", price_cents: 1900 }, { code: "ai_call_back", name: "AI call-back", inclusion: "not_available" }] };
+const APEX = { ...CORE, phone_numbers: 3, locations: 3, users: null, ai_voices: 12, extra_user: { availability: "included" },
+  extra_location: { availability: "price", price_cents: 3900 }, recordings: { availability: "included", retention_days: 90 },
+  packs: [{ code: "essentials", name: "Essentials", inclusion: "included" }, { code: "industry_events", name: "Industry pack: Events", inclusion: "included" }, { code: "ai_call_back", name: "AI call-back", inclusion: "included" }] };
+const rows = (p) => Object.fromEntries(nextStepRows(p).map(([, k, v]) => [k, v]));
+
+test("Core: what each later step gets, with prices beside them", () => {
+  const r = rows(CORE);
+  assert.equal(r["Phone number"], "1 number included. More numbers: $15/month each.");
+  assert.equal(r.Locations, "1 location included. No more locations on this plan.");
+  assert.equal(r["AI receptionist"], "2 AI voices, up to 2 calls at the same time.");
+  assert.equal(r["Call recordings and transcripts"], "An add-on, $19/month.");
+  assert.equal(r.Team, "2 users. More users: $15/month each.");
+  assert.equal(r.Automations, "Up to 1,000 runs per month. Included: Essentials. The business's own industry pack. Add-ons: Follow-up Plus $19/month.");
+});
+
+test("Apex: unlimited users, recordings kept 90 days, every industry pack, nothing priced that's included", () => {
+  const r = rows(APEX);
+  assert.equal(r.Team, "Unlimited users.");
+  assert.equal(r["Call recordings and transcripts"], "Included, kept 90 days.");
+  assert.equal(r.Locations, "3 locations included. More locations: $39/month each.");
+  assert.equal(r.Automations, "Up to 1,000 runs per month. Included: Essentials, AI call-back. Every industry pack.");
+});
+
+test("a part the read doesn't give is left out, never guessed", () => {
+  assert.deepEqual(nextStepRows(null), []);
+  assert.deepEqual(Object.keys(rows({ locations: 2 })), ["Locations"]);
+  assert.equal(rows({ phone_numbers: 1, extra_phone_number: { availability: "price", price_cents: 0 } })["Phone number"], "1 number included. More numbers: no charge.");
+});
+
+test("the read: a current price list, none, or a failed read", () => {
+  assert.deepEqual(readNextSteps({ catalog_version: "v11", plans: { core: CORE } }), { status: "ready", version: "v11", plans: { core: CORE } });
+  assert.equal(readNextSteps({ catalog_version: null, plans: {} }).status, "none");
+  assert.equal(readNextSteps(null).status, "error");
+  assert.equal(readNextSteps({ catalog_version: "v11" }).status, "error");
+});
+
+test("the plan choice reads it from the database and says when it couldn't", () => {
+  const s = readFileSync(new URL("../src/plan/PlanCards.jsx", import.meta.url), "utf8");
+  assert.match(s, /supabase\.rpc\("zella_plan_step_next_steps"\)/);
+  assert.match(s, /couldn't be read\. The plan can still be chosen and saved\./);
+  assert.doesNotMatch(readFileSync(new URL("../src/plan/nextSteps.js", import.meta.url), "utf8"), /\b(1900|2900|3900|1500)\b/);
+});

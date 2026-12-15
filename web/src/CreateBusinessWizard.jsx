@@ -59,6 +59,8 @@ const STEP_INTRO = {
   connections: "The calendar, mailbox and lead sources the business uses, and how calls and texts that look like spam are handled. Each one shows Not connected until it is connected and verified after setup.",
   owner: "Who owns the business. They get the invitation when you finish setup, then verify their photo ID.",
   automations: "What Zella Voice does on its own for this business, and when, as its plan allows.",
+  // the plan comes second (D-311): it decides what the later steps offer (owner approved mock-up create-plan, 15 Dec 2026)
+  plan: "The plan decides what the next steps offer: phone numbers, locations, the team, automations and more.",
   team: "Who callers can book with. The AI receptionist offers their free times.",
 };
 import { WIZARD_HELD } from "./copy/inviteOutcome";
