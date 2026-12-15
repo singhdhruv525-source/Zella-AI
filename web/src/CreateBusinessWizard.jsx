@@ -27,7 +27,7 @@ import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
 import { ReviewStep } from "./wizard/ReviewStep";
 import { TeamStep } from "./wizard/TeamStep";
-import { TEAM_LIMIT, personProblems } from "./wizard/teamStep.js";
+import { KNOWN_LIMIT, TEAM_LIMIT, knownIds, personProblems } from "./wizard/teamStep.js";
 import { UnsavedConfirm } from "./ui/ConfirmPopup";
 import { callOwnerFunction } from "./wizard/api";
 import { Badge } from "./wizard/fields";
@@ -374,12 +374,15 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (bad) return `${bad.label}: enter a number from ${bad.min} to ${bad.max}.`;
     }
     if (key === "team") {
+      // more active members than the setup read loads: the list on screen is only part of the team, so nothing is saved
+      if (setup.teamMore) return `This business has more than ${KNOWN_LIMIT} active team members. This screen can't show them all, so manage the team in the CRM.`;
       if (setup.team.length > TEAM_LIMIT) return `The team limit is ${TEAM_LIMIT} people. Remove people before saving.`;
       // the staff rule's answer first (teamStep.js; the database decides, sql/zella_team_save_rules.sql); the person is
-      // marked on their row, as a refusal from the save would be. A phone saved before the rule stays while unchanged.
+      // marked on their row, as a refusal from the save would be. A name, role, phone or email saved before the rule
+      // stays while it is unchanged (compared with that person as saved).
       for (const [i, m] of setup.team.entries()) {
-        const kept = (saved?.team ?? []).find((s) => m.id && s.id === m.id)?.phone ?? "";
-        const problems = personProblems(m, kept);
+        const was = (saved?.team ?? []).find((s) => m.id && s.id === m.id) ?? null;
+        const problems = personProblems(m, was);
         const first = ["name", "title", "phone", "email"].find((k) => problems[k]);
         if (first) {
           setTeamRefused({ member: i, message: problems[first] });
@@ -499,8 +502,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
 
     if (key === "team") {
-      // the whole list: the edge function leaves out a row with no name and names a refused person by their place here
-      await write("setup_save_team", { businessId, team: setup.team });
+      // the whole list: the edge function leaves out a row with no name and names a refused person by their place here;
+      // "known" is the saved members this screen loaded, the only ones the save may switch off (a member added in the
+      // CRM since stays on)
+      await write("setup_save_team", { businessId, team: setup.team, known: knownIds(saved?.team) });
       await reload(businessId, false); // new team members get their ids
       return;
     }
@@ -870,7 +875,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               </>
             )}
             {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} timezone={setup.business.timezone} businessId={businessId} showErrors={showErrors} />}
-            {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} saved={saved?.team ?? null} refused={teamRefused} />}
+            {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} saved={saved?.team ?? null} more={setup.teamMore === true} refused={teamRefused} saving={saving} />}
             {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} callerGreeting={setup.callerGreeting} greetingStale={greetingStale} onModelDirty={setModelDirty} />}
             {STEPS[step].key === "integrations" && (
               <>

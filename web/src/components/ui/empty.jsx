@@ -63,14 +63,16 @@ function EmptyMedia({
   )
 }
 
+// a heading, so assistive technology names it as one (h3 unless the page needs another level)
 function EmptyTitle({
   className,
+  as: Comp = "h3",
   ...props
 }) {
   return (
-    <div
+    <Comp
       data-slot="empty-title"
-      className={cn("tw:text-lg tw:font-medium tw:tracking-tight", className)}
+      className={cn("tw:m-0 tw:text-lg tw:font-medium tw:tracking-tight", className)}
       {...props}
     />
   )

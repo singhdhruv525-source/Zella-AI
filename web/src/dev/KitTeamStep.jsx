@@ -97,9 +97,9 @@ function People({ people, word, refused, go }) {
               <ItemDescription className="tw:flex tw:flex-wrap tw:gap-x-1">
                 {[role || word.one, phoneText(phone), email].filter(Boolean).map((t, n) => <span key={t} className="tw:whitespace-nowrap">{n ? `· ${t}` : t}</span>)}
               </ItemDescription>
-              {problem && <p className="tw:m-0 tw:text-[13px] tw:text-destructive">{problem}</p>}
+              {problem && <p className="tw:m-0 tw:text-sm tw:text-destructive">{problem}</p>}
             </ItemContent>
-            <ItemActions><PersonMenu name={name} onEdit={() => go("edit")} onRemove={() => go("remove")} /></ItemActions>
+            <ItemActions><PersonMenu name={name} onEdit={() => go("edit", [name, role, phone, email])} onRemove={() => go("remove", [name, role, phone, email])} /></ItemActions>
           </Item>
         );
       })}
@@ -154,10 +154,12 @@ function CouldNotLoad({ many }) {
 }
 
 // Form Layout 4's staff profile card, in a Sheet: the initials preview follows the name as it is typed
-function PersonSheet({ mode, word, onClose }) {
+function PersonSheet({ mode, person, word, onClose }) {
   const one = lower(word.one);
   const editing = mode === "edit";
-  const [name, setName] = useState(editing ? "Jordan Lee" : "Sam Patel");
+  // the person picked in the list (Jordan Lee when the switch at the top opens it)
+  const [p0, p1, p2, p3] = person ?? ["Jordan Lee", "Colorist", "", "jordan@example.com"];
+  const [name, setName] = useState(editing ? p0 : "Sam Patel");
   return (
     <Sheet open={mode === "add" || mode === "edit"} onOpenChange={(open) => { if (!open) onClose(); }}>
       <SheetContent side="right" className="tw:w-full tw:sm:max-w-md">
@@ -181,14 +183,14 @@ function PersonSheet({ mode, word, onClose }) {
           </Field>
           <Field>
             <FieldLabel htmlFor="tm-role">Role</FieldLabel>
-            <Input id="tm-role" maxLength={80} defaultValue={editing ? "Colorist" : ""} placeholder={word.one} />
+            <Input id="tm-role" maxLength={80} defaultValue={editing ? p1 : ""} placeholder={word.one} />
             <FieldDescription>Optional. Left empty, the CRM shows {word.one}.</FieldDescription>
           </Field>
           <Field data-invalid={!editing}>
             <FieldLabel htmlFor="tm-phone">Mobile phone</FieldLabel>
             <InputGroup>
               <InputGroupAddon><Icon name="call" size="sm" /></InputGroupAddon>
-              <InputGroupInput id="tm-phone" inputMode="tel" aria-invalid={!editing} aria-describedby="tm-phone-msg" defaultValue={editing ? "" : "(416) 555 0199"} placeholder="(512) 555 0100" />
+              <InputGroupInput id="tm-phone" inputMode="tel" aria-invalid={!editing} aria-describedby="tm-phone-msg" defaultValue={editing ? phoneText(p2) : "(416) 555 0199"} placeholder="(512) 555 0100" />
             </InputGroup>
             {editing ? <FieldDescription id="tm-phone-msg">Optional. A US number.</FieldDescription> : <FieldError id="tm-phone-msg">{CANADA}</FieldError>}
           </Field>
@@ -196,7 +198,7 @@ function PersonSheet({ mode, word, onClose }) {
             <FieldLabel htmlFor="tm-email">Email</FieldLabel>
             <InputGroup>
               <InputGroupAddon><Icon name="mail" size="sm" /></InputGroupAddon>
-              <InputGroupInput id="tm-email" type="email" defaultValue={editing ? "jordan@example.com" : ""} placeholder="name@business.com" />
+              <InputGroupInput id="tm-email" type="email" defaultValue={editing ? p3 : ""} placeholder="name@business.com" />
             </InputGroup>
             <FieldDescription>Optional.</FieldDescription>
           </Field>
@@ -210,13 +212,13 @@ function PersonSheet({ mode, word, onClose }) {
   );
 }
 
-function RemoveDialog({ open, onClose }) {
+function RemoveDialog({ open, name, onClose }) {
   return (
     <AlertDialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Remove Jordan Lee?</AlertDialogTitle>
-          <AlertDialogDescription>When you save, Jordan Lee is switched off and can't be booked. Past bookings keep the name. Nothing is deleted, and you can add Jordan Lee again later.</AlertDialogDescription>
+          <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
+          <AlertDialogDescription>When you save, {name} is switched off and can't be booked. Past bookings keep the name. Nothing is deleted, and you can add {name} again later.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep</AlertDialogCancel>
@@ -230,12 +232,15 @@ function RemoveDialog({ open, onClose }) {
 export function KitTeamStep() {
   const [industry, setIndustry] = useState("salon");
   const [state, setState] = useState("list");
+  // the row whose menu opened the sheet or the dialog: [name, role, phone, email]
+  const [picked, setPicked] = useState(null);
+  const pick = (mode, person = null) => { setPicked(person); setState(mode); };
   const word = INDUSTRIES[industry];
   const many = lower(word.many);
   const noList = ["empty", "loading", "error"].includes(state);
   const busy = state === "saving";
   const people = state === "full"
-    ? Array.from({ length: 6 }, (_, i) => { const p = word.people[i % word.people.length]; return [`${p[0]} ${i + 1}`, p[1], p[2], p[3], "saved"]; })
+    ? Array.from({ length: 50 }, (_, i) => { const p = word.people[i % word.people.length]; return [`${p[0]} ${i + 1}`, p[1], p[2], p[3], "saved"]; })
     : state === "saved" ? word.people.map((p) => [...p.slice(0, 4), "saved"])
     : state === "refused" ? word.people.map((p, i) => (i === word.people.length - 1 ? [p[0], p[1], "4165550199", p[3], p[4]] : p))
     : word.people;
@@ -272,11 +277,11 @@ export function KitTeamStep() {
           {state === "loading" ? <Loading many={many} />
             : state === "error" ? <CouldNotLoad many={many} />
             : state === "empty" ? <NothingYet word={word} go={setState} />
-            : <People people={people} word={word} refused={state === "refused"} go={setState} />}
+            : <People people={people} word={word} refused={state === "refused"} go={pick} />}
         </CardContent>
         {!noList && (
-          <CardFooter className="tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:text-[13px] tw:text-muted-foreground">
-            <span>{state === "full" ? 50 : people.length} of 50 {many}</span>
+          <CardFooter className="tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:text-sm tw:text-muted-foreground">
+            <span>{people.length} of 50 {many}</span>
             {state === "full" && <span role="status" className="tw:text-foreground">The list is full at 50. Remove someone before adding another.</span>}
             <span>Removing someone switches them off when you save. Past bookings keep their name.</span>
           </CardFooter>
@@ -296,8 +301,8 @@ export function KitTeamStep() {
         </div>
       </div>
 
-      <PersonSheet key={state} mode={state} word={word} onClose={() => setState("list")} />
-      <RemoveDialog open={state === "remove"} onClose={() => setState("list")} />
+      <PersonSheet key={state} mode={state} person={picked} word={word} onClose={() => setState("list")} />
+      <RemoveDialog open={state === "remove"} name={picked?.[0] ?? "Jordan Lee"} onClose={() => setState("list")} />
     </div>
   );
 }

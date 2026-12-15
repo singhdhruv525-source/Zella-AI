@@ -164,6 +164,27 @@ test("CodeAnt on #804: 20 numbers is the most business_detail sends, so a full l
   assert.equal(row({ numbers: { available: true, rows: rows.slice(0, 3) } }, "numbers").text, "3 active");
 });
 
+// CodeAnt on #832: business_detail appends older active numbers to the newest 20 (marked older since #837), so more
+// than 20 rows are never all "the newest 20"
+test("the newest 20 numbers plus older active ones are said as that", () => {
+  const rows = [...[...Array(20)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(3)].map((_, i) => ({ id: `a${i}`, status: "active", older: true }))];
+  assert.equal(row({ numbers: { available: true, rows } }, "numbers").text, "0 of 20 active of the newest 20, and 3 older active numbers");
+});
+
+// CodeAnt on #832: the older active numbers are read at most 20 too, newest first, so with 20 or more active seen in all
+// there may be more than it sent, and the text never claims all of them
+test("with 20 active numbers seen in all, the older ones are said as at least that many", () => {
+  const rows = [...[...Array(20)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(20)].map((_, i) => ({ id: `a${i}`, status: "active", older: true }))];
+  assert.equal(row({ numbers: { available: true, rows } }, "numbers").text, "0 of 20 active of the newest 20, and at least 20 older active numbers");
+  const mixed = [...[...Array(15)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(5)].map((_, i) => ({ id: `n${i}`, status: "active" })),
+    ...[...Array(15)].map((_, i) => ({ id: `a${i}`, status: "active", older: true }))];
+  assert.equal(row({ numbers: { available: true, rows: mixed } }, "numbers").text, "5 of 20 active of the newest 20, and at least 15 older active numbers");
+  // fewer than 20 active in all: every one was read, so no "at least"
+  const few = [...[...Array(18)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(2)].map((_, i) => ({ id: `n${i}`, status: "active" })),
+    ...[...Array(3)].map((_, i) => ({ id: `a${i}`, status: "active", older: true }))];
+  assert.equal(row({ numbers: { available: true, rows: few } }, "numbers").text, "2 of 20 active of the newest 20, and 3 older active numbers");
+});
+
 test("CodeAnt on #804: transfers routed to the fallback number need the fallback number, not the transfer number", () => {
   const r = (routing) => row({ routing }, "transfers");
   assert.equal(r({ transfer_enabled: true, transfer_route: "fallback", transfer_number: null, fallback_number: "+15555550101", transfer_open_hours_only: false }).tone, "ok");
