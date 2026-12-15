@@ -180,8 +180,12 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
       // The email goes on as sent: the screen tidies a changed one and keeps one saved before the rule exactly as saved.
       const key = text(s.key, 64);
       if (key && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError("Reload the page and try again. Nothing was saved.");
-      return { at, entry: { id: text(s.id, 64), key, name: text(s.name, 500), title: text(s.title, 500), phone: text(s.phone, 40), email: text(s.email, 500) } };
-    }).filter((p) => p.entry.name);
+      // name, role, phone and email go on exactly as the screen sent them (spaces too, only cut at a length the database
+      // refuses anyway): a field saved before the rule and kept unchanged must reach the database unchanged, and the
+      // screen tidies only what changed (CodeAnt on #840)
+      const asSent = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+      return { at, entry: { id: text(s.id, 64), key, name: asSent(s.name, 500), title: asSent(s.title, 500), phone: asSent(s.phone, 40), email: asSent(s.email, 500) } };
+    }).filter((p) => p.entry.name.trim());
 
     // New members work the business's opening hours until their own are set in the CRM; a member removed here is switched
     // off, never deleted, so past bookings keep their name. One database transaction (sql/zella_setup_saves.sql).

@@ -46,6 +46,16 @@ Deno.test("the team and spam saves go to their database save with the palette, t
   const spam = saves[1][1].p_input as Record<string, unknown>;
   assertEquals([saves[1][0], spam.repeat_call_limit, spam.call_screening, "business_id" in spam], ["setup_save_spam", 50, "screen", false]);
 });
+// CodeAnt on #840 (onboarding.ts:183): a name, role, phone or email goes on exactly as the screen sent it, spaces too,
+// so a field saved before the rule and kept unchanged reaches the database unchanged; a row with no name is left out
+Deno.test("the team save sends each field exactly as the screen sent it, never trimmed", async () => {
+  const saves: [string, Record<string, unknown>][] = [];
+  const saving = { ...kit, save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
+  const team = [{ name: "  " }, { name: " Ann Lee ", title: " Colorist ", phone: " 5125550142 ", email: " old@@example " }];
+  await onboardingHandlers(noWrites, { businessId: "b1000000-0000-4000-8000-000000000001", team }, "u", saving).handlers.setup_save_team();
+  const sent = (saves[0][1].p_input as { team: Record<string, unknown>[] }).team;
+  assertEquals(sent.map((p) => [p.name, p.title, p.phone, p.email]), [[" Ann Lee ", " Colorist ", " 5125550142 ", " old@@example "]]);
+});
 // D-308: the staff rule is the database's; the edge cuts nothing short and names the refused person by their place
 Deno.test("the team save sends each named person as typed and names a refused one by their place on screen", async () => {
   const sent: Record<string, unknown>[][] = [];
