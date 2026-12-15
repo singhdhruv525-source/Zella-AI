@@ -35,8 +35,9 @@ export default function ForwardingGuide({ e164 = "", when = "always", theirNumbe
           <span>{plan.waiting ? "The code shows here once the Zella Voice number is bought." : `${zv} is this business's Zella Voice number.`}</span>
         </li>
         <li>
-          <strong>{plan.dial.length ? `On ${theirNumber ? formatPhone(theirNumber) : "the business phone"}, dial` : "Turn on forwarding"}</strong>
-          {plan.waiting ? <span>Not yet</span>
+          {/* before the number is bought the step says when its code comes, never "Turn on forwarding" beside "Not yet" (CodeAnt on #832) */}
+          <strong>{plan.waiting ? "Forwarding comes next" : plan.dial.length ? `On ${theirNumber ? formatPhone(theirNumber) : "the business phone"}, dial` : "Turn on forwarding"}</strong>
+          {plan.waiting ? <span>The code to dial on {theirNumber ? formatPhone(theirNumber) : "the business phone"} shows here once the Zella Voice number is bought.</span>
             : plan.dial.length ? <span className="fwd-codes">{plan.dial.map((c) => <Code key={c} code={c} />)}<span>Wait for the confirmation tone, then hang up.</span></span>
             : <span>{plan.ask}</span>}
         </li>

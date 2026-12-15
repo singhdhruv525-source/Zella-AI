@@ -2,6 +2,7 @@
 // that day (sources in src/wizard/forwardingCodes.js). A choice its page doesn't give a code for says to ask it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { CARRIERS, forwardingPlan } from "../src/wizard/forwardingCodes.js";
 
 const N = "+14155550142";
@@ -55,4 +56,13 @@ test("the panel is shown on Call forwarding, with their number and when calls fo
   assert.match(panel, /\{forwarding && \(\s*<Field label="How to turn on forwarding"/);
   const step = readFileSync(new URL("../src/wizard/IntegrationsStep.jsx", import.meta.url), "utf8");
   assert.match(step, /forwardWhen=\{value\.phone\.forwardWhen\} theirNumber=\{value\.phone\.existingNumber\}/);
+});
+
+// CodeAnt on #832: before the Zella Voice number is bought, the dial step never reads "Turn on forwarding" beside
+// "Not yet"; it says the code to dial comes once the number is bought
+test("the guide's dial step, before the number is bought, says when the code comes", () => {
+  const guide = readFileSync(new URL("../src/wizard/ForwardingGuide.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(guide, /<span>Not yet<\/span>/);
+  assert.match(guide, /\{plan\.waiting \? "Forwarding comes next"/);
+  assert.match(guide, /\{plan\.waiting \? <span>The code to dial on \{theirNumber \? formatPhone\(theirNumber\) : "the business phone"\} shows here once the Zella Voice number is bought\.<\/span>/);
 });
