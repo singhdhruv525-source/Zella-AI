@@ -20,6 +20,9 @@ do $$
 declare f record;
 begin
   if to_regclass('public.call_costs') is not null then
+    -- writes stop before it looks (held to the end of this transaction, the drop included): a cost written but not yet
+    -- committed is waited for and then seen, never dropped with the table (CodeAnt on #824); lock_timeout refuses a long wait
+    lock table public.call_costs in share row exclusive mode;
     if exists (select 1 from public.call_costs) then raise exception 'COSTS_RECORDED: call costs are recorded; nothing was rolled back'; end if;
   end if;
   for f in select * from (values

@@ -112,6 +112,14 @@ done
 
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *COSTS_RECORDED* ]] && ok "the rollback refuses while costs are recorded (DB-4)" || bad "rb refuse $v"
 q "delete from public.call_costs" > /dev/null
+# a cost written while the rollback runs (CodeAnt on #824): the rollback locks the table before it looks, so a write
+# not yet committed is waited for and then seen (COSTS_RECORDED, or the lock wait refused); never dropped with the table
+("${P[@]}" -d "$DB" -c "begin; select public.zella_record_call_cost('vapi-a1', 123457, null, null, null, null, null, null, null); select pg_sleep(2); commit;" > /dev/null 2>&1) &
+writer=$!; sleep 0.5
+v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); wait $writer
+[[ "$v" == *COSTS_RECORDED* || "$v" == *"lock timeout"* ]] && [ "$(q "select count(*) from public.call_costs")" = 1 ] \
+  && ok "a cost written while the rollback runs is never dropped: the rollback refuses and the cost stays" || bad "race: $(echo "$v" | grep -m1 ERROR) costs=$(q "select count(*) from public.call_costs" 2>&1)"
+q "delete from public.call_costs" > /dev/null
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 \
   && [ "$(q "select to_regclass('public.call_costs') is null and to_regprocedure('public.zella_owner_call_costs(timestamptz,timestamptz)') is null")" = t ] && ok "rolls back twice, exactly" || bad "rollback"
 [ "$(md "$RCSIG")" = $RC_BEFORE ] && [ "$(q "select to_regprocedure('public.zella_call_cost_reconcile(text,jsonb)') is null and not exists (select 1 from public.zella_function_archive where migration = 'zella_call_costs')")" = t ] \
