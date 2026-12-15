@@ -364,6 +364,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (!setup.dailyReport.roles.length) return "Daily report: choose who receives it.";
     }
     if (key === "receptionist") {
+      if (String(setup.receptionist.name ?? "").trim().length > 80) return "Give the AI receptionist a name of up to 80 characters.";
       if (validatePhone(setup.receptionist.escalation.transferTo.phone)) return `Transfer phone number: ${validatePhone(setup.receptionist.escalation.transferTo.phone)}`;
       if (setup.receptionist.faqs.some((f) => f.question.trim() && !f.answer.trim())) return "Answer every FAQ, or remove the ones without an answer.";
     }

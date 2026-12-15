@@ -674,7 +674,9 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, save: Save)
     if (choice && !voiceFitsLanguage(choice, wizardLanguage)) throw new InputError(VOICE_REASONS.VOICE_LANGUAGE);
   }
   const saveInput = {
-    agent_name: text(input.name, 80) || "AI Receptionist",
+    // passed whole (capped far above the rule) so the database refuses a name over 80 instead of it being cut short
+    // (RECEPTIONIST_NAME_INVALID; CodeAnt on #837)
+    agent_name: text(input.name, 500) || "AI Receptionist",
     personality,
     tone: text(input.instructions, 2000),
     capabilities,
