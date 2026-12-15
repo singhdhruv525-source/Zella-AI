@@ -117,6 +117,63 @@ function Recordings({ plan }) {
   );
 }
 
+// two way AI texting (owner, 15 Dec 2026): included in Apex and Custom, $19 a month on Core and Nova; off until Zella Voice
+// texting is live (sms_live off, registration not approved). Contract from the two way texting session (v1, not built yet).
+function TwoWayTexting({ plan, mode }) {
+  const name = PLANS[plan][0];
+  const included = plan === "apex";
+  const regulated = mode === "regulated";
+  const live = mode === "live";
+  const [on, setOn] = useState(mode === "live" && included);
+  const [book, setBook] = useState(true);
+  const usable = included && !regulated;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+          <h2 className="tw:m-0 tw:text-base tw:font-semibold">Two way AI texting</h2>
+          {included ? <StatusBadge tone="success">Included in {name}</StatusBadge> : <StatusBadge tone="neutral">$19 a month on {name}</StatusBadge>}
+          {!live && <StatusBadge tone="neutral">Not live yet</StatusBadge>}
+        </CardTitle>
+        <CardDescription>When a customer texts back, the AI receptionist answers with the same rules it uses on calls.</CardDescription>
+        <CardAction><Switch checked={on && usable} disabled={!usable} onCheckedChange={setOn} aria-label="Two way AI texting" /></CardAction>
+      </CardHeader>
+      <CardContent className="tw:flex tw:flex-col tw:gap-4">
+        {regulated ? (
+          <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Not available for this industry. Every text goes to the business's team.</p>
+        ) : !included ? (
+          <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Not in {name}. Add it for $19 a month on the Add ons step, or choose Apex, to switch it on.</p>
+        ) : null}
+        {!live && !regulated && (
+          <Alert className="tw:border-border tw:bg-[var(--zella-subtle)]">
+            <Icon name="schedule" /><AlertTitle>Off until Zella Voice texting is live</AlertTitle>
+            <AlertDescription>Nothing is sent before then. It also waits for the texting registration and the business's own number.</AlertDescription>
+          </Alert>
+        )}
+        {usable && on && (
+          <FieldGroup className="tw:gap-4">
+            <Field orientation="horizontal">
+              <Checkbox id="tw-book" checked={book} onCheckedChange={(v) => setBook(v === true)} />
+              <div className="tw:flex tw:flex-col tw:gap-0.5">
+                <FieldLabel htmlFor="tw-book">Let the AI book, move and cancel appointments by text</FieldLabel>
+                <FieldDescription>It confirms a change only after it is saved in the calendar.</FieldDescription>
+              </div>
+            </Field>
+            <Field className="tw:max-w-[260px]">
+              <FieldLabel htmlFor="tw-max">Most AI replies an hour, in one conversation</FieldLabel>
+              <NativeSelect id="tw-max" defaultValue="3">{[1, 2, 3, 4, 5].map((n) => <NativeSelectOption key={n} value={n}>{n}</NativeSelectOption>)}</NativeSelect>
+            </Field>
+          </FieldGroup>
+        )}
+      </CardContent>
+      <CardFooter className="tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:text-[13px] tw:text-muted-foreground">
+        <span>Always handed to the team: upset customers, complaints, sensitive topics and anything the AI isn't sure about.</span>
+        <span>Replies follow the same contact hours as the business's other texts, and count toward the plan's texts.</span>
+      </CardFooter>
+    </Card>
+  );
+}
+
 function ChangeSheet({ open, onClose }) {
   return (
     <Sheet open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -193,6 +250,7 @@ function DailyReport({ on, missingHour }) {
 export function KitAutomationsStep() {
   const [plan, setPlan] = useState("core");
   const [state, setState] = useState("list");
+  const [texting, setTexting] = useState("waiting");
   const [name, fee, runs] = PLANS[plan];
   const busy = state === "saving";
   const open = PACKS.filter((p) => p.prices[plan] === 0 || (p.code !== "ai_call_back" && plan !== "core"));
@@ -204,6 +262,7 @@ export function KitAutomationsStep() {
         <span className="tw:text-xs tw:text-muted-foreground">Mockup controls (not part of the screen)</span>
         <Switcher value={plan} onChange={setPlan} options={[["core", "Core"], ["nova", "Nova"], ["apex", "Apex"]]} label="Plan" />
         <Switcher value={state} onChange={setState} options={STATES} label="State" />
+        <Switcher value={texting} onChange={setTexting} options={[["waiting", "Texting not live"], ["live", "Texting live"], ["regulated", "Regulated industry"]]} label="Texting" />
       </div>
 
       <div>
@@ -236,6 +295,8 @@ export function KitAutomationsStep() {
           Texts and calls follow each customer's consent and the contact hours in the rules. Nothing is sent while the business is still being set up.
         </CardFooter>
       </Card>
+
+      <TwoWayTexting key={plan + texting} plan={plan} mode={texting} />
 
       <Recordings plan={plan} />
 
