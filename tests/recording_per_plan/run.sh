@@ -51,13 +51,15 @@ as() { q "do \$\$ declare r text; begin perform set_config('request.jwt.claims',
   raise warning 'R=%', r; end \$\$" 2>&1 | sed -n 's/.*R=//p' | head -1; }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
 defs() { local f; f=$(q "select md5(string_agg(s || ':' || coalesce(md5(pg_get_functiondef(to_regprocedure(s))), 'absent'), '|' order by s)) || ':' ||
-  (select count(*) from pg_trigger where tgrelid = 'public.calls'::regclass and tgname = 'zella_calls_recording_plan') from unnest(array[
+  (select count(*) from pg_trigger where tgrelid = 'public.calls'::regclass and tgname = 'zella_calls_recording_plan') || ':' ||
+  (select count(*) from pg_trigger where tgrelid = 'public.business_recording_policies'::regclass and tgname = 'zella_recording_provider_deletion_guard') from unnest(array[
   'public.zella_recording_effective(uuid)', 'public.zella_call_greeting(uuid,text)', 'public.zella_assistant_config(uuid)',
   'public.zella_recording_legal_set(uuid,boolean,text,text)', 'public.zella_recording_in_plan(uuid)', 'public.zella_recording_calls_trg()',
   'public.zella_recording_status_body(uuid,boolean)', 'public.zella_business_recording_status(uuid)', 'public.zella_recording_status(uuid,uuid)',
   'public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'public.zella_recording_setting_guard()', 'public.zella_recording_policies(uuid)',
   'public.zella_recording_disclosure_gaps(uuid)', 'public.zella_call_recording_optout(text,uuid)', 'public.zella_call_opening(uuid,text)',
-  'public.zella_opening_seconds(uuid)', 'public.zella_language_switch_prompt(uuid)']) s")
+  'public.zella_opening_seconds(uuid)', 'public.zella_language_switch_prompt(uuid)',
+  'public.zella_recording_provider_deletion_guard()', 'public.zella_recording_optout_neutralize(uuid)']) s")
   f="$f:$(q "select md5(pg_get_constraintdef(oid)) from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_reason_check'")"
   # and the Spanish wording setting (owner, 14 Dec 2026): absent before the file
   f="$f:$(q "select coalesce(to_regclass('public.call_recording_optouts')::text, 'no table')")"
@@ -140,6 +142,20 @@ chk "the Spanish wording setting is added empty" "$(es_now)" ""
 # the Spanish wording counsel approved, saved beside the English one (owner, 14 Dec 2026, "Yes spanish as well")
 chk "the Spanish wording is saved through zella_recording_legal_set" "$(approve_es "$ES_SAY")" "$ES_SAY"
 chk "and kept as saved" "$(es_now)" "$ES_SAY"
+
+# ---- owner, 15 Dec 2026 (D-304): nothing records while Zella Voice can't delete Vapi's copy (vapi_deletion_live off,
+# as in production today), and turning a business's recording on is refused then, saving nothing
+vapi() { q "update public.platform_settings set value = '$1'::jsonb where key = 'vapi_deletion_live'" > /dev/null || bad "vapi_deletion_live $1"; }
+vapi false
+chk "Vapi deletion off: Nova does not record" "$(eff "$NOVA")" f
+chk "Vapi deletion off: the opening says nothing about recording" "$(greet "$NOVA")" "Thank you for calling Nova Salon. This is Ava, the AI receptionist. How may I assist you today?"
+chk "Vapi deletion off: Vapi records nothing" "$(q "select (public.zella_assistant_config('$NOVA') #> '{assistant,artifactPlan}')::text")" '{"transcriptPlan": {"enabled": false}, "recordingEnabled": false}'
+chk "Vapi deletion off: turning recording on is refused" "$(srv "select public.zella_recording_policy_set('$OPS', '$DENT', true, 'The practice asked for it')::text" | sed -E 's/^ERROR: +([A-Z_]+).*/\1/')" "RECORDING_NEEDS_PROVIDER_DELETION"
+chk "and nothing is saved" "$(q "select count(*) from public.business_recording_policies where business_id = '$DENT'")" 0
+chk "turning it off still works" "$(srv "select public.zella_recording_policy_set('$OPS', '$DENT', false, 'Off for now') ->> 'recording_on'")" false
+q "delete from public.business_recording_policies where business_id = '$DENT'" > /dev/null
+chk "the status says why" "$(srv "select public.zella_recording_status('$OPS', '$NOVA') ->> 'reason'")" provider_deletion_off
+vapi true
 
 # ---- the plan decides
 chk "Core without the add-on: off" "$(eff "$CORE")" f
@@ -268,6 +284,28 @@ chk "a summary already made from the transcript: removed" "$(q "select count(*) 
 # the call's summary, an AI summary of the call copied onto it, goes too (D-294; CodeAnt 4921757488); a placeholder,
 # so the hourly check for finished calls without a summary doesn't raise an alert for it
 chk "mark after the report: the status stays, the call's summary is not kept" "$(col "$CO2" "status || ' / ' || summary")" "completed / $ASKED"
+# owner, 15 Dec 2026 (D-304): the AI follow-up tasks and the emergency notice made from the call stay, with no words
+# from it; through the request (opt-6) and through a report of a call already marked (opt-7, the calls trigger)
+NTASK="Call back requested. The caller asked not to be recorded."
+NNOTE="Emergency reported on a call. Details weren't kept at the caller's request."
+made() { # call id, summary: as zella_save_call_insight leaves them (done, one task, the emergency notice)
+  q "update public.call_insights set status = 'done', claimed_at = now(), processed_at = now(), summary = '$2' where call_id = '$1';
+     insert into public.crm_tasks (business_id, kind, title, body, source, entity_id) values ('$NOVA', 'follow_up', 'Call follow up: $2', '$2', 'ai', '$1');
+     insert into public.staff_notifications (business_id, kind, severity, title, body, page_key) values ('$NOVA', 'call_insight', 'urgent', 'A call sounded like an emergency', '$2', 'calls')" > /dev/null || bad "made $1"; }
+task_of() { q "select title || ' / ' || coalesce(body, '') from public.crm_tasks where entity_id = '$1' and source = 'ai'"; }
+note_count() { local v=${1//\'/\'\'}; q "select count(*) from public.staff_notifications where business_id = '$NOVA' and kind = 'call_insight' and body = '$v'"; }
+CO6=$(call "$NOVA" opt-6 null "$LONG"); made "$CO6" "Burst pipe in the kitchen at 12 Elm Street"
+q "insert into public.staff_notifications (business_id, kind, severity, title, body) values ('$NOVA', 'call_insight', 'urgent', 'A call sounded like an emergency', 'Another call: gas smell')" > /dev/null
+optout test-opt-6 "$NOVA" > /dev/null
+chk "after the request: the AI follow-up task stays, with no words from the call" "$(task_of "$CO6")" "$NTASK / $NTASK"
+chk "after the request: the emergency notice stays, with no words from the call" "$(note_count "$NNOTE") $(note_count "Burst pipe in the kitchen at 12 Elm Street")" "1 0"
+chk "another call's notice is unchanged" "$(note_count "Another call: gas smell")" 1
+CO7=$(call "$NOVA" opt-7 null "$LONG"); made "$CO7" "Water heater leaking at 4 Oak Road"
+q "insert into public.call_recording_optouts (business_id, provider_call_id) values ('$NOVA', 'test-opt-7');
+   update public.calls set transcript = $LONG where id = '$CO7'" > /dev/null
+chk "a report of a marked call: its task keeps no words from the call" "$(task_of "$CO7")" "$NTASK / $NTASK"
+chk "a report of a marked call: its emergency notice keeps no words from the call" "$(note_count "Water heater leaking at 4 Oak Road")" 0
+
 # an unmarked call of the same business is unchanged
 CO3=$(call "$NOVA" opt-3 "'https://recordings.example.com/o3.wav'" "$LONG")
 chk "an unmarked call keeps its transcript and recording link" "$(col "$CO3" "left(transcript, 20) || ' / ' || recording_url")" "Caller: I would like / https://recordings.example.com/o3.wav"
@@ -278,7 +316,9 @@ chk "Vapi's copy of the call marked after its report is queued for deletion" "$(
 chk "an unmarked call is not queued" "$(pd test-opt-3)" none
 served "$NOVA" opt-live; optout opt-live "$NOVA" > /dev/null
 chk "a call still going on is not queued yet" "$(pd opt-live)" none
+vapi false
 chk "nothing is sent while vapi_deletion_live is off" "$(srv "select public.zella_provider_deletions_claim(20)::text")" "[]"
+vapi true
 v=$(q "insert into public.provider_deletions (provider, object_kind, external_id, reason) values ('vapi', 'call', 'x-bad-reason', 'whatever')"); [[ "$v" == *provider_deletions_reason_check* ]] && ok "the deletion reasons are still checked" || bad "reason check: $v"
 
 # a report and a request not to be recorded at the same moment (CodeAnt on #826): whichever commits first, nothing is kept
@@ -492,11 +532,11 @@ chk "nothing undone from a changed archive" "$(defs)" "$pre"
 chk "the Spanish wording cleared before the rollback" "$(approve_es "")" ""
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back again" || bad "second rollback: $(echo "$out" | grep -m1 ERROR)"
-# 9 requests: the 7 above, and dl-1 and dl-2 (the two at the same moment as a report)
-chk "the rollback keeps the callers' requests not to be recorded (DB-4)" "$(q "select count(*) from public.call_recording_optouts")" 9
+# 11 requests: the 7 above, dl-1 and dl-2 (the two at the same moment as a report), opt-6 and opt-7
+chk "the rollback keeps the callers' requests not to be recorded (DB-4)" "$(q "select count(*) from public.call_recording_optouts")" 11
 q "drop table public.call_recording_optouts" > /dev/null
-# 12 deletions: the 8 above, and short-6, short-7, dl-1 and dl-2
-chk "the rollback keeps the deletion reasons while a deletion uses them (DB-4)" "$(q "select count(*) from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')")" 12
+# 14 deletions: the 8 above, and short-6, short-7, dl-1, dl-2, opt-6 and opt-7
+chk "the rollback keeps the deletion reasons while a deletion uses them (DB-4)" "$(q "select count(*) from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')")" 14
 q "delete from public.provider_deletions where reason in ('caller_opt_out', 'opening_not_finished')" > /dev/null
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1) && ok "rolls back once they are gone" || bad "rollback after deletions: $(echo "$out" | grep -m1 ERROR)"
 chk "after the rollback every definition is exactly as before" "$(defs)" "$base"

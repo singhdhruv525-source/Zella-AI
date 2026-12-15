@@ -82,6 +82,12 @@
 --      has ended) and a call cut short (11) are queued on the existing deletion queue (zella_queue_provider_deletion)
 --      with two new reasons, caller_opt_out and opening_not_finished (provider_deletions_reason_check replaced, version
 --      guarded). Nothing is sent while vapi_deletion_live is off; the queued row is the record.
+--   13. Owner, 15 Dec 2026 (D-304): nothing records while vapi_deletion_live is off (zella_recording_effective, 2), so
+--      a call's recording is never kept at Vapi longer than Zella Voice says; turning a business's recording on is
+--      refused then (RECORDING_NEEDS_PROVIDER_DELETION, zella_recording_provider_deletion_guard, new trigger on
+--      business_recording_policies), and the status says why (provider_deletion_off). After a request not to be recorded,
+--      the AI follow-up tasks made from the call and its emergency notice stay with no words from the call
+--      (zella_recording_optout_neutralize, new, server only).
 -- Every replaced function must be exactly the version this file was written against, or already this file's;
 -- otherwise VERSION_MISMATCH. Each is archived first (zella_function_archive). Safe to run twice. Rows it writes:
 -- the archive rows (and its note that this file added the Spanish setting) and the empty Spanish wording setting, when
@@ -107,21 +113,24 @@ begin
      or to_regclass('public.pricing_addon_plans') is null or to_regclass('public.business_addons') is null or to_regclass('public.ai_agents') is null
      or to_regprocedure('public.zella_billing_plan_current(uuid)') is null or to_regprocedure('public.zella_sensitive_industry(uuid)') is null
      or to_regprocedure('public.zella_ai_disclosure(text)') is null or to_regprocedure('public.zella_language_catalog()') is null or to_regprocedure('public.zella_is_member(uuid)') is null
-     or to_regprocedure('public.zella_has_role(uuid,text[])') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null then
+     or to_regprocedure('public.zella_has_role(uuid,text[])') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null
+     or to_regclass('public.crm_tasks') is null or to_regclass('public.staff_notifications') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   -- new functions: absent, or exactly this file's
   for f in select * from (values
       ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'),
-      ('public.zella_recording_calls_trg()', '6f5cd9e08fcf791e1bdc8c6862c54572'),
-      ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'),
+      ('public.zella_recording_calls_trg()', '127fd72e7030df7ca0493b7fe4a71399'),
+      ('public.zella_recording_status_body(uuid,boolean)', '45732871b7056760b6fa629f7e4802c3'),
       ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
       ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'),
       ('public.zella_recording_disclosure_gaps(uuid)', 'f4fa65d7d779f640d2515b75a22000fc'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5'),
-      ('public.zella_call_recording_optout(text,uuid)', '570deee186fc59f42127bd2c38c1073d'),
+      ('public.zella_call_recording_optout(text,uuid)', '6c083b13cf61ae106a2b3e6e8936791c'),
       ('public.zella_call_opening(uuid,text)', '6383b035ae4c5f70ff51bd9b8f321bb8'), ('public.zella_language_switch_prompt(uuid)', '4cbb01ee41001b7d6ba6e51be57d8a31'),
-      ('public.zella_opening_seconds(uuid)', '0e7ce7094c391d75f82742c4a384b3e6')) v(sig, want) loop
+      ('public.zella_opening_seconds(uuid)', '0e7ce7094c391d75f82742c4a384b3e6'),
+      ('public.zella_recording_provider_deletion_guard()', '8117b0f92255192e514ef807fcddf740'),
+      ('public.zella_recording_optout_neutralize(uuid)', 'e16490ec1825bf42a8bc6c8e04bc68f8')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
@@ -138,7 +147,7 @@ begin
   end if;
   -- replaced functions: the version this file was written against, or already this file's
   for f in select * from (values
-      ('public.zella_recording_effective(uuid)', '104511e50db0dc4c549ce555d2578b74', '2cc00ed075753beeecaf4cd9bca80cfc'),
+      ('public.zella_recording_effective(uuid)', '104511e50db0dc4c549ce555d2578b74', '58b136f8baa392fd5a55ec05799a18c5'),
       ('public.zella_call_greeting(uuid,text)', '8d458c39b5d6f69f5d51f1891a56cc8d', 'a399adfa1e2d372fa90c24fc6f05abe5'),
       ('public.zella_assistant_config(uuid)', '36ba71051bc6382c08e782d0a9754e20', '8855b416528f1a50618d982fb5ac77cf'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '675ef5b4b57a97652cdf55f2984fb2cb', '094b114e5a1eb19fc3e6c8e78b28b9e5'),
@@ -266,13 +275,34 @@ AS $function$
   -- the owner's legal approval, the plan (zella_recording_in_plan) and the business's own choice: on by default, off by
   -- default for a sensitive industry, the team's choice either way (zella_recording_per_plan, D-294); and saved wording
   -- for every language the business speaks (owner, 14 Dec 2026: never record without a disclosure in the caller's language)
+  -- and only while Zella Voice deletes Vapi's own copy when it should (vapi_deletion_live; owner, 15 Dec 2026, D-304):
+  -- otherwise "will not be kept" could not be true of a call Vapi recorded
   select coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'recording_legal_approved'), false)
+     and coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'vapi_deletion_live'), false)
      and length(btrim(coalesce((select value #>> '{}' from public.platform_settings where key = 'recording_disclosure_text'), ''))) > 0
      and public.zella_recording_in_plan(p_business)
      and cardinality(public.zella_recording_disclosure_gaps(p_business)) = 0
      and coalesce((select recording_on from public.business_recording_policies where business_id = p_business),
                   not public.zella_sensitive_industry(p_business));
 $function$;
+
+-- 2b. turning recording on for a business (owner, 15 Dec 2026, D-304): refused while vapi_deletion_live is off, whoever
+-- writes it (zella_recording_policy_set, the team's choice); the exception saves nothing
+CREATE OR REPLACE FUNCTION public.zella_recording_provider_deletion_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+begin
+  if new.recording_on
+     and not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'vapi_deletion_live'), false) then
+    raise exception 'RECORDING_NEEDS_PROVIDER_DELETION: recording stays off until Zella Voice deletes Vapi''s copy of calls (vapi_deletion_live)';
+  end if;
+  return new;
+end $function$;
+drop trigger if exists zella_recording_provider_deletion_guard on public.business_recording_policies;
+create trigger zella_recording_provider_deletion_guard before insert or update on public.business_recording_policies
+  for each row execute function public.zella_recording_provider_deletion_guard();
 
 -- 4. the opening the owner approved, in English or Spanish, with the receptionist's own name and, while recording is
 -- on, the wording counsel approved in that language (also what a caller who switches to Spanish hears, 10)
@@ -528,6 +558,31 @@ $n$;
   elsif position(v_new in d) = 0 then raise exception 'VERSION_MISMATCH: % does not hold the line this file replaces', s; end if;
 end $$;
 
+-- 3b. a call whose caller asked not to be recorded (owner, 15 Dec 2026, D-304): the AI follow-up tasks made from its
+-- summary and the emergency notice stay, with no words from the call. Run before its AI summary (call_insights) goes:
+-- the notice holds that summary and has no call id, so it is found by the business, its kind and that exact text
+CREATE OR REPLACE FUNCTION public.zella_recording_optout_neutralize(p_call_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare c record; v_sum text;
+        v_task constant text := 'Call back requested. The caller asked not to be recorded.';
+        v_notice constant text := 'Emergency reported on a call. Details weren''t kept at the caller''s request.';
+begin
+  select x.business_id, x.created_at into c from public.calls x where x.id = p_call_id;
+  if not found then return; end if;
+  update public.crm_tasks t set title = v_task, body = v_task
+   where t.business_id = c.business_id and t.entity_id = p_call_id and t.source = 'ai'
+     and (t.title is distinct from v_task or t.body is distinct from v_task);
+  for v_sum in select i.summary from public.call_insights i where i.call_id = p_call_id and nullif(btrim(coalesce(i.summary, '')), '') is not null loop
+    update public.staff_notifications n set body = v_notice
+     where n.business_id = c.business_id and n.kind = 'call_insight' and n.body = v_sum and n.created_at >= c.created_at;
+  end loop;
+end $function$;
+revoke all on function public.zella_recording_optout_neutralize(uuid) from public, anon, authenticated;
+
 -- 6. what is kept from a call
 CREATE OR REPLACE FUNCTION public.zella_recording_calls_trg()
  RETURNS trigger
@@ -562,8 +617,12 @@ begin
       -- hourly check for finished calls without a summary (zella_verify_calls) doesn't alert on it
       new.summary := v_asked;
       if new.ended_at is not null then perform public.zella_queue_provider_deletion(new.business_id, new.external_call_id, 'caller_opt_out'); end if;
-      -- nor an AI summary from a transcript kept before (CodeAnt on #826)
-      if tg_op = 'UPDATE' then delete from public.call_insights i where i.call_id = new.id; end if;
+      -- nor an AI summary from a transcript kept before (CodeAnt on #826); its tasks and emergency notice keep no words
+      -- from the call (D-304)
+      if tg_op = 'UPDATE' then
+        perform public.zella_recording_optout_neutralize(new.id);
+        delete from public.call_insights i where i.call_id = new.id;
+      end if;
       return new;
     end if;
   end if;
@@ -650,6 +709,8 @@ begin
   select coalesce(array_agg(id), '{}') into v_ids from u;
   -- and nothing an AI made, or is making, from its transcript: a summary waiting, being made (its worker's answer then
   -- finds nothing to save) or made (CodeAnt on #826)
+  -- the AI follow-up tasks and the emergency notice made from it stay, with no words from the call (D-304)
+  perform public.zella_recording_optout_neutralize(c.id) from public.calls c where c.business_id = p_business_id and c.external_call_id = v_call;
   delete from public.call_insights i using public.calls c
    where i.call_id = c.id and c.business_id = p_business_id and c.external_call_id = v_call;
   -- a call that has ended: Vapi's own copy is queued for deletion straight away (owner, 14 Dec 2026); a call still going
@@ -697,6 +758,7 @@ begin
     'setting', case when v_row is null then 'default' when v_row then 'on' else 'off' end,
     'default_on', not public.zella_sensitive_industry(p_business),
     'reason', case when v_on then null when not v_in then 'not_in_plan' when not v_legal then 'not_approved'
+                   when not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'vapi_deletion_live'), false) then 'provider_deletion_off'
                    when not coalesce(v_row, not public.zella_sensitive_industry(p_business)) then case when v_row is null then 'off_by_default' else 'turned_off' end
                    when cardinality(v_gaps) > 0 then 'no_disclosure_for_language' else 'not_approved' end,
     -- the wording callers hear (owner, 14 Dec 2026): English, and Spanish only when the plan includes Spanish
@@ -759,16 +821,18 @@ do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '6f5cd9e08fcf791e1bdc8c6862c54572'),
-      ('public.zella_recording_status_body(uuid,boolean)', '1b936e29933875d4aef9a1fa619658b4'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
-      ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '2cc00ed075753beeecaf4cd9bca80cfc'),
+      ('public.zella_recording_in_plan(uuid)', 'affbb9c3b40dc02eb2c92887ae457ad5'), ('public.zella_recording_calls_trg()', '127fd72e7030df7ca0493b7fe4a71399'),
+      ('public.zella_recording_status_body(uuid,boolean)', '45732871b7056760b6fa629f7e4802c3'), ('public.zella_business_recording_status(uuid)', 'd29d90e3c0875f5351e1b5a6b2aaa3e8'),
+      ('public.zella_recording_status(uuid,uuid)', '34402326522196191fb43be84c1e9d85'), ('public.zella_recording_effective(uuid)', '58b136f8baa392fd5a55ec05799a18c5'),
       ('public.zella_call_greeting(uuid,text)', 'a399adfa1e2d372fa90c24fc6f05abe5'), ('public.zella_assistant_config(uuid)', '8855b416528f1a50618d982fb5ac77cf'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', '094b114e5a1eb19fc3e6c8e78b28b9e5'), ('public.zella_recording_setting_guard()', '3afcbcb428b092af5bb5aab69bda972d'),
       ('public.zella_recording_policies(uuid)', '50ae7f5ab6a9ef4e3e2f7d388c0903bb'), ('public.zella_recording_disclosure_gaps(uuid)', 'f4fa65d7d779f640d2515b75a22000fc'),
       ('public.zella_recording_legal_set(uuid,boolean,text,text,text)', 'ff70f890ec79a96c881ff477c73778a5'),
-      ('public.zella_call_recording_optout(text,uuid)', '570deee186fc59f42127bd2c38c1073d'),
+      ('public.zella_call_recording_optout(text,uuid)', '6c083b13cf61ae106a2b3e6e8936791c'),
       ('public.zella_call_opening(uuid,text)', '6383b035ae4c5f70ff51bd9b8f321bb8'), ('public.zella_language_switch_prompt(uuid)', '4cbb01ee41001b7d6ba6e51be57d8a31'),
-      ('public.zella_opening_seconds(uuid)', '0e7ce7094c391d75f82742c4a384b3e6')) v(sig, want) loop
+      ('public.zella_opening_seconds(uuid)', '0e7ce7094c391d75f82742c4a384b3e6'),
+      ('public.zella_recording_provider_deletion_guard()', '8117b0f92255192e514ef807fcddf740'),
+      ('public.zella_recording_optout_neutralize(uuid)', 'e16490ec1825bf42a8bc6c8e04bc68f8')) v(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not this file''s version after applying it', f.sig;
     end if;

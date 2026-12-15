@@ -25,8 +25,9 @@ functions are deployed after the migration (step 3): `owner-provision-business`,
 save the Spanish wording, and `voice-rules`, which answers the `do_not_record` tool (until it is deployed the tool is
 answered "not available", and nothing is marked).
 
-**What changes the moment it is applied:** while `recording_legal_approved` is off (production today), no business
-records, as now, and **no new call transcript is kept for any business**: each new call's transcript is replaced by
+**What changes the moment it is applied:** while `recording_legal_approved` or `vapi_deletion_live` is off (both off in
+production today; owner, 15 Dec 2026, D-304: nothing records until Zella Voice deletes Vapi's copy, and turning a
+business's recording on is refused then with `RECORDING_NEEDS_PROVIDER_DELETION`), no business records, as now, and **no new call transcript is kept for any business**: each new call's transcript is replaced by
 "Not kept. Call transcripts are off for this business." and no AI call summary is queued from it. The opening changes
 at once to the approved wording (without the recording sentence) for every English or Spanish business with no saved
 greeting of its own (the language list's default opening counts as none). A business with a saved greeting keeps its
@@ -42,14 +43,16 @@ before, the separate step that turns on the legal switch, if transcripts should 
    `CHECK ((reason = ANY (ARRAY['retention'::text, 'customer_erasure'::text, 'business_deletion'::text])))`; and
    `select key from platform_settings where key = 'recording_disclosure_text_es';` returns no row. Back up: the file
    archives the six definitions itself (`zella_function_archive`, migration `zella_recording_per_plan`).
-2. Apply at read committed. Verify: the same query gives `2cc00ed075753beeecaf4cd9bca80cfc`,
+2. Apply at read committed. Verify: the same query gives `58b136f8baa392fd5a55ec05799a18c5`,
    `a399adfa1e2d372fa90c24fc6f05abe5`, `8855b416528f1a50618d982fb5ac77cf`, `094b114e5a1eb19fc3e6c8e78b28b9e5`,
    `3afcbcb428b092af5bb5aab69bda972d`, `50ae7f5ab6a9ef4e3e2f7d388c0903bb`; the new
    `zella_recording_legal_set(uuid,boolean,text,text,text)` gives `ff70f890ec79a96c881ff477c73778a5` and
    `zella_recording_disclosure_gaps(uuid)` `f4fa65d7d779f640d2515b75a22000fc`, `zella_call_recording_optout(text,uuid)`
-   `570deee186fc59f42127bd2c38c1073d`, `zella_recording_calls_trg()` `6f5cd9e08fcf791e1bdc8c6862c54572`,
+   `6c083b13cf61ae106a2b3e6e8936791c`, `zella_recording_calls_trg()` `127fd72e7030df7ca0493b7fe4a71399`,
    `zella_call_opening(uuid,text)` `6383b035ae4c5f70ff51bd9b8f321bb8`, `zella_language_switch_prompt(uuid)`
-   `4cbb01ee41001b7d6ba6e51be57d8a31` and `zella_opening_seconds(uuid)` `0e7ce7094c391d75f82742c4a384b3e6`;
+   `4cbb01ee41001b7d6ba6e51be57d8a31`, `zella_opening_seconds(uuid)` `0e7ce7094c391d75f82742c4a384b3e6`,
+   `zella_recording_provider_deletion_guard()` `8117b0f92255192e514ef807fcddf740` (and its trigger on
+   `business_recording_policies`) and `zella_recording_optout_neutralize(uuid)` `e16490ec1825bf42a8bc6c8e04bc68f8`;
    `call_recording_optouts` exists and is empty; the reason check adds `'caller_opt_out'::text,
    'opening_not_finished'::text`; the Spanish setting query returns one
    row, value `""`; and

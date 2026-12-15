@@ -1754,6 +1754,25 @@ database checks), and asking to submit is refused for a business that said no (`
 and `owner-provision-business` (built, not applied or deployed).
 _(14 Dec 2026; Decided; rules: COM-2, COM-7, COM-10, TEN-2, PRV-2, DB-13, ARC-8; built, not applied)_
 
+### D-304
+
+**Recording only while Vapi's copy is deleted, a guarded tax ID, and no call words after "don't record me" (owner, 15
+Dec 2026: "Do it as recommended").** Database part (`sql/zella_recording_per_plan.sql`, `sql/zella_texting_details.sql`,
+built, not applied):
+1. Nothing records while `vapi_deletion_live` is off (`zella_recording_effective`), so "will not be kept" is always
+   true, and no opening or Vapi setting says a call is recorded then. Turning a business's recording on is refused then,
+   saving nothing (`RECORDING_NEEDS_PROVIDER_DELETION`, a trigger on `business_recording_policies`, whoever writes it);
+   the status says `provider_deletion_off`.
+2. A new tax ID must be 9 digits whose first two the IRS issues (`irs_ein_prefixes`, the one list, from the IRS page "How
+   EINs are assigned and valid EIN prefixes"; `TAX_ID_INVALID`) and needs `ein_confirmed` true
+   (`TAX_ID_CONFIRMATION_REQUIRED`), saved with who confirmed it and when; a kept tax ID keeps its confirmation; a sole
+   proprietor gives or keeps none (`TAX_ID_NOT_FOR_SOLE_PROPRIETOR`) and is never asked for one; `keep_tax_id` false
+   with no `tax_id` clears a saved one. The rollback refuses while a confirmed tax ID is saved (`EIN_CONFIRMATION_KEPT`).
+3. After a request not to be recorded, the AI follow-up tasks made from the call stay as "Call back requested. The caller
+   asked not to be recorded." and its emergency notice as "Emergency reported on a call. Details weren't kept at the
+   caller's request." (from the request and from the calls trigger, so a report that comes later is the same).
+_(15 Dec 2026; Decided; rules: PRV-2, PRV-4, COM-10, DB-4, NN-3; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

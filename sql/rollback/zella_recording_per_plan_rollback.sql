@@ -27,7 +27,7 @@ do $$
 declare f record; v_live text; v_row boolean;
 begin
   for f in select * from (values
-      ('public.zella_recording_effective(uuid)', array['104511e50db0dc4c549ce555d2578b74'], array['2cc00ed075753beeecaf4cd9bca80cfc']),
+      ('public.zella_recording_effective(uuid)', array['104511e50db0dc4c549ce555d2578b74'], array['58b136f8baa392fd5a55ec05799a18c5']),
       ('public.zella_call_greeting(uuid,text)', array['8d458c39b5d6f69f5d51f1891a56cc8d'], array['a399adfa1e2d372fa90c24fc6f05abe5']),
       ('public.zella_assistant_config(uuid)', array['36ba71051bc6382c08e782d0a9754e20', 'c7a61f718834af4aa822f26e294d1f14'], array['8855b416528f1a50618d982fb5ac77cf']),
       ('public.zella_recording_legal_set(uuid,boolean,text,text)', array['675ef5b4b57a97652cdf55f2984fb2cb'], array['094b114e5a1eb19fc3e6c8e78b28b9e5']),
@@ -58,7 +58,7 @@ begin
     end if;
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
     -- a function dropped since (v_now null) is drift too: never recreated by the loop below
-    if v_now is distinct from a.definition_md5 and (v_now is null or v_now not in ('2cc00ed075753beeecaf4cd9bca80cfc', 'a399adfa1e2d372fa90c24fc6f05abe5',
+    if v_now is distinct from a.definition_md5 and (v_now is null or v_now not in ('58b136f8baa392fd5a55ec05799a18c5', 'a399adfa1e2d372fa90c24fc6f05abe5',
                                                                  '8855b416528f1a50618d982fb5ac77cf', '094b114e5a1eb19fc3e6c8e78b28b9e5',
                                                                  '3afcbcb428b092af5bb5aab69bda972d', '50ae7f5ab6a9ef4e3e2f7d388c0903bb')) then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_recording_per_plan; nothing was undone', a.signature;
@@ -83,6 +83,9 @@ drop function if exists public.zella_business_recording_status(uuid);
 drop function if exists public.zella_recording_status_body(uuid, boolean);
 drop function if exists public.zella_recording_calls_trg();
 drop function if exists public.zella_call_recording_optout(text, uuid);
+drop function if exists public.zella_recording_optout_neutralize(uuid);
+drop trigger if exists zella_recording_provider_deletion_guard on public.business_recording_policies;
+drop function if exists public.zella_recording_provider_deletion_guard();
 do $$ begin
   if to_regclass('public.call_recording_optouts') is not null then
     -- locked before counting and held to commit: a request being saved makes this wait, then it is counted and kept, so

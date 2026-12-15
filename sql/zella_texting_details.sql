@@ -10,7 +10,11 @@
 --      ask_to_submit it needs every detail (TEXTING_DETAILS_INCOMPLETE) and then locks them until a decision
 --      (TEXTING_REQUEST_OPEN). Marks step 3's Texting registration part saved ("texting"). The saved tax ID is kept, in
 --      the same locked save, when the input has no tax_id key or keep_tax_id is true (a yes or no, INVALID_INPUT
---      otherwise); an explicit empty tax_id clears it.
+--      otherwise); an explicit empty tax_id clears it, and so does keep_tax_id false with no tax_id. Owner, 15 Dec 2026
+--      (D-304): a new tax ID must be 9 digits whose first two the IRS issues (irs_ein_prefixes, new, private, seeded from
+--      the IRS's list; TAX_ID_INVALID) and needs ein_confirmed true (TAX_ID_CONFIRMATION_REQUIRED), saved as
+--      ein_confirmed_at and ein_confirmed_by; a kept one keeps its confirmation; a sole proprietor gives or keeps none
+--      (TAX_ID_NOT_FOR_SOLE_PROPRIETOR) and is never asked for one.
 --   3. zella_admin_texting_request_decide(business, approve, reason) (new, signed in admins with comms.manage who may
 --      approve): a second Zella Voice owner approves or declines (a reason needed); never the one who asked
 --      (SECOND_PERSON_REQUIRED). Approval means "send it to Telnyx"; until the submission is built behind its switch, the
@@ -53,8 +57,25 @@ create table if not exists public.texting_registration_details (
   constraint texting_details_decided check (request_status not in ('approved_to_submit', 'declined') or (decided_by is not null and decided_at is not null)),
   constraint texting_details_declined check (request_status <> 'declined' or decline_reason is not null)
 );
+-- who confirmed the tax ID is the business's own EIN, and when (owner, 15 Dec 2026, D-304)
+alter table public.texting_registration_details add column if not exists ein_confirmed_at timestamptz;
+alter table public.texting_registration_details add column if not exists ein_confirmed_by uuid;
 alter table public.texting_registration_details enable row level security;
 revoke all on table public.texting_registration_details from public, anon, authenticated;
+
+-- 1b. the EIN prefixes the IRS issues (owner, 15 Dec 2026, D-304): the one list a new tax ID's first two digits are
+-- checked against. Source: IRS, "How EINs are assigned and valid EIN prefixes"
+-- (https://www.irs.gov/businesses/small-businesses-self-employed/how-eins-are-assigned-and-valid-ein-prefixes).
+-- The same list as web/src/wizard/einPrefixes.js. Private: only the save reads it
+create table if not exists public.irs_ein_prefixes (prefix char(2) primary key check (prefix ~ '^[0-9]{2}$'));
+alter table public.irs_ein_prefixes enable row level security;
+revoke all on table public.irs_ein_prefixes from public, anon, authenticated;
+insert into public.irs_ein_prefixes (prefix)
+select lpad(n::text, 2, '0') from (
+  select generate_series(1, 6) union all select generate_series(10, 16) union all select generate_series(20, 27)
+  union all select generate_series(30, 48) union all select generate_series(50, 68) union all select generate_series(71, 77)
+  union all select generate_series(80, 88) union all select generate_series(90, 95) union all select 98 union all select 99) x(n)
+on conflict (prefix) do nothing;
 
 -- 2. the save (server only: the edge function, after it checked the admin)
 CREATE OR REPLACE FUNCTION public.zella_setup_save_texting(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb)
@@ -70,6 +91,7 @@ declare
   v_uses text[]; v_optin text := nullif(btrim(coalesce(p_input ->> 'opt_in', '')), '');
   v_sample text := nullif(btrim(coalesce(p_input ->> 'sample_text', '')), '');
   v_ask boolean := coalesce((p_input ->> 'ask_to_submit')::boolean, false); v_missing text[] := '{}'; v_status text;
+  v_keep boolean; v_conf_at timestamptz; v_conf_by uuid;
 begin
   if jsonb_typeof(p_input) is distinct from 'object' or jsonb_typeof(coalesce(p_input -> 'use_cases', '[]'::jsonb)) <> 'array' then raise exception 'INVALID_INPUT'; end if;
   select * into b from public.businesses where id = p_business_id for update;
@@ -80,11 +102,23 @@ begin
   -- screen shows only its last 4 digits): no read and send back, so a replace saved meanwhile is never undone. An
   -- explicit empty tax_id clears it
   if (p_input ? 'keep_tax_id') and jsonb_typeof(p_input -> 'keep_tax_id') <> 'boolean' then raise exception 'INVALID_INPUT'; end if;
-  if not (p_input ? 'tax_id') or coalesce((p_input ->> 'keep_tax_id')::boolean, false) then
+  -- (D-304) an explicit keep_tax_id false with no tax_id clears it too: a sole proprietor is never asked for one
+  v_keep := coalesce((p_input ->> 'keep_tax_id')::boolean, false) or not (p_input ? 'tax_id' or p_input ? 'keep_tax_id');
+  if v_keep then
     v_tax := replace(coalesce(d.tax_id, ''), '-', '');
+    v_conf_at := d.ein_confirmed_at; v_conf_by := d.ein_confirmed_by;   -- a kept tax ID keeps its confirmation
   end if;
   if v_type is not null and v_type not in ('sole_proprietor', 'llc', 'corporation', 'partnership', 'nonprofit') then raise exception 'TEXTING_DETAILS_INVALID'; end if;
-  if v_tax <> '' and v_tax !~ '^[0-9]{9}$' then raise exception 'TAX_ID_INVALID'; end if;
+  -- (owner, 15 Dec 2026, D-304) a sole proprietor registers without an EIN: none given, none kept
+  if v_type = 'sole_proprietor' and v_tax <> '' then raise exception 'TAX_ID_NOT_FOR_SOLE_PROPRIETOR'; end if;
+  if v_tax <> '' and not v_keep then
+    -- a new tax ID: 9 digits whose first two the IRS issues (irs_ein_prefixes), confirmed as the business's own EIN
+    if v_tax !~ '^[0-9]{9}$' or not exists (select 1 from public.irs_ein_prefixes x where x.prefix = left(v_tax, 2)) then
+      raise exception 'TAX_ID_INVALID';
+    end if;
+    if p_input -> 'ein_confirmed' is distinct from 'true'::jsonb then raise exception 'TAX_ID_CONFIRMATION_REQUIRED'; end if;
+    v_conf_at := now(); v_conf_by := v_actor;
+  end if;
   select coalesce(array_agg(distinct x), '{}') into v_uses from jsonb_array_elements_text(coalesce(p_input -> 'use_cases', '[]'::jsonb)) x;
   -- offers and promotions need each customer's own yes and a separate registration: off at launch (COM-2)
   if 'marketing' = any (v_uses) then raise exception 'MARKETING_NOT_AVAILABLE'; end if;
@@ -108,11 +142,13 @@ begin
     if cardinality(v_missing) > 0 then raise exception 'TEXTING_DETAILS_INCOMPLETE' using detail = to_jsonb(v_missing)::text; end if;
   end if;
   v_status := case when v_ask then 'waiting_approval' else 'draft' end;
+  if v_tax = '' then v_conf_at := null; v_conf_by := null; end if;
   insert into public.texting_registration_details as t (business_id, business_type, tax_id, use_cases, opt_in, sample_text, request_status,
-         requested_by, requested_at, decided_by, decided_at, decline_reason, updated_by, updated_at)
+         requested_by, requested_at, decided_by, decided_at, decline_reason, updated_by, updated_at, ein_confirmed_at, ein_confirmed_by)
   values (p_business_id, v_type, case when v_tax = '' then null else substr(v_tax, 1, 2) || '-' || substr(v_tax, 3) end, v_uses, v_optin, v_sample,
-          v_status, case when v_ask then v_actor end, case when v_ask then now() end, null, null, null, v_actor, now())
+          v_status, case when v_ask then v_actor end, case when v_ask then now() end, null, null, null, v_actor, now(), v_conf_at, v_conf_by)
   on conflict (business_id) do update set business_type = excluded.business_type, tax_id = excluded.tax_id, use_cases = excluded.use_cases,
+         ein_confirmed_at = excluded.ein_confirmed_at, ein_confirmed_by = excluded.ein_confirmed_by,
          opt_in = excluded.opt_in, sample_text = excluded.sample_text, request_status = excluded.request_status,
          requested_by = excluded.requested_by, requested_at = excluded.requested_at, decided_by = null, decided_at = null,
          decline_reason = null, updated_by = excluded.updated_by, updated_at = excluded.updated_at;

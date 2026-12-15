@@ -38,7 +38,8 @@ A=$(mk "Example Texting Plumbing"); B=$(mk "Example Other Plumbing")
 SAMPLE="Example Texting Plumbing: your appointment is tomorrow at 9 AM. Reply C to confirm or STOP to opt out."
 OPTIN="Customers call or text Example Texting Plumbing, or book online and tick the text box."
 # input <type> <tax id> <use cases json> <sample> <ask true|false>
-input() { echo "'{\"business_type\":\"$1\",\"tax_id\":\"$2\",\"use_cases\":$3,\"opt_in\":\"$OPTIN\",\"sample_text\":\"$4\",\"ask_to_submit\":$5}'::jsonb"; }
+# (a tax ID typed here is confirmed as the business's EIN, ein_confirmed, as the screen's tick sends it: D-304)
+input() { echo "'{\"business_type\":\"$1\",\"tax_id\":\"$2\",\"ein_confirmed\":true,\"use_cases\":$3,\"opt_in\":\"$OPTIN\",\"sample_text\":\"$4\",\"ask_to_submit\":$5}'::jsonb"; }
 save() { local b=$1; shift; srv "select public.zella_setup_save_texting('${U}1', '$b', $(input "$@"), $CTX) ->> 'requestStatus'"; }
 st() { q "select coalesce((select request_status from public.texting_registration_details where business_id = '$1'), 'none')"; }
 decide() { as "$1" "select public.zella_admin_texting_request_decide('$2', $3, '$4') ->> 'requestStatus'"; }
@@ -72,6 +73,23 @@ chk "keep_tax_id must be a yes or no" "$(raw "$A" '{"business_type":"llc","keep_
 chk "an empty tax_id still clears it" "$(raw "$A" '{"business_type":"llc","tax_id":"","use_cases":["appointments"]}') $(taxa)" "draft none"
 chk "a kept tax ID counts when asking to submit" "$(save "$A" llc 123456789 '["appointments","replies"]' "$SAMPLE" false) $(raw "$A" "{\"business_type\":\"llc\",\"keep_tax_id\":true,\"use_cases\":[\"appointments\"],\"opt_in\":\"$OPTIN\",\"sample_text\":\"$SAMPLE\",\"ask_to_submit\":true}") $(taxa)" "draft waiting_approval 12-3456789"
 q "update public.texting_registration_details set request_status = 'draft', requested_by = null, requested_at = null where business_id = '$A'" > /dev/null
+# owner, 15 Dec 2026 (D-304): a new tax ID is an EIN the IRS could have issued (its first two digits in
+# irs_ein_prefixes) and is confirmed as the business's own; a kept one keeps its confirmation; a sole proprietor gives none
+chk "the EIN prefixes are the IRS's list (83 of them)" "$(q "select count(*) || ':' || min(prefix) || ':' || max(prefix) from public.irs_ein_prefixes")" "83:01:99"
+chk "nobody signed in can read the prefixes" "$(q "select relrowsecurity::text || has_table_privilege('authenticated', 'public.irs_ein_prefixes', 'select')::text || has_table_privilege('anon', 'public.irs_ein_prefixes', 'select')::text from pg_class where oid = to_regclass('public.irs_ein_prefixes')")" "truefalsefalse"
+chk "a tax ID with a prefix the IRS never issues is refused" "$(raw "$A" '{"business_type":"llc","tax_id":"07-1234567","ein_confirmed":true,"keep_tax_id":false,"use_cases":["appointments"]}')" "TAX_ID_INVALID"
+chk "a new tax ID needs the confirmation" "$(raw "$A" '{"business_type":"llc","tax_id":"98-7654321","keep_tax_id":false,"use_cases":["appointments"]}')" "TAX_ID_CONFIRMATION_REQUIRED"
+chk "only a JSON true confirms it" "$(raw "$A" '{"business_type":"llc","tax_id":"98-7654321","ein_confirmed":"true","keep_tax_id":false,"use_cases":["appointments"]}')" "TAX_ID_CONFIRMATION_REQUIRED"
+chk "nothing was saved by those" "$(taxa)" "12-3456789"
+conf() { q "select coalesce(ein_confirmed_by::text, 'none') || ':' || (ein_confirmed_at is not null)::text from public.texting_registration_details where business_id = '$A'"; }
+chk "a confirmed tax ID is saved with who confirmed it and when" "$(raw "$A" '{"business_type":"llc","tax_id":"98-7654321","ein_confirmed":true,"keep_tax_id":false,"use_cases":["appointments"]}') $(taxa) $(conf)" "draft 98-7654321 ${U}1:true"
+at1=$(q "select ein_confirmed_at from public.texting_registration_details where business_id = '$A'")
+chk "a kept tax ID keeps its confirmation" "$(raw "$A" '{"business_type":"llc","keep_tax_id":true,"use_cases":["appointments"]}') $(taxa) $(q "select ein_confirmed_at from public.texting_registration_details where business_id = '$A'")" "draft 98-7654321 $at1"
+chk "a sole proprietor's tax ID is refused" "$(raw "$A" '{"business_type":"sole_proprietor","tax_id":"98-7654321","ein_confirmed":true,"keep_tax_id":false,"use_cases":["appointments"]}')" "TAX_ID_NOT_FOR_SOLE_PROPRIETOR"
+chk "and so is keeping one for a sole proprietor" "$(raw "$A" '{"business_type":"sole_proprietor","keep_tax_id":true,"use_cases":["appointments"]}')" "TAX_ID_NOT_FOR_SOLE_PROPRIETOR"
+chk "a sole proprietor's save without a tax ID clears the saved one and its confirmation" "$(raw "$A" '{"business_type":"sole_proprietor","keep_tax_id":false,"use_cases":["appointments"]}') $(taxa) $(conf)" "draft none none:false"
+q "update public.texting_registration_details set business_type = 'llc' where business_id = '$A'" > /dev/null
+chk "a tax ID typed again is saved and confirmed again" "$(save "$A" llc 123456789 '["appointments","replies"]' "$SAMPLE" false) $(taxa)" "draft 12-3456789"
 chk "a sole proprietor can ask without a tax ID" "$(save "$B" sole_proprietor '' '["missed_calls"]' "${SAMPLE/Example Texting Plumbing/Example Other Plumbing}" true)" "waiting_approval"
 q "update public.businesses set setup_data = jsonb_set(setup_data, '{integrations}', '{\"texts_customers\":false}') where id = '$A'" > /dev/null
 chk "a business that won't text customers can't ask to submit" "$(save "$A" llc 12-3456789 '["appointments","replies"]' "$SAMPLE" true)" "TEXTING_NOT_CHOSEN"
@@ -88,11 +106,13 @@ chk "a declined request opens the details again" "$(decide 2 "$B" false 'The sam
 chk "the audit never holds the tax ID" "$(q "select count(*) from public.audit_logs where business_id in ('$A', '$B') and (coalesce(old_data::text, '') || new_data::text) like '%3456789%'")" "0"
 chk "the audit names each change" "$(q "select count(*) > 3 from public.audit_logs where business_id = '$A' and action like 'texting.%'")" "t"
 
+chk "the rollback refuses while a confirmed tax ID is kept" "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'EIN_CONFIRMATION_KEPT')" "1"
+q "update public.texting_registration_details set ein_confirmed_at = null, ein_confirmed_by = null" > /dev/null
 chk "the rollback refuses while details are kept" "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'DETAILS_KEPT')" "1"
 q "delete from public.texting_registration_details" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
-chk "rollback drops what it added" "$(q "select (to_regclass('public.texting_registration_details') is null) and (to_regprocedure('public.zella_setup_save_texting(uuid, uuid, jsonb, jsonb)') is null) and (to_regprocedure('public.zella_admin_texting_request_decide(uuid, boolean, text)') is null)")" "t"
+chk "rollback drops what it added" "$(q "select (to_regclass('public.texting_registration_details') is null) and (to_regclass('public.irs_ein_prefixes') is null) and (to_regprocedure('public.zella_setup_save_texting(uuid, uuid, jsonb, jsonb)') is null) and (to_regprocedure('public.zella_admin_texting_request_decide(uuid, boolean, text)') is null)")" "t"
 
 echo "texting_details: $fails failed"
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1
