@@ -1,4 +1,5 @@
-// The setup wizard's nine saves, one database transaction each (sql/zella_setup_saves.sql; owner decision, 3 Dec 2026).
+// The setup wizard's ten saves, one database transaction each (sql/zella_setup_saves.sql, and the texting registration's in
+// sql/zella_texting_details.sql; owner decision, 3 Dec 2026).
 // Each save's data, its saved-step marker and its audit row are written by one database function, all or nothing. The
 // saves are server only (owner decision, 3 Dec 2026): after the function's own checks of the admin's session,
 // businesses.manage and the two step sign in, this module calls the save with the server's client, naming the admin as
