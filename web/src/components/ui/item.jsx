@@ -5,17 +5,23 @@ import { Slot } from "radix-ui"
 
 import { Separator } from "@/components/ui/separator"
 
+// An item inside an ItemGroup is one of its list items (role listitem), so a screen reader names the rows as a list and
+// counts them; an item on its own, or one rendered as another element (asChild, a link), keeps its own role.
+const InItemGroup = React.createContext(false)
+
 function ItemGroup({
   className,
   ...props
 }) {
   return (
-    <div
-      role="list"
-      data-slot="item-group"
-      className={cn("tw:group/item-group tw:flex tw:flex-col", className)}
-      {...props}
-    />
+    <InItemGroup.Provider value={true}>
+      <div
+        role="list"
+        data-slot="item-group"
+        className={cn("tw:group/item-group tw:flex tw:flex-col", className)}
+        {...props}
+      />
+    </InItemGroup.Provider>
   )
 }
 
@@ -62,8 +68,10 @@ function Item({
   ...props
 }) {
   const Comp = asChild ? Slot.Root : "div"
-  return (
+  const inGroup = React.useContext(InItemGroup)
+  const row = (
     <Comp
+      role={inGroup && !asChild ? "listitem" : undefined}
       data-slot="item"
       data-variant={variant}
       data-size={size}
@@ -71,6 +79,9 @@ function Item({
       {...props}
     />
   )
+  // an item rendered as a link (asChild) inside a group sits in its own list item, so the link keeps its role and the
+  // list its count (CodeAnt on pull request 840)
+  return inGroup && asChild ? <div role="listitem">{row}</div> : row
 }
 
 const itemMediaVariants = cva(

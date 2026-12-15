@@ -1,6 +1,6 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { onboardingHandlers, type OnboardingKit } from "./onboarding.ts";
+import { KNOWN_LIMIT, loadOnboarding, onboardingHandlers, type OnboardingKit } from "./onboarding.ts";
 const B = "11111111-2222-3333-4444-555555555555";
 class InputError extends Error {}
 const kit = {
@@ -46,6 +46,16 @@ Deno.test("the team and spam saves go to their database save with the palette, t
   const spam = saves[1][1].p_input as Record<string, unknown>;
   assertEquals([saves[1][0], spam.repeat_call_limit, spam.call_screening, "business_id" in spam], ["setup_save_spam", 50, "screen", false]);
 });
+// CodeAnt on #840 (onboarding.ts:183): a name, role, phone or email goes on exactly as the screen sent it, spaces too,
+// so a field saved before the rule and kept unchanged reaches the database unchanged; a row with no name is left out
+Deno.test("the team save sends each field exactly as the screen sent it, never trimmed", async () => {
+  const saves: [string, Record<string, unknown>][] = [];
+  const saving = { ...kit, save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
+  const team = [{ name: "  " }, { name: " Ann Lee ", title: " Colorist ", phone: " 5125550142 ", email: " old@@example " }];
+  await onboardingHandlers(noWrites, { businessId: "b1000000-0000-4000-8000-000000000001", team }, "u", saving).handlers.setup_save_team();
+  const sent = (saves[0][1].p_input as { team: Record<string, unknown>[] }).team;
+  assertEquals(sent.map((p) => [p.name, p.title, p.phone, p.email]), [[" Ann Lee ", " Colorist ", " 5125550142 ", " old@@example "]]);
+});
 // D-308: the staff rule is the database's; the edge cuts nothing short and names the refused person by their place
 Deno.test("the team save sends each named person as typed and names a refused one by their place on screen", async () => {
   const sent: Record<string, unknown>[][] = [];
@@ -59,7 +69,9 @@ Deno.test("the team save sends each named person as typed and names a refused on
   const team = [{ name: "  " }, { name: long, title: "Senior stylist" }, { name: "Sam Patel", phone: "+14165550199", email: "Sam@Example.COM" }];
   const err = await assertRejects(onboardingHandlers(noWrites, { businessId: B, team }, "u", refusing).handlers.setup_save_team, InputError);
   assertEquals((err as unknown as { member: number }).member, 2, "the refused person's place on screen, not in what was sent");
-  assertEquals(sent[0].map((p) => [String(p.name).length, p.phone, p.email]), [[130, "", ""], [9, "+14165550199", "sam@example.com"]]);
+  // the email goes on exactly as the screen sent it: the screen tidies a changed one (finishPerson) and keeps one saved
+  // before the rule exactly as saved, so lower casing here would turn a kept email into a change (CodeAnt on #840)
+  assertEquals(sent[0].map((p) => [String(p.name).length, p.phone, p.email]), [[130, "", ""], [9, "+14165550199", "Sam@Example.COM"]]);
 });
 
 Deno.test("document confirmation rejects missing and mismatched storage metadata before writes", async () => {
@@ -125,4 +137,50 @@ Deno.test("the team save carries each member's client key; a malformed key is re
   const team = (saves[0][1].p_input as { team: Record<string, unknown>[] }).team;
   assertEquals([team[0].key, team[1].key], [K, ""]);
   await assertRejects(() => onboardingHandlers(noWrites, { team: [{ name: "Ann", key: "not-a-key" }] }, "u", saving).handlers.setup_save_team());
+});
+
+// CodeAnt on #840 (4934469599): the save switches off only the members the screen loaded ("known"); the edge function
+// passes the list on as UUID strings and refuses a malformed one before anything is saved
+Deno.test("the team save passes on the members the screen knew about; a malformed one is refused before saving", async () => {
+  const saves: [string, Record<string, unknown>][] = [];
+  const saving = { ...kit, save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
+  const K1 = "c7d00000-0000-4000-8000-0000000000b1", K2 = "C7D00000-0000-4000-8000-0000000000B2";
+  await onboardingHandlers(noWrites, { team: [{ name: "Ann", id: K1 }], known: [K1, K2] }, "u", saving).handlers.setup_save_team();
+  assertEquals((saves[0][1].p_input as { known: unknown }).known, [K1, K2]);
+  await onboardingHandlers(noWrites, { team: [{ name: "Ann" }] }, "u", saving).handlers.setup_save_team();
+  assertEquals((saves[1][1].p_input as { known: unknown }).known, [], "absent: nobody is switched off");
+  // every active member the screen loaded, more than 50 too (a business can have more, added in the CRM), up to the
+  // read's own bound (CodeAnt on #840: a removed member past the 50th was never switched off)
+  const many = Array.from({ length: KNOWN_LIMIT }, (_, i) => `c7d00000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+  await onboardingHandlers(noWrites, { team: [{ name: "Ann" }], known: many }, "u", saving).handlers.setup_save_team();
+  assertEquals((saves[2][1].p_input as { known: unknown[] }).known.length, KNOWN_LIMIT);
+  for (const known of [["not-a-uuid"], [K1, 7], "x", Array.from({ length: KNOWN_LIMIT + 1 }, () => K1)]) {
+    await assertRejects(() => onboardingHandlers(noWrites, { team: [{ name: "Ann" }], known }, "u", saving).handlers.setup_save_team(),
+      InputError, "Reload the page and try again. Nothing was saved.");
+  }
+  assertEquals(saves.length, 3, "a refused list saved nothing");
+});
+
+// the setup read loads at most KNOWN_LIMIT active members, so "known" always fits the save; past it the screen is told
+// (teamMore) and shows only the first KNOWN_LIMIT (CodeAnt on #840)
+Deno.test("the setup read loads the active team up to its bound and says when there are more", async () => {
+  const read = (rows: number) => {
+    const limits: number[] = [];
+    const chain = (table: string): Record<string, unknown> => {
+      const data = table === "staff_members" ? Array.from({ length: rows }, (_, i) => ({ id: `m${i}`, name: `P${i}` })) : [];
+      const q: Record<string, unknown> = {
+        select: () => q, eq: () => q, neq: () => q, order: () => q,
+        limit: (n: number) => { limits.push(n); return q; },
+        maybeSingle: async () => ({ data: null, error: null }),
+        then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: table === "staff_members" ? data.slice(0, limits.at(-1) ?? data.length) : data, error: null }).then(ok),
+      };
+      return q;
+    };
+    return { admin: { from: chain } as unknown as SupabaseClient, limits };
+  };
+  const over = read(KNOWN_LIMIT + 5);
+  const a = await loadOnboarding(over.admin, B, {});
+  assertEquals([a.team.length, a.teamMore, over.limits], [KNOWN_LIMIT, true, [KNOWN_LIMIT + 1]]);
+  const b = await loadOnboarding(read(60).admin, B, {});
+  assertEquals([b.team.length, b.teamMore], [60, false]);
 });

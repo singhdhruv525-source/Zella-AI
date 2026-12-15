@@ -30,7 +30,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Call Results: turn one Vapi call event into one database call (the same code the voice-rules edge function\n// runs; build.mjs inlines web/supabase/functions/_shared/vapi-call-events.js here).\n//   status-update -> status (ringing, in-progress, forwarding, ended; applied once and in order)\n//   end-of-call-report for a call Zella Voice placed (metadata zella_source / zella_id, set by Outbound Calls) -> record\n//   end-of-call-report for a customer's call to the business -> inbound (call wrap-up)\n// Anything else is ignored (record, inbound and status all null).\n// @ts-self-types=\"./vapi-call-events.d.ts\"\n// Vapi call events -> the database call that records them. ONE implementation, used by the voice-rules edge function\n// (import) and by n8n Call Results (inlined at build time by n8n/src/load.mjs, with the `export` keyword removed).\n// No network, no secrets. Field names follow Vapi's ServerMessage schema (@vapi-ai/server-sdk 3.0.0):\n//   status-update:      message.status, message.endedReason (only when ended), message.timestamp (number), message.call\n//   end-of-call-report: message.endedReason, message.startedAt / endedAt (ISO), message.artifact.{transcript, recordingUrl},\n//                       message.analysis.{summary, structuredData}, message.call\n// Older top-level fields (summary, transcript, recordingUrl, durationSeconds) are still read when present.\n// Returns { record, inbound, status }: at most one is set; all null means \"nothing to record\".\n\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst LIVE_STATUSES = ['ringing', 'in-progress', 'forwarding', 'ended'];\nconst isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);\nconst o = (v) => (isObj(v) ? v : {});\nconst phoneOrNull = (x) => (typeof x === 'string' && /^\\+?[0-9() .-]{7,20}$/.test(x) ? x.slice(0, 30) : null);\nconst iso = (v) => { if (typeof v !== 'string') return null; const t = Date.parse(v); return Number.isNaN(t) ? null : new Date(t).toISOString(); };\n\n// Vapi sends message.timestamp as a number; its unit is not stated in the schema. Milliseconds are assumed, and a value\n// that can only be seconds (before the year 2001 as milliseconds) is read as seconds, so a call is never dated 1970.\nfunction eventTime(ts) {\n  const t = typeof ts === 'number' ? ts : typeof ts === 'string' && /^[0-9]{9,13}$/.test(ts) ? Number(ts) : Date.parse(String(ts || ''));\n  if (!Number.isFinite(t) || t <= 0) return null;\n  return new Date(t < 1e12 ? t * 1000 : t).toISOString();\n}\n\n// Duration only from what the provider reported: its own duration, or the gap between its own start and end times.\nfunction seconds(m) {\n  const d = Number(m.durationSeconds);\n  if (m.durationSeconds !== undefined && m.durationSeconds !== null && Number.isFinite(d) && d >= 0) return Math.round(d);\n  const call = o(m.call);\n  const a = Date.parse(m.startedAt || call.startedAt || ''), b = Date.parse(m.endedAt || call.endedAt || '');\n  return Number.isFinite(a) && Number.isFinite(b) && b >= a ? Math.round((b - a) / 1000) : null;\n}\n\n// Whether the caller said anything (D-286): true when the provider's message list has a caller (\"user\") turn with words,\n// false when it has turns but none from the caller, null (unknown) when there is no message list. Read from\n// artifact.messages (UserMessage.message) and artifact.messagesOpenAIFormatted (role \"user\", content), and the same lists\n// on the message or the call object; the transcript is not parsed (its format is not part of the schema). Only this\n// boolean leaves the function: never any words. The database's zella_caller_spoke(jsonb) applies the same rule to the\n// provider's call record when a lost report is reconciled.\nfunction callerSpoke(...holders) {\n  const lists = [];\n  for (const h of holders) {\n    if (!isObj(h)) continue;\n    for (const l of [h.messages, h.messagesOpenAIFormatted]) if (Array.isArray(l)) lists.push(l);\n  }\n  const words = (v) => (typeof v === 'string' ? /\\S/.test(v) : Array.isArray(v) ? v.length > 0 : false);\n  if (lists.some((l) => l.some((e) => isObj(e) && e.role === 'user' && (words(e.message) || words(e.content))))) return true;\n  return lists.some((l) => l.length > 0) ? false : null;\n}\n\nfunction planCallEvent(message) {\n  const m = o(message);\n  const call = o(m.call);\n  const none = { record: null, inbound: null, status: null };\n  const pn = isObj(call.phoneNumber) ? call.phoneNumber : o(m.phoneNumber);\n  const callId = typeof call.id === 'string' && call.id ? call.id.slice(0, 200) : '';\n  const direction = /inbound/i.test(String(call.type || '')) ? 'inbound' : /outbound/i.test(String(call.type || '')) ? 'outbound' : 'other';\n\n  // Call status: recorded as it happens, so a lost end-of-call report can't erase the call. The database applies each\n  // status once and in order (late or repeated events change nothing) and finds the business from the called number.\n  if (m.type === 'status-update') {\n    const st = typeof m.status === 'string' ? m.status : '';\n    if (!callId || !LIVE_STATUSES.includes(st)) return none;\n    return { ...none, status: {\n      p_provider_call_id: callId, p_status: st, p_called_number: phoneOrNull(pn.number),\n      p_vapi_phone_number_id: typeof call.phoneNumberId === 'string' ? call.phoneNumberId.slice(0, 100) : typeof pn.id === 'string' ? pn.id.slice(0, 100) : null,\n      p_from_number: phoneOrNull(o(call.customer).number), p_direction: direction, p_event_at: eventTime(m.timestamp),\n      p_ended_reason: typeof m.endedReason === 'string' ? m.endedReason.slice(0, 80) : null } };\n  }\n  if (m.type !== 'end-of-call-report') return none;\n\n  const art = o(m.artifact);\n  const an = o(m.analysis);\n  const sd = o(an.structuredData);\n  const meta = o(call.metadata);\n  const reasonRaw = String(m.endedReason || call.endedReason || '');\n  const secs = seconds(m);\n  const source = meta.zella_source === 'callback' ? 'callback' : meta.zella_source === 'task' ? 'task' : null;\n\n  if (!source || typeof meta.zella_id !== 'string' || !UUID.test(meta.zella_id)) {\n    // a customer called the business\n    if (!callId || direction !== 'inbound') return none;\n    const sum = String(an.summary || m.summary || '').replace(/\\s+/g, ' ').trim().slice(0, 1500);\n    const ask = sd.callback_requested === true || /(asked|wants?|requested|would like) (for )?(a |to be |someone to )?(call ?back|called back|call (them|her|him) back|return (the |a )?call)/i.test(sum);\n    const rec = typeof art.recordingUrl === 'string' ? art.recordingUrl : m.recordingUrl;\n    const tr = typeof art.transcript === 'string' ? art.transcript : m.transcript;\n    return { ...none, inbound: {\n      p_provider_call_id: callId, p_called_number: typeof pn.number === 'string' ? pn.number.slice(0, 30) : null,\n      p_vapi_phone_number_id: typeof call.phoneNumberId === 'string' ? call.phoneNumberId.slice(0, 100) : typeof pn.id === 'string' ? pn.id.slice(0, 100) : null,\n      p_from_number: typeof o(call.customer).number === 'string' ? call.customer.number.slice(0, 30) : null,\n      p_started_at: iso(m.startedAt || call.startedAt), p_ended_at: iso(m.endedAt || call.endedAt),\n      p_seconds: secs, p_reason: reasonRaw.slice(0, 80), p_summary: sum || null,\n      p_recording_url: typeof rec === 'string' && /^https:\\/\\//.test(rec) ? rec.slice(0, 1000) : null,\n      p_transcript: typeof tr === 'string' ? tr.slice(0, 60000) : null, p_wants_callback: ask,\n      p_caller_spoke: callerSpoke(art, m, o(call.artifact), call) } };\n  }\n\n  // a call Zella Voice placed (a callback or a follow-up task)\n  const reason = reasonRaw.toLowerCase();\n  const talked = secs !== null && secs >= 8;\n  let outcome;\n  if (/voicemail/.test(reason)) outcome = 'voicemail';\n  else if (/did-not-answer|no-answer/.test(reason)) outcome = 'no_answer';\n  else if (/busy/.test(reason)) outcome = 'busy';\n  else if (/invalid|misdial|unallocated|number-not|not-a-valid/.test(reason)) outcome = 'invalid_number';\n  else if (/customer-ended-call|assistant-ended-call|silence-timed-out|exceeded-max-duration|assistant-forwarded-call|assistant-said-end-call/.test(reason)) outcome = talked ? 'connected' : 'no_answer';\n  else outcome = 'failed_connection';\n\n  const summary = String(an.summary || m.summary || '').replace(/\\s+/g, ' ').trim().slice(0, 250);\n  let finalOutcome = outcome;\n  let notes = summary || ('vapi_' + reason.replace(/[^a-z0-9-]/g, '').slice(0, 60));\n  if (source === 'task') {\n    if (outcome === 'connected') {\n      finalOutcome = ['rescheduled', 'wants_callback', 'declined'].includes(sd.outcome) ? sd.outcome : 'wants_callback';\n      if (!summary) notes = 'Spoke with the customer; no summary was returned.';\n    } else if (outcome === 'busy') finalOutcome = 'no_answer';\n    else if (outcome === 'invalid_number' || outcome === 'failed_connection') finalOutcome = 'failed';\n  }\n  return { ...none, record: { p_source: source, p_id: meta.zella_id, p_outcome: finalOutcome, p_provider_call_id: callId || null, p_notes: notes } };\n}\n\nconst body = $json.body && typeof $json.body === 'object' ? $json.body : {};\nreturn { json: planCallEvent(body.message) };\n"
+        "jsCode": "// Zella Voice - Call Results: turn one Vapi call event into one database call (the same code the voice-rules edge function\n// runs; build.mjs inlines web/supabase/functions/_shared/vapi-call-events.js here).\n//   status-update -> status (ringing, in-progress, forwarding, ended; applied once and in order)\n//   end-of-call-report for a call Zella Voice placed (metadata zella_source / zella_id, set by Outbound Calls) -> record\n//   end-of-call-report for a customer's call to the business -> inbound (call wrap-up)\n// Anything else is ignored (record, inbound and status all null). cost: the end-of-call report's cost, or null.\n// @ts-self-types=\"./vapi-call-events.d.ts\"\n// Vapi call events -> the database call that records them. ONE implementation, used by the voice-rules edge function\n// (import) and by n8n Call Results (inlined at build time by n8n/src/load.mjs, with the `export` keyword removed).\n// No network, no secrets. Field names follow Vapi's ServerMessage schema (@vapi-ai/server-sdk 3.0.0):\n//   status-update:      message.status, message.endedReason (only when ended), message.timestamp (number), message.call\n//   end-of-call-report: message.endedReason, message.startedAt / endedAt (ISO), message.artifact.{transcript, recordingUrl},\n//                       message.analysis.{summary, structuredData}, message.call\n// Older top-level fields (summary, transcript, recordingUrl, durationSeconds) are still read when present.\n// Returns { record, inbound, status }: at most one is set; all null means \"nothing to record\".\n\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst LIVE_STATUSES = ['ringing', 'in-progress', 'forwarding', 'ended'];\nconst isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);\nconst o = (v) => (isObj(v) ? v : {});\nconst phoneOrNull = (x) => (typeof x === 'string' && /^\\+?[0-9() .-]{7,20}$/.test(x) ? x.slice(0, 30) : null);\nconst iso = (v) => { if (typeof v !== 'string') return null; const t = Date.parse(v); return Number.isNaN(t) ? null : new Date(t).toISOString(); };\n\n// Vapi sends message.timestamp as a number; its unit is not stated in the schema. Milliseconds are assumed, and a value\n// that can only be seconds (before the year 2001 as milliseconds) is read as seconds, so a call is never dated 1970.\nfunction eventTime(ts) {\n  const t = typeof ts === 'number' ? ts : typeof ts === 'string' && /^[0-9]{9,13}$/.test(ts) ? Number(ts) : Date.parse(String(ts || ''));\n  if (!Number.isFinite(t) || t <= 0) return null;\n  return new Date(t < 1e12 ? t * 1000 : t).toISOString();\n}\n\n// Duration only from what the provider reported: its own duration, or the gap between its own start and end times.\nfunction seconds(m) {\n  const d = Number(m.durationSeconds);\n  if (m.durationSeconds !== undefined && m.durationSeconds !== null && Number.isFinite(d) && d >= 0) return Math.round(d);\n  const call = o(m.call);\n  const a = Date.parse(m.startedAt || call.startedAt || ''), b = Date.parse(m.endedAt || call.endedAt || '');\n  return Number.isFinite(a) && Number.isFinite(b) && b >= a ? Math.round((b - a) / 1000) : null;\n}\n\n// Whether the caller said anything (D-286): true when the provider's message list has a caller (\"user\") turn with words,\n// false when it has turns but none from the caller, null (unknown) when there is no message list. Read from\n// artifact.messages (UserMessage.message) and artifact.messagesOpenAIFormatted (role \"user\", content), and the same lists\n// on the message or the call object; the transcript is not parsed (its format is not part of the schema). Only this\n// boolean leaves the function: never any words. The database's zella_caller_spoke(jsonb) applies the same rule to the\n// provider's call record when a lost report is reconciled.\nfunction callerSpoke(...holders) {\n  const lists = [];\n  for (const h of holders) {\n    if (!isObj(h)) continue;\n    for (const l of [h.messages, h.messagesOpenAIFormatted]) if (Array.isArray(l)) lists.push(l);\n  }\n  const words = (v) => (typeof v === 'string' ? /\\S/.test(v) : Array.isArray(v) ? v.length > 0 : false);\n  if (lists.some((l) => l.some((e) => isObj(e) && e.role === 'user' && (words(e.message) || words(e.content))))) return true;\n  return lists.some((l) => l.length > 0) ? false : null;\n}\n\nfunction planCallEvent(message) {\n  const m = o(message);\n  const call = o(m.call);\n  const none = { record: null, inbound: null, status: null };\n  const pn = isObj(call.phoneNumber) ? call.phoneNumber : o(m.phoneNumber);\n  const callId = typeof call.id === 'string' && call.id ? call.id.slice(0, 200) : '';\n  const direction = /inbound/i.test(String(call.type || '')) ? 'inbound' : /outbound/i.test(String(call.type || '')) ? 'outbound' : 'other';\n\n  // Call status: recorded as it happens, so a lost end-of-call report can't erase the call. The database applies each\n  // status once and in order (late or repeated events change nothing) and finds the business from the called number.\n  if (m.type === 'status-update') {\n    const st = typeof m.status === 'string' ? m.status : '';\n    if (!callId || !LIVE_STATUSES.includes(st)) return none;\n    return { ...none, status: {\n      p_provider_call_id: callId, p_status: st, p_called_number: phoneOrNull(pn.number),\n      p_vapi_phone_number_id: typeof call.phoneNumberId === 'string' ? call.phoneNumberId.slice(0, 100) : typeof pn.id === 'string' ? pn.id.slice(0, 100) : null,\n      p_from_number: phoneOrNull(o(call.customer).number), p_direction: direction, p_event_at: eventTime(m.timestamp),\n      p_ended_reason: typeof m.endedReason === 'string' ? m.endedReason.slice(0, 80) : null } };\n  }\n  if (m.type !== 'end-of-call-report') return none;\n\n  const art = o(m.artifact);\n  const an = o(m.analysis);\n  const sd = o(an.structuredData);\n  const meta = o(call.metadata);\n  const reasonRaw = String(m.endedReason || call.endedReason || '');\n  const secs = seconds(m);\n  const source = meta.zella_source === 'callback' ? 'callback' : meta.zella_source === 'task' ? 'task' : null;\n\n  if (!source || typeof meta.zella_id !== 'string' || !UUID.test(meta.zella_id)) {\n    // a customer called the business\n    if (!callId || direction !== 'inbound') return none;\n    const sum = String(an.summary || m.summary || '').replace(/\\s+/g, ' ').trim().slice(0, 1500);\n    const ask = sd.callback_requested === true || /(asked|wants?|requested|would like) (for )?(a |to be |someone to )?(call ?back|called back|call (them|her|him) back|return (the |a )?call)/i.test(sum);\n    const rec = typeof art.recordingUrl === 'string' ? art.recordingUrl : m.recordingUrl;\n    const tr = typeof art.transcript === 'string' ? art.transcript : m.transcript;\n    return { ...none, inbound: {\n      p_provider_call_id: callId, p_called_number: typeof pn.number === 'string' ? pn.number.slice(0, 30) : null,\n      p_vapi_phone_number_id: typeof call.phoneNumberId === 'string' ? call.phoneNumberId.slice(0, 100) : typeof pn.id === 'string' ? pn.id.slice(0, 100) : null,\n      p_from_number: typeof o(call.customer).number === 'string' ? call.customer.number.slice(0, 30) : null,\n      p_started_at: iso(m.startedAt || call.startedAt), p_ended_at: iso(m.endedAt || call.endedAt),\n      p_seconds: secs, p_reason: reasonRaw.slice(0, 80), p_summary: sum || null,\n      p_recording_url: typeof rec === 'string' && /^https:\\/\\//.test(rec) ? rec.slice(0, 1000) : null,\n      p_transcript: typeof tr === 'string' ? tr.slice(0, 60000) : null, p_wants_callback: ask,\n      p_caller_spoke: callerSpoke(art, m, o(call.artifact), call) } };\n  }\n\n  // a call Zella Voice placed (a callback or a follow-up task)\n  const reason = reasonRaw.toLowerCase();\n  const talked = secs !== null && secs >= 8;\n  let outcome;\n  if (/voicemail/.test(reason)) outcome = 'voicemail';\n  else if (/did-not-answer|no-answer/.test(reason)) outcome = 'no_answer';\n  else if (/busy/.test(reason)) outcome = 'busy';\n  else if (/invalid|misdial|unallocated|number-not|not-a-valid/.test(reason)) outcome = 'invalid_number';\n  else if (/customer-ended-call|assistant-ended-call|silence-timed-out|exceeded-max-duration|assistant-forwarded-call|assistant-said-end-call/.test(reason)) outcome = talked ? 'connected' : 'no_answer';\n  else outcome = 'failed_connection';\n\n  const summary = String(an.summary || m.summary || '').replace(/\\s+/g, ' ').trim().slice(0, 250);\n  let finalOutcome = outcome;\n  let notes = summary || ('vapi_' + reason.replace(/[^a-z0-9-]/g, '').slice(0, 60));\n  if (source === 'task') {\n    if (outcome === 'connected') {\n      finalOutcome = ['rescheduled', 'wants_callback', 'declined'].includes(sd.outcome) ? sd.outcome : 'wants_callback';\n      if (!summary) notes = 'Spoke with the customer; no summary was returned.';\n    } else if (outcome === 'busy') finalOutcome = 'no_answer';\n    else if (outcome === 'invalid_number' || outcome === 'failed_connection') finalOutcome = 'failed';\n  }\n  return { ...none, record: { p_source: source, p_id: meta.zella_id, p_outcome: finalOutcome, p_provider_call_id: callId || null, p_notes: notes } };\n}\n\n// The call's cost from Vapi's end-of-call report, for each business's own costs (owner, 14 Dec 2026: Cartesia use and\n// cost per business; CST-1). Vapi reports USD as decimals (message.cost, message.costs[], call.costBreakdown or\n// message.costBreakdown); each is kept in whole millionths of a dollar (DB-11: integer money). A part Vapi didn't report\n// stays null, never 0. The voice provider is the one Vapi names on the voice cost (cartesia, 11labs, ...). Returns the\n// database call's arguments, or null when there is nothing to record. The database finds the business from the call.\nconst micros = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 100000 ? Math.round(v * 1e6) : null);\nfunction planCallCost(message) {\n  const m = o(message);\n  if (m.type !== 'end-of-call-report') return null;\n  const call = o(m.call);\n  const callId = typeof call.id === 'string' && call.id ? call.id.slice(0, 200) : '';\n  if (!callId) return null;\n  const b = isObj(call.costBreakdown) ? call.costBreakdown : o(m.costBreakdown);\n  const items = Array.isArray(m.costs) ? m.costs : Array.isArray(call.costs) ? call.costs : [];\n  const voice = o(items.find((x) => isObj(x) && x.type === 'voice'));\n  const provider = typeof o(voice.voice).provider === 'string' && /^[a-z0-9-]{1,30}$/i.test(voice.voice.provider) ? voice.voice.provider.toLowerCase() : null;\n  const chars = [voice.characters, b.ttsCharacters].find((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e9);\n  const out = {\n    p_provider_call_id: callId,\n    p_total_micros: micros(typeof m.cost === 'number' ? m.cost : typeof call.cost === 'number' ? call.cost : b.total),\n    p_transport_micros: micros(b.transport), p_stt_micros: micros(b.stt), p_llm_micros: micros(b.llm),\n    p_tts_micros: micros(b.tts), p_vapi_micros: micros(b.vapi),\n    p_voice_provider: provider, p_tts_characters: chars === undefined ? null : Math.round(chars),\n  };\n  const any = ['p_total_micros', 'p_transport_micros', 'p_stt_micros', 'p_llm_micros', 'p_tts_micros', 'p_vapi_micros'].some((k) => out[k] !== null);\n  return any ? out : null;\n}\n\nconst body = $json.body && typeof $json.body === 'object' ? $json.body : {};\n// the call's cost (CST-1), recorded after the call record it needs, as voice-rules does (CodeAnt on #824)\nreturn { json: { ...planCallEvent(body.message), cost: planCallCost(body.message) } };\n"
       },
       "id": "ae2f98a0-99fe-4855-8311-26233e9c1364",
       "name": "Plan",
@@ -247,6 +247,74 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "a490192e-bf7e-4623-8a01-52b26b9ac6da",
+              "leftValue": "={{ !!$('Plan').item.json.cost }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9cc7a844-e452-4ee3-837b-84f05f01ae2e",
+      "name": "Has a cost",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_record_call_cost",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Plan').item.json.cost) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "0760219e-75b2-4b15-84d9-34ae07a8c905",
+      "name": "Record call cost",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        200
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
         "mode": "runOnceForAllItems",
         "jsCode": "// Zella Voice - Vapi webhooks: hand the database the exact request bytes and the signature headers. The database checks the\n// signature, the timestamp and that the request is new (zella_vapi_authenticate); the secret never reaches n8n.\n// Nothing else in the workflow runs unless the answer is \"ok\".\nconst first = $input.first() || { json: {} };\nconst h = first.json.headers && typeof first.json.headers === 'object' ? first.json.headers : {};\nconst headers = {};\nfor (const k of ['x-signature', 'x-timestamp', 'authorization']) if (typeof h[k] === 'string') headers[k] = h[k].slice(0, 1000);\nlet raw = '';\ntry {\n  const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\n  raw = buf.toString('utf8');\n} catch (e) { raw = ''; }\nif (raw.length > 262144) raw = '';\nreturn [{ json: { record: { p_raw: raw, p_headers: headers } } }];\n"
       },
@@ -406,6 +474,40 @@
         [
           {
             "node": "Record call status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Record call result": {
+      "main": [
+        [
+          {
+            "node": "Has a cost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record inbound call": {
+      "main": [
+        [
+          {
+            "node": "Has a cost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has a cost": {
+      "main": [
+        [
+          {
+            "node": "Record call cost",
             "type": "main",
             "index": 0
           }

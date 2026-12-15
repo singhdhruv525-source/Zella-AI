@@ -7,6 +7,22 @@ import BusinessEmailSetup from "../BusinessEmailSetup";
 import NumberOrderPanel from "./NumberOrderPanel";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { chipMove } from "../admin/plans.js";
+
+const PHONE_MODES = [
+  ["new_number", "New Zella Voice number", "Customers call a new number"],
+  ["call_forwarding", "Call forwarding", "They keep their number and forward calls to a Zella Voice number"],
+];
+
+// a radio group from the keyboard too (WAI-ARIA; CodeAnt on #832): the arrow keys, Home and End move to an option and
+// choose it, wrapping at the ends; only the chosen option (the first when none is) is in the tab order
+function radioKeys(e, at, count, choose) {
+  const to = chipMove(at, count, e.key);
+  if (to === null) return;
+  e.preventDefault();
+  choose(to);
+  e.currentTarget.parentElement.querySelectorAll("[role=radio]")[to]?.focus();
+}
 
 // The rows, their order and their words follow the owner-approved mock-ups create-phone-new and create-phone-forward
 // (owner, 14 Dec 2026: "i like the second one"). The settings the mock-ups leave out stay, closed under More settings,
@@ -14,23 +30,25 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 export function IntegrationsStep({ value, onChange, showErrors, businessId }) {
   const setPhone = (patch) => onChange({ ...value, phone: { ...value.phone, ...patch } });
   const forwarding = value.phone.mode === "call_forwarding";
+  const chosen = PHONE_MODES.findIndex(([mode]) => mode === value.phone.mode);
+  const TEXTING = [[true, "Yes", "Reminders, replies and missed call texts"], [false, "No", "Calls only; no texts to customers"]];
+  const texting = TEXTING.findIndex(([on]) => on === value.textsCustomers);
 
   return (
     <>
       <div className="owner-form-grid">
         <Field label="Phone setup" hint="Every business gets its own Zella Voice number, never shared" bare>
           <div className="wiz-choice-row" role="radiogroup" aria-label="Phone setup">
-            {[
-              ["new_number", "New Zella Voice number", "Customers call a new number"],
-              ["call_forwarding", "Call forwarding", "They keep their number and forward calls to a Zella Voice number"],
-            ].map(([mode, label, description]) => (
+            {PHONE_MODES.map(([mode, label, description], i) => (
               <button
                 type="button"
                 key={mode}
                 role="radio"
                 aria-checked={value.phone.mode === mode}
+                tabIndex={value.phone.mode === mode || (chosen < 0 && i === 0) ? 0 : -1}
                 className={`wiz-choice ${value.phone.mode === mode ? "selected" : ""}`}
                 onClick={() => setPhone({ mode })}
+                onKeyDown={(e) => radioKeys(e, i, PHONE_MODES.length, (to) => setPhone({ mode: PHONE_MODES[to][0] }))}
               >
                 <strong>{label}</strong>
                 <span>{description}</span>
@@ -40,9 +58,11 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId }) {
         </Field>
         <Field label="Will this business text its customers?" hint="Answered from its industry. Yes opens Texting registration; no text is sent until it is approved" bare>
           <div className="wiz-choice-row" role="radiogroup" aria-label="Will this business text its customers?">
-            {[[true, "Yes", "Reminders, replies and missed call texts"], [false, "No", "Calls only; no texts to customers"]].map(([on, label, description]) => (
+            {TEXTING.map(([on, label, description], i) => (
               <button type="button" key={label} role="radio" aria-checked={value.textsCustomers === on}
-                className={`wiz-choice ${value.textsCustomers === on ? "selected" : ""}`} onClick={() => onChange({ ...value, textsCustomers: on })}>
+                tabIndex={value.textsCustomers === on || (texting < 0 && i === 0) ? 0 : -1}
+                className={`wiz-choice ${value.textsCustomers === on ? "selected" : ""}`} onClick={() => onChange({ ...value, textsCustomers: on })}
+                onKeyDown={(e) => radioKeys(e, i, TEXTING.length, (to) => onChange({ ...value, textsCustomers: TEXTING[to][0] }))}>
                 <strong>{label}</strong>
                 <span>{description}</span>
               </button>

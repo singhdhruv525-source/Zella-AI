@@ -12,6 +12,7 @@ import {
 } from "./adminOps";
 import { ReasonConfirm } from "../ui/ConfirmPopup";
 import { Popup } from "../ui/Popup";
+import { textParty } from "../lib/callerNumber.js";
 
 // Admin page: every text and email Zella Voice recorded, the platform templates and the senders. Data comes from the
 // zella_admin_* functions (sql/zella_admin_ops.sql). Previewing a template fills in sample values in the browser;
@@ -144,7 +145,7 @@ function Messages({ channel, me, options, failedOnly, say, onOpenBusiness }) {
         empty={`No ${email ? "emails" : "texts"} in this period match these filters.`}
         columns={[
           ["When", (r) => when(r.created_at)], ["Business", (r) => r.business_name], ["Type", (r) => words(r.kind)],
-          [email ? "Address" : "Phone", (r) => (r.direction === "inbound" ? r.from : r.to) ?? "Not recorded"],
+          ...(email ? [["Address", (r) => (r.direction === "inbound" ? r.from : r.to) ?? "Not recorded"]] : []),
           ...(email ? [["Subject", (r) => r.subject ?? "No subject"]] : []),
           ["Status", (r) => statusPill(r.status)], ...(email ? [["Last event", (r) => (r.last_event ? words(r.last_event.replace("email.", "")) : "No events yet")]] : []),
           ["Error", (r) => r.error ?? "No error"],
@@ -168,7 +169,7 @@ function MessageDrawer({ channel, id, me, onClose, onOpenBusiness, onRetried }) 
       {!m ? <p className="op-muted">Loading…</p> : (
         <>
           <Facts rows={[["Business", <button key="b" type="button" className="ao-link" onClick={() => onOpenBusiness(m.business_id)}>{m.business_name}</button>],
-            ["Direction", m.direction === "inbound" ? "Received" : "Outgoing"], ["To", m.to], ["From", m.from], m.subject ? ["Subject", m.subject] : null,
+            ["Direction", m.direction === "inbound" ? "Received" : "Outgoing"], ["To", channel === "email" ? m.to : textParty(m, "to")], ["From", channel === "email" ? m.from : textParty(m, "from")], m.subject ? ["Subject", m.subject] : null,
             ["Status", statusPill(m.status)], ["Provider id", m.provider_id ? <code key="p">{m.provider_id}</code> : null],
             m.meta?.error || m.meta?.failure_reason ? ["Error", m.meta.error ?? m.meta.failure_reason] : null,
             m.meta?.reminder_id ? ["Sent for", "Appointment reminder"] : m.meta?.task_id ? ["Sent for", "Follow up"] : null]} />
