@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as require_fs from "node:fs";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,7 +79,20 @@ test("the repository's folder keeps the old deploy-order.txt order for every fil
   }
   const gone = oldNames.filter((n) => !outNames.includes(n));
   const manifest = readFileSync(join(REPO, "sql/MANIFEST"), "utf8");
-  for (const n of gone) assert.match(manifest, new RegExp(`^${n}\\b`, "m"), `${n} left the order without being applied`);
+  // a file the owner retired leaves the order without being applied; each is named here with its reason, and must be gone
+  // from sql/ (so it can't be applied by mistake). Every other file that left the order is in sql/MANIFEST (applied).
+  const RETIRED = {
+    // superseded by production's zella_staff_invite_resend (D-199); owner, 15 Dec 2026 (deploy queue repair, #838)
+    zella_invitation_resend_authorization: "sql/zella_invitation_resend_authorization.sql",
+  };
+  for (const n of gone) {
+    if (n in RETIRED) {
+      assert.equal(existsSync(join(REPO, RETIRED[n])), false, `${n} is retired but ${RETIRED[n]} is still there`);
+      assert.doesNotMatch(manifest, new RegExp(`^${n}\\b`, "m"), `${n} is retired but listed as applied`);
+      continue;
+    }
+    assert.match(manifest, new RegExp(`^${n}\\b`, "m"), `${n} left the order without being applied`);
+  }
 });
 
 // the order check on the folder layout, as tests/release_rehearsal/run.sh's order step does before any database:
