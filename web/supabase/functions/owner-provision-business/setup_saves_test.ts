@@ -88,7 +88,7 @@ Deno.test("a team member the staff rule refuses is said in words and named by th
   }
 });
 
-// the automations step by plan (sql/zella_automation_plan_rules.sql, D-309): the words, and the automation named
+// the automations step by plan (sql/zella_automation_plan_rules.sql, D-311): the words, and the automation named
 Deno.test("an automation the plan doesn't include, or a choice not offered, is said in words and named", async () => {
   for (const [code, details, words] of [
     ["AUTOMATION_NOT_IN_PLAN", "New lead callback", /^This automation isn't in the business's plan\. Switch it off, add its pack on the Add ons step, or choose a plan that includes it\. Nothing was saved\.$/],

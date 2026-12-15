@@ -80,7 +80,7 @@ const REFUSALS: Record<string, [string, number]> = {
   STAFF_ROLE_TOO_LONG: ["Use a role of up to 80 characters for this person. Nothing was saved.", 400],
   STAFF_PHONE_NOT_US: ["Enter a US phone number with its area code for this person, or leave it empty. Nothing was saved.", 400],
   STAFF_EMAIL_INVALID: ["Enter an email address like name@business.com for this person, or leave it empty. Nothing was saved.", 400],
-  // the automations step by plan (sql/zella_automation_plan_rules.sql, D-309); the refusal names the automation
+  // the automations step by plan (sql/zella_automation_plan_rules.sql, D-311); the refusal names the automation
   AUTOMATION_NOT_IN_PLAN: ["This automation isn't in the business's plan. Switch it off, add its pack on the Add ons step, or choose a plan that includes it. Nothing was saved.", 400],
   AUTOMATION_SETTING_INVALID: ["One of this automation's choices isn't offered. Choose one from the list. Nothing was saved.", 400],
 };
