@@ -1,5 +1,5 @@
 -- Zella Voice, TEST BUILD ONLY (tests/lib/build_live.sh): production's exact text of 11 functions (comments removed)
--- and of zella_admin_scheduler_health (a copying slip, see its block at the end).
+-- and of zella_admin_scheduler_health (a copying slip, fixed later in the manifest; see its block at the end).
 -- Production holds the 11 with their comments removed (same logic, checked 12 Dec 2026: removing the comments from the
 -- repository's text gives production's md5 exactly). sql/live/fingerprint.sql ignores comments, so the build matched the
 -- fingerprint without this, but files whose version guard checks an exact md5 (04c, zella_business_clock) passed here
@@ -537,14 +537,18 @@ $zpt$;
 end $zdo$;
 -- zella_admin_scheduler_health(): not a comment difference. A copying slip when zella_business_clock.sql was applied
 -- through the Supabase connection (15 Dec 2026, migration log 20261215152054): production's intent_only line reads
--- jsonb_each(v_jobs) e(k, v) where the file has jsonb_each(v_intents) e(k, v). Made here exactly so the build equals
--- production; sql/zella_scheduler_health_fix.sql puts the tested text back. Remove this block in the pull request that
--- records that fix as applied.
+-- jsonb_each(v_jobs) e(k, v) where the file has jsonb_each(v_intents) e(k, v). Made here exactly, right after that file,
+-- so the build follows production's history: sql/zella_scheduler_health_fix.sql (in sql/MANIFEST, applied 15 Dec 2026)
+-- then puts the tested text back and archives the slipped one, as it did on production. Keep it: without it the fix
+-- would change nothing here and write no archive row.
 do $zdo$ begin
   if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_scheduler_health()'))) = 'd48abcf888e7fcc35e387969d1891c11' then
-    execute replace(pg_get_functiondef(to_regprocedure('public.zella_admin_scheduler_health()')), 'jsonb_each(v_intents) e(k, v)', 'jsonb_each(v_jobs) e(k, v)');
-    if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_scheduler_health()'))) <> '1cda0f9aa2e5e4718f5874f39ccfe583' then
-      raise exception 'production text of zella_admin_scheduler_health did not come out as 1cda0f9aa2e5e4718f5874f39ccfe583';
+    -- once: never after the fix (its archive row), checked only here, where zella_function_archive exists
+    if not exists (select 1 from public.zella_function_archive where migration = 'zella_scheduler_health_fix') then
+      execute replace(pg_get_functiondef(to_regprocedure('public.zella_admin_scheduler_health()')), 'jsonb_each(v_intents) e(k, v)', 'jsonb_each(v_jobs) e(k, v)');
+      if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_scheduler_health()'))) <> '1cda0f9aa2e5e4718f5874f39ccfe583' then
+        raise exception 'production text of zella_admin_scheduler_health did not come out as 1cda0f9aa2e5e4718f5874f39ccfe583';
+      end if;
     end if;
   end if;
 end $zdo$;
