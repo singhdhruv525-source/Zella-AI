@@ -769,20 +769,20 @@ async function supportAccessList(admin: SupabaseClient, businessId: string) {
 }
 
 // The contact details business_detail masks, for one response, after the reason is recorded. The audit row is written
-// FIRST: if it can't be written, nothing is revealed (fails closed).
+// FIRST: if it can't be written, nothing is revealed (fails closed). Callers' numbers are never revealed (D-292: the
+// admin dashboard never shows a customer's phone number).
 export async function revealContacts(admin: SupabaseClient, businessId: string, userId: string, reason: string) {
-  const [invitations, members, calls, integrations] = await Promise.all([
+  const [invitations, members, integrations] = await Promise.all([
     admin.from("business_invitations").select("id, email, last_error").eq("business_id", businessId),
     admin.from("business_members").select("user_id").eq("business_id", businessId).limit(DETAIL_LIMITS.members),
-    admin.from("calls").select("id, from_number, to_number").eq("business_id", businessId).order("created_at", { ascending: false }).limit(10),
     admin.from("integrations").select("id, account_email, error_message").eq("business_id", businessId),
   ]);
-  const failed = invitations.error ?? members.error ?? calls.error ?? integrations.error;
+  const failed = invitations.error ?? members.error ?? integrations.error;
   if (failed) throw failed;
-  const fields = ["member_emails", "invitation_emails", "call_numbers", "connection_accounts"];
+  const fields = ["member_emails", "invitation_emails", "connection_accounts"];
   const { error: auditError } = await admin.from("audit_logs").insert({
     action: "support.contacts_revealed", business_id: businessId, user_id: userId, entity_type: "business", entity_id: businessId,
-    new_data: { reason, fields, counts: { members: members.data?.length ?? 0, invitations: invitations.data?.length ?? 0, calls: calls.data?.length ?? 0, connections: integrations.data?.length ?? 0 } },
+    new_data: { reason, fields, counts: { members: members.data?.length ?? 0, invitations: invitations.data?.length ?? 0, connections: integrations.data?.length ?? 0 } },
   });
   if (auditError) {
     console.error("Reveal audit failed; nothing revealed", auditError);
@@ -793,7 +793,6 @@ export async function revealContacts(admin: SupabaseClient, businessId: string, 
     businessId,
     members: (members.data ?? []).map((m) => ({ user_id: m.user_id, email: who[m.user_id]?.email ?? null })),
     invitations: invitations.data ?? [],
-    calls: calls.data ?? [],
     integrations: integrations.data ?? [],
   };
 }
