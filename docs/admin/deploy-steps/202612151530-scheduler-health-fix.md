@@ -1,0 +1,22 @@
+## The admin Scheduler health view after the business clock copying slip (owner, 15 Dec 2026)
+
+Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1`). The owner put deploy batch 1 on
+hold after change 4 (15 Dec 2026); this runs first when it resumes, then changes 5 to 7.
+Needs `sql/zella_business_clock.sql` applied (it is, migration log 20261215152054); the deploy order puts it after it
+(`docs/admin/deploy-order.d/202612151530-zella_scheduler_health_fix.txt`).
+
+`sql/zella_scheduler_health_fix.sql` changes one line of one admin read function, `zella_admin_scheduler_health()`, back
+to `zella_business_clock.sql`'s exact text. The only row written is the slipped definition it archives in
+`zella_function_archive` (for the exact rollback); no business or customer row is written, nothing is sent, no edge
+function deploy is needed. It is small (about 3 KB), so it can go through the Supabase connection, or the owner can
+paste it into the SQL editor.
+
+1. Before (read only): `select md5(pg_get_functiondef('public.zella_admin_scheduler_health()'::regprocedure));` is
+   `1cda0f9aa2e5e4718f5874f39ccfe583`. If the file goes through the Supabase connection, first check its text read
+   only: `select md5($zz$<the text from begin; to commit;>$zz$ || E'\n')` must equal the md5 of the file from `begin;`
+   (`awk '/^begin;/{s=1} s' sql/zella_scheduler_health_fix.sql | md5sum`).
+2. Apply at read committed. Verify: the same query gives `d48abcf888e7fcc35e387969d1891c11`, and
+   `select count(*) from public.zella_function_archive where migration = 'zella_scheduler_health_fix';` is 1.
+   Then record it in `sql/MANIFEST`, remove its deploy order file, refresh `sql/live/production.fingerprint` read only.
+3. Rollback if needed: `sql/rollback/zella_scheduler_health_fix_rollback.sql` puts the slipped version back exactly as
+   archived. It refuses (`ROLLBACK_DRIFT`) if the function changed since.
