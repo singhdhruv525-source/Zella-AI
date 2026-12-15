@@ -24,8 +24,9 @@ export function personProblems(p, kept = "") {
   const title = String(p.title ?? "").trim();
   const phone = String(p.phone ?? "");
   return {
-    name: !name ? "Enter the person's name." : name.length > NAME_MAX ? `Use a name of up to ${NAME_MAX} characters.` : "",
-    title: title.length > ROLE_MAX ? `Use a role of up to ${ROLE_MAX} characters.` : "",
+    // characters, as the database counts them (PostgreSQL length), never UTF-16 code units
+    name: !name ? "Enter the person's name." : [...name].length > NAME_MAX ? `Use a name of up to ${NAME_MAX} characters.` : "",
+    title: [...title].length > ROLE_MAX ? `Use a role of up to ${ROLE_MAX} characters.` : "",
     phone: phone ? usPhoneProblem(usPhoneText(phone), kept) : "",
     email: checkEmail(p.email),
   };

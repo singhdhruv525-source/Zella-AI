@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { hasProblem, initials, lowerWord, personProblems, phoneShown, rowState, staffWords } from "../src/wizard/teamStep.js";
+import { NAME_MAX, ROLE_MAX, hasProblem, initials, lowerWord, personProblems, phoneShown, rowState, staffWords } from "../src/wizard/teamStep.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
@@ -58,4 +58,14 @@ test("a refused person is marked from the save's answer, and the save sends the 
   const w = src("CreateBusinessWizard.jsx");
   assert.match(w, /setup_save_team", \{ businessId, team: setup\.team \}/, "the edge function leaves out unnamed rows and maps places");
   assert.match(src("wizard/api.js"), /member/);
+});
+
+// the limits count characters as the database does (PostgreSQL length), not UTF-16 code units (CodeAnt on #840):
+// a name or role at the limit made of emoji (two code units each) is accepted, one character over is refused
+test("a name and role at the limit in emoji are accepted; one character more is refused", () => {
+  const name = "😀".repeat(NAME_MAX), title = "😀".repeat(ROLE_MAX);
+  assert.equal(personProblems({ name, title }).name, "");
+  assert.equal(personProblems({ name, title }).title, "");
+  assert.notEqual(personProblems({ name: name + "😀", title }).name, "");
+  assert.notEqual(personProblems({ name, title: title + "😀" }).title, "");
 });
