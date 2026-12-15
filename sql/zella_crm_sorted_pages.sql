@@ -27,6 +27,13 @@
 -- A Batch 3 cursor ({"t", "id"}) from zella_leads_page is read as the same position under the default sort.
 
 -- the sort cursor: missing flag, timestamp, text and id; null for the first page
+begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 create or replace function public.zella_sort_cursor(p_after jsonb, out n boolean, out t timestamptz, out x text, out id uuid)
 language plpgsql immutable set search_path = public as $$
 begin
@@ -198,3 +205,4 @@ grant execute on function public.zella_sort_cursor(jsonb),
   public.zella_leads_page_sorted(uuid, text, text, text, text, text, text, text, integer, jsonb),
   public.zella_clients_page(uuid, text, text, text, text, integer, jsonb)
   to authenticated, service_role;
+commit;

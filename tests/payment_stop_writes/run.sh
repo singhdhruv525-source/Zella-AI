@@ -39,6 +39,12 @@ trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' E
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate zella_payment_stop
 o=$(dboid "$DB"); [[ "$o" =~ ^[0-9]+$ ]] && MADE[$DB]=$o || { echo "FAIL $DB was built but its OID could not be read; drop it by this exact name"; exit 1; }
 F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_payment_stop_writes_rollback.sql"
+# the guarded tables: 89 when the file was written, and 14 of the 45 tables made since that hold business data (deploy
+# queue repair, 15 Dec 2026: the file decides each of them; production now is this suite's base)
+NG=103
+# the pending files before this one in the deploy order (tests/lib/pending_until.sh), as the deploy meets them; after
+# the fixtures, which make a business in an industry the launch gate (one of them) keeps closed
+"$REPO/tests/lib/pending_until.sh" "$DB" zella_payment_stop_writes || { bad "the pending files before zella_payment_stop_writes"; finish; exit 1; }
 ROW727="zella_sms_stop_line_days:false:written by the server, or a record of another write"
 if [ "${PSW_STATE:-}" = 727 ]; then   # applied after live switches (main's live switches doesn't take #727's version yet)
   for f in zella_message_caller_match zella_callback_customer; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 727: $f"; finish; exit 1; }; done
@@ -98,10 +104,13 @@ q "insert into public.customers (id, business_id, first_name, phone) values ('$C
    insert into public.blocked_times (id, business_id, title, start_time, end_time) values ('$BT', '$A', 'Lunch', now() + interval '1 day', now() + interval '1 day 1 hour')" > /dev/null || bad "seed"
 
 [ "$(app "$MA" "update public.customers set notes = 'before' where id = '$CU'")" = "" ] && ok "before: a stopped business's member changes a customer freely" || bad "before"
+# the list as it is before this file: production has #727's (sql/zella_sms_stop_line.sql, applied 7 Dec 2026) with its
+# own row, so the rollback must leave exactly those rows (as PSW_STATE=727 checks); without it, the list must go
+LIST0=$(q "select case when to_regclass('public.payment_stop_tables') is null then '' else (select coalesce(string_agg(table_name || ':' || guarded || ':' || why, ',' order by table_name), '') from public.payment_stop_tables) end")
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(trg)" = 0 ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = 89 ] && ok "applies: 89 guarded tables" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = $NG ] && ok "applies: $NG guarded tables" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(q "select md5(pg_get_functiondef('public.zella_payment_stop_guard()'::regprocedure))")
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = 89 ] && [ "$(q "select md5(pg_get_functiondef('public.zella_payment_stop_guard()'::regprocedure))")" = "$M1" ] && ok "applies again (one trigger each)" || bad "twice"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = $NG ] && [ "$(q "select md5(pg_get_functiondef('public.zella_payment_stop_guard()'::regprocedure))")" = "$M1" ] && ok "applies again (one trigger each)" || bad "twice"
 [ "$(q "select count(*) from (select c.relname::text t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r','p') and not c.relispartition and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'business_id' and not a.attisdropped) union select 'businesses') x full join public.payment_stop_tables l on l.table_name = x.t where x.t is null or l.table_name is null")" = 0 ] \
   && ok "every table with a business's rows is listed exactly once (178)" || bad "list"
 [ "$(q "select count(*) from public.payment_stop_tables l where l.guarded <> exists (select 1 from pg_trigger t where t.tgrelid = ('public.' || l.table_name)::regclass and t.tgname = 'zella_payment_stop_guard' and t.tgenabled = 'O' and (t.tgtype & 31) = 31)")" = 0 ] \
@@ -117,7 +126,7 @@ switch false
 
 # switch on
 switch true
-R=$(sweep true "$A" "$MA" refused); [ "$R" = "" ] && ok "while on: each of the 89 guarded tables refuses a member of the stopped business with PAYMENT_REQUIRED" || bad "guarded not refused: $R"
+R=$(sweep true "$A" "$MA" refused); [ "$R" = "" ] && ok "while on: each of the $NG guarded tables refuses a member of the stopped business with PAYMENT_REQUIRED" || bad "guarded not refused: $R"
 R=$(sweep false "$A" "$MA" allowed); [ "$R" = "" ] && ok "no table outside the list refuses (opt-outs, billing, notices, duties, records)" || bad "exempt refused: $R"
 R=$(sweep true "$B" "$MB" allowed); [ "$R" = "" ] && ok "another business's member is never refused (other businesses untouched)" || bad "B refused: $R"
 [ "$(app "$MA" "update public.customers set notes = 'on' where id = '$CU'")" = PAYMENT_REQUIRED ] && ok "through row security: a customer change is refused" || bad "app customer"
@@ -218,7 +227,8 @@ q "update public.business_members set status = 'active' where user_id = '${U}a'"
 [ "$(mem "$MB" "select public.zella_owner_set_fallback_number('$A', '+15125550125')")" = NOT_ALLOWED ] && ok "another business's owner can't change it (TEN-3)" || bad "fallback cross"
 [ "$(mem "$MA" "select public.zella_owner_set_fallback_number('$A', 'not a number')")" = INVALID_FALLBACK_NUMBER ] && ok "a fallback that isn't a phone number is refused" || bad "fallback invalid"
 [ "$(mem "$MA" "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"transfer_enabled\": false}'::jsonb where agent_id = 'ca000000-0000-0000-0000-0000000002d1'")" = PAYMENT_REQUIRED ] && ok "other receptionist settings are still refused" || bad "agent other"
-# an invitation sent before the stop can still be accepted (they join, and their writes are refused like everyone's)
+# an invitation sent before the stop can still be accepted (they join, and their writes are refused like everyone's),
+# through the app's staff acceptance, called as the app's role (authenticated), so its execute grant is part of the check (production's zella_accept_my_invitations takes owner invitations only since)
 IU=ca000000-0000-0000-0000-0000000002e1; INV2=ca000000-0000-0000-0000-0000000002e2
 SID=ca000000-0000-0000-0000-0000000002e3
 E=$(q "insert into auth.users (id, email, invited_at, email_confirmed_at) values ('$IU', 'joiner@aiphone.test', now(), now());
@@ -226,7 +236,7 @@ E=$(q "insert into auth.users (id, email, invited_at, email_confirmed_at) values
    insert into auth.identities (user_id, provider, email, identity_data) values ('$IU', 'email', 'joiner@aiphone.test', '{\"email\": \"joiner@aiphone.test\", \"email_verified\": true}'::jsonb);
    insert into public.business_members (business_id, user_id, role, status) values ('$A', '$IU', 'staff', 'invited');
    insert into public.business_invitations (id, business_id, email, owner_name, invited_by, role, status, auth_user_id) values ('$INV2', '$A', 'joiner@aiphone.test', 'Pat', '$MA', 'staff', 'sent', '$IU')" 2>&1) || bad "accept seed: $E"
-R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU" "$SID")" -c "select public.zella_accept_my_invitations()" 2>&1 | tail -1)
+R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU" "$SID")" -c "set role authenticated" -c "select public.zella_accept_staff_invitations_v2() ->> 'accepted'" 2>&1 | tail -1)
 [ "$(q "select status from public.business_members where business_id = '$A' and user_id = '$IU'")" = active ] && [ "$(mem "$IU" "update public.customers set notes = 'joiner' where id = '$CU'")" = PAYMENT_REQUIRED ] \
   && ok "an invitation sent before the stop is accepted; the new member's writes are refused like everyone's" || bad "accept: $R / $(q "select coalesce(status, 'none') from public.business_members where business_id = '$A' and user_id = '$IU'")"
 # CodeAnt on #676 (P2): the same through the function the app calls today (BusinessAuth.jsx:
@@ -236,7 +246,7 @@ E=$(q "insert into auth.users (id, email, invited_at, email_confirmed_at) values
    insert into auth.sessions (id, user_id) values ('$SID2', '$IU2');
    insert into auth.identities (user_id, provider, email, identity_data) values ('$IU2', 'email', 'joiner2@aiphone.test', '{\"email\": \"joiner2@aiphone.test\", \"email_verified\": true}'::jsonb);
    insert into public.business_invitations (id, business_id, email, owner_name, invited_by, role, status, auth_user_id) values ('$INVV', '$A', 'joiner2@aiphone.test', 'Sam', '$MA', 'staff', 'sent', '$IU2')" 2>&1) || bad "v2 seed: $E"
-R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner2@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU2" "$SID2")" -c "select public.zella_accept_staff_invitations_v2()" 2>&1 | tail -1)
+R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner2@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU2" "$SID2")" -c "set role authenticated" -c "select public.zella_accept_staff_invitations_v2()" 2>&1 | tail -1)
 [ "$(q "select status from public.business_members where business_id = '$A' and user_id = '$IU2'")" = active ] && [ "$(q "select status from public.business_invitations where id = '$INVV'")" = accepted ] \
   && [ "$(mem "$IU2" "update public.customers set notes = 'joiner2' where id = '$CU'")" = PAYMENT_REQUIRED ] \
   && ok "through zella_accept_staff_invitations_v2 (the app's call) too: joined, invitation accepted, their writes refused" || bad "v2 accept: $R / $(q "select coalesce((select status from public.business_members where business_id = '$A' and user_id = '$IU2'), 'none') || '|' || (select status from public.business_invitations where id = '$INVV')")"
@@ -283,24 +293,25 @@ q "update public.subscriptions set status = 'active', past_due_since = null wher
 # CodeAnt on #676 (P1): never while the stop is switched on (the guard gone, the switch still on), nor while a request
 # to turn it on waits; under the switch's own lock
 switch true
-[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rb while on: $(trg)"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(trg)" = $NG ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rb while on: $(trg)"
 switch false
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_payment_stop_guard* ]] && ok "R12a's rollback refuses while the guard exists" || bad "R12a rb"
-[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses repeatable read" || bad "rb iso"
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(trg)" = $NG ] && ok "rollback refuses repeatable read" || bad "rb iso"
 # the list: gone, or with #727 (PSW_STATE=727) #727's list with exactly its own row
 LISTGONE="to_regclass('public.payment_stop_tables') is null"; WHAT="the list"
 [ "${PSW_STATE:-}" = 727 ] && LISTGONE="(select string_agg(table_name || ':' || guarded || ':' || why, ',') from public.payment_stop_tables) = '$ROW727'" && WHAT="its rows (#727's list and row stay)"
+[ -n "$LIST0" ] && LISTGONE="(select string_agg(table_name || ':' || guarded || ':' || why, ',' order by table_name) from public.payment_stop_tables) = \$l\$$LIST0\$l\$" && WHAT="its rows (the list that was there before stays, with exactly its rows)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(trg)" = 0 ] && [ "$(q "select $LISTGONE and to_regprocedure('public.zella_payment_stop_guard()') is null")" = t ] && [ "$(q "select md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure))")" = 7bb7a7f7e9a2262a75e0f43209b30f37 ] \
   && ok "rollback removes every trigger, the function and $WHAT, and puts the invitation email gate back exactly" || bad "rb"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "rb twice"
 q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$A'" > /dev/null
 switch true
 [ "$(app "$MA" "update public.customers set first_name = 'Sam' where business_id = '$A'")" = "" ] && ok "after the rollback nothing is refused" || bad "after rb"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = 89 ] && ok "applies again after the rollback" || bad "reapply"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = $NG ] && ok "applies again after the rollback" || bad "reapply"
 # the rollback refuses when the archived gate is missing while this file's gate is installed (never left half undone)
 switch false
 q "update public.zella_function_archive set migration = 'zpl2_hidden' where migration = 'zella_payment_stop_writes'" > /dev/null
-[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses when the archived gate is missing, changing nothing" || bad "rb archive missing"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(trg)" = $NG ] && ok "rollback refuses when the archived gate is missing, changing nothing" || bad "rb archive missing"
 q "update public.zella_function_archive set migration = 'zella_payment_stop_writes' where migration = 'zpl2_hidden'" > /dev/null
 switch true
 # CodeAnt on #676 (P2): a re-run checks each existing trigger (this guard, enabled, before insert, update and delete, each
@@ -311,9 +322,9 @@ q "alter table public.blocked_times enable trigger zella_payment_stop_guard; dro
    create trigger zella_payment_stop_guard before insert on public.blocked_times for each row execute function public.zella_payment_stop_guard()" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*blocked_times* ]] && ok "a re-run refuses a guard trigger on the wrong events" || bad "wrong events accepted"
 q "drop trigger zella_payment_stop_guard on public.blocked_times" > /dev/null
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = 89 ] && ok "a missing trigger is put back by a re-run" || bad "missing not put back"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = $NG ] && ok "a missing trigger is put back by a re-run" || bad "missing not put back"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop_guard()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed guard" || bad "drift apply"
 switch false   # the drift check comes after the switch check
-[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses a changed guard, changing nothing" || bad "drift rb"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(trg)" = $NG ] && ok "rollback refuses a changed guard, changing nothing" || bad "drift rb"
 finish

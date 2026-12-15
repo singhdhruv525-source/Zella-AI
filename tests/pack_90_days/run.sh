@@ -7,9 +7,16 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_price_pack}
-# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
+DB=${ZT_DB:-zella_price_pack_$$}   # one per run: concurrent runs never drop each other's database (CodeAnt on #838)
+# only a database this run creates: a name that already exists is refused, never dropped (CodeAnt on #838)
+[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \
+  || { echo "REFUSED: $DB already exists; this test only uses a database it creates itself" >&2; exit 1; }
+# the database this run builds is dropped when it ends, however it ends
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+# the base is production now (owner-pay, the rollover cap and the billing tab reads are in sql/MANIFEST) plus the
+# pending files before this one in the deploy order (tests/lib/pending_until.sh; deploy queue repair, 15 Dec 2026)
+"$REPO/tests/lib/build_live.sh" $DB || exit 1
+"$REPO/tests/lib/pending_until.sh" $DB zella_pack_90_days || { echo "FAIL the pending files before sql/zella_pack_90_days.sql"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -17,15 +24,22 @@ F="$REPO/sql/zella_pack_90_days.sql"; RB="$REPO/sql/rollback/zella_pack_90_days_
 T0="2026-01-01 00:00+00"
 fnsum() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'"; }
 
-# the owner's order (4 Dec 2026): sql/zella_stripe_owner_pay.sql comes first; it needs sql/zella_billing_email_fixes.sql
-# (with that file's own prerequisites) and the embedded checkout
-[ "$("${P[@]}" -f "$F" 2>&1 | grep -c 'VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first')" -ge 1 ] && ok "refuses before sql/zella_stripe_owner_pay.sql is applied" || bad "owner-pay order guard"
-for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers zella_locations zella_location_reservations \
-         zella_location_pilot zella_location_lifecycle zella_location_go_live zella_location_book_anyway zella_location_time_zone zella_location_screens \
-         zella_location_close_choices zella_location_numbers zella_location_emails zella_location_number_billing zella_email_intents_one_queue \
-         zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "prerequisite $f"; exit 1; }; done
-[ "$("${P[@]}" -f "$F" 2>&1 | grep -c 'apply sql/zella_rollover_minutes_cap.sql first')" -ge 1 ] && ok "refuses before sql/zella_rollover_minutes_cap.sql is applied" || bad "order guard"
-"${P[@]}" -f "$CAP" > /dev/null || { bad "cap file"; exit 1; }
+# the order guards: sql/zella_stripe_owner_pay.sql and sql/zella_rollover_minutes_cap.sql are in production now
+# (sql/MANIFEST), so "before owner-pay" can't occur there any more. What can is a drifted function: the guard still
+# names the file it was written after, and nothing changes (DB-3)
+drift() { # signature, a stand-in definition, the expected message
+  local keep; keep=$(q "select pg_get_functiondef('$1'::regprocedure)"); local before; before=$(fnsum)
+  "${P[@]}" -c "$2" > /dev/null || { bad "drift set-up $1"; return; }
+  local mid; mid=$(fnsum)
+  [ "$("${P[@]}" -f "$F" 2>&1 | grep -c "$3")" -ge 1 ] && [ "$(fnsum)" = "$mid" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_pack_90_days'")" = 0 ] \
+    && ok "a drifted $1 is refused ($3), nothing changed" || bad "drift guard $1"
+  "${P[@]}" -c "$keep" > /dev/null; [ "$(fnsum)" = "$before" ] || bad "drift restore $1"; }
+drift 'public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)' \
+  "create or replace function public.zella_stripe_on_payment_intent_succeeded(e billing_events, o jsonb) returns text language sql as 'select null::text'" \
+  'VERSION_MISMATCH: public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb) is not a version this file was written for (apply sql/zella_stripe_owner_pay.sql first)'
+drift 'public.zella_billing_overview_v1(uuid)' \
+  "create or replace function public.zella_billing_overview_v1(p_business_id uuid) returns jsonb language sql as 'select null::jsonb'" \
+  'apply sql/zella_rollover_minutes_cap.sql first'
 BEFORE=$(fnsum)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 AFTER=$(fnsum)

@@ -184,13 +184,13 @@ export function nextStepView(st, { name, number, numberActive = false, testCalls
   const num = number ? formatPhone(number) : "its number";
   switch (st?.next) {
     case "number": return number && !numberActive
-      ? { title: `${name}'s number isn't active yet`, body: `${num} is assigned to ${name} but isn't active, so it can't take calls yet. Turn it on, or forward it and verify it, on Phone & integrations.`, action: "phone", button: "Open Phone & integrations" }
-      : { title: `${name} has no number yet`, body: "Every location answers on its own number. Add it on Phone & integrations.", action: "phone", button: "Open Phone & integrations" };
-    case "hours": return { title: "Hours aren't set", body: `Set the business's hours on Hours & services, or change them here for ${name}.`, action: null };
+      ? { title: `${name}'s number isn't active yet`, body: `${num} is assigned to ${name} but isn't active, so it can't take calls yet. Turn it on, or forward it and verify it, on Phone and integrations.`, action: "phone", button: "Open Phone and integrations" }
+      : { title: `${name} has no number yet`, body: "Every location answers on its own number. Add it on Phone and integrations.", action: "phone", button: "Open Phone and integrations" };
+    case "hours": return { title: "Hours aren't set", body: `Set the business's hours on Hours and services, or change them here for ${name}.`, action: null };
     case "transfers": return { title: "No transfer number yet", body: "Add the number calls go to when a caller asks for a person.", action: "transfers", button: "Edit transfers" };
     case "greeting": return { title: "No greeting yet", body: `Write what callers hear when ${name} answers.`, action: "greeting", button: "Edit greeting" };
     case "texting": return { title: "Texting isn't approved for this number yet", body: "One texting registration covers all of the business's numbers. The carrier approves it.", action: null };
-    case "services": return { title: `No services offered at ${name} yet`, body: "Services come from the business's Hours & services step.", action: null };
+    case "services": return { title: `No services offered at ${name} yet`, body: "Services come from the business's Hours and services step.", action: null };
     case "knowledge": return { title: "No location knowledge yet", body: `Add at least one answer callers can hear about ${name}, like where to park.`, action: "knowledge", button: "Add location knowledge" };
     case "test_call": return testCallsOn
       ? { title: "Test call next", body: `A test call to ${num} checks that ${name} answers.`, action: "test_call", button: "Request a test call" }
