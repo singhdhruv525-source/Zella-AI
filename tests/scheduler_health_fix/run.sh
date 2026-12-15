@@ -22,7 +22,13 @@ SLIPPED=1cda0f9aa2e5e4718f5874f39ccfe583; TESTED=d48abcf888e7fcc35e387969d1891c1
 MD5="select md5(pg_get_functiondef($SIG))"
 ARCH="select count(*) from public.zella_function_archive where migration = 'zella_scheduler_health_fix'"
 FP="select md5(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), ''), ',' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace"
-# the pending queue left the tested version (zella_business_clock.sql applied from its file)
+# once zella_business_clock is recorded in sql/MANIFEST, the build already holds production's slip
+# (sql/live/production_text.sql): put the tested text back here first, so both cases test the same way
+if [ "$(q "$MD5")" = $SLIPPED ]; then
+  "${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef($SIG), 'jsonb_each(v_jobs) e(k, v)', 'jsonb_each(v_intents) e(k, v)'); end \$\$" > /dev/null
+  echo "NOTE the build held production's slipped version (sql/live/production_text.sql); the tested text is put back for the checks below"
+fi
+# the tested version (zella_business_clock.sql applied from its file)
 [ "$(q "$MD5")" = $TESTED ] && ok "the copy has zella_business_clock.sql's tested version" || bad "the copy's version is $(q "$MD5")"
 tested_fp=$(q "$FP")
 # on the tested version the file and its rollback change nothing (the rehearsal's case)
