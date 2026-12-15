@@ -9,6 +9,6 @@
 - **Lesson:** the web CRM and the app share tables, functions, row security and the sign in token, so a "web only"
   block can't be made in the database without something only the app can prove. Check how a client reaches the data
   before promising a server block by client.
-- **Open:** D-78 (a downgrade to Core: built as "when the Core version takes effect"; what the business is told); the
+- **Open:** D-78 (a downgrade to Core: built as "no longer opens once the Core version takes effect", an open workspace stays usable until reloaded; what the business is told); the
   app download words name the App Store and Google Play before the app is published (only a saved Core plan sees them,
   and no production business has a saved plan).

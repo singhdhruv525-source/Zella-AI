@@ -337,10 +337,10 @@ request too large; 500 `SERVER_ERROR`.
 
 Read only; a member of the business or a Zella Voice admin with `businesses.view`. Asked when the owner chooses Open my
 CRM on You're all set. `true`: the plan includes the web CRM (a saved Nova, Apex or Custom plan, or no saved plan), and
-the screen goes to `/app`. `false` with `WEB_CRM_NOT_IN_PLAN`: a saved Core plan (or a saved plan whose tier can't be
+the screen goes to `/app`. A Zella Voice admin always gets `true` (`source` `admin`; `plan_allows` still says what the plan includes). `false` with `WEB_CRM_NOT_IN_PLAN`: a saved Core plan (or a saved plan whose tier can't be
 read), and the screen shows the app words instead (until the app is published: "The Zella Voice app is coming soon.
 We'll email you as soon as it's ready."). Until the function is applied, the screen sends everyone to `/app` as before.
-Errors: `NOT_SIGNED_IN`, `NOT_ALLOWED`.
+Errors: `NOT_ALLOWED` (also without sign in), `NOT_FOUND` (after the access check).
 
 ## 6. Zella Voice admin calls (for the Businesses page and Verification)
 
