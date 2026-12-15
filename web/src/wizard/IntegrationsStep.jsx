@@ -4,6 +4,12 @@ import { PhoneField } from "../formFields";
 import { Badge, ConnectionRow, Field, Section, Toggle } from "./fields";
 import BusinessEmailSetup from "../BusinessEmailSetup";
 import NumberOrderPanel from "./NumberOrderPanel";
+import { chipMove } from "../admin/plans.js";
+
+const PHONE_MODES = [
+  ["new_number", "New Zella Voice number", "Customers call a new number"],
+  ["call_forwarding", "Call forwarding", "They keep their number and forward calls to a Zella Voice number"],
+];
 
 // The rows, their order and their words follow the owner-approved mock-ups create-phone-new and create-phone-forward
 // (owner, 14 Dec 2026: "i like the second one"). The settings the mock-ups leave out stay, closed under More settings,
@@ -12,23 +18,31 @@ export function IntegrationsStep({ value, onChange, showErrors, businessId, more
   const setPhone = (patch) => onChange({ ...value, phone: { ...value.phone, ...patch } });
   const setLead = (key, on) => onChange({ ...value, leadSources: { ...value.leadSources, [key]: on } });
   const forwarding = value.phone.mode === "call_forwarding";
+  const chosen = PHONE_MODES.findIndex(([mode]) => mode === value.phone.mode);
 
   return (
     <>
       <div className="owner-form-grid">
         <Field label="Phone setup" hint="Every business gets its own Zella Voice number, never shared" bare>
           <div className="wiz-choice-row" role="radiogroup" aria-label="Phone setup">
-            {[
-              ["new_number", "New Zella Voice number", "Customers call a new number"],
-              ["call_forwarding", "Call forwarding", "They keep their number and forward calls to a Zella Voice number"],
-            ].map(([mode, label, description]) => (
+            {/* a radio group from the keyboard too (WAI-ARIA; CodeAnt on #832): one tab stop, the chosen option (the first
+                when none is); the arrow keys, Home and End move to an option and choose it, wrapping at the ends */}
+            {PHONE_MODES.map(([mode, label, description], i) => (
               <button
                 type="button"
                 key={mode}
                 role="radio"
                 aria-checked={value.phone.mode === mode}
+                tabIndex={value.phone.mode === mode || (chosen < 0 && i === 0) ? 0 : -1}
                 className={`wiz-choice ${value.phone.mode === mode ? "selected" : ""}`}
                 onClick={() => setPhone({ mode })}
+                onKeyDown={(e) => {
+                  const to = chipMove(i, PHONE_MODES.length, e.key);
+                  if (to === null) return;
+                  e.preventDefault();
+                  setPhone({ mode: PHONE_MODES[to][0] });
+                  e.currentTarget.parentElement.querySelectorAll("[role=radio]")[to]?.focus();
+                }}
               >
                 <strong>{label}</strong>
                 <span>{description}</span>
