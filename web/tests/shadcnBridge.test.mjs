@@ -77,3 +77,36 @@ test("floating surfaces are solid", () => {
   for (const f of ["dialog", "sheet"]) assert.match(read(`../src/components/ui/${f}.jsx`), /tw:bg-popover/, f);
   assert.match(read("../src/components/ui/sidebar.jsx"), /className="tw:w-\(--sidebar-width\) tw:bg-popover/, "the phone menu sheet");
 });
+
+// The Zella Voice palette's corners (owner, 14 Dec 2026): controls 10px, cards 14px. The kit's components use
+// rounded-md for inputs, selects and buttons and rounded-xl for cards; each corner size is one zella token, not a sum
+// worked out from --radius (which gave inputs 8px).
+test("the kit's corner sizes are the Zella Voice tokens: controls 10px, cards 14px", () => {
+  const css = read(BRIDGE);
+  const tokens = read("../src/styles/tokens.css");
+  const want = { sm: "--zella-radius-note", md: "--zella-radius-control", lg: "--zella-radius-md", xl: "--zella-radius-lg" };
+  for (const [size, token] of Object.entries(want)) {
+    const decl = [...css.matchAll(new RegExp(`--radius-${size}\\s*:\\s*([^;]+);`, "g"))].map((m) => m[1].trim());
+    assert.deepEqual(decl, [`var(${token})`], `--radius-${size} is var(${token})`);
+  }
+  const px = (t) => tokens.match(new RegExp(`${t}\\s*:\\s*(\\d+)px`))?.[1];
+  assert.equal(px("--zella-radius-control"), "10", "controls are 10px");
+  assert.equal(px("--zella-radius-lg"), "14", "cards are 14px");
+});
+
+// The Zella Voice palette (owner, 14 Dec 2026: "Keep zella voice pallet"): coral (--zella-live) marks what is selected
+// or on; midnight (--primary) stays the action colour. The kit's selected states read --selected, never --primary.
+test("selected and on are coral in the kit; midnight stays for actions", () => {
+  const css = read(BRIDGE);
+  const one = (n) => [...css.matchAll(new RegExp(`(?<![\\w-])--${n}\\s*:\\s*([^;]+);`, "g"))].map((m) => m[1].trim());
+  assert.deepEqual(one("selected"), ["var(--zella-live)"]);
+  assert.deepEqual(one("selected-soft"), ["var(--zella-primary-soft)"]);
+  assert.deepEqual(one("color-selected"), ["var(--selected)"]);
+  assert.deepEqual(one("color-selected-soft"), ["var(--selected-soft)"]);
+  for (const f of ["checkbox", "radio-group", "switch", "field"]) {
+    const src = read(`../src/components/ui/${f}.jsx`);
+    assert.doesNotMatch(src, /(data-\[state=checked\]|has-data-\[state=checked\]):(bg|border|text)-primary(?![\w-])/, `${f}: a checked state is not midnight`);
+    assert.match(src, /(data-\[state=checked\]|has-data-\[state=checked\]):(bg|border)-selected/, `${f}: a checked state is coral`);
+  }
+  assert.match(read("../src/components/ui/radio-group.jsx"), /tw:rounded-full tw:bg-selected" \/>/, "the radio dot is coral");
+});
