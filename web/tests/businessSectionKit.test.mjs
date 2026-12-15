@@ -642,6 +642,8 @@ test("call words like the mock-up: relative day in the business's zone, sentence
   assert.deepEqual(callStatusOf({ status: "completed", transfer_status: "connected" }), { word: "Transferred", tone: "neutral" });
   assert.deepEqual(callStatusOf({ status: "missed" }), { word: "Missed", tone: "danger" });
   assert.deepEqual(callStatusOf({ status: "missed", direction: "outbound" }), { word: "No answer", tone: "danger" });
+  // a failed call reads as the shared call labels say it (copy/labels.js callResult: "Didn't connect"; CodeAnt on #816)
+  assert.deepEqual(callStatusOf({ status: "failed" }), { word: "Didn't connect", tone: "danger" });
   assert.equal(callLength(174), "3 min");
   assert.equal(callLength(0), "0 min");
   assert.equal(callLength(25), "Under 1 min");

@@ -103,7 +103,7 @@ export function callStatusOf(r) {
   if (r.status === "answered") return { word: "In progress", tone: "neutral" };
   if (r.status === "completed") return r.answered === true ? { word: "Answered", tone: "success" } : { word: r.answered === false ? "Not answered" : "Ended", tone: "neutral" };
   if (r.status === "missed") return { word: r.direction === "outbound" ? "No answer" : "Missed", tone: "danger" };
-  if (r.status === "failed") return { word: "Failed", tone: "danger" };
+  if (r.status === "failed") return { word: "Didn't connect", tone: "danger" };   // the shared call labels (copy/labels.js callResult)
   return { word: "In progress", tone: "neutral" };
 }
 export function callLength(sec) {
