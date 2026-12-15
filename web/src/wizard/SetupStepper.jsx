@@ -19,9 +19,10 @@ export default function SetupStepper({ groups, onPick, disabled }) {
       <ol className="tw:m-0 tw:flex tw:list-none tw:p-0">
         {views.map((g, i) => (
           <li key={g.name} className="tw:relative tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:items-center tw:text-center">
+            {/* the line after a group follows its completion, also while it is open (CodeAnt on #837) */}
             {i < views.length - 1 && (
               <span aria-hidden="true"
-                className={`tw:absolute tw:top-[21px] tw:left-[calc(50%+1.25rem)] tw:h-0.5 tw:w-[calc(100%-2.5rem)] ${g.state === "done" ? "tw:bg-[var(--zella-primary)]" : "tw:bg-[var(--zella-border)]"}`} />
+                className={`tw:absolute tw:top-[21px] tw:left-[calc(50%+1.25rem)] tw:h-0.5 tw:w-[calc(100%-2.5rem)] ${g.settled ? "tw:bg-[var(--zella-primary)]" : "tw:bg-[var(--zella-border)]"}`} />
             )}
             <button type="button" disabled={disabled || g.locked} onClick={() => g.target && onPick(g.target)}
               aria-current={g.state === "current" ? "step" : undefined} aria-label={`${g.name}: ${groupNote(g)}`}

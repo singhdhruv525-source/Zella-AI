@@ -61,3 +61,15 @@ test("a group with a failed step opens that step", () => {
   // without a failed step, the first step not done still opens
   assert.equal(groupView({ name: "Before calls", items: [item("crm", "optional"), item("plan", "todo")] }).target.key, "crm");
 });
+
+// CodeAnt on #837 (SetupStepper ~24): the line after a group follows whether the group is complete, not whether it is
+// open, so reopening a finished group keeps its line coloured as its note says Done
+test("the connector follows completion, not which group is open", () => {
+  const g = groupView({ name: "Owner", items: [{ key: "owner", state: "done", current: true }] });
+  assert.equal(g.state, "current");
+  assert.equal(g.settled, true);
+  assert.equal(groupNote(g), "Done");
+  const s = readFileSync(new URL("../src/wizard/SetupStepper.jsx", import.meta.url), "utf8");
+  assert.match(s, /\$\{g\.settled \? "tw:bg-\[var\(--zella-primary\)\]" : "tw:bg-\[var\(--zella-border\)\]"\}/);
+  assert.doesNotMatch(s, /g\.state === "done" \? "tw:bg-\[var\(--zella-primary\)\]"/);
+});
