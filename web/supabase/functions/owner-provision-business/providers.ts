@@ -286,6 +286,25 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return ["completed", { numberId: id }];
   };
 
+  // After a purchase for a business is completed (bought at once, or recorded as bought after a check): the business
+  // gets its own messaging profile and its active numbers are put on it. The number just bought is not one of them yet:
+  // it is a business number once it is assigned on Numbers, and the Texting card then counts it as not on the profile
+  // and offers "Put numbers on the profile". Any problem is said in the answer (numbers_pending) and never changes the
+  // order's own answer (CodeAnt on #823). Callers checked the Telnyx key and the switch. null when there's no business.
+  const pending = (): Json => ({ numbers_pending: true, numbers_error: PROFILE_PENDING });
+  const messagingAfterPurchase = async (business: unknown): Promise<Json | null> => {
+    if (typeof business !== "string" || !business) return null;
+    try {
+      const n = await rpc("zella_messaging_profile_numbers", { p_actor: userId, p_business: business });
+      if (n.ready === true) return await attachNumbers(business);
+      // no profile yet (owner, 14 Dec 2026: set up during Create Business): made now; it puts the numbers on at the
+      // end, and so does a profile another request finished meanwhile (makeProfile on a ready claim)
+      return await makeProfile(business);
+    } catch {
+      return pending();
+    }
+  };
+
   const number_order_decide = async () => {
     // index.ts checked telephony.manage; the database checks again that this is an owner who didn't ask.
     const id = kit.requireId(fields.id, "order");
@@ -317,32 +336,26 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const order = await rpc("zella_number_order_finish", {
       p_actor: userId, p_id: id, p_outcome: outcome, p_order_id: r.orderId ?? null, p_number_id: r.numberId ?? null, p_vapi_id: r.vapiId ?? null, p_error: r.error ?? null,
     });
-    // a purchase for a business makes sure the business has its own messaging profile and puts its active numbers on
-    // it. The number just bought is not one of them yet: it is a business number once it is assigned on Numbers, and
-    // the Texting card then counts it as not on the profile and offers "Put numbers on the profile". Any problem here
-    // is said in the answer (numbers_pending) and never changes the purchase's answer (CodeAnt on #823)
-    if (o.kind === "purchase" && outcome === "completed" && typeof o.business_id === "string" && o.business_id) {
-      try {
-        const n = await rpc("zella_messaging_profile_numbers", { p_actor: userId, p_business: o.business_id });
-        if (n.ready === true) return { order, messaging: await attachNumbers(String(o.business_id)) };
-        // no profile yet (owner, 14 Dec 2026: set up during Create Business): made now; it puts the numbers on at the
-        // end, and so does a profile another request finished meanwhile (makeProfile on a ready claim)
-        return { order, messaging: await makeProfile(String(o.business_id)) };
-      } catch {
-        return { order, messaging: { numbers_pending: true, numbers_error: PROFILE_PENDING } };
-      }
-    }
-    return { order };
+    const messaging = o.kind === "purchase" && outcome === "completed" ? await messagingAfterPurchase(o.business_id) : null;
+    return messaging ? { order, messaging } : { order };
   };
 
-  // an order waiting for a check is closed with what the owner saw in the provider dashboards; nothing is sent
+  // an order waiting for a check is closed with what the owner saw in the provider dashboards; the order itself is never
+  // sent again (only a bought number's business gets its messaging profile, below)
   const number_order_resolve = async () => {
     const outcome = text(fields.outcome, 20);
     if (outcome !== "completed" && outcome !== "failed") throw new InputError("Choose what the provider shows: done or not done.");
-    return { order: await rpc("zella_number_order_resolve", {
+    const order = await rpc("zella_number_order_resolve", {
       p_actor: userId, p_id: kit.requireId(fields.id, "order"), p_outcome: outcome, p_reason: text(fields.reason, 300),
       p_number_id: text(fields.numberId, 100) || null, p_vapi_id: text(fields.vapiPhoneNumberId, 100) || null,
-    }) };
+    });
+    // a purchase recorded as bought gets its business's messaging profile, as one that finished at once does (CodeAnt
+    // on #823). The database answers with the whole order, so its kind and business are read from that answer. Telnyx
+    // is asked only with its key set and number orders on; otherwise the profile is said as pending
+    if (order?.kind !== "purchase" || order?.status !== "completed" || outcome !== "completed") return { order };
+    const live = Boolean(cfg.telnyxKey) && await enabled().catch(() => false);
+    const messaging = live ? await messagingAfterPurchase(order.business_id) : (typeof order.business_id === "string" && order.business_id ? pending() : null);
+    return messaging ? { order, messaging } : { order };
   };
 
   const number_order_cancel = async () => ({

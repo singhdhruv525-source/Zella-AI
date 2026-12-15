@@ -3,7 +3,7 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlatformKit } from "./platform.ts";
-import { CONFIRM_WORD, NOT_CONNECTED, ORDERS_OFF, PROVIDER_PERMISSIONS, providerBase, providerHandlers } from "./providers.ts";
+import { CONFIRM_WORD, NOT_CONNECTED, ORDERS_OFF, PROFILE_PENDING, PROVIDER_PERMISSIONS, providerBase, providerHandlers } from "./providers.ts";
 
 class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const kit: PlatformKit = {
@@ -254,6 +254,71 @@ Deno.test("an order that needs a check is resolved by an owner with what the pro
   assertEquals(order.status, "completed");
   assertEquals(d.calls.at(-1), ["zella_number_order_resolve", { p_actor: "admin-user", p_id: "o1", p_outcome: "completed", p_reason: "Checked at Telnyx", p_number_id: "pn_1", p_vapi_id: null }]);
   assertEquals(seen, []);
+});
+
+// CodeAnt on #823 (providers.ts:324): a purchase that waited for a check and is recorded as bought gets its business's
+// messaging profile, as a purchase that finished at once does
+const B_RESOLVE = "b2000000-0000-4000-8000-000000000001";
+const checkedPurchase = async (d: ReturnType<typeof db>, businessId: string | null = B_RESOLVE, kind = "purchase") => {
+  // an order the provider's answer never came back for (seeded: asking is refused while number orders are off)
+  d.orders.set("o1", { id: "o1", kind, e164: "+14155550123", status: "needs_check", vapi_phone_number_id: null, business_id: businessId });
+  seen.length = 0; d.calls.length = 0;
+};
+const profileAnswers = (m: string, p: string) => m === "POST" && p === "/telnyx/messaging_profiles" ? Response.json({ data: { id: "mp_new" } })
+  : m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550123" }] })
+  : m === "GET" ? Response.json({ data: [] }) : Response.json({ data: { id: "x" } });
+const resolve = (d: ReturnType<typeof db>, outcome = "completed", e = env()) =>
+  run(d, "number_order_resolve", { id: "o1", outcome, reason: "Checked at Telnyx" }, "zella_owner", e) as Promise<Json>;
+
+Deno.test("a purchase recorded as bought after a check makes its business's messaging profile and puts the numbers on it", async () => {
+  reset(); const d = db({ noProfile: true }); await checkedPurchase(d);
+  answer = profileAnswers;
+  const out = await resolve(d);
+  assertEquals((out.order as Json).status, "completed");
+  assertEquals(seen.filter((x) => x.method === "POST" && x.path === "/telnyx/messaging_profiles").length, 1);
+  assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_new"]]);
+  assertEquals((out.messaging as Json).status, "ready");
+  assertEquals(d.calls[0][0], "zella_number_order_resolve");
+});
+
+Deno.test("a purchase recorded as bought after a check puts the numbers on a ready profile, never makes another", async () => {
+  reset(); const d = db({ profile: true }); await checkedPurchase(d);
+  answer = profileAnswers;
+  const out = await resolve(d);
+  assertEquals((out.order as Json).status, "completed");
+  assertEquals(seen.filter((x) => x.method === "POST").length, 0);
+  assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_9"]]);
+  assertEquals((out.messaging as Json).numbers_on_profile, 1);
+});
+
+Deno.test("recording not bought, a release, an order with no business, or a refused record touches no messaging profile", async () => {
+  for (const [outcome, business, kind] of [["failed", B_RESOLVE, "purchase"], ["completed", B_RESOLVE, "release"], ["completed", null, "purchase"]] as [string, string | null, string][]) {
+    reset(); const d = db({ noProfile: true }); await checkedPurchase(d, business, kind);
+    const out = await resolve(d, outcome);
+    assertEquals((out.order as Json).status, outcome); assertEquals(out.messaging, undefined);
+    assertEquals(d.calls.map(([fn]) => fn), ["zella_number_order_resolve"]); assertEquals(seen, []);
+  }
+  reset(); const d = db({ noProfile: true }); await checkedPurchase(d);
+  d.orders.get("o1")!.status = "completed";
+  await assertRejects(() => resolve(d));
+  assertEquals(d.calls.map(([fn]) => fn), ["zella_number_order_resolve"]); assertEquals(seen, []);
+});
+
+Deno.test("a messaging profile problem after recording a purchase is said as pending; the recorded outcome stays", async () => {
+  // another request is making the profile (PROFILE_BUSY)
+  reset(); const d = db(); await checkedPurchase(d);
+  const out = await resolve(d);
+  assertEquals((out.order as Json).status, "completed");
+  assertEquals(out.messaging, { numbers_pending: true, numbers_error: PROFILE_PENDING });
+  assertEquals(d.orders.get("o1")!.status, "completed");
+  // with number orders switched off or no Telnyx key, nothing is sent to Telnyx, and the profile is said as pending
+  for (const [opts, e] of [[{ enabled: false, noProfile: true }, env()], [{ noProfile: true }, env({ TELNYX_API_KEY: "" })]] as [Parameters<typeof db>[0], ReturnType<typeof env>][]) {
+    reset(); const d2 = db(opts); await checkedPurchase(d2);
+    const o2 = await resolve(d2, "completed", e);
+    assertEquals((o2.order as Json).status, "completed");
+    assertEquals(o2.messaging, { numbers_pending: true, numbers_error: PROFILE_PENDING }); assertEquals(seen, []);
+    assert(!d2.calls.some(([fn]) => fn.startsWith("zella_messaging_profile")));
+  }
 });
 
 Deno.test("Telnyx refusing the order is recorded as failed, and Vapi is never asked", async () => {

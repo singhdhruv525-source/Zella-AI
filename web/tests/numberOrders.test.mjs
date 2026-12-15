@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ORDER_STATUS, orderActions, ordersBlocked } from "../src/admin/numberOrders.js";
+import { readFileSync } from "node:fs";
+import { ORDER_STATUS, orderActions, orderDoneWords, ordersBlocked } from "../src/admin/numberOrders.js";
 
 test("ordering is off until both keys are added, then until the owner switches it on", () => {
   assert.match(ordersBlocked({ telnyx: false, vapi: true, enabled: true }), /^Not connected yet/);
@@ -43,4 +44,27 @@ test("the server's can_resolve wins: the partner records an outcome too, not onl
   const row = { status: "needs_check", requested_by: "a" };
   assert.equal(orderActions({ ...row, can_resolve: true }, { you: "p", owner: false, manage: true, blocked: "" }).resolve, true);
   assert.equal(orderActions({ ...row, can_resolve: false }, { you: "o", owner: true, manage: true, blocked: "" }).resolve, false);
+});
+
+// CodeAnt on #823 (providers.ts:324): a purchase approved, or recorded as bought after a check, says what happened to
+// its business's messaging profile; anything else says only what happened to the order
+test("an order's answer says what happened to the business's messaging profile", () => {
+  assert.equal(orderDoneWords({ order: { status: "completed" } }, "Outcome recorded."), "Outcome recorded.");
+  assert.equal(orderDoneWords(null, "Order rejected."), "Order rejected.");
+  const pending = "The number is bought, but this business's messaging profile wasn't checked or made just now. Open the business's Phone tab: Texting shows what's left to do.";
+  assert.equal(orderDoneWords({ messaging: { numbers_pending: true, numbers_error: pending } }, "Outcome recorded."), `Outcome recorded. ${pending}`);
+  assert.match(orderDoneWords({ messaging: { status: "failed", error: "Telnyx refused the profile (down)" } }, "Done at the provider."), /^Done at the provider\. This business's messaging profile wasn't made\./);
+  assert.match(orderDoneWords({ messaging: { status: "ready", numbers_refused: ["+14155550123"] } }, "Outcome recorded."), /^Outcome recorded\. 1 of the business's numbers wasn't put on its messaging profile\./);
+  assert.equal(orderDoneWords({ messaging: { status: "ready" } }, "Outcome recorded."), "Outcome recorded. The business's messaging profile is ready.");
+  assert.equal(orderDoneWords({ messaging: { numbers_on_profile: 1 } }, "Done at the provider."), "Done at the provider. The business's messaging profile is ready.");
+});
+
+test("the orders page says the messaging profile's outcome after approving and after recording an outcome", () => {
+  const src = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(src, /orderDoneWords\(r, r\.order\?\.status === "completed"/);
+  assert.match(src, /const r = await callOwnerFunction\("number_order_resolve"/);
+  assert.match(src, /onDone\(orderDoneWords\(r, "Outcome recorded\."\)\)/);
+  // the dialog no longer says nothing is sent: a bought number's business gets its messaging profile at Telnyx
+  assert.doesNotMatch(src, /Nothing is sent to a provider from here/);
+  assert.match(src, /this business's messaging profile is then made at Telnyx/);
 });
