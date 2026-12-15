@@ -29,3 +29,14 @@ test("Texting registration is done from its saved details, and its Review row sa
   const src = readFileSync(new URL("../src/wizard/setupData.js", import.meta.url), "utf8");
   assert.match(src, /\.\.\.\(setup\.integrations\.textsCustomers === true && textingRow\(setup\.textingInfo\) \? \[textingRow\(setup\.textingInfo\)\] : \[\]\),/);
 });
+
+// CodeAnt on #837 (CreateBusinessWizard.jsx ~517): when texting isn't available or the business won't text, Continue
+// saves nothing, so the step must not be counted as saved this session (it stays unavailable or optional, never done)
+test("a texting step with nothing to save is not marked saved", () => {
+  const w = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+  const save = w.slice(w.indexOf("async function saveCurrentStep"));
+  const branch = save.slice(save.indexOf('if (key === "texting") {'), save.indexOf('if (key === "connections") {'));
+  assert.match(branch, /if \(!setup\.textingInfo \|\| setup\.integrations\.textsCustomers !== true\) return "skipped";/);
+  assert.match(w, /const result = await saveCurrentStep\(\);\s*if \(result === false\) return;/);
+  assert.match(w, /if \(result !== "skipped"\) setSavedKeys\(\(keys\) => new Set\(keys\)\.add\(key\)\);/);
+});

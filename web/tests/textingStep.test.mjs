@@ -111,8 +111,8 @@ test("a failed details read shows no form and saves nothing", () => {
 test("Continue skips the texting save when texting isn't available or not chosen", () => {
   const w = src("CreateBusinessWizard.jsx");
   const branch = w.slice(w.indexOf('if (key === "texting") {'), w.indexOf('if (key === "connections") {'));
-  assert.match(branch, /if \(!setup\.textingInfo \|\| setup\.integrations\.textsCustomers !== true\) return;/);
-  assert.ok(branch.indexOf("return;") < branch.indexOf('write("setup_save_texting"'), "skipped before the save");
+  assert.match(branch, /if \(!setup\.textingInfo \|\| setup\.integrations\.textsCustomers !== true\) return "skipped";/);
+  assert.ok(branch.indexOf('return "skipped";') < branch.indexOf('write("setup_save_texting"'), "skipped before the save");
 });
 
 // CodeAnt nitpick on #837 (TextingStep ~117, textingSteps.js ~24): who asked comes from the server's answer, never from

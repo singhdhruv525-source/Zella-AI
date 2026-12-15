@@ -514,7 +514,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       // step 3's texting registration (D-303): the details, as a draft; asking to submit is its own button on the step
       // not available on this server (no details table or save function) or the business won't text: nothing to save
       // (CodeAnt 4921457907); a failed read is stopped by validate, so nothing is written over the saved details
-      if (!setup.textingInfo || setup.integrations.textsCustomers !== true) return;
+      // returns "skipped" so Continue doesn't count the step as saved (CodeAnt on #837)
+      if (!setup.textingInfo || setup.integrations.textsCustomers !== true) return "skipped";
       await write("setup_save_texting", { businessId, texting: setup.texting });
       return;
     }
@@ -553,11 +554,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     const key = STEPS[step].key;
     try {
       const reloaded = ["business", "owner", "team"].includes(key);
-      if (await saveCurrentStep() === false) return;
+      const result = await saveCurrentStep();
+      if (result === false) return;
       // what was on screen, with the live update result this save noted (notePending), so the header and the unsaved
       // check read the same (committedSnapshot)
       if (!reloaded) setSaved((current) => committedSnapshot(onScreen, current));
-      setSavedKeys((keys) => new Set(keys).add(key));
+      if (result !== "skipped") setSavedKeys((keys) => new Set(keys).add(key));
       const at = Date.now();
       setSavedAt(at);
       setNow(at);
