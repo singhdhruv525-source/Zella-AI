@@ -43,10 +43,19 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; pro
   const calls: [string, Json][] = [];
   const orders = new Map<string, Json>();
   const admin = {
-    from: (table: string) => ({ select: () => ({ eq: (_c: string, v: string) => ({ maybeSingle: async () => {
-      if (table === "platform_settings") return { data: { value: opts.enabled ?? true }, error: null };
-      return { data: orders.get(v) ?? null, error: null };
-    }, limit: async () => ({ data: table === "business_phone_numbers" && (opts.assigned ?? []).includes(v) ? [{ id: "bpn_1" }] : [], error: null }) }) }) }),
+    from: (table: string) => ({ select: () => {
+      const f: Record<string, string> = {};
+      const q = {
+        eq: (c: string, v: string) => { f[c] = v; return q; },
+        maybeSingle: async () => {
+          if (table === "platform_settings") return { data: { value: opts.enabled ?? true }, error: null };
+          return { data: orders.get(f.id) ?? null, error: null };
+        },
+        // a Vapi number assigned to a business (a release), or a number still the business's own active one (messaging)
+        limit: async () => ({ data: table === "business_phone_numbers" && ("vapi_phone_number_id" in f ? (opts.assigned ?? []).includes(f.vapi_phone_number_id) : f.status === "active") ? [{ id: "bpn_1" }] : [], error: null }),
+      };
+      return q;
+    } }),
     rpc: async (fn: string, args: Json) => {
       calls.push([fn, args]);
       if (opts.refuse) return { data: null, error: { message: opts.refuse } };
@@ -417,13 +426,28 @@ Deno.test("the overview never returns a key", async () => {
 
 
 // ---- each business's own messaging profile (owner, 14 Dec 2026), against the fake Telnyx ----
-function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?: boolean; leftOut?: string[] } = {}) {
+function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?: boolean; leftOut?: string[]; moved?: string[]; readFails?: boolean } = {}) {
   const calls: [string, Json][] = [];
   let row: Json = opts.state ?? { status: "none", profile_id: null };
   // as the database: a claim not finished is held for 5 minutes (PROFILE_BUSY), then taken over; the clock is the fake's
   let now = 0;
+  // numbers that left the business (moved, paused or released) after its to_attach was read
+  const moved = new Set<string>(opts.moved ?? []);
+  const reads: Json[] = [];
   const admin = {
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { value: opts.enabled ?? true }, error: null }) }) }) }),
+    from: (table: string) => ({ select: () => {
+      const f: Json = {};
+      const q = {
+        eq: (c: string, v: unknown) => { f[c] = v; return q; },
+        maybeSingle: async () => ({ data: { value: opts.enabled ?? true }, error: null }),
+        limit: async () => {
+          reads.push({ table, ...f });
+          if (opts.readFails) return { data: null, error: { message: "read failed" } };
+          return { data: table === "business_phone_numbers" && f.status === "active" && !moved.has(String(f.e164)) ? [{ id: "bpn_1" }] : [], error: null };
+        },
+      };
+      return q;
+    } }),
     rpc: async (fn: string, args: Json) => {
       calls.push([fn, args]);
       if (fn === "zella_messaging_profile_claim") {
@@ -448,7 +472,7 @@ function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?
       return { data: null, error: { message: "unexpected " + fn } };
     },
   } as unknown as SupabaseClient;
-  return { admin, calls, row: () => row, later: (ms: number) => { now += ms; } };
+  return { admin, calls, row: () => row, later: (ms: number) => { now += ms; }, move: (e164: string) => moved.add(e164), reads };
 }
 const BIZ = "b1000000-0000-4000-8000-000000000001";
 const createProfile = (d: ReturnType<typeof pdb>, e = env()) =>
@@ -638,6 +662,32 @@ Deno.test("messaging profile: the business's numbers are put on its profile at T
   assertEquals(patch.map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_3"]]);
   assertEquals(d.row().attached, ["+14155550101"]);
   assertEquals([out.numbers_on_profile, out.numbers_not_found], [1, ["+14155550102"]]);
+});
+
+// CodeAnt on #823 (providers.ts:463): a number that leaves the business after its list was read is never put on this
+// business's profile: whether it is still the business's own active number is read again just before it is put on
+Deno.test("messaging profile: a number that left the business after the list was read is not put on its profile, and is named", async () => {
+  reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: ["+14155550101", "+14155550102"] });
+  answer = (m, p) => {
+    // the second number moves to another business while Telnyx is looked up
+    if (m === "GET" && p.includes("14155550102")) { d.move("+14155550102"); return Response.json({ data: [{ id: "pn_2", phone_number: "+14155550102" }] }); }
+    if (m === "GET") return Response.json({ data: [{ id: "pn_1", phone_number: "+14155550101" }] });
+    return Response.json({ data: {} });
+  };
+  const out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake }).handlers.messaging_numbers_attach() as Json;
+  assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_1"]]);
+  assertEquals(d.row().attached, ["+14155550101"]);
+  assertEquals([out.numbers_on_profile, out.numbers_left_business], [1, ["+14155550102"]]);
+  // the read is this business's own active number, by number
+  assertEquals(d.reads.at(-1), { table: "business_phone_numbers", business_id: BIZ, e164: "+14155550102", status: "active" });
+});
+
+Deno.test("messaging profile: a number whose business couldn't be read again is named as not checked, never put on", async () => {
+  reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: ["+14155550101"], readFails: true });
+  answer = (m) => m === "GET" ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550101" }] }) : Response.json({ data: {} });
+  const out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake }).handlers.messaging_numbers_attach() as Json;
+  assertEquals(seen.filter((x) => x.method === "PATCH").length, 0);
+  assertEquals(out.numbers_unchecked, ["+14155550101"]);
 });
 
 // CodeAnt on #823 (providers.ts:446): a lookup Telnyx refuses or answers unreadably is never told as "Telnyx doesn't

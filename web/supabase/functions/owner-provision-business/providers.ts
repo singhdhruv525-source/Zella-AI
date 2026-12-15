@@ -475,7 +475,14 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (n.ready !== true) throw new InputError("Make this business's messaging profile first.", 409);
     const wanted = (Array.isArray(n.to_attach) ? n.to_attach as string[] : []).filter((e) => /^\+[1-9]\d{7,14}$/.test(e));
     if (!wanted.length) return {};
-    const on: string[] = [], notFound: string[] = [], refused: string[] = [], unchecked: string[] = [];
+    const on: string[] = [], notFound: string[] = [], refused: string[] = [], unchecked: string[] = [], gone: string[] = [];
+    // still this business's own active number, read again just before it is put on: one that moved, was paused or was
+    // released after the list was read is never put on this profile (CodeAnt on #823). The record step below checks
+    // again with the rows held; this narrows what a slow request can put back on a former business's profile
+    const stillOurs = async (e164: string): Promise<boolean | null> => {
+      const { data, error } = await admin.from("business_phone_numbers").select("id").eq("business_id", business).eq("e164", e164).eq("status", "active").limit(1);
+      return error ? null : (data ?? []).length > 0;
+    };
     for (const e164 of wanted) {
       try {
         const found = await send("telnyx", `/phone_numbers?${new URLSearchParams({ "filter[phone_number]": e164.replace(/\D/g, "") })}`);
@@ -484,6 +491,9 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         if (!found.ok || found.unreadable || !Array.isArray(found.body.data)) { unchecked.push(e164); continue; }
         const id = clip((found.body.data as Json[]).find((x) => x.phone_number === e164)?.id, 100);
         if (!id) { notFound.push(e164); continue; }
+        const ours = await stillOurs(e164);
+        if (ours === null) { unchecked.push(e164); continue; }
+        if (!ours) { gone.push(e164); continue; }
         const r = await send("telnyx", `/phone_numbers/${encodeURIComponent(id)}/messaging`, { method: "PATCH", body: JSON.stringify({ messaging_profile_id: n.profile_id }) });
         (r.ok ? on : refused).push(e164);
       } catch (e) {
@@ -492,9 +502,10 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       }
     }
     const rec = on.length ? await rpc("zella_messaging_profile_attached", { p_actor: userId, p_business: business, p_numbers: on }) : {};
-    // a number Telnyx put on this profile that left the business meanwhile (moved, paused or released) is not recorded
-    // here (zella_messaging_profile_attached); it is named, since at Telnyx it now sits on this business's profile
-    const left = (Array.isArray(rec.numbers_left_out) ? rec.numbers_left_out as string[] : []);
+    // a number that left the business meanwhile (moved, paused or released) is named: one found gone just before it
+    // was put on was skipped; one that left while Telnyx put it on is not recorded (zella_messaging_profile_attached),
+    // since at Telnyx it now sits on this business's profile
+    const left = [...gone, ...(Array.isArray(rec.numbers_left_out) ? rec.numbers_left_out as string[] : [])];
     return { ...(typeof rec.numbers_on_profile === "number" ? { numbers_on_profile: rec.numbers_on_profile } : {}),
       ...(left.length ? { numbers_left_business: left } : {}), ...(notFound.length ? { numbers_not_found: notFound } : {}), ...(refused.length ? { numbers_refused: refused } : {}), ...(unchecked.length ? { numbers_unchecked: unchecked } : {}) };
   };
