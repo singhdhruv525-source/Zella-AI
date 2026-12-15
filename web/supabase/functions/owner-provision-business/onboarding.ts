@@ -172,8 +172,9 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     if (!Array.isArray(fields.team) || fields.team.length > 50) throw new InputError("Enter a team list of at most 50 members");
     // the ids of the active members the screen loaded: the save switches off only those left off the list, so a member
     // added in the CRM after the screen loaded stays on (CodeAnt on #840). Absent is none (nobody is switched off).
+    // Every active member the screen loaded, so more than the team list's 50 too (up to the read's KNOWN_LIMIT).
     const knownIn = fields.known === undefined || fields.known === null ? [] : fields.known;
-    if (!Array.isArray(knownIn) || knownIn.length > 50
+    if (!Array.isArray(knownIn) || knownIn.length > KNOWN_LIMIT
         || !knownIn.every((id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
       throw new InputError("Reload the page and try again. Nothing was saved.");
     }
@@ -373,6 +374,11 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
   return { handlers, audited };
 }
 
+// The most active members the setup read loads, and so the most ids the team save takes as "known"
+// (sql/zella_team_save_rules.sql refuses more). A business can have more active members than the team list's 50 (added
+// in the CRM); past this bound the read says so (teamMore) and the screen asks for the CRM instead (CodeAnt on #840).
+export const KNOWN_LIMIT = 1000;
+
 // What loadSetup adds for the wizard: documents, team, saved operations. A missing documents table (update not
 // applied yet) is reported, not treated as an error.
 export async function loadOnboarding(admin: SupabaseClient, businessId: string, setupData: Json) {
@@ -380,7 +386,7 @@ export async function loadOnboarding(admin: SupabaseClient, businessId: string, 
     admin.from("business_verification_documents")
       .select("id, kind, file_name, mime_type, size_bytes, status, review_note, created_at, reviewed_at")
       .eq("business_id", businessId).neq("status", "replaced").order("created_at", { ascending: false }),
-    admin.from("staff_members").select("id, name, title, phone, email").eq("business_id", businessId).eq("is_active", true).order("sort_order").order("name"),
+    admin.from("staff_members").select("id, name, title, phone, email").eq("business_id", businessId).eq("is_active", true).order("sort_order").order("name").limit(KNOWN_LIMIT + 1),
   ]);
   if (docs.error && !missingTable(docs.error)) throw docs.error;
   if (staff.error) throw staff.error;
@@ -391,7 +397,8 @@ export async function loadOnboarding(admin: SupabaseClient, businessId: string, 
   return {
     documentsAvailable: !docs.error,
     documents: docs.error ? [] : docs.data ?? [],
-    team: staff.data ?? [],
+    team: (staff.data ?? []).slice(0, KNOWN_LIMIT),
+    teamMore: (staff.data ?? []).length > KNOWN_LIMIT,
     hours: hours ?? [],
     operations: (setupData.operations && typeof setupData.operations === "object") ? setupData.operations : null,
     spamAvailable: !spam.error,

@@ -1,6 +1,6 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { onboardingHandlers, type OnboardingKit } from "./onboarding.ts";
+import { KNOWN_LIMIT, loadOnboarding, onboardingHandlers, type OnboardingKit } from "./onboarding.ts";
 const B = "11111111-2222-3333-4444-555555555555";
 class InputError extends Error {}
 const kit = {
@@ -149,9 +149,38 @@ Deno.test("the team save passes on the members the screen knew about; a malforme
   assertEquals((saves[0][1].p_input as { known: unknown }).known, [K1, K2]);
   await onboardingHandlers(noWrites, { team: [{ name: "Ann" }] }, "u", saving).handlers.setup_save_team();
   assertEquals((saves[1][1].p_input as { known: unknown }).known, [], "absent: nobody is switched off");
-  for (const known of [["not-a-uuid"], [K1, 7], "x", Array.from({ length: 51 }, () => K1)]) {
+  // every active member the screen loaded, more than 50 too (a business can have more, added in the CRM), up to the
+  // read's own bound (CodeAnt on #840: a removed member past the 50th was never switched off)
+  const many = Array.from({ length: KNOWN_LIMIT }, (_, i) => `c7d00000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+  await onboardingHandlers(noWrites, { team: [{ name: "Ann" }], known: many }, "u", saving).handlers.setup_save_team();
+  assertEquals((saves[2][1].p_input as { known: unknown[] }).known.length, KNOWN_LIMIT);
+  for (const known of [["not-a-uuid"], [K1, 7], "x", Array.from({ length: KNOWN_LIMIT + 1 }, () => K1)]) {
     await assertRejects(() => onboardingHandlers(noWrites, { team: [{ name: "Ann" }], known }, "u", saving).handlers.setup_save_team(),
       InputError, "Reload the page and try again. Nothing was saved.");
   }
-  assertEquals(saves.length, 2, "a refused list saved nothing");
+  assertEquals(saves.length, 3, "a refused list saved nothing");
+});
+
+// the setup read loads at most KNOWN_LIMIT active members, so "known" always fits the save; past it the screen is told
+// (teamMore) and shows only the first KNOWN_LIMIT (CodeAnt on #840)
+Deno.test("the setup read loads the active team up to its bound and says when there are more", async () => {
+  const read = (rows: number) => {
+    const limits: number[] = [];
+    const chain = (table: string): Record<string, unknown> => {
+      const data = table === "staff_members" ? Array.from({ length: rows }, (_, i) => ({ id: `m${i}`, name: `P${i}` })) : [];
+      const q: Record<string, unknown> = {
+        select: () => q, eq: () => q, neq: () => q, order: () => q,
+        limit: (n: number) => { limits.push(n); return q; },
+        maybeSingle: async () => ({ data: null, error: null }),
+        then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: table === "staff_members" ? data.slice(0, limits.at(-1) ?? data.length) : data, error: null }).then(ok),
+      };
+      return q;
+    };
+    return { admin: { from: chain } as unknown as SupabaseClient, limits };
+  };
+  const over = read(KNOWN_LIMIT + 5);
+  const a = await loadOnboarding(over.admin, B, {});
+  assertEquals([a.team.length, a.teamMore, over.limits], [KNOWN_LIMIT, true, [KNOWN_LIMIT + 1]]);
+  const b = await loadOnboarding(read(60).admin, B, {});
+  assertEquals([b.team.length, b.teamMore], [60, false]);
 });

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NAME_MAX, ROLE_MAX, finishPerson, hasProblem, initials, knownIds, lowerWord, staffPhoneProblem, personProblems, phoneShown, rowState, staffWords } from "../src/wizard/teamStep.js";
+import { KNOWN_LIMIT, NAME_MAX, ROLE_MAX, finishPerson, hasProblem, initials, knownIds, lowerWord, staffPhoneProblem, personProblems, phoneShown, rowState, staffWords } from "../src/wizard/teamStep.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
@@ -138,7 +138,22 @@ test("the team save sends the ids of the saved members the screen loaded, and on
   assert.deepEqual(knownIds([{ id: A, name: "Ann" }, { id: "", name: "New" }, { id: "x" }, { id: A }, { id: B }]), [A, B]);
   assert.deepEqual(knownIds(null), []);
   assert.deepEqual(knownIds(undefined), []);
-  assert.equal(knownIds(Array.from({ length: 60 }, (_, i) => ({ id: `c7d00000-0000-4000-8000-${String(i).padStart(12, "0")}` }))).length, 50);
+  // every active member the screen loaded, not only the first 50 (CodeAnt on #840): a business can have more than 50
+  // active members (added in the CRM), and one past the 50th that the admin removes must be switched off too
+  const sixty = Array.from({ length: 60 }, (_, i) => `c7d00000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+  assert.deepEqual(knownIds(sixty.map((id) => ({ id }))), sixty);
+  assert.equal(KNOWN_LIMIT, 1000);
+});
+
+// the setup read loads at most KNOWN_LIMIT active members; past it the screen says so and saves nothing, rather than
+// show part of the team as all of it (CodeAnt on #840)
+test("a team larger than the screen can load is said in words, and the save waits for the CRM", () => {
+  const data = readFileSync(new URL("../src/wizard/setupData.js", import.meta.url), "utf8");
+  assert.match(data, /setup\.teamMore = data\.teamMore === true;/);
+  const w = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+  assert.match(w, /if \(setup\.teamMore\) return `This business has more than \$\{KNOWN_LIMIT\} active team members\. This screen can't show them all, so manage the team in the CRM\.`;/);
+  const team = readFileSync(new URL("../src/wizard/TeamStep.jsx", import.meta.url), "utf8");
+  assert.match(team, /\{more && <span role="status"/);
 });
 
 // CodeAnt on #840 (BusinessTeam.jsx:76): the CRM's team page checks a phone by the same US rule as the wizard (the

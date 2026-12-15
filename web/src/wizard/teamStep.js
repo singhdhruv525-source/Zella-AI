@@ -6,14 +6,18 @@ import { checkEmail } from "../formValidation.js";
 import { usPhoneProblem, usPhoneText } from "./usPhone.js";
 
 export const TEAM_LIMIT = 50;
+// the most active members the setup read loads (onboarding.ts KNOWN_LIMIT; the team save takes as many known ids)
+export const KNOWN_LIMIT = 1000;
 export const NAME_MAX = 120;
 export const ROLE_MAX = 80;
 
 // the ids of the saved members this screen loaded ("known"): the team save switches off only those left off the list,
-// so a member added in the CRM since this screen loaded stays on (CodeAnt on #840). Only real ids, each once, at most 50.
+// so a member added in the CRM since this screen loaded stays on (CodeAnt on #840). Only real ids, each once, and every
+// one loaded: a business can have more active members than the list's 50 (added in the CRM), and one past the 50th that
+// the admin removes must be switched off too. The read loads at most KNOWN_LIMIT, so this never sends more.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const knownIds = (savedTeam) =>
-  [...new Set((Array.isArray(savedTeam) ? savedTeam : []).map((m) => m?.id).filter((id) => typeof id === "string" && UUID_RE.test(id)))].slice(0, TEAM_LIMIT);
+  [...new Set((Array.isArray(savedTeam) ? savedTeam : []).map((m) => m?.id).filter((id) => typeof id === "string" && UUID_RE.test(id)))];
 
 // the industry's word inside a sentence: lower case, except a word written all in capitals ("HVAC technician")
 export const lowerWord = (w) => String(w ?? "").split(" ").map((x) => (x.length > 1 && x === x.toUpperCase() ? x : x.toLowerCase())).join(" ");

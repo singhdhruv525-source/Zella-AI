@@ -92,6 +92,17 @@ knowns() {
   chk "$1: and the refusal says why" "$(detail '[]' '["nope"]')" "a known member is not a UUID"
   chk "$1: a known list that isn't a list is refused" "$(saved '[]' "\"$OLD\"")" "INVALID_INPUT"
   chk "$1: a refused save switched nobody off" "$(is_on "$crm")$(is_on "$OLD")" "tt"
+  # CodeAnt on #840 (teamStep.js knownIds): the screen loads every active member, so known covers more than 50; a
+  # member past the 50th that the admin removed is switched off, and one added in the CRM since stays on
+  local many keep far
+  many=$(q "insert into public.staff_members (business_id, name, sort_order, is_active)
+            select '$A', 'Example Member ' || lpad(i::text, 2, '0'), i, true from generate_series(1, 60) i returning id" | paste -sd, -)
+  keep=$(q "select jsonb_agg(jsonb_build_object('id', id, 'name', name) order by sort_order) from public.staff_members
+            where business_id = '$A' and name like 'Example Member %' and sort_order <= 50")
+  far=$(q "select id from public.staff_members where business_id = '$A' and name = 'Example Member 55'")
+  chk "$1: with 60 loaded, a member past the 50th left off the list is switched off, a CRM one stays on" \
+    "$(saved "$keep" "[\"$OLD\",\"${many//,/\",\"}\"]")$(is_on "$far")$(is_on "$crm")$(active)" "savedft51"
+  chk "$1: a known list over 1000 is refused" "$(saved '[]' "$(q "select jsonb_agg('$OLD'::text) from generate_series(1, 1001)")")" "INVALID_INPUT"
   q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'; update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
 }
 
@@ -116,7 +127,7 @@ chk "the rule's function isn't callable by signed in users or the public" \
 # and changes nothing (CodeAnt on #840); the function is renamed away and back, so nothing else is touched
 q "alter function public.zella_staff_member_problem(text, text, text, text) rename to zz_tsr_away" > /dev/null
 chk "the rollback refuses a half installed rule (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
-chk "the refused rollback changed nothing" "$(save_def)$(q "select count(*) from pg_trigger where tgname = 'zella_staff_member_rules_trg'")" "fa12070824e17d9e5b318b37492847361"
+chk "the refused rollback changed nothing" "$(save_def)$(q "select count(*) from pg_trigger where tgname = 'zella_staff_member_rules_trg'")" "6ead6f9643e113487ba7d2c1ed0a8eab1"
 q "alter function public.zz_tsr_away(text, text, text, text) rename to zella_staff_member_problem" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"

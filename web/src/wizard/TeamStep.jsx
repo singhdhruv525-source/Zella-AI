@@ -29,7 +29,7 @@ import { Toggle } from "./fields";
 import { REPORT_HOURS, REPORT_ROLES } from "./options";
 import { newMemberKey, termFor } from "./setupData";
 import { usPhoneText, usPhoneValue } from "./usPhone.js";
-import { NAME_MAX, ROLE_MAX, TEAM_LIMIT, finishPerson, hasProblem, initials, personProblems, phoneShown, rowState, staffWords } from "./teamStep.js";
+import { KNOWN_LIMIT, NAME_MAX, ROLE_MAX, TEAM_LIMIT, finishPerson, hasProblem, initials, personProblems, phoneShown, rowState, staffWords } from "./teamStep.js";
 
 const EMPTY = { name: "", title: "", phone: "", email: "" };
 const subtle = "tw:bg-[var(--zella-subtle)]";
@@ -157,9 +157,10 @@ function PersonSheet({ open, person, adding, was, words, saving, onDone, onClose
 
 // value: the team on screen; saved: the team as last saved (null before a save), for the New and Changed marks;
 // refused: { member, message } from the last save's answer, the person the database refused (cleared on any change);
+// more: the business has more active members than the setup read loads (KNOWN_LIMIT), so the list is only part of it;
 // saving: the wizard is saving this step; adding, editing and removing wait until it finishes (as the Locations step), so
 // the reload after the save never replaces an edit made meanwhile
-export function TeamStep({ value, onChange, config, terminology, saved, refused, saving = false }) {
+export function TeamStep({ value, onChange, config, terminology, saved, more = false, refused, saving = false }) {
   const words = staffWords(termFor(terminology, "staff"), termFor(terminology, "staff_plural"));
   const [editing, setEditing] = useState(null);   // { at: index or -1 for a new person, person, was, n: a fresh form each time }
   const opened = useRef(0);
@@ -230,6 +231,9 @@ export function TeamStep({ value, onChange, config, terminology, saved, refused,
         {value.length > 0 && (
           <CardFooter className="tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:text-sm tw:text-muted-foreground">
             <span>{value.length} of {TEAM_LIMIT} {words.manyLower}</span>
+            {more && <span role="status" className="tw:text-foreground">
+              {`This business has more than ${KNOWN_LIMIT} active ${words.manyLower}. This list shows the first ${KNOWN_LIMIT}, so manage the team in the CRM.`}
+            </span>}
             {full && <span role="status" className="tw:text-foreground">
               {value.length > TEAM_LIMIT ? `The list is over ${TEAM_LIMIT}. Remove people to save it.` : `The list is full at ${TEAM_LIMIT}. Remove someone before adding another.`}
             </span>}

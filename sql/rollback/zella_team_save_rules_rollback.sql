@@ -20,13 +20,13 @@ begin
   v_rules := md5(pg_get_functiondef(to_regprocedure('public.zella_staff_member_rules()')));
   -- the rule's two functions are exactly this file's, or absent only while the save is still the version before it
   -- (the file not applied, or this rollback already run); a half installed rule is drift (CodeAnt on #840)
-  if v_now is null or v_now not in ('a35631a984a4d95995a3470b5c9efa78', 'fa12070824e17d9e5b318b3749284736')
-     or (v_now = 'fa12070824e17d9e5b318b3749284736' and (v_problem is null or v_rules is null))
+  if v_now is null or v_now not in ('a35631a984a4d95995a3470b5c9efa78', '6ead6f9643e113487ba7d2c1ed0a8eab')
+     or (v_now = '6ead6f9643e113487ba7d2c1ed0a8eab' and (v_problem is null or v_rules is null))
      or coalesce(v_problem, '471bc105711ed78de2efe551e24ff4d6') <> '471bc105711ed78de2efe551e24ff4d6'
      or coalesce(v_rules, 'a6a2d32c565096403a3d24a41cb9a43d') <> 'a6a2d32c565096403a3d24a41cb9a43d' then
     raise exception 'ROLLBACK_DRIFT: the team save or the staff rule changed after zella_team_save_rules; nothing was undone';
   end if;
-  if v_now = 'fa12070824e17d9e5b318b3749284736' then
+  if v_now = '6ead6f9643e113487ba7d2c1ed0a8eab' then
     select * into a from public.zella_function_archive where migration = 'zella_team_save_rules' and signature = 'public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)';
     if not found then raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived zella_setup_save_team is gone; nothing was undone'; end if;
     if md5(a.definition) <> a.definition_md5 or a.definition_md5 <> 'a35631a984a4d95995a3470b5c9efa78' then
