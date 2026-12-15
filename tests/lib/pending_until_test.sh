@@ -18,4 +18,19 @@ refused() {   # refused <label> <host> <port> <db>
 refused "a network host is refused"                   db.example.invalid 5432 zpending_test
 refused "a database name that is not a test one"      /var/lib/postgresql/zella-sec 55433 Production_DB
 refused "the maintenance database is refused"          /var/lib/postgresql/zella-sec 55433 postgres_x
+# a name that is not pending (misspelled, or applied) is refused before any file is applied: on an empty test database
+# the first pending file would fail, so the message shows which check stopped it
+export ZPG_HOST=/var/lib/postgresql/zella-sec ZPG_PORT=55433; E=zpending_until_empty_$$
+psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "create database $E" > /dev/null
+for name in zella_no_such_file zella_business_email_datez; do
+  out=$("$HERE/pending_until.sh" "$E" "$name" 2>&1); rc=$?
+  if [ $rc -ne 0 ] && echo "$out" | grep -q "sql/$name.sql is not pending" && ! echo "$out" | grep -q 'failed:'; then
+    echo "PASS pending_until: '$name' (not pending) is refused before anything is applied"
+  else echo "FAIL pending_until: '$name' (not pending): $(echo "$out" | head -1)"; fails=$((fails + 1)); fi
+done
+out=$("$HERE/pending_until.sh" "$E" zella_business_email_dates zella_no_such_file 2>&1)
+if [ $? -ne 0 ] && echo "$out" | grep -q "does not come before" && ! echo "$out" | grep -q 'failed:'; then
+  echo "PASS pending_until: a start that is not before the end is refused before anything is applied"
+else echo "FAIL pending_until: start not before the end: $(echo "$out" | head -1)"; fails=$((fails + 1)); fi
+psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $E" > /dev/null
 [ "$fails" = 0 ]
