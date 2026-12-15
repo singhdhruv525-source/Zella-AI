@@ -20,7 +20,7 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
 srv() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | head -1; }
 OWNER=e5000000-0000-4000-8000-000000000001; RO=e5000000-0000-4000-8000-000000000002
-BIZ=e5000000-0000-4000-8000-0000000000b1; SHUT=e5000000-0000-4000-8000-0000000000b2
+BIZ=e5000000-0000-4000-8000-0000000000b1; SHUT=e5000000-0000-4000-8000-0000000000b2; OTHER=e5000000-0000-4000-8000-0000000000b3
 q "insert into auth.users (id, email, invited_at) values ('$OWNER', 'owner@msp.test', now()), ('$RO', 'readonly@msp.test', now());
    insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner'), ('$RO', 'read_only_admin') on conflict do nothing;
    insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'businesses.view') on conflict do nothing;
@@ -58,6 +58,23 @@ srv "select public.zella_messaging_profile_attached('$OWNER', '$BIZ', array['+15
 [ "$(q "select array_to_string(attached_numbers, ',') from public.business_messaging_profiles where business_id = '$BIZ'")" = "+15550170001" ] && ok "only the business's own active numbers are recorded as on its profile" || bad "attached $(q "select attached_numbers from public.business_messaging_profiles")"
 [ "$(q "select count(*) from public.audit_logs where business_id = '$BIZ' and action = 'telephony.messaging_numbers_attached'")" = 1 ] && ok "putting numbers on the profile is audited" || bad "attach audit"
 v=$(srv "select public.zella_messaging_profile_numbers('$OWNER', '$BIZ')::text"); [[ "$v" == *'"to_attach": []'* ]] && ok "an attached number isn't put on again" || bad "to_attach after $v"
+# CodeAnt on #823 (sql/zella_messaging_profiles.sql:156): a number moved to another business, or paused, after Telnyx put it
+# on this profile but before the record: the record waits for that change (the number's row FOR SHARE, as a move locks it
+# FOR UPDATE), then leaves it out and names it, so it is never recorded for its old business
+q "insert into public.businesses (id, name, industry_id, onboarding_status, timezone) values ('$OTHER', 'Other Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', 'America/Chicago');
+   insert into public.business_phone_numbers (business_id, e164, status) values ('$BIZ', '+15550170004', 'active'), ('$BIZ', '+15550170005', 'active');
+   insert into public.number_moves (phone_number_id, e164, from_business, to_business, reason, consent_note, consent_at, prepared_by, status, hold_until)
+     select id, e164, '$BIZ', '$OTHER', 'Test move', 'Owner agreed', now(), '$OWNER', 'approved', now() - interval '1 minute' from public.business_phone_numbers where e164 = '+15550170005'" > /dev/null
+MOVE=$(q "select id from public.number_moves where e164 = '+15550170005'")
+( "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "begin" -c "update public.business_phone_numbers set status = 'paused' where e164 = '+15550170004'" \
+    -c "select public.zella_number_move_complete('$OWNER', '$MOVE')" -c "select pg_sleep(2)" -c "commit" > "$HERE/.move_$ZSFX.log" 2>&1 ) &
+MOVER=$!
+sleep 0.7
+v=$(srv "select public.zella_messaging_profile_attached('$OWNER', '$BIZ', array['+15550170004', '+15550170005'])::text"); wait "$MOVER"
+mv=$(q "select business_id = '$OTHER' from public.business_phone_numbers where e164 = '+15550170005'"); cat "$HERE/.move_$ZSFX.log" | grep -m1 ERROR; rm -f "$HERE/.move_$ZSFX.log"
+[[ "$mv" == t && "$v" == *'"numbers_left_out": ["+15550170004", "+15550170005"]'* && "$v" == *'"numbers_on_profile": 1'* ]] \
+  && [ "$(q "select array_to_string(attached_numbers, ',') from public.business_messaging_profiles where business_id = '$BIZ'")" = "+15550170001" ] \
+  && ok "a number moved or paused while it was put on the profile is waited for, left out and named, never recorded for its old business" || bad "moved while recording ($mv) $v"
 v=$(srv "select public.zella_messaging_profile_get('$RO', '$BIZ')::text")
 [[ "$v" == *'"status": "ready"'* && "$v" != *mp_1* && "$v" == *'"numbers_on_profile": 1'* && "$v" == *'"numbers_active": 1'* ]] && ok "the read needs businesses.view and shows the state and counts, never the provider id" || bad "get $v"
 for role in authenticated anon; do
@@ -68,7 +85,7 @@ done
 [ "$(q "select relrowsecurity from pg_class where oid = 'public.business_messaging_profiles'::regclass")" = t ] && ok "row security on (TEN-2)" || bad "rls"
 
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *PROFILES_RECORDED* ]] && [ "$(q "select to_regclass('public.business_messaging_profiles') is not null")" = t ] && ok "the rollback refuses while a profile is recorded (DB-4)" || bad "rb refuse $v"
-q "delete from public.business_messaging_profiles; delete from public.business_phone_numbers where e164 like '+1555017000%'" > /dev/null
+q "delete from public.business_messaging_profiles; delete from public.number_moves where e164 like '+1555017000%'; delete from public.business_phone_numbers where e164 like '+1555017000%'" > /dev/null
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 \
   && [ "$(q "select to_regclass('public.business_messaging_profiles') is null and to_regprocedure('public.zella_messaging_profile_claim(uuid,uuid)') is null and to_regprocedure('public.zella_messaging_profile_attached(uuid,uuid,text[])') is null")" = t ] && ok "rolls back twice, exactly" || bad "rollback"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"

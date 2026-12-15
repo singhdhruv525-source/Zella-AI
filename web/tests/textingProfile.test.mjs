@@ -54,3 +54,37 @@ test("a profile stuck being made for over 5 minutes can be tried again; a younge
     assert.equal(v.word, "Being made"); assert.equal(v.action, null); assert.equal(v.refresh, true);
   }
 });
+
+// CodeAnt on #823 (textingProfile.js:14): an action the server would refuse (no Telnyx key, number orders off) is never
+// offered; the card says why in words instead
+test("no action is offered while Telnyx isn't connected or number orders are off; the reason is said", () => {
+  const cases = [
+    { status: "ready", numbers_on_profile: 0, numbers_active: 1 },
+    { status: "none" }, { status: "failed", error: "Telnyx refused the profile" },
+    { status: "creating", updated_at: "2026-12-14T11:50:00Z" },
+  ];
+  const now = Date.parse("2026-12-14T12:00:00Z");
+  for (const p of cases) {
+    const off = textingProfileView({ ...p, telnyx_connected: true, orders_on: false }, { manage: true, now });
+    assert.equal(off.action, null, p.status); assert.match(off.blocked, /Number orders are switched off/);
+    const nokey = textingProfileView({ ...p, telnyx_connected: false, orders_on: true }, { manage: true, now });
+    assert.equal(nokey.action, null, p.status); assert.match(nokey.blocked, /Telnyx isn't connected/);
+    const on = textingProfileView({ ...p, telnyx_connected: true, orders_on: true }, { manage: true, now });
+    assert.notEqual(on.action, null, p.status); assert.equal(on.blocked, undefined);
+    // someone who can't manage it is told nothing about switches
+    assert.equal(textingProfileView({ ...p, telnyx_connected: false, orders_on: false }, { manage: false, now }).blocked, undefined);
+  }
+  // a ready profile with every number on it needs nothing, so nothing is said about switches
+  assert.equal(textingProfileView({ status: "ready", numbers_on_profile: 1, numbers_active: 1, orders_on: false }, { manage: true }).blocked, undefined);
+});
+
+test("after putting numbers on: a number that left the business meanwhile is named, never counted as done (CodeAnt on #823)", async () => {
+  const { doneText } = await import("../src/business/textingProfile.js");
+  assert.equal(doneText({ numbers_on_profile: 2 }, true), "Done. Its numbers are on the profile.");
+  const t = doneText({ numbers_on_profile: 1, numbers_left_business: ["+14155550102"] }, true);
+  assert.match(t, /1 number left this business/); assert.match(t, /business that has it now/); assert.doesNotMatch(t, /^Done\. Its numbers are on/);
+  assert.match(doneText({ numbers_refused: ["+1"], numbers_unchecked: ["+2"] }, false), /^Made, but 2 numbers weren't put on it/);
+  assert.equal(doneText({ status: "ready" }, false), "Made. Its messaging profile is ready.");
+  assert.equal(doneText({ status: "failed" }, false), "Not made. The reason is shown above.");
+  assert.equal(doneText({ numbers_error: "The profile is made, but its numbers weren't put on it yet." }, false), "The profile is made, but its numbers weren't put on it yet.");
+});

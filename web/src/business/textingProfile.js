@@ -2,7 +2,20 @@
 // dashboard, so a STOP to one business never blocks another). Pure: tested in tests/textingProfile.test.mjs.
 // a claim older than this can be taken again (zella_messaging_profile_claim, PROFILE_BUSY for 5 minutes)
 const CLAIM_MS = 5 * 60 * 1000;
-export function textingProfileView(p, { manage = false, now = 0 } = {}) {
+// Every action here needs the Telnyx key on the server and number orders switched on (owner-provision-business refuses
+// otherwise). The read says which, as booleans; while either is off no action is offered and the reason is said
+// (CodeAnt on #823). A read that doesn't say (an older server) offers the action, and the server still checks (UX-3).
+function blockedBy(p) {
+  if (p.telnyx_connected === false) return "Telnyx isn't connected on the server yet, so nothing can be made or changed here.";
+  if (p.orders_on === false) return "Number orders are switched off. A Zella Voice owner switches them on in Platform settings; until then nothing is sent to Telnyx.";
+  return null;
+}
+export function textingProfileView(p, opts = {}) {
+  const v = view(p, opts);
+  const why = v.action && p ? blockedBy(p) : null;
+  return why ? { ...v, action: null, blocked: why } : v;
+}
+function view(p, { manage = false, now = 0 } = {}) {
   if (!p || typeof p.status !== "string") {
     return { tone: "neutral", word: "Couldn't check", detail: "The texting profile couldn't be read. Nothing was changed.", action: null, retry: true };
   }
@@ -29,6 +42,22 @@ export function textingProfileView(p, { manage = false, now = 0 } = {}) {
       return { tone: "neutral", word: "Not made yet", action: manage ? "Create messaging profile" : null,
         detail: "Texts from this business need its own messaging profile. Nothing is texted until texting is switched on." };
   }
+}
+
+// What a make or attach did, in words (TextingProfileCard): numbers Telnyx didn't take are counted, and a number that
+// left this business while it was put on the profile (moved, paused or released) is named, since at Telnyx it now sits
+// on this business's profile (CodeAnt on #823)
+export function doneText(r, attach) {
+  if (r?.numbers_error) return r.numbers_error;
+  const missing = [...(r?.numbers_not_found ?? []), ...(r?.numbers_refused ?? []), ...(r?.numbers_unchecked ?? [])].length;
+  const left = (r?.numbers_left_business ?? []).length;
+  const head = attach ? "Done" : "Made";
+  const parts = [];
+  if (missing) parts.push(`${missing === 1 ? "1 number wasn't" : `${missing} numbers weren't`} put on it at Telnyx. Try again, or check the number at Telnyx.`);
+  if (left) parts.push(`${left === 1 ? "1 number left this business" : `${left} numbers left this business`} while it was being put on, so it isn't counted here. Put numbers on the profile from the business that has it now.`);
+  if (parts.length) return `${head}, but ${parts.join(" Also, ")}`;
+  if (attach) return "Done. Its numbers are on the profile.";
+  return r?.status === "ready" ? "Made. Its messaging profile is ready." : "Not made. The reason is shown above.";
 }
 
 // Why an action on the profile failed, in words that claim no more than is known (UX-10, NN-11): a refusal the server

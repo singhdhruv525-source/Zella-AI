@@ -24,7 +24,7 @@ begin
       ('public.zella_messaging_profile_finish(uuid,uuid,uuid,text,text,text)', 'fcdd6bbeeebbc5de13d2188357b681aa'),
       ('public.zella_messaging_profile_get(uuid,uuid)', '291e9acb652a96695b91e8a2378e3893'),
       ('public.zella_messaging_profile_numbers(uuid,uuid)', 'a8347618ec8becd013b2953d6cbc561d'),
-      ('public.zella_messaging_profile_attached(uuid,uuid,text[])', '8099c3e7971d66bea25155c8a7d3354f')) v(sig, want) loop
+      ('public.zella_messaging_profile_attached(uuid,uuid,text[])', '130308496ecc794522109f82531a5764')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null then
       if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
         raise exception 'ROLLBACK_DRIFT: % changed since this file; nothing was rolled back', f.sig;

@@ -35,6 +35,8 @@ export const ORDERS_OFF = "Number orders are switched off. A Zella Voice owner s
 // What the admin types to confirm. The server checks it too, so a script can't skip it.
 export const CONFIRM_WORD: Record<string, string> = { purchase: "BUY", release: "RELEASE" };
 export const PROVIDER_TIMEOUT_MS = 10_000;
+// a purchase whose business's messaging profile couldn't be checked or made (another request making it, or an error)
+export const PROFILE_PENDING = "The number is bought, but this business's messaging profile wasn't checked or made just now. Open the business's Phone tab: Texting shows what's left to do.";
 export const TELNYX_NOT_CONNECTED = "Not connected yet. The Telnyx key isn't added on the server.";
 
 // The keyword replies on a business's own profile (COM-7: every text names the business; NN-8: STOP stays STOP). HELP
@@ -315,15 +317,20 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const order = await rpc("zella_number_order_finish", {
       p_actor: userId, p_id: id, p_outcome: outcome, p_order_id: r.orderId ?? null, p_number_id: r.numberId ?? null, p_vapi_id: r.vapiId ?? null, p_error: r.error ?? null,
     });
-    // a number bought for a business goes on that business's own messaging profile when it has one; any problem leaves
-    // it for "Put numbers on the profile" on the Texting card and never changes the purchase's answer
+    // a purchase for a business makes sure the business has its own messaging profile and puts its active numbers on
+    // it. The number just bought is not one of them yet: it is a business number once it is assigned on Numbers, and
+    // the Texting card then counts it as not on the profile and offers "Put numbers on the profile". Any problem here
+    // is said in the answer (numbers_pending) and never changes the purchase's answer (CodeAnt on #823)
     if (o.kind === "purchase" && outcome === "completed" && typeof o.business_id === "string" && o.business_id) {
       try {
         const n = await rpc("zella_messaging_profile_numbers", { p_actor: userId, p_business: o.business_id });
         if (n.ready === true) return { order, messaging: await attachNumbers(String(o.business_id)) };
-        // no profile yet (owner, 14 Dec 2026: set up during Create Business): made now; it puts the number on at the end
+        // no profile yet (owner, 14 Dec 2026: set up during Create Business): made now; it puts the numbers on at the
+        // end, and so does a profile another request finished meanwhile (makeProfile on a ready claim)
         return { order, messaging: await makeProfile(String(o.business_id)) };
-      } catch { /* left for the Texting card */ }
+      } catch {
+        return { order, messaging: { numbers_pending: true, numbers_error: PROFILE_PENDING } };
+      }
     }
     return { order };
   };
@@ -384,7 +391,9 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   // the business's own profile, made (or finished) at Telnyx, then its numbers put on it; callers checked the key and switch
   const makeProfile = async (business: string): Promise<Json> => {
     const c = await rpc("zella_messaging_profile_claim", { p_actor: userId, p_business: business });
-    if (c.state === "ready") return { status: "ready" };
+    // ready already, maybe finished by another request after this one's caller read it as not ready: never made
+    // again, but the business's numbers not on it yet are still put on it (only what's missing is sent; CodeAnt on #823)
+    if (c.state === "ready") return { status: "ready", ...(await numbersOnto(business)) };
     let profile = clip(c.profile_id, 100);
     const finish = (outcome: "ready" | "failed", error: string | null) => rpc("zella_messaging_profile_finish", {
       p_actor: userId, p_business: business, p_claim: c.claim, p_outcome: outcome, p_profile_id: profile, p_error: error });
@@ -425,14 +434,15 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         if (!r.ok) return await finish("failed", `Telnyx refused the ${reply.op.toUpperCase()} reply (${providerMessage(r.body, r.status)})`);
       }
       const done = await finish("ready", null);
-      // the profile is made either way; putting numbers on it can be tried again from the Texting card
-      let extra: Json = {};
-      try { extra = await attachNumbers(business); } catch { extra = { numbers_error: "The profile is made, but its numbers weren't put on it yet. Try Put numbers on the profile." }; }
-      return { ...done, ...extra };
+      return { ...done, ...(await numbersOnto(business)) };
     } catch (e) {
       if (!(e instanceof ProviderLost)) throw e;
       return await finish("failed", `${e.message}. Try again: it finds the profile if Telnyx made it, and never makes a second one.`);
     }
+  };
+  // the profile is ready either way; putting numbers on it can be tried again from the Texting card
+  const numbersOnto = async (business: string): Promise<Json> => {
+    try { return await attachNumbers(business); } catch { return { numbers_error: "The profile is made, but its numbers weren't put on it yet. Try Put numbers on the profile." }; }
   };
   // The business's own active numbers onto its ready profile at Telnyx: found by number (digits only, exact match), then
   // put on the profile. Only what Telnyx put on is recorded; a number Telnyx doesn't have is named, never guessed.
@@ -458,7 +468,11 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       }
     }
     const rec = on.length ? await rpc("zella_messaging_profile_attached", { p_actor: userId, p_business: business, p_numbers: on }) : {};
-    return { ...rec, ...(notFound.length ? { numbers_not_found: notFound } : {}), ...(refused.length ? { numbers_refused: refused } : {}), ...(unchecked.length ? { numbers_unchecked: unchecked } : {}) };
+    // a number Telnyx put on this profile that left the business meanwhile (moved, paused or released) is not recorded
+    // here (zella_messaging_profile_attached); it is named, since at Telnyx it now sits on this business's profile
+    const left = (Array.isArray(rec.numbers_left_out) ? rec.numbers_left_out as string[] : []);
+    return { ...(typeof rec.numbers_on_profile === "number" ? { numbers_on_profile: rec.numbers_on_profile } : {}),
+      ...(left.length ? { numbers_left_business: left } : {}), ...(notFound.length ? { numbers_not_found: notFound } : {}), ...(refused.length ? { numbers_refused: refused } : {}), ...(unchecked.length ? { numbers_unchecked: unchecked } : {}) };
   };
   const messaging_numbers_attach = async () => {
     const business = text(fields.businessId, 40);
@@ -470,7 +484,10 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   const messaging_profile_get = async () => {
     const business = text(fields.businessId, 40);
     if (!BUSINESS_ID.test(business)) throw new InputError("Choose a business first.");
-    return (await rpc("zella_messaging_profile_get", { p_actor: userId, p_business: business })) ?? { status: "none" };
+    const p = (await rpc("zella_messaging_profile_get", { p_actor: userId, p_business: business })) ?? { status: "none" };
+    // whether anything can be done now, as booleans only (never the key): the Texting card offers no action the
+    // server would refuse (CodeAnt on #823)
+    return { ...p, telnyx_connected: Boolean(cfg.telnyxKey), orders_on: await enabled() };
   };
 
   const handlers: Record<string, () => Promise<unknown>> = {

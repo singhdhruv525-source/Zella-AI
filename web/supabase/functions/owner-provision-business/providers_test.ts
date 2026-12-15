@@ -37,7 +37,7 @@ const env = (over: Record<string, string> = {}) => {
 };
 
 // A stand in for the database: the order functions as a small state machine, and the number_orders_enabled setting.
-function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; profile?: boolean; noProfile?: boolean } = {}) {
+function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; profile?: boolean; noProfile?: boolean; readyAtClaim?: boolean } = {}) {
   // the business's profile: mp_9 when it already has one; the one the finish saved once it is made (CodeAnt on #823)
   let profileId = "mp_9";
   const calls: [string, Json][] = [];
@@ -53,6 +53,8 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; pro
       if (fn === "zella_number_orders_list") return { data: [...orders.values()], error: null };
       if (fn === "zella_messaging_profile_numbers") return { data: opts.profile ? { ready: true, profile_id: profileId, to_attach: ["+14155550123"] } : { ready: false }, error: null };
       if (fn === "zella_messaging_profile_claim") {
+        // another request finished the profile after this one read it as not ready (CodeAnt on #823)
+        if (opts.readyAtClaim) { opts.profile = true; return { data: { state: "ready" }, error: null }; }
         if (!opts.noProfile) return { data: null, error: { message: "PROFILE_BUSY" } };
         opts.profile = undefined; return { data: { state: "claimed", claim: "c1", business_name: "Rivera Plumbing", profile_id: null }, error: null };
       }
@@ -208,6 +210,25 @@ Deno.test("buying for a business with no messaging profile yet still completes; 
     : p === "/vapi/phone-number" ? Response.json({ id: "vapi_1" }) : new Response("no", { status: 404 });
   const out = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }) as Json;
   assertEquals((out.order as Json).status, "completed"); assertEquals(seen.filter((x) => x.method === "PATCH").length, 0);
+  // the profile being made by another request (PROFILE_BUSY) is said, never left silent (CodeAnt on #823)
+  const m = out.messaging as Json;
+  assertEquals(m?.numbers_pending, true); assert(String(m?.numbers_error).includes("Texting"), String(m?.numbers_error));
+});
+
+// CodeAnt on #823 (providers.ts:387): the profile became ready after the order path read it as not ready, so the claim
+// answers ready; the business's numbers are still put on it, never skipped
+Deno.test("buying while another request finishes the business's profile still puts its numbers on the profile", async () => {
+  reset(); const d = db({ readyAtClaim: true });
+  await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", businessId: "b2000000-0000-4000-8000-000000000001", reason: "New business", confirm: "BUY", key: KEY });
+  answer = (m, p) => p === "/telnyx/number_orders" ? Response.json({ data: { id: "ord_1", status: "success", phone_numbers: [{ id: "pn_1", phone_number: "+14155550123" }] } })
+    : p === "/vapi/phone-number" ? Response.json({ id: "vapi_1" })
+    : m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550123" }] })
+    : m === "PATCH" ? Response.json({ data: {} }) : new Response("no", { status: 404 });
+  const out = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }) as Json;
+  assertEquals((out.order as Json).status, "completed");
+  assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_9"]]);
+  assertEquals((out.messaging as Json).numbers_on_profile, 1);
+  assert(d.calls.some(([fn]) => fn === "zella_messaging_profile_attached"));
 });
 
 Deno.test("messaging profile: a reply list Telnyx can't give back adds nothing and is failed, never a second STOP reply (CodeAnt on #823)", async () => {
@@ -331,7 +352,7 @@ Deno.test("the overview never returns a key", async () => {
 
 
 // ---- each business's own messaging profile (owner, 14 Dec 2026), against the fake Telnyx ----
-function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?: boolean } = {}) {
+function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?: boolean; leftOut?: string[] } = {}) {
   const calls: [string, Json][] = [];
   let row: Json = opts.state ?? { status: "none", profile_id: null };
   const admin = {
@@ -349,7 +370,12 @@ function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?
         return { data: { status: row.status, error: row.error }, error: null };
       }
       if (fn === "zella_messaging_profile_numbers") return { data: row.status === "ready" ? { ready: true, profile_id: row.profile_id, to_attach: opts.toAttach ?? [] } : { ready: false }, error: null };
-      if (fn === "zella_messaging_profile_attached") { row = { ...row, attached: args.p_numbers }; return { data: { numbers_on_profile: (args.p_numbers as string[]).length }, error: null }; }
+      if (fn === "zella_messaging_profile_attached") {
+        // as the database records it: only numbers still the business's own active ones; the others are named back
+        const left = opts.leftOut ?? [], kept = (args.p_numbers as string[]).filter((e) => !left.includes(e));
+        row = { ...row, attached: kept };
+        return { data: { numbers_on_profile: kept.length, numbers_left_out: (args.p_numbers as string[]).filter((e) => left.includes(e)) }, error: null };
+      }
       if (fn === "zella_messaging_profile_get") return { data: row.status === "none" ? null : { status: row.status, error: row.error ?? null }, error: null };
       return { data: null, error: { message: "unexpected " + fn } };
     },
@@ -394,6 +420,26 @@ Deno.test("messaging profile: a ready one is never made again", async () => {
   reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" } });
   const out = await createProfile(d);
   assertEquals(out.status, "ready"); assertEquals(seen.length, 0);
+});
+
+Deno.test("messaging profile: a ready one is never made again, but numbers not on it yet are put on it (CodeAnt on #823)", async () => {
+  reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: ["+14155550101"] });
+  answer = (m, p) => m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550101" }] }) : Response.json({ data: {} });
+  const out = await createProfile(d);
+  assertEquals(out.status, "ready");
+  assertEquals(seen.filter((x) => x.path.startsWith("/telnyx/messaging_profiles")).length, 0);
+  assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_1"]]);
+  assertEquals([out.numbers_on_profile, d.row().attached], [1, ["+14155550101"]]);
+});
+
+// CodeAnt on #823 (sql/zella_messaging_profiles.sql:156): a number that left the business (a number move) after Telnyx
+// put it on this profile isn't recorded here; it is named, so the admin puts it on its new business's profile
+Deno.test("messaging profile: a number that left the business while it was put on the profile is named, not counted", async () => {
+  reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: ["+14155550101", "+14155550102"], leftOut: ["+14155550102"] });
+  answer = (m, p) => m === "GET" && p.startsWith("/telnyx/phone_numbers?")
+    ? Response.json({ data: [{ id: p.includes("0101") ? "pn_1" : "pn_2", phone_number: p.includes("0101") ? "+14155550101" : "+14155550102" }] }) : Response.json({ data: {} });
+  const out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake }).handlers.messaging_numbers_attach() as Json;
+  assertEquals([out.numbers_on_profile, out.numbers_left_business], [1, ["+14155550102"]]);
 });
 
 Deno.test("messaging profile: replies refused is failed with the profile kept; the retry adds only what's missing, never a second profile", async () => {
@@ -469,6 +515,20 @@ Deno.test("messaging profile: the read needs no keys and never calls Telnyx", as
   reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" } });
   const out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "read_only_admin", { env: env({ TELNYX_API_KEY: "" }), fetch: onlyFake }).handlers.messaging_profile_get() as Json;
   assertEquals(out.status, "ready"); assertEquals(seen.length, 0); assert(!JSON.stringify(out).includes("mp_1"));
+});
+
+// CodeAnt on #823 (textingProfile.js:14): the read says whether anything can be done now (the Telnyx key added, number
+// orders on), as booleans only, so the Texting card never offers an action the server refuses
+Deno.test("messaging profile: the read says whether Telnyx is connected and number orders are on, never the key", async () => {
+  const get = (d: ReturnType<typeof pdb>, e = env()) => providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "read_only_admin", { env: e, fetch: onlyFake }).handlers.messaging_profile_get() as Promise<Json>;
+  reset();
+  let out = await get(pdb({ state: { status: "ready", profile_id: "mp_1" } }));
+  assertEquals([out.telnyx_connected, out.orders_on], [true, true]); assert(!JSON.stringify(out).includes("test-telnyx"));
+  out = await get(pdb(), env({ TELNYX_API_KEY: "" }));
+  assertEquals([out.status, out.telnyx_connected, out.orders_on], ["none", false, true]);
+  out = await get(pdb({ enabled: false, state: { status: "failed", profile_id: null } }));
+  assertEquals([out.status, out.telnyx_connected, out.orders_on], ["failed", true, false]);
+  assertEquals(seen.length, 0);
 });
 
 Deno.test("messaging profile: the business's numbers are put on its profile at Telnyx; one Telnyx doesn't have is left off and named", async () => {
