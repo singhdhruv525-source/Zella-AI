@@ -7,6 +7,8 @@
 --   The answer to "Will this business text its customers?" (texts_customers) is saved with the choices and must be a
 --   yes or no (INVALID_INPUT), which the Phone number part must carry; a save without it (Connections, or an older
 --   screen) keeps the saved answer. It decides whether step 3 shows Texting registration (owner, 14 Dec 2026).
+--   Each part writes only its own keys and keeps the other part's saved ones, so a stale save of one part never
+--   overwrites the other's newer settings.
 -- Needs sql/zella_phone_save_rules.sql first (VERSION_MISMATCH otherwise). Who can do what after it: unchanged.
 -- The replaced function must be exactly the version this file was written against, or already this file's; otherwise
 -- VERSION_MISMATCH. It is archived first (zella_function_archive). Safe to run twice. Read committed, under the
@@ -27,7 +29,7 @@ do $$ begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_us_destination_problem(text)') is null then raise exception 'VERSION_MISMATCH: zella_us_destination_problem is missing'; end if;
   if to_regprocedure('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('f76335c0bfb7d446928c4e8f7853ac08', 'c55dd14a6a0ef5c3cd73348dcad0d353') then
+     or md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('f76335c0bfb7d446928c4e8f7853ac08', '5e33ab4e660b0d84b8ebf66a3f5fb046') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_integrations is missing or not the version this file was written against';
   end if;
 end $$;
@@ -98,6 +100,17 @@ begin
   if not v_c ? 'texts_customers' and jsonb_typeof(v_prior -> 'texts_customers') = 'boolean' then
     v_c := v_c || jsonb_build_object('texts_customers', v_prior -> 'texts_customers');
   end if;
+  -- a part writes only its own keys; the other part's keys keep what is saved (where something is), so a stale save of
+  -- one part (another admin's open tab) never overwrites the other part's newer settings (CodeAnt 4922148316). The
+  -- Phone number part: phone, transfer_number, fallback_number, texts_customers; Connections: calendar, email,
+  -- lead_sources (its spam settings are written apart, below). A save with no part: as before
+  if v_part = 'phone' then
+    v_c := v_c || coalesce((select jsonb_object_agg(e.key, e.value) from jsonb_each(v_prior) e
+                             where e.key in ('calendar', 'email', 'lead_sources')), '{}'::jsonb);
+  elsif v_part = 'connections' then
+    v_c := v_c || coalesce((select jsonb_object_agg(e.key, e.value) from jsonb_each(v_prior) e
+                             where e.key in ('phone', 'transfer_number', 'fallback_number', 'texts_customers')), '{}'::jsonb);
+  end if;
   update public.businesses set setup_data = coalesce(setup_data, '{}'::jsonb) || jsonb_build_object('integrations', v_c), updated_at = now()
    where id = p_business_id;
   -- its spam settings in the same transaction, when the request carries them: then the Phone step is complete (owner
@@ -127,7 +140,7 @@ end $function$;
 
 -- the save is now exactly this file's (grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> 'c55dd14a6a0ef5c3cd73348dcad0d353' then
+  if md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '5e33ab4e660b0d84b8ebf66a3f5fb046' then
     raise exception 'VERSION_MISMATCH: zella_setup_save_integrations is not this file''s version after applying it';
   end if;
 end $$;

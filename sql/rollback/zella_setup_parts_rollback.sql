@@ -19,7 +19,7 @@ do $$
 declare f record; v_live text; v_row boolean;
 begin
   for f in select * from (values
-      ('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)', array['f76335c0bfb7d446928c4e8f7853ac08'], array['c55dd14a6a0ef5c3cd73348dcad0d353'])) v(sig, was, want) loop
+      ('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)', array['f76335c0bfb7d446928c4e8f7853ac08'], array['5e33ab4e660b0d84b8ebf66a3f5fb046'])) v(sig, was, want) loop
     v_live := case when to_regprocedure(f.sig) is not null then md5(pg_get_functiondef(to_regprocedure(f.sig))) end;
     if v_live = any (f.was) then continue; end if;
     if v_live = any (f.want) then
@@ -43,7 +43,7 @@ begin
   -- (two steps: one query naming a missing table fails before it runs, so the table is checked first)
   if to_regclass('public.zella_function_archive') is null then v_gone := true;
   else v_gone := not exists (select 1 from public.zella_function_archive where migration = 'zella_setup_parts'); end if;
-  if v_gone and v_live = 'c55dd14a6a0ef5c3cd73348dcad0d353' then
+  if v_gone and v_live = '5e33ab4e660b0d84b8ebf66a3f5fb046' then
     raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived save is missing; nothing was undone';
   end if;
   if to_regclass('public.zella_function_archive') is null then return; end if;
@@ -53,7 +53,7 @@ begin
       raise exception 'ROLLBACK_ARCHIVE_CHANGED: the archived % was changed; nothing was undone', a.signature;
     end if;
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
-    if v_now is null or v_now not in (a.definition_md5, 'c55dd14a6a0ef5c3cd73348dcad0d353') then
+    if v_now is null or v_now not in (a.definition_md5, '5e33ab4e660b0d84b8ebf66a3f5fb046') then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_setup_parts; nothing was undone', a.signature;
     end if;
   end loop;
