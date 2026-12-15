@@ -3448,7 +3448,9 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         const code = (error as { code?: unknown }).code;
         // a refused add-on is named too (platform.ts ADDON_ERRORS), so the screen can point at it
         const addon = (error as { addon?: unknown }).addon;
-        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}) } : { error: error.message }, error.status);
+        // a refused team member is named by their place in the screen's list (onboarding.ts saveTeam)
+        const member = (error as { member?: unknown }).member;
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}) } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, errorTag(error));
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);

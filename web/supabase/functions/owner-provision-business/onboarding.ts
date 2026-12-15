@@ -170,19 +170,31 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
   const saveTeam = async () => {
     const businessId = requireId(fields.businessId);
     if (!Array.isArray(fields.team) || fields.team.length > 50) throw new InputError("Enter a team list of at most 50 members");
-    const input = fields.team.map((item) => {
+    // Each person's name, role, phone and email follow the staff rule in the database (sql/zella_team_save_rules.sql,
+    // D-307: the same rule for the CRM); nothing is cut short here, so a name or role that is too long is refused, never
+    // shortened. A person with no name is left out; "at" keeps each sent person's place in the screen's list, so a
+    // refusal names the person to fix.
+    const people = fields.team.map((item, at) => {
       const s = obj(item);
-      const email = text(s.email, 254).toLowerCase();
-      if (email && !kit.EMAIL_RE.test(email)) throw new InputError(`Enter a valid email for ${text(s.name, 80) || "each team member"}`);
       // the client key the wizard gave a new member, so a retry of it is the same member (never matched by name and email)
       const key = text(s.key, 64);
       if (key && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError("Reload the page and try again. Nothing was saved.");
-      return { id: text(s.id, 64), key, name: text(s.name, 120), title: text(s.title, 80), phone: kit.optionalPhone(s.phone, "team member phone"), email };
-    }).filter((s) => s.name);
+      return { at, entry: { id: text(s.id, 64), key, name: text(s.name, 500), title: text(s.title, 500), phone: text(s.phone, 40), email: text(s.email, 500).toLowerCase() } };
+    }).filter((p) => p.entry.name);
 
     // New members work the business's opening hours until their own are set in the CRM; a member removed here is switched
     // off, never deleted, so past bookings keep their name. One database transaction (sql/zella_setup_saves.sql).
-    return await kit.save("setup_save_team", { p_business_id: businessId, p_input: { team: input, colors: STAFF_COLORS, days: DAYS } });
+    try {
+      return await kit.save("setup_save_team", { p_business_id: businessId, p_input: { team: people.map((p) => p.entry), colors: STAFF_COLORS, days: DAYS } });
+    } catch (e) {
+      // the database names the refused entry's place in what was sent; the screen gets its place in the screen's list
+      const member = (e as { member?: unknown }).member;
+      if (typeof member === "number") {
+        const sent = people[member];
+        if (sent) (e as { member?: number }).member = sent.at; else delete (e as { member?: unknown }).member;
+      }
+      throw e;
+    }
   };
 
   const kindOf = (v: unknown) => {

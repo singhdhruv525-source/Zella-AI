@@ -46,6 +46,22 @@ Deno.test("the team and spam saves go to their database save with the palette, t
   const spam = saves[1][1].p_input as Record<string, unknown>;
   assertEquals([saves[1][0], spam.repeat_call_limit, spam.call_screening, "business_id" in spam], ["setup_save_spam", 50, "screen", false]);
 });
+// D-307: the staff rule is the database's; the edge cuts nothing short and names the refused person by their place
+Deno.test("the team save sends each named person as typed and names a refused one by their place on screen", async () => {
+  const sent: Record<string, unknown>[][] = [];
+  const long = "n".repeat(130);
+  const refusing = { ...kit, text: (v: unknown, max = 500) => typeof v === "string" ? v.trim().slice(0, max) : "",
+    save: async (_action: string, args: Record<string, unknown>) => {
+      sent.push((args.p_input as { team: Record<string, unknown>[] }).team);
+      throw Object.assign(new InputError("Enter a US phone number with its area code for this person, or leave it empty. Nothing was saved."), { code: "STAFF_PHONE_NOT_US", member: 1 });
+    } } as unknown as OnboardingKit;
+  // the screen's list: a blank row (left out), a long name, then the refused phone
+  const team = [{ name: "  " }, { name: long, title: "Senior stylist" }, { name: "Sam Patel", phone: "+14165550199", email: "Sam@Example.COM" }];
+  const err = await assertRejects(onboardingHandlers(noWrites, { businessId: B, team }, "u", refusing).handlers.setup_save_team, InputError);
+  assertEquals((err as unknown as { member: number }).member, 2, "the refused person's place on screen, not in what was sent");
+  assertEquals(sent[0].map((p) => [String(p.name).length, p.phone, p.email]), [[130, "", ""], [9, "+14165550199", "sam@example.com"]]);
+});
+
 Deno.test("document confirmation rejects missing and mismatched storage metadata before writes", async () => {
   const name = "11111111-2222-3333-4444-555555555555.pdf";
   for (const metadata of [undefined, { size: 1, mimetype: "application/pdf" }, { size: 2, mimetype: "text/html" }, { size: "2", mimetype: "application/pdf" }]) {

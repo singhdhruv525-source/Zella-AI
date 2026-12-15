@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# sql/zella_team_save_rules.sql (Create Business, the team step, D-307) on an ISOLATED copy of production's structure
+# (never production; QA-1). Test data only (SEC-4). Nothing is called, sent or switched on.
+# Checks:
+#   - before the file, a person with a name over 120 characters, a role over 80, a phone that isn't a US number (Canada,
+#     typed with spaces) or an email that isn't one is saved, by the team save and by a direct write to the table
+#     (these checks must fail);
+#   - after it, each is refused with a stable code (DB-12), saving nothing, and the team save names the refused entry's
+#     place in the list (the error's detail);
+#   - a good team saves; empty role, phone and email save; a value saved before the rule stays while it isn't changed;
+#     switching a person off still works; the rule's function isn't callable by signed in users or the public;
+#   - applies twice; the rollback restores the save exactly, drops the rule and runs twice.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+ZSFX="$$_$RANDOM"; DB=${DB:-ztsr_$ZSFX}
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztsr_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+FILE="$REPO/sql/zella_team_save_rules.sql"; RB="$REPO/sql/rollback/zella_team_save_rules_rollback.sql"
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
+q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1; }
+code() { sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|{"role"\)' | grep . | head -1; }
+srv() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true); set local role service_role; $1; commit;" 2>&1; }
+save_def() { q "select md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure))"; }
+
+U=e9500000-0000-4000-8000-00000000000
+q "insert into auth.users (id, email, invited_at) values ('${U}1', 'ops@teamrules.test', now());
+   insert into public.platform_admins (user_id, role) values ('${U}1', 'zella_owner') on conflict do nothing;
+   insert into public.profiles (id) values ('${U}1') on conflict do nothing" > /dev/null || { echo "FAIL users"; ZCLAIM_STATUS=1; exit 1; }
+CTX="'{\"ip\":\"203.0.113.7\",\"user_agent\":\"team-rules-test\"}'::jsonb"
+A=$(q "insert into public.businesses (name, industry_id, onboarding_status, timezone) values ('Example Team Rules Salon', (select id from public.industries where slug = 'plumbing'), 'business_info', 'America/Chicago') returning id" | head -1)
+[[ "$A" =~ ^[0-9a-f-]{36}$ ]] || { echo "FAIL setup ($A)"; ZCLAIM_STATUS=1; exit 1; }
+DAYS='["sunday","monday","tuesday","wednesday","thursday","friday","saturday"]'
+# team: a JSON list of people; answers the save's code (or "saved"), and with "detail" the refusal's detail line
+team() { srv "select public.zella_setup_save_team('${U}1', '$A', jsonb_build_object('team', '$1'::jsonb, 'colors', '[\"#3c6e8a\"]'::jsonb, 'days', '$DAYS'::jsonb), $CTX) ->> 'team'"; }
+saved() { local out; out=$(team "$1"); if echo "$out" | grep -q '^ERROR'; then echo "$out" | code; else echo saved; fi; }
+detail() { team "$1" | sed -n 's/^DETAIL: *//p' | head -1; }
+active() { q "select count(*) from public.staff_members where business_id = '$A' and is_active"; }
+direct() { local out; out=$("${P[@]}" -c "$1" 2>&1); if [[ "$out" == *ERROR* ]]; then echo "$out" | code; else echo "written"; fi; }
+LONG=$(printf 'n%.0s' $(seq 1 121)); ROLE=$(printf 'r%.0s' $(seq 1 81))
+GOOD='{"name":"Maria Lopez","title":"Senior stylist","phone":"+15125550142","email":"maria@example.com"}'
+# a person written before the rule, with a phone the rule refuses (production has none: read only, 15 Dec 2026)
+OLD=$(q "insert into public.staff_members (business_id, name, phone, is_active) values ('$A', 'Example Older Person', '+442071234567', true) returning id" | head -1)
+
+refusals() {   # each must FAIL before the file and PASS after it
+  local n; n=$(active)
+  chk "$1: a name over 120 characters is refused" "$(saved "[{\"name\":\"$LONG\"}]")" "STAFF_NAME_TOO_LONG"
+  chk "$1: a role over 80 characters is refused" "$(saved "[{\"name\":\"Jordan Lee\",\"title\":\"$ROLE\"}]")" "STAFF_ROLE_TOO_LONG"
+  chk "$1: a Canadian phone is refused" "$(saved '[{"name":"Sam Patel","phone":"+14165550199"}]')" "STAFF_PHONE_NOT_US"
+  chk "$1: a phone typed with spaces is refused (it is saved as +1 and ten digits)" "$(saved '[{"name":"Sam Patel","phone":"(512) 555 0147"}]')" "STAFF_PHONE_NOT_US"
+  chk "$1: a premium 900 phone is refused" "$(saved '[{"name":"Sam Patel","phone":"+19005550100"}]')" "STAFF_PHONE_NOT_US"
+  chk "$1: an email that isn't one is refused" "$(saved '[{"name":"Sam Patel","email":"not-an-email"}]')" "STAFF_EMAIL_INVALID"
+  chk "$1: the refusal names the second person (place 1)" "$(detail "[$GOOD,{\"name\":\"Sam Patel\",\"phone\":\"+14165550199\"}]")" "1"
+  chk "$1: a refused save saved nobody" "$(active)" "$n"
+  chk "$1: a direct write to the table follows the rule too (the CRM)" "$(direct "insert into public.staff_members (business_id, name, email) values ('$A', 'Direct Person', 'nope')")" "STAFF_EMAIL_INVALID"
+  chk "$1: a direct change to a refused phone is refused" "$(direct "update public.staff_members set phone = '+14165550199' where id = '$OLD'")" "STAFF_PHONE_NOT_US"
+  q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'; update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
+}
+keeps() {   # must PASS before and after
+  chk "$1: a good team saves" "$(saved "[$GOOD,{\"name\":\"Jordan Lee\",\"title\":\"Colorist\",\"email\":\"jordan@example.com\"}]")" "saved"
+  chk "$1: with two people (the older one switched off)" "$(active)" "2"
+  chk "$1: an empty role, phone and email save" "$(saved '[{"name":"Sam Patel","title":"","phone":"","email":""}]')" "saved"
+  q "update public.staff_members set is_active = true where id = '$OLD'" > /dev/null
+  chk "$1: a phone saved before the rule stays while only the name changes" "$(direct "update public.staff_members set name = 'Example Older Person Two' where id = '$OLD'")" "written"
+  chk "$1: and when the save keeps it unchanged" "$(saved "[{\"id\":\"$OLD\",\"name\":\"Example Older Person\",\"phone\":\"+442071234567\"}]")" "saved"
+  chk "$1: switching a person off still works" "$(direct "update public.staff_members set is_active = false where id = '$OLD'")" "written"
+  q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'; update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
+}
+
+before=$(save_def)
+echo "-- before the file (each of these must FAIL)"
+out=$(refusals before); echo "$out" | sed 's/^/   /'
+nb=$(echo "$out" | grep -c '^PASS' || true)
+if [ "$nb" = "0" ]; then ok "every refusal check fails before the file"; else bad "$nb refusal checks passed before the file"; fi
+keeps before
+"${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
+"${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+echo "-- after the file"
+refusals after
+keeps after
+chk "the rule's function isn't callable by signed in users or the public" \
+  "$(q "select has_function_privilege('authenticated', 'public.zella_staff_member_problem(text, text, text, text)', 'execute')::text || has_function_privilege('anon', 'public.zella_staff_member_problem(text, text, text, text)', 'execute')::text")" "falsefalse"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
+chk "rollback restores the save exactly" "$(save_def)" "$before"
+chk "rollback drops the rule" "$(q "select count(*) from pg_trigger where tgname = 'zella_staff_member_rules_trg'")$(q "select count(*) from pg_proc where proname in ('zella_staff_member_problem', 'zella_staff_member_rules')")" "00"
+echo "team_save_rules: $fails failed"
+[ "$fails" = 0 ] || ZCLAIM_STATUS=1
+exit $ZCLAIM_STATUS

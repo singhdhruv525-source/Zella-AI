@@ -158,6 +158,12 @@ const CODES = {
   PLAN_ENDED: "Your plan's end date has passed, so it can't be continued here. Nothing was changed.",
   // the failed payment stop (sql/zella_payment_stop_writes.sql, D-124)
   PAYMENT_REQUIRED: "The Zella Voice plan payment failed, so nothing can be added or changed until it is paid. Nothing was saved. The owner can pay on the Billing page.",
+  // a team member's details (sql/zella_team_save_rules.sql, D-307): the same rule for Create Business and the CRM
+  STAFF_NAME_REQUIRED: "Enter the person's name. Nothing was saved.",
+  STAFF_NAME_TOO_LONG: "Use a name of up to 120 characters. Nothing was saved.",
+  STAFF_ROLE_TOO_LONG: "Use a role of up to 80 characters. Nothing was saved.",
+  STAFF_PHONE_NOT_US: "Enter a US phone number with its area code, or leave it empty. Nothing was saved.",
+  STAFF_EMAIL_INVALID: "Enter an email address like name@business.com, or leave it empty. Nothing was saved.",
 };
 
 // An update or delete that row-level security refuses comes back with no error and no rows changed. Ask for the

@@ -73,7 +73,7 @@ function StaffModal({ workspace, member, count, onClose, onSaved }) {
         {error && <div className="ba-banner error full">{error}</div>}
         <Field label="Name"><input value={form.name} onChange={set("name")} required autoFocus /></Field>
         <Field label="Role" hint="For example: Senior stylist, Hygienist, Head waiter"><input value={form.title} onChange={set("title")} /></Field>
-        <Field label="Phone" bare><PhoneField value={form.phone} onChange={(phone) => setForm((f) => ({ ...f, phone }))} showErrors={showErrors} label="Phone" /></Field>
+        <Field label="Phone" bare><PhoneField value={form.phone} onChange={(phone) => setForm((f) => ({ ...f, phone }))} showErrors={showErrors} label="Phone" usOnly /></Field>
         <Field label="Email" bare><EmailField value={form.email} onChange={(email) => setForm((f) => ({ ...f, email }))} showErrors={showErrors} /></Field>
         <div className="full">
           <span className="ba-label">Calendar color</span>

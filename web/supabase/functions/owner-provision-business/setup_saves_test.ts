@@ -64,6 +64,30 @@ Deno.test("the database's refusals are answered in words with their stable code;
   }
 });
 
+// the team step's people (sql/zella_team_save_rules.sql, D-307): the words, and the person named from the detail
+Deno.test("a team member the staff rule refuses is said in words and named by their place", async () => {
+  const cases: [string, RegExp][] = [
+    ["STAFF_NAME_REQUIRED", /^Enter a name for this person\. Nothing was saved\.$/],
+    ["STAFF_NAME_TOO_LONG", /^Use a name of up to 120 characters for this person\. Nothing was saved\.$/],
+    ["STAFF_ROLE_TOO_LONG", /^Use a role of up to 80 characters for this person\. Nothing was saved\.$/],
+    ["STAFF_PHONE_NOT_US", /^Enter a US phone number with its area code for this person, or leave it empty\. Nothing was saved\.$/],
+    ["STAFF_EMAIL_INVALID", /^Enter an email address like name@business\.com for this person, or leave it empty\. Nothing was saved\.$/],
+  ];
+  for (const [code, words] of cases) {
+    const c = caller({ error: { code: "P0001", message: code, details: "2" } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_team", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    const e = err as unknown as { status: number; code: string; member?: number };
+    assertEquals([e.status, e.code, e.member], [400, code, 2], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+  // no detail, or one that isn't a place: the words without a person
+  for (const details of [undefined, "", "x", "-1"]) {
+    const c = caller({ error: { code: "P0001", message: "STAFF_PHONE_NOT_US", details } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_team", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    assertEquals("member" in err, false, String(details));
+  }
+});
+
 Deno.test("a plan's languages and a refused voice say why, from the refusal's detail", async () => {
   const plan = caller({ error: { code: "P0001", message: "PLAN_LANGUAGES", details: JSON.stringify({ allowance: 1, plan_languages: ["en-US"] }) } });
   const e1 = await assertRejects(() => setupSave(plan.client, "setup_save_receptionist", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
