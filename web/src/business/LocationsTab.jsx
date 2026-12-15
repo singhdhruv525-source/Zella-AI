@@ -14,7 +14,7 @@ import { api, useLocationReads } from "./locationsApi";
 import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
   goLiveView, nextStepView, textingWord, weekRows, weekdayIn, readErrorWords, termsOf, cardRows, holdLine, historyCursor, numberRoute, requestsNotice,
-  sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
+  sortCards, waitingView, openNowView, openNowTotal, staffView, callsView, numberModeWord, numberNext, historyRow,
   holdTarget,
 } from "./locations.js";
 import { screenZone } from "../lib/time";
@@ -131,7 +131,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
   const allRead = open.every((l) => reads[l.id]);
   // a card that failed, or came back empty, leaves the totals unknown: never a 0 that leaves a location out (UX-1)
   const cardFailed = open.some((l) => reads[l.id] && (reads[l.id].cardError || !reads[l.id].card));
-  const openNow = Object.values(cardsById).filter((c) => c.status === "active" && c.open_now?.open).length;
+  const openNow = openNowTotal(Object.values(cardsById));
   const waits = Object.values(cardsById).map((c) => waitingView(c.waiting)).filter(Boolean);
   // a location whose count the server didn't send leaves the total unknown, never a short sum (UX-1)
   const waitsKnown = Object.values(cardsById).every((c) => waitingView(c.waiting));
@@ -184,7 +184,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
       {tiles(<>
         <StatCard label="Locations" value={av?.value ?? "Not available"} note={av?.note ?? "Couldn't load"} />
         <StatCard label="Live" value={live} note={[setup ? `${setup} setting up` : "", paused ? `${paused} paused` : ""].filter(Boolean).join(", ") || "All live"} />
-        {!allRead ? <StatCard label="Open now" value="…" note="Loading" /> : cardFailed ? <StatCard label="Open now" value="Not available" note="Couldn't load" />
+        {!allRead ? <StatCard label="Open now" value="…" note="Loading" /> : cardFailed || openNow === null ? <StatCard label="Open now" value="Not available" note={cardFailed ? "Couldn't load" : "Not sent for every location"} />
           : <StatCard label="Open now" value={openNow} note="Each on its own clock" />}
         {!allRead ? <StatCard label="Waiting" value="…" note="Loading" /> : cardFailed || !waitsKnown ? <StatCard label="Waiting" value="Not available" note={cardFailed ? "Couldn't load" : "Not sent for every location"} />
           : <StatCard label="Waiting" value={waitTotal} tone={overdue > 0 ? "danger" : undefined} note={overdue ? `${overdue} overdue` : "Callbacks due and calls needing a person"}>

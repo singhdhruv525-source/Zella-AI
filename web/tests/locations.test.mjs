@@ -953,3 +953,15 @@ test("closeTiles: future bookings are the server's total, not the 500 listed (Co
   assert.equal(closeTiles({ bookings: listed, total_bookings: 742, complete: false }, null, 0).future, 742);
   assert.equal(closeTiles({ bookings: [{ fits: true }] }, null, 0).future, 1);
 });
+
+// CodeAnt on #816 (LocationsTab.jsx:188): the "Open now" total counts each active location the way its card reads it
+// (openNowView: no hours set counts as open), and a location whose open state wasn't sent leaves the total unknown,
+// never a short count (UX-1)
+test("the open now total follows each card and is unknown when one wasn't sent", async () => {
+  const { openNowTotal } = await import("../src/business/locations.js");
+  const card = (status, open_now) => ({ status, open_now });
+  assert.equal(openNowTotal([card("active", { open: true }), card("active", { open: false, reason: "closed" }), card("paused", { open: true })]), 1);
+  assert.equal(openNowTotal([card("active", { open: false, reason: "no_hours_set" })]), 1);
+  assert.equal(openNowTotal([card("active", { open: true }), card("active", undefined)]), null);
+  assert.equal(openNowTotal([]), 0);
+});

@@ -423,6 +423,14 @@ export function resumeDay(iso, tz) {
 }
 
 // open now (zella_location_open_at): open or closed on the location's clock, today's closing or the next opening
+// the "Open now" total: each active location counted as its card reads it (openNowView), and unknown (null) when a
+// location's open state wasn't sent, never a short count (UX-1; CodeAnt on pull request 816)
+export function openNowTotal(cards) {
+  const active = cards.filter((c) => c?.status === "active");
+  if (active.some((c) => !c.open_now)) return null;
+  return active.filter((c) => openNowView(c.open_now)?.open).length;
+}
+
 export function openNowView(o, abbr = "") {
   if (!o) return null;
   const z = abbr ? ` ${abbr}` : "";
