@@ -346,7 +346,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         supabase.from("calls_view").select("id, status, ai_handled, metadata").eq("business_id", id).gte("created_at", iso(cur.start)).lt("created_at", iso(cur.end)).limit(2000),
         supabase.from("calls_view").select("id, status, ai_handled").eq("business_id", id).gte("created_at", iso(prev.start)).lt("created_at", iso(prev.end)).limit(2000),
         // Receptionist activity: the latest calls and AI-handled conversations, whatever the date.
-        supabase.from("calls_view").select("id, status, direction, ai_handled, needs_human, from_number, customer_id, created_at, summary, outcome, metadata").eq("business_id", id)
+        supabase.from("calls_view").select("id, status, answered, direction, ai_handled, needs_human, from_number, customer_id, created_at, summary, outcome, metadata").eq("business_id", id)
           .order("created_at", { ascending: false }).limit(8),
         supabase.from("conversations").select("id, subject, channel, status, last_message_at, customer_id, ai_handled").eq("business_id", id)
           .order("last_message_at", { ascending: false, nullsFirst: false }).limit(8),
@@ -628,7 +628,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                   ? ["sms", "", `Replied by ${x.channel === "email" ? "email" : "text"} to ${who}`, x.subject]
                   : x.status === "missed" ? ["phone_missed", "rose", `Missed call from ${who}`, x.metadata?.followed_up_at ? "Followed up" : "Waiting for a call back"]
                     : x.needs_human ? ["support_agent", "amber", `Handed ${who} to a person`, x.summary]
-                      : !isAnswered(x.status) ? ["call", "", `Call with ${who}: ${callResult(x.status).label.toLowerCase()}`, x.summary || x.outcome] : ["call", "", `${x.ai_handled ? "Answered" : "Call with"} ${who}`, x.summary || x.outcome];
+                      : !isAnswered(x) ? ["call", "", `Call with ${who}: ${callResult(x).label.toLowerCase()}`, x.summary || x.outcome] : ["call", "", `${x.ai_handled ? "Answered" : "Call with"} ${who}`, x.summary || x.outcome];
                 return (
                   <li key={`${x.kind}-${x.id}`}>
                     <span className={`ba-kpi-icon ${tone}`}><Icon name={icon} size="sm" /></span>

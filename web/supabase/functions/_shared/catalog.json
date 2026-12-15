@@ -133,6 +133,7 @@
     "booking.book_anyway_off": "Turned book anyway off",
     "booking.book_anyway_on": "Turned book anyway on",
     "booking.book_anyway_used": "Booked anyway over an existing booking",
+    "business.ai_model_set": "Changed the AI model for this business",
     "business.cancellation_scheduled": "Scheduled cancellation",
     "business.cancellation_undone": "Undid cancellation",
     "business.cancelled": "Business canceled (end of month)",

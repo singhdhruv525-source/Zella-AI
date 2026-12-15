@@ -479,7 +479,12 @@ export default function OwnerDashboard({ onSignOut }) {
           <div className="owner-breadcrumb">
             <span>Platform</span>
             <span>/</span>
-            <strong>{activePage ? (currentItem?.title ?? activePage) : "Page not found"}</strong>
+            {/* a new business being made (approved mock-up): Platform / Businesses / Create a business */}
+            {wizard && !wizard.businessId ? <>
+              <span>Businesses</span>
+              <span>/</span>
+              <strong>Create a business</strong>
+            </> : <strong>{activePage ? (currentItem?.title ?? activePage) : "Page not found"}</strong>}
           </div>
 
           <div className="owner-top-actions">

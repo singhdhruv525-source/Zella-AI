@@ -98,7 +98,10 @@ export function callWhat(r) {
 export function callStatusOf(r) {
   if (!r?.status) return { word: "Not recorded", tone: "neutral" };
   if ((r.status === "completed" || r.status === "answered") && TRANSFERRED.has(r.transfer_status)) return { word: "Transferred", tone: "neutral" };
-  if (r.status === "completed" || r.status === "answered") return { word: "Answered", tone: "success" };
+  // Answered only from the server's flag (D-286, copy/labels.js callResult): "answered" is a call still going, and a
+  // completed call the definition doesn't count is Not answered; one whose flag wasn't read is Ended (UX-1)
+  if (r.status === "answered") return { word: "In progress", tone: "neutral" };
+  if (r.status === "completed") return r.answered === true ? { word: "Answered", tone: "success" } : { word: r.answered === false ? "Not answered" : "Ended", tone: "neutral" };
   if (r.status === "missed") return { word: r.direction === "outbound" ? "No answer" : "Missed", tone: "danger" };
   if (r.status === "failed") return { word: "Failed", tone: "danger" };
   return { word: "In progress", tone: "neutral" };
@@ -172,7 +175,7 @@ export function tabCounts(data) {
 const COUNT_WORDS = { calls: (n) => `${formatCount(n)} in all`, people: (n) => `${formatCount(n)} ${n === 1 ? "member" : "members"}`, support: (n) => `${formatCount(n)} open` };
 export const countWords = (slug, n) => (COUNT_WORDS[slug] ?? ((x) => formatCount(x)))(n);
 
-// ---------------------------------------------------------------- Phone & integrations
+// ---------------------------------------------------------------- Phone and integrations
 const SOURCE_WORDS = { website: "Website form", meta: "Facebook and Instagram", google: "Google" };
 // The connection cards from business_detail's `connections` (sql/zella_connection_state.sql, the one definition of
 // connected, answering and live): the phone number (with the business's own numbers), the voice connection (with the
@@ -247,8 +250,9 @@ export function callDetailView(d, tz = "America/New_York") {
   const opened = d.content && typeof d.content === "object";
   return {
     ...row,
-    // who answered, only for a call that was answered: ai_handled is set on calls no one answered too (CodeAnt on #816)
-    answeredBy: !isAnswered(c.status) ? "Not answered" : c.ai_handled === true ? "The AI receptionist" : c.ai_handled === false ? "A person" : "Not recorded",
+    // who answered, only for a call the server counts as answered (its answered flag, D-286): ai_handled is set on calls no
+    // one answered too (CodeAnt on #816)
+    answeredBy: !isAnswered(c) ? "Not answered" : c.ai_handled === true ? "The AI receptionist" : c.ai_handled === false ? "A person" : "Not recorded",
     transfer: c.transfer_status ? humanize(c.transfer_status) : "No transfer",
     summary: opened && typeof d.content.summary === "string" && d.content.summary.trim() ? d.content.summary.trim() : null,
     canOpenSummary: !opened && d.content_allowed === true && c.has_transcript === true,

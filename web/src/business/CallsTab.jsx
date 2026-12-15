@@ -114,7 +114,7 @@ export default function CallsTab({ data, b, businessId, setTab }) {
         : wentLive(b)
           ? <EmptyBlock icon="call" title="No calls in the last year">Calls show here as callers ring. Older ones are in AI and phone.</EmptyBlock>
           : <EmptyBlock icon="call" title="No calls yet"
-              action={<Button type="button" variant="outline" onClick={() => setTab("phone")}>Go to Phone & integrations</Button>}>
+              action={<Button type="button" variant="outline" onClick={() => setTab("phone")}>Go to Phone and integrations</Button>}>
               Calls appear here once the phone number and the AI receptionist are connected and the business goes live.
             </EmptyBlock>)}
       {state === "ready" && (

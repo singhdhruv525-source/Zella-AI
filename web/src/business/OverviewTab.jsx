@@ -392,7 +392,7 @@ export default function OverviewTab({ data, b, isCancelled, onOpenSetup, busines
           <AlertsCard alerts={data.alerts} />
           <NotesCard businessId={businessId} reloadWith={data} />
         </div>
-        {/* the business's numbers are in the header and on Phone & integrations; its size is an admin setting, kept in
+        {/* the business's numbers are in the header and on Phone and integrations; its size is an admin setting, kept in
             Details (owner-approved density, compare/differences.md 13 Dec 2026) */}
         <Details title="Details" note="Business size">
           <BusinessSizeCard businessId={businessId} size={b.business_size} onSaved={load} canEdit={canManage} />

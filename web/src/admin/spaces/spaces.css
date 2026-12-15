@@ -205,7 +205,7 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 /* not sticky (the review, I3): a tall document would push Verify below the fold; the decision bar stays in view instead */
 .sp-docpanel { position: relative; top: auto; overflow: visible; display: grid; gap: 14px; padding: 16px 20px 20px; }
 .sp-doc-head h2:focus { outline: none; }
-.sp-doc-head h2:focus-visible { outline: 2px solid var(--zella-primary-border); outline-offset: 2px; border-radius: 4px; }
+.sp-doc-head h2:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; border-radius: 4px; }
 .sp-doc-head h2 { margin: 6px 0 2px; font-size: 22px; letter-spacing: -0.02em; color: var(--text-primary); }
 .sp-doc-head p { margin: 0; }
 .sp-doc-view { display: grid; place-items: center; min-height: 220px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface-alt); }

@@ -209,7 +209,7 @@ test("stat cards: before live owner, plan, number and calls; after live calls in
   assert.deepEqual(setupTiles({}).map((t) => t.label), ["Owner", "Plan", "Phone number", "Calls"]);
   // the owner-approved density (compare/differences.md, 13 Dec 2026): the 30 day figures come from a real read of the
   // calls (zella_admin_calls, last 30 days, up to 100 rows); the plan card is dropped (Plan and usage says it)
-  const calls30 = { loading: false, data: { total: 4, rows: [{ status: "completed", ai_handled: true }, { status: "completed", ai_handled: true }, { status: "completed", ai_handled: false }, { status: "answered", ai_handled: true }] } };
+  const calls30 = { loading: false, data: { total: 4, rows: [{ status: "completed", ai_handled: true, answered: true }, { status: "completed", ai_handled: true, answered: true }, { status: "completed", ai_handled: false, answered: true }, { status: "answered", ai_handled: true, answered: true }] } };
   const data = { callCount: 128, tickets: [{ status: "open" }, { status: "in_progress" }, { status: "resolved" }], alerts: { available: true, count: 0, rows: [] }, plan: { available: true, plan: null } };
   const live = liveTiles(data, calls30);
   assert.deepEqual(live.map((t) => [t.label, t.value]), [["Calls, last 30 days", "4"], ["Answered by the AI", "3"], ["Open support tickets", "2"], ["Open alerts", "0"]]);
@@ -308,7 +308,7 @@ test("CodeAnt on #804: the mock-up's needs-action dot is said in the tab's name,
   const m = src("dev/KitBusinessProfile.jsx");
   assert.doesNotMatch(m, /needs action/);
   assert.match(m, /aria-label=\{n === "!" \? `\$\{t\}, \$\{hint\}` : undefined\}/);
-  for (const [tab, hint] of [["AI receptionist", "Not set up"], ["Phone & integrations", "No number"], ["People", "No owner"]]) assert.ok(m.includes(`["${tab}", "!", "${hint}"]`), tab);
+  for (const [tab, hint] of [["AI receptionist", "Not set up"], ["Phone and integrations", "No number"], ["People", "No owner"]]) assert.ok(m.includes(`["${tab}", "!", "${hint}"]`), tab);
   assert.match(m, /tw:bg-\[var\(--zella-warning\)\]" aria-hidden="true" \/>/);
 });
 
@@ -472,7 +472,9 @@ test("CodeAnt on #816: Answered by the AI counts only answered calls, never one 
   // zella_record_call_status creates a call as ringing with ai_handled true, before anyone answers
   const read = (rows) => ({ data: { rows, total: rows.length } });
   const tile = (rows) => liveTiles({}, read(rows))[1];
-  const v = tile([{ status: "completed", ai_handled: true }, { status: "answered", ai_handled: true }, { status: "ringing", ai_handled: true }, { status: "missed", ai_handled: true }, { status: "completed", ai_handled: false }]);
+  const v = tile([{ status: "completed", ai_handled: true, answered: true }, { status: "answered", ai_handled: true, answered: true }, { status: "ringing", ai_handled: true, answered: false }, { status: "missed", ai_handled: true, answered: false }, { status: "completed", ai_handled: false, answered: true }]);
   assert.equal(v.value, "2");
   assert.equal(v.note, "40% of calls");
+  // only the server's answered flag counts (D-286): a completed call without it, or one it doesn't count, never does
+  assert.equal(tile([{ status: "completed", ai_handled: true }, { status: "completed", ai_handled: true, answered: false }]).value, "0");
 });

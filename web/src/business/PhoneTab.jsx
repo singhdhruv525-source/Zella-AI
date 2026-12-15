@@ -1,4 +1,4 @@
-// One business's page, Phone & integrations tab, in the kit's layout (owner-approved mock-ups KitBusinessTabs2.jsx and
+// One business's page, Phone and integrations tab, in the kit's layout (owner-approved mock-ups KitBusinessTabs2.jsx and
 // KitBusinessSetupTabs.jsx): one card per connection with its state in a word and its action, as the mock-up: the phone
 // number (with the business's own numbers, the fallback number and Assign a number), the voice connection (with the last
 // call it answered), the calendar and the lead sources. Before live a strip says what the server's go live checks still
@@ -16,6 +16,7 @@ import { Icon } from "@/Icon";
 import { label } from "./shared";
 import { Details, Facts, Notice, Section, ToDo } from "./kit";
 import { connectionCards, connectionProblems, sectionTodo, wentLive } from "./sectionKit.js";
+import NumberOrderPanel from "../wizard/NumberOrderPanel";
 
 // The one definition of connected, answering and live (sql/zella_connection_state.sql, docs/PRODUCT.md §9.1), the same
 // the Overview, AI receptionists and Integrations pages read: business_detail's `connections`, as one card each
@@ -58,7 +59,7 @@ export default function PhoneTab({ data, b, setupData, phone, esc, can, business
   const problems = connectionProblems(data.connections) ?? 0;
   // the server refuses a canceled (BUSINESS_CLOSED) or suspended (BUSINESS_NOT_AVAILABLE) business, so no button for one
   const canAssign = Boolean(can?.("telephony.manage")) && !b?.cancelled_at && !b?.suspended_at;
-  // every card has its action, as the mock-up: once setup is finished, the Phone & integrations step (a live business
+  // every card has its action, as the mock-up: once setup is finished, the Phone and integrations step (a live business
   // confirms first); before, setup resumes where it is; Assign a number for admins who manage numbers
   const action = (c) => {
     if (!["phone", "calendar", "leads", "voice"].includes(c.key)) return null;
@@ -82,6 +83,13 @@ export default function PhoneTab({ data, b, setupData, phone, esc, can, business
       )}
       <ConnectionsCard connections={data.connections} numbers={data.numbers} calendar={setupData.integrations?.calendar}
         fallback={esc ? esc.fallback_number ?? "" : undefined} action={action} />
+      {/* the business's own Zella Voice number: picked, approved by a second owner, bought and assigned (owner, 14 Dec 2026) */}
+      {data.numbers?.available && (
+        <Section title="Zella Voice number" description="Asked for here; a second Zella Voice owner approves every purchase.">
+          <NumberOrderPanel businessId={businessId} areaCode={phone?.area_code ?? ""} numbers={data.numbers.rows}
+            forwarding={phone?.mode === "call_forwarding" || phone?.mode === "existing_number"} />
+        </Section>
+      )}
       {esc && !data.numbers && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Fallback number, where calls go when the AI receptionist can't take them: {esc.fallback_number || "not set"}.</p>}
 
       {(setupData.integrations || data.integrations.length > 0) && (

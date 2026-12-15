@@ -573,7 +573,10 @@ function Cancellation({ w }) {
   if (w.cancelled_at) return <Card title="Your plan has ended" sub="Contact Zella Voice support to start again." />;
   return (
     <>
-      <Card title="Cancel your plan" sub="Your workspace and AI receptionist keep working until the end of the paid period. Your records are kept for 90 days afterwards so you can export them or come back.">
+      {/* 30 days: the owner's set period (D-291), the cancelled_business policy row and retention_days in
+          sql/zella_retention_30_days.sql. Changing that period needs the owner and changes these words in the same pull
+          request; web/tests/retentionPeriods.test.mjs holds the words, tests/retention_30_days the database. */}
+      <Card title="Cancel your plan" sub="Your workspace and AI receptionist keep working until the end of the paid period. Your records are kept for 30 days afterwards so you can export them or come back.">
         <Banner tone="success">{done}</Banner>
         {w.cancel_at ? <Facts rows={[["Scheduled to end", when(w.cancel_at)]]} /> : w.role === "owner"
           ? <button type="button" className="zs-btn danger-outline" onClick={() => setOpen(true)}>Request cancellation</button>
@@ -894,10 +897,16 @@ function SystemStatus({ w }) {
 function Privacy({ w, onOpenPerson, onNotice }) {
   return (
     <>
+      {/* Recordings 30 days (longer on a plan or add-on that keeps them: zella_recording_period_days in
+          sql/zella_vapi_recording_30_days.sql), transcripts 90 days, a canceled business 30 days: the owner's set periods
+          (D-291), the call_recordings, call_transcripts and cancelled_business policy rows in sql/zella_retention_30_days.sql. Changing
+          one needs the owner and changes these words in the same pull request; web/tests/retentionPeriods.test.mjs holds
+          the words, tests/retention_30_days the database. */}
       <Card title="Your data">
         <Facts rows={[["Recordings and transcripts", "Managers and above"], ["Customer data requests", "Logged and handled below, within 30 days"], ["Erasing a customer", "Needs a second owner or admin when you have two"],
-          ["Call recordings and transcripts", "Kept 90 days after the call, then deleted automatically once Zella Voice switches automatic deletion on (after legal review)"],
-          ["If you cancel", "Records kept 90 days, then the Zella Voice team removes them"],
+          ["Call recordings", "Kept 30 days after the call, or longer if your plan or add-on keeps them (90 days on Apex, 1 year on Custom or with longer storage). After that you can no longer play them here, and they are deleted from Zella Voice and from our phone provider once Zella Voice switches automatic deletion on (after legal review)"],
+          ["Call transcripts", "Kept 90 days after the call, then deleted automatically once Zella Voice switches automatic deletion on (after legal review)"],
+          ["If you cancel", "Records kept 30 days after you cancel, then scheduled for deletion."],
           ["If you delete your account", "Frozen at once, then deleted 30 days after Zella Voice confirms, unless you cancel"]]} />
       </Card>
       {roleIn(w, DATA_RIGHTS_ROLES) ? <DataRightsList workspace={w} onOpenPerson={onOpenPerson} onNotice={onNotice} /> : <p className="zs-muted">Managers and above handle customer data requests.</p>}

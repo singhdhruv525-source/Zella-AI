@@ -28,7 +28,7 @@ export function numberTile(data) {
   if (!n) return { label: "Phone number", value: "Not available", note: "" };
   if (!n.available) return { label: "Phone number", value: "Not available", note: "Couldn't be read" };
   const rows = Array.isArray(n.rows) ? n.rows : [];
-  if (!rows.length) return { label: "Phone number", value: "None yet", note: "Assign one on Phone & integrations", tone: "warning" };
+  if (!rows.length) return { label: "Phone number", value: "None yet", note: "Assign one on Phone and integrations", tone: "warning" };
   return { label: "Phone number", value: rows[0].e164, note: rows.length > 1 ? `and ${rows.length - 1} more` : words(rows[0].status) };
 }
 
@@ -93,8 +93,9 @@ export function answeredTile(read) {
   const rows = read?.data?.rows, total = Number(read?.data?.total);
   if (!read || read.error || !Array.isArray(rows) || !Number.isFinite(total)) return { label, value: read?.loading ? "Loading…" : "Not available", note: "" };
   if (rows.length < total) return { label, value: "Not available", note: "Over 100 calls, see AI and phone" };
-  // answered calls only: a call is created ringing with ai_handled true, before anyone answers (CodeAnt on #816)
-  const n = rows.filter((r) => r?.ai_handled === true && isAnswered(r?.status)).length;
+  // answered calls only, by the server's answered flag (D-286): a call is created ringing with ai_handled true, before
+  // anyone answers (CodeAnt on #816)
+  const n = rows.filter((r) => r?.ai_handled === true && isAnswered(r)).length;
   return { label, value: n.toLocaleString("en-US"), note: total ? `${Math.round((100 * n) / total)}% of calls` : "No calls in the last 30 days" };
 }
 export const liveTiles = (data, calls30) => [calls30Tile(data, calls30), answeredTile(calls30), ticketsTile(data), alertsTile(data)];

@@ -1,4 +1,4 @@
-import { assistantReply, authHeaders, CANT_TAKE, CLOSED_MESSAGE, FORWARD_MESSAGE, brainInvalidReply, brainToolReply, FAILED, plan, toolResult, transferReply, UNSUPPORTED, unsupported } from "./logic.ts";
+import { assistantReply, optOutCall, OPTOUT_FAILED, authHeaders, CANT_TAKE, CLOSED_MESSAGE, FORWARD_MESSAGE, brainInvalidReply, brainToolReply, FAILED, plan, toolResult, transferReply, UNSUPPORTED, unsupported } from "./logic.ts";
 import { eventTime, planCallEvent } from "../_shared/vapi-call-events.js";
 
 function eq(a: unknown, b: unknown, m: string) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(m + ": " + JSON.stringify(a) + " !== " + JSON.stringify(b)); }
@@ -85,6 +85,21 @@ Deno.test("end-of-call-report: Vapi's artifact and analysis fields, real duratio
   eq([p.record.p_seconds, p.record.p_transcript, p.record.p_recording_url, p.record.p_summary], [125, "AI: Hi", "https://r.example/x.wav", "Asked about prices."], "fields");
   const noTimes = planCallEvent({ ...rep, startedAt: undefined, endedAt: undefined });
   eq(noTimes.inbound?.p_seconds, null, "no times: duration left empty, not 0");
+});
+Deno.test("end-of-call-report: whether the caller spoke, from the provider's message list, as a boolean only (D-286)", () => {
+  const rep = (artifact: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    planCallEvent({ type: "end-of-call-report", endedReason: "customer-ended-call", durationSeconds: 65, artifact, call: callObj, ...extra }).inbound ?? {};
+  const said = { role: "user", message: "Do you open on Saturday?", time: 1, endTime: 2, secondsFromStart: 4 };
+  const bot = { role: "bot", message: "Thank you for calling. How can I help you?", time: 0, endTime: 1, secondsFromStart: 0 };
+  eq(rep({ messages: [bot, said] }).p_caller_spoke, true, "a caller turn with words");
+  eq(rep({ messages: [bot, { role: "bot", message: "Are you still there?" }] }).p_caller_spoke, false, "silent caller: turns, none from the caller");
+  eq(rep({ messages: [bot, { role: "user", message: "   " }] }).p_caller_spoke, false, "a blank caller turn is not speech");
+  eq(rep({ messagesOpenAIFormatted: [{ role: "assistant", content: "Hi" }, { role: "user", content: "Hello" }] }).p_caller_spoke, true, "OpenAI-formatted list");
+  eq(rep({ transcript: "AI: Hi\nUser: Hello" }).p_caller_spoke, null, "no message list: unknown (the transcript is not parsed)");
+  eq(rep({}, { call: { ...callObj, artifact: { messages: [bot, said] } } }).p_caller_spoke, true, "the call object's artifact");
+  eq(rep({ messages: [] }).p_caller_spoke, null, "an empty list: unknown");
+  const out = JSON.stringify(rep({ messages: [bot, said] }));
+  if (out.includes("Saturday") || out.includes("How can I help")) throw new Error("message words must never leave the parser");
 });
 Deno.test("end-of-call-report for a callback Zella Voice placed: outcome from the real call length", () => {
   const cb = (extra: Record<string, unknown>) => planCallEvent({ type: "end-of-call-report", endedReason: "customer-ended-call",
@@ -217,4 +232,30 @@ Deno.test("a refused request is counted with names only, and a failing count nev
   const at = src.indexOf("recordRefusal(");
   const ret = src.indexOf('return respond({ error: "Unauthorized" }, 401', at);
   if (at < 0 || ret < 0 || /await\s+recordRefusal|await[^\n]*zella_vapi_refusal_record/.test(src)) throw new Error("the refusal is recorded without await, right before the 401");
+});
+
+// owner, 14 Dec 2026 (option a, D-294): the caller asks not to be recorded; sql/zella_recording_per_plan.sql
+Deno.test("do_not_record is planned for the verified call, with nothing taken from the model's arguments", () => {
+  const p = plan(toolMsg([{ id: "tc1", name: "do_not_record", arguments: { call_id: "someone-else", business_id: "x" } }]));
+  if (p.kind !== "tools") throw new Error("not tools");
+  eq([p.calls[0].kind, p.calls[0].args], ["optout", {}], "planned as an opt out, arguments dropped");
+  eq(p.providerCallId, "call-1", "the call id comes from the signed message");
+});
+Deno.test("do_not_record marks only a call it can verify", async () => {
+  const seen: unknown[] = [];
+  const rpc = (fn: string, a: Record<string, unknown>) => { seen.push([fn, a]); return Promise.resolve({ data: { ok: true, status: "noted", say: "Noted. Tell the caller." }, error: null }); };
+  // no call id or no business for the number: refused, the database is not asked
+  for (const [callId, biz] of [[null, BIZ], ["call-1", null], ["", BIZ]] as const) {
+    const r = await optOutCall(rpc, callId, biz, "tc1");
+    eq([r.name, r.toolCallId, r.error], ["do_not_record", "tc1", OPTOUT_FAILED], "refused " + callId + "/" + biz);
+  }
+  eq(seen, [], "nothing asked");
+  const ok = await optOutCall(rpc, "call-1", BIZ, "tc2");
+  eq(seen, [["zella_call_recording_optout", { p_provider_call_id: "call-1", p_business_id: BIZ }]], "bound to the verified call and business");
+  eq(parse(ok), { status: "noted", instruction: "Noted. Tell the caller." }, "the instruction");
+  // the database refuses (not this business's call), fails, or is unreachable: the receptionist says so honestly
+  const refused = await optOutCall(() => Promise.resolve({ data: { ok: false, status: "not_verified", say: "This could not be noted." }, error: null }), "call-1", BIZ, "tc3");
+  eq(refused.error, "This could not be noted.", "database refusal");
+  const down = await optOutCall(() => Promise.resolve({ data: null, error: { message: "unreachable" } }), "call-1", BIZ, "tc4");
+  eq(down.error, OPTOUT_FAILED, "failure");
 });

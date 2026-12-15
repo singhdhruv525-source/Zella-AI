@@ -31,6 +31,9 @@
   --input: var(--zella-border-strong);
   --ring: var(--zella-primary);
   --radius: var(--zella-radius-md);
+  /* the Zella Voice palette: coral marks what is selected or on; midnight (--primary) is for actions */
+  --selected: var(--zella-live);
+  --selected-soft: var(--zella-primary-soft);
   --sidebar: var(--zella-sidebar);
   --sidebar-foreground: var(--zella-text);
   --sidebar-primary: var(--zella-primary);
@@ -63,6 +66,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-selected: var(--selected);
+  --color-selected-soft: var(--selected-soft);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -71,10 +76,11 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* corners are Zella Voice tokens (controls 10px, cards 14px), not sums from --radius */
+  --radius-sm: var(--zella-radius-note);
+  --radius-md: var(--zella-radius-control);
+  --radius-lg: var(--zella-radius-md);
+  --radius-xl: var(--zella-radius-lg);
   --font-sans: var(--zella-font);
   /* The app's root font size is 14px, so rem-based sizes would shrink. Pin spacing and use our type scale. */
   --spacing: 4px;

@@ -228,8 +228,9 @@ Notes:
   the provider), `verified`, `try_again` (a document was rejected: `review_note` says why; upload a new copy),
   `in_review` (the allowed attempts are used up: Zella Voice reviews it by hand, no upload). Labels: Documents
   needed, Checking, Verified, Try again, In review.
-- `identity.upload_kinds` lists the document kinds the owner may upload now (`owner_identity`,
-  `business_registration`); empty unless `can_upload`.
+- `identity.upload_kinds` lists the document kinds the owner may upload now: `owner_identity` only since
+  `sql/zella_photo_id_only.sql` (D-296; a business registration is optional and nothing waits for it); empty unless
+  `can_upload`.
 - `plan.available` is false when no plan is saved (then `current` is `null`). `estimate` and margin warnings are never
   sent to the owner.
 - `payment.status`: `locked` (reason `identity_first`: identity isn't verified yet, so checkout can't open),

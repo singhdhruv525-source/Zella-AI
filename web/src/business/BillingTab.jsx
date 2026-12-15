@@ -40,7 +40,7 @@ import {
 const TONES = new Set(["success", "warning", "danger", "info", "neutral"]);
 const badge = (t) => (TONES.has(t) ? t : t === "good" ? "success" : t === "bad" ? "danger" : "neutral");
 
-// Change plan opens the setup wizard's Plan & pricing step; a business on Stripe gets the owner verified phone change (D-290)
+// Change plan opens the setup wizard's Plan and pricing step; a business on Stripe gets the owner verified phone change (D-290)
 function PlanAction({ businessId, edit, hasPlan, zone, choose = null }) {
   const [info, setInfo] = useState(null);
   const [attempt, setAttempt] = useState(0);

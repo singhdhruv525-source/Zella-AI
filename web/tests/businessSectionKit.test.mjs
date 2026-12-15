@@ -51,7 +51,7 @@ test("a section's to do strip comes only from the server's checks; none sent is 
 // ---------------------------------------------------------------- Calls
 test("Calls rows: when, direction, what happened, status and length; never a caller's number, masked or not", () => {
   const now = Date.parse("2026-12-13T20:00:00Z");
-  const rows = callRows([{ id: "c1", created_at: "2026-12-13T15:42:00Z", direction: "inbound", status: "completed", outcome: "booked", duration_seconds: 185,
+  const rows = callRows([{ id: "c1", created_at: "2026-12-13T15:42:00Z", direction: "inbound", status: "completed", answered: true, outcome: "booked", duration_seconds: 185,
     caller: "+1 *** *** 0100", number: "+15555550100", from_number: "+15555550101" }], "America/New_York", now);
   assert.equal(rows.length, 1);
   const r = rows[0];
@@ -120,7 +120,7 @@ test("the tab row carries a count only where one was sent, in the tab's accessib
   assert.doesNotMatch(header, /tw:bg-primary tw:text-primary-foreground/);
 });
 
-// ---------------------------------------------------------------- Phone & integrations
+// ---------------------------------------------------------------- Phone and integrations
 test("connection cards: phone number (with the numbers), voice (with the last call), calendar and lead sources", () => {
   const state = { business_state: "active", phone: false, phone_numbers: 0, vapi_linked: false, receptionist: "none", answering: false, calendar: false,
     leads: true, lead_sources: ["website", "google"], problems: 0, live: false };
@@ -173,7 +173,7 @@ test("Calls tab: loading, error with Try again, and an empty list each look diff
   assert.match(tab, /wentLive\(b\)/);
   assert.match(tab, /No calls in the last year/);
   assert.match(tab, /Calls appear here once the phone number and the AI receptionist are connected and the business goes live\./);
-  assert.match(tab, /onClick=\{\(\) => setTab\("phone"\)\}>Go to Phone & integrations<\/Button>/);
+  assert.match(tab, /onClick=\{\(\) => setTab\("phone"\)\}>Go to Phone and integrations<\/Button>/);
   // the description counts what the read found, never "recorded", and never a number that didn't load
   assert.doesNotMatch(tab, /recorded in all/);
   assert.match(tab, /<Pager view=\{pagerView\(list\.data\?\.total, offset, CALLS_PAGE\)\}/);
@@ -280,7 +280,7 @@ test("AI receptionist tab: the kit's Settings layout, Edit in setup on each card
   assert.doesNotMatch(cards + tab, /owner-secondary-button|owner-table|className="op-/);
 });
 
-// ---------------------------------------------------------------- Phone & integrations tab
+// ---------------------------------------------------------------- Phone and integrations tab
 test("Phone tab: connection cards from the one definition, the strip before live, attention after, same actions and gates", () => {
   const tab = src("business/PhoneTab.jsx");
   assert.match(tab, /const cards = connectionCards\(connections, \{ numbers: numbers\?\.available \? numbers\.rows : \[\], calendar \}\);/);
@@ -288,7 +288,7 @@ test("Phone tab: connection cards from the one definition, the strip before live
   assert.match(tab, /canManage && !isCancelled && !b\?\.suspended_at && !setupDone && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => onOpenSetup\(b\.id\)\}>Continue setup<\/Button>/);
   // after live: connections the server counts as disconnected or in error lead the tab
   assert.match(tab, /wentLive\(b\) && problems > 0 && \(/);
-  // a card's action opens the setup step that changes it (Phone & integrations), only where edit allows it
+  // a card's action opens the setup step that changes it (Phone and integrations), only where edit allows it
   assert.match(tab, /edit\("integrations", c\.ok \? "Manage" : c\.key === "phone" \? "Set up" : "Connect", true\)/);
   // before setup is finished, the same cards resume setup (owner-approved mock-up: an action on every card)
   assert.match(tab, /onClick=\{\(\) => onOpenSetup\(b\.id\)\}>\{c\.key === "phone" \? "Set up" : "Connect"\}<\/Button>/);
@@ -540,7 +540,7 @@ test("Calls tab: the tabs send p_filter; without #805 they hide and the plain li
 });
 
 test("Call detail view: when, direction, what happened, status, length and an opened summary; never a caller number", () => {
-  const d = { call: { id: "c1", direction: "inbound", status: "completed", outcome: "booked", duration_seconds: 125, started_at: "2026-12-13T15:00:00Z",
+  const d = { call: { id: "c1", direction: "inbound", status: "completed", answered: true, outcome: "booked", duration_seconds: 125, started_at: "2026-12-13T15:00:00Z",
     created_at: "2026-12-13T15:01:00Z", from: "+1 *** *** 0101", to: "+1 *** *** 0100", number: "+15555550100", ai_handled: true, transfer_status: "completed" },
   content_allowed: true, content: { summary: "Booked a drain cleaning for Friday.", transcript: "..." } };
   const v = callDetailView(d);
@@ -598,7 +598,11 @@ test("call words like the mock-up: relative day in the business's zone, sentence
   assert.equal(callWhat({ outcome: "resolved", transfer_status: "connected" }), "Transferred to a person");
   assert.equal(callWhat({ outcome: "other", status: "missed" }), "Missed call");
   assert.equal(callWhat({ outcome: null, status: "completed" }), "No outcome recorded");
-  assert.deepEqual(callStatusOf({ status: "completed" }), { word: "Answered", tone: "success" });
+  // Answered only from the server's flag (D-286): a completed call without it is Ended, never Answered (UX-1)
+  assert.deepEqual(callStatusOf({ status: "completed", answered: true }), { word: "Answered", tone: "success" });
+  assert.deepEqual(callStatusOf({ status: "completed", answered: false }), { word: "Not answered", tone: "neutral" });
+  assert.deepEqual(callStatusOf({ status: "completed" }), { word: "Ended", tone: "neutral" });
+  assert.deepEqual(callStatusOf({ status: "answered" }), { word: "In progress", tone: "neutral" });
   assert.deepEqual(callStatusOf({ status: "completed", transfer_status: "connected" }), { word: "Transferred", tone: "neutral" });
   assert.deepEqual(callStatusOf({ status: "missed" }), { word: "Missed", tone: "danger" });
   assert.deepEqual(callStatusOf({ status: "missed", direction: "outbound" }), { word: "No answer", tone: "danger" });
@@ -695,7 +699,7 @@ test("AI receptionist density: six sections and Details, hours in one sentence, 
   assert.match(tab, /\["Service area", kb\.service_area, true\]/);
   assert.doesNotMatch(tab, /DAYS\.map/);
   // Call routing, What callers get, Languages and Voice in one Details fold
-  assert.match(tab, /<Details title="Details" note="Call routing, what callers get, languages and voice" lazy>/);
+  assert.match(tab, /<Details title="Details" note="Call routing, what callers get, languages, voice and the AI model" lazy>/);
   assert.match(tab, /\{ id: "bd-rc-details", icon: "tune", label: "Details" \}/);
   // before live, empty Services and Policies wait until there is something to show
   assert.match(tab, /const showServices = !before \|\| Boolean\(kb\.services\?\.length\);/);
@@ -974,7 +978,7 @@ test("Needs attention: when a read failed, the heading never says the items are 
 
 test("AI receptionist: the note says languages and voice are saved here, the rest in setup (CodeAnt on #816)", () => {
   const t = src("business/ReceptionistTab.jsx");
-  assert.match(t, /note="Languages and voice are saved here; the rest is changed in setup\. Changes reach the next call\."/);
+  assert.match(t, /note="Languages, voice and the AI model are saved here; the rest is changed in setup\. Changes reach the next call\."/);
 });
 
 test("Support tab: a picked ticket that a refresh drops is let go, so it never reopens on its own later (CodeAnt on #816)", () => {
@@ -989,7 +993,7 @@ test("Phone tab: Assign a number only for a business the server would assign to,
 
 test("AI receptionist: Details reads languages and voice only once opened (CodeAnt on #816)", () => {
   const t = src("business/ReceptionistTab.jsx");
-  assert.match(t, /<Details title="Details" note="Call routing, what callers get, languages and voice" lazy>/);
+  assert.match(t, /<Details title="Details" note="Call routing, what callers get, languages, voice and the AI model" lazy>/);
 });
 
 test("Locations: a field the server didn't send reads Not available, never Not set or endless loading (CodeAnt on #816)", () => {
@@ -1074,8 +1078,11 @@ test("Call detail: a missed or failed call is never said to be answered, whateve
       assert.equal(callDetailView({ call: { ...base, status, ai_handled: ai } }).answeredBy, "Not answered", `${status} ${ai}`);
     }
   }
-  assert.equal(callDetailView({ call: { ...base, status: "answered", ai_handled: false } }).answeredBy, "A person");
-  assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true } }).answeredBy, "The AI receptionist");
+  assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: false, answered: true } }).answeredBy, "A person");
+  assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true, answered: true } }).answeredBy, "The AI receptionist");
+  // only the server's answered flag says answered (D-286): without it, or when it says no, the call is Not answered
+  assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true } }).answeredBy, "Not answered");
+  assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true, answered: false } }).answeredBy, "Not answered");
 });
 
 test("Locations: a location shows its active number, not an older paused one (CodeAnt on #816)", () => {
@@ -1102,4 +1109,12 @@ test("Record types: a failed reload after loading turns editing off and says so,
   assert.match(card, /disabled=\{!canEdit \|\| saving \|\| stale\} onChange=/);
   assert.match(card, /<SaveBar dirty=\{dirty && !stale\} saving=\{saving\} label="Save record types"/);
   assert.match(card, /async function save\(\) \{\n\s+if \(stale\) return;/);
+});
+
+test("main's #837 cards kept in the kit layout: the AI model in the receptionist's Details, the number order on Phone and integrations", () => {
+  const r = src("business/ReceptionistTab.jsx");
+  assert.match(r, /<div id="bd-rc-model" className="zs ao-embed tw:min-w-0"><ModelCard businessId=\{businessId\} \/><\/div>/);
+  const p = src("business/PhoneTab.jsx");
+  assert.match(p, /<Section title="Zella Voice number" description="Asked for here; a second Zella Voice owner approves every purchase\.">/);
+  assert.match(p, /<NumberOrderPanel businessId=\{businessId\} areaCode=\{phone\?\.area_code \?\? ""\} numbers=\{data\.numbers\.rows\}/);
 });

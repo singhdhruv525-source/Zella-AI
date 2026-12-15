@@ -3,7 +3,8 @@
 // changed in setup (Edit in setup opens the step; a live business confirms first). Before live a strip says what the
 // server's go live checks still want here, and a missing value is a "Not set" badge. Languages are set here by the
 // Zella Voice team (LanguagesCard); the voice list follows them, so it reloads after a language save. The page shell
-// passes what it worked out from business_detail.
+// passes what it worked out from business_detail. The AI model card (ModelCard) is the business's own model, chosen by a
+// Zella Voice owner (owner, 14 Dec 2026, D-295); it sits in Details with the languages and voice.
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -11,6 +12,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { VoicePanel } from "../settings/VoicePanel";
 import { LanguagesCard } from "./LanguagesCard";
+import { ModelCard } from "./ModelCard";
 import { CallersGetCard, RoutingCard } from "./ReceptionistCards";
 import { label, POLICY_LABELS } from "./shared";
 import { formatPhone } from "../lib/format.js";
@@ -43,7 +45,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
         <ToDo todo={sectionTodo(checks, "receptionist")}
           action={canManage && !isCancelled && !b?.suspended_at && !setupDone && <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id)}>Continue setup</Button>} />
       )}
-      <SettingsLayout sections={sections} label="AI receptionist sections" note="Languages and voice are saved here; the rest is changed in setup. Changes reach the next call.">
+      <SettingsLayout sections={sections} label="AI receptionist sections" note="Languages, voice and the AI model are saved here; the rest is changed in setup. Changes reach the next call.">
         <Section id="bd-rc-identity" title="Identity and voice" description="How the AI receptionist introduces itself." action={edit("receptionist", "Edit in setup", true)}>
           <Facts missingBadge={before} rows={[
             ["Status", <StatusBadge key="status" tone={r.status === "active" ? "success" : "neutral"}>{r.status === "active" ? "Live" : r.status === "missing" ? "Not set up" : "Off, not connected"}</StatusBadge>],
@@ -128,11 +130,13 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
         {/* what the section keeps but doesn't lead with: routing and delivery diagnostics, and the language and voice
             panels the business's own Settings use too (ARC-7), folded (owner-approved density, 13 Dec 2026) */}
         <div id="bd-rc-details" tabIndex={-1} className="tw:min-w-0 tw:scroll-mt-4 tw:outline-none">
-          <Details title="Details" note="Call routing, what callers get, languages and voice" lazy>
+          <Details title="Details" note="Call routing, what callers get, languages, voice and the AI model" lazy>
             <RoutingCard routing={data?.routing} />
             <CallersGetCard deliveries={data?.deliveries} />
             <div id="bd-rc-languages" className="tw:min-w-0"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>
             <div id="bd-rc-voice" className="tw:min-w-0"><VoicePanel key={languagesSaved} businessId={businessId} /></div>
+            {/* the AI model card keeps the settings look it shares with Create a business, step 4 (zs) */}
+            <div id="bd-rc-model" className="zs ao-embed tw:min-w-0"><ModelCard businessId={businessId} /></div>
           </Details>
         </div>
       </SettingsLayout>

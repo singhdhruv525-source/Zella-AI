@@ -31,7 +31,7 @@ test("Overview: five numbers lead somewhere, each only when the admin may open t
 
 test("Phone tab: the Connections card reads business_detail's connections, says when it isn't available", () => {
   const tab = src("business/PhoneTab.jsx");
-  // edit: each kit connection card's action opens the Phone & integrations setup step (owner-approved mock-up, 13 Dec 2026)
+  // edit: each kit connection card's action opens the Phone and integrations setup step (owner-approved mock-up, 13 Dec 2026)
   // the density pass (13 Dec 2026): the cards also take the business's numbers and the card actions come from the tab
   assert.match(tab, /<ConnectionsCard connections=\{data\.connections\} numbers=\{data\.numbers\}/);
   // a missing connections answer (an older server) shows the unavailable card, never nothing
