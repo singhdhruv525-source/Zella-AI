@@ -110,7 +110,7 @@ function Recordings({ plan }) {
           {days ? <StatusBadge tone="success">Included in {name}, kept {days} days</StatusBadge> : <StatusBadge tone="neutral">$19 a month on {name}</StatusBadge>}
           <StatusBadge tone="neutral">Off</StatusBadge>
         </ItemTitle>
-        <ItemDescription className="tw:line-clamp-none">Recording stays off until counsel approves the wording callers hear and deletion at the voice provider is switched on. It is switched on in the Recording policy panel on the AI receptionist step.</ItemDescription>
+        <ItemDescription className="tw:line-clamp-none">Recording stays off until counsel approves the wording callers hear and deletion at the voice provider is switched on. A Zella Voice owner switches it on for each business in Settings, Legal, Policy configuration.</ItemDescription>
       </ItemContent>
       <ItemActions><Button variant="outline" size="sm">Open recording policy</Button></ItemActions>
     </Item>
