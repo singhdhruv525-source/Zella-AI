@@ -37,6 +37,20 @@ test("clicking an input group's addon focuses the group's textarea, or its input
   assert.equal(field.focused, 0, "a click on a button in the addon leaves focus with the button");
 });
 
+// CodeAnt on #840 (input-group.jsx:74): a caller's own onClick runs too, and never replaces the focus; a caller that
+// prevents the default keeps focus where it is
+test("an addon with its own onClick still focuses the group's field", () => {
+  const field = control("input");
+  let called = 0;
+  const addon = group.InputGroupAddon({ children: "icon", onClick: () => { called += 1; } });
+  addon.props.onClick({ target: { closest: () => null }, currentTarget: { parentElement: fakeGroup([field]) }, defaultPrevented: false });
+  assert.deepEqual([called, field.focused], [1, 1]);
+  const kept = control("input");
+  const stopping = group.InputGroupAddon({ children: "icon", onClick: (e) => { e.defaultPrevented = true; } });
+  stopping.props.onClick({ target: { closest: () => null }, currentTarget: { parentElement: fakeGroup([kept]) }, defaultPrevented: false });
+  assert.equal(kept.focused, 0, "a caller that prevents the default keeps focus where it is");
+});
+
 test("an item group is a list and each of its items a list item, with the same look", () => {
   const html = renderToStaticMarkup(h(item.ItemGroup, { "aria-label": "Stylists" },
     h(item.Item, { size: "sm" }, "Maria Lopez"), h(item.Item, { size: "sm" }, "Sam Patel")));

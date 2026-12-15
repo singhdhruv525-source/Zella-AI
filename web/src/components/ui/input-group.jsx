@@ -63,6 +63,7 @@ const inputGroupAddonVariants = cva(
 function InputGroupAddon({
   className,
   align = "inline-start",
+  onClick,
   ...props
 }) {
   return (
@@ -72,7 +73,9 @@ function InputGroupAddon({
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
       onClick={(e) => {
-        if ((e.target).closest("button")) {
+        // a caller's own onClick runs first and never replaces the focus; one that prevents the default keeps focus
+        onClick?.(e)
+        if (e.defaultPrevented || (e.target).closest("button")) {
           return
         }
         // the group's own field, an input or a textarea (InputGroupTextarea), never only an input

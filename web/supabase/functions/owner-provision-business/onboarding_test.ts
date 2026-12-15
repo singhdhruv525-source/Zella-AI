@@ -59,7 +59,9 @@ Deno.test("the team save sends each named person as typed and names a refused on
   const team = [{ name: "  " }, { name: long, title: "Senior stylist" }, { name: "Sam Patel", phone: "+14165550199", email: "Sam@Example.COM" }];
   const err = await assertRejects(onboardingHandlers(noWrites, { businessId: B, team }, "u", refusing).handlers.setup_save_team, InputError);
   assertEquals((err as unknown as { member: number }).member, 2, "the refused person's place on screen, not in what was sent");
-  assertEquals(sent[0].map((p) => [String(p.name).length, p.phone, p.email]), [[130, "", ""], [9, "+14165550199", "sam@example.com"]]);
+  // the email goes on exactly as the screen sent it: the screen tidies a changed one (finishPerson) and keeps one saved
+  // before the rule exactly as saved, so lower casing here would turn a kept email into a change (CodeAnt on #840)
+  assertEquals(sent[0].map((p) => [String(p.name).length, p.phone, p.email]), [[130, "", ""], [9, "+14165550199", "Sam@Example.COM"]]);
 });
 
 Deno.test("document confirmation rejects missing and mismatched storage metadata before writes", async () => {

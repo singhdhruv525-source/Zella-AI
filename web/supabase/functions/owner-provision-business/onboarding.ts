@@ -176,10 +176,11 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     // refusal names the person to fix.
     const people = fields.team.map((item, at) => {
       const s = obj(item);
-      // the client key the wizard gave a new member, so a retry of it is the same member (never matched by name and email)
+      // the client key the wizard gave a new member, so a retry of it is the same member (never matched by name and email).
+      // The email goes on as sent: the screen tidies a changed one and keeps one saved before the rule exactly as saved.
       const key = text(s.key, 64);
       if (key && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError("Reload the page and try again. Nothing was saved.");
-      return { at, entry: { id: text(s.id, 64), key, name: text(s.name, 500), title: text(s.title, 500), phone: text(s.phone, 40), email: text(s.email, 500).toLowerCase() } };
+      return { at, entry: { id: text(s.id, 64), key, name: text(s.name, 500), title: text(s.title, 500), phone: text(s.phone, 40), email: text(s.email, 500) } };
     }).filter((p) => p.entry.name);
 
     // New members work the business's opening hours until their own are set in the CRM; a member removed here is switched
