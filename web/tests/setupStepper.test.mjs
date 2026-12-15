@@ -29,9 +29,11 @@ test("each group says what is done in words, never only a color", () => {
   assert.equal(groupNote(groupView({ name: "Before calls", items: [item("a", "done"), item("b", "optional"), item("c", "done")] })), "Done");
 });
 
-test("a group opens its first step not done, and a locked group can't be opened", () => {
+test("a group opens its first step to do, and a locked group can't be opened", () => {
+  // an optional step counts as settled, so the first step to do opens before it (CodeAnt on #837; it was "the first not done")
   const g = groupView({ name: "Before calls", items: [item("automations", "done"), item("crm", "optional"), item("plan", "todo")] });
-  assert.equal(g.target.key, "crm", "the first step not done");
+  assert.equal(g.target.key, "plan", "the first step to do");
+  assert.equal(groupView({ name: "B", items: [item("a", "done"), item("b", "optional")] }).target.key, "b", "nothing to do: the first optional step");
   assert.equal(groupView({ name: "B", items: [item("a", "done"), item("b", "done")] }).target.key, "a", "all done: the first step");
   assert.equal(groupView({ name: "Owner", items: [item("owner", "todo", false, { disabled: true })] }).locked, true);
 });
@@ -58,8 +60,8 @@ test("a group with a failed step opens that step", () => {
   const g = groupView({ name: "Before calls", items: [item("crm", "optional"), item("plan", "failed"), item("review", "todo")] });
   assert.equal(groupNote(g), "Needs you");
   assert.equal(g.target.key, "plan");
-  // without a failed step, the first step not done still opens
-  assert.equal(groupView({ name: "Before calls", items: [item("crm", "optional"), item("plan", "todo")] }).target.key, "crm");
+  // without a failed step, the first step to do opens, before an optional one (CodeAnt on #837)
+  assert.equal(groupView({ name: "Before calls", items: [item("crm", "optional"), item("plan", "todo")] }).target.key, "plan");
 });
 
 // CodeAnt on #837 (SetupStepper ~24): the line after a group follows whether the group is complete, not whether it is
@@ -72,4 +74,15 @@ test("the connector follows completion, not which group is open", () => {
   const s = readFileSync(new URL("../src/wizard/SetupStepper.jsx", import.meta.url), "utf8");
   assert.match(s, /\$\{g\.settled \? "tw:bg-\[var\(--zella-primary\)\]" : "tw:bg-\[var\(--zella-border\)\]"\}/);
   assert.doesNotMatch(s, /g\.state === "done" \? "tw:bg-\[var\(--zella-primary\)\]"/);
+});
+
+// CodeAnt on #837 (setupStepper.js ~14): an optional step counts as settled, so a click on the group must open a step
+// that still needs doing before an optional one
+test("a group click opens a step to do before an optional one", async () => {
+  const { groupView: gv } = await import("../src/wizard/setupStepper.js");
+  const g = gv({ name: "Phone number", items: [
+    { key: "integrations", state: "optional" }, { key: "texting", state: "todo" }, { key: "connections", state: "done" }] });
+  assert.equal(g.target.key, "texting");
+  assert.equal(gv({ name: "x", items: [{ key: "a", state: "done" }, { key: "b", state: "optional" }] }).target.key, "b");
+  assert.equal(gv({ name: "x", items: [{ key: "a", state: "optional" }, { key: "b", state: "failed" }] }).target.key, "b");
 });
