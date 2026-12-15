@@ -170,6 +170,16 @@ test("the newest 20 numbers plus older active ones are said as that", () => {
   assert.equal(row({ numbers: { available: true, rows } }, "numbers").text, "3 of 23 active, the newest 20 and every active one");
 });
 
+// CodeAnt on #832: the older active numbers are read at most 20 too, so with 20 of them active there may be more than it
+// sent, and the text never claims every active one
+test("with 20 active numbers among the rows, it says the newest 20 active, not every one", () => {
+  const rows = [...[...Array(20)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(20)].map((_, i) => ({ id: `a${i}`, status: "active" }))];
+  assert.equal(row({ numbers: { available: true, rows } }, "numbers").text, "20 of 40 active, the newest 20 and the newest 20 active ones");
+  const mixed = [...[...Array(15)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(5)].map((_, i) => ({ id: `n${i}`, status: "active" })),
+    ...[...Array(15)].map((_, i) => ({ id: `a${i}`, status: "active" }))];
+  assert.equal(row({ numbers: { available: true, rows: mixed } }, "numbers").text, "20 of 35 active, the newest 20 and the newest 20 active ones");
+});
+
 test("CodeAnt on #804: transfers routed to the fallback number need the fallback number, not the transfer number", () => {
   const r = (routing) => row({ routing }, "transfers");
   assert.equal(r({ transfer_enabled: true, transfer_route: "fallback", transfer_number: null, fallback_number: "+15555550101", transfer_open_hours_only: false }).tone, "ok");

@@ -82,8 +82,11 @@ function numbers(data) {
   if (!n.rows.length) return { key: "numbers", title, tone: "danger", text: "No number assigned" };
   const active = n.rows.filter((x) => x?.status === "active").length;
   // business_detail sends the newest 20 at most (DETAIL_LIMITS.numbers): a full list is said as that, never the whole;
-  // older active numbers it appends after those make it more than 20 (CodeAnt on #832)
-  const capped = n.rows.length > NUMBERS_SENT ? `, the newest ${NUMBERS_SENT} and every active one` : n.rows.length === NUMBERS_SENT ? ` of the newest ${NUMBERS_SENT}` : "";
+  // older active numbers it appends after those make it more than 20 (CodeAnt on #832). Those are read at most 20 too,
+  // newest first, so with 20 active among the rows there may be more, and it says the newest 20 active, not every one
+  const capped = n.rows.length > NUMBERS_SENT
+    ? (active >= NUMBERS_SENT ? `, the newest ${NUMBERS_SENT} and the newest ${NUMBERS_SENT} active ones` : `, the newest ${NUMBERS_SENT} and every active one`)
+    : n.rows.length === NUMBERS_SENT ? ` of the newest ${NUMBERS_SENT}` : "";
   if (active === n.rows.length) return { key: "numbers", title, tone: "ok", text: `${formatCount(active)} active${capped}` };
   return { key: "numbers", title, tone: active ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(n.rows.length)} active${capped}` };
 }
