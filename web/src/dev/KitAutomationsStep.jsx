@@ -1,4 +1,5 @@
-// Mock-up only (/dev/mockups/create-automations): Create a business, the Automations step, from the owner's shadcn UI
+// Mock-up only (/dev/mockups/create-automations): Create a business, the Automations step, by the business's plan (owner,
+// 15 Dec 2026: the plan step comes first, after Business). From the owner's shadcn UI
 // Kit: List 3 (blocks/dashboard-ui/list, a switch list with icon tiles and a live count) for the automations, a Sheet
 // with Field rows to change one automation's timing and channel, a small card for the daily report, Alert for a save the
 // database refused. Example data: the automation names and the industry's own ones are production's
@@ -17,30 +18,38 @@ import { Switch } from "@/components/ui/switch";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 
-// [key, icon, name, what it does, the current choice in words, preferred for the industry, on]
-const VISITS = [
-  ["reminder", "notifications_active", "Appointment reminders", "Remind customers before their appointment.", "1 day and 2 hours before, by text", true, true],
-  ["confirm", "event_available", "Confirmation and check in", "Ask customers to confirm their appointment.", "1 day before, by text", true, true],
-  ["noshow", "event_busy", "No show follow up", "Contact customers who miss their appointment and offer to rebook.", "15 minutes after, by AI call", true, true],
-  ["after", "rate_review", "Follow up after the appointment", "Thank customers and ask for feedback.", "1 day after, by text", true, true],
-  ["waitlist", "hourglass_top", "Waitlist offers", "When an appointment opens up, offer it to people waiting.", "To 3 people, 30 minutes each, by text", true, true],
-  ["staff", "person_off", "Team member unavailable", "Tell customers and offer another time when their appointment can't go ahead.", "By text", true, true],
+// The plan decides (owner, 15 Dec 2026: "follow the price list"; production's price list v11, read only): Essentials on
+// every plan; Follow-up Plus, Win-back and recall, Membership and package included on Nova, Apex and Custom, a paid pack
+// on Core; AI call-back on Apex and Custom only. Quote follow up, Waitlist offers and Team member unavailable are in no
+// pack, so they are hidden until the owner adds them to the price list.
+// [key, icon, name, what it does, the current choice in words, on]
+const PACKS = [
+  { code: "essentials", name: "Essentials", prices: { core: 0, nova: 0, apex: 0 }, rows: [
+    ["reminder", "notifications_active", "Appointment reminders", "Remind customers before their appointment.", "1 day and 2 hours before, by text", true],
+    ["confirm", "event_available", "Appointment confirmation", "Ask customers to confirm their appointment.", "1 day before, by text", true],
+    ["noshow", "event_busy", "No show follow up", "Contact customers who miss their appointment and offer to rebook.", "15 minutes after, by text", true],
+    ["after", "rate_review", "Follow up after the appointment", "Thank customers and ask for feedback.", "1 day after, by text", true],
+    ["missed", "phone_missed", "Missed call recovery", "Call back callers who didn't get through, unless the call was already handled.", "After 5 minutes, up to 2 tries, then a text", true],
+    ["review", "star", "Review request", "Two days after a completed visit, ask for a review. Needs a review link in Settings; nothing is sent without one.", "", false],
+  ] },
+  { code: "follow_up_plus", name: "Follow-up Plus", prices: { core: 19 }, rows: [
+    ["rebook", "event_repeat", "Rebooking reminder", "Remind customers it is time to rebook.", "", true],
+    ["aftercare", "spa", "Aftercare check in", "Thank clients and invite questions the day after a visit.", "", true],
+    ["feedback", "forum", "Visit feedback request", "Ask customers how their visit went the day after.", "", false],
+  ] },
+  { code: "win_back_recall", name: "Win-back and recall", prices: { core: 29 }, rows: [
+    ["winback", "waving_hand", "Win back quiet customers", "Message customers you haven't heard from in a while. Only those who agreed to marketing messages get one.", "After 30 days without contact, by text", true],
+    ["longgap", "history", "Long gap check in", "Check in with customers who have not visited for four months.", "", true],
+  ] },
+  { code: "membership_package", name: "Membership and package", prices: { core: 19 }, rows: [
+    ["renewal", "card_membership", "Membership renewal reminder", "Tell members before their membership renews.", "", true],
+  ] },
+  { code: "ai_call_back", name: "AI call-back", prices: { apex: 0 }, only: "Apex and Custom", rows: [
+    ["lead", "person_add", "New lead callback", "Call new leads from Meta, the website and other sources.", "After 5 minutes, up to 2 tries, retry after 1 day", true],
+  ] },
 ];
-const CALLS = [
-  ["missed", "phone_missed", "Missed call recovery", "Call back callers who didn't get through, unless the call was already handled.", "After 5 minutes, up to 2 tries, then a text", true, true],
-  ["lead", "person_add", "New lead callback", "Call new leads from Meta, the website and other sources.", "After 5 minutes, up to 2 tries, retry after 1 day", false, true],
-  ["quote", "request_quote", "Quote follow up", "Check in with people who were sent a quote and haven't replied.", "After 2 days, up to 2 tries, by text", false, false],
-  ["winback", "waving_hand", "Win back quiet customers", "Message customers you haven't heard from in a while. Only those who agreed to marketing messages get one.", "After 30 days without contact, by text", false, true],
-];
-const MADE_FOR = {
-  salon: ["Beauty & Salon", [["Rebooking reminder", "Remind customers it is time to rebook."], ["Aftercare check in", "Thank clients and invite questions the day after a visit."],
-    ["Membership renewal reminder", "Tell members before their membership renews."], ["Long gap check in", "Check in with customers who have not visited for four months."]]],
-  hvac: ["HVAC", [["Seasonal tune up reminder", "Remind past customers before heating and cooling seasons."], ["Emergency intake", "Alert the team at once for emergency jobs such as no heat."],
-    ["Agreement renewal reminder", "Remind customers 30 days before an agreement renews."], ["Job completed check", "Check the customer is happy once the job is done."]]],
-};
-const ALSO = [["Review request", "Two days after a completed visit, ask for a review. Needs a review link in Settings; nothing is sent without one."],
-  ["Visit feedback request", "Ask customers how their visit went the day after."]];
-const STATES = [["list", "Usual choices"], ["change", "Change one"], ["off", "All off"], ["report", "Daily report on"], ["saving", "Saving"], ["saved", "Saved"], ["refused", "Refused"]];
+const PLANS = { core: ["Core", "$239 a month", 1000, null], nova: ["Nova", "$499 a month", 2500, 30], apex: ["Apex", "$1,099 a month", 6000, 90] };
+const STATES = [["list", "Usual choices"], ["change", "Change one"], ["report", "Daily report on"], ["saving", "Saving"], ["saved", "Saved"], ["refused", "Refused"]];
 const HOURS = Array.from({ length: 24 }, (_, h) => [h, `${h % 12 || 12}:00 ${h < 12 ? "AM" : "PM"}`]);
 
 function Switcher({ value, onChange, options, label }) {
@@ -51,32 +60,60 @@ function Switcher({ value, onChange, options, label }) {
   );
 }
 
-function Row({ row, on, onToggle, onChange, problem }) {
-  const [key, icon, name, text, choice, preferred] = row;
+function Row({ row, on, onChange, problem, locked }) {
+  const [key, icon, name, text, choice] = row;
   return (
     <Item size="sm" className="tw:rounded-none tw:border-x-0 tw:border-t-0 tw:border-b-border tw:px-0 tw:py-3 tw:last:border-b-0">
       <ItemMedia className="tw:size-9 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-[var(--zella-subtle)]"><Icon name={icon} /></ItemMedia>
       <ItemContent className="tw:min-w-0 tw:gap-0.5">
-        <ItemTitle className="tw:flex-wrap">{name}{preferred && <StatusBadge tone="success">Usual for this business</StatusBadge>}{problem && <StatusBadge tone="danger">Needs attention</StatusBadge>}</ItemTitle>
+        <ItemTitle className="tw:flex-wrap">{name}{problem && <StatusBadge tone="danger">Needs attention</StatusBadge>}</ItemTitle>
         <ItemDescription className="tw:line-clamp-none">{text}</ItemDescription>
-        {on && choice && <p className="tw:m-0 tw:text-[13px] tw:text-foreground">{choice}{onChange && <>{" "}<Button variant="link" className="tw:h-auto tw:p-0 tw:text-[13px]" onClick={() => onChange(key)}>Change</Button></>}</p>}
+        {on && !locked && choice && <p className="tw:m-0 tw:text-[13px] tw:text-foreground">{choice}{" "}<Button variant="link" className="tw:h-auto tw:p-0 tw:text-[13px]" onClick={() => onChange(key)}>Change</Button></p>}
         {problem && <p className="tw:m-0 tw:text-[13px] tw:text-destructive">{problem}</p>}
       </ItemContent>
-      <ItemActions><Switch checked={on} onCheckedChange={onToggle} aria-label={name} /></ItemActions>
+      <ItemActions><Switch checked={on && !locked} disabled={locked} aria-label={name} /></ItemActions>
     </Item>
   );
 }
 
-function Group({ title, hint, rows, state, onChange }) {
+// one pack of the price list: included in the plan, a paid pack on this plan, or not in this plan
+function Pack({ pack, plan, onChange }) {
+  const included = pack.prices[plan] === 0 || (pack.code !== "ai_call_back" && plan !== "core");
+  const price = pack.prices[plan];
+  const locked = !included;
+  const tag = included ? <StatusBadge tone="success">Included in {PLANS[plan][0]}</StatusBadge>
+    : price ? <StatusBadge tone="neutral">${price} a month on {PLANS[plan][0]}</StatusBadge>
+    : <StatusBadge tone="neutral">{pack.only} only</StatusBadge>;
   return (
     <section className="tw:flex tw:flex-col tw:gap-1">
-      <h3 className="tw:m-0 tw:text-sm tw:font-semibold">{title}</h3>
-      {hint && <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">{hint}</p>}
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+        <h3 className="tw:m-0 tw:text-sm tw:font-semibold">{pack.name}</h3>{tag}
+      </div>
+      {locked && (price
+        ? <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Not in {PLANS[plan][0]}. Add the {pack.name} pack on the Add ons step, or choose Nova or Apex, to switch these on.</p>
+        : <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Not in {PLANS[plan][0]}. Choose Apex, or Custom, to switch this on.</p>)}
       <ItemGroup className="tw:gap-0">
-        {rows.map((r) => <Row key={r[0]} row={r} on={state !== "off" && r[6] !== false} onToggle={() => {}} onChange={onChange}
-          problem="" />)}
+        {pack.rows.map((r) => <Row key={r[0]} row={r} on={r[5]} locked={locked} onChange={onChange} problem="" />)}
       </ItemGroup>
     </section>
+  );
+}
+
+// call recordings and transcripts: what the plan gives; switched on in the Recording policy panel (one place, D-304)
+function Recordings({ plan }) {
+  const [name, , , days] = PLANS[plan];
+  return (
+    <Item size="sm" className="tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:px-4 tw:py-3">
+      <ItemMedia className="tw:size-9 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-[var(--zella-subtle)]"><Icon name="graphic_eq" /></ItemMedia>
+      <ItemContent className="tw:min-w-0 tw:gap-0.5">
+        <ItemTitle className="tw:flex-wrap">Call recordings and transcripts
+          {days ? <StatusBadge tone="success">Included in {name}, kept {days} days</StatusBadge> : <StatusBadge tone="neutral">$19 a month on {name}</StatusBadge>}
+          <StatusBadge tone="neutral">Off</StatusBadge>
+        </ItemTitle>
+        <ItemDescription className="tw:line-clamp-none">Recording stays off until counsel approves the wording callers hear and deletion at the voice provider is switched on. It is switched on in the Recording policy panel on the AI receptionist step.</ItemDescription>
+      </ItemContent>
+      <ItemActions><Button variant="outline" size="sm">Open recording policy</Button></ItemActions>
+    </Item>
   );
 }
 
@@ -154,26 +191,25 @@ function DailyReport({ on, missingHour }) {
 }
 
 export function KitAutomationsStep() {
-  const [industry, setIndustry] = useState("salon");
+  const [plan, setPlan] = useState("core");
   const [state, setState] = useState("list");
-  const [label, made] = MADE_FOR[industry];
-  const all = VISITS.length + CALLS.length + made.length + ALSO.length;
-  const onCount = state === "off" ? 0 : VISITS.length + CALLS.filter((r) => r[6]).length + made.length;
+  const [name, fee, runs] = PLANS[plan];
   const busy = state === "saving";
-  const madeRows = made.map(([n, t], i) => [`m${i}`, "auto_awesome", n, t, "", false, true]);
-  const alsoRows = ALSO.map(([n, t], i) => [`a${i}`, "auto_awesome", n, t, "", false, false]);
+  const open = PACKS.filter((p) => p.prices[plan] === 0 || (p.code !== "ai_call_back" && plan !== "core"));
+  const onCount = open.reduce((n, p) => n + p.rows.filter((r) => r[5]).length, 0);
+  const all = open.reduce((n, p) => n + p.rows.length, 0);
   return (
     <div className="tw:flex tw:flex-col tw:gap-6">
       <div className="tw:flex tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-dashed tw:border-border tw:p-3">
         <span className="tw:text-xs tw:text-muted-foreground">Mockup controls (not part of the screen)</span>
-        <Switcher value={industry} onChange={setIndustry} options={[["salon", "Beauty & Salon"], ["hvac", "HVAC"]]} label="Industry" />
+        <Switcher value={plan} onChange={setPlan} options={[["core", "Core"], ["nova", "Nova"], ["apex", "Apex"]]} label="Plan" />
         <Switcher value={state} onChange={setState} options={STATES} label="State" />
       </div>
 
       <div>
-        <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Step 8 of 12</p>
+        <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Step 9 of 12</p>
         <h1 className="tw:m-0 tw:text-2xl tw:font-semibold tw:tracking-[-0.025em]">Automations</h1>
-        <p className="tw:m-0 tw:mt-1 tw:text-sm tw:text-muted-foreground">What Zella Voice does on its own for this business, and when.</p>
+        <p className="tw:m-0 tw:mt-1 tw:text-sm tw:text-muted-foreground">What Zella Voice does on its own for this business, and when, as its plan allows.</p>
       </div>
 
       {state === "refused" && (
@@ -186,22 +222,22 @@ export function KitAutomationsStep() {
       <Card>
         <CardHeader>
           <CardTitle className="tw:flex tw:flex-wrap tw:items-center tw:gap-2"><h2 className="tw:m-0 tw:text-base tw:font-semibold">Automations</h2><StatusBadge>{onCount} of {all} on</StatusBadge></CardTitle>
-          <CardDescription>The usual ones for {label} are on. They are saved paused and start when the business goes live.</CardDescription>
+          <CardDescription>Plan: {name}, {fee}, up to {runs.toLocaleString("en-US")} automation runs a month. The usual ones for Beauty & Salon are on. They are saved paused and start when the business goes live.</CardDescription>
+          <CardAction><Button variant="link" className="tw:h-auto tw:p-0">Change plan</Button></CardAction>
         </CardHeader>
         <CardContent className="tw:flex tw:flex-col tw:gap-6">
           <div className="tw:flex tw:flex-wrap tw:gap-2">
             <Button variant="outline" size="sm">Turn all on</Button>
             <Button variant="outline" size="sm">Turn all off</Button>
           </div>
-          <Group title="Before and after visits" rows={VISITS} state={state} onChange={() => setState("change")} />
-          <Group title="Calls and leads" rows={CALLS} state={state} onChange={() => setState("change")} />
-          <Group title={`Made for ${label}`} hint="These follow the business's own records and customers, such as a status change or a service coming due." rows={madeRows} state={state} />
-          <Group title="Also available" rows={alsoRows} state={state} />
+          {PACKS.map((p) => <Pack key={p.code} pack={p} plan={plan} onChange={() => setState("change")} />)}
         </CardContent>
         <CardFooter className="tw:border-t tw:border-border tw:text-[13px] tw:text-muted-foreground">
           Texts and calls follow each customer's consent and the contact hours in the rules. Nothing is sent while the business is still being set up.
         </CardFooter>
       </Card>
+
+      <Recordings plan={plan} />
 
       <DailyReport on={state === "report" || state === "refused"} missingHour={state === "refused"} />
 
