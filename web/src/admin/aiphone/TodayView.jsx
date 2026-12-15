@@ -10,6 +10,7 @@ import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St, Tile } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { addDays, viewerZone, zoneDay, zoneMidnight } from "../../lib/time";
+import { callerWord } from "../../lib/callerNumber.js";
 
 const DAY = 86400000;
 const WINDOWS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "Last 7 days"]];
@@ -231,7 +232,7 @@ function FindCall({ go }) {
               {res.data.calls.map((c) => (
                 <tr key={c.call_id}>
                   <td>{new Date(c.at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td>
-                  <td>{c.business_name}</td><td>{c.caller ? `Ending ${c.caller.replace(/\D/g, "")}` : "Withheld"}</td>
+                  <td>{c.business_name}</td><td>{callerWord(c)}</td>
                   <td><St tone={callResult(c).tone}>{callResult(c).word}</St>{c.failure_reason ? ` ${failureWords(c.failure_reason)}` : ""}</td>
                   <td><button type="button" className="ap-link" onClick={() => go("calls", { id: c.call_id })}>Open call</button></td>
                 </tr>

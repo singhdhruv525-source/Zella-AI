@@ -46,7 +46,7 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
   }, [retryMs]);
   const emailOf = (kind, id, masked) => revealed?.[kind]?.find((x) => (x.user_id ?? x.id) === id)?.email ?? masked;
   const DIALOGS = {
-    reveal: { title: "Show contact details?", body: "Emails, callers' numbers and connection accounts for this business are shown on this page until you leave it. Your reason is recorded first.",
+    reveal: { title: "Show contact details?", body: "Emails and connection accounts for this business are shown on this page until you leave it. Your reason is recorded first.",
       button: "Show", reason: { min: 10, max: 300 }, run: call("business_contacts_reveal"), onDone: (r) => { setDialog(null); setRevealed(r); } },
     cancel: { title: "Cancel the owner's invitation?", body: "The link stops working and the invited seat is removed, so the same person can be invited again.",
       // the invitation this page shows: the server refuses it if a newer one exists or it changed
