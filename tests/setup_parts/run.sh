@@ -74,12 +74,22 @@ reset; save "$CHN,$SPAM" > /dev/null
 chk "a save with no part (an older screen) marks the Phone number saved with its spam, as before" "$(marks)" "integrations"
 reset; save "\"part\":\"phone\",${CHN/\"lead_sources\"/\"texts_customers\":false,\"lead_sources\"}" > /dev/null
 chk "the answer No is saved with the phone choices" "$(q "select setup_data #>> '{integrations,texts_customers}' from public.businesses where id = '$A'")" "false"
+# a stale save of one part (another admin's open tab) never overwrites the other part's newer settings (CodeAnt 4922148316)
+ip() { q "select setup_data #>> '{integrations,$1}' from public.businesses where id = '$A'"; }
+reset; [ "$(save "\"part\":\"phone\",${CH/+12125550150/+12125550177}")" = "$A" ] || bad "the first Phone number save (setup)"
+[ "$(save "\"part\":\"connections\",${CH/\"calendar\":\"google\"/\"calendar\":\"outlook\"},$SPAM")" = "$A" ] || bad "the Connections save (setup)"
+chk "a Connections save with stale phone choices keeps the saved fallback number" "$(ip fallback_number)" "+12125550177"
+chk "and saves its own calendar" "$(ip calendar)" "outlook"
+[ "$(save "\"part\":\"phone\",${CH/\"area_code\":\"512\"/\"area_code\":\"737\"}")" = "$A" ] || bad "the Phone number save (setup)"
+chk "a Phone number save with stale connections keeps the saved calendar" "$(ip calendar)" "outlook"
+chk "and saves its own choices" "$(ip phone,area_code) $(ip fallback_number)" "737 +12125550150"
 reset; chk "the phone rules still apply to either part" "$(save "\"part\":\"phone\",${CH/+12125550150/+442071234567}")" "FALLBACK_NOT_US"
 
 # the archive gone while the file's zella_setup_save_integrations is still in place: the rollback refuses, never looks done
 . "$REPO/tests/lib/rollback_archive_missing.sh"
 rollback_archive_missing_checks "$RB" zella_setup_parts 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
 rollback_archive_changed_check "$RB" zella_setup_parts 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
+rollback_drift_without_archive_check "$RB" zella_setup_parts 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"

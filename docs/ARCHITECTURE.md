@@ -3877,8 +3877,10 @@ text messages" newly turned on (`CAPABILITY_NOT_AVAILABLE`, `COM-12`). Transfer 
 **Step 3 in parts (D-302; `sql/zella_setup_parts.sql`, built, not applied).** The Phone number group's steps are Phone
 number, Texting registration and Connections. `zella_setup_save_integrations` takes the part saved and marks it
 (`integrations`, `connections`); Connections carries the spam settings; the Phone number part must carry the yes or
-no to "Will this business text its customers?" (`texts_customers`), and a save without it keeps the saved answer; a
-save with no part works as before.
+no to "Will this business text its customers?" (`texts_customers`), and a save without it keeps the saved answer. Each
+part writes only its own keys (Phone number: `phone`, `transfer_number`, `fallback_number`, `texts_customers`;
+Connections: `calendar`, `email`, `lead_sources`) and keeps the other part's saved ones; a save with no part works as
+before.
 
 **Texting registration (D-303; `sql/zella_texting_details.sql`, built, not applied).** `texting_registration_details`
 (private, row security on) holds the 10DLC details and the request: draft, waiting for approval, approved to submit,

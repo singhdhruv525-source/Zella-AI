@@ -11,6 +11,28 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
+-- each function that file replaced (its fixed list, not only the rows the archive holds), before anything is
+-- restored or dropped (CodeAnt 4921774385, 4922103340, 4922103760): the version before that file is already rolled
+-- back; that file's version needs its archived original (ROLLBACK_ARCHIVE_MISSING); anything else, dropped included, is
+-- a change made since and is never overwritten (ROLLBACK_DRIFT), archive or not
+do $$
+declare f record; v_live text; v_row boolean;
+begin
+  for f in select * from (values
+      ('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)', array['f76335c0bfb7d446928c4e8f7853ac08'], array['5e33ab4e660b0d84b8ebf66a3f5fb046'])) v(sig, was, want) loop
+    v_live := case when to_regprocedure(f.sig) is not null then md5(pg_get_functiondef(to_regprocedure(f.sig))) end;
+    if v_live = any (f.was) then continue; end if;
+    if v_live = any (f.want) then
+      v_row := false;
+      if to_regclass('public.zella_function_archive') is not null then
+        v_row := exists (select 1 from public.zella_function_archive where migration = 'zella_setup_parts' and signature = f.sig);
+      end if;
+      if not v_row then raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived % is missing; nothing was undone', f.sig; end if;
+      continue;
+    end if;
+    raise exception 'ROLLBACK_DRIFT: % changed after zella_setup_parts; nothing was undone', f.sig;
+  end loop;
+end $$;
 do $$
 declare a record; v_now text; v_gone boolean;
   v_live text := case when to_regprocedure('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)') is not null
@@ -21,7 +43,7 @@ begin
   -- (two steps: one query naming a missing table fails before it runs, so the table is checked first)
   if to_regclass('public.zella_function_archive') is null then v_gone := true;
   else v_gone := not exists (select 1 from public.zella_function_archive where migration = 'zella_setup_parts'); end if;
-  if v_gone and v_live = 'c55dd14a6a0ef5c3cd73348dcad0d353' then
+  if v_gone and v_live = '5e33ab4e660b0d84b8ebf66a3f5fb046' then
     raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived save is missing; nothing was undone';
   end if;
   if to_regclass('public.zella_function_archive') is null then return; end if;
@@ -31,7 +53,7 @@ begin
       raise exception 'ROLLBACK_ARCHIVE_CHANGED: the archived % was changed; nothing was undone', a.signature;
     end if;
     v_now := case when to_regprocedure(a.signature) is not null then md5(pg_get_functiondef(to_regprocedure(a.signature))) end;
-    if v_now is null or v_now not in (a.definition_md5, 'c55dd14a6a0ef5c3cd73348dcad0d353') then
+    if v_now is null or v_now not in (a.definition_md5, '5e33ab4e660b0d84b8ebf66a3f5fb046') then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_setup_parts; nothing was undone', a.signature;
     end if;
   end loop;
