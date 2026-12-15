@@ -17,7 +17,7 @@ begin
   raise exception 'Expected TENANT_MISMATCH: %', p_what;
 exception when check_violation then
   -- the constraint's message, or the same refusal (23514) made earlier by the writer itself (sql/zella_emergency_callback_late_failure.sql)
-  if sqlerrm not like 'TENANT_MISMATCH: call_id %' and sqlerrm <> 'TENANT_MISMATCH: the call is not one of this business''s' then raise; end if;
+  if left(sqlerrm, length('TENANT_MISMATCH: call_id ')) <> 'TENANT_MISMATCH: call_id ' and sqlerrm <> 'TENANT_MISMATCH: the call is not one of this business''s' then raise; end if;
 end $$;
 
 -- the writer, the failure report and direct table writes, as the server role that may call them
