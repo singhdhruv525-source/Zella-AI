@@ -117,3 +117,11 @@ test("the Texting card waits for the read again before it stops being busy", asy
   assert.match(card, /actThenRead\(/);
   assert.doesNotMatch(card, /finally \{ setBusy\(false\); setTick/);
 });
+
+// CodeAnt on #823 (TextingProfileCard.jsx:37): the busy word says what is happening, putting numbers on or making it
+test("Texting card: the busy word names the action under way", async () => {
+  const { readFileSync } = await import("node:fs");
+  const card = readFileSync(new URL("../src/business/TextingProfileCard.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(card, /busy \? "Making…" : v\.action/);
+  assert.match(card, /busy \? \(busy === "attach" \? "Putting numbers on…" : "Making…"\) : v\.action/);
+});

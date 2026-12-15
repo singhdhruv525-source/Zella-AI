@@ -29,12 +29,13 @@ export default function TextingProfileCard({ businessId, manage }) {
     setSaid("");
     const attach = v.action === "Put numbers on the profile";
     // busy until the profile is read again, so the old status's button can't be pressed a second time meanwhile
-    const out = await actThenRead(() => callOwnerFunction(attach ? "messaging_numbers_attach" : "messaging_profile_create", { businessId }), read, setBusy);
+    const out = await actThenRead(() => callOwnerFunction(attach ? "messaging_numbers_attach" : "messaging_profile_create", { businessId }), read,
+      (on) => setBusy(on ? (attach ? "attach" : "make") : false));   // which action, for the busy word
     setSaid(out.error ? failedText(out.error) : doneText(out.result, attach));
   }
   return (
     <Card title="Texting" description="This business's own messaging profile at Telnyx."
-      action={v.action && <button type="button" className="owner-secondary-button op-small" onClick={make} disabled={busy}>{busy ? "Making…" : v.action}</button>}>
+      action={v.action && <button type="button" className="owner-secondary-button op-small" onClick={make} disabled={busy}>{busy ? (busy === "attach" ? "Putting numbers on…" : "Making…") : v.action}</button>}>
       <p><Pill tone={v.tone}>{v.word}</Pill></p>
       <p className="op-muted">{v.detail}</p>
       {v.numbers && <p>{v.numbers}</p>}
