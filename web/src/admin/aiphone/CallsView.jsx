@@ -110,7 +110,7 @@ function CallPanel({ id, ctx, onBack }) {
   const r = useRead(() => rpc("zella_admin_call_detail", { p_call_id: id, p_with_content: content }), [id, content]);
   const c = r.data?.call;
   const res = c ? callResult(c) : null;
-  const caller = c ? `caller, ${callerWord(c, c.direction === "outbound" ? c.to : c.from).toLowerCase()}` : "";
+  const caller = c ? `${c.direction === "outbound" ? "customer called" : "caller"}, ${callerWord(c, c.direction === "outbound" ? c.to : c.from).toLowerCase()}` : "";
   const mayOpen = r.data?.content_allowed && c?.has_transcript && can(ctx.me, "telephony.manage");
   return (
     <Popup size="narrow" tint="nova" icon="graphic_eq" onClose={onBack} label="Call record"

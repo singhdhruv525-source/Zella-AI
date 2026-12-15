@@ -53,3 +53,10 @@ test("Show contact details no longer reveals callers' numbers", () => {
   const reveal = detail.slice(detail.indexOf("export async function revealContacts"));
   assert.doesNotMatch(reveal.slice(0, reveal.indexOf("\n}\n")), /from_number|call_numbers|admin\.from\("calls"\)/);
 });
+
+// CodeAnt design review on #818 (CallsView.jsx:113): an outbound call's hidden number is the customer it called, so the
+// call record names that side by direction, never "caller" for an outbound call
+test("the call record names the other side by direction: the caller, or the customer called", () => {
+  const s = src("admin/aiphone/CallsView.jsx");
+  assert.match(s, /const caller = c \? `\$\{c\.direction === "outbound" \? "customer called" : "caller"\}, \$\{callerWord\(/);
+});
