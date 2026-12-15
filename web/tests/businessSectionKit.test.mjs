@@ -569,7 +569,7 @@ test("Calls tab: the tabs send p_filter; without #805 they hide and the plain li
   // the read tries with p_filter, and on an unsupported answer reads again without it and hides the tabs (callsReader,
   // tested above: one plain query, shared with the rerun the cleared filter starts)
   assert.match(tab, /key: \[businessId, offset, data\], filterOn, filter,/);
-  assert.match(tab, /turnOff: \(\) => \{ setFilterOffFor\(data\); setFilter\(null\); \},/);
+  assert.match(tab, /turnOff: \(\) => \{ if \(shownData\.current !== data\) return; setFilterOffFor\(data\); setFilter\(null\); \},/);
   assert.match(tab, /\}\), \[businessId, offset, filter, data\]\);/);
   assert.match(tab, /\{filterOn && <div role="group" aria-label="Show calls"/);
   // filters, not tabs: each is a toggle button (aria-pressed), so no arrow key keyboard model is promised (CodeAnt on #816)
@@ -972,7 +972,7 @@ test("CodeAnt on #816: People says 100 or more at business_detail's member limit
   assert.match(people, /members\.length >= SHOWN_MEMBERS \? `\$\{SHOWN_MEMBERS\} or more people` : `\$\{members\.length\} \$\{members\.length === 1 \? "person" : "people"\}`/);
   const calls = readFileSync(new URL("../src/business/CallsTab.jsx", import.meta.url), "utf8");
   // one unsupported answer turns the filter off for that read only; each page reload asks again
-  assert.match(calls, /turnOff: \(\) => \{ setFilterOffFor\(data\); setFilter\(null\); \},/);
+  assert.match(calls, /turnOff: \(\) => \{ if \(shownData\.current !== data\) return; setFilterOffFor\(data\); setFilter\(null\); \},/);
   assert.match(calls, /const filterOn = filterOffFor === null \|\| filterOffFor !== data;/);
 });
 
@@ -1209,4 +1209,11 @@ test("People: Show contact details is offered when there are only invitations", 
 test("Close a location: a partial preview with no clash shown still says the rest weren't checked", () => {
   const c = src("business/LocationClose.jsx");
   assert.match(c, /\{partial && clashes\.length === 0 && <Muted>Only the first 500 of the \{terms\.appointments\} waiting here were checked\. Any of the rest that clash stay at \{word\}, and closing is refused until they're moved or canceled\. Move these first, then come back\.<\/Muted>\}/);
+});
+
+// CodeAnt on #816: a filtered read from before a Refresh that comes back unsupported never clears the refreshed page's filter
+test("Calls: a stale unsupported answer from before a Refresh doesn't turn the filter off", () => {
+  const tab = src("business/CallsTab.jsx");
+  assert.match(tab, /const shownData = useRef\(data\);\s*shownData\.current = data;/);
+  assert.match(tab, /turnOff: \(\) => \{ if \(shownData\.current !== data\) return; setFilterOffFor\(data\); setFilter\(null\); \},/);
 });

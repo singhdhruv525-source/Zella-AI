@@ -72,12 +72,15 @@ export default function CallsTab({ data, b, businessId, setTab }) {
   const [picked, setPicked] = useState(null);
   // the read, and on a server without p_filter its one plain fallback (callsReader): the rerun the cleared filter
   // starts shares that query, never sends a second (CodeAnt on #816)
+  // the page load shown now: an unsupported answer to a read from before a Refresh changes nothing (CodeAnt on #816)
+  const shownData = useRef(data);
+  shownData.current = data;
   const reader = useRef(null);
   if (!reader.current) reader.current = callsReader((a) => rpc("zella_admin_calls", a));
   const list = useLoad(() => reader.current({
     key: [businessId, offset, data], filterOn, filter,
     args: (f, withFilter) => callArgs(businessId, { offset, from: since(CALL_DAYS), limit: CALLS_PAGE, filter: f, withFilter }),
-    turnOff: () => { setFilterOffFor(data); setFilter(null); },
+    turnOff: () => { if (shownData.current !== data) return; setFilterOffFor(data); setFilter(null); },
   }), [businessId, offset, filter, data]);   // data: each reload of the page (Refresh included) reads the calls again
   const state = listState(list);
   // the business's own clock (DB-10): "Today, 10:42 AM", with the exact time on hover
