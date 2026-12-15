@@ -15,7 +15,7 @@ do $$
 declare a record; v_now text;
 begin
   v_now := case when to_regprocedure('public.zella_replace_business_hours(uuid, jsonb)') is not null then md5(pg_get_functiondef('public.zella_replace_business_hours(uuid, jsonb)'::regprocedure)) end;
-  if v_now is null or v_now not in ('4cb329dd5a346c89f3c4fbc9a188c265', '466239d5ea2708ba31966adff57d2c3d') then
+  if v_now is null or v_now not in ('4cb329dd5a346c89f3c4fbc9a188c265', '7354a4e94c5ec4084dd0ce84400b768b') then
     raise exception 'ROLLBACK_DRIFT: zella_replace_business_hours is missing or changed after zella_hours_ranges; nothing was undone';
   end if;
   if v_now = '4cb329dd5a346c89f3c4fbc9a188c265' then return; end if;   -- already undone

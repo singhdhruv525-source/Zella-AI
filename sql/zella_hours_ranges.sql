@@ -21,7 +21,7 @@ set local lock_timeout = '3s';
 do $$ begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_replace_business_hours(uuid, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_replace_business_hours(uuid, jsonb)'::regprocedure)) not in ('4cb329dd5a346c89f3c4fbc9a188c265', '466239d5ea2708ba31966adff57d2c3d') then
+     or md5(pg_get_functiondef('public.zella_replace_business_hours(uuid, jsonb)'::regprocedure)) not in ('4cb329dd5a346c89f3c4fbc9a188c265', '7354a4e94c5ec4084dd0ce84400b768b') then
     raise exception 'VERSION_MISMATCH: zella_replace_business_hours is missing or not the version this file was written against';
   end if;
 end $$;
@@ -65,7 +65,7 @@ $function$;
 
 -- the function is now exactly this file's (grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_replace_business_hours(uuid, jsonb)'::regprocedure)) <> '466239d5ea2708ba31966adff57d2c3d' then
+  if md5(pg_get_functiondef('public.zella_replace_business_hours(uuid, jsonb)'::regprocedure)) <> '7354a4e94c5ec4084dd0ce84400b768b' then
     raise exception 'VERSION_MISMATCH: zella_replace_business_hours is not this file''s version after applying it';
   end if;
 end $$;
