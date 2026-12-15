@@ -146,8 +146,9 @@ function ChangeSheet({ row, onDone, onClose }) {
   );
 }
 
-// call recordings and transcripts by plan: switched on in one place, the Recording policy panel (D-304)
-function Recordings({ rec, planName, onOpen }) {
+// call recordings and transcripts by plan: switched on in one place, Settings > Legal > Policy configuration (the
+// Recording policy panel, D-304), never in this wizard
+function Recordings({ rec, planName }) {
   const tag = recordingTag(rec, planName);
   if (!tag) return null;
   return (
@@ -155,9 +156,9 @@ function Recordings({ rec, planName, onOpen }) {
       <ItemMedia className={tile}><Icon name="graphic_eq" /></ItemMedia>
       <ItemContent className="tw:min-w-0 tw:gap-0.5">
         <ItemTitle className="tw:flex-wrap">Call recordings and transcripts<StatusBadge tone={tag.tone}>{tag.text}</StatusBadge><StatusBadge tone="neutral">Off</StatusBadge></ItemTitle>
-        <ItemDescription className="tw:line-clamp-none">Recording stays off until counsel approves the wording callers hear and deletion at the voice provider is switched on. It is switched on in the Recording policy panel on the AI receptionist step.</ItemDescription>
+        <ItemDescription className="tw:line-clamp-none">Recording stays off until counsel approves the wording callers hear and deletion at the voice provider is switched on. A Zella Voice owner switches it on for each business in Settings, Legal, Policy configuration.</ItemDescription>
       </ItemContent>
-      <ItemActions><Button type="button" variant="outline" size="sm" onClick={onOpen}>Open recording policy</Button></ItemActions>
+      <ItemActions><Button variant="outline" size="sm" asChild><a href="/settings/legal/policy">Open recording policy</a></Button></ItemActions>
     </Item>
   );
 }
@@ -330,7 +331,7 @@ export function AutomationsPlanStep({ businessId, value, onChange, rules = [], o
       {/* two way AI texting (owner, 15 Dec 2026): its own card, read and save (AiTextingCard.jsx) */}
       {texting?.(planName)}
 
-      {plan && <Recordings rec={info?.recordings} planName={planName} onOpen={() => onGoTo?.("receptionist")} />}
+      {plan && <Recordings rec={info?.recordings} planName={planName} />}
 
       <DailyReportCard value={report} onChange={onReport} timezone={timezone} showErrors={showErrors} />
 
