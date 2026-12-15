@@ -75,6 +75,9 @@ apply_files() { # db, then files in order until $UNTIL
   for f in "${FILES[@]}"; do
     [ "$f" = "$UNTIL" ] && return 0
     out=$("${P[@]}" -d "$db" -f "$REPO/sql/$f.sql" 2>&1) || { echo "build_live: $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
+    # production's exact text after each file (each block acts only on the repository's exact version, once), so a
+    # later file's md5 version guard sees what production had when it was applied (zella_business_clock, 15 Dec 2026)
+    out=$("${P[@]}" -d "$db" -f "$REPO/sql/live/production_text.sql" 2>&1) || { echo "build_live: production_text after $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
   done
 }
 drop() { "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null; "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
@@ -100,10 +103,6 @@ if [ "$have" != "$inputs" ]; then
   "$REPO/sql/baseline/restore.sh" $TPL > /dev/null 2>&1 || { zrec $TPL; echo "build_live: restore failed" >&2; exit 1; }
   zrec $TPL || exit 1
   apply_files $TPL || { drop $TPL; exit 1; }
-  # production holds 11 functions with their comments removed: their exact text, so md5 version guards see what
-  # production has (sql/live/production_text.sql; a full build only, never a past state)
-  out=$("${P[@]}" -d $TPL -f "$REPO/sql/live/production_text.sql" 2>&1) \
-    || { echo "build_live: production_text failed: $(echo "$out" | grep -m1 ERROR)" >&2; drop $TPL; exit 1; }
   # production's three backup tables (owner decision S1), protected as production's were (a full build only: suites
   # that need other backup fixtures build a past state)
   out=$("${P[@]}" -d $TPL -f "$REPO/sql/live/production_backups.sql" 2>&1) \
