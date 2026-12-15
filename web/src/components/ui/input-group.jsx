@@ -75,7 +75,9 @@ function InputGroupAddon({
         if ((e.target).closest("button")) {
           return
         }
-        e.currentTarget.parentElement?.querySelector("input")?.focus()
+        // the group's own field, an input or a textarea (InputGroupTextarea), never only an input
+        const group = e.currentTarget.parentElement
+        ;(group?.querySelector("[data-slot=input-group-control]") ?? group?.querySelector("input, textarea"))?.focus()
       }}
       {...props}
     />
