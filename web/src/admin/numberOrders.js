@@ -54,6 +54,9 @@ export function searchFailedWords(e) {
 // once a business is chosen, with a reason of 5 to 300 characters (the database checks it again,
 // REPLACEMENT_REASON_REQUIRED). Nothing for a release, a purchase for no business, or when not ticked.
 export const REPLACEMENT_REASON_WORDS = "Say why the business's number is being replaced, in 5 to 300 characters.";
+// the reason box's cap, in characters as the check and the database count them (the browser's maxLength counts UTF-16
+// units, so an emoji would use two)
+export const capReason = (v) => [...String(v ?? "")].slice(0, 300).join("");
 export function replacementFields(f, buy) {
   if (!buy || !f?.businessId || !f.replace) return {};
   const reason = String(f.replaceReason ?? "").trim();

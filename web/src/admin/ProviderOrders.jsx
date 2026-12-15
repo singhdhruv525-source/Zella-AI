@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked, replacementFields } from "./numberOrders";
+import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked, replacementFields, capReason } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
@@ -144,7 +144,7 @@ export function OrderDialog({ dialog, onClose, onDone }) {
             {buy && f.businessId && (
               <>
                 <label className="owner-field"><span><input type="checkbox" checked={f.replace} onChange={(e) => setF({ ...f, replace: e.target.checked })} /> Replace this business's number</span></label>
-                {f.replace && <label className="owner-field"><span>Why it is replaced</span><textarea value={f.replaceReason} onChange={set("replaceReason")} maxLength={300} rows={2} placeholder="For example: the old number gets spam calls" /></label>}
+                {f.replace && <label className="owner-field"><span>Why it is replaced</span><textarea value={f.replaceReason} onChange={(e) => setF({ ...f, replaceReason: capReason(e.target.value) })} rows={2} placeholder="For example: the old number gets spam calls" /></label>}
               </>
             )}
           </>

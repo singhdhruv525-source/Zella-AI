@@ -24,7 +24,10 @@ test("the replacement fields: only for a purchase for a business, with a reason 
 test("the buy dialog offers the replacement once a business is chosen, and sends it", () => {
   assert.match(src, /\{buy && f\.businessId && \(/);
   assert.match(src, /<input type="checkbox" checked=\{f\.replace\} onChange=\{\(e\) => setF\(\{ \.\.\.f, replace: e\.target\.checked \}\)\} \/> Replace this business's number/);
-  assert.match(src, /\{f\.replace && <label className="owner-field"><span>Why it is replaced<\/span><textarea value=\{f\.replaceReason\} onChange=\{set\("replaceReason"\)\} maxLength=\{300\}/);
+  assert.match(src, /\{f\.replace && <label className="owner-field"><span>Why it is replaced<\/span><textarea value=\{f\.replaceReason\} onChange=\{\(e\) => setF\(\{ \.\.\.f, replaceReason: capReason\(e\.target\.value\) \}\)\}/);
+  // the browser's maxLength counts UTF-16 units (an emoji is 2), so it would stop at 150 emoji; the box is capped in
+  // characters instead (CodeAnt nitpick on #832, ProviderOrders.jsx:147)
+  assert.doesNotMatch(src, /replaceReason[^\n]*maxLength/);
   assert.match(src, /const replacing = replacementFields\(f, buy\);/);
   assert.match(src, /key: dialog\.key, \.\.\.replacing \}\);/);
 });
@@ -38,4 +41,14 @@ test("the replacement reason is counted in characters, as the database counts th
   assert.deepEqual(f("😀😀😀😀😀"), { replacement: true, replacementReason: "😀😀😀😀😀" });
   assert.throws(() => f("😀".repeat(301)));
   assert.deepEqual(f("😀".repeat(300)).replacement, true);
+});
+
+// CodeAnt nitpick on #832 (ProviderOrders.jsx:147): the reason box stops at 300 characters, as the check and the
+// database count them, so 300 emoji fit and a 301st is cut
+test("the reason box is capped at 300 characters, not 300 UTF-16 units", async () => {
+  const { capReason } = await import("../src/admin/numberOrders.js");
+  assert.equal(capReason("😀".repeat(300)), "😀".repeat(300));
+  assert.equal(capReason("😀".repeat(301)), "😀".repeat(300));
+  assert.equal(capReason("x".repeat(305)), "x".repeat(300));
+  assert.equal(capReason("Spam calls"), "Spam calls");
 });
