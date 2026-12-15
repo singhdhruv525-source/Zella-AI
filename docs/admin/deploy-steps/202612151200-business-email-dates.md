@@ -5,8 +5,9 @@ Independent of the other pending files; the deploy order puts it last (`docs/adm
 
 `sql/zella_business_email_dates.sql` changes only the date format of three functions applied on 13 Dec 2026
 (`sql/zella_business_email_send.sql`): "15 Dec 2026" becomes "Dec 15, 2026" in the mailbox link's and the pending
-domain's end dates the business email setup shows and emails. No row is written, nothing is sent, no edge function
-deploy is needed.
+domain's end dates the business email setup shows and emails. The only rows written are the three earlier
+definitions it archives in `zella_function_archive` (for the exact rollback); no business or customer row is
+written, nothing is sent, no edge function deploy is needed.
 
 1. Before (read only): `select count(*) from pg_proc where proname like 'zella_business_email_%' and prosrc like '%FMDD Mon YYYY%';` is 3.
 2. Apply at read committed. Verify: the same query is 0, and
