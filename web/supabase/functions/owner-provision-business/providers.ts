@@ -387,9 +387,10 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const finish = (outcome: "ready" | "failed", error: string | null) => rpc("zella_messaging_profile_finish", {
       p_actor: userId, p_business: business, p_claim: c.claim, p_outcome: outcome, p_profile_id: profile, p_error: error });
     try {
-      // the name carries the business (two businesses may share a name), so a profile Telnyx made but whose answer was lost
-      // is found again by its exact name and finished, never made a second time (CodeAnt on #823)
-      const name = `Zella Voice: ${String(c.business_name ?? "").slice(0, 60)} (${business.slice(0, 8)})`;
+      // the name carries the whole business id (two businesses may share a name, and the first characters of an id can
+      // repeat), so a profile Telnyx made but whose answer was lost is found again by its exact name and finished, never
+      // made a second time, and never another business's profile (CodeAnt on #823)
+      const name = `Zella Voice: ${String(c.business_name ?? "").slice(0, 60)} (${business})`;
       if (!profile) {
         const found = await send("telnyx", `/messaging_profiles?${new URLSearchParams({ "filter[name][eq]": name })}`);
         if (!found.ok || found.unreadable || !Array.isArray(found.body.data)) {

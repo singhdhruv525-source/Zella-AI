@@ -380,7 +380,8 @@ Deno.test("messaging profile: made once at Telnyx, US only, its own spend limit,
   const b = made[0].body as Json;
   assertEquals([b.whitelisted_destinations, b.daily_spend_limit_enabled, b.number_pool_settings ?? null, b.smart_encoding, b.webhook_api_version],
     [["US"], true, null, false, "2"]);
-  assertEquals(b.name, `Zella Voice: Rivera Plumbing (${BIZ.slice(0, 8)})`);
+  // the whole business id, so two businesses never share a name (CodeAnt on #823: 8 characters can repeat)
+  assertEquals(b.name, `Zella Voice: Rivera Plumbing (${BIZ})`);
   const replies = seen.filter((s) => s.path === "/telnyx/messaging_profiles/mp_1/autoresp_configs" && s.method === "POST").map((s) => s.body as Json);
   assertEquals(replies.map((r) => r.op).sort(), ["start", "stop"]);
   for (const r of replies) { assert(String(r.resp_text).startsWith("Rivera Plumbing: "), String(r.resp_text)); assertEquals(r.country_code, "US"); assert(String(r.resp_text).length <= 160); }
@@ -436,8 +437,10 @@ Deno.test("messaging profile: after a lost answer the retry finds the profile Te
   assertEquals(first.status, "failed"); assertEquals(d.row().profile_id ?? null, null);
   await new Promise((r) => setTimeout(r, 450));
   reset();
-  const name = `Zella Voice: Rivera Plumbing (${BIZ.slice(0, 8)})`;
-  answer = (m, p) => m === "GET" && p.startsWith("/telnyx/messaging_profiles?") ? Response.json({ data: [{ id: "mp_other", name: "Zella Voice: Rivera Plumbing (other)" }, { id: "mp_lost", name }] })
+  const name = `Zella Voice: Rivera Plumbing (${BIZ})`;
+  // another business with the same name and the same first 8 characters of its id is never taken for this one
+  const twin = `Zella Voice: Rivera Plumbing (${BIZ.slice(0, 8)}-0000-4000-8000-000000000099)`;
+  answer = (m, p) => m === "GET" && p.startsWith("/telnyx/messaging_profiles?") ? Response.json({ data: [{ id: "mp_other", name: "Zella Voice: Rivera Plumbing (other)" }, { id: "mp_twin", name: twin }, { id: "mp_lost", name }] })
     : m === "GET" ? Response.json({ data: [] }) : Response.json({ data: { id: "ar" } });
   const again = await createProfile(d);
   assertEquals(again.status, "ready"); assertEquals(d.row().profile_id, "mp_lost");
