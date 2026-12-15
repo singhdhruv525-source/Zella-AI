@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
-  checkEmail, checkPhone, checkUrl, countryByIso, countryList, defaultCountryFromBrowser, flag,
+  checkEmail, checkPhone, checkUrl, countryByIso, countryList, countryName, defaultCountryFromBrowser, flag,
   passwordProblems, passwordRules, PASSWORD_MAX, savedCountryAfter, splitPhone, timeZoneGroups,
 } from "./formValidation";
 import "./formFields.css";
@@ -56,7 +56,7 @@ export function PhoneField({ value, onChange, required = false, disabled = false
   return (
     <div className={`ff ff-phone ${error ? "has-error" : ""} ${disabled ? "is-disabled" : ""}`}>
       <div className="ff-phone-row">
-        <label className={`ff-country${countries.length > 1 ? "" : " is-fixed"}`} title={`${country.name ?? ""}`}>
+        <label className={`ff-country${countries.length > 1 ? "" : " is-fixed"}`} title={countryName(country.iso)}>
           <span className="ff-country-shown" aria-hidden={countries.length > 1 ? "true" : undefined}>
             <span className="ff-flag">{flag(country.iso)}</span>
             <span className="ff-dial">+{country.dial}</span>
