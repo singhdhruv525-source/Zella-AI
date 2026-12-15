@@ -1,7 +1,10 @@
 -- Rollback of sql/zella_scheduler_health_fix.sql: puts zella_admin_scheduler_health() back exactly as archived (the
 -- slipped version, md5 1cda0f9a...), when that file archived one. When the file changed nothing (the function was
 -- already the tested version), nothing changes here either. Refuses (ROLLBACK_DRIFT) and changes nothing if the
--- function is neither version, or is the tested one with the archive missing while the file did change it.
+-- function is neither version. No archive row means the file archived nothing (the function was already the tested
+-- version) or this rollback already ran, as in every rollback here that reads zella_function_archive: the file writes
+-- the row in the same transaction as its change, and deploy step 2 checks the row is there (count 1) right after the
+-- apply. A row deleted by hand after that can't be told apart from an earlier rollback, so it is never deleted by hand.
 -- No business row is touched (DB-4). Safe to run twice.
 begin;
 do $$ begin

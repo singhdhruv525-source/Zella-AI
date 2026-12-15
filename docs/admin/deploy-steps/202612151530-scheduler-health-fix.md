@@ -20,4 +20,5 @@ paste it into the SQL editor.
    Then record it in `sql/MANIFEST`, remove its deploy order file, refresh `sql/live/production.fingerprint` read only, and
    remove the `zella_admin_scheduler_health` block from `sql/live/production_text.sql`.
 3. Rollback if needed: `sql/rollback/zella_scheduler_health_fix_rollback.sql` puts the slipped version back exactly as
-   archived. It refuses (`ROLLBACK_DRIFT`) if the function changed since.
+   archived. It refuses (`ROLLBACK_DRIFT`) if the function changed since. With no archive row it changes nothing (the
+   file archived nothing, or the rollback already ran), so never delete the row by hand.
