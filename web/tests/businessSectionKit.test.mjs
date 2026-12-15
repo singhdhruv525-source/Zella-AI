@@ -139,6 +139,11 @@ test("connection cards: phone number (with the numbers), voice (with the last ca
   assert.equal(live.find((c) => c.key === "phone").text, "(555) 555 0142, Main line");
   assert.equal(live.find((c) => c.key === "voice").text, "Answering calls, last call 14 minutes ago");
   assert.equal(live.find((c) => c.key === "calendar").text, "Google Calendar, bookings go on the owner's calendar");
+  // no active number: the first one shown says its status, so a paused or released number isn't read as the connected one
+  const paused = (nums) => connectionCards({ available: true, state }, { numbers: nums }).find((c) => c.key === "phone").text;
+  assert.equal(paused([{ e164: "+15555550142", label: "Main line", status: "paused" }]), "(555) 555 0142, Main line, paused");
+  assert.equal(paused([{ e164: "+15555550142", status: "released" }, { e164: "+15555550143", status: "paused" }]), "(555) 555 0142, released, and 1 more");
+  assert.equal(paused([{ e164: "+15555550142" }]), "(555) 555 0142, status not recorded");
   // not sent, or not available: no cards (the tab says so), never all "Not set up"
   assert.equal(connectionCards(null), null);
   assert.equal(connectionCards({ available: false }), null);

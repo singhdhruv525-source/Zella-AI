@@ -196,7 +196,9 @@ export function connectionCards(connections, more = {}) {
     word: ok ? okWord : offWord ?? (needed ? "Not set up" : "Not connected"),
     tone: ok ? "success" : offTone ?? (needed ? "warning" : "neutral"),
   });
-  const phoneText = first ? `${formatPhone(first.e164) || first.e164}${first.label ? `, ${first.label}` : ""}${nums.length > 1 ? `, and ${nums.length - 1} more` : ""}`
+  // no active number: the one shown says its status, so it isn't read as the connected number
+  const firstState = !first || first.status === "active" ? "" : first.status ? `, ${humanize(first.status).toLowerCase()}` : ", status not recorded";
+  const phoneText = first ? `${formatPhone(first.e164) || first.e164}${first.label ? `, ${first.label}` : ""}${firstState}${nums.length > 1 ? `, and ${nums.length - 1} more` : ""}`
     : c.phone ? (formatCount(c.phone_numbers) ? `${formatCount(c.phone_numbers)} active` : "Active") : "Choose a new Zella Voice number or forward the business's own number";
   const last = c.last_served_at ? formatRelative(c.last_served_at, more.now ?? Date.now()).toLowerCase() : "";
   const voiceText = c.vapi_linked ? (c.answering ? `Answering calls${last ? `, last call ${last}` : ""}` : last ? `Not answering now, last call ${last}` : "Linked, no call answered yet")
