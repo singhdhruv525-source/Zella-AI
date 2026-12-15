@@ -138,3 +138,20 @@ Deno.test("the team save carries each member's client key; a malformed key is re
   assertEquals([team[0].key, team[1].key], [K, ""]);
   await assertRejects(() => onboardingHandlers(noWrites, { team: [{ name: "Ann", key: "not-a-key" }] }, "u", saving).handlers.setup_save_team());
 });
+
+// CodeAnt on #840 (4934469599): the save switches off only the members the screen loaded ("known"); the edge function
+// passes the list on as UUID strings and refuses a malformed one before anything is saved
+Deno.test("the team save passes on the members the screen knew about; a malformed one is refused before saving", async () => {
+  const saves: [string, Record<string, unknown>][] = [];
+  const saving = { ...kit, save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
+  const K1 = "c7d00000-0000-4000-8000-0000000000b1", K2 = "C7D00000-0000-4000-8000-0000000000B2";
+  await onboardingHandlers(noWrites, { team: [{ name: "Ann", id: K1 }], known: [K1, K2] }, "u", saving).handlers.setup_save_team();
+  assertEquals((saves[0][1].p_input as { known: unknown }).known, [K1, K2]);
+  await onboardingHandlers(noWrites, { team: [{ name: "Ann" }] }, "u", saving).handlers.setup_save_team();
+  assertEquals((saves[1][1].p_input as { known: unknown }).known, [], "absent: nobody is switched off");
+  for (const known of [["not-a-uuid"], [K1, 7], "x", Array.from({ length: 51 }, () => K1)]) {
+    await assertRejects(() => onboardingHandlers(noWrites, { team: [{ name: "Ann" }], known }, "u", saving).handlers.setup_save_team(),
+      InputError, "Reload the page and try again. Nothing was saved.");
+  }
+  assertEquals(saves.length, 2, "a refused list saved nothing");
+});

@@ -170,6 +170,14 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
   const saveTeam = async () => {
     const businessId = requireId(fields.businessId);
     if (!Array.isArray(fields.team) || fields.team.length > 50) throw new InputError("Enter a team list of at most 50 members");
+    // the ids of the active members the screen loaded: the save switches off only those left off the list, so a member
+    // added in the CRM after the screen loaded stays on (CodeAnt on #840). Absent is none (nobody is switched off).
+    const knownIn = fields.known === undefined || fields.known === null ? [] : fields.known;
+    if (!Array.isArray(knownIn) || knownIn.length > 50
+        || !knownIn.every((id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
+      throw new InputError("Reload the page and try again. Nothing was saved.");
+    }
+    const known = knownIn as string[];
     // Each person's name, role, phone and email follow the staff rule in the database (sql/zella_team_save_rules.sql,
     // D-308: the same rule for the CRM); nothing is cut short here, so a name or role that is too long is refused, never
     // shortened. A person with no name is left out; "at" keeps each sent person's place in the screen's list, so a
@@ -190,7 +198,7 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     // New members work the business's opening hours until their own are set in the CRM; a member removed here is switched
     // off, never deleted, so past bookings keep their name. One database transaction (sql/zella_setup_saves.sql).
     try {
-      return await kit.save("setup_save_team", { p_business_id: businessId, p_input: { team: people.map((p) => p.entry), colors: STAFF_COLORS, days: DAYS } });
+      return await kit.save("setup_save_team", { p_business_id: businessId, p_input: { team: people.map((p) => p.entry), known, colors: STAFF_COLORS, days: DAYS } });
     } catch (e) {
       // the database names the refused entry's place in what was sent; the screen gets its place in the screen's list
       const member = (e as { member?: unknown }).member;

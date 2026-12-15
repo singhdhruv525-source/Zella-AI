@@ -24,7 +24,7 @@ import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
 import { ReviewStep } from "./wizard/ReviewStep";
 import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
-import { TEAM_LIMIT, personProblems } from "./wizard/teamStep.js";
+import { TEAM_LIMIT, knownIds, personProblems } from "./wizard/teamStep.js";
 import { UnsavedConfirm } from "./ui/ConfirmPopup";
 import { callOwnerFunction } from "./wizard/api";
 import { Badge } from "./wizard/fields";
@@ -487,8 +487,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
 
     if (key === "team") {
-      // the whole list: the edge function leaves out a row with no name and names a refused person by their place here
-      await write("setup_save_team", { businessId, team: setup.team });
+      // the whole list: the edge function leaves out a row with no name and names a refused person by their place here;
+      // "known" is the saved members this screen loaded, the only ones the save may switch off (a member added in the
+      // CRM since stays on)
+      await write("setup_save_team", { businessId, team: setup.team, known: knownIds(saved?.team) });
       await reload(businessId, false); // new team members get their ids
       return;
     }

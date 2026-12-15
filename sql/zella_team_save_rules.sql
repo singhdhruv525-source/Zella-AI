@@ -11,6 +11,10 @@
 --     stays while it isn't changed (production, read only, 15 Dec 2026: 1 staff row, and it passes every rule).
 --   zella_setup_save_team (replaced): a refusal from the rule names the entry's place in the list it was given (from 0,
 --     in the error's detail) so the screen can mark that person; the whole save rolls back, nothing is saved.
+--     It switches off only members the screen knew about (p_input.known, the ids of the active members it loaded):
+--     a member left off the list is switched off only when it is in known, so one added in the CRM after the screen
+--     loaded stays on (CodeAnt on #840, 4934469599; before, every active member not on the list was switched off).
+--     Absent or empty known switches nobody off; a known that isn't a list of at most 50 UUIDs is INVALID_INPUT.
 -- Who can do what after it: unchanged. The save stays server only (an admin with businesses.manage); the rule function
 -- is callable by the server only; the trigger function reads only the row being written and writes nothing.
 -- The replaced save must be exactly the version this file was written against, or already this file's; otherwise
@@ -34,7 +38,7 @@ do $$ begin
   if to_regprocedure('public.zella_us_destination_problem(text)') is null then raise exception 'VERSION_MISMATCH: zella_us_destination_problem is missing'; end if;
   if to_regprocedure('public.zella_valid_email(text)') is null then raise exception 'VERSION_MISMATCH: zella_valid_email is missing'; end if;
   if to_regprocedure('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('a35631a984a4d95995a3470b5c9efa78', 'e753df1eb7b63a1bdb1354439791d8f0') then
+     or md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('a35631a984a4d95995a3470b5c9efa78', 'fa12070824e17d9e5b318b3749284736') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_team is missing or not the version this file was written against';
   end if;
   -- the rule's own two functions are new: either absent, or already this file's
@@ -107,6 +111,7 @@ declare
   v_kept uuid[] := '{}'; v_reserved uuid[] := '{}'; v_named uuid[] := '{}'; v_added int := 0; v_removed int; v_working jsonb := '{}'; v_has_hours boolean;
   d int; v_day text; h record; v_colors jsonb := coalesce(p_input -> 'colors', '[]'::jsonb); v_key text; v_keys jsonb; v_new_keys jsonb := '{}'; v_try uuid;
   v_at int := -1;   -- the entry's place in p_input.team (from 0), named in a refusal so the screen can mark that person
+  v_known uuid[] := '{}';   -- p_input.known: the active members the screen loaded, the only ones this save may switch off
 begin
   if jsonb_typeof(p_input -> 'team') is distinct from 'array' or jsonb_array_length(p_input -> 'team') > 50
      or jsonb_typeof(p_input -> 'days') is distinct from 'array' or jsonb_array_length(p_input -> 'days') <> 7
@@ -135,6 +140,20 @@ begin
     if nullif(m ->> 'key', '') is not null then
       begin perform (m ->> 'key')::uuid; exception when others then raise exception 'INVALID_INPUT' using detail = 'a team key is not a UUID'; end;
     end if;
+  end loop;
+  -- "known" is the ids of the active members the screen loaded: only those left off the list are switched off, so a
+  -- member added in the CRM after the screen loaded stays on (CodeAnt on #840, 4934469599); absent or empty switches
+  -- nobody off
+  if p_input ? 'known' and (jsonb_typeof(p_input -> 'known') is distinct from 'array' or jsonb_array_length(p_input -> 'known') > 50) then
+    raise exception 'INVALID_INPUT' using detail = 'the known members are not a list of at most 50';
+  end if;
+  for m in select x from jsonb_array_elements(coalesce(p_input -> 'known', '[]'::jsonb)) x loop
+    v_try := null;
+    if jsonb_typeof(m) = 'string' then
+      begin v_try := (m #>> '{}')::uuid; exception when others then v_try := null; end;
+    end if;
+    if v_try is null then raise exception 'INVALID_INPUT' using detail = 'a known member is not a UUID'; end if;
+    v_known := v_known || v_try;
   end loop;
   select coalesce(array_agg(s.id), '{}') into v_reserved from public.staff_members s
    where s.business_id = p_business_id and s.is_active and s.id = any (v_named);
@@ -185,7 +204,7 @@ begin
   update public.businesses set setup_data = coalesce(setup_data, '{}'::jsonb) || jsonb_build_object('team_keys', v_new_keys), updated_at = now()
    where id = p_business_id;
   update public.staff_members set is_active = false, updated_at = now()
-   where business_id = p_business_id and is_active and id <> all (v_kept);
+   where business_id = p_business_id and is_active and id = any (v_known) and id <> all (v_kept);
   get diagnostics v_removed = row_count;
   perform public.zella_setup_save_done(p_business_id, 'team', b.onboarding_status, null, v_actor, 'business.team_updated',
     jsonb_build_object('entity_type', 'staff_member',
@@ -195,7 +214,7 @@ end $function$;
 
 -- each function is now exactly this file's (the save's grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> 'e753df1eb7b63a1bdb1354439791d8f0'
+  if md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> 'fa12070824e17d9e5b318b3749284736'
      or md5(pg_get_functiondef('public.zella_staff_member_problem(text, text, text, text)'::regprocedure)) <> '471bc105711ed78de2efe551e24ff4d6'
      or md5(pg_get_functiondef('public.zella_staff_member_rules()'::regprocedure)) <> 'a6a2d32c565096403a3d24a41cb9a43d'
      or not exists (select 1 from pg_trigger where tgname = 'zella_staff_member_rules_trg' and tgrelid = 'public.staff_members'::regclass and tgenabled = 'O') then

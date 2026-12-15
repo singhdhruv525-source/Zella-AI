@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NAME_MAX, ROLE_MAX, finishPerson, hasProblem, initials, lowerWord, personProblems, phoneShown, rowState, staffWords } from "../src/wizard/teamStep.js";
+import { NAME_MAX, ROLE_MAX, finishPerson, hasProblem, initials, knownIds, lowerWord, personProblems, phoneShown, rowState, staffWords } from "../src/wizard/teamStep.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
@@ -56,7 +56,7 @@ test("the step is built from the kit parts of the approved mock-up, with no old 
 
 test("a refused person is marked from the save's answer, and the save sends the whole list", () => {
   const w = src("CreateBusinessWizard.jsx");
-  assert.match(w, /setup_save_team", \{ businessId, team: setup\.team \}/, "the edge function leaves out unnamed rows and maps places");
+  assert.match(w, /setup_save_team", \{ businessId, team: setup\.team, known: knownIds\(saved\?\.team\) \}/, "the edge function leaves out unnamed rows and maps places");
   // the code that reads the refused person's place, not just the word (a comment could hold it; CodeAnt on #840)
   assert.match(src("wizard/api.js"), /if \(Number\.isInteger\(body\?\.member\)\) member = body\.member;/);
   assert.match(src("wizard/api.js"), /throw Object\.assign\(new Error\(message\), \{[^}]*\bmember\b[^}]*\}\)/);
@@ -130,4 +130,13 @@ test("while the team saves, adding, editing and removing people wait for it", ()
   assert.match(team, /<Button type="submit" disabled=\{saving\}>\{saving \? "Saving…" : adding \? "Add to the list" : "Keep changes"\}<\/Button>/);
   assert.match(team, /<AlertDialogAction variant="destructive" disabled=\{saving\}/, "Remove");
   assert.match(team, /if \(saving\) return;\s*onDone\(finishPerson\(draft, was\)\)/);
+});
+
+// CodeAnt on #840 (4934469599): the save switches off only members this screen loaded, so one added in the CRM since stays
+test("the team save sends the ids of the saved members the screen loaded, and only real ids", () => {
+  const A = "c7d00000-0000-4000-8000-0000000000a1", B = "c7d00000-0000-4000-8000-0000000000a2";
+  assert.deepEqual(knownIds([{ id: A, name: "Ann" }, { id: "", name: "New" }, { id: "x" }, { id: A }, { id: B }]), [A, B]);
+  assert.deepEqual(knownIds(null), []);
+  assert.deepEqual(knownIds(undefined), []);
+  assert.equal(knownIds(Array.from({ length: 60 }, (_, i) => ({ id: `c7d00000-0000-4000-8000-${String(i).padStart(12, "0")}` }))).length, 50);
 });
