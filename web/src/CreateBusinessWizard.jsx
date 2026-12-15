@@ -18,7 +18,7 @@ import { CrmSetupStep } from "./wizard/CrmSetupStep";
 import { ConnectionsStep, IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
 import { TextingStep } from "./wizard/TextingStep";
 import { areaCodeProblem } from "./wizard/usPhone.js";
-import { keepTyped, textingCommitted } from "./wizard/textingSteps.js";
+import { keepTyped, textingCommitted, textingTaxProblem } from "./wizard/textingSteps.js";
 import { OperationsStep } from "./wizard/OperationsStep";
 import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
@@ -321,6 +321,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   function validate() {
     const key = STEPS[step].key;
     // the saved texting details couldn't be read: nothing is saved over them (CodeAnt 4921442135)
+    // a new tax ID needs the EIN tick (owner, 15 Dec 2026, D-304); the database checks it again
+    if (key === "texting" && textingTaxProblem(setup.texting)) return textingTaxProblem(setup.texting);
     if (key === "texting" && setup.textingInfo?.readFailed) return "The texting details couldn't be read, so nothing was saved on this step. Reload the page to try again.";
     if (key === "business") {
       if (!setup.business.name.trim()) return "Enter the business name.";

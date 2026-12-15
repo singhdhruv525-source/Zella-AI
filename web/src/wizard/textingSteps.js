@@ -106,3 +106,13 @@ export function textingRow(info, business = null) {
     detail: info.readFailed ? "The details couldn't be read"
       : status === "draft" && !complete ? "Details saved, some still missing" : REQUEST_WORDS[status] ?? "Not started" };
 }
+
+// The tax ID guard (owner, 15 Dec 2026, D-304). A new tax ID has digits and no mask (as the edge function reads it);
+// it needs the admin's tick that it is the business's EIN, not a personal Social Security number. A kept one needs no
+// new tick, and a sole proprietor never has the field: none is sent for them.
+export const newTaxId = (taxId) => /\d/.test(String(taxId ?? "")) && !/[•*]/.test(String(taxId));
+export const taxIdShown = (businessType) => businessType !== "sole_proprietor";
+export function textingTaxProblem(value) {
+  if (!taxIdShown(value?.businessType) || !newTaxId(value?.taxId) || value.einConfirmed === true) return "";
+  return "Tick to confirm this is the business's EIN, not a personal Social Security number.";
+}
