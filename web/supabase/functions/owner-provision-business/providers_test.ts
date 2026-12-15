@@ -38,6 +38,8 @@ const env = (over: Record<string, string> = {}) => {
 
 // A stand in for the database: the order functions as a small state machine, and the number_orders_enabled setting.
 function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; profile?: boolean; noProfile?: boolean } = {}) {
+  // the business's profile: mp_9 when it already has one; the one the finish saved once it is made (CodeAnt on #823)
+  let profileId = "mp_9";
   const calls: [string, Json][] = [];
   const orders = new Map<string, Json>();
   const admin = {
@@ -49,12 +51,12 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; pro
       calls.push([fn, args]);
       if (opts.refuse) return { data: null, error: { message: opts.refuse } };
       if (fn === "zella_number_orders_list") return { data: [...orders.values()], error: null };
-      if (fn === "zella_messaging_profile_numbers") return { data: opts.profile ? { ready: true, profile_id: "mp_9", to_attach: ["+14155550123"] } : { ready: false }, error: null };
+      if (fn === "zella_messaging_profile_numbers") return { data: opts.profile ? { ready: true, profile_id: profileId, to_attach: ["+14155550123"] } : { ready: false }, error: null };
       if (fn === "zella_messaging_profile_claim") {
         if (!opts.noProfile) return { data: null, error: { message: "PROFILE_BUSY" } };
         opts.profile = undefined; return { data: { state: "claimed", claim: "c1", business_name: "Rivera Plumbing", profile_id: null }, error: null };
       }
-      if (fn === "zella_messaging_profile_finish") { if (args.p_outcome === "ready") opts.profile = true; return { data: { status: args.p_outcome, error: args.p_error ?? null }, error: null }; }
+      if (fn === "zella_messaging_profile_finish") { if (args.p_outcome === "ready") { opts.profile = true; profileId = String(args.p_profile_id); } return { data: { status: args.p_outcome, error: args.p_error ?? null }, error: null }; }
       if (fn === "zella_messaging_profile_attached") return { data: { numbers_on_profile: 1 }, error: null };
       if (fn === "zella_number_order_request") {
         const o = { id: `o${orders.size + 1}`, kind: args.p_kind, e164: args.p_e164, status: "requested", vapi_phone_number_id: args.p_vapi_id, business_id: args.p_business ?? null };
@@ -195,7 +197,8 @@ Deno.test("buying for a business with no messaging profile yet makes its profile
   const out = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }) as Json;
   assertEquals((out.order as Json).status, "completed");
   assertEquals(seen.filter((x) => x.method === "POST" && x.path === "/telnyx/messaging_profiles").length, 1);
-  assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => x.path), ["/telnyx/phone_numbers/pn_1/messaging"]);
+  // the number goes on the profile just made, never another one
+  assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_new"]]);
 });
 
 Deno.test("buying for a business with no messaging profile yet still completes; the number goes on it later", async () => {
@@ -394,12 +397,19 @@ Deno.test("messaging profile: a ready one is never made again", async () => {
 
 Deno.test("messaging profile: replies refused is failed with the profile kept; the retry adds only what's missing, never a second profile", async () => {
   reset(); const d = pdb();
-  answer = (m, p) => m === "POST" && p === "/telnyx/messaging_profiles" ? Response.json({ data: { id: "mp_2" } })
-    : m === "GET" ? Response.json({ data: [] }) : Response.json({ errors: [{ detail: "rule rejected" }] }, { status: 400 });
+  // the first run makes the STOP reply and is refused the START one (CodeAnt on #823: the retry recovers from a reply
+  // that really was made, not an invented one)
+  const made: Json[] = [];
+  answer = (m, p, body) => m === "POST" && p === "/telnyx/messaging_profiles" ? Response.json({ data: { id: "mp_2" } })
+    : m === "GET" ? Response.json({ data: made })
+    : (body as Json)?.op === "stop" ? (made.push({ op: "stop", keywords: (body as Json).keywords }), Response.json({ data: { id: "ar_stop" } }))
+    : Response.json({ errors: [{ detail: "rule rejected" }] }, { status: 400 });
   const out = await createProfile(d);
   assertEquals(out.status, "failed"); assertEquals(d.row().profile_id, "mp_2");
+  assertEquals(made.map((r) => r.op), ["stop"]);
   reset();
-  answer = (m) => m === "GET" ? Response.json({ data: [{ op: "stop", keywords: ["STOP"] }] }) : Response.json({ data: { id: "ar" } });
+  answer = (m, p, body) => m === "GET" ? Response.json({ data: made })
+    : p.endsWith("/autoresp_configs") ? (made.push({ op: (body as Json).op }), Response.json({ data: { id: "ar" } })) : Response.json({ data: { id: "ar" } });
   const again = await createProfile(d);
   assertEquals(again.status, "ready");
   assertEquals(seen.filter((s) => s.path === "/telnyx/messaging_profiles" && s.method === "POST").length, 0);
