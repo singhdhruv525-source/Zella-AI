@@ -97,7 +97,7 @@ function People({ people, word, refused, go }) {
               <ItemDescription className="tw:flex tw:flex-wrap tw:gap-x-1">
                 {[role || word.one, phoneText(phone), email].filter(Boolean).map((t, n) => <span key={t} className="tw:whitespace-nowrap">{n ? `· ${t}` : t}</span>)}
               </ItemDescription>
-              {problem && <p className="tw:m-0 tw:text-[13px] tw:text-destructive">{problem}</p>}
+              {problem && <p className="tw:m-0 tw:text-sm tw:text-destructive">{problem}</p>}
             </ItemContent>
             <ItemActions><PersonMenu name={name} onEdit={() => go("edit")} onRemove={() => go("remove")} /></ItemActions>
           </Item>
@@ -275,7 +275,7 @@ export function KitTeamStep() {
             : <People people={people} word={word} refused={state === "refused"} go={setState} />}
         </CardContent>
         {!noList && (
-          <CardFooter className="tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:text-[13px] tw:text-muted-foreground">
+          <CardFooter className="tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:text-sm tw:text-muted-foreground">
             <span>{people.length} of 50 {many}</span>
             {state === "full" && <span role="status" className="tw:text-foreground">The list is full at 50. Remove someone before adding another.</span>}
             <span>Removing someone switches them off when you save. Past bookings keep their name.</span>

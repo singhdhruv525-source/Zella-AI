@@ -42,9 +42,9 @@ function PersonMenu({ name, onEdit, onRemove, saving }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="tw:w-52">
         <DropdownMenuLabel className="tw:truncate">{name}</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={onEdit}><Icon name="edit" size="sm" />Edit details</DropdownMenuItem>
+        <DropdownMenuItem className="tw:pointer-coarse:min-h-[var(--zella-tap-min)]" onSelect={onEdit}><Icon name="edit" size="sm" />Edit details</DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={onRemove}><Icon name="person_remove" size="sm" />Remove from the list</DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" className="tw:pointer-coarse:min-h-[var(--zella-tap-min)]" onSelect={onRemove}><Icon name="person_remove" size="sm" />Remove from the list</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -218,7 +218,7 @@ export function TeamStep({ value, onChange, config, terminology, saved, refused,
                       <ItemDescription className="tw:flex tw:flex-wrap tw:gap-x-1">
                         {details.map((t, n) => <span key={`${n}-${t}`} className="tw:whitespace-nowrap">{n < details.length - 1 ? `${t},` : t}</span>)}
                       </ItemDescription>
-                      {problem && <p className="tw:m-0 tw:text-[13px] tw:text-destructive">{problem}</p>}
+                      {problem && <p className="tw:m-0 tw:text-sm tw:text-destructive">{problem}</p>}
                     </ItemContent>
                     <ItemActions><PersonMenu name={name} onEdit={() => edit(i)} onRemove={() => setRemoving(i)} saving={saving} /></ItemActions>
                   </Item>
@@ -228,7 +228,7 @@ export function TeamStep({ value, onChange, config, terminology, saved, refused,
           )}
         </CardContent>
         {value.length > 0 && (
-          <CardFooter className="tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:text-[13px] tw:text-muted-foreground">
+          <CardFooter className="tw:flex tw:flex-col tw:items-start tw:gap-1 tw:border-t tw:border-border tw:text-sm tw:text-muted-foreground">
             <span>{value.length} of {TEAM_LIMIT} {words.manyLower}</span>
             {full && <span role="status" className="tw:text-foreground">
               {value.length > TEAM_LIMIT ? `The list is over ${TEAM_LIMIT}. Remove people to save it.` : `The list is full at ${TEAM_LIMIT}. Remove someone before adding another.`}

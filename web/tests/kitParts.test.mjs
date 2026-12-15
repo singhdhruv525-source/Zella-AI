@@ -98,3 +98,21 @@ test("the team step's roster (List 16) renders as a list of its people, one list
   assert.match(html, /\(512\) 555 0142/);
   assert.match(html, /New, not saved yet/);
 });
+
+// CodeAnt design review on #840: the empty state's title is a heading (h3 unless the page needs another level)
+test("an empty state's title is a heading, h3 by default", async () => {
+  const empty = await vite.ssrLoadModule("/src/components/ui/empty.jsx");
+  assert.match(renderToStaticMarkup(h(empty.EmptyTitle, null, "No stylists added yet")), /^<h3 [^>]*data-slot="empty-title"[^>]*>No stylists added yet<\/h3>$/);
+  assert.match(renderToStaticMarkup(h(empty.EmptyTitle, { as: "h2" }, "x")), /^<h2 /);
+});
+
+// CodeAnt design review on #840: the roster's menu actions are 44px tall on touch screens, and its small text uses the
+// type scale (tw:text-sm), never an arbitrary size
+test("the team step's menu actions meet the touch size, and its text uses the type scale", async () => {
+  const { readFileSync } = await import("node:fs");
+  const t = readFileSync(new URL("../src/wizard/TeamStep.jsx", import.meta.url), "utf8");
+  const items = t.match(/<DropdownMenuItem [^>]*>/g) ?? [];
+  assert.equal(items.length, 2);
+  for (const i of items) assert.match(i, /tw:pointer-coarse:min-h-\[var\(--zella-tap-min\)\]/);
+  assert.doesNotMatch(t, /text-\[\d+px\]/);
+});
