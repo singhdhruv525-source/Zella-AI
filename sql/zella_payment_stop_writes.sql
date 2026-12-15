@@ -103,7 +103,9 @@ begin
                               from pg_policy p where p.polrelid = c.oid), ''))
       into v_sec from pg_class c where c.oid = t;
     perform set_config('search_path', v_path, true);
-    if v_shape is distinct from 'fea36dd1f7392465ef280286c2881aa3' or v_sec is distinct from 'a8887abf4ccbe74989681db0e78ede79' then
+    if v_shape is distinct from 'fea36dd1f7392465ef280286c2881aa3' or v_sec is null
+       -- or with the two step sign in policy sql/zella_mfa_policy_gap.sql added on 12 Dec 2026 (production since then)
+       or v_sec not in ('a8887abf4ccbe74989681db0e78ede79', '79b6cfe9b6bddac8295ad722c0345a61') then
       raise exception 'VERSION_MISMATCH: a different payment_stop_tables already exists';
     end if;
   end if;
@@ -321,7 +323,53 @@ insert into zella_payment_stop_writes_rows (table_name, guarded, why) values
     ('billing_checkout_holds', false, 'paying and billing'),
     --   concurrent_call_limit_reasons (sql/zella_calls_at_same_time.sql): a Zella Voice owner's reason for a business's
     --   calls-at-the-same-time limit, written only by zella_admin_set_concurrent_calls with its audit row
-    ('concurrent_call_limit_reasons', false, 'Zella Voice platform data')
+    ('concurrent_call_limit_reasons', false, 'Zella Voice platform data'),
+    -- the 45 tables made after this file was written (deploy queue repair, 15 Dec 2026), decided by the same rules (D-124)
+    ('backup_20261104_records', false, 'written by the server, or a record of another write'),
+    ('backup_20261104_types', false, 'written by the server, or a record of another write'),
+    ('billing_checkout_addons', false, 'paying and billing'),
+    ('billing_extra_lines', false, 'paying and billing'),
+    ('billing_next_bill_previews', false, 'paying and billing'),
+    ('billing_owner_requests', false, 'paying and billing'),
+    ('billing_payment_consents', false, 'paying and billing'),
+    ('book_anyway_uses', true, 'business data'),
+    ('business_addon_notices', false, 'paying and billing'),
+    ('business_addon_requests', false, 'paying and billing'),
+    ('business_addons', false, 'paying and billing'),
+    ('business_book_anyway', true, 'business data'),
+    ('business_document_links', false, 'written by the server, or a record of another write'),
+    ('business_documents', false, 'written by the server, or a record of another write'),
+    ('business_email_domain_removals', false, 'written by the server, or a record of another write'),
+    ('business_email_mailbox_links', false, 'Zella Voice platform data'),
+    ('business_email_senders', true, 'business data'),
+    ('business_plan_discount_receipts', false, 'paying and billing'),
+    ('business_plan_discounts', false, 'paying and billing'),
+    ('business_staff_notes', false, 'Zella Voice platform data'),
+    ('business_texting_pauses', false, 'opt-outs and consent (NN-8)'),
+    ('call_samples', false, 'written by the server, or a record of another write'),
+    ('custom_plan_requests', false, 'paying and billing'),
+    ('discount_approvals', false, 'paying and billing'),
+    ('emergency_ack_alerts', false, 'written by the server, or a record of another write'),
+    ('location_close_moves', true, 'business data'),
+    ('location_extra_periods', false, 'paying and billing'),
+    ('location_go_live_checks', true, 'business data'),
+    ('location_number_choices', true, 'business data'),
+    ('location_number_holds', false, 'written by the server, or a record of another write'),
+    ('location_requests', false, 'paying and billing'),
+    ('location_settings', true, 'business data'),
+    ('location_test_calls', true, 'business data'),
+    ('locations', true, 'business data'),
+    ('member_locations', true, 'business data'),
+    ('ownership_transfers', false, 'legal duties, support and leaving (PRV-5, SUP-5)'),
+    ('price_change_notices', false, 'paying and billing'),
+    ('released_phone_ids', false, 'written by the server, or a record of another write'),
+    ('released_phone_numbers', false, 'written by the server, or a record of another write'),
+    ('resource_reservations', true, 'business data'),
+    ('setup_test_calls', true, 'business data'),
+    ('staff_locations', true, 'business data'),
+    ('support_access_grants', false, 'legal duties, support and leaving (PRV-5, SUP-5)'),
+    ('texting_registrations', true, 'business data'),
+    ('zella_call_attempts_cap_backup', false, 'written by the server, or a record of another write')
     ;
 -- the ledger's row is listed only once its table exists: if sql/zella_merge_ledger.sql is applied after this file, run
 -- this file again (safe twice) and it adds the row, recorded as its own; if the ledger is rolled back later, running
@@ -330,6 +378,10 @@ insert into zella_payment_stop_writes_rows (table_name, guarded, why) values
 -- on a state from before them, and a run after them adds the rows, recorded as its own
 delete from zella_payment_stop_writes_rows
  where table_name in ('zella_customer_merges', 'inbound_sms_routes', 'auto_reload_cap_overrides', 'billing_checkout_holds', 'concurrent_call_limit_reasons')
+   and to_regclass('public.' || quote_ident(table_name)) is null;
+-- and the 45 of 15 Dec 2026, each only once its table exists (an isolated copy from before them still applies)
+delete from zella_payment_stop_writes_rows
+ where table_name in ('backup_20261104_records','backup_20261104_types','billing_checkout_addons','billing_extra_lines','billing_next_bill_previews','billing_owner_requests','billing_payment_consents','book_anyway_uses','business_addon_notices','business_addon_requests','business_addons','business_book_anyway','business_document_links','business_documents','business_email_domain_removals','business_email_mailbox_links','business_email_senders','business_plan_discount_receipts','business_plan_discounts','business_staff_notes','business_texting_pauses','call_samples','custom_plan_requests','discount_approvals','emergency_ack_alerts','location_close_moves','location_extra_periods','location_go_live_checks','location_number_choices','location_number_holds','location_requests','location_settings','location_test_calls','locations','member_locations','ownership_transfers','price_change_notices','released_phone_ids','released_phone_numbers','resource_reservations','setup_test_calls','staff_locations','support_access_grants','texting_registrations','zella_call_attempts_cap_backup')
    and to_regclass('public.' || quote_ident(table_name)) is null;
 do $$
 declare v text;

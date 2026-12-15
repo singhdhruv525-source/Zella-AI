@@ -1,6 +1,6 @@
 ## No own copy of recordings; Vapi's copy deleted when the recording period passes (owner, 13 Dec 2026, D-291)
 
-Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1`). Never through the Supabase MCP.
+Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1`). Applied through the Supabase connection, only after the owner's approval of that exact batch.
 Apply after `sql/zella_retention_30_days.sql` (its deploy steps: `202612131950-retention-30-days.md`).
 
 `sql/zella_vapi_recording_30_days.sql` adds `zella_recording_period_days(business)`, the one place a business's

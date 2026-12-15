@@ -231,9 +231,28 @@ md() { q "select md5(pg_get_functiondef('$1'::regprocedure))"; }
 q "delete from public.billing_next_bill_previews" > /dev/null
 rollback $M && [ "$(md 'public.zella_billing_overview(uuid)')" = 60ff47ecb6c23b6bd7b82f0009096b34 ] && ok "rolled back to the first starting version of the overview" || bad "rollback to A: $(rollback_err $M)"
 # zella_pack_90_days.sql comes after sql/zella_stripe_owner_pay.sql (owner decision, 4 Dec 2026), which needs the embedded checkout
-for f in zella_stripe_embedded_checkout zella_stripe_owner_pay zella_rollover_minutes_cap zella_pack_90_days; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
+for f in zella_stripe_embedded_checkout zella_stripe_owner_pay zella_rollover_minutes_cap; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
+# the second starting version is main's zella_pack_90_days.sql applied before this file. The deploy queue repair (15 Dec
+# 2026) rebased the pending pack file onto production, where this file is applied: it now changes
+# zella_billing_overview_v1, after this file (section 12). So main's version of it, and of its rollback, is read from
+# main's commit (git show, never the working tree, never into this branch)
+MAIN_SRC=c2613a7e915e2c29f14fb536825ed1dcd9d00c89
+main_sql() { git -C "$REPO" show "$MAIN_SRC:sql/$1" | "${P[@]}" -f - > "$ZLOG/main_$(basename "$1")" 2>&1; }
+main_sql zella_pack_90_days.sql || { bad "needs main's zella_pack_90_days: $(grep -m1 ERROR "$ZLOG/main_zella_pack_90_days.sql")"; loc_done; exit 1; }
 [ "$(md 'public.zella_billing_overview(uuid)')" = 60ace1d47f5cf0701d64447deef81b87 ] && ok "the overview is now the second starting version" || bad "version B $(md 'public.zella_billing_overview(uuid)')"
 apply_cycle $M
 [ "$(md 'public.zella_billing_overview_v1(uuid)')/$(ov "${U}01" "-> 'rollover' ? 'cap'")" = "dc9219c92f0ca789f53315f0b3733035/t" ] && ok "from the second version: renamed with its own md5, and the wrapper reads through it" || bad "version B renamed"
 rollback $M && [ "$(md 'public.zella_billing_overview(uuid)')" = 60ace1d47f5cf0701d64447deef81b87 ] && ok "rolled back: the second version is restored exactly" || bad "rollback to B: $(rollback_err $M)"
+# ---- 12. the deploy order now (deploy queue repair, 15 Dec 2026): this file is in production and sql/zella_pack_90_days.sql
+# (pending) changes the body the wrapper reads, zella_billing_overview_v1. From the first starting version: this file,
+# then the pack file, gives the same body as the other order (dc9219c9...), and each rolls back exactly in turn
+main_sql rollback/zella_pack_90_days_rollback.sql && [ "$(md 'public.zella_billing_overview(uuid)')" = 60ff47ecb6c23b6bd7b82f0009096b34 ] \
+  || { bad "main's pack rollback back to the first version: $(grep -m1 ERROR "$ZLOG/main_zella_pack_90_days_rollback.sql")"; loc_done; exit 1; }
+apply $M && [ "$(md 'public.zella_billing_overview_v1(uuid)')" = 0e78b95288b7580650f14fc542509f9f ] && ok "current order: this file on the first version gives production's body (0e78b952...)" || bad "current order apply: $(apply_err $M)"
+apply zella_pack_90_days && [ "$(md 'public.zella_billing_overview_v1(uuid)')" = dc9219c92f0ca789f53315f0b3733035 ] && [ "$(ov "${U}01" "-> 'rollover' ? 'cap'")" = t ] \
+  && ok "current order: the pack file then changes that body to the same md5 as the other order, and the wrapper reads through it" || bad "current order pack: $(apply_err zella_pack_90_days) $(md 'public.zella_billing_overview_v1(uuid)')"
+apply zella_pack_90_days && [ "$(md 'public.zella_billing_overview_v1(uuid)')" = dc9219c92f0ca789f53315f0b3733035 ] && ok "current order: the pack file applies again with no change" || bad "current order pack twice: $(apply_err zella_pack_90_days)"
+"${P[@]}" -f "$REPO/sql/rollback/zella_pack_90_days_rollback.sql" > "$ZLOG/rollback_pack" 2>&1 && [ "$(md 'public.zella_billing_overview_v1(uuid)')" = 0e78b95288b7580650f14fc542509f9f ] \
+  && ok "current order: the pack file's rollback restores production's body exactly" || bad "current order pack rollback: $(grep -m1 ERROR "$ZLOG/rollback_pack")"
+rollback $M && [ "$(md 'public.zella_billing_overview(uuid)')" = 60ff47ecb6c23b6bd7b82f0009096b34 ] && ok "current order: then this file's rollback restores the first version exactly" || bad "current order rollback: $(rollback_err $M)"
 loc_done
