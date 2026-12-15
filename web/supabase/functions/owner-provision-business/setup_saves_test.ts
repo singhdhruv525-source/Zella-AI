@@ -189,7 +189,7 @@ Deno.test("step 3's texting registration refusals are answered in words (D-303);
   }
 });
 
-Deno.test("opening hours refusals are answered in words (D-304); nothing was saved", async () => {
+Deno.test("opening hours refusals are answered in words (D-306); nothing was saved", async () => {
   const cases: [string, RegExp][] = [
     ["HOURS_TOO_MANY", /^A day can have at most 3 opening times \(two breaks\)\. Nothing was saved\.$/],
     ["HOURS_OVERLAP", /^Two opening times on the same day overlap\. Fix the times so one ends before the next begins\. Nothing was saved\.$/],

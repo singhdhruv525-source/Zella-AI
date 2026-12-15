@@ -1767,7 +1767,7 @@ Zella Voice admin can't use; `sql/zella_setup_closures.sql` gives admins audited
 Also written down: `docs/admin/SCREEN_BUILD_CHECKLIST.md`, how every screen is built (owner: "make sure we follow this
 throughout"). _(14 Dec 2026; Decided; rules: TEN-6, ARC-7, DB-13, UX-1, BRD-3; built, not applied)_
 
-### D-304
+### D-306
 
 **Create Business step 5 (Hours and services), redone with the owner's checklist (15 Dec 2026, "build step 5"; approved
 mock-up create-hours).** Built on the combined Create Business branch (#837). The rule "a day has at most 3 opening

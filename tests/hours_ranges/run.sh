@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sql/zella_hours_ranges.sql (Create Business step 5, opening hours with breaks; D-304) on an ISOLATED copy of
+# sql/zella_hours_ranges.sql (Create Business step 5, opening hours with breaks; D-306) on an ISOLATED copy of
 # production's structure (never production; QA-1). Test data only (SEC-4).
 # Checks:
 #   - before the file, a day with more than 3 opening ranges, or two ranges that overlap, is saved (these must fail);

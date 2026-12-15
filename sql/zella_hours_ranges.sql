@@ -1,4 +1,4 @@
--- Zella Voice: opening hours with breaks (Create Business step 5, D-304; owner, 14 Dec 2026: "yes build step 5").
+-- Zella Voice: opening hours with breaks (Create Business step 5, D-306; owner, 14 Dec 2026: "yes build step 5").
 --   zella_replace_business_hours (replaced): a day has at most 3 opening ranges (HOURS_TOO_MANY) and its ranges never
 --   overlap (HOURS_OVERLAP); a range that ends as the next begins is fine. The rule was on the screen and in the edge
 --   function only (ARC-2, NN-6); every writer of business hours (Create Business and the business's own settings) uses
@@ -43,7 +43,7 @@ begin
     raise exception 'Invalid hours';
   end if;
   -- a day has at most 3 opening ranges (one break or two), and its ranges never overlap; one that ends as the next begins
-  -- is fine (D-304; Create Business step 5 and the business's settings both save here)
+  -- is fine (D-306; Create Business step 5 and the business's settings both save here)
   if exists (select 1 from jsonb_to_recordset(p_hours) as h(weekday smallint, opens time, closes time) group by h.weekday having count(*) > 3) then
     raise exception 'HOURS_TOO_MANY';
   end if;
