@@ -116,3 +116,13 @@ test("the team step's menu actions meet the touch size, and its text uses the ty
   for (const i of items) assert.match(i, /tw:pointer-coarse:min-h-\[var\(--zella-tap-min\)\]/);
   assert.doesNotMatch(t, /text-\[\d+px\]/);
 });
+
+// CodeAnt on #840 (KitTeamStep.jsx:102): the mock-up's edit sheet and remove dialog are for the person picked, not always Jordan Lee
+test("team mock-up: Edit and Remove use the person picked", async () => {
+  const { readFileSync } = await import("node:fs");
+  const mock = readFileSync(new URL("../src/dev/KitTeamStep.jsx", import.meta.url), "utf8");
+  assert.match(mock, /onEdit=\{\(\) => go\("edit", \[name, role, phone, email\]\)\} onRemove=\{\(\) => go\("remove", \[name, role, phone, email\]\)\}/);
+  assert.match(mock, /<RemoveDialog open=\{state === "remove"\} name=\{picked\?\.\[0\] \?\? "Jordan Lee"\}/);
+  assert.match(mock, /<PersonSheet key=\{state\} mode=\{state\} person=\{picked\}/);
+  assert.doesNotMatch(mock, /<AlertDialogTitle>Remove Jordan Lee\?<\/AlertDialogTitle>/);
+});
