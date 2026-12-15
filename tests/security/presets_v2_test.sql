@@ -12,6 +12,13 @@ insert into public.industry_crm_presets (key, match, config) values
   {"key":"requests","singular":"Request","plural":"Requests","statuses":[{"key":"open","label":"Open"}],"closed_statuses":[],"fields":[]}]}'),
  ('other', '{other}', '{"types":[]}')
 on conflict (key) do update set match = excluded.match, config = excluded.config;
+-- fixture: since sql/zella_industry_launch_gate.sql a business is created only in a launched industry (BIZ-10); the
+-- test's own industries are launched inside this test's transaction (production's launch states are not touched)
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then
+    execute 'update public.industries set launch_state = ''launched'' where launch_state is distinct from ''launched''';
+  end if;
+end $$;
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id) values
  ('e7000000-0000-0000-0000-0000000000a1', 'Old Plumber', 'UTC', true, 'active', (select id from public.industries where slug = 'plumbing')),
  ('e7000000-0000-0000-0000-0000000000a2', 'Insure Co', 'UTC', true, 'active', (select id from public.industries where slug = 'insurance'));
