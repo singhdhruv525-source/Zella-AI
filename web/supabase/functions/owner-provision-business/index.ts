@@ -1,3 +1,6 @@
+import { callerGreeting } from "./greeting.ts";
+import { integrationsPart, textsCustomers } from "./setup_parts.ts";
+import { cleanTexting, loadTexting, withTaxIdChoice } from "./texting.ts";
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
 import { APP_URL_MISSING, EMAIL_SWITCH_UNKNOWN, FinishError, appUrlUsable, askEmailGate, finishSetupWith } from "./owner_invite.ts";
 import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
@@ -16,6 +19,7 @@ import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
 import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
 import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
+import { CLOSURE_PERMISSIONS, closureHandlers } from "./closures.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
 import {
   DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessDetail, detailHandlers, lifecycleOf,
@@ -469,6 +473,9 @@ async function loadSetup(admin: SupabaseClient, businessId: string) {
       voiceConfig: obj(config?.voice_config),
     },
     automations: automationsResult.data ?? [],
+    // the greeting callers hear now, built by the call path itself (greeting.ts); null when it can't be read
+    callerGreeting: await callerGreeting(admin, businessId, typeof config?.voice_config?.greeting === "string" ? config.voice_config.greeting : ""),
+    texting: await loadTexting(admin, businessId),
     dailyReport,
     industryRules: await industryRuleList(admin, businessId),
     ...(await loadOnboarding(admin, businessId, obj(business.setup_data))),
@@ -668,7 +675,9 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, save: Save)
     if (choice && !voiceFitsLanguage(choice, wizardLanguage)) throw new InputError(VOICE_REASONS.VOICE_LANGUAGE);
   }
   const saveInput = {
-    agent_name: text(input.name, 80) || "AI Receptionist",
+    // passed whole (capped far above the rule) so the database refuses a name over 80 instead of it being cut short
+    // (RECEPTIONIST_NAME_INVALID; CodeAnt on #837)
+    agent_name: text(input.name, 500) || "AI Receptionist",
     personality,
     tone: text(input.instructions, 2000),
     capabilities,
@@ -752,6 +761,7 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
       if (v && sameLine(v, forwardFrom)) throw new InputError("The fallback number must be a different line from the business number that forwards to Zella Voice, or calls would loop");
       return v ? toE164(v)! : "";
     })(),
+    ...textsCustomers(input, (m) => new InputError(m)),
     calendar: oneOf(input.calendar, ["google", "outlook", "none"] as const, "none"),
     email: oneOf(input.email, ["gmail", "outlook", "none"] as const, "none"),
     lead_sources: {
@@ -761,10 +771,13 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
     },
   };
 
+  // which part of the step this is (D-302): the Phone number part sends no spam settings; Connections sends them
+  const part = integrationsPart(fields, (m) => new InputError(m));
   const result = await save("setup_save_integrations", { p_business_id: businessId, p_input: {
     choices,
-    // its spam settings in the same transaction: the Phone step is marked saved only with them (owner decision, 4 Dec 2026)
-    ...(fields.spam && typeof fields.spam === "object" && !Array.isArray(fields.spam) ? { spam: cleanSpam(obj(fields.spam), bool) } : {}),
+    ...(part ? { part } : {}),
+    // its spam settings in the same transaction (Connections, or a save with no part: owner decision, 4 Dec 2026)
+    ...(part !== "phone" && fields.spam && typeof fields.spam === "object" && !Array.isArray(fields.spam) ? { spam: cleanSpam(obj(fields.spam), bool) } : {}),
     audit: { phone_mode: text(phone.mode, 40), calendar: text(input.calendar, 20), email: text(input.email, 20), lead_sources: leads },
   } });
   // after the save committed: its transfer and fallback numbers reach the receptionist; a problem is the step's warning
@@ -941,7 +954,8 @@ type AuditContext = { userId: string; ip: string | null; userAgent: string | nul
 export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
-    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action];
+    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action] ??
+    CLOSURE_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -3318,6 +3332,15 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       setup_save_business: () => saveBusiness(fields, save),
       setup_save_owner: () => saveOwner(adminClient, fields, save),
       setup_save_terminology: () => saveTerminology(fields, save),
+      // step 3's texting registration (D-303): its details, checked and saved by the database
+      setup_save_texting: async () => {
+        const businessId = requireId(fields.businessId);
+        // the reads show the tax ID only masked, so a save without a new one keeps the saved one (texting.ts)
+        const r = await save("setup_save_texting", { p_business_id: businessId, p_input: withTaxIdChoice(cleanTexting(obj(fields.texting))) });
+        // who asked is the admin this save ran for (p_actor, which the database records as requested_by), so the screen
+        // never takes it from its own lookup (CodeAnt nitpick on #837)
+        return r?.requestStatus === "waiting_approval" ? { ...r, requestedBy: user.id } : r;
+      },
       setup_save_modules: () => saveModules(adminClient, fields),
       setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),
       setup_save_integrations: () => saveIntegrations(adminClient, fields, save),
@@ -3376,13 +3399,14 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const closures = closureHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, ownerRole);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const enrollmentProof = action === "me_mfa_authorize_add" ? codeEnteredAt(authorization) : null;
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, ownerRole,
       enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {

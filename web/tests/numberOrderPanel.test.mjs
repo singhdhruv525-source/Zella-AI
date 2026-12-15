@@ -118,7 +118,15 @@ test("the Phone tab always shows the number panel, and lets it read the numbers 
 test("the number panel's styles use the typography and spacing tokens", () => {
   const css = readFileSync(new URL("../src/wizard/NumberOrderPanel.css", import.meta.url), "utf8");
   assert.doesNotMatch(css, /font-size:\s*\d/);
-  assert.doesNotMatch(css, /\b(gap|padding-left):\s*\d+px/);
-  assert.match(css, /\.fwd-steps > li > span \{ color: var\(--zella-text-2\); font-size: var\(--zella-text-base\); \}/);
+  const fwd = css.split("\n").filter((l) => l.startsWith(".fwd")).join("\n");
+  assert.doesNotMatch(fwd, /\b(gap|padding-left|padding|min-height):\s*\d+px/);
+  assert.match(css, /\.fwd-steps > li > span \{ color: var\(--text-secondary\); font-size: var\(--zella-text-base\); \}/);
   assert.match(css, /\.fwd-code code \{[^}]*font-size: var\(--zella-text-md\)/);
+});
+
+// CodeAnt on #837 (NumberOrderPanel ~131): finishing setup doesn't need the Zella Voice number (finishBlockers and the
+// server's finish check need the fallback number, not this one), so the panel never says it does
+test("the panel says going live waits for the number, not finishing setup", () => {
+  assert.doesNotMatch(src, /Finishing setup waits for the Zella Voice number/);
+  assert.match(src, /Setup can be finished meanwhile; going live waits for the Zella Voice number\. Steps 2 to 4 come with the forwarding check\./);
 });

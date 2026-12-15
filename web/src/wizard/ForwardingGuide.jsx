@@ -4,7 +4,8 @@
 // which codes to show. Forwarding is proven only by a test call to their number (step 4).
 import { useState } from "react";
 import { formatPhone } from "../lib/format.js";
-import { CARRIERS, forwardingPlan } from "./forwardingCodes.js";
+import { CARRIERS, forwardingPlan, testStepWords } from "./forwardingCodes.js";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 function Code({ code }) {
   const [copied, setCopied] = useState(false);
@@ -18,16 +19,17 @@ function Code({ code }) {
 }
 
 export default function ForwardingGuide({ e164 = "", when = "always", theirNumber = "" }) {
-  const [carrier, setCarrier] = useState("verizon");
+  const [carrier, setCarrier] = useState("");   // none until the owner says which: never another company's codes
   const plan = forwardingPlan(carrier, when, e164);
   const zv = formatPhone(e164);
   return (
     <div className="fwd">
       <label className="owner-field fwd-carrier">
         <span>Their phone company</span>
-        <select value={carrier} onChange={(e) => setCarrier(e.target.value)}>
-          {CARRIERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-        </select>
+        <NativeSelect value={carrier} onChange={(e) => setCarrier(e.target.value)}>
+          <NativeSelectOption value="">Choose…</NativeSelectOption>
+          {CARRIERS.map(([k, label]) => <NativeSelectOption key={k} value={k}>{label}</NativeSelectOption>)}
+        </NativeSelect>
       </label>
       <ol className="fwd-steps">
         <li>
@@ -43,7 +45,7 @@ export default function ForwardingGuide({ e164 = "", when = "always", theirNumbe
         </li>
         <li>
           <strong>Test it</strong>
-          <span>Call {theirNumber ? formatPhone(theirNumber) : "their number"} from another phone. The AI receptionist should answer.</span>
+          <span>{testStepWords(plan, theirNumber ? formatPhone(theirNumber) : "")}</span>
         </li>
         {plan.stop.length > 0 && (
           <li>

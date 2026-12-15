@@ -8,23 +8,32 @@ import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "./api";
 import { businessNumberProgress, forwardingSteps, ordersBlocked, panelNumbers, searchFailedWords } from "../admin/numberOrders";
 import { formatPhone } from "../lib/format.js";
+import { areaCodeProblem } from "./usPhone.js";
 import { isPlatformOwner } from "../lib/platformOwner.js";
-import { Field } from "./fields";
+import { KitField as Field } from "./kitField";
 import ForwardingGuide from "./ForwardingGuide";
 import "./NumberOrderPanel.css";
+import { Input } from "@/components/ui/input";
+import { Icon } from "@/Icon";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
 // Telnyx's own price for the number, as it sent it (never computed here); dollars shown as $1.00
 const price = (n) => (!n.monthly ? "Price shown at approval" : n.currency === "USD" ? `$${Number(n.monthly).toFixed(2)} a month` : `${n.monthly} ${n.currency ?? ""} a month`);
 const WORD = { done: "Done", current: "Now", attention: "Needs a person", todo: "Not yet" };
+const TONE = { done: "success", current: "info", attention: "warning", todo: "neutral" };
 
 export function NumberSteps({ steps }) {
   return (
+    // numbered steps joined by a line (approved mock-ups): a tick when done, a coral ring now, and a word on each (UX-14)
     <ol className="nop-steps">
-      {steps.map(([title, detail, state]) => (
+      {steps.map(([title, detail, state], i) => (
         <li key={title} className={`nop-step nop-${state}`}>
-          <span className="nop-dot" aria-hidden="true" />
-          <span><strong>{title}</strong> <span className={`nop-word nop-word-${state}`}>{WORD[state]}</span><br /><span className="op-muted">{detail}</span></span>
+          <span className="nop-mark" aria-hidden="true">{state === "done" ? <Icon name="check" size="sm" /> : state === "attention" ? "!" : i + 1}</span>
+          <span className="nop-text">
+            <span className="nop-title"><strong>{title}</strong> <StatusBadge tone={TONE[state]}>{WORD[state]}</StatusBadge></span>
+            <span className="op-muted">{detail}</span>
+          </span>
         </li>
       ))}
     </ol>
@@ -54,7 +63,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
   const [canOrder, setCanOrder] = useState(null);
   // in setup no numbers are given: the business's own are read here, so a number assigned by hand is seen (CodeAnt on
   // #829). Each read is marked with the business and reread it answers; until one has succeeded, no main number is
-  // offered, and a failed read says so (CodeAnt on #832)
+  // offered, and a failed read says so (CodeAnt 4921430245)
   const at = `${businessId}:${tick}`;
   const [readNumbers, setReadNumbers] = useState(null);
   useEffect(() => {
@@ -120,7 +129,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
       <NumberSteps steps={rows && forwarding ? forwardingSteps(p) : p.steps} />
       {p.note && <p className="op-muted">{p.note}</p>}
       {rows && forwarding
-        ? <p className="op-muted">Finishing setup waits for the Zella Voice number. Steps 2 to 4 come with the forwarding check.</p>
+        ? <p className="op-muted">Setup can be finished meanwhile; going live waits for the Zella Voice number. Steps 2 to 4 come with the forwarding check.</p>
         : !p.canAsk && p.stage !== "assigned" && <p className="op-muted">Setup can carry on meanwhile.</p>}
     </>
   );
@@ -139,9 +148,10 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
         <div className="nop-pick">
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>
-              <input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
-            <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || searching === "Searching…"}>Search area code</button>
+              <Input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
+            <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || Boolean(areaCodeProblem(area)) || searching === "Searching…"}>Search area code</button>
           </div>
+          {area.length === 3 && areaCodeProblem(area) && <p className="op-error" role="alert">{areaCodeProblem(area)}</p>}
           {searching && <p className="op-muted" role="status">{searching}</p>}
           {shown?.length > 0 && (
             <fieldset className="nop-list">
@@ -157,7 +167,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
           )}
           {shown?.length > 0 && (
             <>
-              <label className="owner-field"><span>Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
+              <label className="owner-field"><span>Reason</span><Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
               <button type="button" className="owner-primary-button nop-ask" onClick={ask} disabled={busy || !pick || reason.trim().length < 3}>
                 {busy ? "Asking…" : `Ask to buy ${formatPhone(pick)}`}
               </button>
@@ -209,9 +219,10 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
         <div className="nop-pick">
           <div className="ao-actions">
             <label className="owner-field nop-area"><span>Area code</span>
-              <input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
-            <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || searching === "Searching…"}>Search area code</button>
+              <Input value={area} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); setArea(v); onArea?.(v); }} inputMode="numeric" maxLength={3} placeholder="415" /></label>
+            <button type="button" className="owner-secondary-button" onClick={search} disabled={area.length !== 3 || Boolean(areaCodeProblem(area)) || searching === "Searching…"}>Search area code</button>
           </div>
+          {area.length === 3 && areaCodeProblem(area) && <p className="op-error" role="alert">{areaCodeProblem(area)}</p>}
           {searching && <p className="op-muted" role="status">{searching}</p>}
           {shown?.length > 0 && (
             <fieldset className="nop-list">
@@ -227,7 +238,7 @@ export default function NumberOrderPanel({ businessId, areaCode = "", numbers, f
           )}
           {shown?.length > 0 && (
             <>
-              <label className="owner-field"><span>Reason</span><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
+              <label className="owner-field"><span>Reason</span><Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></label>
               <button type="button" className="owner-primary-button nop-ask" onClick={ask} disabled={busy || !pick || reason.trim().length < 3}>
                 {busy ? "Asking…" : `Ask to buy ${formatPhone(pick)}`}
               </button>

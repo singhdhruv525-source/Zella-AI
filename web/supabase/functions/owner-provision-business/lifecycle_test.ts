@@ -614,3 +614,14 @@ Deno.test("trackSetup records nothing for the early automations save; the step's
   await trackSetup(real.admin, "setup_save_automations", { businessId: A, early: false }, async () => ({ businessId: A }));
   assertEquals(real.state.marks, 1);
 });
+
+// CodeAnt nitpick on #837: the texting registration save is a setup step too, so a failed save shows in provisioning
+// failure tracking like the others
+Deno.test("trackSetup records the texting registration save as its own step", async () => {
+  const ok = trackAdmin(null, { db: true });
+  await trackSetup(ok.admin, "setup_save_texting", { businessId: A }, async () => ({ businessId: A, requestStatus: "draft" }));
+  assertEquals(ok.log, ["begin:texting", "end:texting:done"]);
+  const bad = trackAdmin(null, { db: true });
+  await assertRejects(() => trackSetup(bad.admin, "setup_save_texting", { businessId: A }, async () => { throw new Error("database down"); }));
+  assertEquals(bad.log, ["begin:texting", "end:texting:failed"]);
+});

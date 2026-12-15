@@ -1,11 +1,14 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does. Its rows, their order and their hints follow the owner-approved mock-up (14 Dec 2026,
 // /dev/mockups/create-new): one label-left row each, the United States only at launch (BIZ-8).
-import { EmailField, PhoneField, UrlField } from "../formFields";
+import { EmailField, UrlField } from "../formFields";
 import IndustryBadge from "../admin/spaces/IndustryBadge.jsx";
 import { displayIdentity } from "../admin/spaces/identity.js";
-import { Field } from "./fields";
+import { KitField as Field } from "./kitField";
 import { stateCode, usCountries, usStates, usTimeZones } from "./usPlaces.js";
+import { UsPhone } from "./UsPhone.jsx";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 export function BusinessStep({ value, onChange, industries, isExisting, locked, showErrors }) {
   const chosen = industries.find((i) => i.id === value.industryId) ?? null;
@@ -20,45 +23,43 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
 
   return (
     <div className="owner-form-grid">
-      <Field label="Business name" hint="As callers know it" required>
-        <input value={value.name} onChange={set("name")} placeholder="Example Rivera Plumbing"
+      <Field label="Business name" hint="As callers know it">
+        <Input value={value.name} onChange={set("name")} placeholder="Example Rivera Plumbing"
           aria-invalid={showErrors && !value.name.trim()} aria-describedby={showErrors && !value.name.trim() ? "wiz-error" : undefined} />
       </Field>
-      <Field label="Industry" required hint={industryHint}>
-        <span className="tw:grid tw:gap-2">
-          <select value={value.industryId} onChange={set("industryId")} disabled={locked}
+      <Field label="Industry" hint={industryHint}>
+          <NativeSelect value={value.industryId} onChange={set("industryId")} disabled={locked}
             aria-invalid={showErrors && !value.industryId} aria-describedby={showErrors && !value.industryId ? "wiz-error" : undefined}>
-            <option value="">{industries.length ? "Choose…" : "No industries available"}</option>
+            <NativeSelectOption value="">{industries.length ? "Choose…" : "No industries available"}</NativeSelectOption>
             {industries.map((industry) => (
-              <option key={industry.id} value={industry.id}>{industry.name}</option>
+              <NativeSelectOption key={industry.id} value={industry.id}>{industry.name}</NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
           {chosen && (
             <span className="sp-wiz-industry">
               <IndustryBadge identity={displayIdentity(chosen)} name={shownName} />
               <span><b>{shownName}</b>, {chosen.name}</span>
             </span>
           )}
-        </span>
       </Field>
       <Field label="Legal name" hint="Optional">
-        <input value={value.legalName} onChange={set("legalName")} placeholder="Example Rivera Plumbing LLC" />
+        <Input value={value.legalName} onChange={set("legalName")} placeholder="Example Rivera Plumbing LLC" />
       </Field>
-      <Field label="Country and time zone" hint="The United States only at launch" required bare>
+      <Field label="Country and time zone" hint="The United States only at launch" bare>
         <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2">
-          <select aria-label="Country" value={value.country || "US"} onChange={set("country")}>
-            {usCountries(value.country).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-          </select>
-          <select aria-label="Time zone" value={value.timezone} onChange={set("timezone")}
+          <NativeSelect aria-label="Country" value={value.country || "US"} onChange={set("country")}>
+            {usCountries(value.country).map(([code, label]) => <NativeSelectOption key={code} value={code}>{label}</NativeSelectOption>)}
+          </NativeSelect>
+          <NativeSelect aria-label="Time zone" value={value.timezone} onChange={set("timezone")}
             aria-invalid={showErrors && !value.timezone} aria-describedby={showErrors && !value.timezone ? "wiz-error" : undefined}>
-            {!value.timezone && <option value="">Choose…</option>}
-            {usTimeZones(value.timezone).map((z) => <option key={z.zone} value={z.zone}>{z.label}</option>)}
-          </select>
+            {!value.timezone && <NativeSelectOption value="">Choose…</NativeSelectOption>}
+            {usTimeZones(value.timezone).map((z) => <NativeSelectOption key={z.zone} value={z.zone}>{z.label}</NativeSelectOption>)}
+          </NativeSelect>
         </div>
       </Field>
       <Field label="Business phone and email" hint="Where the business can be reached; not the Zella Voice number" bare>
         <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2 tw:items-start">
-          <PhoneField value={value.phone} onChange={(phone) => onChange({ ...value, phone })} showErrors={showErrors} label="Business phone" usOnly />
+          <UsPhone label="Business phone" placeholder="(555) 555-0140" keepSaved value={value.phone} onChange={(phone) => onChange({ ...value, phone })} showErrors={showErrors} />
           <EmailField label="Business email" value={value.email} onChange={(email) => onChange({ ...value, email })} placeholder="office@example.com" showErrors={showErrors} />
         </div>
       </Field>
@@ -67,18 +68,22 @@ export function BusinessStep({ value, onChange, industries, isExisting, locked, 
       </Field>
       <Field label="Address" hint="Street, city, state and ZIP code" bare>
         <div className="tw:grid tw:gap-2">
-          <input aria-label="Street address" value={value.addressLine1} onChange={set("addressLine1")} placeholder="100 Example Street" />
-          <input aria-label="Address line 2" value={value.addressLine2} onChange={set("addressLine2")} placeholder="Suite, unit, floor (optional)" />
+          <Input aria-label="Street address" value={value.addressLine1} onChange={set("addressLine1")} placeholder="100 Example Street" />
+          {/* the approved mock-up has one street line; a second line saved before stays shown so it can be changed */}
+          {value.addressLine2 ? (
+            <Input aria-label="Address line 2" value={value.addressLine2} onChange={set("addressLine2")} placeholder="Suite, unit, floor (optional)" />
+          ) : null}
           <div className="tw:grid tw:gap-2 tw:sm:grid-cols-[2fr_1fr_1fr]">
-            <input aria-label="City" value={value.city} onChange={set("city")} placeholder="Brooklyn" />
-            <select aria-label="State" value={stateCode(value.state)} onChange={set("state")}>
-              <option value="">Choose…</option>
-              {usStates(value.state).map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
-            </select>
-            <input aria-label="ZIP code" value={value.postalCode} onChange={set("postalCode")} placeholder="11201" inputMode="numeric" />
+            <Input aria-label="City" value={value.city} onChange={set("city")} placeholder="Brooklyn" />
+            <NativeSelect aria-label="State" value={stateCode(value.state)} onChange={set("state")}>
+              <NativeSelectOption value="">Choose…</NativeSelectOption>
+              {usStates(value.state).map((s) => <NativeSelectOption key={s.code} value={s.code}>{s.name}</NativeSelectOption>)}
+            </NativeSelect>
+            <Input aria-label="ZIP code" value={value.postalCode} onChange={set("postalCode")} placeholder="11201" inputMode="numeric" />
           </div>
         </div>
       </Field>
     </div>
   );
 }
+

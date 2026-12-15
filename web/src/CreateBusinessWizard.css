@@ -943,6 +943,7 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
 .wiz-head-saved { font-size: 13px; color: var(--text-muted); }
 .wiz-head-saved.is-failed { color: var(--status-danger); font-weight: 600; }
 .wiz-head-count { font-size: var(--zella-text-xs); font-weight: 600; }
+.wiz-head-count.is-new { font-size: var(--zella-text-sm); font-weight: 400; }   /* a new business: as the mock-up */
 .wiz-head-saved.is-unconfirmed { color: var(--status-warning); font-weight: 600; }
 .wiz-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .wiz-load-error { display: grid; gap: 10px; justify-items: start; }
@@ -1050,4 +1051,79 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 .wiz-more > summary::marker { color: var(--text-muted); }
 .wiz-more:not([open]) { gap: 0; }
 /* the chosen card in the setup builder: a dark outline on white, as in the approved mock-ups (14 Dec 2026) */
-.wiz-builder .wiz-choice.selected { border: 2px solid var(--zella-primary); background: var(--bg-surface); box-shadow: none; }
+.wiz-builder .wiz-choice.selected { border: 2px solid var(--zella-live); background: var(--bg-surface); box-shadow: none; }
+
+/* step 4 (AI receptionist): the recording line, the tones in one row on wide screens, a capability not built yet */
+.wiz-rec { display: grid; gap: 4px; }
+.wiz-rec-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--text-primary); }
+.wiz-handover { display: grid; gap: 10px; }
+.wiz-more-note { font-weight: 400; color: var(--text-muted); margin-left: 8px; font-size: 14px; }
+.wiz-model .zs-choice { display: grid; gap: 8px; }
+/* step 4 tick boxes (shadcn Checkbox) in two columns; the model list's options (shadcn RadioGroup) */
+.wiz-ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 699px) { .wiz-ticks { grid-template-columns: minmax(0, 1fr); } }
+.wiz-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); font-size: 14px; color: var(--text-primary); cursor: pointer; }
+.wiz-tick.checked { border-color: var(--zella-live); }
+.wiz-tick.is-later { opacity: 0.6; cursor: default; }
+.wiz-tick .wiz-badge { margin-left: auto; }
+.wiz-model .zs-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); cursor: pointer; }
+.wiz-builder .wiz-model .zs-option.on { border: 2px solid var(--zella-live); }
+/* the chosen voice is coral too (the palette: coral is what is selected) */
+.wiz-builder .zs-vc-card[aria-checked="true"] { border-color: var(--zella-live); }
+.wiz-builder .zs-vc-check { background: var(--zella-live); }
+.wiz-model .wiz-model-text { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 14px; }
+.wiz-model .wiz-model-text small { color: var(--text-muted); font-size: 13px; }
+
+/* The steps rebuilt with the shadcn UI Kit (owner, 14 Dec 2026): its label-left rows (KitField) stack in one column at
+   every width, and a Native Select fills its row like the kit's inputs do */
+.wiz-builder .wiz-body .owner-form-grid:has(> [data-slot="wiz-row"]) { display: flex; flex-direction: column; gap: 0; }
+.wiz-builder [data-slot="wiz-row"] [data-slot="native-select-wrapper"] { width: 100%; }
+.wiz-builder [data-slot="wiz-row"] { display: grid; gap: 12px; padding: 16px 0; border-top: 1px solid var(--zella-border); }
+.wiz-builder [data-slot="wiz-row"]:first-child { border-top: 0; padding-top: 0; }
+/* step 2: the document rows carry on from the owner rows above them, so the first keeps its line (mock-up) */
+.wiz-builder .wiz-docs-rows > [data-slot="wiz-row"]:first-child { border-top: 1px solid var(--zella-border); padding-top: 16px; }
+@media (min-width: 768px) {
+  .wiz-builder [data-slot="wiz-row"]:not([data-full]) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 32px; }
+}
+/* the kit's inputs and selects at one height in the setup rows: 44 px, the touch target (UX-19) */
+.wiz-builder [data-slot="wiz-row"] :is([data-slot="input"], [data-slot="native-select"]) { height: 44px; }
+.wiz-owner-invite { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+
+/* Create draft and continue before step 1's required answers are in (approved mock-up, 14 Dec 2026): it looks
+   unavailable but still answers a press with what is missing. White on #626B7B is 5.3:1 (UX-19). */
+.wiz .owner-primary-button.is-muted { background: var(--zella-text-faint); border-color: var(--zella-text-faint); }
+
+/* More settings reads as something to open: a sign that turns when it is open (step 3 mock-up, UX-17) */
+.wiz-more > summary { list-style: none; }
+.wiz-more > summary::-webkit-details-marker { display: none; }
+.wiz-more-sign { color: var(--text-muted); }
+@media (prefers-reduced-motion: no-preference) { .wiz-more-sign { transition: transform 150ms ease; } }
+.wiz-more[open] > summary .wiz-more-sign { transform: rotate(180deg); }
+
+/* step 3's Connections (D-302): a switch that is on is coral, as the palette says; a choice in a spam row is the kit's
+   select with its arrow inside its box */
+.wiz-builder .wiz-toggle.on { background: var(--zella-live); border-color: var(--zella-live); }
+/* on phones the button is a clear 44 px hit area and the track is its ::before: the track is coral, not the button */
+@media (max-width: 699px) {
+  .wiz-builder .wiz-toggle.on { background: transparent; border-color: transparent; }
+  .wiz-builder .wiz-toggle.on::before { background: var(--zella-live); }
+}
+.wiz-spam-row [data-slot="native-select-wrapper"] { flex-shrink: 0; width: min(260px, 100%); }
+.wiz-spam-row [data-slot="native-select-wrapper"] select { max-width: none; width: 100%; }
+
+/* step 5 (Hours and services, shadcn UI Kit): one line a day, a switch, its ranges with breaks, and the Yes or No choice */
+.wiz-days { display: flex; flex-direction: column; }
+.wiz-day { display: grid; grid-template-columns: 96px auto minmax(0, 1fr); align-items: start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--zella-border); }
+.wiz-day:first-child { border-top: 0; padding-top: 0; }
+.wiz-day-name { font-size: 14px; font-weight: 500; color: var(--text-primary); padding-top: 10px; }
+.wiz-day > [data-slot="switch"] { margin-top: 12px; }
+.wiz-day[data-closed] .wiz-day-name, .wiz-day[data-closed] > span:last-child { padding-top: 0; align-self: center; }
+.wiz-day[data-closed] > [data-slot="switch"] { margin-top: 0; align-self: center; }
+.wiz-day-ranges { display: flex; flex-direction: column; gap: 8px; }
+.wiz-day-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wiz-yesno { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); align-self: flex-start; }
+.wiz-yesno [data-slot="button"] { min-width: 64px; }
+@media (max-width: 699px) { .wiz-day { grid-template-columns: 1fr auto; } .wiz-day-ranges, .wiz-day > span:last-child { grid-column: 1 / -1; } }
+
+/* step 5's Yes or No (approved mock-up create-hours): the chosen one is coral, as the palette says */
+.wiz-yesno [role="radio"][aria-checked="true"] { background: var(--zella-primary-soft); box-shadow: inset 0 0 0 2px var(--zella-live); color: var(--zella-text); }

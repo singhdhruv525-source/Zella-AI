@@ -37,8 +37,12 @@ test("house style across every setup builder file: brand, dashes, exclamation ma
 
 test("the greeting field shows a greeting that says Zella Voice and that the caller is talking to an AI", () => {
   const r = src("wizard/ReceptionistStep.jsx");
-  assert.match(r, /hint="The first thing callers hear\. Say the business's name and that callers are speaking with its Zella Voice AI receptionist\."/);
-  assert.match(r, /placeholder="Thanks for calling Sunshine Dental Clinic\. You're speaking with the Zella Voice AI receptionist\. How can I help\?"/);
+  // the opening the owner approved (D-294, step 4 rebuilt 14 Dec 2026): it names the business and says the caller is
+  // talking to the AI receptionist; the field shows it, from the business's own names
+  // no recording row in step 4 (owner, 14 Dec 2026), so the field shows the opening without the recording sentence
+  // the field shows the greeting the call path builds (zella_call_greeting, tests/greetingPreview.test.mjs); its words are
+  // checked where they are made (tests/recording_per_plan)
+  assert.match(r, /Callers hear now/);
 });
 
 test("nothing claims what may not have happened (NN-11, BIZ-5)", () => {
@@ -55,7 +59,8 @@ test("nothing claims what may not have happened (NN-11, BIZ-5)", () => {
 
   const integrations = src("wizard/IntegrationsStep.jsx");
   assert.doesNotMatch(integrations, /it is actually connected/);
-  assert.match(integrations, /until\s+it's connected and verified after setup\./);
+  // the Connections part says it on screen (step 3 in parts, D-302)
+  assert.match(src("CreateBusinessWizard.jsx"), /Each one shows Not connected until it is connected and verified after setup\./);
 });
 
 test("errors say what happened, whether anything was saved and what to do next (UX-10)", () => {
@@ -108,8 +113,8 @@ test("words for the business, not for the admin, and the business's own words (U
   assert.match(biz, /"Can't be changed after setup is finished\."/);
   const integrations = src("wizard/IntegrationsStep.jsx");
   assert.doesNotMatch(integrations, /\(Telnyx\)/, "provider names stay off the screen");
-  // the approved mock-up splits it: Calendar is its own row, the mailbox sits under More settings (step 3, 14 Dec 2026)
-  assert.match(integrations, /<Field label="Calendar" hint="Optional">/);
+  // the approved mock-up (step 3 in parts, D-302): Calendar is Connections' first row
+  assert.match(integrations, /<Field label="Calendar" hint="Where bookings go\. Optional">/);
   assert.match(src("wizard/ModulesStep.jsx"), /Modules a selected feature needs are switched on automatically\./);
 });
 
@@ -134,4 +139,15 @@ test("the copy deck for the redesigned builder exists, has every part and follow
   for (const part of ["## Setup groups", "## Live preview", "## Progress", `3 of ${WIZARD_STEPS.length} done`]) assert.ok(deck.includes(part), part);
   houseBans(deck.replace(/`[^`]*`/g, ""), "SETUP_COPY_DECK.md");
   assert.doesNotMatch(deck.replace(/`[^`]*`/g, ""), /[A-Za-z] & [A-Za-z]/);
+});
+
+test("step 4 and Connections hints say what is true (CodeAnt on #835)", () => {
+  const rec = shown(src("wizard/ReceptionistStep.jsx"));
+  // test calls are recorded per model, not per industry
+  assert.doesNotMatch(rec, /passed this industry's test calls/);
+  assert.match(rec, /Only models whose latest test calls passed/);
+  const conn = shown(src("wizard/IntegrationsStep.jsx"));
+  // D-263: customer email is not sent until the business's own address is connected; no Zella Voice address fallback
+  assert.doesNotMatch(conn, /until then from its name at Zella Voice's address/);
+  assert.match(conn, /Customer emails are not sent until the business's own address is set up/);
 });

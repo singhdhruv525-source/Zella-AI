@@ -10,7 +10,8 @@ const step = () => read("../src/wizard/IntegrationsStep.jsx");
 
 test("the rows follow the mock-up, in order", () => {
   const s = step();
-  const order = ['label="Phone setup"', 'label="Their number"', "<NumberOrderPanel", 'label="Fallback number"', 'label="Calendar"', "<summary>More settings"];
+  // step 3 in parts (D-302): the calendar and the other settings moved to Connections (tests/step3Parts.test.mjs)
+  const order = ['label="Phone setup"', 'label="Their number"', "<NumberOrderPanel", 'label="Fallback number"', "export function ConnectionsStep"];
   let at = -1;
   for (const w of order) { const i = s.indexOf(w); assert.ok(i > at, `${w} after the row before it`); at = i; }
   assert.match(s, /"Every business gets its own Zella Voice number, never shared"/);
@@ -27,14 +28,15 @@ test("pick and status are their own rows, with the mock-up's names for each way"
   assert.match(p, /forwarding \? "Go live waits until a test call proves it works" : "Each step is recorded with who did it"/);
 });
 
-test("the other settings are kept, closed, under More settings", () => {
+test("the other settings are kept, on Connections (step 3 in parts, D-302)", () => {
   const s = step();
-  const more = s.slice(s.indexOf("<summary>More settings"));
-  for (const w of ['label="Call transfer number"', '"Mailbox the business uses"', 'title="Business email address"', 'title="Lead sources"', "{more}"]) {
-    assert.ok(more.includes(w), `${w} under More settings`);
+  const conn = s.slice(s.indexOf("export function ConnectionsStep"));
+  // one transfer number, step 4's (owner, 14 Dec 2026): step 3 no longer asks for one
+  assert.doesNotMatch(s, /label="Call transfer number"/);
+  for (const w of ['label="Mailbox the business uses"', 'label="Business email address"', 'label="Lead sources"', 'label="Spam protection"', "{spam}"]) {
+    assert.ok(conn.includes(w), `${w} on Connections`);
   }
-  assert.match(s, /<details className="wiz-more"/);
-  assert.match(read("../src/CreateBusinessWizard.jsx"), /more=\{<SpamSection /);
+  assert.match(read("../src/CreateBusinessWizard.jsx"), /spam=\{<SpamSection [^>]*bare \/>\}/);
 });
 
 test("the step's purpose line is the mock-up's", () => {
@@ -50,5 +52,19 @@ test("keeping their number still buys a Zella Voice number for the business (own
 
 test("the switched off note has no internal setting name, and the chosen card is outlined", () => {
   assert.doesNotMatch(read("../src/admin/numberOrders.js"), /return "[^"]*number_orders_enabled/);
-  assert.match(read("../src/CreateBusinessWizard.css"), /\.wiz-builder \.wiz-choice\.selected \{ border: 2px solid var\(--zella-primary\)/);
+  // coral: what is selected (owner, 14 Dec 2026: "Keep zella voice pallet")
+  assert.match(read("../src/CreateBusinessWizard.css"), /\.wiz-builder \.wiz-choice\.selected \{ border: 2px solid var\(--zella-live\)/);
+});
+
+// CodeAnt (IntegrationsStep ~4-5, ~123): no unused imports, and the switch's words follow it: off says off
+test("the spam switch's words follow the switch, and nothing unused is imported", () => {
+  const s = step();
+  assert.doesNotMatch(s, /<strong>Spam protection on<\/strong>/);
+  assert.match(s, /function BareSpam\(\{ aside, enabled, children \}\)/);
+  assert.match(s, /<strong>\{enabled \? "Spam protection on" : "Spam protection off"\}<\/strong>/);
+  assert.match(s, /<Wrap\s+title="Spam protection"\s+description="On by default[^"]*"\s+aside=\{<Toggle [^\n]*\/>\}\s+enabled=\{value\.enabled\}\s+>/);
+  for (const name of ["Icon", "ConnectionRow"]) {
+    const used = s.split("\n").filter((l) => !l.startsWith("import ")).some((l) => new RegExp(`\\b${name}\\b`).test(l));
+    assert.ok(used || !new RegExp(`import[^;]*\\b${name}\\b`).test(s), `${name} is imported but not used`);
+  }
 });

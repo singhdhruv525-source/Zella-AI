@@ -8,7 +8,7 @@ import { formatRelative } from "../lib/format.js";
 export const SETUP_GROUPS = Object.freeze([
   { name: "Business", steps: ["business"] },
   { name: "Owner", steps: ["owner"] },
-  { name: "Phone number", steps: ["integrations"] },
+  { name: "Phone number", steps: ["integrations", "texting", "connections"] },
   { name: "AI receptionist", steps: ["receptionist", "operations", "team"] },
   { name: "Before calls", steps: ["automations", "crm", "plan", "addons", "locations", "review"] },
 ]);
@@ -56,22 +56,26 @@ export const doneCount = (steps, progress) => `${steps.filter((s) => progress[s.
 // whose save the server hasn't recorded yet is not done on either. Each row gets a state and its word.
 // progress: stepProgress(...), or null to take the rows as they are.
 const ROW_WORD = { done: "Done", optional: "Optional", failed: "Needs attention", notyet: "Not yet" };
-export function agreedRows(rows, progress) {
+// saved: the step keys whose save is recorded (savedStepKeys); with it each row asks about its own step, so one missing
+// row (the fallback number) never skips the unsaved check for the others (CodeAnt on #837). Without it, as before.
+export function agreedRows(rows, progress, saved = null) {
   return rows.map((row) => {
     const allOk = rows.filter((r) => r.key === row.key).every((r) => r.ok);
-    const unsaved = Boolean(progress) && allOk && progress[row.key] !== "done";
+    const unsaved = Boolean(progress) && progress[row.key] !== "done" && (saved ? !saved.has(row.key) : allOk);
     // with progress, Optional only for a step the rail calls optional; a required step not saved yet is Not yet
-    const pending = progress ? (progress[row.key] === "optional" ? "optional" : "notyet") : row.required ? "notyet" : "optional";
+    // a required row is Not yet when missing, even on an optional step (the fallback number; CodeAnt nitpick on #837)
+    const pending = row.required ? "notyet" : progress ? (progress[row.key] === "optional" ? "optional" : "notyet") : "optional";
     const state = row.ok && !unsaved ? "done" : row.failed ? "failed" : pending;
     return { ...row, state, word: ROW_WORD[state] };
   });
 }
 
 // Why Finish is disabled, in the order to fix it; step: the step key that fixes it, or null
-export function finishBlockers({ ownerEmail, docsReady, dirty, planStatus }) {
+export function finishBlockers({ ownerEmail, docsReady, dirty, planStatus, fallback }) {
   const out = [];
   if (!ownerEmail) out.push({ text: "Add the owner's email.", step: "owner" });
   if (!docsReady) out.push({ text: "Upload the required documents.", step: "owner" });
+  if (fallback === false) out.push({ text: "Save the fallback number.", step: "integrations" });
   if (dirty) out.push({ text: "Save or discard the changes on this step.", step: null });
   if (!planStatus || planStatus.state === "loading") out.push({ text: "Checking the saved plan…", step: null });
   else if (planStatus.state === "error") out.push({ text: "The saved plan couldn't be checked.", step: "plan" });
@@ -103,3 +107,8 @@ export function saveProblem(text, { checked = false, partly = false, unconfirmed
     : partly ? "Only part of this step was saved." : unconfirmed ? "Save not confirmed." : "Not saved.";
   return `${head} Your changes are still here. ${text}`;
 }
+
+// The unsaved changes dialog's Save changes (CodeAnt 4921312133): the step's checks run before the dialog closes. When
+// one stops the save, the dialog stays open with where the admin was going and why (pending: { to, at }); else null
+// (the dialog closes and the save goes on).
+export const pendingAfterCheck = (pending, problem) => (problem ? { ...pending, problem } : null);
