@@ -116,11 +116,13 @@ q "create table public._zbam_keep as select * from public.zella_function_archive
    delete from public.zella_function_archive where migration = 'zella_business_ai_model';
    do \$\$ begin execute replace(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure), 'zella_business_model_effective', 'zella_bmodel_eff_edited'); end \$\$" > /dev/null
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
-[[ "$out" == *ROLLBACK_ARCHIVE_MISSING* ]] && ok "no archive and a config edited since: refused (ROLLBACK_ARCHIVE_MISSING)" || bad "no archive, edited config: $(echo "$out" | grep -m1 -E 'ERROR|ROLLBACK_')"
+# a config edited since is a third version: refused as a change made since (ROLLBACK_DRIFT, CodeAnt 4922103340's rule)
+[[ "$out" == *ROLLBACK_DRIFT* ]] && ok "no archive and a config edited since: refused (ROLLBACK_DRIFT)" || bad "no archive, edited config: $(echo "$out" | grep -m1 -E 'ERROR|ROLLBACK_')"
 chk "the model table and functions are kept" "$(q "select (to_regclass('public.business_ai_models') is not null)::text || (to_regprocedure('public.zella_business_model_effective(uuid)') is not null)::text")" truetrue
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure), 'zella_bmodel_eff_edited', 'zella_business_model_effective'); end \$\$;
    insert into public.zella_function_archive select * from public._zbam_keep; drop table public._zbam_keep" > /dev/null || bad "the test could not put the config back"
 rollback_archive_changed_check "$RB" zella_business_ai_model 'public.zella_assistant_config(uuid)'
+rollback_drift_without_archive_check "$RB" zella_business_ai_model 'public.zella_assistant_config(uuid)'
 # the archived function gone since the file (here renamed away, so its grants come back with it): drift, never recreated
 q "alter function public.zella_assistant_config(uuid) rename to zella_assistant_config_hidden_by_test" > /dev/null
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)

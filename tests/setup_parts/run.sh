@@ -80,6 +80,7 @@ reset; chk "the phone rules still apply to either part" "$(save "\"part\":\"phon
 . "$REPO/tests/lib/rollback_archive_missing.sh"
 rollback_archive_missing_checks "$RB" zella_setup_parts 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
 rollback_archive_changed_check "$RB" zella_setup_parts 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
+rollback_drift_without_archive_check "$RB" zella_setup_parts 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"

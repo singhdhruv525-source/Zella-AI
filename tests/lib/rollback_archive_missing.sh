@@ -78,3 +78,34 @@ rollback_archive_row_missing_check() {
     bad "$mig: one archived function missing ($gone) is refused (got: $(echo "$out" | grep -m1 -E "ERROR|ROLLBACK_" | cut -c1-200))"
   fi
 }
+
+# A function on the file's list changed since to a third version (neither the file's nor the one before it), with its
+# archive row gone: the rollback refuses (ROLLBACK_DRIFT) and changes nothing, never returns as done
+# (CodeAnt 4922103340, 4922103760).
+# Usage: rollback_drift_without_archive_check <rollback file> <migration> <signature as archived>
+rollback_drift_without_archive_check() {
+  local rb=$1 mig=$2 sig=$3 orig third out zq f
+  zq=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+  f=$(mktemp); "${zq[@]}" -c "select pg_get_functiondef('$sig'::regprocedure)" > "$f"
+  orig=$("${zq[@]}" -c "select md5(pg_get_functiondef('$sig'::regprocedure))")
+  "${zq[@]}" -v sig="$sig" -v mig="$mig" > /dev/null <<'SQL' || { bad "$mig: the test could not make a third version"; rm -f "$f"; return; }
+create table public.zz_archive_hold_by_test as select * from public.zella_function_archive where migration = :'mig' and signature = :'sig';
+delete from public.zella_function_archive where migration = :'mig' and signature = :'sig';
+select set_config('zz.sig', :'sig', false);
+do $$ begin
+  execute regexp_replace(pg_get_functiondef(current_setting('zz.sig')::regprocedure), '\$function\$\s*$', E'-- a third version, made by the test\n$function$');
+end $$;
+SQL
+  third=$("${zq[@]}" -c "select md5(pg_get_functiondef('$sig'::regprocedure))")
+  out=$("$REPO/sql/rollback/run.sh" "$rb" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+  if [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$third" != "$orig" ] && [ "$("${zq[@]}" -c "select md5(pg_get_functiondef('$sig'::regprocedure))")" = "$third" ]; then
+    ok "$mig: a third version of $sig with no archive row is refused (ROLLBACK_DRIFT), nothing changed"
+  else
+    bad "$mig: a third version of $sig with no archive row is refused (got: $(echo "$out" | grep -m1 -E "ERROR|ROLLBACK_" | cut -c1-200))"
+  fi
+  # put back the file's version (CREATE OR REPLACE keeps the grants) and its archive row
+  "${zq[@]}" -f "$f" > /dev/null && "${zq[@]}" -c "insert into public.zella_function_archive select * from public.zz_archive_hold_by_test where true on conflict (migration, signature) do nothing;
+                 drop table public.zz_archive_hold_by_test" > /dev/null || bad "$mig: the test could not put the function back"
+  rm -f "$f"
+  [ "$("${zq[@]}" -c "select md5(pg_get_functiondef('$sig'::regprocedure))")" = "$orig" ] || bad "$mig: the test put back a different $sig"
+}

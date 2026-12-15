@@ -94,6 +94,7 @@ q "delete from public.zella_function_archive where migration = 'zella_owner_save
 # and with the archive table itself gone (CodeAnt 4921304038)
 . "$REPO/tests/lib/rollback_archive_missing.sh"
 rollback_archive_missing_checks "$RB" zella_owner_save_rules 'public.zella_setup_save_owner(uuid,uuid,jsonb,jsonb)'
+rollback_drift_without_archive_check "$RB" zella_owner_save_rules 'public.zella_setup_save_owner(uuid, uuid, jsonb, jsonb)'
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"

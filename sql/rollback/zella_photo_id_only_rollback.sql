@@ -13,27 +13,29 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
--- every function that file replaced (its fixed list, not only the rows the archive holds) has its archived original,
--- or is exactly the version before that file; otherwise nothing is restored or dropped (ROLLBACK_ARCHIVE_MISSING,
--- naming it; CodeAnt 4921774385). Nothing of that file left at all (a run after a full rollback): fine
+-- each function that file replaced (its fixed list, not only the rows the archive holds), before anything is
+-- restored or dropped (CodeAnt 4921774385, 4922103340, 4922103760): the version before that file is already rolled
+-- back; that file's version needs its archived original (ROLLBACK_ARCHIVE_MISSING); anything else, dropped included, is
+-- a change made since and is never overwritten (ROLLBACK_DRIFT), archive or not
 do $$
-declare f record; v_live text; v_any boolean;
+declare f record; v_live text; v_row boolean;
 begin
-  if to_regclass('public.zella_function_archive') is null then v_any := false;
-  else v_any := exists (select 1 from public.zella_function_archive where migration = 'zella_photo_id_only'); end if;
   for f in select * from (values
-      ('public.zella_onboarding_identity(uuid)', array['68ae4ae729e17ea782425786311af38c'], '033898c435ded84e430e3eef873c3538'),
-      ('public.zella_onboarding_document_rejected_trg()', array['2145a330d66b94fa30386e137683b990'], '41fd4136bb0612d68e977c131d6d86cf'),
-      ('public.zella_admin_setup_state(uuid)', array['79b7543c6844aa81db97abb6d56bad5e'], '3bf3a840a35c59faa585dc0cf428f12f'),
-      ('public.zella_admin_documents_page(jsonb)', array['f594edb6f48bd4812d7a54ec7bc6b95e'], '48aecc481f0595098d257a987e28c5b0')) v(sig, was, want) loop
-    if v_any then
-      if exists (select 1 from public.zella_function_archive where migration = 'zella_photo_id_only' and signature = f.sig) then continue; end if;
-    end if;
+      ('public.zella_onboarding_identity(uuid)', array['68ae4ae729e17ea782425786311af38c'], array['033898c435ded84e430e3eef873c3538']),
+      ('public.zella_onboarding_document_rejected_trg()', array['2145a330d66b94fa30386e137683b990'], array['41fd4136bb0612d68e977c131d6d86cf']),
+      ('public.zella_admin_setup_state(uuid)', array['79b7543c6844aa81db97abb6d56bad5e'], array['3bf3a840a35c59faa585dc0cf428f12f']),
+      ('public.zella_admin_documents_page(jsonb)', array['f594edb6f48bd4812d7a54ec7bc6b95e'], array['48aecc481f0595098d257a987e28c5b0'])) v(sig, was, want) loop
     v_live := case when to_regprocedure(f.sig) is not null then md5(pg_get_functiondef(to_regprocedure(f.sig))) end;
     if v_live = any (f.was) then continue; end if;
-    if v_live is not distinct from f.want or v_any then
-      raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived % is missing; nothing was undone', f.sig;
+    if v_live = any (f.want) then
+      v_row := false;
+      if to_regclass('public.zella_function_archive') is not null then
+        v_row := exists (select 1 from public.zella_function_archive where migration = 'zella_photo_id_only' and signature = f.sig);
+      end if;
+      if not v_row then raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived % is missing; nothing was undone', f.sig; end if;
+      continue;
     end if;
+    raise exception 'ROLLBACK_DRIFT: % changed after zella_photo_id_only; nothing was undone', f.sig;
   end loop;
 end $$;
 do $$

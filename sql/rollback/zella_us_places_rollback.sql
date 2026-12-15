@@ -11,6 +11,28 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
+-- each function that file replaced (its fixed list, not only the rows the archive holds), before anything is
+-- restored or dropped (CodeAnt 4921774385, 4922103340, 4922103760): the version before that file is already rolled
+-- back; that file's version needs its archived original (ROLLBACK_ARCHIVE_MISSING); anything else, dropped included, is
+-- a change made since and is never overwritten (ROLLBACK_DRIFT), archive or not
+do $$
+declare f record; v_live text; v_row boolean;
+begin
+  for f in select * from (values
+      ('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)', array['ac9bc046f557b87537d2e3126b354e29'], array['b5af95c4f26a61702793069324b2bc20'])) v(sig, was, want) loop
+    v_live := case when to_regprocedure(f.sig) is not null then md5(pg_get_functiondef(to_regprocedure(f.sig))) end;
+    if v_live = any (f.was) then continue; end if;
+    if v_live = any (f.want) then
+      v_row := false;
+      if to_regclass('public.zella_function_archive') is not null then
+        v_row := exists (select 1 from public.zella_function_archive where migration = 'zella_us_places' and signature = f.sig);
+      end if;
+      if not v_row then raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived % is missing; nothing was undone', f.sig; end if;
+      continue;
+    end if;
+    raise exception 'ROLLBACK_DRIFT: % changed after zella_us_places; nothing was undone', f.sig;
+  end loop;
+end $$;
 do $$
 declare a record; v_now text;
 begin
