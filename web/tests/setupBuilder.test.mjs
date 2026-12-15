@@ -288,7 +288,7 @@ test("Finish shows why it is disabled, beside it", () => {
 
 test("Review reads the same agreed rows as the rail, and not yet is grey", () => {
   const review = src("wizard/ReviewStep.jsx");
-  assert.match(review, /agreedRows\(reviewRows\(setup, industries, config, docsReady, voice\)\.rows, progress\)/);
+  assert.match(review, /agreedRows\(reviewRows\(setup, industries, config, docsReady, voice\)\.rows, progress, saved\)/);
   const data = src("wizard/setupData.js");
   assert.match(data, /const rejected = docs\.some\(\(d\) => d\.doc\?\.status === "rejected"\);/, "a rejected document failed");
   assert.match(data, /title: "Verification documents", ok: !rejected, required: false,\s+failed: rejected,/, "a rejected document failed");

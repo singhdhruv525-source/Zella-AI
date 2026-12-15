@@ -48,9 +48,9 @@ export function Readiness({ businessId }) {
 }
 
 // progress: stepProgress(...), the same source as the setup rail, so the two agree
-export function ReviewStep({ businessId, setup, industries, goTo, config, docsReady, onRetryPlan, voice, progress = null }) {
+export function ReviewStep({ businessId, setup, industries, goTo, config, docsReady, onRetryPlan, voice, progress = null, saved = null }) {
   const { documents: docState } = reviewRows(setup, industries, config, docsReady, voice);
-  const rows = agreedRows(reviewRows(setup, industries, config, docsReady, voice).rows, progress);
+  const rows = agreedRows(reviewRows(setup, industries, config, docsReady, voice).rows, progress, saved);
   const blocking = rows.filter((row) => row.required && row.state !== "done");
 
   return (

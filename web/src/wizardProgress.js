@@ -99,6 +99,21 @@ const SAVED_AT = { receptionist: "ai_setup", integrations: "communications_setup
 // pending: setup_data.live_sync_pending: a step whose live receptionist update isn't confirmed is to do, even an optional
 // one (savedResume reopens it too).
 // Returns { [stepKey]: "done" | "todo" | "optional" }.
+// Whether a step's save is recorded: by the server (its marker, or the ladder for an older draft) or in this session
+function stepSaved(key, status, savedKeys, savedSteps, savedFrom) {
+  const recorded = savedSteps && typeof savedSteps === "object" && Object.keys(savedSteps).length > 0;
+  const before = STATUS_ORDER.includes(savedFrom) ? savedFrom : null;
+  const byServer = key === "review" || !recorded
+    ? SAVED_AT[key] && rank(status) >= rank(SAVED_AT[key])
+    : Object.hasOwn(savedSteps, key) || Boolean(before && SAVED_AT[key] && rank(before) >= rank(SAVED_AT[key]));
+  return Boolean(savedKeys.has(key) || byServer);
+}
+
+// The steps whose save is recorded, whatever their data says: Review asks this per row (agreedRows), so a missing
+// fallback number never makes the step's other rows read as saved or unsaved (CodeAnt on #837)
+export const savedStepKeys = (steps, status, savedKeys, savedSteps, savedFrom = null) =>
+  new Set(steps.filter((s) => stepSaved(s.key, status, savedKeys, savedSteps, savedFrom)).map((s) => s.key));
+
 export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFrom = null, pending = null) {
   const out = {};
   const recorded = savedSteps && typeof savedSteps === "object" && Object.keys(savedSteps).length > 0;
@@ -106,10 +121,7 @@ export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFr
   for (const step of steps) {
     const mine = rows.filter((r) => r.key === step.key);
     const dataOk = mine.length > 0 && mine.every((r) => r.ok);
-    const byServer = step.key === "review" || !recorded
-      ? SAVED_AT[step.key] && rank(status) >= rank(SAVED_AT[step.key])
-      : Object.hasOwn(savedSteps, step.key) || Boolean(before && SAVED_AT[step.key] && rank(before) >= rank(SAVED_AT[step.key]));
-    const saved = savedKeys.has(step.key) || byServer;
+    const saved = stepSaved(step.key, status, savedKeys, savedSteps, savedFrom);
     let done;
     if (step.key === "review") done = Boolean(saved);
     // CRM has no ladder status: it is two saves (modules, then terminology) and only the terminology save records the

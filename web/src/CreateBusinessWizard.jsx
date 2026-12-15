@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { RESUME_AT, committedSnapshot, hasUnsavedChanges, namedStep, openingStep, resumeInputs, sameStep, savedResume, stepIndexOf, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
+import { RESUME_AT, committedSnapshot, hasUnsavedChanges, namedStep, openingStep, resumeInputs, sameStep, savedResume, savedStepKeys, stepIndexOf, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -690,7 +690,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys, persisted.savedSteps, persisted.savedStepsFrom, persisted.liveSyncPending)
     : {};
   // one source for the rail, the Review step and the go-live count: the review rows made to agree with stepProgress
-  const checks = businessId ? agreedRows(reviewRows(persisted, industries, persistedConfig, docsReady).rows, progress) : [];
+  const savedSet = businessId ? savedStepKeys(STEPS, persisted.onboardingStatus, savedKeys, persisted.savedSteps, persisted.savedStepsFrom) : new Set();
+  const checks = businessId ? agreedRows(reviewRows(persisted, industries, persistedConfig, docsReady).rows, progress, savedSet) : [];
   const failedSteps = new Set(checks.filter((r) => r.state === "failed").map((r) => r.key));
   const groups = railGroups(STEPS, progress, step, Boolean(businessId), failedSteps);
   const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus, fallback: fallbackSaved(persisted.integrations) });
@@ -833,7 +834,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}
             {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} saving={saving} />}
-            {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} />}
+            {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} saved={savedSet} />}
           </div>}
 
           {dirty && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}

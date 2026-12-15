@@ -56,10 +56,12 @@ export const doneCount = (steps, progress) => `${steps.filter((s) => progress[s.
 // whose save the server hasn't recorded yet is not done on either. Each row gets a state and its word.
 // progress: stepProgress(...), or null to take the rows as they are.
 const ROW_WORD = { done: "Done", optional: "Optional", failed: "Needs attention", notyet: "Not yet" };
-export function agreedRows(rows, progress) {
+// saved: the step keys whose save is recorded (savedStepKeys); with it each row asks about its own step, so one missing
+// row (the fallback number) never skips the unsaved check for the others (CodeAnt on #837). Without it, as before.
+export function agreedRows(rows, progress, saved = null) {
   return rows.map((row) => {
     const allOk = rows.filter((r) => r.key === row.key).every((r) => r.ok);
-    const unsaved = Boolean(progress) && allOk && progress[row.key] !== "done";
+    const unsaved = Boolean(progress) && progress[row.key] !== "done" && (saved ? !saved.has(row.key) : allOk);
     // with progress, Optional only for a step the rail calls optional; a required step not saved yet is Not yet
     // a required row is Not yet when missing, even on an optional step (the fallback number; CodeAnt nitpick on #837)
     const pending = row.required ? "notyet" : progress ? (progress[row.key] === "optional" ? "optional" : "notyet") : "optional";
