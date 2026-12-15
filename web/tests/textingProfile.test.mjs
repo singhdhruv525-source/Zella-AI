@@ -88,3 +88,32 @@ test("after putting numbers on: a number that left the business meanwhile is nam
   assert.equal(doneText({ status: "failed" }, false), "Not made. The reason is shown above.");
   assert.equal(doneText({ numbers_error: "The profile is made, but its numbers weren't put on it yet." }, false), "The profile is made, but its numbers weren't put on it yet.");
 });
+
+// CodeAnt on #823 (TextingProfileCard.jsx:32): after a make or attach the card stays busy until the profile is read
+// again, so the old status and its button are never offered a second time meanwhile
+test("an action keeps the card busy until the profile has been read again", async () => {
+  const { actThenRead } = await import("../src/business/textingProfile.js");
+  const log = [];
+  let release;
+  const reading = new Promise((r) => { release = r; });
+  const done = actThenRead(async () => { log.push("act"); return { status: "ready" }; },
+    async () => { log.push("read"); await reading; log.push("read done"); }, (b) => log.push(`busy ${b}`));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(log, ["busy true", "act", "read"]);   // still busy while the read is on its way
+  release();
+  const out = await done;
+  assert.deepEqual(log, ["busy true", "act", "read", "read done", "busy false"]);
+  assert.deepEqual(out, { result: { status: "ready" } });
+  // a failed action is read again too, and hands back its error; busy ends even if the read fails
+  log.length = 0;
+  const err = new Error("no");
+  const bad = await actThenRead(async () => { throw err; }, async () => { throw new Error("read failed"); }, (b) => log.push(`busy ${b}`));
+  assert.equal(bad.error, err); assert.deepEqual(log, ["busy true", "busy false"]);
+});
+
+test("the Texting card waits for the read again before it stops being busy", async () => {
+  const { readFileSync } = await import("node:fs");
+  const card = readFileSync(new URL("../src/business/TextingProfileCard.jsx", import.meta.url), "utf8");
+  assert.match(card, /actThenRead\(/);
+  assert.doesNotMatch(card, /finally \{ setBusy\(false\); setTick/);
+});

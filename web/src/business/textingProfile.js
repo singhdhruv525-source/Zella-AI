@@ -60,6 +60,16 @@ export function doneText(r, attach) {
   return r?.status === "ready" ? "Made. Its messaging profile is ready." : "Not made. The reason is shown above.";
 }
 
+// One action on the card, then the profile read again: busy from the start until the read is back, so the old status
+// and its button are never offered a second time meanwhile (CodeAnt on #823). Hands back { result } or { error }.
+export async function actThenRead(act, read, setBusy) {
+  setBusy(true);
+  let out;
+  try { out = { result: await act() }; } catch (error) { out = { error }; }
+  try { await read(); } catch { /* the read says itself that it couldn't check */ } finally { setBusy(false); }
+  return out;
+}
+
 // Why an action on the profile failed, in words that claim no more than is known (UX-10, NN-11): a refusal the server
 // gave before sending anything (4xx) changed nothing; any other failure may have reached Telnyx.
 export function failedText(e) {
