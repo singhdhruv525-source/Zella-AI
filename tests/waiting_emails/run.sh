@@ -159,6 +159,22 @@ q "update public.platform_settings set value = 'false' where key = 'email_live'"
   && ok "an email still sending from before email was switched on again finishes as a dry run and is not handed over; one from the current live period is tried again" \
   || bad "stale sending: claimed \"$GOT\", $(q "select status || '/' || coalesce(last_error, '-') from public.platform_emails where dedupe_key = 'email:M6:stale-send:${U}01'")"
 
+# a switch change while a claim runs: the claim takes email_live's switch lock (shared) before it reads the switch and
+# its cutoff, so it waits for the change and uses the new cutoff (CodeAnt on #838). Another session, holding the switch's
+# own lock (as zella_live_switches takes it), moves the switch-on moment to now; an email queued 30 minutes ago then
+# finishes as a dry run, never handed over with the old cutoff
+srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:switch-race:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+q "update public.platform_emails set created_at = now() - interval '30 minutes', next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:M6:switch-race:${U}01';
+   insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value;
+   update public.platform_settings set value = to_jsonb(now() - interval '1 hour') where key = 'email_live_on_at'" > /dev/null
+"${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_live_switch:email_live:', 0)); select pg_sleep(1.5);
+              update public.platform_settings set value = to_jsonb(clock_timestamp()) where key = 'email_live_on_at'; commit;" > /dev/null 2>&1 &
+sleep 0.5; GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where dedupe_key like 'email:M6:switch-race:%'"); wait
+q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
+[ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:switch-race:${U}01'")" = dry_run ] \
+  && ok "a switch change during a claim: the claim waits for it and uses the new switch-on moment (the earlier email finishes as a dry run)" \
+  || bad "switch race: claimed \"$GOT\", $(q "select status from public.platform_emails where dedupe_key = 'email:M6:switch-race:${U}01'")"
+
 # ---- M8: a number move approved, to the losing business's owners only; never the receiving business
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550199', 'active'), ('$BA', '+15555550198', 'active')" > /dev/null
 N1=$(q "select id from public.business_phone_numbers where e164 = '+15555550199'"); N2=$(q "select id from public.business_phone_numbers where e164 = '+15555550198'")
