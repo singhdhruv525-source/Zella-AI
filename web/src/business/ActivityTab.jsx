@@ -46,7 +46,9 @@ export default function ActivityTab({ data }) {
         </>}>
         {list.length
           ? <Timeline items={shown.map(item)} />
-          : hidden > 0 ? <EmptyBlock icon="history" title="Only system records so far">Include system records above to see them.</EmptyBlock>
+          // the newest rows loaded are all system records; with older activity not loaded, never "only system records so far"
+          : hidden > 0 ? (more ? <EmptyBlock icon="history" title="No admin changes in the newest records">Only system records are among the newest loaded here. Include system records above to see them; older activity is in the audit log.</EmptyBlock>
+            : <EmptyBlock icon="history" title="Only system records so far">Include system records above to see them.</EmptyBlock>)
           : <EmptyBlock icon="history" title="No activity recorded yet">Changes made by Zella Voice admins and the system show here, with what they were before and after.</EmptyBlock>}
       </Section>
       {(Array.isArray(data.supportAccess) || supportUnavailable) && (

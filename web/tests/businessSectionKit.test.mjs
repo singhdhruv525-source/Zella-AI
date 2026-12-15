@@ -608,7 +608,7 @@ test("Calls and Support rows open a kit Sheet with focus trap, Escape, loading, 
   assert.match(calls, /rpc\("zella_admin_call_detail", \{ p_call_id: picked, p_with_content: content \}\)/);
   assert.match(calls, /<button type="button" [^>]*onClick=\{\(e\) => open\(r\.id, e\.currentTarget\)\}/);
   assert.match(calls, /<BodyState state="error" title="This call didn't load"/);
-  assert.match(calls, /Opening the summary is recorded in the audit log under your name\./);
+  assert.match(calls, /Opening the call's notes \(its summary, if one was recorded\) is recorded in the audit log under your name\./);
   assert.doesNotMatch(code("business/CallsTab.jsx"), /\.from\b|\.to\b|\.caller\b|\.number\b/);
   const sup = src("business/SupportTab.jsx");
   assert.match(sup, /<Sheet open=\{Boolean\(picked\)\} onOpenChange=\{\(o\) => \{ if \(!o\) close\(\); \}\}>/);
@@ -1012,7 +1012,7 @@ test("Close a location: only active numbers are held (the server holds status ac
 
 test("Activity tab: only hidden system records says so and points at the switch (CodeAnt on #816)", () => {
   const t = src("business/ActivityTab.jsx");
-  assert.match(t, /: hidden > 0 \? <EmptyBlock icon="history" title="Only system records so far">Include system records above to see them\.<\/EmptyBlock>/);
+  assert.match(t, /: <EmptyBlock icon="history" title="Only system records so far">Include system records above to see them\.<\/EmptyBlock>\)/);
 });
 
 test("Needs attention: when a read failed, the heading never says the items are all there (CodeAnt on #816)", () => {
@@ -1076,7 +1076,7 @@ test("Location history: Try again after an older page fails reads that page agai
 test("People: the heading never counts suspended members as having access (CodeAnt on #816)", () => {
   const p = src("business/PeopleTab.jsx");
   assert.match(p, /const suspendedN = members\.filter\(\(m\) => m\.status === "suspended"\)\.length;/);
-  assert.match(p, /\$\{suspendedN \? `in this business's workspace, \$\{suspendedN\} suspended` : "with access to this business's workspace"\}\./);
+  assert.match(p, /\$\{suspendedN \? `in this business's workspace, \$\{suspendedText\}` : "with access to this business's workspace"\}\./);
 });
 
 test("Voice: a saved voice that no longer fits the languages is said, with the default calls use now (CodeAnt on #816)", () => {
@@ -1175,4 +1175,20 @@ test("the fallback number shows on its own line exactly when the connection card
   assert.match(p, /if \(!connectionCardsShown\(connections\)\) \{/);
   assert.match(p, /\{esc && !connectionCardsShown\(data\.connections\) && <p /);
   assert.doesNotMatch(p, /esc && !data\.numbers &&/);
+});
+
+// CodeAnt on #816: three counts and offers that claimed more than the page knows
+test("Activity, People and the call panel say only what the loaded rows show (CodeAnt on #816)", () => {
+  const act = src("business/ActivityTab.jsx");
+  // the newest rows are all system records but older activity exists: never "only system records so far"
+  assert.match(act, /hidden > 0 \? \(more \? <EmptyBlock icon="history" title="No admin changes in the newest records">/);
+  const people = src("business/PeopleTab.jsx");
+  // members is capped at SHOWN_MEMBERS: the suspended count is then a lower bound
+  assert.match(people, /const suspendedText = members\.length >= SHOWN_MEMBERS \? `\$\{suspendedN\} or more suspended` : `\$\{suspendedN\} suspended`;/);
+  assert.match(people, /in this business's workspace, \$\{suspendedText\}/);
+  // a transcript doesn't mean a summary: the button and its note don't promise one
+  const calls = src("business/CallsTab.jsx");
+  assert.doesNotMatch(calls, />Open summary</);
+  assert.match(calls, />Open the call's notes</);
+  assert.match(calls, /Opening the call's notes \(its summary, if one was recorded\) is recorded in the audit log under your name\./);
 });

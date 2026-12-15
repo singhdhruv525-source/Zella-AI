@@ -47,8 +47,8 @@ function CallPanel({ id, tz, onClose }) {
               {v.summary ? <p className="tw:m-0 tw:break-words">{v.summary}</p>
                 : v.opened ? <p className="tw:m-0 tw:text-muted-foreground">No summary was recorded for this call.</p>
                 : v.canOpenSummary ? <>
-                  <p className="tw:m-0 tw:text-muted-foreground">Opening the summary is recorded in the audit log under your name.</p>
-                  <div><Button type="button" variant="outline" size="sm" onClick={() => setContent(true)} disabled={r.loading}>Open summary</Button></div>
+                  <p className="tw:m-0 tw:text-muted-foreground">Opening the call's notes (its summary, if one was recorded) is recorded in the audit log under your name.</p>
+                  <div><Button type="button" variant="outline" size="sm" onClick={() => setContent(true)} disabled={r.loading}>Open the call's notes</Button></div>
                 </> : <p className="tw:m-0 tw:text-muted-foreground">No summary to show. Opening one needs a role that manages phone numbers, and a call that recorded one.</p>}
             </div>
             <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Callers' numbers are never shown here. Call recording stays off until legal review.</p>
