@@ -604,7 +604,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-78
 
-**Web CRM access after a downgrade to Core.** When access ends and what the business is told; its data stays either way. D-160 (5 Dec 2026) makes every downgrade take effect from the next billing period, which suggests access ends then; the owner has not confirmed that or what the business is told. _(4 Dec 2026; Open; open question (ARCHITECTURE §23.2))_
+**Web CRM access after a downgrade to Core.** When access ends and what the business is told; its data stays either way. D-160 (5 Dec 2026) makes every downgrade take effect from the next billing period. The web CRM gate built by D-307 (15 Dec 2026, built, not applied) follows the plan version in force, so access ends when the Core version takes effect, at the period end. Still open: what the business is told before then. _(4 Dec 2026; Open (when access ends: built by D-307); open question (ARCHITECTURE §23.2))_
 
 ### D-79
 

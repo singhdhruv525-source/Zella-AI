@@ -383,8 +383,8 @@ the Zella Voice team. On a phone the link first asks them to download the Zella 
 and the same steps run in the app (planned, §8.10); on a computer they run here on the web, which also offers the app. After setup a Nova, Apex or Custom business lands on the
 web dashboard; a Core business is pointed to the app, since Core has no web CRM (D-278). Built, not applied (D-307):
 You're all set asks the server (`zella_web_crm`) when the owner chooses Open my CRM; a plan without the web CRM gets
-the app words ("Your plan uses the Zella Voice app": download it from the App Store or Google Play and sign in with the
-same email) and everyone else goes to `/app`. The server
+the app words ("Your plan uses the Zella Voice app" and, until the app is published, "The Zella Voice app is coming soon.
+We'll email you as soon as it's ready.") and everyone else goes to `/app`. The server
 side is described in `docs/OWNER_ONBOARDING_CONTRACT.md` (built on its own branch, not applied or deployed); the
 screens call only what it lists and the database decides every rule. Every screen has a progress bar (step n of 7),
 Finish later (the owner comes back to the same step, from the email link or from a "Finish setting up" banner in the
@@ -442,7 +442,8 @@ downgrade to Core: D-78). A team-created owner's invite link opens the app on a 
   plan whose tier can't be read or isn't one of those four (for example the old Base and Pro): no (fails closed,
   `SEC-9`). No saved plan: yes (`BIL-8`: no saved plan means no plan based limit; all five production businesses are the
   owner's test businesses with no saved plan). Zella Voice admins: yes. The tier is the plan version in force now, so a
-  paid upgrade to Nova opens the web CRM at once and a downgrade to Core closes it when that version takes effect.
+  paid upgrade to Nova opens the web CRM at once and a downgrade to Core closes it when that version takes effect (the
+  period end, D-160). What the business is told before that is still open (D-78).
 - **The web client refuses:** the web CRM (`/app`) asks before a workspace opens; for a no it shows "Your plan uses the
   Zella Voice app" and, until the app is published, "The Zella Voice app is coming soon. We'll email you as soon as
   it's ready." (owner, 15 Dec 2026), and any other business the person belongs to. Setup's last step sends a
