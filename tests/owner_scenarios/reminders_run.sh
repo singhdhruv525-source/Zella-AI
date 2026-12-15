@@ -7,17 +7,19 @@
 #           only: its own reminders, none missing, none duplicated, nothing crossing to the other business
 #   note 3  businesses in different time zones (New York, Los Angeles) get their reminders in their own local time,
 #           inside 07:00-21:00 and moved earlier when needed, across a daylight saving week
-# Runs on the production state (tests/lib/build_live.sh) plus this branch's pending migrations
-# (sql/zella_customer_timezone.sql, sql/zella_reminder_times.sql, sql/zella_usage_month.sql, sql/zella_contact_window.sql,
-# sql/zella_business_clock.sql). Isolated server only, never production (QA-1);
+# Runs on the production state (tests/lib/build_live.sh, which holds sql/zella_customer_timezone.sql,
+# sql/zella_reminder_times.sql, sql/zella_usage_month.sql and sql/zella_contact_window.sql) plus the pending migrations
+# up to sql/zella_business_clock.sql. Isolated server only, never production (QA-1);
 # fake data only (SEC-4). Visits are in 2038 (2027's calendar and daylight saving days) so they stay ahead of the
 # server's clock for years. Nothing here sends a message or makes a call (NN-3): reminders are only planned.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zella_owner_notes}
-# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
+# the base is production now plus the pending files up to and including sql/zella_business_clock.sql in the deploy
+# order (tests/lib/pending_until.sh up to the file after it; deploy queue repair, 15 Dec 2026): the other files this
+# suite once applied itself are in production since
+"$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\)' | head -1; }
 fails=0; passes=0
@@ -25,9 +27,7 @@ ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 
-for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "apply sql/$f.sql: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
-done
+"$REPO/tests/lib/pending_until.sh" $DB zella_tool_policy_shared || { bad "the pending files up to sql/zella_business_clock.sql"; echo "$passes passed, $fails failed"; exit 1; }
 "${P[@]}" -f "$REPO/tests/owner_scenarios/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; echo "$passes passed, $fails failed"; exit 1; }
 
 # business n: 1 = New York, 2 = Los Angeles; staff <n><s>: s 1 = Kim, 2 = Lee; chair n

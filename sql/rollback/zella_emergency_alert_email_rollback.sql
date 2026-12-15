@@ -4,6 +4,12 @@
 -- and nothing changes. Notifications that already name their call keep it; emails already in the outbox stay there
 -- (records, DB-4). Roll this back before sql/zella_tool_policy_shared.sql's rollback. Safe to run twice.
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare a record; f record;
 begin

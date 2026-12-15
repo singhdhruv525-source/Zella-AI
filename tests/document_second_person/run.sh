@@ -11,18 +11,18 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # #740): concurrent runs never share or drop each other's database; only what this run made is dropped (CodeAnt on #750)
 ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zt_document_second_person_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_docsecond_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"; zclaim_init "$DB" "$ZPG_TEMPLATE"
-zclaim_build --until zella_industry_identity || exit 1
+# the base is production now plus the pending files before this one in the deploy order (tests/lib/pending_until.sh;
+# deploy queue repair, 15 Dec 2026): zella_industry_identity and zella_admin_documents are in production since, and
+# zella_industry_launch_gate is pending before this file
+zclaim_build || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_document_second_person.sql"; RB="$REPO/sql/rollback/zella_document_second_person_rollback.sql"
-# built as just before sql/zella_industry_identity.sql (applied 9 Dec 2026, sql/MANIFEST), which prereq applies itself
+# the copy holds production's industries (beauty-salon and dental among them; the old reference load would now
+# duplicate them), and sql/zella_industry_launch_gate.sql, pending before this file, marks dental regulated
 prereq() {
-  "${P[@]}" -c "truncate public.industries cascade" > /dev/null 2>&1
-  "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }
-  for f in zella_industry_identity zella_admin_documents zella_industry_launch_gate; do
-    "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null || { echo "FAIL needs sql/$f.sql"; exit 1; }
-  done
+  "$REPO/tests/lib/pending_until.sh" "$DB" zella_document_second_person || { echo "FAIL the pending files before sql/zella_document_second_person.sql"; exit 1; }
 }
 prereq
 fn() { q "select md5(pg_get_functiondef('public.zella_admin_document_decide(uuid,text,text,jsonb,text)'::regprocedure))"; }
@@ -37,8 +37,13 @@ if [ -z "${BEFORE:-}" ]; then
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0 ] && [ "$(fn)" = "$LIVE" ] && ok "rollback restores zella_admin_document_decide exactly and removes the guard and columns" || bad "rollback: $(state)"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0 ] && ok "rollback runs twice" || bad "second rollback"
   q "create or replace function public.zella_admin_document_decide(p_document_id uuid, p_decision text, p_reason text, p_checks jsonb, p_expected_status text) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
-  [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && [ "$(state)" = 0/0 ] && ok "refuses a zella_admin_document_decide it wasn't written for, changing nothing" || bad "version guard"
-  zclaim_build --until zella_industry_identity || exit 1; prereq
+  # the file now takes the schema change lock first (deploy queue repair), whose select prints an empty line before the
+  # error, so the refusal is read from the file's own output rather than its first line
+  [[ "$("${P[@]}" -f "$F" 2>&1)" == *"ERROR:  VERSION_MISMATCH: zella_admin_document_decide "* ]] && [ "$(state)" = 0/0 ] && ok "refuses a zella_admin_document_decide it wasn't written for, changing nothing" || bad "version guard"
+  # and, since the same change, it refuses to run at repeatable read (ISOLATION_REQUIRED), changing nothing
+  [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(state)" = 0/0 ] \
+    && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
+  zclaim_build || exit 1; prereq
   "${P[@]}" -f "$F" > /dev/null || { bad "apply on a fresh copy"; exit 1; }
 fi
 
