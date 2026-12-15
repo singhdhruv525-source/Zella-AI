@@ -15,7 +15,7 @@ const DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu
 const hoursOf = (spec) => Object.fromEntries(DAYS.map(([d]) => [d, spec[d] ?? { closed: false, open: "", close: "" }]));
 
 // ---------------------------------------------------------------- rail groups
-// the plan right after Business (owner, 15 Dec 2026, D-309): every later step offers what the plan includes
+// the plan right after Business (owner, 15 Dec 2026, D-311): every later step offers what the plan includes
 test("the steps are grouped by the business journey, each real step exactly once (the plan right after Business)", () => {
   assert.deepEqual(SETUP_GROUPS.map((g) => g.name), ["Business", "Owner", "Phone number", "AI receptionist", "Before calls"]);
   assert.deepEqual(SETUP_GROUPS.map((g) => g.steps), [["business", "plan"], ["owner"], ["integrations", "texting", "connections"],

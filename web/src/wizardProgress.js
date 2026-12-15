@@ -8,7 +8,7 @@ export const STATUS_ORDER = ["started", "business_info", "owner_setup", "industr
 // groups them as Business, Owner, Phone number, AI receptionist, Before calls). Save and continue follows this order.
 export const WIZARD_STEPS = [
   { key: "business", label: "Business" },
-  // right after Business (owner, 15 Dec 2026, D-309: "plan step should come at very first bcz there are phone number
+  // right after Business (owner, 15 Dec 2026, D-311: "plan step should come at very first bcz there are phone number
   // location everything is according to the plan"): what later steps offer follows the plan; the business must exist to
   // hold it, so it can't come before Business
   { key: "plan", label: "Plan and pricing" },

@@ -552,7 +552,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
     if (key === "automations") {
       const report = setup.dailyReport;
-      // only what the plan includes goes on (the step shows the rest off; the database refuses it anyway, D-309)
+      // only what the plan includes goes on (the step shows the rest off; the database refuses it anyway, D-311)
       const planned = withinPlan(automationPlan.current, setup.automations, setup.industryRules);
       await write("setup_save_automations", {
         businessId, industryRules: planned.industryRules,

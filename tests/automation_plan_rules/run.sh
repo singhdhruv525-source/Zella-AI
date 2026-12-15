@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sql/zella_automation_plan_rules.sql (Create Business, the automations step, D-309) on an ISOLATED copy of production's
+# sql/zella_automation_plan_rules.sql (Create Business, the automations step, D-311) on an ISOLATED copy of production's
 # structure (never production; QA-1). Test data only (SEC-4). Nothing is called, sent or switched on.
 # Checks:
 #   - before the file, a plan's automations aren't checked: Core switches on a Follow-up Plus automation, AI call-back and

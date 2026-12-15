@@ -1,5 +1,5 @@
 // Create a business, the automations step by the business's plan (owner approved mock-up create-automations, 15 Dec
-// 2026: "yes build it"; D-309). Built from the owner's shadcn UI Kit, as the mock-up: List 3 (a switch list with icon
+// 2026: "yes build it"; D-311). Built from the owner's shadcn UI Kit, as the mock-up: List 3 (a switch list with icon
 // tiles and a live count) grouped by the price list's packs, a Sheet to change one automation's timing, channel and how
 // the owner hears, a row for call recordings and transcripts by plan, and a card for the daily report.
 // The plan decides what can be switched on: the database answers what the plan in effect includes

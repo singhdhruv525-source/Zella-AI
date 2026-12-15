@@ -19,7 +19,7 @@ begin
   for f in select * from (values
       ('public.zella_apply_industry_automations(uuid)', '7faa67fef4a15ffaf0f3b40f6ce466bf', '8b5228bbae723b50ae170088ac263dc5'),
       ('public.zella_apply_industry_defaults(uuid)', 'f75f6089d784c610fa12f5615b58f0be', 'f7cd462ecd62fce9b783d9d54b68f587'),
-      ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '34a812614a62d8b42f375dc23a498ec5', '0c6b163dff673fc49bdc9ac7b6794423')) as x(sig, was, now) loop
+      ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '34a812614a62d8b42f375dc23a498ec5', '5e44ac0ae90eeedf34bcb58748b1588f')) as x(sig, was, now) loop
     v_now := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     if v_now is null or v_now not in (f.was, f.now) then
       raise exception 'ROLLBACK_DRIFT: % is missing or changed after zella_automation_plan_rules; nothing was undone', f.sig;
@@ -37,7 +37,7 @@ begin
   for f in select * from (values
       ('public.zella_apply_industry_automations(uuid)', '7faa67fef4a15ffaf0f3b40f6ce466bf', '8b5228bbae723b50ae170088ac263dc5'),
       ('public.zella_apply_industry_defaults(uuid)', 'f75f6089d784c610fa12f5615b58f0be', 'f7cd462ecd62fce9b783d9d54b68f587'),
-      ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '34a812614a62d8b42f375dc23a498ec5', '0c6b163dff673fc49bdc9ac7b6794423')) as x(sig, was, now) loop
+      ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '34a812614a62d8b42f375dc23a498ec5', '5e44ac0ae90eeedf34bcb58748b1588f')) as x(sig, was, now) loop
     continue when md5(pg_get_functiondef(to_regprocedure(f.sig))) = f.was;   -- already undone
     select * into a from public.zella_function_archive where migration = 'zella_automation_plan_rules' and signature = f.sig;
     if not found then raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived % is gone; nothing was undone', f.sig; end if;

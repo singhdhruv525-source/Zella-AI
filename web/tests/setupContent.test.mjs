@@ -105,7 +105,7 @@ test("words for the business, not for the admin, and the business's own words (U
   assert.doesNotMatch(auto, /Reach out when someone misses/);
   assert.match(auto, /Contact customers who miss their \$\{appt\} and offer to rebook\./);
   assert.doesNotMatch(auto, /Switched on for you, the usual ones/);
-  // the approved mock-up create-automations (D-309): one line, by plan
+  // the approved mock-up create-automations (D-311): one line, by plan
   assert.match(auto, /\{industryName \? `The usual ones for \$\{industryName\} are on\. ` : ""\}They are saved paused and start when the business goes live\./);
   const biz = src("wizard/BusinessStep.jsx");
   assert.match(biz, /"Changing the industry resets the CRM words and modules\."/);

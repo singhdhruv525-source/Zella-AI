@@ -1,11 +1,14 @@
 // Create a business, the automations step by the business's plan (owner approved mock-up create-automations, 15 Dec
-// 2026; D-309): the step's pure parts. The database decides what a plan includes (sql/zella_automation_plan_rules.sql);
+// 2026; D-311): the step's pure parts. The database decides what a plan includes (sql/zella_automation_plan_rules.sql);
 // `info` is its answer (zella_setup_automation_plan through owner-provision-business setup_automation_plan):
 // { plan: { tier, name, priceCents, interval, automationRuns, unlimitedRuns } | null, packs: [{ code, name, included,
 // availability, priceCents }], automations: { [kind or name]: pack code | "not_listed" | null }, recordings: {...} }.
 // The timing and channel choices are the CRM's own list (automationOptions.js, the one the database accepts).
 // Tested in web/tests/automationPlan.test.mjs.
 import { AUTOMATION_OPTIONS } from "../automationOptions.js";
+
+// an option's words inside a sentence: lower case, except a word written in capitals ("by AI call")
+const inSentence = (t) => String(t).split(" ").map((w) => (w.length > 1 && w === w.toUpperCase() ? w : w.toLowerCase())).join(" ");
 
 // a price in whole dollars the US way: 1900 -> "$19"
 export const dollars = (cents) => `$${(Number(cents) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
@@ -49,13 +52,13 @@ export function summary(type, settings = {}) {
     const v = settings[f.key];
     if (f.kind === "chips") {
       const picked = (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).map(Number);
-      const labels = f.options.filter(([o]) => picked.includes(Number(o))).map(([, l]) => l.toLowerCase());
+      const labels = f.options.filter(([o]) => picked.includes(Number(o))).map(([, l]) => inSentence(l));
       if (labels.length) parts.push(`${f.label} ${labels.join(" and ")}`);
     } else if (f.kind === "check") {
       if (v === true) parts.push(`${f.label}, ${f.text.toLowerCase()}`);
     } else {
       const o = f.options.find(([ov]) => String(ov) === String(v));
-      if (o) parts.push(`${f.label} ${o[1].toLowerCase()}`);
+      if (o) parts.push(`${f.label} ${inSentence(o[1])}`);
     }
   }
   return parts.length ? `${parts.map((p) => p[0].toUpperCase() + p.slice(1)).join(". ")}.` : "";

@@ -1830,6 +1830,28 @@ row. The CRM's team page takes US numbers only and says the same words. The step
 name across the rail and Review), and its card uses the industry's word. Built, not applied.
 _(15 Dec 2026; Decided; rules: ARC-2, ARC-7, NN-6, BIZ-8, DB-12, UX-1, UX-9, UX-14; built, not applied)_
 
+### D-311
+
+**Create Business: the plan comes right after Business, and automations follow the plan (owner, 15 Dec 2026).** Owner's
+words: "automation should work according to plans?", "recording and transcripts should show here", "i guess plan step
+should come at very first bcz there are phone number locsation everything is according to the plan", "Follow the price
+list", "Own industry, every plan", "Show plan status", "yes build it". Read on production first (read only, 15 Dec 2026):
+price list v11 is published (`pricing_automation_packs`: Essentials on every plan; Follow-up Plus $19, Win-back and recall
+$29, Membership and package $19 a month on Core and included on Nova, Apex and Custom; industry packs for their own
+industry; AI call-back on Apex and Custom only; call recordings $19 a month on Core, included on Nova for 30 days, Apex
+90, Custom 365); the automations save stored any timing it was given and checked no plan; seven database functions write
+automations. Decided and built (not applied): Plan and pricing right after Business (it can't come first: the business
+must exist to hold its plan); one database rule for every writer of automations, refusing anything the plan doesn't
+include (`AUTOMATION_NOT_IN_PLAN`), with the business's own industry automations on every plan and Quote follow up,
+Waitlist offers and Team member unavailable hidden until priced; Win back quiet customers is in the Win-back and recall
+pack; the setup save uses the CRM's one timing and channel rule (`AUTOMATION_SETTING_INVALID`); the industry defaults add
+a pack the plan doesn't include switched off; call recordings and transcripts shown by plan, switched on only in the
+Recording policy panel. Left to sql/zella_call_attempts_cap.sql and the owner's D1: the 2 call attempts cap (that file
+replaces the same timing rule). Open: what a downgrade does to automations already on; single automations bought one by
+one on Core (the add-on doesn't name which automation); the price list's automations the app doesn't run yet (for example
+New inquiry, Patient recall).
+_(15 Dec 2026; Decided; rules: BIL-1, BIL-8, ARC-2, ARC-7, NN-6, DB-12, PRV-4, UX-1; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.

@@ -14,7 +14,7 @@ test("AutoSelect gives its select the label it is passed as an accessible name",
   assert.match(fn, /aria-label=\{label\}/);
 });
 
-// the approved mock-up create-automations (D-309): the choices are in a Sheet, each select with a FieldLabel tied to it
+// the approved mock-up create-automations (D-311): the choices are in a Sheet, each select with a FieldLabel tied to it
 test("every select in the Automations step names itself", () => {
   const uses = step.match(/<NativeSelect\b[^>]*>/g) ?? [];
   assert.ok(uses.length >= 4, `found ${uses.length} selects`);

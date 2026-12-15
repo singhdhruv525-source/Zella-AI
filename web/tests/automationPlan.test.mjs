@@ -1,5 +1,5 @@
 // Create a business, the automations step by the business's plan (owner approved mock-up create-automations, 15 Dec
-// 2026; D-309): the database's answer decides what can be switched on; the step shows packs with the plan's words and
+// 2026; D-311): the database's answer decides what can be switched on; the step shows packs with the plan's words and
 // prices, never offers what the plan doesn't include, and the save sends it switched off.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -45,6 +45,7 @@ test("packs and recordings in the plan's words and prices, the US way", () => {
 test("an automation's choices in plain words, from the CRM's own option list", () => {
   assert.equal(summary("appointment_reminder", { hours_before: [24, 2] }), "Remind them 1 day before and 2 hours before.");
   assert.equal(summary("no_show_follow_up", { minutes_after: 15, channel: "sms" }), "Reach out after 15 minutes. Reach out by text.");
+  assert.equal(summary("no_show_follow_up", { minutes_after: 15, channel: "call" }), "Reach out after 15 minutes. Reach out by AI call.", "AI stays in capitals");
   assert.equal(summary("missed_call_follow_up", { minutes_after: 5, max_attempts: 2, fallback_sms: true }),
     "Call back after 5 minutes. Try up to 2 tries. If they don't answer, send a text message.");
 });

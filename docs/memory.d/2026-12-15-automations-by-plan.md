@@ -1,0 +1,17 @@
+# 15 Dec 2026: Create Business, automations by plan, and the plan right after Business (D-311)
+
+- **Built on `claude/setup-step7-automations` (from `claude/setup-step6-team`), not applied, not deployed:** the
+  automations step from the approved mock-up `create-automations` (`web/src/wizard/AutomationsStep.jsx`,
+  `automationPlan.js`), Plan and pricing right after Business (`wizardProgress.js`, `wizard/groups.js`),
+  `sql/zella_automation_plan_rules.sql` with its rollback and `tests/automation_plan_rules/run.sh`, and
+  `owner-provision-business` (`automation_plan.ts`, the refusals in words).
+- **Read on production first (read only):** price list v11 is published and names 44 automations in 8 packs; about 180 of
+  the industries' own automations are in no pack (owner: on every plan); the automations save stored any timing and
+  checked no plan; 0 automations had 3 call attempts or one of the three unpriced kinds switched on.
+- **Lesson:** a pending file in the deploy queue (`sql/zella_call_attempts_cap.sql`) replaced the same function this
+  change first touched. Check `docs/admin/deploy-order.d` for files touching a function before replacing it, and leave
+  each change to one file (`ARC-7`); checked in deploy order: the cap file, then this one, then its rollback.
+- **Lesson:** the wizard's phone rule makes every button 44px tall; the kit's switch, checkbox and link button are now
+  exempt (`CreateBusinessWizard.css`), as they sit in a 44px row or inside a sentence.
+- **Open:** what a downgrade does to automations already on; single automations bought one by one on Core; the price
+  list's automations the app doesn't run yet; the preview's next step (CRM setup) needs its own fake answers to screenshot.

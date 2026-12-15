@@ -288,7 +288,7 @@ test("the card names the step the wizard opens: the resume read through savedRes
   const draft = { onboarding_status: "communications_setup" };
   const resume = { status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: true };
   assert.deepEqual(stageCell(draft, resume), { label: "Draft", tone: "warning", note: "Next: Hours and services" });
-  // the plan right after Business (D-309): a draft without a saved plan opens at Plan and pricing
+  // the plan right after Business (D-311): a draft without a saved plan opens at Plan and pricing
   assert.equal(stageCell(draft, { ...resume, planSaved: false }).note, "Next: Plan and pricing");
   assert.equal(stageCell(draft, { ...resume, liveSyncPending: { receptionist: "t" } }).note, "Next: AI receptionist");
   assert.equal(stageCell(draft).note, "Next: AI receptionist", "before the resume read answers: the status ladder's guess");

@@ -1,4 +1,4 @@
--- Zella Voice: automations follow the business's plan (Create Business, the automations step, D-309; owner, 15 Dec
+-- Zella Voice: automations follow the business's plan (Create Business, the automations step, D-311; owner, 15 Dec
 -- 2026: "automation should work according to plans", "follow the price list", "own industry, every plan", "yes build it").
 --   zella_automation_pack (new): the price list pack an automation belongs to (Essentials, Follow-up Plus, Win-back and
 --     recall, Membership and package, an industry pack, AI call-back), 'not_listed' for quote follow up, waitlist offers
@@ -44,7 +44,7 @@ begin
   for f in select * from (values
       ('public.zella_apply_industry_automations(uuid)', '7faa67fef4a15ffaf0f3b40f6ce466bf', '8b5228bbae723b50ae170088ac263dc5'),
       ('public.zella_apply_industry_defaults(uuid)', 'f75f6089d784c610fa12f5615b58f0be', 'f7cd462ecd62fce9b783d9d54b68f587'),
-      ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '34a812614a62d8b42f375dc23a498ec5', '0c6b163dff673fc49bdc9ac7b6794423')) as x(sig, was, now) loop
+      ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '34a812614a62d8b42f375dc23a498ec5', '5e44ac0ae90eeedf34bcb58748b1588f')) as x(sig, was, now) loop
     if to_regprocedure(f.sig) is null or md5(pg_get_functiondef(to_regprocedure(f.sig))) not in (f.was, f.now) then
       raise exception 'VERSION_MISMATCH: % is missing or not the version this file was written against', f.sig;
     end if;
@@ -67,7 +67,7 @@ select 'zella_automation_plan_rules', s, pg_get_functiondef(to_regprocedure(s)),
  where md5(pg_get_functiondef(to_regprocedure(s))) = x.was
 on conflict (migration, signature) do nothing;
 
--- the pack of the price list an automation belongs to (D-309): the setup wizard's own kinds by their kind, any other by
+-- the pack of the price list an automation belongs to (D-311): the setup wizard's own kinds by their kind, any other by
 -- its name in the current published price list (hyphens as spaces, any case); 'not_listed' for a kind the price list
 -- doesn't name (quote follow up, waitlist offers, team member unavailable: hidden until the owner prices them); null for
 -- the business's own industry automations and its own rules, which every plan includes (owner, 15 Dec 2026)
@@ -97,7 +97,7 @@ end $function$;
 revoke all on function public.zella_automation_pack(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.zella_automation_pack(uuid, text, text) to service_role;
 
--- whether the business's plan in effect includes a pack (D-309), from the price list it was saved with
+-- whether the business's plan in effect includes a pack (D-311), from the price list it was saved with
 -- (pricing_automation_pack_plans): Essentials and the business's own automations always; a pack the plan includes; a
 -- paid pack once chosen or active as an add-on (business_addons); an industry pack when it is the business's own
 -- industry, else as an add-on; nothing else, and no paid pack before a plan is saved
@@ -158,7 +158,7 @@ drop trigger if exists zella_automation_plan_trg on public.automations;
 create trigger zella_automation_plan_trg before insert or update of status, name, trigger_type on public.automations
   for each row execute function public.zella_automation_plan_guard();
 
--- what the Create Business automations step shows (D-309): the plan in effect, each pack with whether the plan
+-- what the Create Business automations step shows (D-311): the plan in effect, each pack with whether the plan
 -- includes it (or its price as an add-on, or not available), each automation's pack, and call recordings by plan.
 -- Server only, for an admin with businesses.view; no customer data
 CREATE OR REPLACE FUNCTION public.zella_setup_automation_plan(p_actor uuid, p_business_id uuid)
@@ -303,7 +303,7 @@ begin
   select coalesce(jsonb_agg(t.trigger_type order by t.trigger_type), '[]'::jsonb) into v_prior from public.automations t
    where t.business_id = p_business_id and t.status <> 'disabled' and t.trigger_type in (select x ->> 'trigger_type' from jsonb_array_elements(p_input -> 'standard') x);
   for a in select x from jsonb_array_elements(p_input -> 'standard') x loop
-    -- the timing and channel choices are the one rule the CRM uses too (zella_clean_automation_config, D-309): a choice
+    -- the timing and channel choices are the one rule the CRM uses too (zella_clean_automation_config, D-311): a choice
     -- that isn't offered is refused, naming the automation, never changed
     begin
       a := jsonb_set(a, '{trigger_config}', public.zella_clean_automation_config(a ->> 'trigger_type', a -> 'trigger_config'));
@@ -381,7 +381,7 @@ declare f record;
 begin
   for f in select * from (values
       ('public.zella_apply_industry_automations(uuid)', '8b5228bbae723b50ae170088ac263dc5'),
-      ('public.zella_apply_industry_defaults(uuid)', 'f7cd462ecd62fce9b783d9d54b68f587'), ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '0c6b163dff673fc49bdc9ac7b6794423'),
+      ('public.zella_apply_industry_defaults(uuid)', 'f7cd462ecd62fce9b783d9d54b68f587'), ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '5e44ac0ae90eeedf34bcb58748b1588f'),
       ('public.zella_automation_pack(uuid, text, text)', 'cb9933ef00c95fdd7986e2cedcc3dda9'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
       ('public.zella_automation_plan_guard()', 'afe49b1c15447a8d00c19cf72abc2e13'), ('public.zella_setup_automation_plan(uuid, uuid)', '6d3c76cef11c3f83692ad896588d1722')) as x(sig, now) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.now then raise exception 'VERSION_MISMATCH: % is not this file''s after applying it', f.sig; end if;
