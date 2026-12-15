@@ -55,7 +55,8 @@ declare m text; piece text; tok text; grp text; gd int; td int; out text := p;
 begin
   -- text with fewer than 7 digits holds no phone number (digits may be spaced out: 5 5 5 0 1 4 2, CodeAnt on #818)
   if p is null or length(regexp_replace(p, '\D', '', 'g')) < 7 then return p; end if;
-  for m in select (regexp_matches(p, '\+?\(?\d[\d \t().-]{5,}\d', 'g'))[1] loop
+  -- separators: spaces, tabs, line breaks (a number split across transcript lines), ( ) . - and / (555/123/4567)
+  for m in select (regexp_matches(p, '\+?\(?\d[\d \t\n\r()./-]{5,}\d', 'g'))[1] loop
     grp := ''; gd := 0;
     -- the pieces with their trailing spaces, then an empty piece that ends the last number
     foreach piece in array array(select (regexp_matches(m, '\S+\s*', 'g'))[1]) || array[''] loop

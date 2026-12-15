@@ -140,6 +140,16 @@ do $$ begin
       public.zella_hide_phone_numbers('Booked 2026-12-14 10:30 for 2 people');
   end if;
   raise warning 'PASS a number next to a date or another number is hidden on its own; the date stays';
+  -- CodeAnt on #818: a number split across transcript lines, or written with slashes, is hidden too; a date with slashes stays
+  if public.zella_hide_phone_numbers(E'Call me at 555-555\n0101 thanks') <> 'Call me at [number hidden] thanks'
+     or public.zella_hide_phone_numbers(E'Number is 555\r\n555\r\n0101.') <> 'Number is [number hidden].'
+     or public.zella_hide_phone_numbers('Fax 555/123/4567 today') <> 'Fax [number hidden] today'
+     or public.zella_hide_phone_numbers('Booked 12/14/2026 at 10:30') <> 'Booked 12/14/2026 at 10:30' then
+    raise exception 'numbers across lines or with slashes: %, %, %, %', public.zella_hide_phone_numbers(E'Call me at 555-555\n0101 thanks'),
+      public.zella_hide_phone_numbers(E'Number is 555\r\n555\r\n0101.'), public.zella_hide_phone_numbers('Fax 555/123/4567 today'),
+      public.zella_hide_phone_numbers('Booked 12/14/2026 at 10:30');
+  end if;
+  raise warning 'PASS a number split across lines or written with slashes is hidden; a date with slashes stays';
   if public.zella_hide_phone_numbers('Order 42, total $1,234.56, ref 2026, room 12') <> 'Order 42, total $1,234.56, ref 2026, room 12'
      or public.zella_hide_phone_numbers(null) is not null then
     raise exception 'text without a phone number must come back unchanged';
