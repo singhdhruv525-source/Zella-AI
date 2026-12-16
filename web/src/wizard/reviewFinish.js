@@ -7,12 +7,16 @@ import { SETUP_GROUPS } from "./groups.js";
 // database once it answers, so the two never list the same thing twice
 const SCREEN_ONLY = new Set(["Save or discard the changes on this step.", "Checking the saved plan…", "The saved plan couldn't be checked."]);
 
+export const CHECK_FAILED = "What's left couldn't be checked. Choose Try again.";
+
 // check: the server's answer ({ available, ready, problems }), "loading", or an Error; local: finishBlockers(...)
 export function finishItems(check, local = []) {
   if (check && typeof check === "object" && check.available === true && Array.isArray(check.problems)) {
     return [...check.problems.map((p) => ({ text: p.text, step: p.step ?? null })), ...local.filter((b) => SCREEN_ONLY.has(b.text))];
   }
-  // not installed yet, still checking or couldn't check: this screen's own list decides, as before
+  // couldn't check: the server refuses Finish until it can (503), so that blocks it here too (CodeAnt on #856)
+  if (check instanceof Error) return [...local, { text: CHECK_FAILED, step: null }];
+  // not installed yet or still checking: this screen's own list decides, as before
   return local;
 }
 

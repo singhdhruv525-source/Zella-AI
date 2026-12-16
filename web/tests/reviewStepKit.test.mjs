@@ -12,10 +12,17 @@ test("the database's list decides once it answers; this screen adds only what it
   const server = { available: true, ready: false, problems: [{ code: "PLAN_NOT_SAVED", step: "plan", text: "Save the plan." }] };
   assert.deepEqual(finishItems(server, local), [{ text: "Save the plan.", step: "plan" }, { text: "Save or discard the changes on this step.", step: null }]);
   assert.deepEqual(finishItems({ available: true, ready: true, problems: [] }, local), [{ text: "Save or discard the changes on this step.", step: null }]);
-  // not installed, still checking or couldn't check: this screen's own list, as before
+  // not installed or still checking: this screen's own list, as before
   assert.deepEqual(finishItems({ available: false }, local), local);
   assert.deepEqual(finishItems("loading", local), local);
-  assert.deepEqual(finishItems(new Error("x"), local), local);
+});
+
+// CodeAnt on #856: the server refuses Finish (503) while its check can't be read, so a failed check blocks Finish here
+// too, even with nothing else left, instead of an enabled button that can only fail
+test("a check that couldn't be read blocks Finish, with this screen's own list kept", () => {
+  const local = [{ text: "Add the owner's email.", step: "owner" }];
+  assert.deepEqual(finishItems(new Error("x"), local), [...local, { text: "What's left couldn't be checked. Choose Try again.", step: null }]);
+  assert.deepEqual(finishItems(new Error("x"), []), [{ text: "What's left couldn't be checked. Choose Try again.", step: null }]);
 });
 
 test("the checklist is grouped as the rail groups the steps, empty groups left out", () => {

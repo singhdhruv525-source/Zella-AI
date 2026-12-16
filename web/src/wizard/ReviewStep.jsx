@@ -115,7 +115,7 @@ export function ReviewStep({ businessId, setup, industries, goTo, steps = [], co
               <AlertDescription><Button type="button" variant="link" size="sm" className="tw:h-auto tw:p-0" onClick={onRetryPlan}>Try again</Button></AlertDescription></Alert>
           )}
           {checkFailed && (
-            <Alert role="status"><AlertTitle className="tw:line-clamp-none">The server's list of what's left couldn't be read, so this screen's own checks are shown.</AlertTitle>
+            <Alert role="status"><AlertTitle className="tw:line-clamp-none">What's left couldn't be checked, so Finish waits until it can. Nothing was changed.</AlertTitle>
               <AlertDescription><Button type="button" variant="link" size="sm" className="tw:h-auto tw:p-0" onClick={() => { setCheck("loading"); setTick((t) => t + 1); }}>Try again</Button></AlertDescription></Alert>
           )}
           {blocked && (
