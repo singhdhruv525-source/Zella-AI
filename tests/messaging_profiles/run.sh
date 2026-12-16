@@ -5,7 +5,8 @@
 # profile; applies twice; only telephony.manage claims, a closed business is refused; one claim at a time (a second is
 # BUSY), the finish needs that claim and records ready or failed, audited; a ready profile is never claimed again; a
 # failed one is claimed again keeping the profile id made so far; a number put on another business's profile and moved back is put on
-# this one again; the read needs businesses.view and shows no id;
+# this one again; two records at once, each holding a number the other has now, never deadlock; the read needs
+# businesses.view and shows no id;
 # signed in people and anonymous can't call anything or read the table; the rollback refuses while a profile is recorded
 # (a claim that commits while it runs included), is exact otherwise, and runs twice; a changed function stops the file.
 set -uo pipefail
@@ -105,6 +106,31 @@ v=$(srv "select public.zella_messaging_profile_numbers('$OWNER', '$BIZ') -> 'to_
 g=$(srv "select public.zella_messaging_profile_get('$RO', '$BIZ') ->> 'numbers_on_profile'")
 [[ "$v" == *"$X"* && "$g" == 1 && "$(q "select count(*) from public.business_messaging_profiles where '$X' = any (attached_numbers)")" == 1 ]] \
   && ok "a number put on another business's profile and moved back is put on this profile again, not read as still on it" || bad "moved back: to_attach $v, on profile $g"
+# CodeAnt on #823 (sql/zella_messaging_profiles.sql:171): two records at once, each business's list holding a number
+# the other one has now, never deadlock. A third session holds both numbers' rows, so each record has locked its own
+# profile row (the old order) before it reads the numbers; once both wait, it lets go, and each then takes the other's
+# number off the other's list
+Y1=+15550170007; Y2=+15550170008
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BIZ', '$Y1', 'active'), ('$OTHER', '$Y2', 'active');
+   update public.business_messaging_profiles set attached_numbers = attached_numbers || '{$Y2}'::text[] where business_id = '$BIZ';
+   update public.business_messaging_profiles set attached_numbers = attached_numbers || '{$Y1}'::text[] where business_id = '$OTHER'" > /dev/null
+DL=zmsp_dl_$ZSFX
+( "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "set application_name = '${DL}_h'" -c "begin" \
+    -c "select count(*) from public.business_phone_numbers where e164 in ('$Y1', '$Y2') for update" \
+    -c "do \$\$ begin for i in 1..250 loop perform pg_stat_clear_snapshot();
+          exit when (select count(*) from pg_stat_activity where application_name like '${DL}_r%' and wait_event_type = 'Lock') = 2; perform pg_sleep(0.02); end loop; end \$\$" \
+    -c "commit" > /dev/null 2>&1 ) &
+HOLDER=$!
+sleep 0.3
+rec() { PGAPPNAME=${DL}_r$1 "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "set role service_role" -c "select public.zella_messaging_profile_attached('$OWNER', '$2', array['$3'])::text" > "$HERE/.dl$1_$ZSFX.log" 2>&1; }
+rec 1 "$BIZ" "$Y1" & R1=$!
+rec 2 "$OTHER" "$Y2" & R2=$!
+wait "$R1" "$R2" "$HOLDER"
+d1=$(cat "$HERE/.dl1_$ZSFX.log"); d2=$(cat "$HERE/.dl2_$ZSFX.log"); rm -f "$HERE/.dl1_$ZSFX.log" "$HERE/.dl2_$ZSFX.log"
+[[ "$d1" == *numbers_on_profile* && "$d2" == *numbers_on_profile* && "$d1$d2" != *deadlock* ]] \
+  && [ "$(q "select count(*) from public.business_messaging_profiles where '$Y1' = any (attached_numbers) or '$Y2' = any (attached_numbers)")" = 2 ] \
+  && [ "$(q "select bool_and(not ('$Y2' = any (attached_numbers))) from public.business_messaging_profiles where business_id = '$BIZ'")" = t ] \
+  && ok "two records at once, each holding a number the other has now, both finish: no deadlock" || bad "records at once: $d1 | $d2"
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *PROFILES_RECORDED* ]] && [ "$(q "select to_regclass('public.business_messaging_profiles') is not null")" = t ] && ok "the rollback refuses while a profile is recorded (DB-4)" || bad "rb refuse $v"
 q "delete from public.business_messaging_profiles; delete from public.number_moves where e164 like '+1555017000%'; delete from public.business_phone_numbers where e164 like '+1555017000%'" > /dev/null
 # CodeAnt on #823 (rollback:20): a claim that commits while the rollback runs is seen, never dropped with the table (the

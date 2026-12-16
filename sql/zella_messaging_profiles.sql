@@ -19,7 +19,9 @@
 --   6. zella_messaging_profile_attached(actor, business, numbers) (server only): telephony.manage; records the numbers
 --      Telnyx put on the profile, only the business's own active ones (TEN-5), read with their rows FOR SHARE so a move or
 --      pause in flight is waited for; the others are named back (numbers_left_out); the numbers recorded come off every
---      other business's list (a number sits on one profile at Telnyx); audited telephony.messaging_numbers_attached.
+--      other business's list (a number sits on one profile at Telnyx); one record at a time (a transaction advisory lock
+--      taken before any profile row, so two records never lock rows in reverse order); audited
+--      telephony.messaging_numbers_attached.
 -- Every function is new: absent or exactly this file's, otherwise VERSION_MISMATCH. Safe to run twice. Read committed,
 -- under the zella_schema_change lock. Needs the owner's approval (NN-4). Verify: tests/messaging_profiles/run.sh.
 -- Rollback: sql/rollback/zella_messaging_profiles_rollback.sql (refuses while a profile is recorded, DB-4).
@@ -44,7 +46,7 @@ begin
       ('public.zella_messaging_profile_finish(uuid,uuid,uuid,text,text,text)', 'fcdd6bbeeebbc5de13d2188357b681aa'),
       ('public.zella_messaging_profile_get(uuid,uuid)', '291e9acb652a96695b91e8a2378e3893'),
       ('public.zella_messaging_profile_numbers(uuid,uuid)', 'a8347618ec8becd013b2953d6cbc561d'),
-      ('public.zella_messaging_profile_attached(uuid,uuid,text[])', '9f5e1a936584ffdbec16f7833de8fd33')) v(sig, want) loop
+      ('public.zella_messaging_profile_attached(uuid,uuid,text[])', '78fcc33e5937bf0aa19bd95ae40b41ba')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null then
       if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
         raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
@@ -152,6 +154,9 @@ AS $function$
 declare v_new text[]; v_before text[]; v_left text[];
 begin
   if not public.zella_actor_can(p_actor, 'telephony.manage') then raise exception 'NOT_ALLOWED'; end if;
+  -- one record at a time, before any profile row is locked: each record locks its own row and then other businesses'
+  -- rows, so two at once could lock them in reverse order and deadlock (CodeAnt on #823). Held until commit
+  perform pg_advisory_xact_lock(hashtextextended('zella_messaging_profile_attached', 0));
   select attached_numbers into v_before from public.business_messaging_profiles where business_id = p_business and status = 'ready' for update;
   if v_before is null then raise exception 'NOT_READY'; end if;
   -- only this business's own active numbers (TEN-5), their rows held FOR SHARE until commit, in id order: a move
