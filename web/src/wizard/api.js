@@ -16,6 +16,7 @@ export async function callOwnerFunction(action, payload = {}) {
     let code;
     let addon;
     let member;
+    let service;
     let automation;
     try {
       const body = await error.context?.json();
@@ -24,13 +25,15 @@ export async function callOwnerFunction(action, payload = {}) {
       if (typeof body?.addon === "string") addon = body.addon;
       // a team member the database refused, by their place in the list that was sent (the team step marks the row)
       if (Number.isInteger(body?.member)) member = body.member;
+      // a service the database refused, by its place in the list that was sent (Hours and services marks its row)
+      if (Number.isInteger(body?.service)) service = body.service;
       // an automation the database refused, by its name or kind (the automations step marks its row)
       if (typeof body?.automation === "string") automation = body.automation;
     } catch {
       // Keep the fallback message.
     }
     // The HTTP status and the server's code let callers tell "not allowed" from "couldn't reach the server".
-    throw Object.assign(new Error(message), { status: error.context?.status, code, addon, member, automation });
+    throw Object.assign(new Error(message), { status: error.context?.status, code, addon, member, service, automation });
   }
 
   if (!data || data.error) throw new Error(data?.error || fallback);

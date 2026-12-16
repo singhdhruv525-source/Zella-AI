@@ -36,6 +36,41 @@ Deno.test("hours and services go to their one database save, built from the requ
   const failing = { ...kit, save: async () => { throw new Error("insert failed"); } } as unknown as OnboardingKit;
   await assertRejects(onboardingHandlers(noWrites, { operations: {} }, "u", failing).handlers.setup_save_operations, Error, "insert failed");
 });
+// sql/zella_operations_save_rules.sql: services and booking choices reach the database as typed, so it decides and
+// says why; nothing is cut short or swapped for a default without a word
+Deno.test("hours and services: services and booking choices are passed on as typed, not cut or swapped", async () => {
+  const saves: [string, { p_input: Record<string, unknown> }][] = [];
+  const saving = { ...kit, save: async (action: string, args: unknown) => { saves.push([action, args as { p_input: Record<string, unknown> }]); return {}; } } as unknown as OnboardingKit;
+  const long = "n".repeat(130);
+  const many = Array.from({ length: 101 }, (_, i) => ({ name: `Service ${i}` }));
+  await onboardingHandlers(noWrites, { operations: { hours: {}, about: "Hi", services: [{ name: long }, { name: "", price: "$20" }, { name: "" }, ...many],
+    booking: { defaultMinutes: 1000, arrivalWindowMinutes: 45 } } }, "u", saving).handlers.setup_save_operations();
+  const input = saves[0][1].p_input;
+  const services = (input.knowledge as { services: { name: string; price: string }[] }).services;
+  assertEquals(services[0].name, long, "a long name reaches the database whole");
+  assertEquals([services[1].name, services[1].price], ["", "$20"], "a service without a name but with a price reaches the database");
+  assertEquals(services.length, 103, "only the wholly empty row is skipped; over 100 reach the database");
+  const booking = input.booking as Record<string, number>;
+  assertEquals([booking.default_minutes, booking.arrival_window_minutes, booking.buffer_minutes, booking.min_notice_hours, booking.max_days_ahead], [1000, 45, 0, 2, 60]);
+});
+// CodeAnt on #852: a list longer than the request bound is refused in words, never cut to its first rows; a booking
+// choice that isn't a number (a list, an object, true, a word) is passed on as refused (-1), never read as 0
+Deno.test("hours and services: an over long services list is refused whole, and a booking choice must be a number", async () => {
+  const saves: { p_input: Record<string, unknown> }[] = [];
+  const saving = { ...kit, save: async (_a: string, args: unknown) => { saves.push(args as { p_input: Record<string, unknown> }); return {}; } } as unknown as OnboardingKit;
+  const huge = Array.from({ length: 1001 }, (_, i) => ({ name: `Service ${i}` }));
+  await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services: huge } }, "u", saving).handlers.setup_save_operations(),
+    Error, "A business can list up to 100 services. Remove some to save. Nothing was saved.");
+  assertEquals(saves.length, 0, "nothing reached the database");
+  await onboardingHandlers(noWrites, { operations: { hours: {}, services: [],
+    booking: { defaultMinutes: [], bufferMinutes: {}, minNoticeHours: true, maxDaysAhead: "sixty", arrivalWindowMinutes: [60] } } }, "u", saving).handlers.setup_save_operations();
+  const b = saves[0].p_input.booking as Record<string, number>;
+  assertEquals([b.default_minutes, b.buffer_minutes, b.min_notice_hours, b.max_days_ahead, b.arrival_window_minutes], [-1, -1, -1, -1, -1]);
+  saves.length = 0;
+  await onboardingHandlers(noWrites, { operations: { hours: {}, services: [], booking: { defaultMinutes: "45", bufferMinutes: 5 } } }, "u", saving).handlers.setup_save_operations();
+  const c = saves[0].p_input.booking as Record<string, number>;
+  assertEquals([c.default_minutes, c.buffer_minutes], [45, 5], "a number, or a number as digits, is passed on");
+});
 Deno.test("the team and spam saves go to their database save with the palette, the days and clamped settings", async () => {
   const saves: [string, Record<string, unknown>][] = [];
   const saving = { ...kit, EMAIL_RE: /@/, optionalPhone: () => "", save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
