@@ -19,7 +19,7 @@ do $$
 declare d text; m text; r record;
 begin
   for r in select * from (values
-      ('public.zella_record_provider_check(text,boolean,text)', 'a1e326e19d39c53ea4d742e913afd203', '98c42d7667908e66f1072d313c83f9d4'),
+      ('public.zella_record_provider_check(text,boolean,text)', 'a1e326e19d39c53ea4d742e913afd203', '24b0012d34c008cd332d64cd2a6a2a68'),
       ('public.zella_claim_provider_checks(integer)', '42a5d0a4d4b45d42336e8e1865c33dac', '76b861f076df11ff157d51748e5b1161')
     ) v(sig, old_md5, new_md5)
   loop
@@ -28,7 +28,7 @@ begin
     if m not in (r.old_md5, r.new_md5) then raise exception 'ROLLBACK_DRIFT: % has changed since this migration', r.sig; end if;
   end loop;
   for r in select * from (values
-      ('public.zella_record_provider_check(text,boolean,text)', 'a1e326e19d39c53ea4d742e913afd203', '98c42d7667908e66f1072d313c83f9d4'),
+      ('public.zella_record_provider_check(text,boolean,text)', 'a1e326e19d39c53ea4d742e913afd203', '24b0012d34c008cd332d64cd2a6a2a68'),
       ('public.zella_claim_provider_checks(integer)', '42a5d0a4d4b45d42336e8e1865c33dac', '76b861f076df11ff157d51748e5b1161')
     ) v(sig, old_md5, new_md5)
   loop
