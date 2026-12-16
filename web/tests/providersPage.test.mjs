@@ -284,3 +284,51 @@ test("no control links back to the page it's on (the old AI and phone Providers 
     assert.notEqual(c.path, `/providers/${p.key}`, `${p.key} ${c.title}`);
   }
 });
+
+import { balanceFacts, lastSeenFact, statusPageFor, budgetWords, costSeries } from "../src/admin/providers.js";
+
+test("balances: Telnyx credit and ElevenLabs characters in words, low ones flagged; owners only for money", () => {
+  const b = { telnyx: { available: true, balance: "12.50", availableCredit: "12.50", currency: "USD", low: true, words: "Under $20 left" },
+    elevenlabs: { available: true, used: 61000, limit: 100000, percent: 61, resetsAt: "2027-01-01T00:00:00Z", low: false },
+    cartesia: { available: false, reason: "Cartesia has no read only credits address" } };
+  const t = balanceFacts("telnyx", b);
+  assert.deepEqual(t[0].slice(0, 2), ["Balance", "$12.50"]);
+  assert.equal(t[0][2], true);
+  assert.deepEqual(balanceFacts("telnyx", { telnyx: { available: true, ownersOnly: true, low: false } })[0].slice(0, 2), ["Balance", "Owners only"]);
+  assert.equal(balanceFacts("elevenlabs", b)[0][1], "61% of this month's characters used");
+  assert.equal(balanceFacts("cartesia", b)[0][1], "Can't be read: Cartesia has no read only credits address");
+  assert.equal(balanceFacts("telnyx", { telnyx: { available: false, reason: "key not added" } })[0][1], "Can't be read: key not added");
+  assert.deepEqual(balanceFacts("stripe", b), []);
+  assert.equal(balanceFacts("telnyx", null)[0][1], "Not available");
+});
+
+test("last message received: a time, never content; none yet, not installed and failed said as such", () => {
+  assert.deepEqual(lastSeenFact("stripe", { stripe: { state: "ok", at: "2026-12-16T10:00:00Z" } }), { at: "2026-12-16T10:00:00Z", word: null });
+  assert.equal(lastSeenFact("stripe", { stripe: { state: "ok", at: null } }).word, "Nothing received yet");
+  assert.equal(lastSeenFact("meta", { meta: { state: "not_installed" } }).word, "Not installed yet");
+  assert.equal(lastSeenFact("vapi", { vapi: { state: "failed" } }).word, "Couldn't be read");
+  assert.equal(lastSeenFact("cartesia", { stripe: { state: "ok" } }), null);
+  assert.equal(lastSeenFact("vapi", null).word, "Not available");
+});
+
+test("status pages: the service's own report; anything but none is shown", () => {
+  const pages = { pages: [{ provider: "telnyx", indicator: "minor", description: "Delayed SMS in the US", url: "https://status.telnyx.com" }, { provider: "supabase", indicator: "none", description: "All Systems Operational", url: "https://status.supabase.com" }] };
+  assert.equal(statusPageFor("telnyx", pages).tone, "warning");
+  assert.equal(statusPageFor("telnyx", pages).problem, true);
+  assert.equal(statusPageFor("supabase", pages).problem, false);
+  assert.equal(statusPageFor("vapi", pages), null);
+});
+
+test("budgets: spent of budget in words; 80% warns and 100% is over", () => {
+  const data = { rows: [{ provider: "vapi", monthly_cents: 30000, currency: "USD", spent_cents: 24600, used_percent: 82 }, { provider: "resend", monthly_cents: 1000, currency: "USD", spent_cents: 2000, used_percent: 200 }] };
+  assert.deepEqual(budgetWords("vapi", data), { text: "$246.00 of $300.00 (82%)", tone: "warning", monthlyCents: 30000 });
+  assert.equal(budgetWords("resend", data).tone, "danger");
+  assert.equal(budgetWords("stripe", data), null);
+});
+
+test("cost series: one service's months, oldest first, in dollars", () => {
+  const h = { months: [{ month: "2026-12-01", spend: [{ provider: "vapi", currency: "USD", cents: 21240 }] }, { month: "2026-11-01", spend: [{ provider: "vapi", currency: "USD", cents: 18000 }, { provider: "resend", currency: "USD", cents: 2000 }] }] };
+  assert.deepEqual(costSeries("vapi", h), [{ month: "Nov", dollars: 180 }, { month: "Dec", dollars: 212.4 }]);
+  assert.deepEqual(costSeries("stripe", h), [{ month: "Nov", dollars: 0 }, { month: "Dec", dollars: 0 }]);
+  assert.deepEqual(costSeries("vapi", null), []);
+});

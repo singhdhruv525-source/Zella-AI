@@ -20,7 +20,8 @@ import { useRead } from "./aiphone/useRead";
 import { navigate } from "../router";
 import { formatDateTime } from "../ownerFormat.js";
 import { ErrorLog, VoicePrices, VoiceUse } from "./ProvidersVoice.jsx";
-import { costWords, historyWords, providerAlerts, providerFromPath, providerPath, providerRow, providerRows, providerSummary, usageFacts, workflowRows } from "./providers.js";
+import { BudgetCard, CostHistoryCard } from "./ProvidersMoney.jsx";
+import { balanceFacts, budgetWords, lastSeenFact, statusPageFor, costWords, historyWords, providerAlerts, providerFromPath, providerPath, providerRow, providerRows, providerSummary, usageFacts, workflowRows } from "./providers.js";
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
 const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString(); };
@@ -46,9 +47,15 @@ function useProviderReads() {
   const n8n = useRead(() => callOwnerFunction("n8n_status"), []);
   // open alerts (the database raises one when a service fails twice in a row)
   const alerts = useRead(() => callOwnerFunction("alerts_list", { status: "open" }), []);
+  // balances and allowances, the last update each service sent, its own status page, budgets and 6 months of costs
+  const balances = useRead(() => callOwnerFunction("provider_balances"), []);
+  const lastSeen = useRead(() => callOwnerFunction("provider_last_seen"), []);
+  const statusPages = useRead(() => callOwnerFunction("provider_status_pages"), []);
+  const budgets = useRead(() => callOwnerFunction("provider_budgets"), []);
+  const costHistory = useRead(() => callOwnerFunction("provider_cost_history", { months: 6 }), []);
   const reads = { checklist: checklist.data, health: health.data, healthFailed: !health.data && !health.loading, settings: settings.data, alerts: alerts.data };
   const loading = checklist.loading && !checklist.data;
-  const readAll = () => { checklist.reload(); health.reload(); usage.reload(); settings.reload(); usageCounts.reload(); n8n.reload(); costs.reload(); bills.reload(); alerts.reload(); };
+  const readAll = () => { checklist.reload(); health.reload(); usage.reload(); settings.reload(); usageCounts.reload(); n8n.reload(); costs.reload(); bills.reload(); alerts.reload(); balances.reload(); lastSeen.reload(); statusPages.reload(); budgets.reload(); costHistory.reload(); };
   const reload = async () => {
     setChecking(true); setCheckNote("");
     try {
@@ -60,7 +67,7 @@ function useProviderReads() {
     } finally { setChecking(false); readAll(); }
   };
   const money = { costs: costs.data, costsRefused: costs.status === "refused", bills: bills.data };
-  return { checklist, usage, usageCounts, n8n, alerts, reads, loading, reload, checking, checkNote, money, bills, readAll };
+  return { checklist, usage, usageCounts, n8n, alerts, balances, lastSeen, statusPages, budgets, costHistory, reads, loading, reload, checking, checkNote, money, bills, readAll };
 }
 
 function Tile({ label, value, loading }) {
@@ -86,7 +93,7 @@ function ReadFailed({ onRetry }) {
 }
 
 function ProviderList() {
-  const { checklist, usage, usageCounts, alerts, reads, loading, reload, checking, checkNote, money } = useProviderReads();
+  const { checklist, usage, usageCounts, alerts, balances, statusPages, budgets, reads, loading, reload, checking, checkNote, money } = useProviderReads();
   const alertCount = (key) => providerAlerts(key, alerts.data).rows.length;
   const rows = providerRows(reads);
   // a service each business connects shows how many have, from Zella Voice's own records
@@ -142,6 +149,14 @@ function ProviderList() {
               <div className="tw:flex tw:w-56 tw:flex-col tw:items-start tw:gap-1">
                 {loading ? <Skeleton className="tw:h-5 tw:w-24" /> : <StatusBadge tone={r.tone}>{r.status}</StatusBadge>}
                 {!loading && r.needs && <span className="tw:text-sm tw:text-muted-foreground">{r.needs}</span>}
+                {!loading && statusPageFor(r.key, statusPages.data)?.problem && (
+                  <>
+                    <StatusBadge tone={statusPageFor(r.key, statusPages.data).tone}>Outage reported</StatusBadge>
+                    <span className="tw:text-sm tw:text-muted-foreground">{`${r.name} reports: ${statusPageFor(r.key, statusPages.data).description}`}</span>
+                  </>
+                )}
+                {!loading && balanceFacts(r.key, balances.data).some(([, , low]) => low) && <StatusBadge tone="warning">{r.key === "telnyx" ? "Balance low" : "Allowance nearly used"}</StatusBadge>}
+                {!loading && ["warning", "danger"].includes(budgetWords(r.key, budgets.data)?.tone) && <StatusBadge tone={budgetWords(r.key, budgets.data).tone}>{`Budget: ${budgetWords(r.key, budgets.data).text}`}</StatusBadge>}
                 {!loading && alertCount(r.key) > 0 && <StatusBadge tone="danger">{alertCount(r.key) === 1 ? "1 open alert" : `${alertCount(r.key)} open alerts`}</StatusBadge>}
                 {!loading && countLine(r) && <span className="tw:text-sm tw:text-muted-foreground">{countLine(r)}</span>}
               </div>
@@ -175,7 +190,7 @@ function History({ p }) {
       <CardContent className="tw:flex tw:flex-col tw:divide-y tw:text-sm">
         {h.status === "loading" ? <Skeleton className="tw:h-10 tw:w-full" />
           : h.status === "refused" ? <p className="tw:m-0 tw:text-muted-foreground">History needs the Audit logs permission.</p>
-          : !h.data ? <p className="tw:m-0 tw:text-muted-foreground">History couldn't be read just now. Nothing was changed.</p>
+          : !h.data || (h.data.tracked !== false && !Array.isArray(h.data.rows)) ? <p className="tw:m-0 tw:text-muted-foreground">History couldn't be read just now. Nothing was changed.</p>
           : h.data.tracked === false ? <p className="tw:m-0 tw:text-muted-foreground">Zella Voice doesn't record changes for {p.name}: it's set up outside Zella Voice.</p>
           : h.data.rows.length === 0 ? <p className="tw:m-0 tw:text-muted-foreground">Nothing has changed yet.</p>
           : h.data.rows.map((r) => (
@@ -246,7 +261,10 @@ function OpenAlerts({ p, alerts }) {
 }
 
 function ProviderDetail({ p, me }) {
-  const { checklist, usage, usageCounts, n8n, alerts, reads, loading, reload, checking, checkNote, money, bills, readAll } = useProviderReads();
+  const { checklist, usage, usageCounts, n8n, alerts, balances, lastSeen, statusPages, budgets, costHistory, reads, loading, reload, checking, checkNote, money, bills, readAll } = useProviderReads();
+  const seen = lastSeenFact(p.key, lastSeen.status === "loading" ? null : lastSeen.data);
+  const page = statusPageFor(p.key, statusPages.data);
+  const balance = balanceFacts(p.key, balances.status === "loading" ? null : balances.data);
   const [said, setSaid] = useState("");
   const facts = usageFacts(p.key, usageCounts.status === "loading" ? null : usageCounts.data);
   const flows = workflowRows(p.key, n8n.status === "loading" ? null : n8n.data);
@@ -277,7 +295,12 @@ function ProviderDetail({ p, me }) {
       <CheckNote text={said} />
       {failed && <ReadFailed onRetry={reload} />}
       <OpenAlerts p={p} alerts={alerts} />
-      {!loading && r.needs && r.needsYou && (
+      {page?.problem && (
+        <Alert><Icon name="campaign" size="sm" /><AlertTitle>{p.name} reports a problem on its own status page</AlertTitle>
+          <AlertDescription><p className="tw:m-0">{page.description}. This is {p.name}'s report, not something in Zella Voice's setup.</p>
+            <a href={page.url} target="_blank" rel="noreferrer" className="tw:underline">Open {p.name}'s status page</a></AlertDescription></Alert>
+      )}
+      {!loading && r.needs && r.needsYou && !providerAlerts(p.key, alerts.data).rows.length && (
         <Alert><Icon name="warning" size="sm" /><AlertTitle>Needs you</AlertTitle><AlertDescription>{r.needs}.</AlertDescription></Alert>
       )}
       <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -313,6 +336,7 @@ function ProviderDetail({ p, me }) {
         {(p.key === "vapi" || p.key === "telnyx") && <VoiceUse provider={p.key} />}
         {p.key === "vapi" && <VoicePrices onSaid={setSaid} />}
         {(p.key === "vapi" || p.key === "telnyx") && <ErrorLog provider={p.key} me={me} />}
+        {costHistory.data && p.kind !== "unused" && <CostHistoryCard p={p} history={costHistory.data} />}
         <History p={p} />
         </div>
         <div className="tw:flex tw:flex-col tw:gap-4">
@@ -325,7 +349,10 @@ function ProviderDetail({ p, me }) {
                   <span>{k.label}</span>{loading ? <Skeleton className="tw:h-5 tw:w-16" /> : <StatusBadge tone={keyTone[k.state]}>{k.state}</StatusBadge>}
                 </div>
               ))}
-              <Facts rows={[["Health", loading ? "Loading" : r.health], ...(r.checkedAt ? [["Last check", formatDateTime(r.checkedAt)]] : [])]} />
+              <Facts rows={[["Health", loading ? "Loading" : r.health], ...(r.checkedAt ? [["Last check", formatDateTime(r.checkedAt)]] : []),
+                ...(seen ? [["Last update received", lastSeen.status === "loading" ? "Loading" : seen.word ?? formatDateTime(seen.at)]] : []),
+                ...balance.map(([k, v, low]) => [k, low ? <span key={k} className="tw:font-medium tw:text-[var(--zella-warning)]">{v}, low</span> : v]),
+                ...(page ? [[`${p.name}'s status page`, <a key="sp" href={page.url} target="_blank" rel="noreferrer" className="tw:underline">{page.description}</a>]] : [])]} />
             </CardContent>
           </Card>
           {r.switches.length > 0 && (
@@ -342,6 +369,7 @@ function ProviderDetail({ p, me }) {
               <CardContent><Facts rows={facts.map(([k, v]) => [k, usageCounts.status === "loading" ? "Loading" : v])} /></CardContent>
             </Card>
           )}
+          {budgets.data && p.kind !== "unused" && <BudgetCard p={p} budgets={budgets.data} onSaved={readAll} />}
           <Card>
             <CardHeader><H2>This month</H2></CardHeader>
             <CardContent className="tw:flex tw:flex-col tw:gap-3">

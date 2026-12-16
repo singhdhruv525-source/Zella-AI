@@ -307,3 +307,59 @@ export function providerAlerts(key, data) {
     .sort((a, b) => String(b.last_seen_at ?? "").localeCompare(String(a.last_seen_at ?? "")));
   return { state: "ok", rows, partial: Number(data.total) > data.rows.length };
 }
+
+// ---------- balances (provider_balances): money for the owners only, allowances for everyone ----------
+// [label, words, low]
+export function balanceFacts(key, data) {
+  if (!["telnyx", "elevenlabs", "cartesia"].includes(key)) return [];
+  const label = key === "telnyx" ? "Balance" : "This month's allowance";
+  const b = data?.[key];
+  if (!b) return [[label, "Not available", false]];
+  if (b.available !== true) return [[label, `Can't be read: ${b.reason || "no answer"}`, false]];
+  if (key === "telnyx") {
+    if (b.ownersOnly) return [[label, "Owners only", b.low === true]];
+    const v = Number(b.availableCredit ?? b.balance);
+    return [[label, Number.isFinite(v) ? usd(v, b.currency) : "Not available", b.low === true]];
+  }
+  return [[label, Number.isFinite(Number(b.percent)) ? `${Number(b.percent)}% of this month's characters used` : "Not available", b.low === true]];
+}
+
+// ---------- the last message each service sent Zella Voice (provider_last_seen): a time only ----------
+export function lastSeenFact(key, data) {
+  const k = key;
+  const known = ["stripe", "telnyx", "vapi", "resend", "meta", "google-ads", "google", "microsoft", "n8n"];
+  if (!known.includes(k)) return null;
+  const v = data?.[k];
+  if (!v) return { at: null, word: "Not available" };
+  if (v.state === "not_installed") return { at: null, word: "Not installed yet" };
+  if (v.state !== "ok") return { at: null, word: "Couldn't be read" };
+  return v.at ? { at: v.at, word: null } : { at: null, word: "Nothing received yet" };
+}
+
+// ---------- the service's own public status page (provider_status_pages) ----------
+const INDICATOR = { none: ["success", false], minor: ["warning", true], maintenance: ["info", true], major: ["danger", true], critical: ["danger", true] };
+export function statusPageFor(key, data) {
+  const p = (Array.isArray(data?.pages) ? data.pages : []).find((x) => x.provider === key);
+  if (!p) return null;
+  const [tone, problem] = INDICATOR[p.indicator] ?? ["neutral", false];
+  return { tone, problem, description: p.indicator === "unknown" ? "Its status page couldn't be read" : p.description || "No description", url: p.url };
+}
+
+// ---------- budgets (provider_budgets) ----------
+export function budgetWords(key, data) {
+  const b = (Array.isArray(data?.rows) ? data.rows : []).find((r) => r.provider === key);
+  if (!b) return null;
+  const pct = Number(b.used_percent);
+  const text = `${cents(Number(b.spent_cents) || 0, b.currency)} of ${cents(Number(b.monthly_cents), b.currency)}${Number.isFinite(pct) ? ` (${pct}%)` : ""}`;
+  return { text, tone: pct >= 100 ? "danger" : pct >= 80 ? "warning" : "success", monthlyCents: Number(b.monthly_cents) };
+}
+
+// ---------- 6 months of one service's costs (provider_cost_history), oldest first ----------
+const MONTH = (iso) => new Date(`${String(iso).slice(0, 7)}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+export function costSeries(key, data) {
+  const months = Array.isArray(data?.months) ? [...data.months] : [];
+  return months.sort((a, b) => String(a.month).localeCompare(String(b.month))).map((m) => {
+    const c = (Array.isArray(m.spend) ? m.spend : []).filter((s) => s.provider === key && (s.currency ?? "USD") === "USD").reduce((a, s) => a + (Number(s.cents) || 0), 0);
+    return { month: MONTH(m.month), dollars: Math.round(c) / 100 };
+  });
+}
