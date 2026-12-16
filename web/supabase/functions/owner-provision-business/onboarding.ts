@@ -147,8 +147,11 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     // step doesn't offer (BOOKING_INVALID, sql/zella_operations_save_rules.sql) instead of it being swapped here
     // only a number, or a number written as digits, is a choice; anything else (a list, an object, true, a word) is
     // passed on as -1, which the database refuses, never read as 0 the way Number([]) would (CodeAnt on #852)
+    // only a choice not sent at all takes the default: one sent as null or empty is malformed and refused (-1), never
+    // swapped for the default (CodeAnt on #852)
     const minutes = (v: unknown, fallback: number) => {
-      if (v === undefined || v === null || v === "") return fallback;
+      if (v === undefined) return fallback;
+      if (v === null || v === "") return -1;
       if (typeof v === "number") return Number.isFinite(v) ? v : -1;
       return typeof v === "string" && /^\d{1,4}$/.test(v.trim()) ? Number(v.trim()) : -1;
     };

@@ -28,3 +28,24 @@ test("each range's opening and closing time is named apart", () => {
   const data = readFileSync(new URL("../src/wizard/setupData.js", import.meta.url), "utf8");
   assert.match(data, /details: detailsFromSaved\(saved\.details, cfg\.details\)/);
 });
+
+// CodeAnt on #852 (Impeccable): a saved select answer no current option has stays visible in the select and is saved
+// again as it was, never shown as Not set and silently cleared by the next save
+import { detailsForSave, selectChoices } from "../src/wizard/hoursSummary.js";
+test("a saved answer no option has stays in the select and survives the next save", () => {
+  const field = { key: "callout", label: "Call out area", type: "select", options: [["local", "Local only"], ["both", "Both"]] };
+  assert.deepEqual(selectChoices(field, "Old wording").map(([k]) => k), ["local", "both", "Old wording"]);
+  assert.match(selectChoices(field, "Old wording").at(-1)[1], /Old wording.*saved earlier/);
+  assert.deepEqual(selectChoices(field, "both").map(([k]) => k), ["local", "both"]);
+  assert.deepEqual(selectChoices(field, "").map(([k]) => k), ["local", "both"]);
+  const saved = detailsForSave([field, { key: "years", label: "Years", type: "number" }], { callout: "Old wording", years: 12 });
+  assert.deepEqual(saved, [{ key: "callout", label: "Call out area", value: "Old wording" }, { key: "years", label: "Years", value: 12 }]);
+  assert.deepEqual(detailsForSave([field], { callout: "both" }), [{ key: "callout", label: "Call out area", value: "Both" }]);
+  assert.deepEqual(detailsForSave([field], { callout: "" }), []);
+});
+test("the wizard builds the save and the select from those helpers", () => {
+  const wiz = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+  const step = readFileSync(new URL("../src/wizard/OperationsStep.jsx", import.meta.url), "utf8");
+  assert.match(wiz, /detailsForSave\(config\.details, o\.details\)/);
+  assert.match(step, /selectChoices\(field, value\)/);
+});
