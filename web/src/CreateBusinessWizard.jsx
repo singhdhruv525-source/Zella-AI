@@ -581,6 +581,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
         try {
           aiTextingInfo.current = await write("setup_save_ai_texting", { businessId, input });
           setAiTexting(null);
+          setAiTextingRefused("");
         } catch (err) {
           setAiTextingRefused(err?.message || "Two way AI texting wasn't saved.");
           throw err;

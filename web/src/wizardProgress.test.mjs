@@ -115,7 +115,7 @@ test("a draft reopens at the first step not done yet, in the journey order", () 
 
 test("the list's next step from status alone follows the journey order where the status settles it", () => {
   assert.equal(RESUME_AT.started, "business");
-  assert.equal(RESUME_AT.business_info, "owner");
+  assert.equal(RESUME_AT.business_info, "plan", "Plan comes right after Business (D-311)");
   for (const s of ["owner_setup", "industry_setup", "ai_setup"]) assert.equal(RESUME_AT[s], "integrations", s);
   assert.equal(RESUME_AT.communications_setup, "receptionist", "ambiguous: the earlier of the two flows' next steps");
   assert.equal(RESUME_AT.automation_setup, "crm");
