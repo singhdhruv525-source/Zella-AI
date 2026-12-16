@@ -52,3 +52,11 @@ test("the form reads what is saved now, and saves through setup's own saves and 
   assert.match(form, /This business is live\./);
   assert.doesNotMatch(form, /wiz-|owner-field/);
 });
+
+// CodeAnt on #857: while a save is on its way the form can't be changed, so nothing typed after the save was built is
+// lost when the form closes
+test("the form's fields are locked while a save is on its way", () => {
+  const form = src("business/LiveSectionEdit.jsx");
+  assert.match(form, /<fieldset disabled=\{saving\}[^>]*>\s*<SectionFields /);
+  assert.match(form, /const set = \(patch\) => \{ if \(savingRef\.current\) return;/);
+});

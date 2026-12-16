@@ -245,13 +245,17 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, onClose,
   }, [businessId, part.step, attempt]);
   useEffect(() => { head.current?.focus({ preventScroll: false }); }, []);
 
-  const set = (patch) => { setDraft((d) => ({ ...d, ...patch })); setProblem(""); };
+  // while a save is on its way the fields are locked (the fieldset below) and a late change is ignored, so nothing typed
+  // after the save was built is lost when the form closes (CodeAnt on #857)
+  const savingRef = useRef(false);
+  const set = (patch) => { if (savingRef.current) return; setDraft((d) => ({ ...d, ...patch })); setProblem(""); };
   const changed = loaded && draft ? sectionChanged(section, loaded.setup[part.step], draft) : false;
 
   async function save() {
-    if (saving) return;
+    if (saving || savingRef.current) return;
     const check = part.step === "receptionist" ? receptionistProblem(draft) : section === "about" ? hoursProblem(draft.hours) : "";
     if (check) { setProblem(`${check} Nothing was saved.`); return; }
+    savingRef.current = true;
     setSaving(true);
     setProblem("");
     try {
@@ -263,6 +267,7 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, onClose,
     } catch (err) {
       setProblem(saveProblem(friendlyError(err), { unconfirmed: !refusedAnswer(err) }));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -289,7 +294,9 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, onClose,
         ) : !draft ? (
           <p className="tw:m-0 tw:text-sm tw:text-muted-foreground" role="status">Reading what is saved now…</p>
         ) : (
-          <SectionFields section={section} draft={draft} set={set} term={term} config={loaded.config} />
+          <fieldset disabled={saving} aria-busy={saving} className="tw:m-0 tw:min-w-0 tw:border-0 tw:p-0">
+            <SectionFields section={section} draft={draft} set={set} term={term} config={loaded.config} />
+          </fieldset>
         )}
         {problem && <Alert variant="destructive" role="alert"><Icon name="error" size="sm" /><AlertTitle className="tw:line-clamp-none">{problem}</AlertTitle></Alert>}
       </CardContent>
