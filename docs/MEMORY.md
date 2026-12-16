@@ -964,7 +964,9 @@ most often needed:
   $100,000 and $1,000,000 platform maximums are gone (`sql/zella_spend_cap_owner.sql`; Settings, Billing and
   subscription, Spend cap). Both built, not applied; each needs its own approval (`docs/admin/DEPLOY_ORDER.md`, "Plan
   limits v12 and the owner's spend cap"). The auto reload cap maximum is the spend cap D-106 made, not a separate
-  concept, so it is what changed. Not done: the pay as you go limit (REQ-BIL-32) still isn't checked against the cap,
+  concept, so it is what changed. Not done: the pay as you go limit (REQ-BIL-32) still isn't checked against the cap.
+  Pay as you go charging isn't built, so today only auto reload charges above the plan, and it stops at the cap; the
+  cap check of REQ-BIL-32 must be built before pay as you go is switched on, or the warning stops being true (CodeAnt on #758),
   and the owner's pack purchase and the admin grant still have no monthly pack limit (only the setup add-on check does).
   Lesson: a test copy of production after a large deploy is built fastest as main's manifest plus the deploy's own file
   list in order (`BASE=` in the two new suites).
