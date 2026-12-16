@@ -297,6 +297,7 @@ Not found (no record anywhere).
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
 | [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
+| [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
 
 ## Each decision
 
@@ -1948,6 +1949,7 @@ card; assigning and moving a number never call Telnyx (`docs/memory.d/2026-12-15
 
 Point 4 is in #823. Points 1 to 3 are a separate follow-up pull request, not built yet.
 _(16 Dec 2026; Decided; rules: NN-8, COM-7, COM-11, ARC-11; 4 in #823, 1 to 3 not built)_
+
 ### D-313
 
 **Two way AI texting in the price list (owner, 15 Dec 2026).** Owner's words: "combine the price list" (one price list
@@ -1960,6 +1962,24 @@ overage as every text (no allowance or overage changes). The texting rules (`sql
 `claude/two-way-texting`) read these rows from the current price list. Built in `sql/zella_pricing_v12.sql` (with D-277
 item 3; content md5 `bb5cbc99`). _(15 Dec 2026; Decided; rules: BIL-1, BIL-8, ARC-6, DB-3; built, not applied;
 [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open))_
+
+### D-315
+
+**Spending caps, auto reload and moving down to Core (owner, 16 Dec 2026).** The business owner sets the spending cap
+in the CRM (not the Zella Voice owner from the admin dashboard). Owner's words on a business paused for a failed payment:
+"They can do but there services are stop".
+
+1. **Paused for a failed payment.** The business's owner can still raise or lower the spending cap. Changing it does
+   not restart anything: calls and texts stay stopped until the payment goes through. `zella_owner_spend_cap_set`
+   allows a business suspended with the reason `Payment overdue` and still refuses a canceled business or one
+   suspended for any other reason (`BUSINESS_NOT_AVAILABLE`).
+2. **A lower cap lowers auto reload.** Auto reload limits above the new cap come down to it (a cap of 0 turns auto
+   reload off), so auto reload never tops up past the cap. Already built in #758.
+3. **Together.** #758 (spending caps) and #851 (two way texting, which names #758 as its prerequisite) go live in one
+   release.
+4. **Moving down to Core (#774, D-78).** A Nova, Apex or Custom business that moves down to Core (app only) keeps the
+   web CRM page it has open; the CRM closes at the next page load, so nothing is lost mid task.
+_(16 Dec 2026; Decided; rules: BIL-1, TEN-5, NN-8; 1 and 2 built in #758, not applied; 3 and 4 recorded on the pull requests)_
 
 ## Needs a number or conflicts
 

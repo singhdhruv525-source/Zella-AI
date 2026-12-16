@@ -14,15 +14,19 @@ insert into auth.users (id, email, email_confirmed_at) values
   ('5c000000-0000-0000-0000-000000000016', 'old-owner-a@spendcap.test', now()),
   ('5c000000-0000-0000-0000-000000000021', 'owner-b@spendcap.test', now()),
   ('5c000000-0000-0000-0000-000000000031', 'owner-c@spendcap.test', now()),
-  ('5c000000-0000-0000-0000-000000000041', 'owner-d@spendcap.test', now());
+  ('5c000000-0000-0000-0000-000000000041', 'owner-d@spendcap.test', now()),
+  ('5c000000-0000-0000-0000-000000000059', 'owner-overdue@spendcap.test', now());
 insert into public.profiles (id) select id from auth.users where id::text like '5c000000%' on conflict do nothing;
 insert into public.platform_admins (user_id, role, is_active) values ('5c000000-0000-0000-0000-000000000001', 'zella_owner', true);
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
   ('5c000000-0000-0000-0000-0000000000a1', 'Nova shop', 'UTC', true, 'active'),
   ('5c000000-0000-0000-0000-0000000000b1', 'Core shop', 'UTC', true, 'active'),
   ('5c000000-0000-0000-0000-0000000000c1', 'Base shop', 'UTC', true, 'active'),
-  ('5c000000-0000-0000-0000-0000000000d1', 'Paused shop', 'UTC', true, 'active');
+  ('5c000000-0000-0000-0000-0000000000d1', 'Paused shop', 'UTC', true, 'active'),
+  ('5c000000-0000-0000-0000-0000000000e9', 'Overdue shop', 'UTC', true, 'active');
 update public.businesses set suspended_at = now() where id = '5c000000-0000-0000-0000-0000000000d1';
+-- paused for a failed payment (the overdue sweep's own words, sql/zella_workflows.sql)
+update public.businesses set suspended_at = now(), suspension_reason = 'Payment overdue' where id = '5c000000-0000-0000-0000-0000000000e9';
 insert into public.business_members (business_id, user_id, role, status) values
   ('5c000000-0000-0000-0000-0000000000a1', '5c000000-0000-0000-0000-000000000011', 'owner', 'active'),
   ('5c000000-0000-0000-0000-0000000000a1', '5c000000-0000-0000-0000-000000000012', 'admin', 'active'),
@@ -32,12 +36,14 @@ insert into public.business_members (business_id, user_id, role, status) values
   ('5c000000-0000-0000-0000-0000000000a1', '5c000000-0000-0000-0000-000000000016', 'owner', 'suspended'),
   ('5c000000-0000-0000-0000-0000000000b1', '5c000000-0000-0000-0000-000000000021', 'owner', 'active'),
   ('5c000000-0000-0000-0000-0000000000c1', '5c000000-0000-0000-0000-000000000031', 'owner', 'active'),
-  ('5c000000-0000-0000-0000-0000000000d1', '5c000000-0000-0000-0000-000000000041', 'owner', 'active');
+  ('5c000000-0000-0000-0000-0000000000d1', '5c000000-0000-0000-0000-000000000041', 'owner', 'active'),
+  ('5c000000-0000-0000-0000-0000000000e9', '5c000000-0000-0000-0000-000000000059', 'owner', 'active');
 insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats,
                                    phone_numbers, locations, languages, idempotency_key, values_hash, effective_from)
 select b, 1, t, 'monthly', 10000, 200, 400, 1000, 2, 1, 1, array['en'], 'plan-key-' || t || b, md5(t || b), now() - interval '1 day'
   from (values ('5c000000-0000-0000-0000-0000000000a1'::uuid, 'nova'), ('5c000000-0000-0000-0000-0000000000b1', 'core'),
-               ('5c000000-0000-0000-0000-0000000000c1', 'base'), ('5c000000-0000-0000-0000-0000000000d1', 'apex')) v(b, t);
+               ('5c000000-0000-0000-0000-0000000000c1', 'base'), ('5c000000-0000-0000-0000-0000000000d1', 'apex'),
+               ('5c000000-0000-0000-0000-0000000000e9', 'nova')) v(b, t);
 
 create function pg_temp.refused(p_sql text, p_code text) returns boolean language plpgsql as $$
 begin
@@ -138,11 +144,21 @@ select pg_temp.as_user('5c000000-0000-0000-0000-000000000041');
 do $$ begin
   assert pg_temp.refused($q$select pg_temp.cap('5c000000-0000-0000-0000-0000000000d1', 25000)$q$, 'BUSINESS_NOT_AVAILABLE'), 'a suspended business: refused';
 end $$;
+-- paused for a failed payment: the owner still raises or lowers the cap, and the business stays paused (owner, 16 Dec 2026)
+select pg_temp.as_user('5c000000-0000-0000-0000-000000000059');
+do $$ begin
+  assert pg_temp.cap('5c000000-0000-0000-0000-0000000000e9', 40000) ->> 'max_cents' = '40000', 'paused for a failed payment: the owner raises the cap';
+  assert pg_temp.cap('5c000000-0000-0000-0000-0000000000e9', 5000) ->> 'max_cents' = '5000', 'paused for a failed payment: the owner lowers the cap';
+end $$;
 reset role;
+do $$ begin
+  assert (select suspended_at is not null and suspension_reason = 'Payment overdue' from public.businesses where id = '5c000000-0000-0000-0000-0000000000e9'),
+    'changing the cap leaves the business paused';
+end $$;
 do $$ begin
   assert (select max_cap_cents from public.auto_reload_cap_overrides where business_id = '5c000000-0000-0000-0000-0000000000a1') = 0, 'A untouched by B';
 end $$;
-select 'PASS each owner sets only their own business''s cap; a suspended business is refused';
+select 'PASS each owner sets only their own business''s cap; a suspended business is refused, one paused for a failed payment is not and stays paused';
 
 -- 5. a Zella Voice owner keeps their ability, now without a maximum
 set local role authenticated;

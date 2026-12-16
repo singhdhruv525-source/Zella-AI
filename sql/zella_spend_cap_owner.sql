@@ -10,7 +10,8 @@
 --   zella_owner_spend_cap_set(business, cap_cents)  new: the business's ACTIVE OWNER only (role owner; admin, manager,
 --     staff and viewer are refused NOT_ALLOWED; another business's owner too), in a session that meets the two step
 --     sign in rule (zella_onboarding_authorize, checked again once it holds the business's row, so a suspension or an
---     owner change that commits while it waits counts), on a business that isn't suspended or canceled. Any whole number of
+--     owner change that commits while it waits counts), on a business that isn't canceled or suspended (a business paused for a failed payment, suspension
+--     reason 'Payment overdue', is allowed and stays paused: owner, 16 Dec 2026). Any whole number of
 --     cents from 0 up, no maximum. Saved as the business's spend cap (auto_reload_cap_overrides, set_by_kind
 --     business_owner). Auto reload limits saved above a lower cap come down to it (a cap of 0 switches auto reload
 --     off), so the cap the owner sets is the one that applies. One audit row, billing.spend_cap_set, in the same
@@ -79,7 +80,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_onboarding_authorize is not the version this file was written against';
   end if;
   if to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)'))) <> '66ea8be4f537ab8e503640221c3e3ef4' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)'))) <> '167adffd63950d4b303db0c94398d29f' then
     raise exception 'VERSION_MISMATCH: a different zella_owner_spend_cap_set already exists';
   end if;
   for s in select jsonb_object_keys(replaced) loop
@@ -202,18 +203,26 @@ revoke execute on function public.zella_admin_set_auto_reload_cap_max(uuid, bigi
 grant execute on function public.zella_admin_set_auto_reload_cap_max(uuid, bigint, text) to authenticated, service_role;
 
 -- the business owner sets their own monthly spend cap, any amount from 0, no maximum (D-277). Codes: NOT_SIGNED_IN,
--- NOT_ALLOWED (not this business's active owner), MFA_REQUIRED, BUSINESS_NOT_AVAILABLE (suspended or canceled), BAD_INPUT
+-- NOT_ALLOWED (not this business's active owner), MFA_REQUIRED, BUSINESS_NOT_AVAILABLE (canceled, or suspended for a reason other than a failed payment), BAD_INPUT
 create or replace function public.zella_owner_spend_cap_set(p_business_id uuid, p_cap_cents bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v_uid uuid := auth.uid(); v_old jsonb; v_set boolean; v_lowered jsonb;
 begin
-  perform public.zella_onboarding_authorize(p_business_id, true, false);   -- the active owner of THIS business
+  -- the active owner of THIS business; the business's state is checked below, not here: a business paused for a failed
+  -- payment still has its cap changed by its owner (owner, 16 Dec 2026)
+  perform public.zella_onboarding_authorize(p_business_id, false, false);
   if p_cap_cents is null or p_cap_cents < 0 then raise exception 'BAD_INPUT' using detail = 'cap_cents'; end if;
   -- one change at a time per business: the auto reload save holds this row (share) while it checks the cap, and a
   -- Zella Voice owner's change locks it the same way
   perform 1 from public.businesses b where b.id = p_business_id for update;
   -- checked again under the lock: a suspension, cancellation or owner change that committed while this waited counts
-  perform public.zella_onboarding_authorize(p_business_id, true, false);
+  perform public.zella_onboarding_authorize(p_business_id, false, false);
+  -- canceled, or suspended for any reason but a failed payment: refused. Paused for a failed payment ('Payment overdue',
+  -- the overdue sweep's words): allowed, and the business stays paused; only the payment going through restarts it
+  if exists (select 1 from public.businesses b where b.id = p_business_id
+              and (b.cancelled_at is not null or (b.suspended_at is not null and b.suspension_reason is distinct from 'Payment overdue'))) then
+    raise exception 'BUSINESS_NOT_AVAILABLE';
+  end if;
   v_old := public.zella_auto_reload_cap_max_for(p_business_id);
   v_set := exists (select 1 from public.auto_reload_cap_overrides o where o.business_id = p_business_id);
   -- unchanged only when no auto reload limit is above it: a Zella Voice owner's lower cap leaves limits as they were
@@ -254,7 +263,7 @@ declare s text;
     "public.zella_auto_reload_save(uuid,text,boolean,integer,text,bigint)": "0f6f20c84de62c4cce4d385e3550fd91",
     "public.zella_auto_reload_cap_max_for(uuid)": "b12a7dc103b7a8f1b3ddadee63fc0b72",
     "public.zella_admin_set_auto_reload_cap_max(uuid,bigint,text)": "845045de6d1d91f54dcf8c90e5cc71b4",
-    "public.zella_owner_spend_cap_set(uuid,bigint)": "66ea8be4f537ab8e503640221c3e3ef4"
+    "public.zella_owner_spend_cap_set(uuid,bigint)": "167adffd63950d4b303db0c94398d29f"
   }';
 begin
   for s in select jsonb_object_keys(mine) loop
