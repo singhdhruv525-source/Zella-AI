@@ -70,6 +70,11 @@ Deno.test("hours and services: an over long services list is refused whole, and 
   await onboardingHandlers(noWrites, { operations: { hours: {}, services: [], booking: { defaultMinutes: "45", bufferMinutes: 5 } } }, "u", saving).handlers.setup_save_operations();
   const c = saves[0].p_input.booking as Record<string, number>;
   assertEquals([c.default_minutes, c.buffer_minutes], [45, 5], "a number, or a number as digits, is passed on");
+  // a choice sent as null or empty is refused (-1), never swapped for the default; only one not sent at all takes it
+  saves.length = 0;
+  await onboardingHandlers(noWrites, { operations: { hours: {}, services: [], booking: { defaultMinutes: null, bufferMinutes: "", maxDaysAhead: 30 } } }, "u", saving).handlers.setup_save_operations();
+  const d = saves[0].p_input.booking as Record<string, number>;
+  assertEquals([d.default_minutes, d.buffer_minutes, d.min_notice_hours, d.max_days_ahead, d.arrival_window_minutes], [-1, -1, 2, 30, 0]);
 });
 Deno.test("the team and spam saves go to their database save with the palette, the days and clamped settings", async () => {
   const saves: [string, Record<string, unknown>][] = [];
