@@ -23,7 +23,8 @@ test("Core: what each later step gets, with prices beside them", () => {
   assert.equal(r["Call recordings and transcripts"], "An add-on, $19/month.");
   assert.equal(r.Team, "2 users. More users: $15/month each.");
   // CodeAnt on #848 (nextSteps.js:36): the price of another industry's pack is the price list's, shown beside it
-  assert.equal(r.Automations, "Up to 1,000 runs per month. Included: Essentials. The business's own industry pack, another industry's pack $19/month. Add-ons: Follow-up Plus $19/month.");
+  // CodeAnt on #848 (nextSteps.js:43): a pack this plan doesn't offer is said, never left out (AI call-back on Core)
+  assert.equal(r.Automations, "Up to 1,000 runs per month. Included: Essentials. The business's own industry pack, another industry's pack $19/month. Add-ons: Follow-up Plus $19/month. Not on this plan: AI call-back.");
 });
 
 test("Apex: unlimited users, recordings kept 90 days, every industry pack, nothing priced that's included", () => {
@@ -88,4 +89,17 @@ test("an extra's most a business may add is said beside its price", () => {
 test("unlimited automation runs are said, never left out", () => {
   assert.equal(rows({ ...APEX, automation_runs: null, automation_runs_unlimited: true }).Automations,
     "Unlimited runs. Included: Essentials, AI call-back. Every industry pack.");
+});
+
+// CodeAnt on #848 (nextSteps.js:39): "Every industry pack" only when every industry pack is included; when only some
+// are, those are named, and the rest are said as they are
+test("industry packs: every one only when all are included, else the included ones by name", () => {
+  const ind = (code, name, inclusion, extra = {}) => ({ code, name, inclusion, ...extra });
+  const mixed = { packs: [ind("essentials", "Essentials", "included"), ind("industry_events", "Industry pack: Events", "included"),
+    ind("industry_restaurants_walk_ins", "Industry pack: Restaurants", "not_available"), ind("industry_education_tours", "Industry pack: Education", "add_on", { price_cents: 1900 })] };
+  assert.equal(rows(mixed).Automations, "Included: Essentials, Industry pack: Events. Add-ons: Industry pack: Education $19/month. Not on this plan: Industry pack: Restaurants.");
+  const all = { packs: [ind("industry_events", "Industry pack: Events", "included"), ind("industry_restaurants_walk_ins", "Industry pack: Restaurants", "included")] };
+  assert.equal(rows(all).Automations, "Every industry pack.");
+  const own = { packs: [ind("industry_events", "Industry pack: Events", "included"), ind("industry_restaurants_walk_ins", "Industry pack: Restaurants", "if_own_industry")] };
+  assert.equal(rows(own).Automations, "Included: Industry pack: Events. The business's own industry pack.");
 });
