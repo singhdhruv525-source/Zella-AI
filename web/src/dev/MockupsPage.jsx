@@ -34,6 +34,7 @@ import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import { KitPlanStep } from "./KitPlanStep.jsx";
 import { KitReceptionistStep } from "./KitReceptionistStep.jsx";
 import { KitHoursStep } from "./KitHoursStep.jsx";
+import { KitAddonsStep } from "./KitAddonsStep.jsx";
 import { KitAutomationsStep } from "./KitAutomationsStep.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
@@ -339,6 +340,7 @@ const PAGES = {
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "create-receptionist": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitReceptionistStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-hours-kit": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitHoursStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "create-addons-kit": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitAddonsStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-plan": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitPlanStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-automations": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitAutomationsStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
