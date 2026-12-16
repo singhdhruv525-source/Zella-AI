@@ -170,19 +170,49 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
   const saveTeam = async () => {
     const businessId = requireId(fields.businessId);
     if (!Array.isArray(fields.team) || fields.team.length > 50) throw new InputError("Enter a team list of at most 50 members");
-    const input = fields.team.map((item) => {
+    // the ids of the active members the screen loaded: the save switches off only those left off the list, so a member
+    // added in the CRM after the screen loaded stays on (CodeAnt on #840). Absent is none (nobody is switched off).
+    // Every active member the screen loaded, so more than the team list's 50 too (up to the read's KNOWN_LIMIT).
+    const knownIn = fields.known === undefined || fields.known === null ? [] : fields.known;
+    if (!Array.isArray(knownIn) || knownIn.length > KNOWN_LIMIT
+        || !knownIn.every((id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
+      throw new InputError("Reload the page and try again. Nothing was saved.");
+    }
+    const known = knownIn as string[];
+    // Each person's name, role, phone and email follow the staff rule in the database (sql/zella_team_save_rules.sql,
+    // D-308: the same rule for the CRM); nothing is cut short here, so a name or role that is too long is refused, never
+    // shortened. A person with no name is left out; "at" keeps each sent person's place in the screen's list, so a
+    // refusal names the person to fix.
+    const people = fields.team.map((item, at) => {
       const s = obj(item);
-      const email = text(s.email, 254).toLowerCase();
-      if (email && !kit.EMAIL_RE.test(email)) throw new InputError(`Enter a valid email for ${text(s.name, 80) || "each team member"}`);
-      // the client key the wizard gave a new member, so a retry of it is the same member (never matched by name and email)
+      // the client key the wizard gave a new member, so a retry of it is the same member (never matched by name and email).
+      // The email goes on as sent: the screen tidies a changed one and keeps one saved before the rule exactly as saved.
       const key = text(s.key, 64);
       if (key && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError("Reload the page and try again. Nothing was saved.");
-      return { id: text(s.id, 64), key, name: text(s.name, 120), title: text(s.title, 80), phone: kit.optionalPhone(s.phone, "team member phone"), email };
-    }).filter((s) => s.name);
+      // name, role, phone and email go on exactly as the screen sent them, spaces too, never cut short: a field saved
+      // before the rule and kept unchanged must reach the database unchanged, however long (cut, the database would see
+      // it as changed and refuse the whole save), and the screen tidies only what changed (CodeAnt on #840). The request
+      // itself is bounded (readJsonLimited, 1 MB, index.ts), and the database refuses a new or changed value too long.
+      const asSent = (v: unknown) => (typeof v === "string" ? v : "");
+      return { at, entry: { id: text(s.id, 64), key, name: asSent(s.name), title: asSent(s.title), phone: asSent(s.phone), email: asSent(s.email) } };
+    // left out only when the database leaves it out: its trim takes spaces, tabs, new lines, returns, form feeds and
+    // vertical tabs (sql/zella_team_save_rules.sql), not every Unicode space as JS trim() does, or a member named with a
+    // non-breaking space would be left out while known, and switched off (CodeAnt on #840)
+    }).filter((p) => /[^ \t\n\r\f\v]/.test(p.entry.name));
 
     // New members work the business's opening hours until their own are set in the CRM; a member removed here is switched
     // off, never deleted, so past bookings keep their name. One database transaction (sql/zella_setup_saves.sql).
-    return await kit.save("setup_save_team", { p_business_id: businessId, p_input: { team: input, colors: STAFF_COLORS, days: DAYS } });
+    try {
+      return await kit.save("setup_save_team", { p_business_id: businessId, p_input: { team: people.map((p) => p.entry), known, colors: STAFF_COLORS, days: DAYS } });
+    } catch (e) {
+      // the database names the refused entry's place in what was sent; the screen gets its place in the screen's list
+      const member = (e as { member?: unknown }).member;
+      if (typeof member === "number") {
+        const sent = people[member];
+        if (sent) (e as { member?: number }).member = sent.at; else delete (e as { member?: unknown }).member;
+      }
+      throw e;
+    }
   };
 
   const kindOf = (v: unknown) => {
@@ -348,6 +378,11 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
   return { handlers, audited };
 }
 
+// The most active members the setup read loads, and so the most ids the team save takes as "known"
+// (sql/zella_team_save_rules.sql refuses more). A business can have more active members than the team list's 50 (added
+// in the CRM); past this bound the read says so (teamMore) and the screen asks for the CRM instead (CodeAnt on #840).
+export const KNOWN_LIMIT = 1000;
+
 // What loadSetup adds for the wizard: documents, team, saved operations. A missing documents table (update not
 // applied yet) is reported, not treated as an error.
 export async function loadOnboarding(admin: SupabaseClient, businessId: string, setupData: Json) {
@@ -355,7 +390,9 @@ export async function loadOnboarding(admin: SupabaseClient, businessId: string, 
     admin.from("business_verification_documents")
       .select("id, kind, file_name, mime_type, size_bytes, status, review_note, created_at, reviewed_at")
       .eq("business_id", businessId).neq("status", "replaced").order("created_at", { ascending: false }),
-    admin.from("staff_members").select("id, name, title, phone, email").eq("business_id", businessId).eq("is_active", true).order("sort_order").order("name"),
+    // the exact count says whether there are more: PostgREST answers at most max_rows rows (1000, config.toml) whatever
+    // the limit asks for, so one row past the bound can't be read (CodeAnt on #840, 4935329898)
+    admin.from("staff_members").select("id, name, title, phone, email", { count: "exact" }).eq("business_id", businessId).eq("is_active", true).order("sort_order").order("name").limit(KNOWN_LIMIT),
   ]);
   if (docs.error && !missingTable(docs.error)) throw docs.error;
   if (staff.error) throw staff.error;
@@ -366,7 +403,9 @@ export async function loadOnboarding(admin: SupabaseClient, businessId: string, 
   return {
     documentsAvailable: !docs.error,
     documents: docs.error ? [] : docs.data ?? [],
-    team: staff.data ?? [],
+    team: (staff.data ?? []).slice(0, KNOWN_LIMIT),
+    // more active members than the screen got (past KNOWN_LIMIT, or past a lower max_rows): the screen saves nothing
+    teamMore: (staff.count ?? 0) > Math.min((staff.data ?? []).length, KNOWN_LIMIT),
     hours: hours ?? [],
     operations: (setupData.operations && typeof setupData.operations === "object") ? setupData.operations : null,
     spamAvailable: !spam.error,
