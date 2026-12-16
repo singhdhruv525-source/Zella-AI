@@ -47,3 +47,36 @@ test("the setup wizard sends what stepSaves builds, with no second copy", () => 
   assert.match(w, /write\("setup_save_receptionist", receptionistBody\(businessId, setup\.receptionist, saved\?\.receptionist\?\.voiceId\)\)/);
   assert.doesNotMatch(w, /restrictions\.split/);
 });
+
+// CodeAnt on #857: what setup and the live page read back must survive the next save unchanged
+import { areaDetail, detailsFromSaved, servicesFromSaved } from "../src/wizard/stepSaves.js";
+import { onboardingFor } from "../src/onboardingConfig.js";
+
+test("a saved select answer (its words) is read back to its choice, so the next save keeps it", () => {
+  const config = onboardingFor("restaurant");
+  const field = config.details.find((d) => d.type === "select");
+  assert.ok(field, "the restaurant questions have a select");
+  const [key, words] = field.options[field.options.length - 1];
+  const read = detailsFromSaved([{ key: field.key, label: field.label, value: words }, { key: "other", value: "kept" }], config);
+  assert.equal(read[field.key], key);
+  assert.equal(read.other, "kept");
+  assert.equal(detailsFromSaved([{ key: field.key, value: "Something else" }], config)[field.key], "Something else", "an unknown answer stays as saved");
+  const body = operationsBody("b1", { hours: {}, about: "", services: [], details: read, booking: {} }, config);
+  assert.deepEqual(body.operations.details.find((d) => d.key === field.key), { key: field.key, label: field.label, value: words });
+  assert.match(src("wizard/setupData.js"), /details: detailsFromSaved\(saved\.details, cfg\)/);
+});
+
+test("the area question is the industry's own: service_area or areas_covered", () => {
+  assert.equal(areaDetail(onboardingFor("plumbing"))?.key, "service_area");
+  const property = ["property-management", "real-estate"].map((s) => areaDetail(onboardingFor(s))).find(Boolean);
+  assert.equal(property?.key, "areas_covered");
+  assert.match(src("business/LiveSectionEdit.jsx"), /value=\{draft\.details\[area\.key\] \?\? ""\}/);
+});
+
+test("a service saved with only minutes shows them and keeps them on the next save", () => {
+  const read = servicesFromSaved([{ name: "Cut", duration_minutes: 45 }, { name: "Color", duration: "2 hours", duration_minutes: 30 }, { name: "Trim" }]);
+  assert.deepEqual(read.map((s) => s.duration), ["45 min", "2 hours", undefined]);
+  assert.equal(read[0].duration_minutes, 45);
+  assert.deepEqual(servicesFromSaved(null), []);
+  assert.match(src("wizard/setupData.js"), /services: servicesFromSaved\(kb\.services\),/);
+});

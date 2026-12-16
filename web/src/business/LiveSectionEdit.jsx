@@ -23,7 +23,7 @@ import { refusedAnswer, saveProblem } from "../wizard/groups";
 import { timeLabel } from "../wizard/hoursRanges.js";
 import { CAPABILITIES, DAYS, ESCALATION_TRIGGERS, PERSONALITIES, POLICIES, TRANSFER_TYPES } from "../wizard/options";
 import { fromServer } from "../wizard/setupData";
-import { hoursProblem, operationsBody, receptionistBody, receptionistProblem } from "../wizard/stepSaves.js";
+import { areaDetail, hoursProblem, operationsBody, receptionistBody, receptionistProblem } from "../wizard/stepSaves.js";
 import { UsPhone } from "../wizard/UsPhone.jsx";
 import { H2 } from "./kit";
 import { LIVE_SECTIONS, sectionChanged } from "./liveEdit.js";
@@ -138,13 +138,15 @@ function SectionFields({ section, draft, set, term, config }) {
     );
   }
   if (section === "about") {
-    const area = config.details.find((d) => d.key === "service_area");
+    // the industry's own area question: service_area (plumbing) or areas_covered (property), saved as it asks it
+    const area = areaDetail(config);
     return (
       <FieldGroup>
         <Field><FieldLabel htmlFor="le-about">Description</FieldLabel><Textarea id="le-about" rows={3} value={draft.about} onChange={(e) => set({ about: e.target.value })} /><FieldDescription>Real facts only. The AI receptionist repeats it to callers.</FieldDescription></Field>
         {area && (
           <Field><FieldLabel htmlFor="le-area">{area.label}</FieldLabel>
-            <Input id="le-area" value={draft.details.service_area ?? ""} onChange={(e) => set({ details: { ...draft.details, service_area: e.target.value } })} /></Field>
+            <Input id="le-area" value={draft.details[area.key] ?? ""} onChange={(e) => set({ details: { ...draft.details, [area.key]: e.target.value } })} />
+            {area.type === "list" && <FieldDescription>Separate with commas.</FieldDescription>}</Field>
         )}
         <HoursEditor hours={draft.hours} onChange={(hours) => set({ hours })} />
       </FieldGroup>

@@ -8,6 +8,7 @@ import { voiceSummary } from "../settings/voiceChoices";
 import { fallbackSaved } from "./fallback.js";
 import { DAYS, DEFAULT_AUTOMATIONS, SPAM_DEFAULTS, TERM_FALLBACKS, emptyHours } from "./options";
 import { dayFromRows } from "./hoursRanges.js";
+import { detailsFromSaved, servicesFromSaved } from "./stepSaves.js";
 
 export function emptySetup() {
   return {
@@ -201,8 +202,9 @@ export function fromServer(data, industries = []) {
   setup.operations = {
     hours: opsHours,
     about: b.description || kb.about || "",
-    services: kb.services || [],
-    details: Object.fromEntries((saved.details || []).map((d) => [d.key, d.value])),
+    services: servicesFromSaved(kb.services),
+    // a select answer is saved as its words and read back to its choice (stepSaves.js detailsFromSaved)
+    details: detailsFromSaved(saved.details, cfg),
     booking: {
       defaultMinutes: saved.booking?.default_minutes ?? cfg.defaultLength,
       bufferMinutes: saved.booking?.buffer_minutes ?? 0,

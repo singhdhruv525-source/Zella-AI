@@ -16,3 +16,9 @@
 - **Seen locally:** Vite with the edge function answered by the browser test (sample answers, no server): the saves
   sent the right bodies (voice not resent; Monday's hours checked before sending). Not tried on staging or production.
 - **Next:** Business information on Overview, then the other tabs' setup steps, in the same way.
+- **CodeAnt on #857:** a select answer is saved as its words ("Both") and was read back as words, so the next Hours and
+  services save matched no choice and dropped it (setup too); it is now read back to its choice
+  (`stepSaves.js detailsFromSaved`). The area question is the industry's own (`service_area` or `areas_covered`,
+  `areaDetail`). A service saved with only minutes (`duration_minutes`) shows and keeps them as its length
+  (`servicesFromSaved`; the save keeps only `duration`). Local unit tests (`web/tests/stepSaves.test.mjs`, failed first)
+  and the local browser check with sample answers.

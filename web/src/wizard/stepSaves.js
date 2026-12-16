@@ -56,3 +56,26 @@ export function hoursProblem(hours) {
   if (!DAYS.some(([day]) => !hours[day].closed && hours[day].open)) return "Enter the opening hours for at least one day.";
   return "";
 }
+
+// The saved industry answers as the step edits them. A select answer is saved as its words ("Both", operationsBody), so
+// it is read back to its choice ("both"); a value that matches no choice stays as saved (CodeAnt on #857: read as words,
+// the next save matched no choice and dropped it).
+export function detailsFromSaved(saved, config) {
+  const fields = new Map((config?.details ?? []).map((d) => [d.key, d]));
+  return Object.fromEntries((Array.isArray(saved) ? saved : []).map((d) => {
+    const field = fields.get(d.key);
+    if (field?.type !== "select") return [d.key, d.value];
+    const byKey = field.options.find(([v]) => String(v) === String(d.value));
+    const byWords = field.options.find(([, words]) => words === d.value);
+    return [d.key, byKey ? byKey[0] : byWords ? byWords[0] : d.value];
+  }));
+}
+
+// The industry's own question for the area it serves (plumbing: service_area, property: areas_covered), if it asks one
+export const areaDetail = (config) => (config?.details ?? []).find((d) => d.key === "service_area" || d.key === "areas_covered") ?? null;
+
+// Services as the step edits them. The save keeps a service's length as words (onboarding.ts: duration); a service
+// saved with only minutes (duration_minutes) shows them as words, so it shows and the next save keeps it (CodeAnt on #857)
+export const servicesFromSaved = (services) => (Array.isArray(services) ? services : []).map((s) => (
+  s && typeof s === "object" && !String(s.duration ?? "").trim() && Number(s.duration_minutes) > 0
+    ? { ...s, duration: `${Number(s.duration_minutes)} min` } : s));
