@@ -15,6 +15,8 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Icon } from "@/Icon";
 import ReceptionistTab from "../business/ReceptionistTab.jsx";
+import { CloseButton, Popup } from "../ui/Popup";
+import { Tag, What } from "../ui/PopupParts";
 
 const STATES = [["ready", "Usual"], ["saving", "Saving"], ["saved", "Saved"], ["refused", "Refused"], ["notlive", "Not live yet"]];
 
@@ -97,14 +99,16 @@ export function KitLiveEdit() {
   const part = SECTIONS.find(([k]) => k === panel);
   const b = live ? B : { ...B, onboarding_status: "ai_setup" };
   // the page's own Edit buttons: live, they open the section's panel here; not live yet, they stay Edit in setup
-  const edit = (step, text = "Edit", kit = false) => (
-    <Button type="button" variant={kit ? "outline" : "ghost"} size="sm" onClick={() => setPanel(PANEL_OF[step] ?? "identity")}>{live ? "Edit" : text}</Button>
-  );
+  const [warn, setWarn] = useState(false);
+  // Today (layout "now"): the page as it is, Edit in setup, and the real live pop-up before the setup step opens
+  const edit = (step, text = "Edit", kit = false) => layout === "now"
+    ? <Button type="button" variant={kit ? "outline" : "ghost"} size="sm" onClick={() => setWarn(true)}>{text}</Button>
+    : <Button type="button" variant={kit ? "outline" : "ghost"} size="sm" onClick={() => setPanel(PANEL_OF[step] ?? "identity")}>{live ? "Edit" : text}</Button>;
   return (
     <div className="tw:flex tw:flex-col tw:gap-6">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-4 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-dashed tw:border-border tw:p-3">
         <span className="tw:text-sm tw:font-medium">Mockup</span>
-        <Switcher label="Layout" value={layout} onChange={setLayout} options={[["A", "A: side panel"], ["B", "B: edit in place"]]} />
+        <Switcher label="Layout" value={layout} onChange={setLayout} options={[["now", "Today"], ["A", "A: side panel"], ["B", "B: edit in place"]]} />
         <Switcher label="State" value={state} onChange={setState} options={STATES} />
       </div>
       <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">The real AI receptionist page from the business page (#816), with sample data. Only the Edit buttons change.</p>
@@ -116,6 +120,13 @@ export function KitLiveEdit() {
           {FORMS[part[0]]()}
           <div className="tw:mt-3 tw:flex tw:justify-end tw:gap-2"><Button variant="outline" onClick={() => setPanel(null)}>Cancel</Button><Button>Save changes</Button></div>
         </div>
+      )}
+      {warn && (
+        <Popup size="narrow" tint="calm" icon="task_alt" title="Edit a live business?" onClose={() => setWarn(false)}
+          eyebrow={<span>{B.name}</span>} sub={<Tag tone="on">Live now</Tag>}
+          footer={<><CloseButton>Go back</CloseButton><span className="zp-sp" /><button type="button" className="zp-btn" onClick={() => setWarn(false)}>Open setup</button></>}>
+          <What items={[["info", "This business is live. What you save in setup, including the AI receptionist, applies from its next call."]]} />
+        </Popup>
       )}
       <Sheet open={layout === "A" && Boolean(part)} onOpenChange={(o) => { if (!o) setPanel(null); }}>
         <SheetContent className="tw:w-full tw:overflow-y-auto tw:sm:max-w-xl">
