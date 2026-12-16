@@ -10,7 +10,7 @@
   as every other worker (`zella_dispatch_ai_text_replies`); the wake trigger and the safety net job are created off.
 - **Load (isolated copy, 16 Dec 2026):** 50 businesses, 200 texts at once: queued in about 0.5 s, cleared in about 2.4 s,
   the AI's own time left out; one reply per text.
-- **Open:** the CRM inbox (conversation, Take over, handover notes) needs its mock-up approved; REQ-MSG-46 (moving the next
+- **Open:** the CRM inbox for texting is a mock-up only (`/dev/mockups/crm-text-inbox`, in the CRM's frame); the owner said not to build it now (16 Dec 2026), and today's CRM inbox already shows the AI's messages, Take over and Hand back; REQ-MSG-46 (moving the next
   call attempt to a time the customer gives) and email replies aren't built; `after: zella_pricing_v12` goes into the
   deploy order file once #758 merges (the deploy order script refuses it before); the Custom plan's texting switch on
   the plan step comes with the Plan and pricing branch.
