@@ -11,18 +11,18 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # #740): concurrent runs never share or drop each other's database; only what this run made is dropped (CodeAnt on #750)
 ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zt_document_second_person_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_docsecond_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"; zclaim_init "$DB" "$ZPG_TEMPLATE"
-# the base is production now plus the pending files before this one in the deploy order (tests/lib/pending_until.sh;
-# deploy queue repair, 15 Dec 2026): zella_industry_identity and zella_admin_documents are in production since, and
-# zella_industry_launch_gate is pending before this file
+# the base is production as it was just before this file (tests/lib/state_before.sh: the file is applied, so sql/MANIFEST
+# up to it, rebuilt; deploy queue repair, 15 Dec 2026): zella_industry_identity, zella_admin_documents and
+# zella_industry_launch_gate come before it
 zclaim_build || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_document_second_person.sql"; RB="$REPO/sql/rollback/zella_document_second_person_rollback.sql"
 # the copy holds production's industries (beauty-salon and dental among them; the old reference load would now
-# duplicate them), and sql/zella_industry_launch_gate.sql, pending before this file, marks dental regulated
+# duplicate them), and sql/zella_industry_launch_gate.sql, applied before this file, marks dental regulated
 prereq() {
-  "$REPO/tests/lib/pending_until.sh" "$DB" zella_document_second_person || { echo "FAIL the pending files before sql/zella_document_second_person.sql"; exit 1; }
+  "$REPO/tests/lib/state_before.sh" "$DB" zella_document_second_person || { echo "FAIL the state before sql/zella_document_second_person.sql"; exit 1; }
 }
 prereq
 fn() { q "select md5(pg_get_functiondef('public.zella_admin_document_decide(uuid,text,text,jsonb,text)'::regprocedure))"; }
