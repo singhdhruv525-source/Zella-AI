@@ -41,6 +41,7 @@ import { BusinessCallingUsage } from "./settings/CallingUsagePanels";
 import { AutoReloadPanel, BillingBalancesPanel, BillingPlanPanel, PaymentsSettingsPanel, SpendCapPanel } from "./settings/BillingPanels";
 import { AssignmentSettings, BusinessOffersSettings, LeadQuestions, LeadRules, WebsiteForms, WebsiteSources } from "./settings/BusinessLeadPanels";
 import { formatTimeZone } from "./lib/format";
+import PlanChangesPanel from "./settings/PlanChangesPanel";
 
 // Business Settings: one Settings item in the CRM sidebar opens this workspace,
 // with 16 categories at /app/settings/<category>/<page>. Everything saves
@@ -499,10 +500,10 @@ function CurrentPlan({ w, onReload }) {
       {w.cancel_at && !w.cancelled_at && (
         <Card title="Your plan is scheduled to end" sub={`It ends ${when(w.cancel_at)}.`}>
           {w.role === "owner" && <button type="button" className="zs-btn primary" disabled={busy}
-            onClick={async () => { setBusy(true); setKeepError(""); try { const kept = await rpc("zella_owner_continue_plan", { p_business_id: w.id }); if (kept === false) setKeepError("Your plan could not be continued. Please try again."); onReload?.(); } catch (err) { setKeepError(say(err)); } finally { setBusy(false); } }}>Keep my plan</button>}
-          <Banner tone="error">{keepError}</Banner>
+            onClick={async () => { setBusy(true); setKeepError(""); try { const kept = await rpc("zella_owner_continue_plan", { p_business_id: w.id }); if (kept !== true) setKeepError("Nothing changed: your plan has no scheduled end any more."); onReload?.(); } catch (err) { setKeepError(say(err)); } finally { setBusy(false); } }}>Keep my plan</button>}
         </Card>
       )}
+      <Banner tone="error">{keepError}</Banner>
       <BillingPlanPanel w={w} />
     </>
   );
@@ -566,36 +567,16 @@ function BillingNeeds({ title, have, children }) {
   return <Needs title={title} have={have}>{children}</Needs>;
 }
 
-function PlanChanges({ w }) {
-  const state = useAsync(async () => ({ plans: orThrow(await supabase.from("plans").select("id, name, description, price_monthly, price_yearly, currency, limits").eq("is_active", true).order("price_monthly", { ascending: true, nullsFirst: false })), e: await entitlementsOf(w) }), [w.id]);
-  const [ask, setAsk] = useState(null);
-  const [done, setDone] = useState("");
-  return (
-    <LoadState state={state}>{({ plans, e }) => (
-      <>
-        <Banner tone="success">{done}</Banner>
-        <Card title="Compare plans" sub="Every plan has the full CRM. They differ by included usage and support.">
-          <Table rows={plans} empty="Plans aren't published yet. Ask Zella Voice support." columns={[["Plan", (p) => <>{p.name}{e.plan?.id === p.id && <>, <Pill tone="accent">Current</Pill></>}</>],
-            ["Monthly", (p) => (p.price_monthly != null ? `$${p.price_monthly}` : "None")], ["Annual", (p) => (p.price_yearly != null ? `$${p.price_yearly}` : "None")],
-            ["AI minutes", (p) => p.limits?.voice_minutes ?? "None"], ["Team seats", (p) => p.limits?.team_members ?? "None"], ["Support", (p) => words(p.limits?.support_level ?? "None")],
-            ["", (p) => w.role === "owner" && e.plan?.id !== p.id && <button type="button" className="zs-btn sm" onClick={() => setAsk(p)}>Request this plan</button>]]} />
-        </Card>
-        {ask && <Confirm title={`Request ${ask.name}?`} confirmLabel="Send request" onClose={() => setAsk(null)} onConfirm={async () => {
-          await rpc("zella_business_request", { p_business_id: w.id, p_kind: "plan_change", p_subject: `Plan change to ${ask.name}`, p_description: `Requested from Settings. Current plan: ${e.plan?.name ?? "none"}.`, p_details: { plan_id: ask.id } });
-          setDone("Request sent. The Zella Voice team confirms the price, any proration and the date it takes effect before changing anything.");
-        }}>Nothing changes until the Zella Voice team confirms the price, proration and effective date with you.</Confirm>}
-      </>
-    )}</LoadState>
-  );
-}
-
 function Cancellation({ w }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState("");
   if (w.cancelled_at) return <Card title="Your plan has ended" sub="Contact Zella Voice support to start again." />;
   return (
     <>
-      <Card title="Cancel your plan" sub="Your workspace and AI receptionist keep working until the end of the paid period. Your records are kept for 90 days afterwards so you can export them or come back.">
+      {/* 30 days: the owner's set period (D-291), the cancelled_business policy row and retention_days in
+          sql/zella_retention_30_days.sql. Changing that period needs the owner and changes these words in the same pull
+          request; web/tests/retentionPeriods.test.mjs holds the words, tests/retention_30_days the database. */}
+      <Card title="Cancel your plan" sub="Your workspace and AI receptionist keep working until the end of the paid period. Your records are kept for 30 days afterwards so you can export them or come back.">
         <Banner tone="success">{done}</Banner>
         {w.cancel_at ? <Facts rows={[["Scheduled to end", when(w.cancel_at)]]} /> : w.role === "owner"
           ? <button type="button" className="zs-btn danger-outline" onClick={() => setOpen(true)}>Request cancellation</button>
@@ -916,10 +897,16 @@ function SystemStatus({ w }) {
 function Privacy({ w, onOpenPerson, onNotice }) {
   return (
     <>
+      {/* Recordings 30 days (longer on a plan or add-on that keeps them: zella_recording_period_days in
+          sql/zella_vapi_recording_30_days.sql), transcripts 90 days, a canceled business 30 days: the owner's set periods
+          (D-291), the call_recordings, call_transcripts and cancelled_business policy rows in sql/zella_retention_30_days.sql. Changing
+          one needs the owner and changes these words in the same pull request; web/tests/retentionPeriods.test.mjs holds
+          the words, tests/retention_30_days the database. */}
       <Card title="Your data">
         <Facts rows={[["Recordings and transcripts", "Managers and above"], ["Customer data requests", "Logged and handled below, within 30 days"], ["Erasing a customer", "Needs a second owner or admin when you have two"],
-          ["Call recordings and transcripts", "Kept 90 days after the call, then deleted automatically once Zella Voice switches automatic deletion on (after legal review)"],
-          ["If you cancel", "Records kept 90 days, then the Zella Voice team removes them"],
+          ["Call recordings", "Kept 30 days after the call, or longer if your plan or add-on keeps them (90 days on Apex, 1 year on Custom or with longer storage). After that you can no longer play them here, and they are deleted from Zella Voice and from our phone provider once Zella Voice switches automatic deletion on (after legal review)"],
+          ["Call transcripts", "Kept 90 days after the call, then deleted automatically once Zella Voice switches automatic deletion on (after legal review)"],
+          ["If you cancel", "Records kept 30 days after you cancel, then scheduled for deletion."],
           ["If you delete your account", "Frozen at once, then deleted 30 days after Zella Voice confirms, unless you cancel"]]} />
       </Card>
       {roleIn(w, DATA_RIGHTS_ROLES) ? <DataRightsList workspace={w} onOpenPerson={onOpenPerson} onNotice={onNotice} /> : <p className="zs-muted">Managers and above handle customer data requests.</p>}
@@ -1008,7 +995,7 @@ function registry(w) {
       page("auto-reload", "Auto reload", () => <AutoReloadPanel w={w} />, "auto reload top up pack spending cap limit"),
       page("offers", "Offers and promo codes", () => <BusinessOffersSettings w={w} />, "offer promo code discount deal claim"),
       page("payment-methods", "Payment methods", lazyNeeds("Payment methods aren't managed in Zella Voice yet", "Nothing is charged from Zella Voice today.", "Adding a card needs the payment provider's secure page; Zella Voice never stores card numbers.")),
-      page("changes", "Plan changes", () => <PlanChanges w={w} />, "upgrade downgrade compare"),
+      page("changes", "Plan changes", (c) => <PlanChangesPanel w={w} onGo={c.onGo} />, "upgrade downgrade compare switch plan core nova apex"),
       page("cancellation", "Cancellation", () => <Cancellation w={w} />, "cancel"),
     ] },
     { key: "calendar", label: "Calendar and appointments", icon: "calendar_today", items: [
@@ -1086,7 +1073,7 @@ function registry(w) {
     { key: "me", label: "Personal profile", icon: "person", items: [
       page("profile", "My profile", (c) => <MyProfilePanel email={c.email} />, "name picture"),
       page("security", "Personal security", (c) => <AccountSecurityPanel email={c.email} />, "password mfa"),
-      page("appearance", "Appearance", () => <AppearancePanel />, "theme glass dark background wallpaper picture sidebar dock look notification sound chime"),
+      page("appearance", "Appearance", () => <AppearancePanel />, "sidebar dock notification sound chime"),
       page("logout", "Sign out", (c) => <SignOutPanel who="you" onSignOut={c.onSignOut} signOutError={c.signOutError} />, "logout"),
     ] },
   ];

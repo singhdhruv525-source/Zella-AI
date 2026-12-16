@@ -1,0 +1,2 @@
+# D-108 (#292): right after zella_one_callback_per_transfer, whose zella_create_callback (b4101afb, 2390e0c9) it accepts; production's zella_calls_to_callbacks (d806852d); no later file changes either
+sql: sql/zella_emergency_callback_late_failure.sql

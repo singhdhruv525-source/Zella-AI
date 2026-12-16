@@ -7,7 +7,10 @@
 # version guards it does not touch. Databases are dropped by exact name. Fake values only.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZT5_DB:-zt5_dispatch}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+# run-unique by default: build_live.sh drops and rebuilds its target, so two runs sharing one name erased each other's
+# fixtures (CodeAnt on #745); a name passed in ZT5_DB is the caller's to keep to one run
+DB=${ZT5_DB:-zt5_dispatch_$$_$RANDOM}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_dispatch_destination.sql"; RB="$REPO/sql/rollback/zella_dispatch_destination_rollback.sql"
@@ -19,7 +22,8 @@ state() { "${P[@]}" -d "$DB" -c "select coalesce(string_agg(x, ' ' order by x), 
      and p.proname in ('zella_sms_destination', 'zella_dispatch_destination_ok', 'zella_dispatch_destination_guard')
   union all select tgrelid::regclass || ':' || tgname from pg_trigger where tgname = 'zella_dispatch_destination') s"; }
 drop() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null; }
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_dispatch_destination > /dev/null || { echo "FAIL build"; drop; exit 1; }   # a partial build is dropped too
 before=$(state)
 # an outgoing row that would not pass, written before the file: counted, never changed
 "${P[@]}" -d "$DB" -c "insert into public.businesses (id, name) values ('7f000000-0000-4000-8000-00000000000a', 'Old A');
@@ -37,7 +41,7 @@ before=$(state)
   insert into public.email_messages (business_id, customer_id, direction, status, to_email, subject, body_text) values
   ('7f000000-0000-4000-8000-00000000000a', '7f000000-0000-4000-8000-0000000000cb', 'outbound', 'sent', 'two@example.com,x@example.test', 's', 'old, two')" > /dev/null
 # the read only pre-apply check in docs/admin/DEPLOY_ORDER.md finds the same rows the file will count (texts|emails)
-check=$(awk '/<!-- dispatch-destination-check -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
+check=$(awk '/<!-- dispatch-destination-check -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' <(cat "$REPO/docs/admin/DEPLOY_ORDER.md" "$REPO"/docs/admin/deploy-steps/*.md))
 [ -n "$check" ] && [ "$("${P[@]}" -d "$DB" -c "$check")" = "1|2" ] && ok "the DEPLOY_ORDER pre-apply check counts the existing rows (1 text, 2 emails)" \
   || bad "DEPLOY_ORDER pre-apply check: $("${P[@]}" -d "$DB" -c "$check" 2>&1 | tr '\n' ' ')"
 # the history counts run before the triggers are created, so they never hold the trigger locks during the scan
@@ -49,7 +53,7 @@ apply "$HERE/cases.sql" > /dev/null && bad "the cases pass before the file (they
 "${P[@]}" -d "$DB" -c "insert into public.sms_messages (id, business_id, direction, status, to_number, message_body) values
   ('7f000000-0000-4000-8000-0000000000ab', '7f000000-0000-4000-8000-00000000000a', 'outbound', 'queued', '+15555550179', 'old, queued')" > /dev/null
 out=$(apply "$M"); [[ "$out" == *"QUEUED_MISMATCH: 1"* ]] && [ "$(state)" = "$before" ] && ok "an old mismatched queued row stops the file (QUEUED_MISMATCH: 1) and nothing changes" || bad "queued mismatch: $out"
-listing=$(awk '/<!-- dispatch-destination-queued -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
+listing=$(awk '/<!-- dispatch-destination-queued -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' <(cat "$REPO/docs/admin/DEPLOY_ORDER.md" "$REPO"/docs/admin/deploy-steps/*.md))
 [ -n "$listing" ] && [ "$("${P[@]}" -d "$DB" -c "$listing" | cut -d'|' -f1-2)" = "sms|7f000000-0000-4000-8000-0000000000ab" ] \
   && ok "the DEPLOY_ORDER listing shows that queued row" || bad "queued listing: $("${P[@]}" -d "$DB" -c "$listing" 2>&1 | tr '\n' ' ')"
 "${P[@]}" -d "$DB" -c "delete from public.sms_messages where id = '7f000000-0000-4000-8000-0000000000ab'" > /dev/null
@@ -102,10 +106,10 @@ drop
 # part runs on the state they were written for: production just before #678 (--until zella_message_caller_match)
 CHAIN=(zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_texting_registration zella_texting_sender zella_texting_range_guard)
 chain() { for m in "${CHAIN[@]}"; do apply "$REPO/sql/$m.sql" > /dev/null || { echo "chain: $m failed"; return 1; }; done; }
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; drop; exit 1; }   # a partial build is dropped too
 chain && apply "$M" > /dev/null && out=$(apply "$HERE/chain_cases.sql") && ok "after the texting sender chain: $(echo "$out" | grep -o 'PASS .*')" || bad "on the texting chain: $out"
 drop
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { echo "FAIL build"; drop; exit 1; }   # a partial build is dropped too
 apply "$M" > /dev/null && chain && out=$(apply "$HERE/chain_cases.sql") && ok "before the texting sender chain: $(echo "$out" | grep -o 'PASS .*')" || bad "under the texting chain: $out"
 drop
 # the business's own email address (sql/zella_business_email.sql, then sql/zella_business_email_send.sql), both orders.

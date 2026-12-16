@@ -553,6 +553,11 @@
 .zs-field textarea,
 .wiz-textarea { min-height: 88px; }
 
+/* a checkbox or radio inside an owner field keeps its own size: more specific than every .owner-field input rule (here
+   and in OwnerDashboard.css), so it never draws as a full width text box */
+.owner-field input:is([type="checkbox"], [type="radio"]) { width: auto; min-height: 0; padding: 0; margin: 0; border: 0; vertical-align: middle; accent-color: var(--zella-live); }
+.owner-field > span:has(> input:is([type="checkbox"], [type="radio"])) { display: inline-flex; align-items: center; gap: 8px; }
+
 .owner-field input:focus,
 .owner-field select:focus,
 .owner-field textarea:focus,
@@ -1181,6 +1186,10 @@ a.owner-stat-card--action { text-decoration: none; }
   color: var(--zella-text);
   font: inherit;
   font-size: var(--zella-text-sm);
+}
+@media (pointer: coarse) {
+  .ao-filter select,
+  .op-filters select { height: auto; min-height: var(--zella-tap-min); }
 }
 .ao-filter select:focus,
 .ao-filter input:focus,

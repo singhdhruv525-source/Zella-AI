@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_check_renewals_stripe.sql` | One rule stops service for a Stripe-billed plan (owner decisions D-63, D-123, D-137; `docs/PAYMENTS_ARCHITECTURE.md` G-02, G-24; `ARC-7`, `NN-6`): `zella_check_renewals` (business clock's version, archived first) skips `provider = 'stripe'` in both loops, so it no longer marks a Stripe subscription `renewal_due` 3 days ahead (B1 reads `active` only) or past due 2 days after its period; other subscriptions unchanged. Needs `zella_business_clock.sql`. Rollback exact. Test `tests/check_renewals_stripe/run.sh`. | built, not applied |

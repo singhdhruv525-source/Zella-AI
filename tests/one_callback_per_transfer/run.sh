@@ -216,7 +216,7 @@ q "delete from public.zella_function_archive where $AW;
 [[ "$(beh)" =~ ^[0-9]+\ passed,\ [1-9][0-9]*\ failed,\ exit\ [1-9] ]] && ok "after the rollback the behavior test fails again" || bad "behavior after the rollback: $(beh)"
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
 
-# production's order (docs/admin/deploy-order.txt): production now (#678, #725), the live switches chain, contact window
+# production's order (docs/admin/deploy-order.d): production now (#678, #725), the live switches chain, contact window
 # (3a3e563f), #235 (8786da22), this file (2390e0c9). Main's sql/zella_contact_window.sql does not accept production's
 # zella_create_callback (da0bf254) until #731 merges; until then this path is reported NOT RUN, never passed.
 # ZCONTACT_WINDOW_FILE runs it with another contact window file (for example #731's) before that.

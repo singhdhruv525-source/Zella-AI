@@ -14,15 +14,16 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztzf_live}
 DB=${ZTEST_DB:-ztzf_business_clock}
-# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
+# the base is production now plus the pending files before this one in the deploy order (tests/lib/pending_until.sh;
+# deploy queue repair, 15 Dec 2026: the files this suite once applied itself are in production since)
+"$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
 ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
-base() { for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window; do run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }; done; }
+base() { "$REPO/tests/lib/pending_until.sh" $DB zella_business_clock || { bad "the pending files before sql/zella_business_clock.sql"; echo "$passes passed, $fails failed"; exit 1; }; }
 
 base
 M="$REPO/sql/zella_business_clock.sql"; MRB="$REPO/sql/rollback/zella_business_clock_rollback.sql"
@@ -35,7 +36,8 @@ if [ "${BEFORE:-}" != 1 ]; then
   after=$(q "$FP")
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: a second run changes nothing (DB-2)" || bad "second apply"
   err=$("${P[@]}" -f "$REPO/sql/rollback/zella_contact_window_rollback.sql" 2>&1); rc=$?
-  [ $rc -ne 0 ] && echo "$err" | grep -q 'DEPENDENT_FIRST' && [ "$(q "$FP")" = "$after" ] && ok "migration: sql/zella_contact_window.sql can't be rolled back first (DEPENDENT_FIRST)" || bad "rollback order: $(echo "$err" | grep -m1 ERROR)"
+  # refused either way, nothing changed: DEPENDENT_FIRST, or ROLLBACK_DRIFT now that production changed what it made
+  [ $rc -ne 0 ] && echo "$err" | grep -qE 'DEPENDENT_FIRST|ROLLBACK_DRIFT' && [ "$(q "$FP")" = "$after" ] && ok "migration: sql/zella_contact_window.sql can't be rolled back first (DEPENDENT_FIRST)" || bad "rollback order: $(echo "$err" | grep -m1 ERROR)"
   run "$MRB" && [ "$(q "$FP")" = "$before" ] && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_business_timezone_check'")" = 0 ] \
     && ok "migration: the rollback puts back every function exactly (md5 of every public function) and drops the trigger (DB-4)" || bad "rollback: $("${P[@]}" -f "$MRB" 2>&1 | grep -m1 ERROR)"
   run "$MRB" && [ "$(q "$FP")" = "$before" ] && ok "migration: the rollback runs twice" || bad "second rollback"
@@ -43,7 +45,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   drifted=$(q "$FP"); err=$("${P[@]}" -f "$M" 2>&1); rc=$?
   [ $rc -ne 0 ] && echo "$err" | grep -q 'VERSION_MISMATCH: public.zella_send_gap_reports() is not the version' && [ "$(q "$FP")" = "$drifted" ] && [ "$(q "$NEW")" = 0 ] \
     && ok "migration: a drifted zella_send_gap_reports stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused or something changed: $(echo "$err" | grep -m1 ERROR)"
-  "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1; base
+  "$REPO/tests/lib/build_live.sh" $DB || exit 1; base
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: applies again after the rollback" || bad "re-apply"
 fi
 B=e1000000-0000-0000-0000-00000000000; K=e2000000-0000-0000-0000-0000000000; U=e4000000-0000-0000-0000-00000000000
@@ -86,10 +88,15 @@ t "today, spring forward: 05:30Z is 00:30 on the 14th" "set ztest.now = '2027-03
 t "today, fall back: 03:30Z on 7 Nov 2027 is 23:30 EDT on the 6th" "set ztest.now = '2027-11-07 03:30+00'; select public.zella_business_today('${B}1')" 2027-11-06
 t "today, fall back: 04:30Z is 00:30 on the 7th" "set ztest.now = '2027-11-07 04:30+00'; select public.zella_business_today('${B}1')" 2027-11-07
 q "insert into public.business_closures (business_id, starts_on, ends_on, label) select ('${B}' || n)::uuid, date '2027-01-11', date '2027-01-11', 'Closed today' from generate_series(1, 3) n" > /dev/null
-t "receptionist's closures (zella_brain_context): at 19:30 PST a closure ending today is still told to the AI in New York, Chicago and Los Angeles (audit row 2)" \
-  "set ztest.now = '$X+00'; select count(*) from generate_series(1, 3) n where public.zella_brain_context(('${B}' || n)::uuid)::text like '%Closed today%'" 3
-t "receptionist's closures: the next morning (New York 08:00) it is gone" \
-  "set ztest.now = '2027-01-12 13:00+00'; select count(*) from generate_series(1, 3) n where public.zella_brain_context(('${B}' || n)::uuid)::text like '%Closed today%'" 0
+# the receptionist's closures come from zella_brain_closures(business, now()) since zella_closures_local_day (production),
+# which reads the business's own date; this file leaves zella_brain_context as production has it. The test double
+# above can't reach now() there, so the instants are given to zella_brain_closures directly (deploy queue repair)
+t "receptionist's closures (zella_brain_context reads zella_brain_closures)" \
+  "select count(*) from pg_proc where proname = 'zella_brain_context' and pronamespace = 'public'::regnamespace and prosrc like '%zella_brain_closures(p_business_id, now())%'" 1
+t "receptionist's closures: at 19:30 PST a closure ending today is still told to the AI in New York, Chicago and Los Angeles (audit row 2)" \
+  "select count(*) from generate_series(1, 3) n where public.zella_brain_closures(('${B}' || n)::uuid, '$X+00')::text like '%Closed today%'" 3
+t "receptionist's closures: the next morning (New York 08:00) it is gone in New York" \
+  "select count(*) from generate_series(1, 1) n where public.zella_brain_closures(('${B}' || n)::uuid, '2027-01-12 13:00+00')::text like '%Closed today%'" 0
 [ "$(as 3 "$X" "select count(*) from jsonb_array_elements(public.zella_business_settings('${B}3') -> 'closures')")" = 1 ] && ok "business settings: Los Angeles at 19:30 lists today's closure" || bad "settings closures: $(as 3 "$X" "select public.zella_business_settings('${B}3') -> 'closures'")"
 [ "$(as 1 "2027-01-12 15:00" "select public.zella_add_business_closure('${B}1', date '2027-01-12', date '2027-01-12', 'Today')" | grep -cE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')" = 1 ] \
   && [ "$(q "select count(*) from public.business_closures where business_id = '${B}1' and starts_on = date '2027-01-12' and label = 'Today'")" = 1 ] && [ "$(as 1 "2027-01-12 15:00" "select public.zella_add_business_closure('${B}1', date '2027-01-11', date '2027-01-11', 'Yesterday')")" = IN_THE_PAST ] \
@@ -154,22 +161,24 @@ t "knowledge gap report: not on a Tuesday 08:00" "set ztest.now = '2027-01-19 14
 t "knowledge gap report at Monday 14:00Z and 16:00Z: Chicago, then Los Angeles" \
   "set ztest.now = '2027-01-18 14:00+00'; select public.zella_send_gap_reports(); set ztest.now = '2027-01-18 16:00+00'; select public.zella_send_gap_reports(); $NOTE 'knowledge_report'" 123
 # owner notices: 08:00 local
-q "insert into public.sms_messages (business_id, direction, status, created_at) select ('${B}' || n)::uuid, 'outbound', 'failed', timestamp '2027-01-11 12:00' at time zone (array['America/New_York','America/Chicago','America/Los_Angeles'])[n] from generate_series(1, 3) n" > /dev/null
+# each failed text went to its business's own customer (the dispatch destination rule, applied 8 Dec 2026)
+q "insert into public.customers (business_id, first_name, phone) select ('${B}' || n)::uuid, 'Casey', '+1555055' || lpad((100 + n)::text, 4, '0') from generate_series(1, 3) n" > /dev/null
+q "insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at) select c.business_id, c.id, c.phone, 'outbound', 'failed', timestamp '2027-01-11 12:00' at time zone (array['America/New_York','America/Chicago','America/Los_Angeles'])[n] from generate_series(1, 3) n join public.customers c on c.business_id = ('${B}' || n)::uuid and c.phone like '+1555055%'" > /dev/null
 t "failed messages notice (zella_notify_message_failures) at 13:00Z: New York's 08:00 only (was 23:00 EST)" "set ztest.now = '2027-01-12 13:00+00'; select public.zella_notify_message_failures(); $NOTE 'messages_failed'" 1
 t "failed messages notice at 03:00Z (the old daily 04:00 UTC run would be 23:00 EST): nobody" "set ztest.now = '2027-01-13 04:00+00'; select public.zella_notify_message_failures(); $NOTE 'messages_failed'" 1
 t "failed messages notice at 14:00Z and 16:00Z: Chicago, then Los Angeles" \
   "set ztest.now = '2027-01-12 14:00+00'; select public.zella_notify_message_failures(); set ztest.now = '2027-01-12 16:00+00'; select public.zella_notify_message_failures(); $NOTE 'messages_failed'" 123
 # fall back: the 08:00 runs on 6 and 7 Nov 2027 are 25 hours apart; a failure at 08:30 EDT on the 6th is in the 7th's notice
 q "delete from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed';
-   insert into public.sms_messages (business_id, direction, status, created_at) values
-     ('${B}1', 'outbound', 'failed', timestamptz '2027-11-06 12:30+00'), ('${B}1', 'outbound', 'failed', timestamptz '2027-11-06 11:30+00')" > /dev/null
+   insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at) select c.business_id, c.id, c.phone, 'outbound', 'failed', v.t
+     from public.customers c, (values (timestamptz '2027-11-06 12:30+00'), (timestamptz '2027-11-06 11:30+00')) v(t) where c.business_id = '${B}1' and c.phone like '+1555055%'" > /dev/null
 t "failed messages notice, fall-back week: 08:00 EST on 7 Nov counts from 08:00 EDT on the 6th (25 hours): the 08:30 EDT failure is in, the 07:30 EDT one was the 6th's" \
   "set ztest.now = '2027-11-07 13:00+00'; select public.zella_notify_message_failures(); select title from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed'" "1 message could not be sent"
 # the same in a fall-back week already past on the real clock (1 Nov 2026): every bound of the scan follows the
 # business's clock, so the check holds whatever the real date is
 q "delete from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed';
-   insert into public.sms_messages (business_id, direction, status, created_at) values
-     ('${B}1', 'outbound', 'failed', timestamptz '2026-10-31 12:30+00'), ('${B}1', 'outbound', 'failed', timestamptz '2026-10-31 11:30+00')" > /dev/null
+   insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at) select c.business_id, c.id, c.phone, 'outbound', 'failed', v.t
+     from public.customers c, (values (timestamptz '2026-10-31 12:30+00'), (timestamptz '2026-10-31 11:30+00')) v(t) where c.business_id = '${B}1' and c.phone like '+1555055%'" > /dev/null
 t "failed messages notice, fall-back week of 2026 (before the real date): 08:00 EST on 1 Nov counts the 08:30 EDT failure of 31 Oct" \
   "set ztest.now = '2026-11-01 13:00+00'; select public.zella_notify_message_failures(); select title from public.staff_notifications where business_id = '${B}1' and kind = 'messages_failed'" "1 message could not be sent"
 q "update public.businesses set onboarding_status = 'business_info', created_at = now() - interval '10 days' where id in ('${B}1','${B}2','${B}3')" > /dev/null

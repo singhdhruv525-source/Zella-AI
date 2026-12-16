@@ -1,4 +1,4 @@
-// Industry configuration's "Colors and picture" editor: it saves through the database's checked function, offers every
+// Industry configuration's "Picture" editor (colors removed, D-287): it saves through the database's checked function, offers every
 // picture, and the industries list sends each industry's identity.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -15,11 +15,22 @@ test("the editor saves through zella_admin_industry_identity_save, never a direc
   assert.doesNotMatch(editor, /from\("industries"\)/);
 });
 
-test("the editor offers every picture, previews the card and shows contrast", () => {
+test("the editor offers every picture and previews the card", () => {
   assert.match(editor, /ART_KEYS\.map/);
   assert.match(editor, /<IndustrySpaceCard/);
-  assert.match(editor, /contrastRatio\(/);
   assert.equal(ART_KEYS.length, 28);
+});
+
+test("owner, 13 Dec 2026 (D-287): industry colors can't be edited any more, only the picture", async () => {
+  // no color fields, no contrast readout; the stored colors are sent back as they are, so the database keeps them
+  assert.doesNotMatch(editor, /type="color"/);
+  assert.doesNotMatch(editor, /contrast/i);
+  assert.match(editor, /p_identity: \{ \.\.\.saved, art \}/);
+  assert.match(editor, />Picture</);
+  assert.doesNotMatch(editor, /Colors and picture/);
+  const identity = await import("../src/admin/spaces/identity.js");
+  assert.equal(identity.contrastRatio, undefined, "the colour editor's contrast helpers are gone");
+  assert.equal(identity.contrastLabel, undefined);
 });
 
 test("only admins with platform.configure get Save; the page uses the editor", () => {
@@ -36,4 +47,14 @@ test("the editor's key differs from its sibling's, so React never duplicates it"
   const key = (tag) => page.match(new RegExp(`<${tag} key=\\{([^}]*\\})`))?.[1];
   assert.ok(key("IdentityEditor"), "the editor is keyed by industry");
   assert.notEqual(key("IdentityEditor"), key("IndustryRecords"));
+});
+
+test("CodeAnt on #812: the picture follows the saved one until the admin picks another, so a refresh never looks like a change", () => {
+  const ed = readFileSync(new URL("../src/admin/spaces/IdentityEditor.jsx", import.meta.url), "utf8");
+  assert.match(ed, /const \[picked, setPicked\] = useState\(null\);/);
+  assert.match(ed, /const art = picked \?\? saved\.art;/);
+  assert.match(ed, /const changed = picked !== null && picked !== saved\.art;/);
+  assert.match(ed, /onChange=\{\(e\) => setPicked\(e\.target\.value\)\}/);
+  // once saved, the editor follows the saved picture again
+  assert.match(ed, /onSaved\?\.\(r\?\.identity \?\? draft\);\n      setPicked\(null\);/);
 });

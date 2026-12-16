@@ -1,6 +1,12 @@
 -- Undoes sql/zella_american_dates.sql: puts back the four functions exactly as they were. Refuses (ROLLBACK_DRIFT)
 -- when one has changed since. No row is changed (DB-4). Safe to run twice.
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 
 do $$

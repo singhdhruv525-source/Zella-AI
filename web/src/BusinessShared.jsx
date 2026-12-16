@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { Icon } from "./BusinessUI";
+import { EmptyState } from "./ui/EmptyState";
+import { ZellaLoader } from "./ui/ZellaLoader";
 import { humanize } from "./copy/labels";
 import { blockCovers } from "./schedulingLogic";
 import { countWord } from "./lib/format";
@@ -47,14 +48,13 @@ export function Segment({ value, onChange, options, label }) {
   );
 }
 
-export function Empty({ title, icon = "inbox", children }) {
-  return (
-    <div className="ba-empty">
-      {icon && <span className="ba-empty-icon"><Icon name={icon} /></span>}
-      {title && <strong>{title}</strong>}
-      {children}
-    </div>
-  );
+// A "Loading…" title is a wait, not an empty state: the CRM pages pass one while their data is pending.
+// alert: a failed load, announced at once with its retry (the empty state's role becomes alert). An "error" icon
+// means a failed load, so it is an alert unless the page says otherwise.
+// compact by default: the CRM shows its empty states inside panels and cards, so a second bordered card would nest.
+export function Empty({ title, icon = "inbox", children, action, alert = icon === "error", compact = true }) {
+  if (typeof title === "string" && /^loading\b/i.test(title)) return <ZellaLoader label={title.replace(/[.…]+$/, "")} />;
+  return <EmptyState compact={compact} icon={icon} title={title} action={action} alert={alert}>{children}</EmptyState>;
 }
 
 // `plain`: the error already says what didn't load ("Your receptionist's settings didn't load."), so it stands alone.
@@ -155,6 +155,7 @@ const CODES = {
   CAP_ABOVE_PLAN: "That's above your monthly spend cap. Raise your spend cap in Billing and subscription first. Nothing changed.",
   APPROVAL_REQUIRED: "A second owner or admin must approve this first. A request has been sent to them.",
   NOT_CHANGED: "Nothing was changed. Your role may not allow this, or it was removed meanwhile.",
+  PLAN_ENDED: "Your plan's end date has passed, so it can't be continued here. Nothing was changed.",
   // the failed payment stop (sql/zella_payment_stop_writes.sql, D-124)
   PAYMENT_REQUIRED: "The Zella Voice plan payment failed, so nothing can be added or changed until it is paid. Nothing was saved. The owner can pay on the Billing page.",
 };

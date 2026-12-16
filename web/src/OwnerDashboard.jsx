@@ -385,7 +385,7 @@ export default function OwnerDashboard({ onSignOut }) {
       />
     ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
       : label === "Platform operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
-        : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
+        : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
   );
   const sheetRow = bizSheet ? businessList.list?.rows?.find((r) => r.id === bizSheet) : null;
@@ -479,7 +479,12 @@ export default function OwnerDashboard({ onSignOut }) {
           <div className="owner-breadcrumb">
             <span>Platform</span>
             <span>/</span>
-            <strong>{activePage ? (currentItem?.title ?? activePage) : "Page not found"}</strong>
+            {/* a new business being made (approved mock-up): Platform / Businesses / Create a business */}
+            {wizard && !wizard.businessId ? <>
+              <span>Businesses</span>
+              <span>/</span>
+              <strong>Create a business</strong>
+            </> : <strong>{activePage ? (currentItem?.title ?? activePage) : "Page not found"}</strong>}
           </div>
 
           <div className="owner-top-actions">
@@ -595,7 +600,7 @@ export default function OwnerDashboard({ onSignOut }) {
               links={overviewLinks}
             />
           ) : activePage === "Verification" ? (
-            <VerificationDesk onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
+            <VerificationDesk onOpenBusiness={setDetailId} />
           ) : activePage === "Security & abuse" ? (
             <SecurityAbuse permissions={me?.permissions ?? []} onOpenBusiness={setDetailId} />
           ) : activePage === "Audit logs" ? (

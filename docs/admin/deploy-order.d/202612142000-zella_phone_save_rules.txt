@@ -1,0 +1,3 @@
+# Owner, 14 Dec 2026 (D-300): Create Business step 3 checks its phone choices in the database. Deploy together with
+# owner-provision-business (it puts the new refusals in words).
+sql: sql/zella_phone_save_rules.sql

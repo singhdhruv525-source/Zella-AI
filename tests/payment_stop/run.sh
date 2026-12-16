@@ -12,6 +12,8 @@
 # again; drift refused both ways.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paystop}
+# zella_payment_stop is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_payment_stop}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_payment_stop.sql"; RB="$REPO/sql/rollback/zella_payment_stop_rollback.sql"
 fns() { q "select count(*) from pg_proc where oid in (to_regprocedure('public.zella_payment_stop(uuid)'), to_regprocedure('public.zella_payment_stop_note(uuid,text)'))"; }

@@ -76,7 +76,7 @@ export function Branding({ me }) {
     <>
       <LoadState state={state}>{(d) => <BrandingForm initial={d.branding} canEdit={can(me, "platform.configure")} />}</LoadState>
       <Needs title="Themes, accent color, typography, density and dashboard layout aren't adjustable yet"
-        have="Each admin picks Zella Voice, Classic or Glass for themselves under Appearance. A platform wide theme needs its own setting first.">
+        have="Every admin and business sees the one Zella Voice look. A platform wide theme needs its own setting first.">
         These would change the look for every admin and business. Each business's branding stays its own either way.
       </Needs>
       <Needs title="Email branding isn't adjustable yet" have="Emails are plain text with a simple layout.">
