@@ -16,6 +16,7 @@ import { Icon } from "@/Icon";
 import { label } from "./shared";
 import { Details, Facts, Notice, Section, ToDo } from "./kit";
 import { connectionCards, connectionProblems, sectionTodo, wentLive } from "./sectionKit.js";
+import TextingProfileCard from "./TextingProfileCard";
 import NumberOrderPanel from "../wizard/NumberOrderPanel";
 
 // The one definition of connected, answering and live (sql/zella_connection_state.sql, docs/PRODUCT.md §9.1), the same
@@ -94,6 +95,7 @@ export default function PhoneTab({ data, b, setupData, phone, esc, can, business
           numbers={data.numbers?.available && Array.isArray(data.numbers.rows) ? data.numbers.rows : undefined}
           forwarding={phone?.mode === "call_forwarding" || phone?.mode === "existing_number"} />
       </Section>
+      <TextingProfileCard businessId={businessId} business={b} manage={can?.("telephony.manage")} />
       {esc && !connectionCardsShown(data.connections) && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Fallback number, where calls go when the AI receptionist can't take them: {esc.fallback_number || "not set"}.</p>}
 
       {(setupData.integrations || data.integrations.length > 0) && (

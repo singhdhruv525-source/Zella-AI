@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked, replacementFields, capReason } from "./numberOrders";
+import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, orderDoneWords, ordersBlocked, replacementFields, capReason } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
@@ -58,7 +58,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
           tone={dialog.approve ? "danger" : ""} word={dialog.approve ? dialog.decide.e164 : ""} confirmLabel={dialog.approve ? (dialog.decide.kind === "purchase" ? "Approve and buy" : "Approve and release") : "Reject"}
           onClose={() => setDialog(null)} onConfirm={async ({ reason }) => {
             const r = await callOwnerFunction("number_order_decide", { id: dialog.decide.id, approve: dialog.approve, reason, confirm: dialog.decide.e164 });
-            done(dialog.approve ? (r.order?.status === "completed" ? "Done at the provider." : "Recorded. Check the order's status.") : "Order rejected.");
+            done(dialog.approve ? orderDoneWords(r, r.order?.status === "completed" ? "Done at the provider." : "Recorded. Check the order's status.") : "Order rejected.");
           }}>
           <p>Asked by {dialog.decide.requested_by_email ?? "another admin"}: {dialog.decide.request_reason}</p>
           {dialog.approve && (dialog.decide.kind === "purchase"
@@ -85,10 +85,10 @@ function ResolveDialog({ order, onClose, onDone }) {
     <ReasonConfirm title={`Record what the providers show for ${order.e164}`} icon="fact_check" confirmLabel="Record the outcome" onClose={onClose}
       onConfirm={async (reason) => {
         if (!f.outcome) throw new Error("Choose what the provider shows.");
-        await callOwnerFunction("number_order_resolve", { id: order.id, outcome: f.outcome, reason, numberId: f.numberId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null });
-        onDone("Outcome recorded.");
+        const r = await callOwnerFunction("number_order_resolve", { id: order.id, outcome: f.outcome, reason, numberId: f.numberId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null });
+        onDone(orderDoneWords(r, "Outcome recorded."));
       }}>
-      <p>{order.error ?? "The provider's answer never came back."} Nothing is sent to a provider from here.</p>
+      <p>{order.error ?? "The provider's answer never came back."} The order is never sent again from here.{order.kind === "purchase" && order.business_id ? " If the number was bought, this business's messaging profile is then made at Telnyx, or its numbers are put on it." : ""}</p>
       <div className="ao-form">
         <label className="owner-field"><span>What the provider shows</span>
           <select value={f.outcome} onChange={set("outcome")}><option value="">Choose…</option>
