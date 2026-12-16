@@ -1,7 +1,8 @@
 /* Settings workspace, shared by both apps. Colours come from each app's own
    tokens, so the admin keeps Oat & Slate and the CRM keeps its theme. */
 
-.owner-app .zs {
+/* .wiz-sheet: a Create Business side panel (the AI receptionist step's AI model), which opens outside .owner-app */
+.owner-app .zs, .wiz-sheet .zs {
   --zs-surface: var(--bg-surface); --zs-subtle: var(--bg-surface-alt); --zs-border: var(--border-subtle);
   --zs-border-strong: var(--border-strong); --zs-text: var(--text-primary); --zs-text-2: var(--text-secondary);
   --zs-muted: var(--text-muted); --zs-accent: var(--color-primary); --zs-accent-hover: var(--color-primary-hover);

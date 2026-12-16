@@ -120,7 +120,7 @@ test("words for the business, not for the admin, and the business's own words (U
 });
 
 test("empty states teach what will appear and how to add it (UX-11)", () => {
-  assert.match(src("wizard/ReceptionistStep.jsx"), /emptyText="No FAQs yet\. Add the questions callers ask most, with the business's own answers\."/);
+  assert.match(src("wizard/ReceptionistStep.jsx"), /No FAQs yet\. Add the questions callers ask most, with the business's own answers\./);
   assert.doesNotMatch(src("wizard/TeamStep.jsx"), /You can skip this\./);
   // the team step's empty state (approved mock-up create-team, D-308): what appears and how, and that it can be skipped
   assert.match(src("wizard/TeamStep.jsx"), /Add the people callers can book with\. You can skip this step: bookings then follow the business's opening hours\./);

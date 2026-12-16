@@ -64,13 +64,13 @@ import { RESUME_AT, WIZARD_STEPS, resumeKey, sameStep, visibleSteps } from "./wi
 
 test("the wizard's steps follow the journey order", () => {
   assert.deepEqual(WIZARD_STEPS.map((s) => s.key),
-    ["business", "owner", "integrations", "receptionist", "operations", "team", "automations", "crm", "plan", "addons", "locations", "review"]);
+    ["business", "plan", "owner", "integrations", "texting", "connections", "receptionist", "operations", "team", "automations", "crm", "addons", "locations", "review"]);
 });
 
 test("Locations is a step only when the server says the business can have more than one location", () => {
-  assert.deepEqual(visibleSteps(WIZARD_STEPS).map((s) => s.key).slice(-3), ["plan", "addons", "review"]);
+  assert.deepEqual(visibleSteps(WIZARD_STEPS).map((s) => s.key).slice(-3), ["crm", "addons", "review"]);
   assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: false }).some((s) => s.key === "locations"), false);
-  assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: true }).map((s) => s.key).slice(-4), ["plan", "addons", "locations", "review"]);
+  assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: true }).map((s) => s.key).slice(-4), ["crm", "addons", "locations", "review"]);
 });
 
 test("when Locations comes or goes, the step on screen stays the same step, and never points past the end", () => {
@@ -115,7 +115,7 @@ test("a draft reopens at the first step not done yet, in the journey order", () 
 
 test("the list's next step from status alone follows the journey order where the status settles it", () => {
   assert.equal(RESUME_AT.started, "business");
-  assert.equal(RESUME_AT.business_info, "owner");
+  assert.equal(RESUME_AT.business_info, "plan", "Plan comes right after Business (D-311)");
   for (const s of ["owner_setup", "industry_setup", "ai_setup"]) assert.equal(RESUME_AT[s], "integrations", s);
   assert.equal(RESUME_AT.communications_setup, "receptionist", "ambiguous: the earlier of the two flows' next steps");
   assert.equal(RESUME_AT.automation_setup, "crm");
@@ -204,18 +204,20 @@ test("savedResume: the first step not saved in the journey order, from the marke
   const at = (status, savedSteps = {}, extra = {}) => savedResume(WIZARD_STEPS, { status, savedSteps, ...extra });
   assert.equal(at("started"), "business");
   // the draft of the review: Business, Owner, Phone and AI receptionist saved, the ladder stuck at communications_setup
-  assert.equal(at("communications_setup", { business: "t", owner: "t", integrations: "t", receptionist: "t" }), "operations");
+  // the plan comes right after Business (D-311): a draft without a saved plan reopens there
+  assert.equal(at("communications_setup", { business: "t", owner: "t", integrations: "t", receptionist: "t" }), "plan");
+  assert.equal(at("communications_setup", { business: "t", owner: "t", integrations: "t", receptionist: "t" }, { planSaved: true }), "operations");
   // optional steps (Phone, Team, CRM) can wait
-  assert.equal(at("ai_setup", { business: "t", owner: "t", receptionist: "t", operations: "t" }), "automations");
+  assert.equal(at("ai_setup", { business: "t", owner: "t", receptionist: "t", operations: "t" }, { planSaved: true }), "automations");
   // the plan is saved or not by its own record
   const all = { business: "t", owner: "t", integrations: "t", receptionist: "t", operations: "t", team: "t", automations: "t", crm: "t" };
   assert.equal(at("automation_setup", all), "plan");
   assert.equal(at("automation_setup", all, { planSaved: true }), "review");
   // an older draft (no markers): the ladder in the older order says what was saved
-  assert.equal(at("ai_setup"), "automations", "Phone is optional, so it can wait as the wizard lets it");
-  assert.equal(at("communications_setup", {}, {}), "automations");
+  assert.equal(at("ai_setup", {}, { planSaved: true }), "automations", "Phone is optional, so it can wait as the wizard lets it");
+  assert.equal(at("communications_setup", {}, { planSaved: true }), "automations");
   // a first marker that kept an older ladder: what that ladder said stays saved
-  assert.equal(at("communications_setup", { integrations: "t" }, { savedFrom: "ai_setup" }), "automations");
+  assert.equal(at("communications_setup", { integrations: "t" }, { savedFrom: "ai_setup", planSaved: true }), "automations");
   // a live receptionist update not confirmed yet reopens that step
   assert.equal(at("automation_setup", all, { planSaved: true, pending: { receptionist: "t" } }), "receptionist");
   assert.equal(at("automation_setup", all, { planSaved: true, pending: { integrations: "t" } }), "integrations", "even an optional step");
