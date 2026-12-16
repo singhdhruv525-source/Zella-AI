@@ -7,10 +7,12 @@ const count = (v) => Number(v).toLocaleString("en-US");
 const isNum = (v) => Number.isFinite(Number(v)) && v !== null && v !== "";
 const price = (c) => moneyText(c, "USD").replace(/\.0+$/, "");
 const plural = (n, one, many) => `${count(n)} ${Number(n) === 1 ? one : many}`;
-// an extra one's terms: its price beside it (the owner's billing words, 4 Dec 2026: "/month" beside a price)
+// an extra one's terms: its price beside it (the owner's billing words, 4 Dec 2026: "/month" beside a price), and the
+// most a business may add when the price list states one (CodeAnt on #848: Core adds up to 2 more numbers)
 function extra(x, noun) {
   if (!x) return "";
-  if (x.availability === "price" && isNum(x.price_cents)) return Number(x.price_cents) === 0 ? ` More ${noun}: no charge.` : ` More ${noun}: ${price(x.price_cents)}/month each.`;
+  const most = isNum(x.max_quantity) && Number(x.max_quantity) > 0 ? `, up to ${count(x.max_quantity)} more` : "";
+  if (x.availability === "price" && isNum(x.price_cents)) return Number(x.price_cents) === 0 ? ` More ${noun}: no charge${most}.` : ` More ${noun}: ${price(x.price_cents)}/month each${most}.`;
   if (x.availability === "not_available") return ` No more ${noun} on this plan.`;
   return "";
 }
@@ -36,7 +38,8 @@ export function nextStepRows(plan) {
   const other = packs.find((p) => /^industry_/.test(p.code) && p.inclusion === "if_own_industry" && isNum(p.price_cents));
   const industry = packs.some((p) => /^industry_/.test(p.code) && p.inclusion === "included") ? "Every industry pack."
     : packs.some((p) => p.inclusion === "if_own_industry") ? `The business's own industry pack${other ? `, another industry's pack ${price(other.price_cents)}/month` : ""}.` : "";
-  const auto = [isNum(plan.automation_runs) ? `Up to ${count(plan.automation_runs)} runs per month.` : "",
+  const runs = plan.automation_runs_unlimited === true ? "Unlimited runs." : isNum(plan.automation_runs) ? `Up to ${count(plan.automation_runs)} runs per month.` : "";
+  const auto = [runs,
     has.length ? `Included: ${has.join(", ")}.` : "", industry, add.length ? `Add-ons: ${add.join(", ")}.` : ""].filter(Boolean).join(" ");
   if (auto) rows.push(["bolt", "Automations", auto]);
   return rows;

@@ -6,10 +6,12 @@
 #     Win back; any plan switches on an automation in no pack; a business with no plan switches on a paid pack's; the
 #     setup save takes a timing that isn't offered (these checks must fail);
 #   - after it, each is refused (AUTOMATION_NOT_IN_PLAN with the automation's name, AUTOMATION_SETTING_INVALID with its
-#     kind), saving nothing; the step's read says what the plan includes;
+#     kind), saving nothing, and so is moving an automation that is on to a business whose plan excludes it; the step's
+#     read says what the plan includes;
+#   - a business still on an older price list is checked by that list's packs, not the current one's;
 #   - Essentials on Core, a pack Nova includes, a paid pack chosen as an add-on on Core, the business's own industry
-#     automation on Core, an automation already on, and the usual setup save all still work; the industry defaults on
-#     Core add a pack's automation switched off instead of failing;
+#     automation on Core, an automation already on, and the usual setup save all still work; the industry automations
+#     and the industry defaults on Core add a pack's automation switched off instead of failing;
 #   - applies twice; the rollback restores every replaced function exactly, drops the rest and runs twice.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
@@ -34,13 +36,13 @@ q "insert into auth.users (id, email, invited_at) values ('${U}1', 'ops@automati
    insert into public.profiles (id) values ('${U}1') on conflict do nothing" > /dev/null || { echo "FAIL users"; ZCLAIM_STATUS=1; exit 1; }
 CTX="'{\"ip\":\"203.0.113.7\",\"user_agent\":\"automation-plans-test\"}'::jsonb"
 n=0
-biz() {   # name, industry slug, tier or "" for no plan
+biz() {   # name, industry slug, tier or "" for no plan, price list version (v11 when left out)
   local b; n=$((n + 1))
   b=$(q "insert into public.businesses (name, industry_id, onboarding_status, timezone) values ('$1', (select id from public.industries where slug = '$2'), 'business_info', 'America/Chicago') returning id" | head -1)
   [[ "$b" =~ ^[0-9a-f-]{36}$ ]] || { echo "FAIL setup: business $1 ($b)"; ZCLAIM_STATUS=1; exit 1; }
   if [ -n "$3" ]; then
     q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash, catalog_version)
-       values ('$b', 1, '$3', 'monthly', 23900, 0, 300, 500, 1000, 3, 1, 1, array['en'], 'automation-plan-test-$n', 'x', 'v11')" > /dev/null || { echo "FAIL setup: plan $1"; ZCLAIM_STATUS=1; exit 1; }
+       values ('$b', 1, '$3', 'monthly', 23900, 0, 300, 500, 1000, 3, 1, 1, array['en'], 'automation-plan-test-$n', 'x', '${4:-v11}')" > /dev/null || { echo "FAIL setup: plan $1"; ZCLAIM_STATUS=1; exit 1; }
   fi
   echo "$b"
 }
@@ -49,6 +51,19 @@ NOVA=$(biz "Example Nova Salon" beauty-salon nova) || exit 1
 ADDON=$(biz "Example Core Salon With Pack" beauty-salon core) || exit 1
 NOPLAN=$(biz "Example Unplanned Salon" beauty-salon "") || exit 1
 HVAC=$(biz "Example Core Heating" hvac core) || exit 1
+# CodeAnt on #846 (4942474781): an older price list (test data, never current) where Aftercare check-in is in Essentials,
+# for a Core business still on it; v11 puts it in Follow-up Plus, paid on Core (written with triggers off: a price list's
+# rows are frozen once it is no longer a draft)
+zout=$(q "set session_replication_role = replica;
+   insert into public.pricing_catalog_versions (version, is_current, status, based_on, superseded_at, note) values ('v846', false, 'superseded', 'v11', now(), 'automation plan test');
+   insert into public.pricing_plans select (jsonb_populate_record(null::public.pricing_plans, to_jsonb(x) || '{\"catalog_version\":\"v846\"}')).* from public.pricing_plans x where catalog_version = 'v11';
+   insert into public.pricing_addons select (jsonb_populate_record(null::public.pricing_addons, to_jsonb(x) || '{\"catalog_version\":\"v846\"}')).* from public.pricing_addons x where catalog_version = 'v11';
+   insert into public.pricing_automation_packs select (jsonb_populate_record(null::public.pricing_automation_packs, to_jsonb(x) || '{\"catalog_version\":\"v846\"}')).* from public.pricing_automation_packs x where catalog_version = 'v11';
+   insert into public.pricing_automation_pack_plans select (jsonb_populate_record(null::public.pricing_automation_pack_plans, to_jsonb(x) || '{\"catalog_version\":\"v846\"}')).* from public.pricing_automation_pack_plans x where catalog_version = 'v11';
+   insert into public.pricing_automations select (jsonb_populate_record(null::public.pricing_automations, to_jsonb(x) || jsonb_build_object('catalog_version', 'v846',
+     'pack_code', case when lower(replace(x.name, '-', ' ')) = 'aftercare check in' then 'essentials' else x.pack_code end))).* from public.pricing_automations x where catalog_version = 'v11'") \
+  || { echo "FAIL setup: older price list: $zout"; ZCLAIM_STATUS=1; exit 1; }
+OLDLIST=$(biz "Example Core Salon On An Older List" beauty-salon core v846) || exit 1
 # the salon's industry seed rows the isolated copy doesn't carry (production has them: industry_crm_presets, presets)
 q "insert into public.industry_crm_presets (key, match, config) values ('beauty_salon', array['beautysalon'], '{}') on conflict do nothing;
    insert into public.industry_automation_presets (industry_key, name, description, trigger_type, trigger_config)
@@ -80,6 +95,9 @@ refusals() {   # each must FAIL before the file and PASS after it
   # CodeAnt on #846: an automation that is on and is retyped into a pack the plan doesn't include is refused
   chk "$1: retyping an automation that is on into AI call-back on Core is refused" \
     "$(run "insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions, conditions) values ('$CORE', 'Appointment reminders', 'appointment_reminder', 'paused', '{}', '[]', '{}'); update public.automations set trigger_type = 'new_lead_callback' where business_id = '$CORE' and trigger_type = 'appointment_reminder'")" "AUTOMATION_NOT_IN_PLAN"
+  # CodeAnt on #846 (4942176969): an automation that is on can't be moved to a business whose plan excludes its pack
+  chk "$1: moving a Follow-up Plus automation that is on from Nova to Core is refused" \
+    "$(run "insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions, conditions) values ('$NOVA', 'Aftercare check-in', 'appointment_followup', 'paused', '{}', '[]', '{}'); update public.automations set business_id = '$CORE' where business_id = '$NOVA' and name = 'Aftercare check-in'")" "AUTOMATION_NOT_IN_PLAN"
   clear
   chk "$1: the setup save refuses AI call-back on Core" "$(save "$CORE" "$(std new_lead_callback true '{"minutes_after":5,"notify_via":"both"}')")" "AUTOMATION_NOT_IN_PLAN"
   chk "$1: and saves nothing" "$(saved_on "$CORE")" "1"
@@ -99,6 +117,8 @@ keeps() {   # must PASS before and after
   q "set session_replication_role = replica; insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions, conditions) values ('$CORE', 'Lead reactivation', 'lead_reactivation', 'active', '{}', '[]', '{}')" > /dev/null
   chk "$1: the setup save keeps a Win back automation already on, renamed, on Core" \
     "$(save "$CORE" "$(std lead_reactivation true '{"days_inactive":90,"notify_via":"both"}')")$(q "select status <> 'disabled' from public.automations where business_id = '$CORE' and trigger_type = 'lead_reactivation'")" "writtent"
+  # CodeAnt on #846 (4942474781): the pack is read from the price list the business's plan was saved with, not the current one
+  chk "$1: Core on an older price list switches on Aftercare check-in, in that list's Essentials" "$(on "$OLDLIST" 'Aftercare check-in' appointment_followup)" "written"
   chk "$1: applying the industry automations on Core works" "$(run "select public.zella_apply_industry_automations('$CORE')")" "written"
   clear
 }
@@ -116,6 +136,15 @@ refusals after
 keeps after
 run "select public.zella_apply_industry_automations('$CORE')" > /dev/null
 chk "after: the industry defaults add a pack's automation switched off on Core" "$(q "select status from public.automations where business_id = '$CORE' and name = 'Long gap check in' limit 1")" "disabled"
+# CodeAnt on #846 (nitpick, run.sh:117): the industry defaults (zella_apply_industry_defaults, replaced too) add a default
+# the plan doesn't include switched off, and one it includes paused, on Core
+q "insert into public.industry_automation_defaults (industry_id, trigger_type, enabled, config)
+   select id, k, true, '{}' from public.industries, unnest(array['appointment_reminder', 'lead_reactivation']) k where slug = 'beauty-salon'
+   on conflict (industry_id, trigger_type) do update set enabled = true" > /dev/null
+q "delete from public.automations where business_id = '$CORE' and trigger_type in ('appointment_reminder', 'lead_reactivation')" > /dev/null
+chk "after: the industry defaults on Core run" "$(run "select public.zella_apply_industry_defaults('$CORE')")" "written"
+chk "after: and add Win back switched off and the reminder paused" \
+  "$(q "select string_agg(trigger_type || '=' || status, ',' order by trigger_type) from public.automations where business_id = '$CORE' and trigger_type in ('appointment_reminder', 'lead_reactivation')")" "appointment_reminder=paused,lead_reactivation=disabled"
 chk "after: the step's read says Core doesn't include Follow-up Plus, at \$19" \
   "$(q "select p ->> 'included' || ',' || (p ->> 'priceCents') from jsonb_array_elements(public.zella_setup_automation_plan('${U}1', '$CORE') -> 'packs') p where p ->> 'code' = 'follow_up_plus'")" "false,1900"
 chk "after: and call recordings at \$19 on Core" "$(q "select public.zella_setup_automation_plan('${U}1', '$CORE') #>> '{recordings,priceCents}'")" "1900"

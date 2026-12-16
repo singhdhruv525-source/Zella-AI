@@ -9,9 +9,9 @@
 --     name, ignoring case and spaces at the ends), with the service's place in the list (from 0) in the error's detail;
 --     HOURS_CLOSE_BEFORE_OPEN (a time range that closes at or before it opens), with the weekday (0 Sunday) in the
 --     detail; INVALID_INPUT (a weekday outside 0 to 6, or services that aren't a list); ABOUT_TOO_LONG (a description
---     of the business over 3000 characters); BOOKING_INVALID (a booking choice outside what the step offers: usual length
---     5 to 480 minutes, gap 0 to 120, shortest notice 0 to 168 hours, book up to 1 to 365 days, arrival window 0, 60,
---     120, 180 or 240 minutes). The hours' own rules (at most 3 a day, no overlap) stay in zella_replace_business_hours.
+--     of the business over 3000 characters); BOOKING_INVALID (a booking choice the step doesn't offer, or not a number:
+--     usual length 15, 30, 45, 60, 90 or 120 minutes; gap 0, 5, 10, 15 or 30 minutes; shortest notice 0, 1, 2, 4, 24 or
+--     48 hours; book up to 7, 14, 30, 60, 90 or 180 days; arrival window 0, 60, 120, 180 or 240 minutes). The hours' own rules (at most 3 a day, no overlap) stay in zella_replace_business_hours.
 --     Everything else is unchanged.
 -- Who can do what after it: unchanged. The save stays server only (an admin with businesses.manage); the rule function
 -- is callable by the server only. Production, read only, 16 Dec 2026: the save is the version this file was written
@@ -35,7 +35,7 @@ do $$ begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_replace_business_hours(uuid, jsonb)') is null then raise exception 'VERSION_MISMATCH: zella_replace_business_hours is missing'; end if;
   if to_regprocedure('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('e45c1bba3ccbbe1776b94e8d72c39a92', '5c1837beb01f98945fcf9b46531abc66') then
+     or md5(pg_get_functiondef('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('e45c1bba3ccbbe1776b94e8d72c39a92', '16462d142966d30482b779f6c609fe60') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_operations is missing or not the version this file was written against';
   end if;
   if to_regprocedure('public.zella_service_problem(jsonb)') is not null
@@ -98,10 +98,13 @@ begin
   end loop;
   if length(coalesce(p_input ->> 'about', '')) > 3000 then raise exception 'ABOUT_TOO_LONG'; end if;
   if v_booking is not null and not (
-       coalesce(v_booking ->> 'default_minutes', '') ~ '^\d{1,3}$' and (v_booking ->> 'default_minutes')::int between 5 and 480
-       and coalesce(v_booking ->> 'buffer_minutes', '') ~ '^\d{1,3}$' and (v_booking ->> 'buffer_minutes')::int between 0 and 120
-       and coalesce(v_booking ->> 'min_notice_hours', '') ~ '^\d{1,3}$' and (v_booking ->> 'min_notice_hours')::int between 0 and 168
-       and coalesce(v_booking ->> 'max_days_ahead', '') ~ '^\d{1,3}$' and (v_booking ->> 'max_days_ahead')::int between 1 and 365
+       -- exactly the step's choices (web/src/onboardingConfig.js LENGTHS and ARRIVAL_WINDOW_OPTIONS, hoursSummary.js),
+       -- each a JSON number
+       jsonb_typeof(v_booking -> 'default_minutes') = 'number' and v_booking ->> 'default_minutes' in ('15', '30', '45', '60', '90', '120')
+       and jsonb_typeof(v_booking -> 'buffer_minutes') = 'number' and v_booking ->> 'buffer_minutes' in ('0', '5', '10', '15', '30')
+       and jsonb_typeof(v_booking -> 'min_notice_hours') = 'number' and v_booking ->> 'min_notice_hours' in ('0', '1', '2', '4', '24', '48')
+       and jsonb_typeof(v_booking -> 'max_days_ahead') = 'number' and v_booking ->> 'max_days_ahead' in ('7', '14', '30', '60', '90', '180')
+       and coalesce(jsonb_typeof(v_booking -> 'arrival_window_minutes'), 'number') = 'number'
        and coalesce(v_booking ->> 'arrival_window_minutes', '0') in ('0', '60', '120', '180', '240')) then
     raise exception 'BOOKING_INVALID';
   end if;
@@ -136,7 +139,7 @@ end $function$;
 
 -- each function is now exactly this file's (the save's grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '5c1837beb01f98945fcf9b46531abc66'
+  if md5(pg_get_functiondef('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '16462d142966d30482b779f6c609fe60'
      or md5(pg_get_functiondef('public.zella_service_problem(jsonb)'::regprocedure)) <> '16d81728f51e71f70616b180fc72aee6' then
     raise exception 'VERSION_MISMATCH: the hours and services rules are not this file''s after applying it';
   end if;

@@ -69,3 +69,20 @@ export function problemRows(value, details = [], { showErrors = false, refused =
   if (refused && Number.isInteger(refused.service)) rows.add("services");
   return rows;
 }
+
+// The step's saved industry answers back into its controls: a select answer is saved as its words ("Both"), so it is
+// read back as its option's key ("both"); words no option has, and every other answer, stay as saved (CodeAnt on #852).
+export function detailsFromSaved(saved, fields) {
+  return Object.fromEntries((saved ?? []).map((d) => {
+    const field = (fields ?? []).find((f) => f.key === d.key);
+    if (field?.type !== "select") return [d.key, d.value];
+    const option = field.options.find(([k, word]) => k === d.value || word === d.value);
+    return [d.key, option ? option[0] : d.value];
+  }));
+}
+
+// a day's time range said apart from the others, for each time's own name: the first, then after each break
+export function rangeWords(day, i) {
+  const after = i === 0 ? "" : i === 1 ? " after the break" : " after the second break";
+  return [`${day} opens${after}`, `${day} closes${after}`];
+}
