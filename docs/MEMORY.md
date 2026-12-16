@@ -1047,15 +1047,18 @@ most often needed:
   anyone who can't sign up themselves, are created by the Zella Voice team in the admin panel, which sends an invite
   link. On a phone the link first asks them to download the Zella Voice app (or opens it when installed); on a computer
   it finishes setup on the web, same steps, and offers the app too. Steps: set password, verify documents, review the
-  plan, pay (while payments are live), then the dashboard. The app is for every business; smaller businesses don't need
-  the web CRM, whose dashboard is mainly for bigger businesses (Custom and larger). Open: whether smaller plans are
-  blocked from the web CRM or simply not pointed to it (D-77). REQ-LC-03, REQ-MOB-01a.
+  plan, pay (while payments are live), then the dashboard. The app is for every business. Which plans get the web CRM
+  is no longer open: D-77 (4 Dec 2026) gave it to Apex and Custom only, and D-278 (10 Dec 2026) adds Nova, so only
+  Core is app only. REQ-LC-03, REQ-MOB-01a.
+- **Nova gets the web CRM (owner, 10 Dec 2026, reconfirmed 15 Dec 2026, D-278):** Nova, Apex and Custom get the web CRM and the app; only Core is
+  app only. This replaces the D-77 rule below for Nova. The gate is built, not applied (D-307, option 3): the server decides it and the web
+  client refuses Core; the server does not yet enforce it on other clients, so production is unchanged.
 - **Web CRM by plan (owner, 4 Dec 2026; closes D-77):** the web CRM dashboard is only for Apex and Custom businesses,
   which can also use the app; Core and Nova are app only and are blocked from the web CRM by the server and the
   database, not just hidden (`UX-3`, `NN-6`). On a computer the invite link finishes setup on the web, then Apex and
   Custom land on the web dashboard and Core and Nova are pointed to the app. Build follow-up: a plan capability (for
-  example `web_crm`) checked on the server. Open: when web access ends on a downgrade from Apex to Nova (D-78); data
-  stays.
+  example `web_crm`) checked on the server. Open: when web access ends on a downgrade (D-78; since D-278 on 10 Dec
+  2026, a downgrade to Core, as Nova keeps the web CRM); data stays.
 - **D-79, who approves (owner, 4 Dec 2026):** Custom prices, plan-fee discounts and turning on a trial are approved
   by an approver: either of the two Zella Voice owners or an admin an owner chose (`approvals.decide`; trials also need
   `billing.manage`), never for their own request. Both owners are approvers (D-80); the built code recognises the partner
