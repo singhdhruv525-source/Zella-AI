@@ -236,6 +236,7 @@ GROUPS = [
         "integrations": "A business's connected integrations and their status.",
         "integration_secrets": "References to secrets for integrations (values in Vault).",
         "provider_health": "Latest health check per provider.",
+        "provider_bills": "The monthly bill a Zella Voice owner typed in for an outside service whose cost Zella Voice doesn't track, one per service and month (server only; set and read by the two owners, audited).",
     }),
     ("Locations (sql/zella_location*.sql)", {
         "locations": "A business's locations: one main named after it, more within its plan; status setting up, live, paused or closed.",
