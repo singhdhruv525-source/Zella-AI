@@ -29,7 +29,6 @@ export const PROVIDERS = [
       { title: "Phone numbers", detail: "Search, ask to buy, approve and release numbers.", path: "/ai-phone/numbers" },
       { title: "Texting", detail: "Each business's messaging profile and texting registration.", path: "/messaging" },
       { title: "Switches", detail: "Texts and number orders are turned on and off here.", path: "/ai-phone/switches" },
-      { title: "Costs and errors", detail: "Voice costs, rates and Telnyx's own error log.", path: "/ai-phone/providers" },
     ] },
   { key: "vapi", icon: "support_agent", name: "Vapi", what: "The AI receptionist on every call",
     keys: [["VAPI_API_KEY", "Vapi key"]], health: "vapi", switches: ["calls_live"],
@@ -37,7 +36,6 @@ export const PROVIDERS = [
       { title: "AI receptionists", detail: "Each business's AI receptionist and its sync.", path: "/ai-phone/receptionists" },
       { title: "Calls", detail: "Every call the AI receptionist answered.", path: "/ai-phone/calls" },
       { title: "Switches", detail: "Calls are turned on and off here.", path: "/ai-phone/switches" },
-      { title: "Costs and errors", detail: "Voice costs, rates and Vapi's own error log.", path: "/ai-phone/providers" },
     ] },
   { key: "deepgram", kind: "vapi", icon: "hearing", name: "Deepgram", what: "Speech to text on every call, through Vapi",
     keys: [], health: null, switches: [],
@@ -85,6 +83,9 @@ export const PROVIDERS = [
   { key: "shopify", kind: "business", icon: "storefront", name: "Shopify", what: "Each business's store orders, read only",
     keys: [], health: null, switches: [],
     controls: [{ title: "Integrations", detail: "Each business's connected store.", path: "/integrations" }] },
+  { key: "persona", kind: "unused", icon: "badge", name: "Persona", what: "Owners' ID checks",
+    keys: [], health: null, switches: [],
+    controls: [{ title: "Verification", detail: "Where ID documents are checked by hand today.", path: "/verification" }] },
 ].map((p) => ({ kind: "keys", ...p }));
 
 // Where a key Zella Voice can't see is kept, in words.
@@ -92,6 +93,8 @@ const ELSEWHERE = {
   n8n: ["Kept in n8n", "Its key is kept in n8n, which Zella Voice can't read. Check it in n8n's Credentials"],
   vapi: ["Set in Vapi", "Chosen inside Vapi for calls, which Zella Voice can't read. Check it in Vapi"],
   business: ["Each business", "Each business connects its own. See them in Integrations"],
+  // built but switched off: the identity webhook answers not enabled until the owner chooses a provider
+  unused: ["Not in use yet", "ID documents are checked by hand in Verification. The Persona connection is built and switched off"],
 };
 export const ELSEWHERE_WORDS = new Set(Object.values(ELSEWHERE).map(([w]) => w));
 
@@ -104,7 +107,15 @@ export const SWITCH_WORDS = {
 const listJoin = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 // One provider's row: status, tone, what needs the owner, keys, health and switches in words.
-export function providerRow(p, { checklist, health, healthFailed = false, settings } = {}) {
+export function providerRow(p, reads = {}) {
+  const row = baseRow(p, reads);
+  // an open alert about the service (the database raises one when it fails twice in a row) needs the owner
+  const open = providerAlerts(p.key, reads.alerts).rows;
+  if (!open.length) return row;
+  return { ...row, status: "Needs attention", tone: "warning", needsYou: true, needs: open[0].title + (open[0].detail ? `: ${String(open[0].detail).slice(0, 120)}` : "") };
+}
+
+function baseRow(p, { checklist, health, healthFailed = false, settings } = {}) {
   const secrets = Array.isArray(checklist?.secrets) ? checklist.secrets : null;
   const switches = Array.isArray(checklist?.switches) ? checklist.switches : [];
   const keys = p.keys.map(([key, label]) => {
@@ -283,4 +294,16 @@ export function historyWords(action) {
   const tail = String(action ?? "").split(".").slice(1).join(" ") || String(action ?? "");
   const w = tail.replace(/_/g, " ").replace(/\s+/g, " ").trim();
   return w ? w.charAt(0).toUpperCase() + w.slice(1) : "A change";
+}
+
+// ---------- open alerts (alerts_list, status open) ----------
+// The database names a service in an alert's title with initcap ("Telnyx is not responding", "Elevenlabs ..."), so a
+// title is matched on the service's name or its key, ignoring case. alerts_list gives 25 at most: more is said as partial.
+export function providerAlerts(key, data) {
+  const p = PROVIDERS.find((x) => x.key === key);
+  if (!data || !Array.isArray(data.rows)) return { state: "unavailable", rows: [], partial: false };
+  const names = [p?.name, p?.health, key].filter(Boolean).map((n) => String(n).toLowerCase());
+  const rows = data.rows.filter((a) => a.status === "open" && names.some((n) => String(a.title ?? "").toLowerCase().startsWith(n)))
+    .sort((a, b) => String(b.last_seen_at ?? "").localeCompare(String(a.last_seen_at ?? "")));
+  return { state: "ok", rows, partial: Number(data.total) > data.rows.length };
 }

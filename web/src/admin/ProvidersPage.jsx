@@ -19,7 +19,8 @@ import { rpc } from "./adminOps.jsx";
 import { useRead } from "./aiphone/useRead";
 import { navigate } from "../router";
 import { formatDateTime } from "../ownerFormat.js";
-import { costWords, historyWords, providerFromPath, providerPath, providerRow, providerRows, providerSummary, usageFacts, workflowRows } from "./providers.js";
+import { ErrorLog, VoicePrices, VoiceUse } from "./ProvidersVoice.jsx";
+import { costWords, historyWords, providerAlerts, providerFromPath, providerPath, providerRow, providerRows, providerSummary, usageFacts, workflowRows } from "./providers.js";
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
 const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString(); };
@@ -43,9 +44,11 @@ function useProviderReads() {
   const [checking, setChecking] = useState(false);
   const [checkNote, setCheckNote] = useState("");
   const n8n = useRead(() => callOwnerFunction("n8n_status"), []);
-  const reads = { checklist: checklist.data, health: health.data, healthFailed: !health.data && !health.loading, settings: settings.data };
+  // open alerts (the database raises one when a service fails twice in a row)
+  const alerts = useRead(() => callOwnerFunction("alerts_list", { status: "open" }), []);
+  const reads = { checklist: checklist.data, health: health.data, healthFailed: !health.data && !health.loading, settings: settings.data, alerts: alerts.data };
   const loading = checklist.loading && !checklist.data;
-  const readAll = () => { checklist.reload(); health.reload(); usage.reload(); settings.reload(); usageCounts.reload(); n8n.reload(); costs.reload(); bills.reload(); };
+  const readAll = () => { checklist.reload(); health.reload(); usage.reload(); settings.reload(); usageCounts.reload(); n8n.reload(); costs.reload(); bills.reload(); alerts.reload(); };
   const reload = async () => {
     setChecking(true); setCheckNote("");
     try {
@@ -57,7 +60,7 @@ function useProviderReads() {
     } finally { setChecking(false); readAll(); }
   };
   const money = { costs: costs.data, costsRefused: costs.status === "refused", bills: bills.data };
-  return { checklist, usage, usageCounts, n8n, reads, loading, reload, checking, checkNote, money, bills, readAll };
+  return { checklist, usage, usageCounts, n8n, alerts, reads, loading, reload, checking, checkNote, money, bills, readAll };
 }
 
 function Tile({ label, value, loading }) {
@@ -83,7 +86,8 @@ function ReadFailed({ onRetry }) {
 }
 
 function ProviderList() {
-  const { checklist, usage, usageCounts, reads, loading, reload, checking, checkNote, money } = useProviderReads();
+  const { checklist, usage, usageCounts, alerts, reads, loading, reload, checking, checkNote, money } = useProviderReads();
+  const alertCount = (key) => providerAlerts(key, alerts.data).rows.length;
   const rows = providerRows(reads);
   // a service each business connects shows how many have, from Zella Voice's own records
   const countLine = (r) => (r.kind === "business" || r.key === "google" || r.key === "microsoft" || r.key === "meta")
@@ -111,7 +115,7 @@ function ProviderList() {
         <CardHeader className="tw:gap-3 tw:border-b tw:px-6 tw:py-4">
           <div className="tw:flex tw:flex-col tw:gap-1">
             <H2>Services</H2>
-            <CardDescription>{rows.length} outside services. {sum.elsewhere} of them are set up in n8n, in Vapi or by each business, so Zella Voice can't check their keys.</CardDescription>
+            <CardDescription>{rows.length} outside services. {sum.elsewhere} of them are set up in n8n, in Vapi or by each business, or not in use yet, so they aren't counted above.</CardDescription>
           </div>
           <InputGroup className="tw:max-w-sm">
             <InputGroupAddon><Icon name="search" size="sm" /></InputGroupAddon>
@@ -138,6 +142,7 @@ function ProviderList() {
               <div className="tw:flex tw:w-56 tw:flex-col tw:items-start tw:gap-1">
                 {loading ? <Skeleton className="tw:h-5 tw:w-24" /> : <StatusBadge tone={r.tone}>{r.status}</StatusBadge>}
                 {!loading && r.needs && <span className="tw:text-sm tw:text-muted-foreground">{r.needs}</span>}
+                {!loading && alertCount(r.key) > 0 && <StatusBadge tone="danger">{alertCount(r.key) === 1 ? "1 open alert" : `${alertCount(r.key)} open alerts`}</StatusBadge>}
                 {!loading && countLine(r) && <span className="tw:text-sm tw:text-muted-foreground">{countLine(r)}</span>}
               </div>
               <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" aria-label={`Open ${r.name}`} onClick={() => navigate(providerPath(r.key))}>Open</Button>
@@ -224,8 +229,25 @@ function n8nSummary(n8n) {
   return `${w.length} workflows: ${on} on, ${w.length - on} off${failed ? `, ${failed} whose last run failed` : ""}`;
 }
 
-function ProviderDetail({ p }) {
-  const { checklist, usage, usageCounts, n8n, reads, loading, reload, checking, checkNote, money, bills, readAll } = useProviderReads();
+function OpenAlerts({ p, alerts }) {
+  const a = providerAlerts(p.key, alerts.data);
+  if (alerts.status === "loading" || (a.state === "ok" && !a.rows.length && !a.partial)) return null;
+  return (
+    <Alert variant={a.rows.length ? "destructive" : "default"}>
+      <Icon name={a.rows.length ? "error" : "info"} size="sm" />
+      <AlertTitle>{a.state !== "ok" ? "Open alerts couldn't be read" : a.rows.length ? `${a.rows.length === 1 ? "1 open alert" : `${a.rows.length} open alerts`} for ${p.name}` : "Some alerts weren't read"}</AlertTitle>
+      <AlertDescription>
+        {a.rows.map((x) => <p key={x.id} className="tw:m-0">{x.title}{x.detail ? `: ${x.detail}` : ""}{x.last_seen_at ? `. Last seen ${formatDateTime(x.last_seen_at)}.` : "."}</p>)}
+        {a.partial && <p className="tw:m-0">There are more open alerts than this page reads; see them all in Operations.</p>}
+        <Button variant="outline" size="sm" className="tw:mt-2" onClick={() => navigate("/operations")}>Open in Operations</Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function ProviderDetail({ p, me }) {
+  const { checklist, usage, usageCounts, n8n, alerts, reads, loading, reload, checking, checkNote, money, bills, readAll } = useProviderReads();
+  const [said, setSaid] = useState("");
   const facts = usageFacts(p.key, usageCounts.status === "loading" ? null : usageCounts.data);
   const flows = workflowRows(p.key, n8n.status === "loading" ? null : n8n.data);
   const r = providerRow(p, reads);
@@ -252,7 +274,9 @@ function ProviderDetail({ p }) {
         </div>
       </header>
       <CheckNote text={checkNote} />
+      <CheckNote text={said} />
       {failed && <ReadFailed onRetry={reload} />}
+      <OpenAlerts p={p} alerts={alerts} />
       {!loading && r.needs && r.needsYou && (
         <Alert><Icon name="warning" size="sm" /><AlertTitle>Needs you</AlertTitle><AlertDescription>{r.needs}.</AlertDescription></Alert>
       )}
@@ -286,6 +310,9 @@ function ProviderDetail({ p }) {
             </CardContent>
           </Card>
         )}
+        {(p.key === "vapi" || p.key === "telnyx") && <VoiceUse provider={p.key} />}
+        {p.key === "vapi" && <VoicePrices onSaid={setSaid} />}
+        {(p.key === "vapi" || p.key === "telnyx") && <ErrorLog provider={p.key} me={me} />}
         <History p={p} />
         </div>
         <div className="tw:flex tw:flex-col tw:gap-4">
@@ -319,7 +346,7 @@ function ProviderDetail({ p }) {
             <CardHeader><H2>This month</H2></CardHeader>
             <CardContent className="tw:flex tw:flex-col tw:gap-3">
               <Facts rows={[["Cost", loading ? "Loading" : costWords(p.key, usage.data, { refused: usage.status === "refused", ...money })]]} />
-              {bills.data && !["vapi", "telnyx"].includes(p.key) && <BillForm p={p} bills={bills.data} onSaved={readAll} />}
+              {bills.data && !["vapi", "telnyx"].includes(p.key) && p.kind !== "unused" && <BillForm p={p} bills={bills.data} onSaved={readAll} />}
             </CardContent>
           </Card>
         </div>
@@ -329,7 +356,7 @@ function ProviderDetail({ p }) {
 }
 
 // /providers and /providers/<key>; an unknown key reads as not found.
-export default function ProvidersPage({ sub }) {
+export default function ProvidersPage({ sub, me }) {
   if (!sub) return <ProviderList />;
   const p = providerFromPath(sub);
   if (!p) {
@@ -340,5 +367,5 @@ export default function ProvidersPage({ sub }) {
       </section>
     );
   }
-  return <ProviderDetail p={p} />;
+  return <ProviderDetail p={p} me={me} />;
 }

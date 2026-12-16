@@ -138,7 +138,7 @@ test("Supabase is Connected once the server answered, Not known when it didn't",
 test("the summary counts only services Zella Voice can check, and says how many are set up elsewhere", () => {
   const rows = providerRows({ checklist: checklist({ TELNYX_API_KEY: true }) });
   const s = providerSummary(rows);
-  const elsewhere = rows.filter((r) => ["Kept in n8n", "Set in Vapi", "Each business"].includes(r.status)).length;
+  const elsewhere = rows.filter((r) => ["Kept in n8n", "Set in Vapi", "Each business", "Not in use yet"].includes(r.status)).length;
   assert.equal(s.elsewhere, elsewhere);
   assert.equal(s.total, rows.length - elsewhere);
 });
@@ -237,4 +237,50 @@ test("costs: Stripe's fees, then a bill an owner typed in, else Not tracked yet"
   assert.equal(costWords("resend", null, { bills }), "$20.00, typed in");
   assert.equal(costWords("n8n", null, { bills }), "Not tracked yet");
   assert.equal(costWords("stripe", null, { costsRefused: true }), "Owners only");
+});
+
+import { providerAlerts } from "../src/admin/providers.js";
+
+test("open alerts: a service's own open alerts, matched by its name, newest first; a partial list says so", () => {
+  const data = { total: 3, rows: [
+    { id: "a1", kind: "provider_down", severity: "urgent", title: "Telnyx is not responding", detail: "timeout", status: "open", last_seen_at: "2026-12-16T10:00:00Z" },
+    { id: "a2", kind: "provider_down", severity: "urgent", title: "Vapi is not responding", status: "open", last_seen_at: "2026-12-16T11:00:00Z" },
+    { id: "a3", kind: "spam_spike", severity: "warning", title: "Spam calls rising", status: "open", last_seen_at: "2026-12-16T12:00:00Z" },
+  ] };
+  const t = providerAlerts("telnyx", data);
+  assert.equal(t.rows.length, 1);
+  assert.equal(t.rows[0].title, "Telnyx is not responding");
+  assert.equal(t.partial, false);
+  assert.equal(providerAlerts("stripe", data).rows.length, 0);
+  // a service named in two words, and the database's initcap spelling (ElevenLabs -> Elevenlabs)
+  assert.equal(providerAlerts("elevenlabs", { total: 1, rows: [{ id: "b", kind: "provider_down", title: "Elevenlabs is not responding", status: "open" }] }).rows.length, 1);
+  assert.equal(providerAlerts("google-business", { total: 1, rows: [{ id: "c", kind: "budget", title: "Google Business Profile is at 80% of its budget", status: "open" }] }).rows.length, 1);
+  assert.equal(providerAlerts("telnyx", { total: 40, rows: data.rows }).partial, true);
+  assert.equal(providerAlerts("telnyx", null).state, "unavailable");
+});
+
+test("Persona is listed as not in use yet, never as connected", () => {
+  const persona = PROVIDERS.find((p) => p.key === "persona");
+  assert.ok(persona);
+  const r = providerRow(persona, { checklist: checklist({}) });
+  assert.equal(r.status, "Not in use yet");
+  assert.equal(r.tone, "neutral");
+  assert.equal(r.needsYou, false);
+});
+
+test("an open alert for a service makes it need attention, whatever its keys say", () => {
+  const alerts = { total: 1, rows: [{ id: "a", kind: "provider_down", title: "Vapi is not responding", detail: "HTTP 503", status: "open" }] };
+  const vapi = PROVIDERS.find((p) => p.key === "vapi");
+  const r = providerRow(vapi, { checklist: checklist({ VAPI_API_KEY: true }), alerts });
+  assert.equal(r.status, "Needs attention");
+  assert.equal(r.needsYou, true);
+  assert.match(r.needs, /Vapi is not responding/);
+  assert.equal(providerRow(vapi, { checklist: checklist({ VAPI_API_KEY: true }) }).status, "Connected");
+});
+
+test("no control links back to the page it's on (the old AI and phone Providers view is gone)", () => {
+  for (const p of PROVIDERS) for (const c of p.controls) {
+    assert.notEqual(c.path, "/ai-phone/providers", `${p.key} ${c.title}`);
+    assert.notEqual(c.path, `/providers/${p.key}`, `${p.key} ${c.title}`);
+  }
 });

@@ -66,6 +66,7 @@ export const HISTORY_ACTIONS: Record<string, string[]> = {
   "google-ads": ["integrations.%"],
   meta: ["integrations.%"],
   shopify: ["integrations.%"],
+  persona: [],
 };
 export const HISTORY_PAGE = 15;
 

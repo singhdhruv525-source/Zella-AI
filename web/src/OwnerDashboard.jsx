@@ -629,7 +629,7 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Messaging" ? (
             <MessagingPage me={me} sub={sub} onOpenBusiness={setDetailId} />
           ) : activePage === "Providers" ? (
-            <ProvidersPage sub={sub} />
+            <ProvidersPage sub={sub} me={me} />
           ) : activePage === "Automations" ? (
             <AutomationsPage me={me} sub={sub} onOpenBusiness={setDetailId} />
           ) : activePage === "Settings" ? (

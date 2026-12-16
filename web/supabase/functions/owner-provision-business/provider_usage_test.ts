@@ -62,6 +62,9 @@ Deno.test("provider_history reads only the service's own audit actions, newest f
   try { await providerHistory(fake({}), { provider: "everything" }); } catch { refused = true; }
   assert(refused);
   assert(HISTORY_ACTIONS.telnyx.length > 0 && HISTORY_ACTIONS.stripe.length > 0);
+  // every service on the page has an entry (Persona: none recorded yet, said as not tracked, never refused)
+  for (const k of ["supabase", "persona", "deepgram"]) assert(Array.isArray(HISTORY_ACTIONS[k]), k);
+  assertEquals((await providerHistory(fake({}), { provider: "persona" }) as Record<string, any>).tracked, false);
 });
 
 Deno.test("permissions: usage needs businesses.view, history needs audit.view", () => {
