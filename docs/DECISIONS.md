@@ -291,6 +291,7 @@ Not found (no record anywhere).
 | [D-290](#d-290) | 13 Dec 2026 | Decided (built, switched off, not applied) | Only the business owner changes the plan, in the web CRM or by phone after a code check; upgrades start when paid (the provider's prorated amount, no setup fee difference); downgrades from the period end, cancellable; a plan version is written only when it takes effect | `claude/owner-plan-change`: `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`; `docs/PAYMENTS_ARCHITECTURE.md` §6.6b; `docs/ARCHITECTURE.md` §17.1b |
 | [D-292](#d-292) | 14 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | The admin dashboard never shows a customer's phone number, not even its last 4 digits; support still searches by them | owner |
 | [D-305](#d-305) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
+| [D-308](#d-308) | 15 Dec 2026 | Decided (built, not applied) | Create Business, the team step: one database rule for every writer of a team member (a name, a role, a US phone, an email), named refusals, and a save that switches off only members the screen loaded | `sql/zella_team_save_rules.sql` (PR #840) |
 | [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
@@ -1870,6 +1871,22 @@ chosen Yes or No is coral on the coral tint with dark text (white on coral would
 (D-297, `sql/zella_setup_closures.sql`) and breaks come from the earlier build. The short description row stays though
 the mock-up leaves it out: the AI receptionist uses it (agent's call, named to the owner). Built, not applied.
 _(15 Dec 2026; Decided; rules: ARC-2, NN-6, DB-12, UX-10, UX-14, UX-19; built, not applied)_
+
+### D-308
+
+**Create Business, the team step (owner, 15 Dec 2026: "yes build the team step"; approved mock-up create-team).** Built on
+the combined Create Business branch, from the owner's shadcn UI Kit (List 16, Empty State 12, Form Layout 4's staff card in
+a Sheet, AlertDialog). Read on production through Supabase first (read only, 15 Dec 2026): `zella_setup_save_team` (md5
+`a35631a984a4d95995a3470b5c9efa78`) saved up to 50 people with no check of their details, which were checked in the edge
+function only, and the CRM's own team page writes `staff_members` straight through its row policies, with no check at all;
+1 staff row in production, and it passes every new rule. Now one rule in the database for both (`ARC-2`, `ARC-7`,
+`NN-6`): a name (up to 120 characters, never cut short), a role up to 80, a US phone (+1 and ten digits, by
+`zella_us_destination_problem`) and an email (`zella_valid_email`), on a trigger for every writer; a value saved before
+the rule stays while it isn't changed. Refusals: `STAFF_NAME_REQUIRED`, `STAFF_NAME_TOO_LONG`, `STAFF_ROLE_TOO_LONG`,
+`STAFF_PHONE_NOT_US`, `STAFF_EMAIL_INVALID`; the team save names the refused person's place, and the screen marks that
+row. The CRM's team page takes US numbers only and says the same words. The step's heading stays Team (the step's one
+name across the rail and Review), and its card uses the industry's word. Built, not applied.
+_(15 Dec 2026; Decided; rules: ARC-2, ARC-7, NN-6, BIZ-8, DB-12, UX-1, UX-9, UX-14; built, not applied)_
 
 ### D-309
 

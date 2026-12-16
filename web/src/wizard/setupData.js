@@ -213,6 +213,8 @@ export function fromServer(data, industries = []) {
   };
   if (!saved.details?.length && kb.service_area && cfg.details.some((d) => d.key === "service_area")) setup.operations.details.service_area = kb.service_area;
   setup.team = (data.team || []).map((m) => ({ id: m.id, name: m.name || "", title: m.title || "", phone: m.phone || "", email: m.email || "" }));
+  // more active members than the setup read loads (KNOWN_LIMIT): the screen shows part of the team, so it saves nothing
+  setup.teamMore = data.teamMore === true;
   setup.documents = data.documents || [];
   setup.documentsAvailable = data.documentsAvailable !== false;
   if (!hasConfig) setup.receptionist.capabilities = cfg.capabilities;
