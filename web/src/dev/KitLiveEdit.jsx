@@ -1,4 +1,4 @@
-// Mock-up: editing a LIVE business from its own business page (owner, 16 Dec 2026: "if the live business setup changes so
+// Mock-up (built 16 Dec 2026 as layout B: ReceptionistTab and LiveSectionEdit; this page now shows the real one): editing a LIVE business from its own business page (owner, 16 Dec 2026: "if the live business setup changes so
 // they should have their own screens there"; "yes"). Built on the business page approved on 13 Dec (#804, KitBusinessProfile)
 // with the real AI receptionist tab (#816, ReceptionistTab). Today, every Edit opens "Edit a live business?" and then the
 // whole setup wizard. Proposed: A, each section's Edit opens its own side panel (Sheet) with that section's fields only; B, the

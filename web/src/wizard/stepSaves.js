@@ -1,0 +1,58 @@
+// What setup's Receptionist and Hours and services saves send, built in one place so the setup wizard and a live
+// business's own edit screens (business/LiveSectionEdit.jsx) send exactly the same thing to the same database save
+// (setup_save_receptionist, setup_save_operations; sql/zella_setup_saves.sql). Each save takes the whole step, so a
+// section edit sends the step as loaded with only that section changed. Tested in tests/stepSaves.test.mjs.
+import { validatePhone } from "../formValidation.js";
+import { dayProblem } from "./hoursRanges.js";
+
+// the week in the step's order (options.js DAYS; kept here so this file loads without the step's other imports)
+const DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
+
+// setup_save_receptionist's body. Hours, services and business facts are saved by Hours and services, not here. The voice
+// goes only when it differs from what was last saved, so a stale screen never puts back an older voice.
+export function receptionistBody(businessId, r, savedVoiceId = "") {
+  const { hours: _h, services: _s, about: _a, serviceArea: _sa, voiceId, ...rest } = r;
+  const voiceChanged = voiceId !== (savedVoiceId ?? "");
+  return {
+    businessId,
+    receptionist: {
+      ...rest,
+      ...(voiceChanged ? { voiceId } : {}),
+      faqs: r.faqs.filter((f) => f.question.trim() && f.answer.trim()),
+      restrictions: r.restrictions.split("\n").map((line) => line.trim()).filter(Boolean),
+    },
+  };
+}
+
+// setup_save_operations' body: the industry's details carry their labels (config.details), as the step saves them
+export function operationsBody(businessId, o, config) {
+  const details = config.details
+    .map((d) => {
+      const raw = o.details[d.key];
+      const value = d.type === "select" ? d.options.find(([v]) => v === raw)?.[1] ?? "" : raw;
+      return { key: d.key, label: d.label, value: value === undefined || value === null ? "" : value };
+    })
+    .filter((d) => d.value !== "");
+  return { businessId, operations: { hours: o.hours, about: o.about, services: o.services, details, booking: o.booking, appointments: config.appointments } };
+}
+
+// the Receptionist step's own checks, before anything is sent ("" when there is nothing to fix)
+export function receptionistProblem(r) {
+  if (String(r.name ?? "").trim().length > 80) return "Give the AI receptionist a name of up to 80 characters.";
+  if (validatePhone(r.escalation.transferTo.phone)) return `Transfer phone number: ${validatePhone(r.escalation.transferTo.phone)}`;
+  if (r.faqs.some((f) => f.question.trim() && !f.answer.trim())) return "Answer every FAQ, or remove the ones without an answer.";
+  return "";
+}
+
+// the hours checks the step and the server share (onboarding.ts cleanHours, hoursRanges.js)
+export function hoursProblem(hours) {
+  const label = Object.fromEntries(DAYS);
+  for (const [day] of DAYS) {
+    const h = hours[day];
+    if (h.closed || (!h.open && !h.close && !(h.extra ?? []).length)) continue;
+    const problem = dayProblem(h);
+    if (problem) return `${label[day]}: ${problem.charAt(0).toLowerCase()}${problem.slice(1)}`;
+  }
+  if (!DAYS.some(([day]) => !hours[day].closed && hours[day].open)) return "Enter the opening hours for at least one day.";
+  return "";
+}

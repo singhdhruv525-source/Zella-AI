@@ -11,7 +11,10 @@ test("a receptionist name over 80 characters is refused, never cut short", () =>
   const edge = read("../supabase/functions/owner-provision-business/index.ts");
   assert.doesNotMatch(edge, /agent_name: text\(input\.name, 80\)/);
   assert.match(edge, /agent_name: text\(input\.name, 500\) \|\| "AI Receptionist"/);
+  // the check is setup's and the live edit screen's alike (wizard/stepSaves.js receptionistProblem)
   const w = read("../src/CreateBusinessWizard.jsx");
   const branch = w.slice(w.indexOf('if (key === "receptionist") {'));
-  assert.match(branch, /String\(setup\.receptionist\.name \?\? ""\)\.trim\(\)\.length > 80\) return "Give the AI receptionist a name of up to 80 characters\.";/);
+  assert.match(branch, /const receptionistIssue = receptionistProblem\(setup\.receptionist\);\n\s+if \(receptionistIssue\) return receptionistIssue;/);
+  assert.match(read("../src/wizard/stepSaves.js"), /String\(r\.name \?\? ""\)\.trim\(\)\.length > 80\) return "Give the AI receptionist a name of up to 80 characters\.";/);
+  assert.match(read("../src/business/LiveSectionEdit.jsx"), /receptionistProblem\(draft\)/);
 });
