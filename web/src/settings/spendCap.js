@@ -19,15 +19,33 @@ export function spendCapView(max) {
     planDefault: def == null ? "None" : `${dollars(def)} a month`, cents };
 }
 
-// the typed amount: dollars, $0 or more, at most 2 decimals, commas allowed; no maximum. raising: above the cap now
-// (or any amount above $0 when there is no cap yet), so the warning and a confirmation come first
+// the typed amount: dollars, $0 or more, at most 2 decimals; commas only between groups of three ("1,500", never "1,2",
+// which would save a different cap than the one typed); no maximum: any amount whose cents are exact here (up to
+// $90,071,992,547,409.91), read digit by digit so nothing is rounded. raising: above the cap now (or any amount above
+// $0 when there is no cap yet), so the warning and a confirmation come first
 export function spendCapCheck(text, max) {
-  const t = String(text ?? "").trim().replace(/,/g, "");
-  const cents = /^\d{1,13}(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : null;
-  if (cents == null || !Number.isSafeInteger(cents)) return { cents: null, problem: "Enter an amount in dollars, $0 or more.", raising: false };
+  const m = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/.exec(String(text ?? "").trim());
+  const big = m ? BigInt(m[1].replace(/,/g, "")) * 100n + BigInt((m[2] ?? "").padEnd(2, "0")) : null;
+  const cents = big != null && big <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(big) : null;
+  if (cents == null) return { cents: null, problem: "Enter an amount in dollars, $0 or more.", raising: false };
   const now = capCents(max);
   return { cents, problem: "", raising: now == null ? cents > 0 : cents > now };
 }
+
+// cents as the amount typed in the box, exactly ("1500", "1500.5" never "1500.4999..."); no cap: empty
+export function spendCapInput(cents) {
+  if (!Number.isSafeInteger(cents) || cents < 0) return "";
+  const b = BigInt(cents), f = b % 100n;
+  return f ? `${b / 100n}.${String(f).padStart(2, "0")}` : `${b / 100n}`;
+}
+
+// the database has the owner's setter (sql/zella_spend_cap_owner.sql): its read names the plan's default. The earlier
+// read (D-106) answers without it, and there the setter doesn't exist, so the form isn't offered
+export const spendCapSettable = (max) => max != null && typeof max === "object" && Object.hasOwn(max, "plan_default_cents");
+
+// whether saving needs the warning and a confirmation, decided on the cap read again just before saving (another tab
+// may have changed it); when that read failed, it asks
+export const spendCapNeedsConfirm = (text, fresh, readFailed) => Boolean(readFailed) || spendCapCheck(text, fresh).raising;
 
 const RES = { minutes: "minutes", texts: "texts", emails: "emails" };
 const andList = (items) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}` : items.join(""));

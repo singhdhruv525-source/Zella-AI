@@ -28,12 +28,13 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zv12p_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_on_exit() { "${P[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null 2>&1; [ -z "${BASE:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; }
+zclaim_on_exit() { "${P[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null 2>&1; }
 F="$REPO/sql/zella_pricing_v12.sql"; RB="$REPO/sql/rollback/zella_pricing_v12_rollback.sql"
 # production has v11, the price list versions and the add-on rules applied (sql/MANIFEST); the pending files that come
 # before this one in the deploy order are applied on top, as a deploy would meet them
 if [ -n "${BASE:-}" ]; then
   "${P[@]}" -d postgres -c "create database $DB template $BASE" > /dev/null || { echo "FAIL copy $BASE"; exit 1; }
+  zclaim_record   # the copy is this run's: tests/lib/name_claim.sh drops it at the end, by its OID
 else
   zclaim_build || { echo "FAIL build"; exit 1; }
   "$REPO/tests/lib/pending_until.sh" "$DB" zella_pricing_v12 > /dev/null || { echo "FAIL the pending files before zella_pricing_v12"; exit 1; }
@@ -136,6 +137,12 @@ q "insert into public.pricing_catalog_versions (version, currency, is_current, s
 d2=$(snap); out=$(rollback); [[ "$out" == *ROLLBACK_BLOCKED* ]] && [ "$(snap)" = "$d2" ] && ok "the rollback refuses while a later version is based on v12 (ROLLBACK_BLOCKED), nothing changed" || bad "blocked: $out"
 q "begin; select set_config('zella.pricing_lifecycle', 'on', true); delete from public.pricing_catalog_versions where version = 'v13'; commit;" > /dev/null
 out=$(PGOPTIONS='-c default_transaction_isolation=serializable' rollback); [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(snap)" = "$after" ] && ok "the rollback refuses outside read committed" || bad "rollback isolation: $out"
+# without the price list table at all (CodeAnt on #758): the rollback says it has nothing to do, never "relation does
+# not exist". Its body runs in a transaction that hides the table and is rolled back, so nothing changes
+out=$(printf 'begin;\nalter table public.pricing_catalog_versions rename to zv12_pcv_hidden;\n%s\nrollback;\n' "$(sed -e '/^begin;$/d' -e '/^commit;$/d' "$RB")" \
+  | "${P[@]}" -d "$DB" -f - 2>&1)
+[[ "$out" == *"already rolled back, nothing to do"* && "$out" != *ERROR* ]] && [ "$(snap)" = "$after" ] \
+  && ok "the rollback with no price list table: already rolled back, nothing to do (no error)" || bad "no table: $out"
 rollback > /dev/null && rollback > /dev/null && ok "the rollback runs twice" || bad "rollback: $(rollback)"
 [ "$(snap)" = "$before" ] && ok "the rollback restores the catalog, the version rows, the triggers and the structure exactly" || bad "not exact after the rollback"
 behavior && bad "the behavior checks still pass after the rollback" || ok "after the rollback Nova and Apex are capped again"

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SPEND_CAP_WARNING, spendCapCheck, spendCapSaved, spendCapView } from "../src/settings/spendCap.js";
+import { SPEND_CAP_WARNING, spendCapCheck, spendCapInput, spendCapNeedsConfirm, spendCapSaved, spendCapSettable, spendCapView } from "../src/settings/spendCap.js";
 
 test("the warning the owner sees when raising the cap is the owner's plain sentence", () => {
   assert.equal(SPEND_CAP_WARNING, "Charges above your plan are billed up to this amount each month.");
@@ -70,4 +70,70 @@ test("the panel asks the database, shows non-owners no amount, and confirms befo
   assert.match(panel, /throw new Error\(missingFn\(e\) \? "Changing your spend cap isn't available on this workspace yet\. Nothing changed\." : friendly\(e\)\)/);
   const settings = readFileSync(new URL("../src/BusinessSettings.jsx", import.meta.url), "utf8");
   assert.match(settings, /page\("spend-cap", "Spend cap", \(\) => <SpendCapPanel w=\{w\} \/>/);
+});
+
+// CodeAnt on #758: commas only in groups of three, so a typo never saves a different cap ("1,2" is not $12)
+test("commas are accepted only as thousands separators", () => {
+  const cur = { max_cents: 30000, source: "plan" };
+  assert.deepEqual(spendCapCheck("1,234,567.89", cur), { cents: 123456789, problem: "", raising: true });
+  assert.deepEqual(spendCapCheck("12,500", cur), { cents: 1250000, problem: "", raising: true });
+  for (const bad of ["1,2", "12,34", "1,2345", ",500", "1,,500", "1500,", "1,500,00", "1.5,0"]) {
+    const c = spendCapCheck(bad, cur);
+    assert.equal(c.cents, null, bad);
+    assert.equal(c.problem, "Enter an amount in dollars, $0 or more.", bad);
+  }
+});
+
+// CodeAnt on #758: no maximum means any amount whose cents are exact in the browser (up to $90,071,992,547,409.91),
+// 14 digits and more included, parsed without rounding
+test("any amount up to the largest exact number of cents is accepted, exactly", () => {
+  const cur = { max_cents: 30000, source: "plan" };
+  assert.deepEqual(spendCapCheck("10000000000000", cur), { cents: 1000000000000000, problem: "", raising: true });
+  assert.deepEqual(spendCapCheck("10,000,000,000,000.01", cur), { cents: 1000000000000001, problem: "", raising: true });
+  assert.deepEqual(spendCapCheck("90071992547409.91", cur), { cents: Number.MAX_SAFE_INTEGER, problem: "", raising: true });
+  assert.equal(spendCapCheck("90071992547409.92", cur).cents, null);
+  assert.equal(spendCapCheck("0.29", cur).cents, 29);
+  assert.equal(spendCapCheck("1.1", cur).cents, 110);
+});
+
+// CodeAnt on #758: before sql/zella_spend_cap_owner.sql the read (D-106) answers without plan_default_cents and the
+// setter doesn't exist, so the form must not be offered
+test("the form is offered only when the database has the owner's setter (the read names the plan's default)", () => {
+  assert.equal(spendCapSettable({ max_cents: 30000, source: "plan", plan_default_cents: 30000 }), true);
+  assert.equal(spendCapSettable({ max_cents: null, source: "none", plan_default_cents: null }), true);
+  for (const old of [{ max_cents: 30000, source: "plan" }, { max_cents: 10000000, source: "platform" }, { max_cents: 5000, source: "override" }, null, undefined, "x"])
+    assert.equal(spendCapSettable(old), false, JSON.stringify(old));
+});
+
+// CodeAnt on #758: whether a save raises the cap is decided on the cap read again just before saving (another tab may
+// have lowered it); a failed read asks first
+test("the confirmation is decided on the cap read again before saving", () => {
+  const stale = { max_cents: 100000, source: "owner", plan_default_cents: 30000 };
+  const fresh = { max_cents: 10000, source: "owner", plan_default_cents: 30000 };
+  assert.equal(spendCapCheck("500", stale).raising, false);
+  assert.equal(spendCapNeedsConfirm("500", fresh, false), true);
+  assert.equal(spendCapNeedsConfirm("50", fresh, false), false);
+  assert.equal(spendCapNeedsConfirm("50", fresh, true), true);
+  const src = readFileSync(new URL("../src/settings/BillingPanels.jsx", import.meta.url), "utf8");
+  const form = src.slice(src.indexOf("function SpendCapForm("), src.indexOf("// ---------- Paid extra locations"));
+  assert.match(form, /supabase\.rpc\("zella_auto_reload_cap_max"[\s\S]*spendCapNeedsConfirm\(/);
+});
+
+// CodeAnt on #758: a save keeps what the owner typed while it was saving; the form is not remounted on the new cap
+test("the form isn't remounted when the saved cap comes back, and the save reports the stored cap", () => {
+  const src = readFileSync(new URL("../src/settings/BillingPanels.jsx", import.meta.url), "utf8");
+  const panel = src.slice(src.indexOf("export function SpendCapPanel("), src.indexOf("// ---------- Paid extra locations"));
+  assert.doesNotMatch(panel, /<SpendCapForm key=\{[^}]*max_cents/);
+  assert.match(panel, /spendCapSettable\(m\)/);
+  assert.match(panel, /return \{ cap: /);
+});
+
+test("the box shows a saved cap exactly, as it would be typed", () => {
+  assert.equal(spendCapInput(150000), "1500");
+  assert.equal(spendCapInput(150050), "1500.50");
+  assert.equal(spendCapInput(5), "0.05");
+  assert.equal(spendCapInput(1000000000000001), "10000000000000.01");
+  assert.equal(spendCapInput(null), "");
+  assert.equal(spendCapInput(-1), "");
+  for (const c of [0, 1, 99, 100, 12345, Number.MAX_SAFE_INTEGER]) assert.equal(spendCapCheck(spendCapInput(c), null).cents, c);
 });

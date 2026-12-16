@@ -40,7 +40,12 @@ declare
                                 'pricing_addon_plans', 'pricing_addons', 'pricing_plan_limits', 'pricing_plans', 'pricing_catalog_versions'];
   t text; v_status boolean; v_used boolean;
 begin
-  if to_regclass('public.pricing_catalog_versions') is null or not exists (select 1 from public.pricing_catalog_versions where version = 'v12') then
+  -- two steps: PostgreSQL resolves the whole condition before it runs, so a missing table would fail the subquery
+  if to_regclass('public.pricing_catalog_versions') is null then
+    raise notice 'zella_pricing_v12: already rolled back, nothing to do';
+    return;
+  end if;
+  if not exists (select 1 from public.pricing_catalog_versions where version = 'v12') then
     raise notice 'zella_pricing_v12: already rolled back, nothing to do';
     return;
   end if;

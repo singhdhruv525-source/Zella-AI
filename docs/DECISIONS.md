@@ -1383,8 +1383,8 @@ and minutes ($1,099 a month, $10,990 a year, 1,750 minutes), rollover (minutes o
 Nova's single automations (D-69) and the Custom threshold (10 users and 4 locations or 3,000 minutes), and **changes
 two things**. Owner's words: "3,6 update it no limit".
 (3) **Minute packs on Nova and Apex: no limit** on the minutes added from packs each month (v11 capped them at 1,500 and
-3,000, L3); Core keeps 2 packs and 500 pack minutes a month. Built as the price list v12, v11 with only this change
-(`sql/zella_pricing_v12.sql`).
+3,000, L3); Core keeps 2 packs and 500 pack minutes a month. Built as the price list v12, v11 with this change
+(`sql/zella_pricing_v12.sql`; since 15 Dec 2026 v12 also carries D-313's two way AI texting add-on).
 (6) **Spend cap: the business owner raises their own monthly spend cap in the dashboard, with no maximum.** The owner
 confirmed "Owner raises, no maximum". The plan defaults stay $100 / $300 / $600 as the starting value; only the active
 business owner (not admin, manager, staff or viewer) changes it, to any amount from $0, with the warning "Charges above

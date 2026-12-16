@@ -957,8 +957,8 @@ most often needed:
 - **Plan limits v1 against price list v11 (owner, 9 Dec 2026, D-277):** the owner keeps v11 for Apex ($1,099, $10,990,
   1,750 minutes), rollover (minutes only, every plan, 40 / 120 / 350), Nova's single automations (D-69) and the Custom
   threshold, and changes two things, "3,6 update it no limit": (3) no limit on minute packs or pack minutes on Nova and
-  Apex (Core keeps 2 packs, 500 minutes), built as the price list v12 (`sql/zella_pricing_v12.sql`, v11 with only that
-  change, published as current); (6) the business owner raises their own monthly spend cap with no maximum ("Owner
+  Apex (Core keeps 2 packs, 500 minutes), built as the price list v12 (`sql/zella_pricing_v12.sql`, v11 with that change
+  and, since 15 Dec 2026, D-313's two way AI texting add-on, published as current); (6) the business owner raises their own monthly spend cap with no maximum ("Owner
   raises, no maximum"), starting at the plan's default ($100 / $300 / $600), with the warning "Charges above your plan
   are billed up to this amount each month.", audited with who, old and new; a Zella Voice owner keeps the ability; the
   $100,000 and $1,000,000 platform maximums are gone (`sql/zella_spend_cap_owner.sql`; Settings, Billing and

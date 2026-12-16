@@ -7,7 +7,9 @@ works; tested both ways). Production state they were written against: the 8 Dec 
 (`zella_max_b2_part2` applied `zella_pricing_v11`, `zella_max_b2_part3` `zella_pricing_versions`). Both are tested on an
 isolated copy of production (`tests/lib/build_live.sh`) with the pending files before them applied
 (`tests/lib/pending_until.sh`). The order: `docs/admin/deploy-order.d/202612091900-zella_pricing_v12.txt` and
-`202612091901-zella_spend_cap_owner.txt`; `sql/zella_ai_texting.sql` (two way AI texting) goes after the price list.
+`202612091901-zella_spend_cap_owner.txt`; `sql/zella_ai_texting.sql` (two way AI texting, #851) goes after the price list.
+Until that file is applied nothing reads the `ai_texting` rows, so no business gets the texting it would pay for: apply
+both in the same release, and nobody adds the `ai_texting` add-on to a business in between (`BIZ-5`).
 
 1. **`sql/zella_pricing_v12.sql`** (D-277 item 3: no pack minute cap on Nova and Apex; D-313: the two way AI texting
    add-on `ai_texting`).
@@ -29,7 +31,7 @@ isolated copy of production (`tests/lib/build_live.sh`) with the pending files b
    - Read only, before: md5 of `zella_auto_reload_save` `aa86e2cf`, `zella_auto_reload_cap_max_for` `3ef46658`,
      `zella_admin_set_auto_reload_cap_max` `0838d760`, `zella_auto_reload_cap_max` `6a258828`,
      `zella_onboarding_authorize` `131fcdd0`; `select count(*) from auto_reload_cap_overrides;` (counts only).
-   - Apply. After: `0f6f20c8`, `b12a7dc1`, `845045de`, and `zella_owner_spend_cap_set` `beb78c39` with grants
+   - Apply. After: `0f6f20c8`, `b12a7dc1`, `845045de`, and `zella_owner_spend_cap_set` `7a065141` with grants
      `{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}`; the table's grants unchanged; every
      saved row reads `set_by_kind = zella_voice`.
    - Deploy the web app with it or after it (Settings, Billing and subscription, Spend cap). Before the file, the page

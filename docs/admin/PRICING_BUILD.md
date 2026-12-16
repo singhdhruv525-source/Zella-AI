@@ -69,8 +69,8 @@ CRM contacts, custom fields, knowledge words, texts per day, default spend cap (
 cap (minutes only, monthly and yearly, P7: Core 40, Nova 120, Apex 350),
 recording retention days (Nova 30, Apex 90, Custom 365; P4; recording stays off), activation business days (min, max),
 minute packs a month (Core 2), pack minutes a month (500, 1,500, 3,000; L3; v12, D-277: Core 500, Nova and Apex no limit), Core automation add-on caps (2 packs or 4
-singles), Custom eligibility (10 users, with 4 locations or 3,000 minutes; L4). `tests/pricing_v11/run.sh` holds the full
-expected table.
+singles), Custom eligibility (10 users, with 4 locations or 3,000 minutes; L4). `tests/pricing_v11/run.sh` holds v11's full
+expected table; `tests/pricing_v12/run.sh` checks v12's changes (Nova and Apex pack minutes unlimited, the `ai_texting` add-on).
 
 Add-ons: 6 automation, 22 service, 12 packs (`pricing_addons`), each with availability per plan. Custom: Custom
 includes all 44 automations (P1), recordings (1 year), brand voice, spam per location, detailed reports and users;
