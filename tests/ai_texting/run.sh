@@ -138,6 +138,8 @@ checks() {
   t "the envelope carries no phone number" f "$(q "select '$ENV' like '%5555550120%'")"
   # night texts (owner, 16 Dec 2026, D-314): the AI replies any time and is told whether the business is open
   t "the envelope says whether the business is open now" true "$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'businessOpen'")"
+  # the same facts as the call: the business context (without its tool list) and the knowledge search for this text
+  t "the envelope carries the call's facts for this business" "t t f" "$(q "select ((('$ENV'::jsonb -> 'items') -> 0) -> 'business') ? 'hours'") $(q "select ((('$ENV'::jsonb -> 'items') -> 0) -> 'knowledge') ? 'results'") $(q "select ((('$ENV'::jsonb -> 'items') -> 0) -> 'business') ? 'tools'")"
   # --- tools are bound to the claimed item ----------------------------------------------------------------------------
   t "a wrong claim token is refused" CLAIM_INVALID "$(q "select public.zella_ai_text_tool('$I1', gen_random_uuid(), 'booking', 'availability', '{}'::jsonb)")"
   t "an unknown tool is refused" BAD_TOOL "$(q "select public.zella_ai_text_tool('$I1', '$T1', 'transfer', 'call', '{}'::jsonb)")"
@@ -220,14 +222,18 @@ checks() {
   q "update public.platform_settings set value = 'true' where key = 'ai_texting_live'" > /dev/null
   # the reply worker is woken by the text (the owner's rule: event based; a timer only as a safety net)
   t "the wake trigger exists, switched off" D "$(q "select tgenabled from pg_trigger where tgname = 'zella_kick_ai_text_replies'")"
-  t "nothing is called until the worker is set up" not_set_up "$(q "select public.zella_dispatch_ai_text_replies()")"
+  t "nothing is called without the n8n address" not_set_up "$(q "begin; delete from public.platform_settings where key = 'n8n_base_url'; select public.zella_dispatch_ai_text_replies(); rollback")"
+  q "insert into public.platform_settings (key, value) values ('n8n_base_url', '\"https://n8n.example.test\"') on conflict (key) do update set value = excluded.value" > /dev/null
+  t "nothing is called without the n8n secret (as every worker)" no_secret "$(q "select public.zella_dispatch_ai_text_replies()")"
+  t "nothing is called while the n8n master switch is off" switched_off "$(q "begin; insert into public.platform_settings (key, value) values ('n8n_dispatch_enabled', 'false') on conflict (key) do update set value = excluded.value; select public.zella_dispatch_ai_text_replies(); rollback")"
   if [ "$(q "select to_regnamespace('cron') is not null")" = t ]; then
     t "the safety net job exists, switched off" f "$(q "select active from cron.job where jobname = 'zella_ai_text_replies'")"
   fi
   q "update public.ai_text_replies set status = 'pending', due_at = now() - interval '10 minutes' where business_id = '$C'" > /dev/null
-  t "texts waiting before the worker is set up: counted, no alert" "1 0" "$(q "select public.zella_ai_text_queue_check()") $(q "select count(*) from public.platform_alerts where kind = 'ai_text_queue_waiting'")"
-  q "insert into public.platform_settings (key, value) values ('ai_text_replies_url', '\"https://n8n.example.test/webhook/ai-text-replies\"') on conflict (key) do update set value = excluded.value" > /dev/null
-  t "texts waiting more than 5 minutes once it is set up: one alert" "1 1" "$(q "select public.zella_ai_text_queue_check()") $(q "select count(*) from public.platform_alerts where kind = 'ai_text_queue_waiting'")"
+  q "update public.platform_settings set value = 'false' where key = 'ai_texting_live'" > /dev/null
+  t "texts waiting while AI texting is off: counted, no alert" "1 0" "$(q "select public.zella_ai_text_queue_check()") $(q "select count(*) from public.platform_alerts where kind = 'ai_text_queue_waiting'")"
+  q "update public.platform_settings set value = 'true' where key = 'ai_texting_live'" > /dev/null
+  t "texts waiting more than 5 minutes while it is on: one alert" "1 1" "$(q "select public.zella_ai_text_queue_check()") $(q "select count(*) from public.platform_alerts where kind = 'ai_text_queue_waiting'")"
 }
 
 if [ "${BEFORE:-}" = 1 ]; then

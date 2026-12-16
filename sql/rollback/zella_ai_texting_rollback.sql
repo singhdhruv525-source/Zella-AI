@@ -46,15 +46,15 @@ begin
     ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
     ('public.zella_ai_text_decide(uuid)', '6a1e15d49fe515bf2306b2acf7942ffa'),
     ('public.zella_ai_text_handover(uuid,text,text)', '8b9dc5670d9b971f95f159997f016db0'),
-    ('public.zella_ai_text_claim(integer)', '9c7c1563ec5e590cb5da61d7369ebc98'),
+    ('public.zella_ai_text_claim(integer)', '029de7e6883ae902e9dfe668bf08c811'),
     ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'c4a5b624394b61adab3bedd31398f805'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', '0b71bfc1d404c9d2a8e656a6bfb26cb2'),
     ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5'),
     ('public.zella_ai_text_answers(uuid,uuid)', '9141514d019674dbdceb072f1f2efbcf'),
     ('public.zella_ai_text_keyword_trg()', '14f0727aaa5df2b6e2c61ef905931bb7'),
-    ('public.zella_dispatch_ai_text_replies()', '3df9a87fe32123e6acaf56290db0c84b'),
+    ('public.zella_dispatch_ai_text_replies()', '3d5335c33e81dd2f95f10b76cc005928'),
     ('public.zella_kick_ai_text_replies()', '49cd497f6c04525f951f95348eeb41aa'),
-    ('public.zella_ai_text_queue_check()', 'cb3caf9db563ac8b1828bcff7a149589')
+    ('public.zella_ai_text_queue_check()', '7f92495a4c851195e1f42fbedc7fabe0')
   ) as v(signature, ours) loop
     if to_regprocedure(item.signature) is not null and md5(pg_get_functiondef(item.signature::regprocedure)) <> item.ours then
       raise exception 'ROLLBACK_DRIFT: % has changed since this migration', item.signature;

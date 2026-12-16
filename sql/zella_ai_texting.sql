@@ -69,8 +69,8 @@
 --      a new work item calls the n8n reply worker at once (zella_kick_ai_text_replies, once per statement, never able
 --      to fail the insert), a once a minute job is only the safety net (zella_ai_text_replies), and texts waiting more
 --      than 5 minutes raise one platform alert (zella_ai_text_queue_check). Customer replies have their own queue,
---      apart from reminders and other bulk texting. The trigger and the job are created switched OFF, and nothing is
---      called until ai_text_replies_url and the vault secret zella_ai_text_replies_secret are set.
+--      apart from reminders and other bulk texting. The trigger and the job are created switched OFF; the worker is
+--      called the way every n8n worker is (n8n_base_url, the vault secret zella_n8n_secret, n8n_dispatch_enabled).
 --
 -- Version guard (DB-3): every function this file calls or replaces must be production's version (md5 read from the
 -- isolated copy of production, tests/lib/build_live.sh, 15 Dec 2026), or already this file's; each new function must be
@@ -115,6 +115,8 @@ begin
     ('public.zella_business_open(uuid,timestamp with time zone)', 'de75f600847bcbe2dff5f2574619f50e', null),
     ('public.zella_sms_e164(text)', 'fef9a91ba4db8e2acfdefb966ac3dbba', null),
     ('public.zella_setting(text,jsonb)', '6d3e55c3b42ff90f053a7320d6945e6e', null),
+    ('public.zella_brain_context(uuid)', 'dc1b2a0247fd05cffd11698fccd9ea9b', null),
+    ('public.zella_brain_search(uuid,text,integer)', 'c02c9bf89c19c585cbff98da3c145240', null),
     ('public.zella_ai_booking(text,uuid,text,jsonb)', '3241f334d1adcdbad549a465e3c57e6e', '66f76c38e5cccbcaf1244ddd42631b15'),
     ('public.zella_ai_manage_booking(text,uuid,text,jsonb)', '4e44bde81572948e1df7dc516f1c8e14', '6495116f0458a0dfca123450a988767b'),
     ('public.zella_message_only(uuid)', '176ea134ef1067b01619d89c5ff4decd', null),
@@ -144,15 +146,15 @@ begin
     ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
     ('public.zella_ai_text_decide(uuid)', '6a1e15d49fe515bf2306b2acf7942ffa'),
     ('public.zella_ai_text_handover(uuid,text,text)', '8b9dc5670d9b971f95f159997f016db0'),
-    ('public.zella_ai_text_claim(integer)', '9c7c1563ec5e590cb5da61d7369ebc98'),
+    ('public.zella_ai_text_claim(integer)', '029de7e6883ae902e9dfe668bf08c811'),
     ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'c4a5b624394b61adab3bedd31398f805'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', '0b71bfc1d404c9d2a8e656a6bfb26cb2'),
     ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5'),
     ('public.zella_ai_text_answers(uuid,uuid)', '9141514d019674dbdceb072f1f2efbcf'),
     ('public.zella_ai_text_keyword_trg()', '14f0727aaa5df2b6e2c61ef905931bb7'),
-    ('public.zella_dispatch_ai_text_replies()', '3df9a87fe32123e6acaf56290db0c84b'),
+    ('public.zella_dispatch_ai_text_replies()', '3d5335c33e81dd2f95f10b76cc005928'),
     ('public.zella_kick_ai_text_replies()', '49cd497f6c04525f951f95348eeb41aa'),
-    ('public.zella_ai_text_queue_check()', 'cb3caf9db563ac8b1828bcff7a149589')
+    ('public.zella_ai_text_queue_check()', '7f92495a4c851195e1f42fbedc7fabe0')
   ) as expected(signature, checksum) loop
     if to_regprocedure(item.signature) is not null and md5(pg_get_functiondef(to_regprocedure(item.signature))) <> item.checksum then
       raise exception 'VERSION_MISMATCH: % is not this file''s version', item.signature;
@@ -697,6 +699,11 @@ begin
         'businessName', (select b.name from public.businesses b where b.id = r.business_id),
         'customerFirstName', (select nullif(trim(c.first_name), '') from public.customers c where c.id = r.customer_id and c.business_id = r.business_id),
         'bookingsByText', (select s.bookings_by_text from public.business_ai_texting s where s.business_id = r.business_id),
+        -- the same facts and settings the call uses (zella_brain_context, zella_brain_search): the AI states facts only
+        -- from these; the model is the platform's call model (voice_llm_model, AI-19)
+        'model', nullif(trim(public.zella_setting('voice_llm_model', '""'::jsonb) #>> '{}'), ''),
+        'business', (public.zella_brain_context(r.business_id) - 'tools'),
+        'knowledge', public.zella_brain_search(r.business_id, (select m.message_body from public.sms_messages m where m.id = r.inbound_sms_id), 3),
         -- night texts (owner, 16 Dec 2026, D-314): the AI replies any time; when closed it says so and offers to book or
         -- take a message
         'businessOpen', coalesce((public.zella_business_open(r.business_id, now()) ->> 'open')::boolean, true),
@@ -828,20 +835,23 @@ end $$;
 --     email, sql/zella_email_delivery.sql; ARCHITECTURE §15). Customer replies have their own queue (ai_text_replies),
 --     apart from reminders and other bulk texting, so they never wait behind it (owner, 15 Dec 2026).
 -- ---------------------------------------------------------------------------------------------------------------
--- calls the n8n reply worker (its address in platform_settings ai_text_replies_url, its secret in the vault as
--- zella_ai_text_replies_secret) when anything is due; nothing is called until both are set. The worker claims,
--- decides with the rules above and reports; while a switch is off the claim records a dry run and nothing is texted.
+-- calls the n8n reply worker (n8n/workflows/zella-ai-text-replies.json, at <n8n_base_url>/webhook/zella/run/ai-text-replies,
+-- with the same vault secret zella_n8n_secret and master switch n8n_dispatch_enabled as every other worker,
+-- sql/zella_dispatcher.sql) when anything is due. The worker claims, decides with the rules above and reports; while a
+-- switch is off the claim records a dry run and nothing is texted.
 create or replace function public.zella_dispatch_ai_text_replies() returns text
 language plpgsql security definer set search_path = public as $$
-declare v_url text := nullif(trim(public.zella_setting('ai_text_replies_url', '""'::jsonb) #>> '{}'), ''); v_secret text; n integer;
+declare v_base text := nullif(trim(public.zella_setting('n8n_base_url', '""'::jsonb) #>> '{}'), ''); v_secret text; n integer;
 begin
-  if v_url is null or v_url !~ '^https://' then return 'not_set_up'; end if;
-  select decrypted_secret into v_secret from vault.decrypted_secrets where name = 'zella_ai_text_replies_secret' limit 1;
-  if v_secret is null then return 'no_secret'; end if;
+  if not coalesce(public.zella_setting('n8n_dispatch_enabled', 'true'::jsonb) = 'true'::jsonb, true) then return 'switched_off'; end if;
+  if v_base is null or v_base !~ '^https://' then return 'not_set_up'; end if;
+  select decrypted_secret into v_secret from vault.decrypted_secrets where name = 'zella_n8n_secret' limit 1;
+  if v_secret is null or v_secret = '' then return 'no_secret'; end if;
   select count(*) into n from public.ai_text_replies
    where (status = 'pending' and due_at <= now()) or (status = 'claimed' and claim_expires_at < now());
   if n = 0 then return 'nothing_due'; end if;
-  perform net.http_post(url := v_url, headers := jsonb_build_object('Content-Type', 'application/json', 'X-Zella-Secret', v_secret),
+  perform net.http_post(url := v_base || '/webhook/zella/run/ai-text-replies',
+                        headers := jsonb_build_object('Content-Type', 'application/json', 'X-Zella-Secret', v_secret),
                         body := '{}'::jsonb, timeout_milliseconds := 25000);
   return 'called';
 end $$;
@@ -867,14 +877,14 @@ do $$ begin
 end $$;
 
 -- customer texts waiting too long for the AI (owner, 15 Dec 2026: replies must not wait): one platform alert while any
--- has waited more than 5 minutes past its time, only once the worker is set up (before that nothing is meant to run).
+-- has waited more than 5 minutes past its time, only while ai_texting_live is on (before that nothing is meant to run).
 -- Returns how many are waiting.
 create or replace function public.zella_ai_text_queue_check() returns integer
 language plpgsql security definer set search_path = public as $$
 declare n integer; v_oldest timestamptz;
 begin
   select count(*), min(due_at) into n, v_oldest from public.ai_text_replies where status = 'pending' and due_at < now() - interval '5 minutes';
-  if n > 0 and nullif(trim(public.zella_setting('ai_text_replies_url', '""'::jsonb) #>> '{}'), '') is not null then
+  if n > 0 and coalesce(public.zella_setting('ai_texting_live', 'false'::jsonb) = 'true'::jsonb, false) then
     perform public.zella_platform_alert('ai_text_queue_waiting', 'Customer texts are waiting for the AI',
       n || ' customer texts have waited more than 5 minutes for an AI reply. The team sees them in the inbox.', 'warning', null,
       'ai_text_queue_waiting', jsonb_build_object('waiting', n, 'oldest_minutes', floor(extract(epoch from now() - v_oldest) / 60)));
@@ -928,15 +938,15 @@ begin
     ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
     ('public.zella_ai_text_decide(uuid)', '6a1e15d49fe515bf2306b2acf7942ffa'),
     ('public.zella_ai_text_handover(uuid,text,text)', '8b9dc5670d9b971f95f159997f016db0'),
-    ('public.zella_ai_text_claim(integer)', '9c7c1563ec5e590cb5da61d7369ebc98'),
+    ('public.zella_ai_text_claim(integer)', '029de7e6883ae902e9dfe668bf08c811'),
     ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'c4a5b624394b61adab3bedd31398f805'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', '0b71bfc1d404c9d2a8e656a6bfb26cb2'),
     ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5'),
     ('public.zella_ai_text_answers(uuid,uuid)', '9141514d019674dbdceb072f1f2efbcf'),
     ('public.zella_ai_text_keyword_trg()', '14f0727aaa5df2b6e2c61ef905931bb7'),
-    ('public.zella_dispatch_ai_text_replies()', '3df9a87fe32123e6acaf56290db0c84b'),
+    ('public.zella_dispatch_ai_text_replies()', '3d5335c33e81dd2f95f10b76cc005928'),
     ('public.zella_kick_ai_text_replies()', '49cd497f6c04525f951f95348eeb41aa'),
-    ('public.zella_ai_text_queue_check()', 'cb3caf9db563ac8b1828bcff7a149589')
+    ('public.zella_ai_text_queue_check()', '7f92495a4c851195e1f42fbedc7fabe0')
   ) as expected(signature, checksum) loop
     if md5(pg_get_functiondef(to_regprocedure(item.signature))) <> item.checksum then
       raise exception 'VERSION_MISMATCH: % did not come out as this file''s version', item.signature;
