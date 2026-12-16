@@ -7,15 +7,14 @@
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
+import ReceptionistTab from "../business/ReceptionistTab.jsx";
 
 const STATES = [["ready", "Usual"], ["saving", "Saving"], ["saved", "Saved"], ["refused", "Refused"], ["notlive", "Not live yet"]];
 
@@ -24,14 +23,6 @@ function Switcher({ value, onChange, options, label }) {
     <div role="group" aria-label={label} className="tw:flex tw:flex-wrap tw:gap-1.5">
       {options.map(([k, t]) => <Button key={k} size="sm" variant={value === k ? "default" : "outline"} onClick={() => onChange(k)}>{t}</Button>)}
     </div>
-  );
-}
-
-function Facts({ rows }) {
-  return (
-    <dl className="tw:m-0 tw:grid tw:gap-3 tw:sm:grid-cols-[180px_1fr]">
-      {rows.map(([k, v]) => (<div key={k} className="tw:contents"><dt className="tw:text-sm tw:text-muted-foreground">{k}</dt><dd className="tw:m-0 tw:text-sm">{v}</dd></div>))}
-    </dl>
   );
 }
 
@@ -81,13 +72,34 @@ function SaveState({ state, name }) {
   return null;
 }
 
+// sample data for the real AI receptionist page (#816's ReceptionistTab): test data only
+const B = { id: "20000000-0000-4000-8000-000000000009", name: "Example Pipe Pros", onboarding_status: "active" };
+const R = { name: "Ava", personality: "friendly", status: "active", capabilities: ["answer_questions", "answer_calls", "book_appointments", "take_messages"] };
+const KB = {
+  about: "Family plumbing company in Austin. Drains, water heaters and leak repairs for homes and small shops.", service_area: "Austin and Round Rock",
+  hours: { mon: { open: "07:00", close: "18:00" }, tue: { open: "07:00", close: "18:00" }, wed: { open: "07:00", close: "18:00" }, thu: { open: "07:00", close: "18:00" },
+    fri: { open: "07:00", close: "18:00" }, sat: { open: "08:00", close: "12:00" }, sun: { closed: true } },
+  services: [{ name: "Drain cleaning", price: "$149", duration: "1 hour", description: "Kitchen and bathroom drains." }, { name: "Water heater repair", price: "", duration: "2 hours", description: "" }],
+  faqs: [{ question: "Do you charge for a quote?", answer: "No, quotes are free in our service area." }], policies: { cancellation: "Cancel up to 2 hours before at no charge." },
+  restrictions: ["Never quote a price for gas work"],
+};
+const ESC = { triggers: ["caller_asks_for_person", "emergency"], transfer_to: { type: "owner", name: "Dan", phone: "+15125550170" } };
+const VOICE = { language: "en", greeting: "Thanks for calling Example Pipe Pros, this is Ava. How can I help?" };
+const TERMS = { services: "Services", service: "Service", customers: "Customers" };
+// which of the mock-up's panels each section's Edit opens (the setup step it used to open, made a live panel)
+const PANEL_OF = { receptionist: "identity", operations: "hours", integrations: "phone" };
+
 export function KitLiveEdit() {
   const [layout, setLayout] = useState("A");
   const [state, setState] = useState("ready");
   const [panel, setPanel] = useState(null);
-  const [inPlace, setInPlace] = useState("hours");
   const live = state !== "notlive";
   const part = SECTIONS.find(([k]) => k === panel);
+  const b = live ? B : { ...B, onboarding_status: "ai_setup" };
+  // the page's own Edit buttons: live, they open the section's panel here; not live yet, they stay Edit in setup
+  const edit = (step, text = "Edit", kit = false) => (
+    <Button type="button" variant={kit ? "outline" : "ghost"} size="sm" onClick={() => setPanel(PANEL_OF[step] ?? "identity")}>{live ? "Edit" : text}</Button>
+  );
   return (
     <div className="tw:flex tw:flex-col tw:gap-6">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-4 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-dashed tw:border-border tw:p-3">
@@ -95,33 +107,17 @@ export function KitLiveEdit() {
         <Switcher label="Layout" value={layout} onChange={setLayout} options={[["A", "A: side panel"], ["B", "B: edit in place"]]} />
         <Switcher label="State" value={state} onChange={setState} options={STATES} />
       </div>
-      <header className="tw:flex tw:flex-wrap tw:items-center tw:gap-3">
-        <h2 className="tw:m-0 tw:text-xl tw:font-semibold">Example Pipe Pros</h2>
-        <StatusBadge tone={live ? "success" : "neutral"}>{live ? "Live now" : "Not live"}</StatusBadge>
-        <span className="tw:text-sm tw:text-muted-foreground">AI receptionist</span>
-      </header>
-      {!live && <LiveNote live={false} />}
-      {SECTIONS.map(([key, title, text, rows]) => {
-        const editing = layout === "B" && inPlace === key && live;
-        return (
-          <Card key={key}>
-            <CardHeader>
-              <CardTitle>{title}</CardTitle><CardDescription>{text}</CardDescription>
-              {!editing && <CardAction><Button variant="outline" size="sm" onClick={() => (layout === "A" ? setPanel(key) : setInPlace(key))}>{live ? "Edit" : "Edit in setup"}</Button></CardAction>}
-            </CardHeader>
-            <CardContent className="tw:flex tw:flex-col tw:gap-4">
-              {editing ? (<>{FORMS[key]()}<SaveState state={state} name={key} /></>) : <Facts rows={rows} />}
-            </CardContent>
-            {editing && (
-              <CardFooter className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
-                <span className="tw:text-[13px] tw:text-muted-foreground">Live: a saved change reaches the next call. Recorded in Activity.</span>
-                <div className="tw:flex tw:gap-2"><Button variant="outline" onClick={() => setInPlace(null)}>Cancel</Button><Button disabled={state === "saving"}>{state === "saving" ? "Saving…" : "Save changes"}</Button></div>
-              </CardFooter>
-            )}
-          </Card>
-        );
-      })}
-      <Sheet open={Boolean(part)} onOpenChange={(o) => { if (!o) setPanel(null); }}>
+      <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">The real AI receptionist page from the business page (#816), with sample data. Only the Edit buttons change.</p>
+      <ReceptionistTab data={{}} b={b} r={R} kb={KB} esc={ESC} voice={VOICE} term={(k) => TERMS[k] ?? k} businessId={B.id} checks={[]}
+        canManage isCancelled={false} setupDone onOpenSetup={() => null} edit={edit} />
+      {layout === "B" && panel && part && (
+        <div className="tw:fixed tw:inset-x-4 tw:bottom-4 tw:z-50 tw:mx-auto tw:max-w-3xl tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:bg-card tw:p-4 tw:shadow-lg">
+          <p className="tw:m-0 tw:mb-3 tw:text-sm tw:font-medium">{part[1]}: edited in place inside its card (shown here below the page for the mock-up)</p>
+          {FORMS[part[0]]()}
+          <div className="tw:mt-3 tw:flex tw:justify-end tw:gap-2"><Button variant="outline" onClick={() => setPanel(null)}>Cancel</Button><Button>Save changes</Button></div>
+        </div>
+      )}
+      <Sheet open={layout === "A" && Boolean(part)} onOpenChange={(o) => { if (!o) setPanel(null); }}>
         <SheetContent className="tw:w-full tw:overflow-y-auto tw:sm:max-w-xl">
           {part && (<>
             <SheetHeader><SheetTitle>{part[1]}</SheetTitle><SheetDescription>{part[2]}</SheetDescription></SheetHeader>
