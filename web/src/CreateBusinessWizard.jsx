@@ -53,7 +53,8 @@ import { dayProblem } from "./wizard/hoursRanges.js";
 const STEP_INTRO = {
   business: "Who the business is. The industry decides its words, modules and AI receptionist wording.",
   operations: "When the business is open, what it does, and how visits are booked. The AI receptionist says only what is here.",
-  receptionist: "Who callers talk to: its name, voice and opening, the AI model it thinks with, and what it may do.",
+  // the AI receptionist step (owner, 16 Dec 2026: business wording, mock-up create-receptionist)
+  receptionist: "The AI receptionist's identity and voice, conversation style, allowed actions and call transfers.",
   integrations: "The number callers reach the AI receptionist on, and where calls go when it can't take them.",
   texting: "US phone networks must approve every business that texts customers. Most of this is filled in from earlier steps; check it and fill the gaps.",
   connections: "The calendar, mailbox and lead sources the business uses, and how calls and texts that look like spam are handled. Each one shows Not connected until it is connected and verified after setup.",
@@ -878,7 +879,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} timezone={setup.business.timezone} businessId={businessId} showErrors={showErrors} />}
             {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} saved={saved?.team ?? null} more={setup.teamMore === true} refused={teamRefused} saving={saving} />}
-            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} callerGreeting={setup.callerGreeting} greetingStale={greetingStale} onModelDirty={setModelDirty} />}
+            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} callerGreeting={setup.callerGreeting} greetingStale={greetingStale} onModelDirty={setModelDirty} onGoTo={(k) => request(STEP[k])} />}
             {STEPS[step].key === "integrations" && (
               <>
                 <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} businessId={businessId} />

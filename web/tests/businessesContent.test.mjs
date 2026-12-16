@@ -152,7 +152,7 @@ test("one label per state, US spelling", () => {
   assert.equal(planLabel(null), "No plan");
   assert.equal(planTile({}).value, "Not available");
   assert.equal(numberTile({}).value, "Not available");
-  assert.match(src("wizard/options.js"), /\["integrations_verified", "Connections verified"\]/);
+  assert.match((src("wizard/options.js") + src("wizard/receptionistOptions.js")), /\["integrations_verified", "Connections verified"\]/);
   assert.equal(RUNG_LABELS.integrations_verified, "connections verified");
   const wiz = src("CreateBusinessWizard.jsx");
   // D-168 (owner, 5 Dec 2026): a button that sends something again says Send again, in both apps
@@ -163,7 +163,7 @@ test("one label per state, US spelling", () => {
   assert.match(src("BusinessesPage.jsx"), /\} With a problem/);
   assert.doesNotMatch(src("BusinessesPage.jsx"), /Has a problem/);
   assert.equal(pageNeeds({ withProblems: 1 })[0].label, "With a problem");
-  assert.match(src("wizard/options.js"), /"AI receptionist doesn't know the answer"/);
+  assert.match((src("wizard/options.js") + src("wizard/receptionistOptions.js")), /"AI receptionist doesn't know the answer"/);
   assert.doesNotMatch(src("wizard/OperationsStep.jsx"), /The AI (repeats|won't)/);
   assert.match(src("wizard/BusinessStep.jsx"), /label="Time zone"/);
   assert.doesNotMatch(src("wizard/IntegrationsStep.jsx"), /Enquir/);
@@ -181,8 +181,8 @@ test("internal ids and keys stay off screen; wording follows the house style", (
   assert.doesNotMatch(src("wizard/TeamStep.jsx"), /explicitly/);
   assert.match(src("wizard/AutomationsStep.jsx"), /title: "No show follow up"/);
   assert.match(src("wizard/AutomationsStep.jsx"), /title: "Confirmation and check in"/);
-  // step 4 rebuilt to the approved mock-up (14 Dec 2026): one row each, the voice keeps its carousel
-  assert.match(src("wizard/ReceptionistStep.jsx"), /<Field label="Name" hint="Callers hear it in the greeting">/);
+  // step 4 rebuilt to the approved mock-up (layout C, 16 Dec 2026): Identity and voice on the page, the voice keeps its carousel
+  assert.match(src("wizard/ReceptionistStep.jsx"), /<Field label="Name" htmlFor="rec-name" hint="Callers hear it in the greeting\.">/);
   assert.match(src("wizard/BusinessStep.jsx"), /label="ZIP code"/);
   // the sign in use moved from the label into the row's hint (step 2, owner, 14 Dec 2026)
   assert.match(src("wizard/OwnerStep.jsx"), /label="Owner email"[^>]*"They sign in with this; the invitation goes here"/);
