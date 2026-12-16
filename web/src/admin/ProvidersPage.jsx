@@ -6,6 +6,8 @@ import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,6 +23,11 @@ import { costWords, historyWords, providerFromPath, providerPath, providerRow, p
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
 const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString(); };
+const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+
+function CheckNote({ text }) {
+  return text ? <p role="status" className="tw:m-0 tw:text-sm tw:text-muted-foreground">{text}</p> : null;
+}
 
 function useProviderReads() {
   const checklist = useRead(() => callOwnerFunction("go_live_checklist"), []);
@@ -29,11 +36,28 @@ function useProviderReads() {
   const settings = useRead(() => callOwnerFunction("platform_settings_list"), []);
   // Zella Voice's own counts for each service (provider_usage) and n8n's view of its workflows (n8n_status)
   const usageCounts = useRead(() => callOwnerFunction("provider_usage"), []);
+  // money: Stripe's fees and the bills the two owners type in (both refused for anyone else)
+  const costs = useRead(() => callOwnerFunction("provider_costs"), []);
+  const bills = useRead(() => callOwnerFunction("provider_bills", { month: thisMonth() }), []);
+  // Check again: the server checks Stripe, Cartesia and ElevenLabs itself (provider_check), then everything is read again
+  const [checking, setChecking] = useState(false);
+  const [checkNote, setCheckNote] = useState("");
   const n8n = useRead(() => callOwnerFunction("n8n_status"), []);
   const reads = { checklist: checklist.data, health: health.data, healthFailed: !health.data && !health.loading, settings: settings.data };
   const loading = checklist.loading && !checklist.data;
-  const reload = () => { checklist.reload(); health.reload(); usage.reload(); settings.reload(); usageCounts.reload(); n8n.reload(); };
-  return { checklist, usage, usageCounts, n8n, reads, loading, reload };
+  const readAll = () => { checklist.reload(); health.reload(); usage.reload(); settings.reload(); usageCounts.reload(); n8n.reload(); costs.reload(); bills.reload(); };
+  const reload = async () => {
+    setChecking(true); setCheckNote("");
+    try {
+      const out = await callOwnerFunction("provider_check");
+      const n = Array.isArray(out?.results) ? out.results.length : 0;
+      setCheckNote(n ? "Stripe, Cartesia and ElevenLabs were checked just now. The others are checked by n8n every 3 hours." : "");
+    } catch (e) {
+      setCheckNote(e?.message || "The services couldn't be checked just now. Nothing was changed.");
+    } finally { setChecking(false); readAll(); }
+  };
+  const money = { costs: costs.data, costsRefused: costs.status === "refused", bills: bills.data };
+  return { checklist, usage, usageCounts, n8n, reads, loading, reload, checking, checkNote, money, bills, readAll };
 }
 
 function Tile({ label, value, loading }) {
@@ -59,7 +83,7 @@ function ReadFailed({ onRetry }) {
 }
 
 function ProviderList() {
-  const { checklist, usage, usageCounts, reads, loading, reload } = useProviderReads();
+  const { checklist, usage, usageCounts, reads, loading, reload, checking, checkNote, money } = useProviderReads();
   const rows = providerRows(reads);
   // a service each business connects shows how many have, from Zella Voice's own records
   const countLine = (r) => (r.kind === "business" || r.key === "google" || r.key === "microsoft" || r.key === "meta")
@@ -74,8 +98,9 @@ function ProviderList() {
     <section className="owner-page zv tw:flex tw:flex-col tw:gap-4">
       <header className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-4">
         <PageHeader title="Providers" summary="Every outside service Zella Voice uses. Keys stay in Supabase and only show as Added or Not added." />
-        <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" onClick={reload}><Icon name="refresh" size="sm" /> Check again</Button>
+        <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" disabled={checking} onClick={reload}><Icon name="refresh" size="sm" /> {checking ? "Checking" : "Check again"}</Button>
       </header>
+      <CheckNote text={checkNote} />
       {failed && <ReadFailed onRetry={reload} />}
       <div className="tw:grid tw:grid-cols-3 tw:gap-2 tw:sm:gap-4">
         <Tile label="Connected" loading={loading} value={sum.connected === null ? "Not known" : `${sum.connected} of ${sum.total}`} />
@@ -108,7 +133,7 @@ function ProviderList() {
               </div>
               <div className="tw:w-32 tw:text-sm">
                 <div className="tw:text-muted-foreground">This month</div>
-                <div className="tw:tabular-nums">{loading ? "Loading" : costWords(r.key, usage.data, { refused: usage.status === "refused" })}</div>
+                <div className="tw:tabular-nums">{loading ? "Loading" : costWords(r.key, usage.data, { refused: usage.status === "refused", ...money })}</div>
               </div>
               <div className="tw:flex tw:w-56 tw:flex-col tw:items-start tw:gap-1">
                 {loading ? <Skeleton className="tw:h-5 tw:w-24" /> : <StatusBadge tone={r.tone}>{r.status}</StatusBadge>}
@@ -121,7 +146,7 @@ function ProviderList() {
         </ul>
       </Card>
       <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">
-        This month shows the voice cost estimate for Vapi and Telnyx, for the two Zella Voice owners only. Other services' costs aren't tracked in Zella Voice yet.
+        This month shows the voice cost estimate for Vapi and Telnyx, Stripe's fees, and any bill an owner typed in on a service's page. Costs are shown to the two Zella Voice owners only.
       </p>
     </section>
   );
@@ -160,6 +185,36 @@ function History({ p }) {
   );
 }
 
+// The two owners type in this month's bill for a service whose cost Zella Voice doesn't track (provider_bill_set;
+// the database checks who and records it in Audit logs).
+function BillForm({ p, bills, onSaved }) {
+  const saved = (Array.isArray(bills.rows) ? bills.rows : []).find((b) => b.provider === p.key);
+  const [amount, setAmount] = useState(saved ? (Number(saved.amount_cents) / 100).toFixed(2) : "");
+  const [note, setNote] = useState(saved?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const save = async () => {
+    const dollars = amount.trim().replace(/[$,]/g, "");
+    if (!/^\d+(\.\d{1,2})?$/.test(dollars)) { setMsg("Enter the bill in dollars, like 20 or 20.50. Nothing was saved."); return; }
+    setBusy(true); setMsg("");
+    try {
+      await callOwnerFunction("provider_bill_set", { provider: p.key, month: thisMonth(), amountCents: Math.round(Number(dollars) * 100), note: note.trim() || undefined });
+      setMsg("Saved. Recorded in Audit logs."); onSaved?.();
+    } catch (e) { setMsg(e?.message || "Not saved. Try again."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <fieldset disabled={busy} className="tw:m-0 tw:flex tw:flex-col tw:gap-2 tw:border-0 tw:border-t tw:p-0 tw:pt-3">
+      <Label htmlFor={`bill-${p.key}`}>This month's bill from {p.name}</Label>
+      <Input id={`bill-${p.key}`} inputMode="decimal" placeholder="$0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="tw:min-h-[var(--zella-tap-min)]" />
+      <Label htmlFor={`bill-note-${p.key}`}>Note (optional)</Label>
+      <Input id={`bill-note-${p.key}`} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} className="tw:min-h-[var(--zella-tap-min)]" />
+      <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" onClick={save}>{busy ? "Saving" : saved ? "Update bill" : "Save bill"}</Button>
+      {msg && <p role="status" className="tw:m-0 tw:text-sm tw:text-muted-foreground">{msg}</p>}
+    </fieldset>
+  );
+}
+
 function n8nSummary(n8n) {
   if (!n8n) return "Not available";
   if (n8n.configured === false) return "n8n's key isn't added, so Zella Voice can't read its workflows";
@@ -170,7 +225,7 @@ function n8nSummary(n8n) {
 }
 
 function ProviderDetail({ p }) {
-  const { checklist, usage, usageCounts, n8n, reads, loading, reload } = useProviderReads();
+  const { checklist, usage, usageCounts, n8n, reads, loading, reload, checking, checkNote, money, bills, readAll } = useProviderReads();
   const facts = usageFacts(p.key, usageCounts.status === "loading" ? null : usageCounts.data);
   const flows = workflowRows(p.key, n8n.status === "loading" ? null : n8n.data);
   const r = providerRow(p, reads);
@@ -193,9 +248,10 @@ function ProviderDetail({ p }) {
         </div>
         <div className="tw:flex tw:items-center tw:gap-2">
           {loading ? <Skeleton className="tw:h-5 tw:w-24" /> : <StatusBadge tone={r.tone}>{r.status}</StatusBadge>}
-          <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" onClick={reload}><Icon name="refresh" size="sm" /> Check again</Button>
+          <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" disabled={checking} onClick={reload}><Icon name="refresh" size="sm" /> {checking ? "Checking" : "Check again"}</Button>
         </div>
       </header>
+      <CheckNote text={checkNote} />
       {failed && <ReadFailed onRetry={reload} />}
       {!loading && r.needs && r.needsYou && (
         <Alert><Icon name="warning" size="sm" /><AlertTitle>Needs you</AlertTitle><AlertDescription>{r.needs}.</AlertDescription></Alert>
@@ -261,7 +317,10 @@ function ProviderDetail({ p }) {
           )}
           <Card>
             <CardHeader><H2>This month</H2></CardHeader>
-            <CardContent><Facts rows={[["Cost", loading ? "Loading" : costWords(p.key, usage.data, { refused: usage.status === "refused" })]]} /></CardContent>
+            <CardContent className="tw:flex tw:flex-col tw:gap-3">
+              <Facts rows={[["Cost", loading ? "Loading" : costWords(p.key, usage.data, { refused: usage.status === "refused", ...money })]]} />
+              {bills.data && !["vapi", "telnyx"].includes(p.key) && <BillForm p={p} bills={bills.data} onSaved={readAll} />}
+            </CardContent>
           </Card>
         </div>
       </div>

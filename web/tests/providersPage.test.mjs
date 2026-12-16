@@ -63,7 +63,7 @@ test("a failing health check needs attention; a passing one is shown; with check
   assert.equal(off.status, "Connected");
   assert.match(off.health, /off/i);
   // a provider Zella Voice doesn't check
-  assert.match(providerRow(PROVIDERS.find((p) => p.key === "cartesia"), { checklist: checklist({ CARTESIA_API_KEY: true }) }).health, /doesn't check/i);
+  assert.match(providerRow(PROVIDERS.find((p) => p.key === "deepgram"), { checklist: checklist({}, { provider_checks_live: true }) }).health, /doesn't check/i);
 });
 
 test("a switched off service says so, without counting as needing the owner", () => {
@@ -204,4 +204,37 @@ test("history words: an audit action in plain words, never its code", () => {
   assert.equal(historyWords("telephony.number_order_requested"), "Number order requested");
   assert.equal(historyWords("billing.payments_switch"), "Payments switch");
   assert.equal(historyWords("platform.live_switch_on"), "Live switch on");
+});
+
+test("health checks cover Stripe, Cartesia, ElevenLabs and Anthropic too", () => {
+  for (const k of ["telnyx", "vapi", "resend", "stripe", "cartesia", "elevenlabs", "anthropic"]) assert.equal(PROVIDERS.find((p) => p.key === k).health, k, k);
+  const on = (set) => checklist(set, { provider_checks_live: true });
+  const stripe = PROVIDERS.find((p) => p.key === "stripe");
+  const down = providerRow(stripe, { checklist: on({ STRIPE_SECRET_KEY: true, STRIPE_WEBHOOK_SECRET: true }), health: { providers: [{ provider: "stripe", ok: false, detail: "key rejected (401)", checked_at: "2026-12-16T10:00:00Z" }] } });
+  assert.equal(down.status, "Needs attention");
+  assert.match(down.needs, /key rejected/);
+});
+
+test("a key kept in n8n that a health check proved works is Connected; one that fails needs attention", () => {
+  const anthropic = PROVIDERS.find((p) => p.key === "anthropic");
+  const set = checklist({}, { provider_checks_live: true });
+  const ok = providerRow(anthropic, { checklist: set, health: { providers: [{ provider: "anthropic", ok: true, checked_at: "2026-12-16T10:00:00Z" }] } });
+  assert.equal(ok.status, "Connected");
+  assert.equal(ok.tone, "success");
+  const bad = providerRow(anthropic, { checklist: set, health: { providers: [{ provider: "anthropic", ok: false, detail: "HTTP 500", checked_at: "2026-12-16T10:00:00Z" }] } });
+  assert.equal(bad.status, "Needs attention");
+  assert.equal(bad.needsYou, true);
+  // no check yet: where it's kept, as before
+  assert.equal(providerRow(anthropic, { checklist: set }).status, "Kept in n8n");
+});
+
+test("costs: Stripe's fees, then a bill an owner typed in, else Not tracked yet", () => {
+  const costs = { stripe: { fees: { USD: 9630 }, complete: true, available: true } };
+  const bills = { rows: [{ provider: "resend", amount_cents: 2000, currency: "USD" }] };
+  assert.equal(costWords("stripe", null, { costs }), "$96.30 in fees");
+  assert.equal(costWords("stripe", null, { costs: { stripe: { fees: { USD: 100 }, complete: false, available: true } } }), "At least $1.00 in fees");
+  assert.equal(costWords("stripe", null, { costs: { stripe: { fees: {}, complete: true, available: false } } }), "Not tracked yet");
+  assert.equal(costWords("resend", null, { bills }), "$20.00, typed in");
+  assert.equal(costWords("n8n", null, { bills }), "Not tracked yet");
+  assert.equal(costWords("stripe", null, { costsRefused: true }), "Owners only");
 });

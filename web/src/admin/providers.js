@@ -5,7 +5,8 @@
 // What each service's status rests on, and nothing else (UX-1: never green by default):
 //   keys      go_live_checklist's secrets: added or not added, never the value. A key the server didn't report (an older
 //             server, or the read failed) is Not known.
-//   health    zella_platform_health_summary (Telnyx, Vapi and Resend only), and only while provider_checks_live is on.
+//   health    zella_platform_health_summary, only while provider_checks_live is on: Telnyx, Vapi, Resend and Anthropic
+//             checked by n8n, Stripe, Cartesia and ElevenLabs by the server's provider_check (Check again).
 //   switches  platform_settings_list: On or Off, as the database reads them (one never saved is Off); without that
 //             read, go_live_checklist's switches, and a switch neither has is Not known.
 //   cost      usage_summary's voice estimate per provider, for the two Zella Voice owners only (AP10).
@@ -42,17 +43,17 @@ export const PROVIDERS = [
     keys: [], health: null, switches: [],
     controls: [{ title: "AI receptionists", detail: "The call settings Vapi uses.", path: "/ai-phone/receptionists" }] },
   { key: "anthropic", kind: "n8n", icon: "psychology", name: "Anthropic", what: "The AI model: call summaries, review replies, knowledge and text replies",
-    keys: [], health: null, switches: ["call_intel_live", "review_ai_live", "knowledge_ai_live"],
+    keys: [], health: "anthropic", switches: ["call_intel_live", "review_ai_live", "knowledge_ai_live"],
     controls: [{ title: "Automations", detail: "The n8n workflows that use it, and their runs.", path: "/automations" },
       { title: "Switches", detail: "Each AI feature is turned on and off here.", path: "/ai-phone/switches" }] },
   { key: "cartesia", icon: "record_voice_over", name: "Cartesia", what: "Voices and voice samples",
-    keys: [["CARTESIA_API_KEY", "Cartesia key"]], health: null, switches: ["voice_samples_live"],
+    keys: [["CARTESIA_API_KEY", "Cartesia key"]], health: "cartesia", switches: ["voice_samples_live"],
     controls: [{ title: "Switches", detail: "Voice samples are turned on and off here.", path: "/ai-phone/switches" }] },
   { key: "elevenlabs", icon: "graphic_eq", name: "ElevenLabs", what: "Voices and voice samples",
-    keys: [["ELEVENLABS_API_KEY", "ElevenLabs key"]], health: null, switches: ["voice_samples_live"],
+    keys: [["ELEVENLABS_API_KEY", "ElevenLabs key"]], health: "elevenlabs", switches: ["voice_samples_live"],
     controls: [{ title: "Switches", detail: "Voice samples are turned on and off here.", path: "/ai-phone/switches" }] },
   { key: "stripe", icon: "payments", name: "Stripe", what: "Plans, payments and refunds",
-    keys: [["STRIPE_SECRET_KEY", "Stripe key"], ["STRIPE_WEBHOOK_SECRET", "Stripe webhook signature"]], health: null, switches: [],
+    keys: [["STRIPE_SECRET_KEY", "Stripe key"], ["STRIPE_WEBHOOK_SECRET", "Stripe webhook signature"]], health: "stripe", switches: [],
     controls: [{ title: "Plans", detail: "Plans, prices and each business's subscription.", path: "/plans" },
       { title: "Billing settings", detail: "Payments and refunds.", path: "/settings/billing" }] },
   { key: "resend", icon: "mail", name: "Resend", what: "Emails from Zella Voice and each business",
@@ -129,6 +130,9 @@ export function providerRow(p, { checklist, health, healthFailed = false, settin
   const base = { key: p.key, icon: p.icon, name: p.name, what: p.what, keys, switches: rowSwitches, health: healthWord, checkedAt, controls: p.controls, kind: p.kind };
   if (ELSEWHERE[p.kind]) {
     const [status, needs] = ELSEWHERE[p.kind];
+    // a health check proves (or disproves) a key Zella Voice can't see
+    if (checkedAt && !failing) return { ...base, status: "Connected", tone: "success", needs: "", needsYou: false };
+    if (checkedAt && failing) return { ...base, status: "Needs attention", tone: "warning", needs: `${p.name} is not answering${h?.detail ? `: ${String(h.detail).slice(0, 120)}` : ""}`, needsYou: true };
     return { ...base, status, tone: "neutral", needs, needsYou: false };
   }
   if (p.kind === "host") {
@@ -168,8 +172,20 @@ export function providerSummary(rows) {
 const usd = (v, c) => { try { return new Intl.NumberFormat("en-US", { style: "currency", currency: c || "USD" }).format(v); } catch { return `${v} ${c}`; } };
 const VOICE = new Set(["vapi", "telnyx"]);
 // This month's cost in words: the voice estimate (Vapi, Telnyx) for the owners; anything else isn't tracked yet.
-export function costWords(key, usage, { refused = false } = {}) {
-  if (!VOICE.has(key)) return "Not tracked yet";
+const cents = (c, cur) => usd(c / 100, cur);
+export function costWords(key, usage, { refused = false, costs = null, costsRefused = false, bills = null } = {}) {
+  if (!VOICE.has(key)) {
+    if (key === "stripe") {
+      if (costsRefused) return "Owners only";
+      const st = costs?.stripe;
+      const fees = st?.available ? Object.entries(st.fees ?? {}).filter(([, v]) => Number.isFinite(Number(v))) : [];
+      if (st?.available && fees.length) return `${st.complete ? "" : "At least "}${fees.map(([c, v]) => cents(Number(v), c)).join(" and ")} in fees`;
+      if (st?.available && st.complete) return "No fees yet";
+    }
+    const bill = (Array.isArray(bills?.rows) ? bills.rows : []).find((b) => b.provider === key);
+    if (bill && Number.isFinite(Number(bill.amount_cents))) return `${cents(Number(bill.amount_cents), bill.currency)}, typed in`;
+    return "Not tracked yet";
+  }
   if (refused) return "Not for your role";
   const v = usage?.voice;
   if (!v) return "Not available";
