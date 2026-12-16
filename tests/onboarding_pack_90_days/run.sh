@@ -10,6 +10,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zonbpack90_$$_${RANDOM}}; TPL=${ZPG_TEMPLATE:-zlive}
+[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZT_DB must be lowercase letters, digits and underscores (CodeAnt on #853)" >&2; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 [ "$DB" != "$TPL" ] || { echo "REFUSED: $DB is the template database; this test needs a database of its own" >&2; exit 1; }
 [ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \
@@ -18,7 +19,7 @@ DB=${ZT_DB:-zonbpack90_$$_${RANDOM}}; TPL=${ZPG_TEMPLATE:-zlive}
 # sql/zella_pack_90_days.sql in the deploy order (tests/lib/pending_until.sh; deploy queue repair, 15 Dec 2026), so the
 # order guard below still meets the state before that file
 # applied since (batch 3, 16 Dec 2026): tests/lib/state_before.sh builds production as it was just before it
-"$REPO/tests/lib/state_before.sh" $DB zella_pack_90_days || { echo "FAIL the state before sql/zella_pack_90_days.sql"
+"$REPO/tests/lib/state_before.sh" "$DB" zella_pack_90_days || { echo "FAIL the state before sql/zella_pack_90_days.sql"
   psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }

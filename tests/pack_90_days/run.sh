@@ -8,6 +8,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zella_price_pack_$$}   # one per run: concurrent runs never drop each other's database (CodeAnt on #838)
+[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZT_DB must be lowercase letters, digits and underscores (CodeAnt on #853)" >&2; exit 1; }
 # only a database this run creates: a name that already exists is refused, never dropped (CodeAnt on #838)
 [ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \
   || { echo "REFUSED: $DB already exists; this test only uses a database it creates itself" >&2; exit 1; }
@@ -16,7 +17,7 @@ trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop 
 # the base is production now (owner-pay, the rollover cap and the billing tab reads are in sql/MANIFEST) plus the
 # pending files before this one in the deploy order (tests/lib/pending_until.sh; deploy queue repair, 15 Dec 2026)
 # applied since (batch 3, 16 Dec 2026): tests/lib/state_before.sh builds production as it was just before it
-"$REPO/tests/lib/state_before.sh" $DB zella_pack_90_days || { echo "FAIL the state before sql/zella_pack_90_days.sql"; exit 1; }
+"$REPO/tests/lib/state_before.sh" "$DB" zella_pack_90_days || { echo "FAIL the state before sql/zella_pack_90_days.sql"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
