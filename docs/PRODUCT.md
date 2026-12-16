@@ -845,6 +845,7 @@ list's counts (owner, 4 Dec 2026); the add-ons list's "9 Essentials" names a sub
 | Automations | 10 | 12 | 15 | 15 plus up to 10 custom workflows |
 | CRM contacts | 1,000 | 10,000 | 50,000 | 100,000 |
 | Recordings | add-on | 30 days | 90 days | 1 year |
+| Two way AI texting (the AI answers customers' texts; its texts count against the plan's texts) | add-on, $19/month, at most 1 | add-on, $19/month, at most 1 | included | decided per business in its Custom plan |
 | Support | email | chat and email | priority, named manager | priority, named account manager |
 | Web CRM (the app is on every plan) | no, app only | no, app only | yes | yes |
 | Activation | 3 business days | 5 business days | 7 business days | 10 to 15 business days |

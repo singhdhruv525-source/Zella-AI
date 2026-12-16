@@ -2719,6 +2719,7 @@ industry pays the same price; English and Spanish are included on every plan at 
 | Knowledge size | 5,000 words | 20,000 words | 50,000 words | in the contract |
 | Integrations | calendar | calendar plus 2 connectors | up to 5, including 1 custom integration, webhooks and API | up to 10 |
 | Call recordings and transcripts | $19/month add-on | kept 30 days | kept 90 days | kept 1 year (recording stays off until counsel reviews it, P4) |
+| Two way AI texting (D-312, price list v12) | $19/month add-on, at most 1 | $19/month add-on, at most 1 | included | decided per business in the Custom plan |
 | Spam protection | basic | full | per location | per location |
 | Reports | weekly summary | detailed | detailed, for each location | detailed and custom, for each location |
 | Support | email, within 2 business days | chat and email, next business day | priority, within 4 business hours, named manager | priority within 2 business hours, named account manager, review every 3 months |
@@ -4695,11 +4696,12 @@ D-219 to D-248 were decided on 6 Dec 2026, D-249 to D-258 on 7 Dec 2026. The ful
 | D-251 | Templates resolve the default locale by design: language is not chosen through per-locale templates, the AI adapts the language to the customer. The exact stop line in either English or Spanish counts; templates add a missing line in English, and typed inbox replies use the business's language until the customer-language follow-up (remembering each customer's language for AI replies and the stop line). No language setting is added. | `sql/zella_sms_stop_line.sql`, REQ-MSG-04, `AI-22` |
 | D-250 | Only our exact standard stop line counts, per language, word for word (" Reply STOP to opt out.", " Responda STOP para cancelar."); it replaces detecting stop wording. A text without it gets the line added at send time and in the preview; one with it never gets a second. It counts only as its own sentence (after the start, a line end with optional spaces or tabs, or ". ! ?" and a space; before the end or whitespace; coordinator's ruling). Template saves are no longer refused for a missing line; the outbound log refuses a customer text without it. | `sql/zella_sms_stop_line.sql`, REQ-MSG-04, `COM-7`, `NN-8` |
 
-### 23.1j Decided by the owner (9 Dec 2026, plan limits)
+### 23.1j Decided by the owner (9 and 15 Dec 2026, plan limits and price list v12)
 
 | ID | Decision | Applied in |
 |---|---|---|
 | D-277 | Comparing the owner's "Plan limits v1, 6 Dec 2026" with price list v11, the owner keeps v11 for Apex ($1,099, $10,990, 1,750 minutes), rollover (minutes only, every plan, 40 / 120 / 350), Nova's single automations (D-69) and the Custom threshold, and changes two things ("3,6 update it no limit"): (3) no monthly limit on minute packs or pack minutes on Nova and Apex (Core keeps 2 packs, 500 minutes); (6) the business owner raises their own monthly spend cap in the dashboard, with no maximum ("Owner raises, no maximum"); the defaults stay $100 / $300 / $600. Supersedes D-106 for the spend cap and v11's pack minute caps (L3) for Nova and Apex | §17.0; `sql/zella_pricing_v12.sql`, `sql/zella_spend_cap_owner.sql` (built, not applied) |
+| D-312 | Two way AI texting goes into the price list v12 itself ("combine the price list", no separate version): add-on `ai_texting`, a $19 a month service; Core and Nova may add it at $19 a month, at most one per business; Apex includes it; Custom decides it per business in its Custom plan ("custom we will customise according to business"). The texts it sends count against the plan's normal text allowance | §17.0; `sql/zella_pricing_v12.sql` (built, not applied); read by `sql/zella_ai_texting.sql` |
 
 ### 23.3 Rulebook alignment
 

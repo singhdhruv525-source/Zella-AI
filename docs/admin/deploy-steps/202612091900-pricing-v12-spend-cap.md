@@ -1,21 +1,26 @@
-## Plan limits v12 and the owner's spend cap (owner decision D-277, 9 Dec 2026)
+## Plan limits v12 and the owner's spend cap (owner decisions D-277, 9 Dec 2026, and D-312, 15 Dec 2026)
 
 Two files, built, not applied; each needs the owner's own approval before production (`NN-4`). Nothing here charges
 anyone or sends anything, and no live switch changes. Order: the price list first, then the spend cap (either order
 works; tested both ways). Production state they were written against: the 8 Dec 2026 deploy (card 09,
 `zella_auto_reload_cap_max`), A1 (`zella_service_role_default_grants`) and the 9 Dec 2026 deploy batches B1 and B2
-(`zella_max_b2_part2` applied `zella_pricing_v11`, `zella_max_b2_part3` `zella_pricing_versions`). Both were rehearsed
-on an isolated copy built to that state (main's `sql/MANIFEST`, the 8 Dec and 9 Dec files and the 98 files of the 9 Dec
-deploy, in order).
+(`zella_max_b2_part2` applied `zella_pricing_v11`, `zella_max_b2_part3` `zella_pricing_versions`). Both are tested on an
+isolated copy of production (`tests/lib/build_live.sh`) with the pending files before them applied
+(`tests/lib/pending_until.sh`). The order: `docs/admin/deploy-order.d/202612091900-zella_pricing_v12.txt` and
+`202612091901-zella_spend_cap_owner.txt`; `sql/zella_ai_texting.sql` (two way AI texting) goes after the price list.
 
-1. **`sql/zella_pricing_v12.sql`** (item 3: no pack minute cap on Nova and Apex).
+1. **`sql/zella_pricing_v12.sql`** (D-277 item 3: no pack minute cap on Nova and Apex; D-312: the two way AI texting
+   add-on `ai_texting`).
    - Read only, before: `select version, status, is_current from pricing_catalog_versions;` expected one row
      `v11 | published | t`, and no `draft` or `scheduled` row (the owner publishes or discards a draft first).
    - Apply. It refuses (`VERSION_MISMATCH`, nothing changed) unless v11 is current with exactly the rows it was written
      against (content md5 `a2a61f10`), and while a draft exists.
    - Read only, after: `v11 | superseded | f`, `v12 | published | t`;
      `select plan_code, value, unlimited from pricing_plan_limits where catalog_version = 'v12' and limit_key = 'pack_minutes_per_month_max';`
-     gives Core 500, Nova and Apex null and true. One `pricing.catalog_published` audit row for v12.
+     gives Core 500, Nova and Apex null and true;
+     `select plan_code, availability, price_cents, max_quantity from pricing_addon_plans where catalog_version = 'v12' and addon_code = 'ai_texting' order by 1;`
+     gives Apex included, Core and Nova price 1900 at most 1, Custom contract. One `pricing.catalog_published` audit
+     row for v12 (three changes).
    - Admin screens that hold a plan page opened on v11 get `PRICE_LOCKED` on their next save and reload it: the prices
      are the same.
    - Rollback: `sql/rollback/run.sh sql/rollback/zella_pricing_v12_rollback.sql ...` (exact; refuses with

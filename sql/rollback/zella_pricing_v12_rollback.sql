@@ -1,10 +1,10 @@
--- Exact rollback of sql/zella_pricing_v12.sql (owner decision D-277): v11 becomes the current price list again, exactly
--- as it was before (with sql/zella_pricing_versions.sql: status published, not superseded), and every v12 row and the
--- v12 version row are removed. The catalog is platform configuration the migration wrote, so it goes with it.
+-- Exact rollback of sql/zella_pricing_v12.sql (owner decisions D-277 and D-312): v11 becomes the current price list
+-- again, exactly as it was before (with sql/zella_pricing_versions.sql: status published, not superseded), and every v12
+-- row (the ai_texting add-on rows included) and the v12 version row are removed. The catalog is platform configuration the migration wrote, so it goes with it.
 -- Refuses, changing nothing:
 --   ROLLBACK_DRIFT    v12's rows are not the migration's, or v11's rows changed
 --   ROLLBACK_BLOCKED  something points at v12: a business's plan (business_plans.catalog_version), a business's add-on
---                     (business_addons.catalog_version), a price change notice, or a later version based on it or made
+--                     (business_addons.catalog_version; a chosen ai_texting add-on too), a price change notice, or a later version based on it or made
 --                     after it, or v12 is no longer the current version. That is customer data or the owner's own price
 --                     list work, and a rollback never deletes it (DB-4). The owner decides first.
 -- Audit rows are never removed: the rollback adds a pricing.catalog_withdrawn row. The catalog trigger refuses every
@@ -35,7 +35,7 @@ end $$;
 do $$
 declare
   v11_md5 constant text := 'a2a61f10326ca1eb7cccedab3cd3e2a8';
-  v12_md5 constant text := '22127b1cadbd5c3b1e0c2b7439a44bfb';
+  v12_md5 constant text := 'bb5cbc99bd90e2d2087cb4ee18e838fb';
   tabs constant text[] := array['pricing_automations', 'pricing_automation_pack_plans', 'pricing_automation_packs', 'pricing_overage',
                                 'pricing_addon_plans', 'pricing_addons', 'pricing_plan_limits', 'pricing_plans', 'pricing_catalog_versions'];
   t text; v_status boolean; v_used boolean;

@@ -293,6 +293,7 @@ Not found (no record anywhere).
 | [D-305](#d-305) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
 | [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
+| [D-312](#d-312) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
 
 ## Each decision
 
@@ -1893,6 +1894,19 @@ two step sign in (`zella_owner_call_costs`); nobody at a business sees it. voice
 record (`_shared/vapi-call-events.js` planCallCost); a call whose report was lost gets it when reconciled (D-309). Built
 in `sql/zella_call_costs.sql` (PR #824; built, not applied or deployed). _(14 Dec 2026; Decided; rules: CST-1, CST-3,
 TEN-1, TEN-3, TEN-5, DB-11; built, not applied)_
+
+### D-312
+
+**Two way AI texting in the price list (owner, 15 Dec 2026).** Owner's words: "combine the price list" (one price list
+v12 with the pack minute change of D-277, no separate version), "custom we will customise according to business". The
+price list v12 carries a new add-on, `ai_texting` ("Two way AI texting", a service billed monthly, $19 a month): Core and
+Nova may add it for $19 a month, at most one per business; Apex includes it; Custom decides it per business as part of
+its Custom plan (availability "contract", so the add-on rules refuse to sell it to Custom, `CONTRACT_PRICED`, and to
+Apex, `INCLUDED_IN_PLAN`). The texts the AI sends count against the plan's normal text allowance, then packs and
+overage as every text (no allowance or overage changes). The texting rules (`sql/zella_ai_texting.sql`, branch
+`claude/two-way-texting`) read these rows from the current price list. Built in `sql/zella_pricing_v12.sql` (with D-277
+item 3; content md5 `bb5cbc99`). _(15 Dec 2026; Decided; rules: BIL-1, BIL-8, ARC-6, DB-3; built, not applied;
+[#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open))_
 
 ## Needs a number or conflicts
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # sql/zella_spend_cap_owner.sql (owner decision D-277, 9 Dec 2026): the business owner raises their own monthly spend
-# cap, with no maximum. On an ISOLATED copy of production's structure (tests/lib/build_live.sh), never production, with
-# the price list v11 and sql/zella_auto_reload_cap_max.sql (8 Dec 2026) applied first. Checks:
+# cap, with no maximum. On an ISOLATED copy of production's structure (tests/lib/build_live.sh, which has the price list
+# v11 and sql/zella_auto_reload_cap_max.sql), never production, with the pending files before it applied
+# (tests/lib/pending_until.sh). Checks:
 #   - before the migration the behavior checks fail (only a Zella Voice owner raises it, at most $100,000);
 #   - the migration refuses any isolation level but read committed, applies, and applies again with no change;
 #   - the behavior checks pass (behavior.sql): the owner raises without limit, audited with who, old and new; admin,
@@ -29,9 +30,9 @@ if [ -n "${BASE:-}" ]; then
   psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "create database $DB template $BASE" > /dev/null || { echo "FAIL copy $BASE"; exit 1; }
 else
   zclaim_build || { echo "FAIL build"; exit 1; }
-  for f in zella_admin_plans_page zella_pricing_v11 zella_auto_reload_cap_max; do
-    "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
-  done
+  # production has the price list v11 and sql/zella_auto_reload_cap_max.sql applied (sql/MANIFEST); the pending files
+  # that come before this one in the deploy order are applied on top, as a deploy would meet them
+  "$REPO/tests/lib/pending_until.sh" "$DB" zella_spend_cap_owner > /dev/null || { echo "FAIL the pending files before zella_spend_cap_owner"; exit 1; }
 fi
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "$1"; }
