@@ -49,3 +49,8 @@ export function problemParts(value, { modelDirty = false, phoneProblem = () => "
   if ((value?.faqs ?? []).some((f) => String(f.question ?? "").trim() && !String(f.answer ?? "").trim())) out.add("knowledge");
   return out;
 }
+
+// the side panel stays open while the AI model has an unsaved choice: closing it would drop the choice (CodeAnt, #849)
+export function panelCloseBlock({ modelDirty }) {
+  return modelDirty ? "The AI model has unsaved changes. Select Save model to save it, or the Cancel next to Save model to undo it, before closing." : null;
+}

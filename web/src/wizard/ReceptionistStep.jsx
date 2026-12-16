@@ -5,7 +5,7 @@
 // policies) whose Edit opens a side panel (Sheet), as the Team step. The panels change the step's own values; the
 // wizard's Save and continue saves the step (the AI model keeps its own Save model, with a reason). Replies to texts
 // are set on the Automations step (owner, 15 Dec 2026), so this step doesn't offer that tick.
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { UsPhone } from "./UsPhone.jsx";
 import { Icon } from "../BusinessUI";
 import { VoiceSelect } from "../settings/VoiceSelect";
@@ -14,7 +14,8 @@ import { ESCALATION_TRIGGERS, LANGUAGES, PERSONALITIES, POLICIES, TRANSFER_TYPES
 import { termFor } from "./setupData";
 import { ModelCard } from "../business/ModelCard";
 import { validatePhone } from "../formValidation";
-import { SHOWN_CAPABILITIES, actionsSummary, knowledgeSummary, problemParts, styleSummary, transferSummary } from "./receptionistSummary.js";
+import { SHOWN_CAPABILITIES, actionsSummary, knowledgeSummary, panelCloseBlock, problemParts, styleSummary, transferSummary } from "./receptionistSummary.js";
+import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -108,6 +109,8 @@ const PARTS = [
 export function ReceptionistStep({ value, onChange, terminology, showErrors, faqPrompts = [], voice, businessId, callerGreeting, greetingStale = false, onModelDirty, onGoTo }) {
   const [open, setOpen] = useState(null);
   const [modelDirty, setModelDirty] = useState(false);
+  const [closeNote, setCloseNote] = useState(null);
+  const modelChanged = useCallback((d) => { setModelDirty(Boolean(d)); onModelDirty?.(d); if (!d) setCloseNote(null); }, [onModelDirty]);
   const before = useRef(null);
   const set = (key) => (event) => onChange({ ...value, [key]: event.target.value });
   const asked = new Set(value.faqs.map((f) => f.question.trim().toLowerCase()));
@@ -119,10 +122,12 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
   const problems = showErrors || modelDirty ? problemParts(value, { modelDirty, phoneProblem: (p) => validatePhone(p) }) : new Set();
   const summary = { style: styleSummary(value), actions: actionsSummary(value), transfer: transferSummary(value), knowledge: knowledgeSummary(value) };
   const appt = termFor(terminology, "appointment");
-  // Edit keeps what the part held, so Cancel puts it back; Keep changes closes the panel (the step saves them)
-  const edit = (key) => { before.current = value; setOpen(key); };
-  const cancel = () => { if (before.current) onChange(before.current); before.current = null; setOpen(null); };
-  const keep = () => { before.current = null; setOpen(null); };
+  // Edit keeps what the part held, so Cancel puts it back; Keep changes closes the panel (the step saves them). An AI
+  // model chosen but not saved keeps the panel open (closing it would drop the choice): Save model, or its own Cancel.
+  const closeBlocked = () => { const note = panelCloseBlock({ modelDirty }); setCloseNote(note); return Boolean(note); };
+  const edit = (key) => { before.current = value; setCloseNote(null); setOpen(key); };
+  const cancel = () => { if (closeBlocked()) return; if (before.current) onChange(before.current); before.current = null; setOpen(null); };
+  const keep = () => { if (closeBlocked()) return false; before.current = null; setOpen(null); return true; };
   const part = PARTS.find(([key]) => key === open);
 
   return (
@@ -186,14 +191,14 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
                 </Field>
                 <FieldSeparator />
                 <Field label="AI model" hint="Only models whose latest test calls passed. A change needs a reason, recorded in Activity, and is saved with its own Save model button.">
-                  {businessId ? <ModelCard businessId={businessId} bare onDirty={(d) => { setModelDirty(Boolean(d)); onModelDirty?.(d); }} /> : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Shown once the business is saved.</p>}
+                  {businessId ? <ModelCard businessId={businessId} bare onDirty={modelChanged} /> : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Shown once the business is saved.</p>}
                 </Field>
               </>)}
               {open === "actions" && (<>
                 <Checks legend="Permitted actions" items={SHOWN_CAPABILITIES} chosen={value.capabilities} onToggle={toggleCap} idPrefix="cap" />
                 <Item variant="muted" size="sm">
                   <ItemContent><ItemTitle>Text message replies</ItemTitle><ItemDescription>Two way AI texting is set on the Automations step, by the business's plan.</ItemDescription></ItemContent>
-                  {onGoTo && <ItemActions><Button type="button" variant="outline" size="sm" onClick={() => { keep(); onGoTo("automations"); }}>Open Automations</Button></ItemActions>}
+                  {onGoTo && <ItemActions><Button type="button" variant="outline" size="sm" onClick={() => { if (keep()) onGoTo("automations"); }}>Open Automations</Button></ItemActions>}
                 </Item>
               </>)}
               {open === "transfer" && (<>
@@ -255,6 +260,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
               </>)}
             </div>
             <SheetFooter>
+              {closeNote && <Alert variant="destructive" role="alert"><AlertTitle className="tw:line-clamp-none">{closeNote}</AlertTitle></Alert>}
               <Button type="button" variant="outline" onClick={cancel}>Cancel</Button>
               <Button type="button" onClick={keep}>Keep changes</Button>
             </SheetFooter>

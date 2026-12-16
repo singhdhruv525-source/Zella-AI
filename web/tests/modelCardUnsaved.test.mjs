@@ -17,7 +17,7 @@ test("the model card reports its unsaved choice, and clears it when it goes away
 
 test("step 4 passes it on to the wizard", () => {
   // the step also marks its Conversation style row (layout C, 16 Dec 2026), then passes it on
-  assert.match(step, /<ModelCard businessId=\{businessId\} bare onDirty=\{\(d\) => \{ setModelDirty\(Boolean\(d\)\); onModelDirty\?\.\(d\); \}\} \/>/);
+  assert.match(step, /<ModelCard businessId=\{businessId\} bare onDirty=\{modelChanged\} \/>/);
   assert.match(wiz, /<ReceptionistStep [^>]*onModelDirty=\{setModelDirty\}/);
 });
 

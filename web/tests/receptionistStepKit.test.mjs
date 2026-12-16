@@ -24,7 +24,7 @@ test("the parts follow the mock-up, in order: identity and voice on the page, th
   inOrder(['title="Identity and voice"', 'label="Name"', 'label="Language"', "<VoiceField", 'label="Greeting"',
     'label="Tone"', 'label="AI model"', 'legend="Permitted actions"', 'legend="Transfer the call when"', 'label="Never say or do"', "Add FAQ", "POLICIES.map", 'label="Extra instructions"', "booking notes"]);
   // Cancel puts back what the part held when Edit opened it
-  assert.match(s, /const cancel = \(\) => \{ if \(before\.current\) onChange\(before\.current\);/);
+  assert.match(s, /const cancel = \(\) => \{ if \(closeBlocked\(\)\) return; if \(before\.current\) onChange\(before\.current\);/);
   assert.doesNotMatch(s, /Sunshine Dental Clinic/);
   assert.doesNotMatch(s, /don't record me/);
 });
