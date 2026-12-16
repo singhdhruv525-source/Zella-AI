@@ -37,7 +37,7 @@ do $$ begin
     raise exception 'VERSION_MISMATCH: zella_finish_e164 exists and is not this file''s';
   end if;
   if to_regprocedure('public.zella_setup_finish_problems(uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_setup_finish_problems(uuid)'))) <> '78ba8490da2341f481a11aed45a72480' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_setup_finish_problems(uuid)'))) <> '8ef6502f6dc346cd31e20b88209af516' then
     raise exception 'VERSION_MISMATCH: zella_setup_finish_problems exists and is not this file''s';
   end if;
 end $$;
@@ -67,9 +67,12 @@ begin
     p := p || '[{"code": "NO_OPEN_DAYS", "step": "operations"}]';
   end if;
   -- the fallback number calls are routed to: the receptionist's rules (findReceptionist: the default one first, then
-  -- the oldest), made E.164 as toE164 does, and never the line that forwards to Zella Voice (sameLine)
-  select c.escalation_rules into v_rules from public.ai_agents a join public.ai_agent_configs c on c.agent_id = a.id
-   where a.business_id = p_business_id and a.agent_type = 'receptionist' order by a.is_default desc, a.created_at limit 1;
+  -- the oldest, chosen before its rules are read, so one with none saved blocks and another's never stands in), made
+  -- E.164 as toE164 does, and never the line that forwards to Zella Voice (sameLine)
+  select c.escalation_rules into v_rules
+    from (select a.id from public.ai_agents a where a.business_id = p_business_id and a.agent_type = 'receptionist'
+           order by a.is_default desc, a.created_at limit 1) top
+    left join public.ai_agent_configs c on c.agent_id = top.id;
   v_fallback := public.zella_finish_e164(v_rules ->> 'fallback_number');
   v_forward := public.zella_finish_e164(b.setup_data #>> '{integrations,phone,forward_from}');
   if v_fallback is null or v_fallback = v_forward then p := p || '[{"code": "FALLBACK_NOT_SAVED", "step": "integrations"}]'; end if;
@@ -101,7 +104,7 @@ grant execute on function public.zella_finish_e164(text) to service_role;
 
 -- each function is now exactly this file's
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_finish_problems(uuid)'::regprocedure)) <> '78ba8490da2341f481a11aed45a72480'
+  if md5(pg_get_functiondef('public.zella_setup_finish_problems(uuid)'::regprocedure)) <> '8ef6502f6dc346cd31e20b88209af516'
      or md5(pg_get_functiondef('public.zella_finish_e164(text)'::regprocedure)) <> 'e006dcd43b4b6af06277f828a73cb1b4' then
     raise exception 'VERSION_MISMATCH: the finish check is not this file''s after applying it';
   end if;

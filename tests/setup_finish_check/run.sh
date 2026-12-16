@@ -47,6 +47,11 @@ checks() {   # each must FAIL before the file (the function is missing) and PASS
   chk "$1: a fallback that is the forwarded line still blocks" "$(codes "$A" | cut -d' ' -f1)" "FALLBACK_NOT_SAVED:integrations"
   q "update public.ai_agent_configs set escalation_rules = '{\"fallback_number\": \"512 555 0199\"}' where agent_id = '$AG'" > /dev/null
   chk "$1: a fallback typed the US way counts" "$(codes "$A")" "PLAN_NOT_SAVED:plan"
+  # CodeAnt on #856: the receptionist Finish uses (findReceptionist) is the default one first, then the oldest, with or
+  # without its rules; another agent's fallback number never stands in for it
+  AG0=$(q "insert into public.ai_agents (business_id, name, agent_type, is_default, created_at) values ('$A', 'Older default', 'receptionist', true, now() - interval '1 day') returning id")
+  chk "$1: the first receptionist with no rules saved blocks, never another one's fallback" "$(codes "$A" | cut -d' ' -f1)" "FALLBACK_NOT_SAVED:integrations"
+  q "delete from public.ai_agents where id = '$AG0'" > /dev/null
   q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash, catalog_version)
      values ('$A', 1, 'nova', 'monthly', 49900, 600, 800, 2500, 5, 1, 1, '{en}', 'zt-finish-a', 'h', (select version from public.pricing_catalog_versions where is_current))" > /dev/null
   chk "$1: everything saved: ready, nothing listed" "$(ready "$A")$(codes "$A")" "true"

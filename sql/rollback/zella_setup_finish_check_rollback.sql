@@ -11,7 +11,7 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$ begin
-  if coalesce(md5(pg_get_functiondef(to_regprocedure('public.zella_setup_finish_problems(uuid)'))), '78ba8490da2341f481a11aed45a72480') <> '78ba8490da2341f481a11aed45a72480'
+  if coalesce(md5(pg_get_functiondef(to_regprocedure('public.zella_setup_finish_problems(uuid)'))), '8ef6502f6dc346cd31e20b88209af516') <> '8ef6502f6dc346cd31e20b88209af516'
      or coalesce(md5(pg_get_functiondef(to_regprocedure('public.zella_finish_e164(text)'))), 'e006dcd43b4b6af06277f828a73cb1b4') <> 'e006dcd43b4b6af06277f828a73cb1b4' then
     raise exception 'ROLLBACK_DRIFT: the finish check changed after zella_setup_finish_check; nothing was undone';
   end if;
