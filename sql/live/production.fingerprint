@@ -1,9 +1,9 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 15 Dec 2026 after deploy batch 1 (zella_plan_limits_closed to
-# zella_emergency_alert_email): 256 groups, 7,110 items; md5 of the lines below (each followed by a newline)
-# 1f14f375a1d9b36691c4fff66112024e, read only on production. Production holds zella_admin_scheduler_health with a
-# copying slip (see sql/live/production_text.sql); the isolated build makes the same text. It covers functions,
-# columns, triggers, policies and indexes, not grants.
+# the first 8 characters of its hash. Captured 15 Dec 2026, 17:51 UTC, after deploy batch 1 and
+# zella_scheduler_health_fix (migration log 20261215175119): 256 groups, 7,110 items; md5 of the lines below (each
+# followed by a newline) 1c389ce567c9e46a66406964fa83bf4d, read only on production. zella_admin_scheduler_health is
+# the tested text again (md5 d48abcf8...), so the isolated build needs no slip block. It covers functions, columns,
+# triggers, policies and indexes, not grants.
 # Refresh it read only after every production apply, in the same pull request that appends to sql/MANIFEST.
 00 4b738dd9
 01 396d7b3a
@@ -194,7 +194,7 @@ b9 220a758d
 ba bc88fa74
 bb 19013de6
 bc 480b6258
-bd 1801588a
+bd 74a2e9af
 be c8ecd04d
 bf 9e34356b
 c0 6b31a85b
