@@ -14,3 +14,12 @@
   call attempt to a time the customer gives) and email replies aren't built; `after: zella_pricing_v12` goes into the
   deploy order file once #758 merges (the deploy order script refuses it before); the Custom plan's texting switch on
   the plan step comes with the Plan and pricing branch.
+
+## In n8n (16 Dec 2026)
+
+The reply worker is in the live n8n instance as "Zella Voice - AI Text Replies", built from
+`n8n/workflows/zella-ai-text-replies.json` (same 13 steps, links and settings). It is **off and not published**: no
+run can start. It uses the existing gateway secret and Supabase service role keys. The two AI steps have no key
+yet, the same as the other AI workers. Before it can run, the owner must approve, each on its own: adding the AI key in
+n8n, applying `zella_ai_texting` to production, publishing the workflow, then the wake trigger, the safety net job,
+`ai_texting_live` and each business's switch. Nothing was texted and no customer data was used.
