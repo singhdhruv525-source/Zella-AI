@@ -20,7 +20,7 @@ It reads the catalog only, never rows.
 | Row security policies | 511 |
 | Columns | 3282 |
 | Views | 3 |
-| Functions | 1794 (1626 security definer, 15 callable by `anon`) |
+| Functions | 1803 (1629 security definer, 15 callable by `anon`) |
 
 Rules every table follows:
 
@@ -180,7 +180,7 @@ One row per business (tenant): name, industry, status, time zone, plan link.
 - Primary key: `id`.
 - `industry_id` → `public.industries` (on delete no action).
 - Row security: on; policies: Members can view their business (select), zella_mfa_required (all).
-- Triggers: `businesses_updated_at`, `zella_audit_privileged_trg`, `zella_billing_email_business`, `zella_business_addons_on_live`, `zella_business_before_trg`, `zella_business_industry_gate_trg`, `zella_business_lifecycle_trg`, `zella_business_status_trg`, `zella_business_timezone_check`, `zella_business_timezone_replan`, `zella_business_welcome`, `zella_crm_on_industry`, `zella_email_suspension`, `zella_industry_apply`, `zella_location_new_business`, `zella_stripe_cancel`.
+- Triggers: `businesses_updated_at`, `zella_audit_privileged_trg`, `zella_billing_email_business`, `zella_business_addons_on_live`, `zella_business_before_trg`, `zella_business_industry_gate_trg`, `zella_business_lifecycle_trg`, `zella_business_status_trg`, `zella_business_timezone_calendar`, `zella_business_timezone_check`, `zella_business_timezone_replan`, `zella_business_welcome`, `zella_crm_on_industry`, `zella_email_suspension`, `zella_industry_apply`, `zella_location_new_business`, `zella_stripe_cancel`.
 
 ### `business_members`
 
@@ -2952,6 +2952,7 @@ Emergency calls alerted again because nobody acknowledged them in 15 minutes: ho
 - `call_id` → `public.calls` (on delete cascade).
 - `call_id, business_id` → `public.calls` (on delete no action).
 - Row security: on; policies: zella_mfa_required (all).
+- Triggers: `zella_email_emergency_ack`.
 
 ### `setup_test_calls`
 
@@ -7680,7 +7681,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_business_voice_unfit(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_business_welcome()` | trigger | yes | server only |
 
-### `zella_calendar_*` (6)
+### `zella_calendar_*` (7)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -7690,6 +7691,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_calendar_disconnect(p_business_id uuid)` | integer | yes | signed in |
 | `zella_calendar_live()` | boolean | yes | server only |
 | `zella_calendar_mark_error(p_connection_id uuid, p_error text, p_fatal boolean)` | boolean | yes | server only |
+| `zella_calendar_timezone_refresh_trg()` | trigger | yes | server only |
 
 ### `zella_call_*` (26)
 
@@ -7998,7 +8000,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_document_orphans_removed(p_paths text[])` | void | yes | server only |
 | `zella_document_review_guard()` | trigger | yes | server only |
 
-### `zella_email_*` (23)
+### `zella_email_*` (24)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -8006,6 +8008,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_email_call_route_trg()` | trigger | yes | server only |
 | `zella_email_default_voice()` | text | yes | server only |
 | `zella_email_default_voice_trg()` | trigger | yes | server only |
+| `zella_email_emergency_ack_trg()` | trigger | yes | server only |
 | `zella_email_export_trg()` | trigger | yes | server only |
 | `zella_email_failed(p_business uuid, p_code text)` | void | yes | server only |
 | `zella_email_invitation_trg()` | trigger | yes | server only |
@@ -8493,12 +8496,13 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_onboarding_step_done(p_business_id uuid, p_step text, p_current text)` | boolean | yes | server only |
 | `zella_onboarding_step_keys()` | text[] |  | server only |
 
-### `zella_open_*` (3)
+### `zella_open_*` (4)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_open_incident(p_title text, p_detail text)` | uuid | yes | signed in |
 | `zella_open_incident_checked(p_title text, p_detail text, p_force boolean)` | jsonb | yes | signed in |
+| `zella_open_ranges(p_business uuid, p_from date, p_to date)`<br>The instants a business is open for the hours that start on the given local days (hours past midnight and closures included). | tstzmultirange | yes | server only |
 | `zella_open_workload(p_business_id uuid, p_user_id uuid)` | integer | yes | server only |
 
 ### `zella_other_*` (13)
@@ -9409,7 +9413,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (220)
+### Smaller groups and older helpers (226)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -9511,6 +9515,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_ledger_post(p_business_id uuid, p_key text, p_lines jsonb)` | boolean | yes | server only |
 | `zella_list_drafts(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_list_invitations(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_local_words(p_local timestamp without time zone, p_tz text, p_with_time boolean)`<br>A wall-clock time in words, American style: 'Feb 1, 2027 at 9:00 AM, Chicago time'. | text |  | server only |
 | `zella_locations_list(p_business uuid, p_limit integer, p_offset integer)` | jsonb | yes | signed in |
 | `zella_lock_call_columns()` | text | yes | server only |
 | `zella_match_customer(p_business_id uuid, p_phone text, p_email text)` | TABLE(customer_id uuid, certainty text) | yes | server only |
@@ -9533,6 +9538,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_oauth_state_consume(p_nonce_hash text, p_user_id uuid, p_business_id uuid, p_provider text)` | boolean | yes | server only |
 | `zella_oauth_state_issue(p_nonce_hash text, p_user_id uuid, p_business_id uuid, p_provider text, p_seconds integer)` | boolean | yes | server only |
 | `zella_offboard_member(p_business_id uuid, p_user_id uuid, p_reassign_to uuid)` | jsonb | yes | signed in |
+| `zella_offset_instant(p text)`<br>Reads an ISO time only when it carries Z or an offset; otherwise null (booking starts). | timestamp with time zone |  | server only |
 | `zella_order_lookup_report(p_business_id uuid, p_days integer)` | jsonb | yes | signed in |
 | `zella_parent_business_id_trg()` | trigger | yes | server only |
 | `zella_patch_function(p_signature text, p_marker text, p_anchor text, p_replacement text)` | text |  | server only |
@@ -9622,6 +9628,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_us_destination_problem(p_number text)` | text |  | server only |
 | `zella_us_e164(p_number text)` | text |  | server only |
 | `zella_usd_text(p_cents bigint)` | text |  | signed in |
+| `zella_utc_offset(p_at timestamp with time zone, p_tz text)` | text |  | server only |
 | `zella_valid_email(p_email text)` | boolean |  | signed in |
 | `zella_validate_agent_config(p_version_id uuid)` | jsonb | yes | signed in |
 | `zella_validate_business_config(p_business_id uuid)` | jsonb | yes | signed in |
@@ -9629,8 +9636,11 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_vapi_refusal_record(p_message_type text, p_header_names text[], p_reason text)` | void | yes | server only |
 | `zella_verify_calls()` | integer | yes | server only |
 | `zella_verify_provisioning(p_business_id uuid)` | jsonb | yes | server only |
+| `zella_wall_instants(p_wall tsrange, p_tz text)`<br>The instants whose wall-clock time in a zone falls in a range, split at the offset change. | tstzmultirange |  | server only |
 | `zella_welcome_new_customer_trg()` | trigger | yes | server only |
 | `zella_welcome_superseded_trg()` | trigger | yes | server only |
+| `zella_when_words(p_at timestamp with time zone, p_tz text, p_with_time boolean)`<br>An instant in words on a zone's clock (zella_local_words). | text |  | server only |
 | `zella_within_plan_limit(p_business_id uuid, p_key text, p_current numeric)` | boolean | yes | server only |
 | `zella_workspace_navigation(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_zone_place(p_tz text)`<br>A zone's place name for people: 'America/Los_Angeles' is 'Los Angeles'. | text |  | server only |
 
