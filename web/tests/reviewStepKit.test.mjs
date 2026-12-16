@@ -25,6 +25,17 @@ test("a check that couldn't be read blocks Finish, with this screen's own list k
   assert.deepEqual(finishItems(new Error("x"), []), [{ text: "What's left couldn't be checked. Choose Try again.", step: null }]);
 });
 
+// CodeAnt on #856 (reviewFinish.js:16): only "not installed" (available false) lets this screen's own list decide. An
+// answer of any other shape is one the server's finish would refuse with 503 (readFinishCheck throws), so it blocks too.
+test("an answer that is neither the list nor not installed blocks Finish, as the server's finish would", () => {
+  const failed = { text: "What's left couldn't be checked. Choose Try again.", step: null };
+  for (const odd of [null, undefined, {}, { available: true }, { available: true, ready: true }, { available: true, ready: false, problems: "x" }, { available: "no" }, 42]) {
+    assert.deepEqual(finishItems(odd, []), [failed], JSON.stringify(odd));
+  }
+  assert.deepEqual(finishItems({ available: false }, []), []);
+  assert.deepEqual(finishItems("loading", []), []);
+});
+
 test("the checklist is grouped as the rail groups the steps, empty groups left out", () => {
   const rows = [{ key: "business", title: "A" }, { key: "plan", title: "B" }, { key: "operations", title: "C" }, { key: "review", title: "D" }];
   assert.deepEqual(reviewGroups(rows).map((g) => [g.name, g.rows.map((r) => r.title)]), [["Business", ["A", "B"]], ["AI receptionist", ["C"]], ["Before calls", ["D"]]]);

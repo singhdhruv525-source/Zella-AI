@@ -14,10 +14,11 @@ export function finishItems(check, local = []) {
   if (check && typeof check === "object" && check.available === true && Array.isArray(check.problems)) {
     return [...check.problems.map((p) => ({ text: p.text, step: p.step ?? null })), ...local.filter((b) => SCREEN_ONLY.has(b.text))];
   }
-  // couldn't check: the server refuses Finish until it can (503), so that blocks it here too (CodeAnt on #856)
-  if (check instanceof Error) return [...local, { text: CHECK_FAILED, step: null }];
-  // not installed yet or still checking: this screen's own list decides, as before
-  return local;
+  // not installed yet (the server's finish then keeps its own checks) or still checking: this screen's own list decides
+  if (check === "loading" || (check && typeof check === "object" && !(check instanceof Error) && check.available === false)) return local;
+  // anything else (a failed read, or an answer of another shape) is one the server's finish refuses with 503 until the
+  // check works, so it blocks Finish here too (CodeAnt on #856)
+  return [...local, { text: CHECK_FAILED, step: null }];
 }
 
 // the checklist's rows, grouped as the step rail groups the steps

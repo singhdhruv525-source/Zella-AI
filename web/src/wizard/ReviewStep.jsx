@@ -10,7 +10,7 @@ import { RUNGS } from "./options";
 import { reviewRows } from "./setupData";
 import { agreedRows, railLabel } from "./groups";
 import { WIZARD_STEPS } from "../wizardProgress.js";
-import { ROW_TONE, finishItems, reviewGroups, shownStep } from "./reviewFinish.js";
+import { CHECK_FAILED, ROW_TONE, finishItems, reviewGroups, shownStep } from "./reviewFinish.js";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -75,7 +75,8 @@ export function ReviewStep({ businessId, setup, industries, goTo, steps = [], co
     return () => { live = false; };
   }, [businessId, tick]);
   const items = finishItems(check, local);
-  const checkFailed = check instanceof Error;
+  // a failed read or an answer of another shape: the server would refuse Finish, so Try again is offered (CodeAnt, #856)
+  const checkFailed = items.some((i) => i.text === CHECK_FAILED);
   const blocked = items.length > 0;
   const owner = setup.owner?.name?.trim() || "the owner";
 
