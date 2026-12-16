@@ -19,3 +19,7 @@
   (`settings/settings.css`).
 - **Open:** "Open Automations" in the Allowed actions panel moves the wizard to the Automations step without saving
   this step first (the wizard's usual unsaved changes check applies).
+- **AI model names (owner, 16 Dec 2026: "ai model name should be antropics"):** the AI model card (this step and the
+  business page) shows an Anthropic model by Anthropic's product name ("Claude Sonnet 5 by Anthropic"), worked out from
+  its name in the approved list (`business/aiModel.js` modelName); the saved value is unchanged. Production already uses
+  Anthropic for calls (`voice_llm_provider`, read only 16 Dec 2026).
