@@ -3009,6 +3009,21 @@ test('ai texts: a tool request becomes one database tool call, the number never 
   assert.deepEqual(r.toolCall, { p_item_id: 'i-1', p_claim_token: 't-1', p_tool: 'booking', p_action: 'book', p_args: { start: '2030-01-01T15:00:00Z' } });
   assert.equal(txRead([{ type: 'tool_use', id: 'tu2', name: 'transfer_call', input: {} }]).report.p_outcome.kind, 'handover', 'an unknown tool goes to the team');
 });
+// CodeAnt on #851 (4942950254, 4943002388): the AI can ask for several tools at once; only the first is followed, so
+// only it is sent back with its result (every tool step in the conversation needs its own result)
+test('ai texts: of several tool requests, only the first is followed and sent back', () => {
+  const r = txRead([{ type: 'text', text: 'Let me check.' }, { type: 'tool_use', id: 'tu1', name: 'check_availability', input: { date: '2030-01-01' } },
+    { type: 'tool_use', id: 'tu2', name: 'find_my_appointments', input: {} }]);
+  assert.equal(r.toolUseId, 'tu1');
+  assert.deepEqual(r.assistant.filter((c) => c.type === 'tool_use').map((c) => c.id), ['tu1']);
+  assert.deepEqual(r.assistant.map((c) => c.type), ['text', 'tool_use']);
+});
+// CodeAnt on #851 (4943002365): a booking needs the customer's first name, or the booking function asks for it
+test("ai texts: booking a time needs the customer's first name, which the AI is told it has", () => {
+  const book = txPlan(TX).request.tools.find((t) => t.name === 'book_appointment');
+  assert.deepEqual(book.input_schema.required, ['start', 'first_name']);
+  assert.match(book.description, /customerFirstName/);
+});
 test('ai texts: after the tool result, another tool request goes to the team (one step per text)', () => {
   assert.deepEqual(txRead([{ type: 'tool_use', id: 'tu3', name: 'check_availability', input: {} }], { final: true }).report.p_outcome.kind, 'handover');
 });
@@ -3016,7 +3031,9 @@ test('ai texts: the tool result goes back once, with no more tools', () => {
   const plan = txPlan(TX);
   const f = runCode('ai-text-followup.js', { json: { statusCode: 200, body: { ok: true, status: 'booked' } },
     nodes: { 'Plan reply': plan, 'Read answer': { toolUseId: 'tu1', assistant: [{ type: 'tool_use', id: 'tu1', name: 'book_appointment', input: {} }] } } }).json;
-  assert.equal(f.request.tools, undefined);
+  // the AI service refuses tool steps in the conversation without the tools defined, so they stay, with no more use
+  assert.deepEqual(f.request.tools, plan.request.tools);
+  assert.deepEqual(f.request.tool_choice, { type: 'none' });
   const last = f.request.messages[f.request.messages.length - 1];
   assert.equal(last.content[0].type, 'tool_result'); assert.equal(last.content[0].tool_use_id, 'tu1'); assert.match(last.content[0].content, /booked/);
 });

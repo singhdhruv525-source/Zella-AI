@@ -18,7 +18,9 @@ if (use) {
   const t = TOOLS[use.name];
   if (!t) return report({ kind: 'handover', reason: 'complex', note: 'The AI asked for a tool it does not have.' });
   const args = use.input && typeof use.input === 'object' && !Array.isArray(use.input) ? use.input : {};
-  return { json: { report: null, toolUseId: use.id, assistant: b.content,
+  // only the first tool request is followed, so only it goes back with its result (every tool step needs one)
+  const assistant = b.content.filter((c) => c && (c.type === 'text' || c === use));
+  return { json: { report: null, toolUseId: use.id, assistant,
     toolCall: { ...base, p_tool: t[0], p_action: t[1], p_args: args } } };
 }
 const text = b.content.filter((c) => c && c.type === 'text').map((c) => c.text).join('');

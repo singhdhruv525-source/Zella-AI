@@ -19,8 +19,8 @@ const tools = [
     input_schema: { type: 'object', properties: { name: { type: 'string', description: 'The name on the booking, as the customer gives it' }, date: { type: 'string', description: 'YYYY-MM-DD' } }, required: ['name', 'date'] } },
 ];
 if (bookings) tools.push(
-  { name: 'book_appointment', description: 'Book a time the customer clearly agreed to. Only after check_availability showed it open.',
-    input_schema: { type: 'object', properties: { start: { type: 'string', description: 'ISO 8601 start time from check_availability' }, duration_minutes: { type: 'integer' }, title: { type: 'string' }, first_name: { type: 'string' }, last_name: { type: 'string' } }, required: ['start'] } },
+  { name: 'book_appointment', description: 'Book a time the customer clearly agreed to. Only after check_availability showed it open. Give the customer\'s first name: customerFirstName in the data, or ask them for it first.',
+    input_schema: { type: 'object', properties: { start: { type: 'string', description: 'ISO 8601 start time from check_availability' }, duration_minutes: { type: 'integer' }, title: { type: 'string' }, first_name: { type: 'string' }, last_name: { type: 'string' } }, required: ['start', 'first_name'] } },
   { name: 'reschedule_appointment', description: 'Move an appointment to a time the customer agreed to. Needs the 6 character confirmation code from their booking confirmation.',
     input_schema: { type: 'object', properties: { confirmation_code: { type: 'string' }, appointment_id: { type: 'string' }, start: { type: 'string', description: 'ISO 8601 start time from check_availability' } }, required: ['confirmation_code', 'start'] } },
   { name: 'cancel_appointment', description: 'Cancel an appointment the customer clearly asked to cancel. Needs the 6 character confirmation code from their booking confirmation.',
