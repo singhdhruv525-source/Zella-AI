@@ -9,8 +9,8 @@ const day = (iso) => (iso ? DATE.format(new Date(iso)) : "");
 // its latest test calls passed; the default row is always available. The default row follows the platform default
 // wherever it moves; today's default model is also listed on its own, so a business can be kept on it on purpose.
 // A model's name as people read it (owner, 16 Dec 2026: "ai model name should be antropics"): an Anthropic model by
-// Anthropic's own product name ("Claude Sonnet 5 by Anthropic"), worked out from the model's name in the approved list
-// (words capitalized, version parts joined by a point), never a technical name on screen. Others keep their name.
+// Anthropic's own product name, worked out from the model's name in the approved list (words capitalized, version parts
+// joined by a point, " by Anthropic" added), never a technical name on screen. Others keep their name.
 export function modelName(value) {
   const v = String(value ?? "").trim();
   const m = /^claude-([a-z]+)-(\d+(?:-\d+)*)$/i.exec(v);
