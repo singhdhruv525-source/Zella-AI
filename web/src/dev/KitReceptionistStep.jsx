@@ -20,6 +20,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
+import { VoiceSelect } from "../settings/VoiceSelect";
+import "../settings/settings.css";
 
 const TONES = [["professional", "Professional", "Clear, efficient and polite"], ["friendly", "Friendly", "Upbeat and approachable"], ["warm", "Warm", "Caring and reassuring"],
   ["casual", "Casual", "Relaxed and conversational"], ["premium", "Premium", "Polished, like a concierge"]];
@@ -27,7 +29,9 @@ const CAN = [["Answer customer questions", true], ["Answer phone calls", true], 
   ["Cancel appointments", false], ["Collect customer details", true], ["Follow up with leads", false], ["Take messages for the team", true]];
 const HAND = [["Caller asks for a person", true], ["The AI receptionist doesn't know the answer", true], ["Caller is upset", true], ["Emergency", true],
   ["Sensitive issue", false], ["Complex request", false], ["Billing question", false]];
-const VOICES = [["default", "Zella Voice default", "Uses Ava"], ["ava", "Ava", "Cartesia, English, female"], ["marcus", "Marcus", "Cartesia, English, male"], ["lucia", "Lucia", "Cartesia, Spanish, female"]];
+// sample voices for the mock-up only; the built step shows the approved list (zella_business_voice_get)
+const VOICE_CHOICES = [{ id: "a0e99841-438c-4a64-b679-ae501e7d6091", name: "Ava", provider: "cartesia", language: "en", gender: "Female" }, { id: "b7d50908-b17c-442d-ad8d-810c63997ed9", name: "Marcus", provider: "cartesia", language: "en", gender: "Male" },
+  { id: "c2ac25f9-ecc4-4f56-9095-651354df60c0", name: "Lucia", provider: "cartesia", language: "es", gender: "Female" }, { id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", provider: "11labs" }, { id: "elliot", name: "Elliot", provider: "vapi" }];
 const STATES = [["ready", "Usual"], ["voices", "Voices didn't load"], ["saving", "Saving"], ["refused", "Language not in plan"], ["saved", "Saved"]];
 
 function Switcher({ value, onChange, options, label }) {
@@ -104,12 +108,16 @@ function Layout({ layout, parts, problem }) {
   }
   if (layout === "summary") {
     const part = parts.find((x) => x.key === open);
+    // Identity and voice stays open on the page (owner, 16 Dec 2026: "i need voice crousel"): the carousel needs the
+    // room, and the voice is the one choice to hear before saving; the other parts are summary rows with Edit
+    const [first, ...rest] = parts;
     return (
       <>
+        <Section title={first.title} text={first.text}>{first.body}</Section>
         <Card>
           <CardContent>
             <ItemGroup className="tw:gap-0">
-              {parts.map((x) => (
+              {rest.map((x) => (
                 <Item key={x.key} size="sm" className="tw:rounded-none tw:border-x-0 tw:border-t-0 tw:border-b-border tw:px-0 tw:py-4 tw:last:border-b-0">
                   <ItemContent className="tw:min-w-0">
                     <ItemTitle className="tw:flex-wrap">{x.title}{problem === x.key && <StatusBadge tone="danger">Needs attention</StatusBadge>}</ItemTitle>
@@ -139,10 +147,10 @@ function Layout({ layout, parts, problem }) {
 export function KitReceptionistStep() {
   const [state, setState] = useState("ready");
   const [tone, setTone] = useState("professional");
-  const [voice, setVoice] = useState("default");
+  const [voice, setVoice] = useState("");
   const [model, setModel] = useState("default");
   const busy = state === "saving";
-  const [layout, setLayout] = useState("sections");
+  const [layout, setLayout] = useState("summary");
   const parts = [
     { key: "voice", title: "Identity and voice", text: "The receptionist's name, language, voice and greeting. The owner can change the voice later in Settings.", summary: "Ava, English, the Zella Voice default voice, the approved greeting", body: (<>
         <FieldGroup className="tw:grid tw:gap-4 tw:sm:grid-cols-2">
@@ -157,21 +165,13 @@ export function KitReceptionistStep() {
         </FieldGroup>
         <FieldSeparator />
         <Field>
-          <FieldLabel>Voice</FieldLabel>
+          <FieldLabel id="voice-label">Voice</FieldLabel>
           {state === "voices"
             ? <Alert><Icon name="info" /><AlertTitle>The voices didn't load</AlertTitle><AlertDescription><p className="tw:m-0">The saved voice is kept. Nothing is changed.</p><Button variant="outline" size="sm" className="tw:mt-2">Try again</Button></AlertDescription></Alert>
             : (<>
                 <FieldDescription>Every approved voice, on every plan. Voices in the chosen language come first. Press play to hear one.</FieldDescription>
-                <RadioGroup value={voice} onValueChange={setVoice} aria-label="Voice" className="tw:grid tw:gap-3 tw:sm:grid-cols-2">
-                  {VOICES.map(([k, name, line]) => (
-                    <Label key={k} htmlFor={`v-${k}`} className="tw:flex tw:min-h-[56px] tw:cursor-pointer tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:p-3 tw:font-normal tw:leading-normal tw:has-[[data-state=checked]]:border-[var(--zella-live)] tw:has-[[data-state=checked]]:bg-[var(--zella-primary-soft)]">
-                      <RadioGroupItem value={k} id={`v-${k}`} />
-                      <span className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col"><span className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:font-medium">{name}{k === "default" && <StatusBadge>Default</StatusBadge>}</span><span className="tw:text-[13px] tw:text-muted-foreground">{line}</span></span>
-                      {k !== "default" && <Button variant="outline" size="icon" aria-label={`Play ${name}`}><Icon name="play_arrow" /></Button>}
-                    </Label>
-                  ))}
-                </RadioGroup>
-                <Button variant="link" className="tw:h-auto tw:self-start tw:p-0">Show all 21 voices</Button>
+                {/* the owner's choice (16 Dec 2026, "i need voice crousel"): the same carousel as Settings > Voice */}
+                <VoiceSelect value={voice} onChange={(e) => setVoice(e.target.value)} choices={VOICE_CHOICES} languages={["en"]} defaultName="Ava" defaultId="a0e99841-438c-4a64-b679-ae501e7d6091" labelledBy="voice-label" />
               </>)}
         </Field>
         <FieldSeparator />
