@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { supabase } from "./supabase";
 import { friendlyError } from "./admin/adminOps";
 import { Icon } from "./Icon";
@@ -49,15 +51,16 @@ function Frame({ phase, onReload }) {
   );
 }
 
-// the shared banners (components.css): info, warning, error and the plain notice
-const BANNER = { info: ["banner-info"], caution: ["banner-warning"], bad: ["zs-banner", "error"], neutral: ["zs-banner"] };
+// a notice at the top of the step: the kit's Alert (owner approved mock-up create-plan, 15 Dec 2026), in the
+// palette's info, warning, error or plain tone
+const TONE = { info: "", caution: "tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)]", bad: "tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]", neutral: "" };
 function Banner({ tone = "neutral", icon, title, children, action = null, role = "status" }) {
   return (
-    <div className={(BANNER[tone] ?? BANNER.neutral).join(" ")} role={role}>
+    <Alert role={role} variant={tone === "bad" ? "destructive" : "default"} className={TONE[tone] ?? ""}>
       <Icon name={icon} />
-      <div><strong>{title}</strong>{children && <p>{children}</p>}</div>
-      {action}
-    </div>
+      <AlertTitle>{title}</AlertTitle>
+      {(children || action) && <AlertDescription>{children && <p className="tw:m-0">{children}</p>}{action && <div className="tw:mt-2">{action}</div>}</AlertDescription>}
+    </Alert>
   );
 }
 
@@ -83,7 +86,7 @@ export default function PlanStep(props) {
     return (
       <div className="ps">
         <Banner icon="lock" title="You can't view this plan.">Viewing and changing a plan needs billing permission. A Zella Voice owner can give you billing permission or set the plan.</Banner>
-        <div className="ps-said"><button type="button" className="owner-primary-button" onClick={() => onContinue?.(false)}>{next.label}</button></div>
+        <div className="ps-said"><Button type="button" onClick={() => onContinue?.(false)}>{next.label}</Button></div>
       </div>
     );
   }
@@ -323,7 +326,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   if (info.readOnlyReason === "no_permission") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it.">Changing a plan needs billing permission. A Zella Voice owner can give you billing permission or set the plan.</Banner>);
   if (info.readOnlyReason === "stripe_managed") {
     banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it here."
-      action={billingHref ? <a className="owner-secondary-button" href={billingHref}>Open the Billing tab</a> : null}>This business pays through Stripe. Change its plan from the business's Billing tab.</Banner>);
+      action={billingHref ? <Button variant="outline" asChild><a href={billingHref}>Open the Billing tab</a></Button> : null}>This business pays through Stripe. Change its plan from the business's Billing tab.</Banner>);
   }
   if (info.readOnlyReason === "checkout_in_progress") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it yet.">A Stripe payment for this business is still in progress. Reload once it finishes or expires.</Banner>);
   if (info.readOnlyReason === "unverified") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it yet.">How this business pays couldn't be checked, so the plan can't be changed here. Reload to try again.</Banner>);
@@ -331,7 +334,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const waitingNote = pendingNotice(info, tier, readOnly);
   if (waitingNote) {
     banners.push(<Banner key="cr" tone="info" icon="schedule" title={waitingNote.title}
-      action={!readOnly ? <button type="button" className="owner-secondary-button" disabled={busy} onClick={() => pick(requestChoice(info) ?? { tier: "custom" })}>View the request</button> : null}>{waitingNote.text}</Banner>);
+      action={!readOnly ? <Button type="button" variant="outline" disabled={busy} onClick={() => pick(requestChoice(info) ?? { tier: "custom" })}>View the request</Button> : null}>{waitingNote.text}</Banner>);
   }
   const addonsNote = info.plan && tier && tier !== info.plan.tier && !readOnly;
   const close = () => { lookup.current++; setDialog(null); };

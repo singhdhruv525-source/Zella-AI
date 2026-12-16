@@ -43,9 +43,12 @@ test("after a receptionist save the old greeting is never shown as current", asy
 
 // CodeAnt on #837 (CreateBusinessWizard.css ~1097): the FAQs and policies summary hides the native marker, so it shows
 // its own sign that turns when open
+// Since layout C (owner approved mock-up create-receptionist, 16 Dec 2026) FAQs and policies is a summary row with Edit,
+// opening a side panel, so the step has no closed box; the sign stays for the other steps that use .wiz-more
 test("the FAQs and policies summary shows a sign that turns when open", () => {
   const s = src("wizard/ReceptionistStep.jsx");
-  assert.match(s, /<summary>FAQs and policies <span className="wiz-more-note">[\s\S]*?<\/span><Icon name="expand_more" size="sm" className="wiz-more-sign" \/><\/summary>/);
+  assert.match(s, /\["knowledge", "FAQs and policies", /);
+  assert.match(s, /onClick=\{\(\) => edit\(key\)\} aria-label=\{`Edit \$\{title\.toLowerCase\(\)\}`\}>Edit<\/Button>/);
   const css = src("CreateBusinessWizard.css");
   assert.match(css, /\.wiz-more > summary \{ list-style: none; \}/);
   assert.match(css, /\.wiz-more\[open\] > summary \.wiz-more-sign \{ transform: rotate\(180deg\); \}/);

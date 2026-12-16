@@ -250,7 +250,8 @@ const ECOMMERCE = {
     f("order_lookup", "How customers check an order", "text", { placeholder: "e.g. Order page with order number and email" }),
   ],
   faqPrompts: ["Where is my order?", "How do I return something?", "Do you ship internationally?"],
-  capabilities: ["answer_questions", "answer_calls", "handle_sms", "collect_customer_info", "take_messages"],
+  // replies to texts are set on the Automations step (owner, 15 Dec 2026), never ticked here (CodeAnt on #849)
+  capabilities: ["answer_questions", "answer_calls", "collect_customer_info", "take_messages"],
 };
 
 const TRAVEL = {
