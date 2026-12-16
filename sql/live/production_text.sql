@@ -1,5 +1,5 @@
 -- Zella Voice, TEST BUILD ONLY (tests/lib/build_live.sh): production's exact text of 11 functions (comments removed)
--- and of zella_admin_scheduler_health (a copying slip, see its block at the end).
+-- (zella_admin_scheduler_health's copying slip was put back by zella_scheduler_health_fix, applied 15 Dec 2026).
 -- Production holds the 11 with their comments removed (same logic, checked 12 Dec 2026: removing the comments from the
 -- repository's text gives production's md5 exactly). sql/live/fingerprint.sql ignores comments, so the build matched the
 -- fingerprint without this, but files whose version guard checks an exact md5 (04c, zella_business_clock) passed here
@@ -532,19 +532,6 @@ end $function$
 $zpt$;
     if md5(pg_get_functiondef(to_regprocedure('public.zella_record_workflow_save(uuid,text,jsonb)'))) <> '25839423c0adfd5861e6d66ca0997ee4' then
       raise exception 'production text of zella_record_workflow_save did not come out as 25839423c0adfd5861e6d66ca0997ee4';
-    end if;
-  end if;
-end $zdo$;
--- zella_admin_scheduler_health(): not a comment difference. A copying slip when zella_business_clock.sql was applied
--- through the Supabase connection (15 Dec 2026, migration log 20261215152054): production's intent_only line reads
--- jsonb_each(v_jobs) e(k, v) where the file has jsonb_each(v_intents) e(k, v). Made here exactly so the build equals
--- production; sql/zella_scheduler_health_fix.sql puts the tested text back. Remove this block in the pull request that
--- records that fix as applied.
-do $zdo$ begin
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_scheduler_health()'))) = 'd48abcf888e7fcc35e387969d1891c11' then
-    execute replace(pg_get_functiondef(to_regprocedure('public.zella_admin_scheduler_health()')), 'jsonb_each(v_intents) e(k, v)', 'jsonb_each(v_jobs) e(k, v)');
-    if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_scheduler_health()'))) <> '1cda0f9aa2e5e4718f5874f39ccfe583' then
-      raise exception 'production text of zella_admin_scheduler_health did not come out as 1cda0f9aa2e5e4718f5874f39ccfe583';
     end if;
   end if;
 end $zdo$;
