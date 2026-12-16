@@ -17,8 +17,18 @@ without the owner's approval of that exact step. Every `*_live` switch is still 
 - **Deploy:** group D files 1 and 2 are applied and match the tested copy: `zella_number_order_assign` (migration log
   `20261216170339`) and `zella_messaging_profiles` (`20261216171110`). Next: file 3, `zella_photo_id_only.sql`, for the
   owner to paste in the SQL editor. Its starting state on production was checked and matched; check it again read only
-  before the owner pastes. Then files 4 to 8 through MCP, the rest, `owner-provision-business`, then the web app (not
-  hosted yet). When the group is done, its record (with a memory.d entry) is a PR of its own.
+  before the owner pastes. Nothing is half applied. File 3 is 31 KB, pasted by the owner exactly as on main
+  `7d32781ec` (whole file md5 starting `e65dc5bb`). Then, in main's order: `setup_closures`, `us_places`,
+  `owner_save_rules`, `phone_save_rules`, `receptionist_save_rules`, `number_orders_per_business` (44 KB, the owner
+  pastes it), `setup_parts`, `texting_details`, `team_save_rules`; then `owner-provision-business`, then the web app
+  (not hosted yet). Read only checks before pasting file 3: (a) no migration log newer than `20261216171110`; (b) the 4
+  functions it replaces (`zella_admin_documents_page(jsonb)`, `zella_admin_setup_state(uuid)`,
+  `zella_onboarding_document_rejected_trg()`, `zella_onboarding_identity(uuid)`) still give the combined check
+  `4|2672aab7...` (count and md5 of the lines `f <signature> <md5(pg_get_functiondef)>`, sorted collate C, joined by
+  newline); (c) `business_verification_documents` still has 0 rows. If any differs, stop and recheck. The per-file
+  before and after checks lived in that session's scratchpad; if lost, rebuild them from main (production equals
+  `sql/MANIFEST` on `claude/dates-applied-docs`, `9c4baa2ae`, plus the 2 group D files). When the group is done, its
+  record (with a memory.d entry) is a PR of its own.
 - **Builder:** fixes made locally, **not pushed** (each push waits for the owner's OK; a reclaimed container loses
   them):
   - #851: all 3 threads fixed at `4d190a15e`.
