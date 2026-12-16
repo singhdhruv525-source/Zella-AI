@@ -180,8 +180,8 @@ test("a discount waiting for approval shows the amount before it, and the lower 
 test("nothing can be edited while an add ons save is on its way", () => {
   const step = src("wizard/AddonsStep.jsx");
   assert.match(step, /export function Stepper\(\{[^}]*disabled/);
-  assert.match(step, /<Stepper[^\n]*disabled=\{busy\}/);
-  assert.match(step, /className="po-add"[^\n]*disabled=\{busy \|\|/);
+  assert.match(step, /aria-pressed=\{q > 0\} disabled=\{busy \|\|/);
+  assert.match(step, /<Quantity [^\n]*disabled=\{busy\}/);
   assert.match(step, /<NumberPicker[^\n]*disabled=\{busy\}/);
   const card = src("admin/BusinessAddons.jsx");
   assert.match(card, /<Stepper[^\n]*disabled=\{busy\}/);
