@@ -328,3 +328,10 @@ test("CodeAnt on #814: Settings, Onboarding offers no Continue setup for a suspe
   assert.match(fn, /select\("id, name, onboarding_status, suspended_at, industry_id,/);
   assert.match(fn, /return \{ id, name: b\.name, onboarding_status: b\.onboarding_status, suspended_at: b\.suspended_at \?\? null,/);
 });
+
+// CodeAnt on #846 (wizardProgress.js:14): Plan comes right after Business (D-311) and its save doesn't move the ladder,
+// so a draft with Business saved and no resume answer names Plan, never Owner past a required plan that may be unsaved
+test("the ladder's guess after Business names Plan and pricing", () => {
+  assert.equal(nextStepNote("business_info"), "Next: Plan and pricing");
+  assert.equal(nextStepNote("started"), "Next: Business");
+});
