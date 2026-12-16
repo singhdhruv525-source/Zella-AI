@@ -1,6 +1,6 @@
 # 16 Dec 2026: two way AI texting is in the price list v12 (built, not applied)
 
-**Decision (owner, 15 Dec 2026, D-312).** "Combine the price list": the two way AI texting add-on goes into the price
+**Decision (owner, 15 Dec 2026, D-313).** "Combine the price list": the two way AI texting add-on goes into the price
 list v12 of #758 (D-277's pack minute change), not a separate version. `ai_texting`, "Two way AI texting", a $19 a month
 service: Core and Nova add it for $19 a month, at most one per business; Apex includes it; Custom decides it per business
 in its Custom plan ("custom we will customise according to business"). Its texts count against the plan's text

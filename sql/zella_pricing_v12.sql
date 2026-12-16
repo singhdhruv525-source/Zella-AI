@@ -1,6 +1,6 @@
 -- Zella Voice: the price list v12, which is v11 with no monthly limit on pack minutes for Nova and Apex (owner decision
 -- D-277, 9 Dec 2026, the owner's words "3,6 update it no limit": item 3 of the plan limits comparison) and the two way
--- AI texting add-on (owner decision D-312, 15 Dec 2026: "combine the price list", one version, not a separate one;
+-- AI texting add-on (owner decision D-313, 15 Dec 2026: "combine the price list", one version, not a separate one;
 -- BIL-1, BIL-8, ARC-6, DB-2, DB-3, DB-4, NN-4).
 -- Why: v11 (sql/zella_pricing_v11.sql, applied 9 Dec 2026 in migration zella_max_b2_part2) caps the minutes a business
 --   may add from packs each month at 500 (Core), 1,500 (Nova) and 3,000 (Apex) (pack_minutes_per_month_max, owner L3).
@@ -8,7 +8,7 @@
 -- What changes: a new catalog version "v12", published as the current version in this transaction. Every v11 row is
 --   copied unchanged into v12 (plans, limits, add-ons, add-on availability, overage, automation packs and
 --   automations), except pack_minutes_per_month_max for plan_nova and plan_apex, which become unlimited (value null,
---   unlimited true, as "no limit" is written everywhere in the catalog), and one new add-on, two way AI texting (D-312):
+--   unlimited true, as "no limit" is written everywhere in the catalog), and one new add-on, two way AI texting (D-313):
 --   pricing_addons 'ai_texting' (a service, "Two way AI texting", $19 a month, after v11's last add-on), available on
 --   Core and Nova at $19 a month, at most one per business ('price', 1900, max 1), included on Apex ('included'), and
 --   decided per business in the Custom plan ('contract': "custom we will customise according to business"). The texts
@@ -95,7 +95,7 @@ begin
   -- the new version, not current yet (with the lifecycle columns: a draft until it is published below)
   if v_status then
     execute $q$insert into public.pricing_catalog_versions (version, currency, is_current, status, based_on, note)
-               values ('v12', 'USD', false, 'draft', 'v11', 'Owner decisions D-277, 9 Dec 2026: no monthly limit on pack minutes for Nova and Apex; D-312, 15 Dec 2026: two way AI texting add-on')$q$;
+               values ('v12', 'USD', false, 'draft', 'v11', 'Owner decisions D-277, 9 Dec 2026: no monthly limit on pack minutes for Nova and Apex; D-313, 15 Dec 2026: two way AI texting add-on')$q$;
   else
     insert into public.pricing_catalog_versions (version, currency, is_current) values ('v12', 'USD', false);
   end if;
@@ -110,7 +110,7 @@ begin
   -- the one change: no monthly limit on pack minutes for Nova and Apex (D-277)
   insert into public.pricing_plan_limits (catalog_version, plan_code, limit_key, value, unlimited)
   values ('v12', 'plan_nova', 'pack_minutes_per_month_max', null, true), ('v12', 'plan_apex', 'pack_minutes_per_month_max', null, true);
-  -- the new add-on: two way AI texting (D-312), after v11's last add-on
+  -- the new add-on: two way AI texting (D-313), after v11's last add-on
   insert into public.pricing_addons (catalog_version, addon_code, kind, name, sort_order, price_cents, billing, popular)
   select 'v12', 'ai_texting', 'service', 'Two way AI texting', max(sort_order) + 1, 1900, 'monthly', false
     from public.pricing_addons where catalog_version = 'v11';
@@ -139,6 +139,6 @@ begin
               jsonb_build_object('plan', 'plan_apex', 'limit', 'pack_minutes_per_month_max', 'old', 3000, 'new', 'unlimited'),
               jsonb_build_object('addon', 'ai_texting', 'new', jsonb_build_object('price_cents', 1900, 'billing', 'monthly',
                 'plan_core', 'price, at most 1', 'plan_nova', 'price, at most 1', 'plan_apex', 'included', 'plan_custom', 'contract'))),
-            'sources', 'Owner decisions D-277, 9 Dec 2026 ("3,6 update it no limit"); D-312, 15 Dec 2026 (two way AI texting: "combine the price list")'));
+            'sources', 'Owner decisions D-277, 9 Dec 2026 ("3,6 update it no limit"); D-313, 15 Dec 2026 (two way AI texting: "combine the price list")'));
 end $$;
 commit;

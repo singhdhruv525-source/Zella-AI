@@ -1,4 +1,4 @@
--- Exact rollback of sql/zella_pricing_v12.sql (owner decisions D-277 and D-312): v11 becomes the current price list
+-- Exact rollback of sql/zella_pricing_v12.sql (owner decisions D-277 and D-313): v11 becomes the current price list
 -- again, exactly as it was before (with sql/zella_pricing_versions.sql: status published, not superseded), and every v12
 -- row (the ai_texting add-on rows included) and the v12 version row are removed. The catalog is platform configuration the migration wrote, so it goes with it.
 -- Refuses, changing nothing:

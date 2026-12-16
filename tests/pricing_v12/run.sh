@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sql/zella_pricing_v12.sql (owner decisions D-277, 9 Dec 2026, and D-312, 15 Dec 2026): the price list v12 is v11 with
+# sql/zella_pricing_v12.sql (owner decisions D-277, 9 Dec 2026, and D-313, 15 Dec 2026): the price list v12 is v11 with
 # no monthly limit on pack minutes for Nova and Apex, and the two way AI texting add-on (ai_texting: $19 a month, at most
 # one, on Core and Nova; included on Apex; per business in the Custom plan). On ISOLATED copies of production's structure
 # (tests/lib/build_live.sh, then tests/lib/pending_until.sh for the pending files before it), never production.
@@ -104,7 +104,7 @@ behavior && ok "Nova and Apex: no limit on pack minutes; Core keeps 500 pack min
 [ "$(check plan_core '{"minutes_100": 3}')" = "PACK_LIMIT:minute_packs_per_month_max" ] && ok "Core: a third minute pack is refused (PACK_LIMIT)" || bad "core 3 packs: $(check plan_core '{"minutes_100": 3}')"
 [ "$(check plan_core '{"minutes_1000": 1}')" = "PACK_LIMIT:pack_minutes_per_month_max" ] && ok "Core: 1,000 pack minutes is refused above 500 (PACK_LIMIT)" || bad "core 1000: $(check plan_core '{"minutes_1000": 1}')"
 [ "$(check plan_core '{"minutes_250": 2}')" = ok ] && ok "Core: 2 packs of 250 minutes are allowed" || bad "core 2x250: $(check plan_core '{"minutes_250": 2}')"
-# two way AI texting (D-312)
+# two way AI texting (D-313)
 [ "$(texting)" = "$TEXTING" ] && ok "ai_texting: a \$19 a month service; Core and Nova \$19, at most 1; Apex included; Custom in its contract" || bad "ai_texting rows: $(texting)"
 [ "$(check plan_core '{"ai_texting": 1}')" = ok ] && [ "$(check plan_nova '{"ai_texting": 1}')" = ok ] && ok "ai_texting: Core and Nova may choose one" || bad "ai_texting 1: $(check plan_core '{"ai_texting": 1}') $(check plan_nova '{"ai_texting": 1}')"
 [ "$(check plan_core '{"ai_texting": 2}')" = "QUANTITY_LIMIT:ai_texting" ] && [ "$(check plan_nova '{"ai_texting": 2}')" = "QUANTITY_LIMIT:ai_texting" ] \

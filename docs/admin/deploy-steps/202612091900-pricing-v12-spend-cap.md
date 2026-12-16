@@ -1,4 +1,4 @@
-## Plan limits v12 and the owner's spend cap (owner decisions D-277, 9 Dec 2026, and D-312, 15 Dec 2026)
+## Plan limits v12 and the owner's spend cap (owner decisions D-277, 9 Dec 2026, and D-313, 15 Dec 2026)
 
 Two files, built, not applied; each needs the owner's own approval before production (`NN-4`). Nothing here charges
 anyone or sends anything, and no live switch changes. Order: the price list first, then the spend cap (either order
@@ -9,7 +9,7 @@ isolated copy of production (`tests/lib/build_live.sh`) with the pending files b
 (`tests/lib/pending_until.sh`). The order: `docs/admin/deploy-order.d/202612091900-zella_pricing_v12.txt` and
 `202612091901-zella_spend_cap_owner.txt`; `sql/zella_ai_texting.sql` (two way AI texting) goes after the price list.
 
-1. **`sql/zella_pricing_v12.sql`** (D-277 item 3: no pack minute cap on Nova and Apex; D-312: the two way AI texting
+1. **`sql/zella_pricing_v12.sql`** (D-277 item 3: no pack minute cap on Nova and Apex; D-313: the two way AI texting
    add-on `ai_texting`).
    - Read only, before: `select version, status, is_current from pricing_catalog_versions;` expected one row
      `v11 | published | t`, and no `draft` or `scheduled` row (the owner publishes or discards a draft first).
