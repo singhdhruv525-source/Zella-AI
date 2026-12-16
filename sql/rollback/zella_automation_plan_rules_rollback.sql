@@ -1,7 +1,7 @@
 -- Undoes sql/zella_automation_plan_rules.sql exactly: the three replaced functions come back from zella_function_archive
 -- (the setup save no longer checks timings and channels, the industry defaults no longer
 -- look at the plan), and the plan trigger and the four new functions are dropped. It refuses (ROLLBACK_DRIFT, nothing
--- undone) when any of them is missing or changed after that file, and (ROLLBACK_ARCHIVE_MISSING,
+-- undone) when any of them, or the plan trigger, is missing or changed after that file, and (ROLLBACK_ARCHIVE_MISSING,
 -- ROLLBACK_ARCHIVE_CHANGED) when an archived function is gone or changed. No data is touched. Safe to run twice.
 begin;
 set local client_min_messages = warning;
@@ -28,12 +28,22 @@ begin
   -- the new functions: this file's version or gone
   for f in select * from (values
       ('public.zella_automation_pack(uuid, text, text)', 'cb9933ef00c95fdd7986e2cedcc3dda9'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
-      ('public.zella_automation_plan_guard()', 'afe49b1c15447a8d00c19cf72abc2e13'), ('public.zella_setup_automation_plan(uuid, uuid)', '6d3c76cef11c3f83692ad896588d1722')) as x(sig, now) loop
+      ('public.zella_automation_plan_guard()', '02d155434eeefe8607f80878c5e79b94'), ('public.zella_setup_automation_plan(uuid, uuid)', '230048b3d00da11cb334b934001e5a91')) as x(sig, now) loop
     v_now := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     if v_now is not null and v_now <> f.now then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_automation_plan_rules; nothing was undone', f.sig;
     end if;
   end loop;
+  -- the plan trigger: while the file's guard is there, exactly the file's trigger (before insert, or an update of status,
+  -- name or trigger_type, for each row, always enabled), so a missing or changed one is drift too (CodeAnt on #846)
+  if to_regprocedure('public.zella_automation_plan_guard()') is not null and not exists (
+       select 1 from pg_trigger t
+        where t.tgname = 'zella_automation_plan_trg' and t.tgrelid = 'public.automations'::regclass and not t.tgisinternal
+          and t.tgfoid = to_regprocedure('public.zella_automation_plan_guard()') and t.tgtype = 23 and t.tgenabled = 'O' and t.tgqual is null
+          and (select array_agg(c.attname::text order by c.attname) from pg_attribute c where c.attrelid = t.tgrelid and c.attnum = any (t.tgattr))
+              = array['name', 'status', 'trigger_type']) then
+    raise exception 'ROLLBACK_DRIFT: zella_automation_plan_trg is missing or changed after zella_automation_plan_rules; nothing was undone';
+  end if;
   for f in select * from (values
       ('public.zella_apply_industry_automations(uuid)', '7faa67fef4a15ffaf0f3b40f6ce466bf', '8b5228bbae723b50ae170088ac263dc5'),
       ('public.zella_apply_industry_defaults(uuid)', 'f75f6089d784c610fa12f5615b58f0be', 'f7cd462ecd62fce9b783d9d54b68f587'),

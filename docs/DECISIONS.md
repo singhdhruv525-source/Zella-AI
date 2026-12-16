@@ -1902,11 +1902,14 @@ industry; AI call-back on Apex and Custom only; call recordings $19 a month on C
 90, Custom 365); the automations save stored any timing it was given and checked no plan; seven database functions write
 automations. Decided and built (not applied): Plan and pricing right after Business (it can't come first: the business
 must exist to hold its plan); one database rule for every writer of automations, refusing anything the plan doesn't
-include (`AUTOMATION_NOT_IN_PLAN`), with the business's own industry automations on every plan and Quote follow up,
+include (`AUTOMATION_NOT_IN_PLAN`), with the business's own industry automations that the price list doesn't name on every
+plan (one it names follows its pack: Membership renewal reminder, for salons and spas, is in Membership and package), and Quote follow up,
 Waitlist offers and Team member unavailable hidden until priced; Win back quiet customers is in the Win-back and recall
 pack; the setup save uses the CRM's one timing and channel rule (`AUTOMATION_SETTING_INVALID`); the industry defaults add
 a pack the plan doesn't include switched off; call recordings and transcripts shown by plan, switched on only in the
-Recording policy panel. Left to sql/zella_call_attempts_cap.sql and the owner's D1: the 2 call attempts cap (that file
+Recording policy panel, On or Off as the database says (`zella_recording_effective`). An automation already on stays on
+when the plan doesn't include it (the step shows it as still on, and the save keeps it); one switched on, or moved into
+another pack while on, is checked. With no plan the read still names each automation's pack. Left to sql/zella_call_attempts_cap.sql and the owner's D1: the 2 call attempts cap (that file
 replaces the same timing rule). Open: what a downgrade does to automations already on; single automations bought one by
 one on Core (the add-on doesn't name which automation); the price list's automations the app doesn't run yet (for example
 New inquiry, Patient recall).

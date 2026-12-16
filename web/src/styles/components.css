@@ -1379,5 +1379,11 @@ html:root:has(.ba-root) .ba-menu-label { letter-spacing: 0; text-transform: none
 
 /* The kit's field with an icon (components/ui/input-group.jsx, the team step's phone and email): the focus ring goes
    round the whole field, as on every other field (the page's :focus-visible rule, index.css), not round the box inside */
-[data-slot="input-group"]:focus-within { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
+[data-slot="input-group"]:has(:focus-visible) { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 [data-slot="input-group-control"]:focus-visible { outline: none; }
+
+/* The kit's switch and a link button keep their drawn size, with a touch area of at least 44px around them (UX-19,
+   --zella-tap-min), in the setup wizard and on the plan step (CodeAnt on #848: the wizard's phone rule exempts them from
+   its 44px height, and the plan step's free trial switch had none) */
+:is(.wiz, .ps) :is([data-slot="switch"], [data-slot="button"][data-variant="link"]) { position: relative; }
+:is(.wiz, .ps) :is([data-slot="switch"], [data-slot="button"][data-variant="link"])::after { content: ""; position: absolute; top: 50%; left: 50%; width: 100%; height: 100%; min-width: var(--zella-tap-min); min-height: var(--zella-tap-min); transform: translate(-50%, -50%); }

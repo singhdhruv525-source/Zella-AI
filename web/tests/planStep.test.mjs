@@ -615,6 +615,8 @@ test("F1 the pinned bar and the hidden summary action start under 900px (the wiz
   for (const kept of [".ps-grid, .ps-disc { grid-template-columns: minmax(0, 1fr); }"]) assert.ok(narrow.includes(kept), `640 keeps ${kept}`);
   assert.doesNotMatch(css(), /scroll-snap-type|\.ps-track-nav/);
   assert.ok(containerBlock(css(), "min-width: 760px")?.includes(".ps-pick { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }"));
+  // CodeAnt on #848: the plan list is one column below 760px: the only rule that sets its columns is the wide one
+  assert.equal((css().match(/\.ps-pick \{[^}]*grid-template-columns/g) ?? []).length, 1);
   // room for the bar: content scrolled into view stops above it (and above the wizard's footer)
   assert.match(mid, /scroll-margin-bottom: calc\(var\(--ps-bar-h\) \+ var\(--ps-bar-bottom\)/);
   // inside the wizard the bar sits above the wizard's own pinned footer (Back), never on top of it

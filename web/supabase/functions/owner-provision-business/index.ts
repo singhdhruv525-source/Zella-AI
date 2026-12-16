@@ -785,6 +785,16 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
   return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
+// A refusal from the plan rule names the automation by its stored name; a standard one is named by its kind instead, the
+// wizard's row (its title there differs: "Lead reactivation" is "Win back quiet customers"), so the step marks the right
+// row (CodeAnt on #846). An industry rule's name is its row's own.
+export function namedByKind(error: unknown) {
+  const named = (error as { automation?: unknown })?.automation;
+  if (typeof named !== "string") return error;
+  const kind = AUTOMATION_TYPES.find((type) => AUTOMATIONS[type].name === named);
+  return kind ? Object.assign(error as object, { automation: kind }) : error;
+}
+
 // The standard automations are built here from their definitions; the database function gives each its status
 // (zella_setup_automation_status, BIZ-07) with the switch passed in, checks the rows and writes them with the
 // industry's rules and the daily report, in one transaction.
@@ -813,6 +823,7 @@ async function saveAutomations(fields: Json, save: Save) {
       return { name: text(item.name, 100), enabled: bool(item.enabled, false), notify_via: oneOf(item.notifyVia, ["sms", "email", "both"] as const, "both") };
     })
     : null;
+  // a plan refusal names a standard automation by its kind, the wizard's row
   return await save("setup_save_automations", { p_business_id: businessId, p_input: {
     standard,
     rules,
@@ -822,7 +833,7 @@ async function saveAutomations(fields: Json, save: Save) {
     // BIZ-07 (live.ts): with the switch on, an enabled automation of a live business starts at once
     start_on_save: startOnSave(Deno.env.get(START_ON_SAVE_SWITCH)),
     audit: { enabled: AUTOMATION_TYPES.filter((type) => bool(obj(input[type]).enabled)) },
-  } });
+  } }).catch((error) => { throw namedByKind(error); });
 }
 
 // The daily report: sent at the hour chosen here (business time), never at an assumed one. Saved only when the request

@@ -17,7 +17,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "../Icon";
 import { supabase } from "../supabase";
 import { PLAN_KEYS, billingNote, cardView, compareRows, minimumText, priceListLabel } from "./planModel.js";
-import { nextStepRows, readNextSteps } from "./nextSteps.js";
+import { nextRowsFor, readNextSteps } from "./nextSteps.js";
 import { tierLabel } from "../lib/tiers.js";
 
 export function BillingChoice({ value, onPick, disabled, note = "" }) {
@@ -34,22 +34,25 @@ export function BillingChoice({ value, onPick, disabled, note = "" }) {
   );
 }
 
-// what the plan sets for the later steps: read once from the database, shown for the chosen plan
-function useNextSteps() {
+// what the plan sets for the later steps: read from the database, again whenever the price list shown changes (version),
+// so the rows always go with the prices beside them (CodeAnt on #848)
+function useNextSteps(version) {
   const [state, setState] = useState({ status: "loading" });
   useEffect(() => {
     let live = true;
+    setState({ status: "loading" });
     supabase.rpc("zella_plan_step_next_steps").then(
       ({ data, error }) => { if (live) setState(error ? { status: "error" } : readNextSteps(data)); },
       () => { if (live) setState({ status: "error" }); });
     return () => { live = false; };
-  }, []);
+  }, [version]);
   return state;
 }
 
-function NextSteps({ next, tier }) {
+function NextSteps({ next, tier, version }) {
+  if (tier === "custom") return <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">A Custom plan's later steps follow the terms set below, once a Zella Voice owner approves them.</p>;
   if (next.status === "loading") return <div className="tw:flex tw:flex-col tw:gap-2" aria-hidden="true">{[0, 1, 2].map((i) => <Skeleton key={i} className="tw:h-9 tw:w-full" />)}</div>;
-  const rows = next.status === "ready" ? nextStepRows(next.plans?.[tier]) : [];
+  const rows = nextRowsFor(next, tier, version);
   if (!rows.length) return <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">What this plan sets for the next steps couldn't be read. The plan can still be chosen and saved.</p>;
   return (
     <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">
@@ -116,7 +119,7 @@ function PlanDetail({ tier, options, interval, next, minimum }) {
         <Separator />
         <div className="tw:flex tw:flex-col tw:gap-3">
           <h4 className="tw:m-0 tw:text-sm tw:font-semibold">What it sets for the next steps</h4>
-          <NextSteps next={next} tier={tier} />
+          <NextSteps next={next} tier={tier} version={options?.catalogVersion} />
         </div>
       </CardContent>
     </Card>
@@ -126,7 +129,7 @@ function PlanDetail({ tier, options, interval, next, minimum }) {
 export function PlanCards({ options, tier, interval, onTier, onInterval, disabled, phase, onRetry, changedAt }) {
   const id = useId();
   const [compare, setCompare] = useState(false);
-  const next = useNextSteps();
+  const next = useNextSteps(options?.catalogVersion);
   const minimum = minimumText(options?.custom?.eligibility);
   const label = priceListLabel(options?.catalogVersion);
 

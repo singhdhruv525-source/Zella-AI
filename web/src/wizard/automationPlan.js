@@ -17,9 +17,14 @@ export const dollars = (cents) => `$${(Number(cents) / 100).toLocaleString("en-U
 // own industry automation or its own rule: every plan). An automation the answer doesn't name is the business's own.
 export const packOf = (info, key) => (info?.automations && key in info.automations ? info.automations[key] : null);
 
+// the Essentials kinds (zella_automation_pack): every plan, so they can be switched on whatever the answer says
+const ESSENTIALS = new Set(["appointment_reminder", "appointment_confirmation", "no_show_follow_up", "post_appointment_follow_up", "missed_call_follow_up"]);
+
 // whether the plan includes an automation (Essentials and the business's own always; "not_listed" never; a pack as the
-// database says). With no plan saved, only Essentials and the business's own.
+// database says). With no plan saved, only Essentials and the business's own (the database maps them then too). An
+// answer without the automations map proves nothing about a paid kind, so only Essentials then (CodeAnt on #846).
 export function allowed(info, key) {
+  if (!info?.automations || typeof info.automations !== "object") return ESSENTIALS.has(key);
   const pack = packOf(info, key);
   if (pack === null || pack === "essentials") return true;
   if (pack === "not_listed") return false;
@@ -33,6 +38,13 @@ export function packTag(pack, planName) {
   if (pack.priceCents !== null && pack.priceCents !== undefined) return { tone: "neutral", text: `${dollars(pack.priceCents)} a month on ${planName}` };
   if (pack.code === "ai_call_back") return { tone: "neutral", text: "Apex and Custom only" };
   return { tone: "neutral", text: `Not in ${planName}` };
+}
+
+// a pack group's badge and hint: in the plan's words, or with no plan saved, every plan for Essentials and a request to
+// choose the plan for the rest (no plan name or price to show yet)
+export function packWords(pack, plan) {
+  if (plan) return { tag: packTag(pack, plan.name), hint: packHint(pack, plan.name) };
+  return pack?.included ? { tag: { tone: "success", text: "Included in every plan" }, hint: "" } : { tag: null, hint: "Choose the plan first, on the Plan and pricing step." };
 }
 
 // what a pack the plan doesn't include asks of the admin
@@ -73,10 +85,23 @@ export function recordingTag(rec, planName) {
   return { tone: "neutral", text: `Not in ${planName}` };
 }
 
+// whether calls are recorded now, as the database answers it (zella_recording_effective); never assumed
+export function recordingState(rec) {
+  if (rec?.on === true) return { tone: "success", text: "On" };
+  if (rec?.on === false) return { tone: "neutral", text: "Off" };
+  return { tone: "neutral", text: "Set in Recording policy" };
+}
+
+// one the plan doesn't include that was already on when the step loaded (running) and is still on: the database keeps
+// it on (a downgrade's effect on running automations is a separate decision, D-311), so the step does too
+export const keptOn = (item) => Boolean(item?.running && item?.enabled);
+
 // the setup save's automations: anything the plan doesn't include goes switched off, as the step shows it (the step
-// never offers it on; the database refuses it anyway)
+// never offers it on; the database refuses it anyway), except one already running (CodeAnt on #846). With no answer
+// (the read failed) the save sends what was chosen and the database decides.
 export function withinPlan(info, automations, rules) {
-  const std = Object.fromEntries(Object.entries(automations ?? {}).map(([type, item]) => [type, allowed(info, type) ? item : { ...item, enabled: false }]));
-  const own = (rules ?? []).map((r) => (allowed(info, r.name) ? r : { ...r, enabled: false }));
+  if (!info) return { automations: automations ?? {}, industryRules: rules ?? [] };
+  const std = Object.fromEntries(Object.entries(automations ?? {}).map(([type, item]) => [type, allowed(info, type) || keptOn(item) ? item : { ...item, enabled: false }]));
+  const own = (rules ?? []).map((r) => (allowed(info, r.name) || keptOn(r) ? r : { ...r, enabled: false }));
   return { automations: std, industryRules: own };
 }
