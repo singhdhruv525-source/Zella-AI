@@ -46,12 +46,14 @@ test("Edit buttons: only with businesses.manage, once setup is finished, never o
   assert.match(page, /onOpenSetup\(b\.id, setupStep\)/);   // the live confirm keeps the step
   // every step an Edit button names is a real wizard step
   const keys = new Set(WIZARD_STEPS.map((s) => s.key));
-  for (const f of ["business/OverviewTab.jsx", "business/BillingTab.jsx", "business/ReceptionistTab.jsx", "business/PhoneTab.jsx", "business/ConfigurationTab.jsx"]) {
+  for (const f of ["business/OverviewTab.jsx", "business/BillingTab.jsx", "business/ReceptionistTab.jsx", "business/PhoneTab.jsx"]) {
     const steps = [...src(f).matchAll(/edit\("([a-z]+)"/g)].map((m) => m[1]);
     assert.ok(steps.length > 0, f);
     for (const s of steps) assert.ok(keys.has(s), `${f}: ${s}`);
   }
   assert.match(src("business/BillingTab.jsx"), /edit\("plan", "Change plan"\)/);
+  // CRM setup was removed from the wizard (owner, 16 Dec 2026): the Terminology card has no Edit that would open it
+  assert.doesNotMatch(src("business/ConfigurationTab.jsx"), /edit\("/);
 });
 
 test("Manage menu: lifecycle actions in the header, only with businesses.lifecycle, through the same confirm dialogs", () => {

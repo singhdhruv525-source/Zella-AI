@@ -19,7 +19,7 @@ const hoursOf = (spec) => Object.fromEntries(DAYS.map(([d]) => [d, spec[d] ?? { 
 test("the steps are grouped by the business journey, each real step exactly once (the plan right after Business)", () => {
   assert.deepEqual(SETUP_GROUPS.map((g) => g.name), ["Business", "Owner", "Phone number", "AI receptionist", "Before calls"]);
   assert.deepEqual(SETUP_GROUPS.map((g) => g.steps), [["business", "plan"], ["owner"], ["integrations", "texting", "connections"],
-    ["receptionist", "operations", "team"], ["automations", "crm", "addons", "locations", "review"]]);
+    ["receptionist", "operations", "team"], ["automations", "addons", "locations", "review"]]);
   assert.deepEqual(WIZARD_STEPS.slice(0, 3).map((s) => s.key), ["business", "plan", "owner"]);
   const all = SETUP_GROUPS.flatMap((g) => g.steps).sort();
   assert.deepEqual(all, WIZARD_STEPS.map((s) => s.key).sort());
@@ -29,9 +29,9 @@ test("rail labels say and, never an ampersand", () => {
   // Texting registration only when the business will text its customers (owner, 14 Dec 2026)
   const labels = railGroups(visibleSteps(WIZARD_STEPS, { texting: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
   assert.deepEqual(labels, ["Business", "Plan and pricing", "Owner and verification", "Phone number", "Texting registration", "Connections", "AI receptionist",
-    "Hours and services", "Team", "Automations", "CRM setup", "Add ons", "Review"]);
+    "Hours and services", "Team", "Automations", "Add ons", "Review"]);
   const withLocations = railGroups(visibleSteps(WIZARD_STEPS, { locations: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
-  assert.deepEqual(withLocations.slice(-4), ["CRM setup", "Add ons", "Locations", "Review"]);
+  assert.deepEqual(withLocations.slice(-4), ["Automations", "Add ons", "Locations", "Review"]);
   assert.equal(railLabel({ label: "Plan and pricing" }), "Plan and pricing");
 });
 
@@ -78,10 +78,10 @@ test("before the first save only the first step can be opened", () => {
 
 // ---------------------------------------------------------------- one source for the rail and Review
 test("progress says how many steps are done, never the position on screen", () => {
-  // 12 shown; 13 with Texting registration (a business that texts its customers), 14 with Locations too
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), { business: "done", owner: "done", team: "optional" }), "2 of 12 done");
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { texting: true }), {}), "0 of 13 done");
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { texting: true, locations: true }), {}), "0 of 14 done", "Locations only when the plan allows more than one");
+  // 11 shown (CRM setup removed, 16 Dec 2026); 12 with Texting registration, 13 with Locations too
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), { business: "done", owner: "done", team: "optional" }), "2 of 11 done");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { texting: true }), {}), "0 of 12 done");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { texting: true, locations: true }), {}), "0 of 13 done", "Locations only when the plan allows more than one");
 });
 
 test("Review rows agree with the rail: a step whose data is fine but not saved yet is Not yet on both", () => {

@@ -4,10 +4,11 @@ import { Pill } from "../OwnerOverview";
 import { BusinessModulesCard, BusinessRecordsCard } from "../BusinessAdminControls";
 import { Card, TERM_ROWS } from "./shared";
 
-export default function ConfigurationTab({ data, terms, term, enabledModules, canManage, businessId, load, edit = () => null }) {
+export default function ConfigurationTab({ data, terms, term, enabledModules, canManage, businessId, load }) {
   return (
     <div className="op-grid">
-      <Card title="Terminology" description="How this business's CRM names things." action={edit("crm")}>
+      {/* no Edit: the wizard's CRM setup step was removed (owner, 16 Dec 2026); the words come from the industry */}
+      <Card title="Terminology" description="How this business's CRM names things. The words come from its industry.">
         <div className="owner-table-wrap" tabIndex={0}>
           <table className="owner-table">
             <thead><tr><th>Term</th><th>Used here</th><th>Industry default</th></tr></thead>

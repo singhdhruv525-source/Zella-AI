@@ -17,7 +17,6 @@ import { withinPlan } from "./wizard/automationPlan.js";
 import { AiTextingCard } from "./wizard/AiTextingCard.jsx";
 import { textingInput } from "./wizard/aiTexting.js";
 import { BusinessStep } from "./wizard/BusinessStep";
-import { CrmSetupStep } from "./wizard/CrmSetupStep";
 import { ConnectionsStep, IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
 import { TextingStep } from "./wizard/TextingStep";
 import { areaCodeProblem } from "./wizard/usPhone.js";
@@ -514,15 +513,6 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       return;
     }
 
-    if (key === "crm") {
-      await write("setup_save_modules", {
-        businessId,
-        enabledModuleIds: setup.modules.filter((m) => m.enabled).map((m) => m.id),
-      });
-      await write("setup_save_terminology", { businessId, overrides: setup.terminology.overrides });
-      return;
-    }
-
     if (key === "receptionist") {
       const r = setup.receptionist;
       // Hours, services and business facts are saved on the Hours and services step, not here.
@@ -905,7 +895,6 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                   onLoaded={(info) => { aiTextingInfo.current = info; setAiTexting(null); }}
                   onChange={(next) => { setAiTextingRefused(""); setAiTexting(next); }} />} />
             )}
-            {STEPS[step].key === "crm" && <CrmSetupStep businessId={businessId} terminology={terminology} onTerminology={update("terminology")} modules={setup.modules} onModules={update("modules")} />}
             {/* the plan step has its own loading, error and primary action (Save plan and continue, or Continue) */}
             {STEPS[step].key === "plan" && (
               <PlanStep businessId={businessId} businessName={setup.business?.name} info={planInfo} loadError={planError} refreshing={planLoading} onReload={reloadPlan} onSaved={reloadPlan}
