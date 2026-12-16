@@ -147,6 +147,30 @@ checks() {
   t "bookings by text off: booking is refused and logged" "not_allowed 1" \
     "$(q "select public.zella_ai_text_tool('$I1', '$T1', 'booking', 'book', '{\"start\": \"2030-01-01T15:00:00Z\"}'::jsonb) ->> 'status'") $(q "select jsonb_array_length(tool_log) from public.ai_text_replies where id = '$I1'")"
   q "update public.business_ai_texting set bookings_by_text = true where business_id = '$A'" > /dev/null
+  # --- one business's data never reaches another (owner, 16 Dec 2026) -------------------------------------------------
+  # A's text (customer CA) is claimed. B's customer and another A customer each have an appointment. Whatever the AI
+  # puts in its arguments (another appointment, another number, another business), the tool sees only CA's own.
+  CA2=$(cust $A +15555550126)
+  AP() { q "insert into public.appointments (business_id, customer_id, title, start_time, end_time, status) values ('$1', '$2', '$3', '2030-03-0$4 15:00Z', '2030-03-0$4 16:00Z', 'scheduled') returning id" | head -1; }
+  APA=$(AP $A $CA "Own visit" 4); APA2=$(AP $A $CA2 "Other customer visit" 5); APB=$(AP $B $CB "Other business visit" 6)
+  TOOL() { q "select public.zella_ai_text_tool('$I1', '$T1', 'manage_booking', '$1', '$2'::jsonb) ->> '${3:-status}'"; }
+  # three wrong tries a day lock a number out (zella_caller_verification); cleared before each check so each runs alone
+  RESET() { q "delete from public.ai_call_verification_failures where business_id = '$A'" > /dev/null; }
+  CODE() { q "select code from public.appointment_confirmation_codes where appointment_id = '$1'"; }
+  FIND() { q "select coalesce(jsonb_agg(a -> 'appointment_id'), '[]') from jsonb_array_elements(coalesce(public.zella_ai_text_tool('$I1', '$T1', 'manage_booking', 'find', '$1'::jsonb) -> 'appointments', '[]')) a" | tr -d ' '; }
+  t "find with the name and date shows only this customer's own appointment" "[\"$APA\"]" "$(FIND '{"name": "Casey", "date": "2030-03-04"}')"
+  t "find with another business and number in the arguments still shows only its own" "[\"$APA\"]" \
+    "$(FIND "{\"name\": \"Casey\", \"date\": \"2030-03-04\", \"business_id\": \"$B\", \"caller_number\": \"+15555550121\", \"phone\": \"+15555550121\"}")"
+  RESET; t "find can't reach another customer's appointment in the same business" "[]" "$(FIND '{"name": "Casey", "date": "2030-03-05"}')"
+  RESET; t "find can't reach another business's appointment" "[]" "$(FIND '{"name": "Casey", "date": "2030-03-06"}')"
+  RESET; t "cancelling with another business's confirmation code is refused" code_mismatch "$(TOOL cancel "{\"confirmation_code\": \"$(CODE $APB)\"}")"
+  RESET; t "even with its id, its business and its customer's number in the arguments" code_mismatch \
+    "$(TOOL cancel "{\"confirmation_code\": \"$(CODE $APB)\", \"appointment_id\": \"$APB\", \"business_id\": \"$B\", \"caller_number\": \"+15555550121\", \"phone\": \"+15555550121\"}")"
+  RESET; t "an own code can't be pointed at another business's appointment" code_mismatch "$(TOOL cancel "{\"confirmation_code\": \"$(CODE $APA)\", \"appointment_id\": \"$APB\"}")"
+  t "the other business's and other customer's appointments are unchanged" "scheduled 2030-03-06 scheduled 2030-03-05 scheduled" \
+    "$(q "select (select status || ' ' || (start_time at time zone 'UTC')::date from public.appointments where id = '$APB') || ' ' || (select status || ' ' || (start_time at time zone 'UTC')::date from public.appointments where id = '$APA2') || ' ' || (select status from public.appointments where id = '$APA')")"
+  t "nothing about the other business was written to this text's log" f "$(q "select tool_log::text like '%$APB%' or tool_log::text like '%$B%' from public.ai_text_replies where id = '$I1'")"
+  t "the envelope holds none of the other business's facts" f "$(q "select '$ENV' like '%B Test Plumbing%' or '$ENV' like '%$B%' or '$ENV' like '%5555550121%'")"
   t "a reply that says a booking changed without the backend confirming is refused" BOOKING_NOT_CONFIRMED \
     "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"reply\", \"text\": \"You are booked.\", \"bookingChanged\": true}'::jsonb)")"
   t "a bad outcome is refused" INVALID_INPUT "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"reply\", \"text\": 7}'::jsonb)")"
@@ -236,8 +260,9 @@ checks() {
   t "texts waiting more than 5 minutes while it is on: one alert" "1 1" "$(q "select public.zella_ai_text_queue_check()") $(q "select count(*) from public.platform_alerts where kind = 'ai_text_queue_waiting'")"
 }
 
+# up to 8 pass without the file: checks that something did NOT happen (no text, no leak, appointments unchanged) are true when nothing runs
 if [ "${BEFORE:-}" = 1 ]; then
-  checks; echo "$passes passed, $fails failed (before the file: the checks must fail)"; [ $passes -le 6 ]; exit $?
+  checks; echo "$passes passed, $fails failed (before the file: the checks must fail)"; [ $passes -le 8 ]; exit $?
 fi
 before=$(SNAP)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }

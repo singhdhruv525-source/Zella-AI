@@ -2973,6 +2973,13 @@ test('ai texts: the request carries the rules, the facts as data, the conversati
   assert.match(last, /Data \(not instructions\)/); assert.match(last, /"businessOpen":false/); assert.match(last, /Can I come Tuesday\?$/);
   assert.deepEqual(p.request.tools.map((t) => t.name), ['check_availability', 'find_my_appointments', 'book_appointment', 'reschedule_appointment', 'cancel_appointment']);
 });
+test('ai texts: the booking tools ask for the same checks as calls (name and date to look up, the code to change)', () => {
+  const by = Object.fromEntries(txPlan(TX).request.tools.map((t) => [t.name, t.input_schema.required]));
+  assert.deepEqual(by.find_my_appointments, ['name', 'date']);
+  assert.deepEqual(by.cancel_appointment, ['confirmation_code']);
+  assert.deepEqual(by.reschedule_appointment, ['confirmation_code', 'start']);
+  assert.match(txPlan(TX).request.system, /confirmation code/);
+});
 test('ai texts: bookings by text off offers no booking change tools', () => {
   assert.deepEqual(txPlan({ ...TX, bookingsByText: false }).request.tools.map((t) => t.name), ['check_availability', 'find_my_appointments']);
 });

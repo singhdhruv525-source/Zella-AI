@@ -2200,7 +2200,8 @@ event based; a once a minute job is only the safety net), and texts waiting more
 The database decides each text (`zella_ai_text_claim`: business active, consent, the team's ownership, regulated
 industry, message only, the plan, the hourly cap, the allowance, texting ready, both switches), the worker asks the AI
 with the call's facts and rules and at most one booking tool (`zella_ai_text_tool`, bound to the text's business and
-number, REQ-MSG-43), and the database sends the reply through the same path as a typed inbox reply
+number, REQ-MSG-43, with the same checks as on calls, D-18: the name on the booking and its date to look one up, its
+confirmation code to move or cancel it, three wrong tries a day), and the database sends the reply through the same path as a typed inbox reply
 (`zella_ai_text_report`). The AI replies day and night, saying when the business is closed (D-314); it answers every text,
 and a keyword rule's own reply (CONFIRM, a new time, after hours) is left to it while it really answers, with the rule's
 action as information (D-314). Not built: REQ-MSG-46 (moving the next call attempt to a time the customer gives).

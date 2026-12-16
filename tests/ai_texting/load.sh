@@ -36,17 +36,22 @@ CV=$("${P[@]}" -c "select version from public.pricing_catalog_versions where is_
     select b.id, 'Load', '+1666' || lpad((row_number() over (order by b.id, c))::text, 7, '0') from public.businesses b, generate_series(1, $NT) c where b.name like 'Load Test %';
   update public.platform_settings set value = 'true' where key = 'ai_texting_live';
   insert into public.platform_settings (key, value) values ('sms_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null || { echo "FAIL fixtures"; exit 1; }
+"${P[@]}" -c "create table zt_envelopes (item_id uuid primary key, env jsonb)" > /dev/null
 ms() { date +%s%3N; }
 t0=$(ms)
-# every customer texts at the same moment (the inbound path, as the provider's webhook calls it)
-"${P[@]}" -c "select count(public.zella_handle_inbound_sms_keyword(c.business_id, c.phone, 'Can I come in on Tuesday?')) from public.customers c join public.businesses b on b.id = c.business_id where b.name like 'Load Test %'" > /dev/null
+# every customer texts at the same moment (the inbound path, as the provider's webhook calls it); each text is unique
+"${P[@]}" -c "select count(public.zella_handle_inbound_sms_keyword(c.business_id, c.phone, 'Can I come in on Tuesday? ref' || left(md5(c.id::text), 10))) from public.customers c join public.businesses b on b.id = c.business_id where b.name like 'Load Test %'" > /dev/null
 t1=$(ms)
 queued=$("${P[@]}" -c "select count(*) from public.ai_text_replies where status = 'pending'")
 # the worker: claim up to 10, reply to each, until nothing is left (as the n8n worker; several runs at once in production)
 rounds=0
 while :; do
-  n=$("${P[@]}" -c "with c as (select public.zella_ai_text_claim(10) j), i as (select x from c, jsonb_array_elements(c.j -> 'items') x)
-    select count(public.zella_ai_text_report((x ->> 'itemId')::uuid, (x ->> 'claimToken')::uuid, '{\"kind\": \"reply\", \"text\": \"Tuesday is open. Shall I book it?\"}'::jsonb)) from i")
+  # each reply names the business and the text the envelope handed over, so a mix up between businesses shows below;
+  # the envelope is also kept to check it carries only its own business
+  n=$("${P[@]}" -c "with c as (select public.zella_ai_text_claim(10) j), i as (select x from c, jsonb_array_elements(c.j -> 'items') x),
+      k as (insert into zt_envelopes select (x ->> 'itemId')::uuid, x from i)
+    select count(public.zella_ai_text_report((x ->> 'itemId')::uuid, (x ->> 'claimToken')::uuid,
+      jsonb_build_object('kind', 'reply', 'text', 'Reply from ' || (x ->> 'businessName') || ' to: ' || (x ->> 'inboundText')))) from i")
   rounds=$((rounds + 1)); [ "$n" = 0 ] && break; [ $rounds -gt 1000 ] && { echo "FAIL the queue did not clear"; exit 1; }
 done
 t2=$(ms)
@@ -58,5 +63,29 @@ echo "per text: $(( (t2 - t1) / want )) ms to answer once the AI's own time is l
 [ "$queued" = "$want" ] && echo "PASS every text was queued once" || { echo "FAIL queued $queued of $want"; fails=1; }
 [ "$done_n" = "$want" ] && echo "PASS every text was answered" || { echo "FAIL answered $done_n of $want"; fails=1; }
 [ "$out" = "$want" ] && echo "PASS exactly one reply per text" || { echo "FAIL $out replies for $want texts"; fails=1; }
+# one business's data never reaches another (owner, 16 Dec 2026): every reply is in the same business as the text, goes
+# to the number that texted, from that business's own number, and carries that business's name and that customer's text
+wrong=$("${P[@]}" -c "select count(*) from public.ai_text_replies r
+  join public.sms_messages i on i.id = r.inbound_sms_id
+  join public.businesses b on b.id = r.business_id
+  join public.conversation_messages cm on cm.conversation_id = r.conversation_id and cm.sender_type = 'ai'
+  where r.business_id in (select id from public.businesses where name like 'Load Test %')
+    and (i.business_id <> r.business_id or cm.business_id <> r.business_id
+         or cm.content not like 'Reply from ' || b.name || ' to: ' || i.message_body || '%')")
+[ "$wrong" = 0 ] && echo "PASS every AI message is in its own business's conversation, about its own customer's text" || { echo "FAIL $wrong AI messages crossed businesses or customers"; fails=1; }
+crossed=$("${P[@]}" -c "select count(*) from public.sms_messages o
+  where o.direction = 'outbound' and o.business_id in (select id from public.businesses where name like 'Load Test %')
+    and not exists (select 1 from public.sms_messages i where i.direction = 'inbound' and i.business_id = o.business_id
+                     and i.from_number = o.to_number and o.message_body like '%' || split_part(i.message_body, ' ', 7) || '%')")
+[ "$crossed" = 0 ] && echo "PASS every reply goes to the number that texted that business, about that text" || { echo "FAIL $crossed replies went to the wrong customer or business"; fails=1; }
+# the number a queued reply is sent from is picked when it is sent (zella_text_sender, by the message's own business)
+fromok=$("${P[@]}" -c "select count(*) from public.sms_messages o where o.direction = 'outbound' and o.business_id in (select id from public.businesses where name like 'Load Test %')
+    and coalesce(public.zella_text_sender(o.business_id) ->> 'from', '') not in (select e164 from public.business_phone_numbers p where p.business_id = o.business_id)")
+[ "$fromok" = 0 ] && echo "PASS every reply is sent from its own business's number" || { echo "FAIL $fromok replies would be sent from another business's number"; fails=1; }
+leak=$("${P[@]}" -c "select count(*) from zt_envelopes e join public.ai_text_replies r on r.id = e.item_id, public.businesses b
+  where b.name like 'Load Test %' and b.id <> r.business_id
+    and (e.env::text like '%' || b.id || '%' or e.env::text like '%\"' || b.name || '\"%'
+         or e.env::text like '%' || (select p.e164 from public.business_phone_numbers p where p.business_id = b.id limit 1) || '%')")
+[ "$leak" = 0 ] && echo "PASS no envelope carries another business's id, name or number" || { echo "FAIL $leak envelopes carry another business's facts"; fails=1; }
 "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1
 exit $fails
