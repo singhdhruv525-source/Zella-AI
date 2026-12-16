@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { allowed, dollars, packHint, packOf, packTag, recordingTag, summary, withinPlan } from "../src/wizard/automationPlan.js";
+import { allowed, dollars, packHint, packOf, packTag, packWords, recordingState, recordingTag, summary, withinPlan } from "../src/wizard/automationPlan.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 // Core, as production's price list v11 has it (read only, 15 Dec 2026)
@@ -67,4 +67,46 @@ test("the step is the approved mock-up's kit parts, asks the database, and keeps
   assert.match(s, /<Switch checked=\{row\.enabled && !locked\} disabled=\{locked\}/, "a switch the plan doesn't include is off and can't be turned on");
   assert.match(s, /Open recording policy/);
   assert.match(src("CreateBusinessWizard.jsx"), /const planned = withinPlan\(automationPlan\.current, setup\.automations, setup\.industryRules\);/);
+});
+
+// CodeAnt on #846 (automationPlan.js:24, automation_plan.ts:30): an answer that doesn't map the automations proves nothing
+// about a paid kind; only the Essentials kinds can be switched on then. The database's no plan answer maps them.
+test("an answer without the automations map offers only the Essentials kinds", () => {
+  for (const info of [{ plan: null }, { plan: null, packs: [] }, { plan: { name: "Core" }, automations: null }]) {
+    assert.equal(allowed(info, "appointment_reminder"), true);
+    assert.equal(allowed(info, "missed_call_follow_up"), true);
+    for (const k of ["lead_reactivation", "new_lead_callback", "quote_follow_up", "Rebooking reminder", "Emergency intake"]) assert.equal(allowed(info, k), false, k);
+  }
+  const noPlan = { plan: null, packs: [{ code: "essentials", name: "Essentials", included: true }, { code: "win_back_recall", name: "Win-back and recall", included: false }],
+    automations: { appointment_reminder: "essentials", lead_reactivation: "win_back_recall", "Emergency intake": null } };
+  assert.deepEqual(["appointment_reminder", "lead_reactivation", "Emergency intake"].map((k) => allowed(noPlan, k)), [true, false, true]);
+  // with no plan, a pack has no plan name or price to show: Essentials says every plan, a paid one asks for the plan
+  assert.deepEqual(packWords(noPlan.packs[0], null), { tag: { tone: "success", text: "Included in every plan" }, hint: "" });
+  assert.deepEqual(packWords(noPlan.packs[1], null), { tag: null, hint: "Choose the plan first, on the Plan and pricing step." });
+  assert.deepEqual(packWords(CORE.packs[1], CORE.plan), { tag: packTag(CORE.packs[1], "Core"), hint: packHint(CORE.packs[1], "Core") });
+});
+
+// CodeAnt on #846 (automationPlan.js:79): one already running that the plan doesn't include stays on (the database keeps
+// it on: a downgrade's effect is a separate decision); one switched on by the industry's defaults only goes off
+test("the save keeps an automation already running that the plan doesn't include", () => {
+  const out = withinPlan(CORE, { lead_reactivation: { enabled: true, running: true }, new_lead_callback: { enabled: true },
+    quote_follow_up: { enabled: false, running: true } }, [{ name: "Rebooking reminder", enabled: true, running: true }, { name: "Rebooking reminder", enabled: true }]);
+  assert.deepEqual([out.automations.lead_reactivation.enabled, out.automations.new_lead_callback.enabled, out.automations.quote_follow_up.enabled], [true, false, false]);
+  assert.deepEqual(out.industryRules.map((r) => r.enabled), [true, false]);
+  // with no answer at all (the read failed), the save sends what was chosen and the database decides
+  assert.deepEqual(withinPlan(null, { lead_reactivation: { enabled: true } }, []).automations.lead_reactivation.enabled, true);
+});
+
+// CodeAnt on #846 (AutomationsStep.jsx:158): the recordings row says On or Off only as the database answers it
+test("recordings say On or Off only as the database answers", () => {
+  assert.deepEqual(recordingState({ on: true }), { tone: "success", text: "On" });
+  assert.deepEqual(recordingState({ on: false }), { tone: "neutral", text: "Off" });
+  assert.deepEqual(recordingState({ availability: "price" }), { tone: "neutral", text: "Set in Recording policy" });
+  assert.doesNotMatch(src("wizard/AutomationsStep.jsx"), /<StatusBadge tone="neutral">Off<\/StatusBadge>/);
+});
+
+test("the wizard marks what was already running when it loads", () => {
+  const s = src("wizard/setupData.js");
+  assert.match(s, /running: row\.status !== "disabled"/);
+  assert.match(s, /industryRules = \(data\.industryRules \|\| \[\]\)\.map\(\(r\) => \(\{ \.\.\.r, running: r\.enabled === true \}\)\)/);
 });

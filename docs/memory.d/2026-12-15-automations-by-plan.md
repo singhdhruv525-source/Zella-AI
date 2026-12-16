@@ -19,3 +19,16 @@
   texting session (Custom: set business by business) (`AiTextingCard.jsx`, `aiTexting.js`). It calls `setup_load_ai_texting` and `setup_save_ai_texting`
   on `owner-provision-business`; that session builds the functions and the server actions. Until they exist the card
   says it couldn't read the settings and the step still saves. Shown in the preview with invented answers only.
+- **CodeAnt on #846 (six findings, 16 Dec 2026):** with no plan the read now names each automation's pack and lists the
+  price list's packs (only Essentials included), and the step offers only the Essentials kinds when an answer has no
+  automations map; an automation already on that the plan doesn't include stays on (the screen shows "Still on, not in
+  the plan", can switch it off, never back on, and the save keeps it), and the plan rule checks one that is on again only
+  when it moves to another pack (the setup save renames it to the wizard's own name); the recordings row says On or Off
+  from `zella_recording_effective`, never assumed; the rollback also refuses a missing or changed plan trigger
+  (`ROLLBACK_DRIFT`). D-311's words now say the price list wins for an industry automation it names (the salon and spa
+  Membership renewal reminder is in Membership and package; seed `sql/zella_industry_presets_final.sql`, price list
+  `sql/zella_pricing_v11.sql`). New md5s: the guard `02d155434eeefe8607f80878c5e79b94`, the read
+  `230048b3d00da11cb334b934001e5a91`. Isolated database (`tests/automation_plan_rules/run.sh`: 7 new checks failed before
+  the fix), local web tests.
+- **Lesson:** inside a PL/pgSQL block, a table alias with the name of a record variable (`a`) is read as the variable, and
+  a constant cast such as `'f()'::regprocedure` can fail at planning even behind a guard; use `to_regprocedure` there.
