@@ -101,6 +101,7 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
   const [sel, setSel] = useState({});
   const [quote, setQuote] = useState(null);
   const [qState, setQState] = useState("loading");
+  const [retry, setRetry] = useState(0);   // Try again on a failed draft total: the same draft is asked again
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ text: "", bad: false });
   const key = useRef(null);
@@ -153,7 +154,10 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
     }, 400);
     return () => clearTimeout(t);
     // listKey stands for list
-  }, [listKey, saved, dirty, businessId, catalog]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [listKey, saved, dirty, businessId, catalog, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a failed draft total is asked for again as it stands; reloading the saved add ons would reset the choices on screen
+  // and clear the unsaved changes guard (CodeAnt on #855)
+  const retryDraft = () => setRetry((n) => n + 1);
 
   const names = useMemo(() => Object.fromEntries((catalog?.addons ?? []).map((a) => [a.code, a.name])), [catalog]);
   const setQ = (code, q) => { setMsg({ text: "", bad: false }); setSel((s) => ({ ...s, [code]: Math.max(0, q) })); };
@@ -236,7 +240,7 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
             <Button type="button" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save add ons"}</Button>
           </div>
         </div>
-        <QuotePanel quote={shown} state={dirty ? qState : "ready"} planName={planName} names={names} onRetry={load} />
+        <QuotePanel quote={shown} state={dirty ? qState : "ready"} planName={planName} names={names} onRetry={dirty ? retryDraft : load} />
       </div>
       {/* on a phone the summary is below the list, so the monthly total stays in view at the bottom */}
       <div className="tw:sticky tw:bottom-0 tw:z-10 tw:-mx-4 tw:flex tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:bg-card tw:px-4 tw:py-3 tw:lg:hidden">

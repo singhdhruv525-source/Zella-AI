@@ -39,3 +39,11 @@ test("a row that can't be added says why once, in its badge (no grey copy of the
   assert.match(render, /\{\(i\.pickable \|\| i\.note\) && <ItemDescription/);
   assert.doesNotMatch(render, /: i\.note \|\| i\.state\}/);
 });
+
+// CodeAnt on #855: Try again on a failed draft total asks again for the draft on screen; it never reloads the saved add
+// ons, which would reset the choices and clear the unsaved changes guard
+test("a failed draft total's Try again re-asks for the draft, keeping the choices", () => {
+  assert.match(step, /onRetry=\{dirty \? retryDraft : load\}/);
+  assert.match(step, /const retryDraft = \(\) => setRetry\(\(n\) => n \+ 1\);/);
+  assert.match(step, /\}, \[listKey, saved, dirty, businessId, catalog, retry\]\);/);
+});
