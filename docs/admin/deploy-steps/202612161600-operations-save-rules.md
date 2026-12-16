@@ -18,7 +18,7 @@ file. The web app's new step goes with the next web release. Apply it after `zel
    `select id, setup_data #> '{operations,booking}' from public.businesses where jsonb_typeof(setup_data #> '{operations,booking}') = 'object';`
    If either finds one, fix it with the business before applying, or its next Hours and services save is refused.
 2. Apply `sql/zella_operations_save_rules.sql` at read committed. Verify: the first query gives
-   `16462d142966d30482b779f6c609fe60`. Record it in `sql/MANIFEST`, remove
+   `6d265d47a6e26af9ad0e260ea80117e1`. Record it in `sql/MANIFEST`, remove
    `docs/admin/deploy-order.d/202612161600-zella_operations_save_rules.txt`, refresh the fingerprint.
 3. Deploy `owner-provision-business` (its own approval), and check the deployed version equals the reviewed source.
 4. Rollback if needed: redeploy the previous `owner-provision-business`, then run
