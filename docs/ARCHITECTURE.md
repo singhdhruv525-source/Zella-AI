@@ -2189,6 +2189,22 @@ flowchart TD
 | REQ-MSG-46 | If the customer gives a good time to call, the next call attempt is moved to that time, inside the calling window. |
 | REQ-MSG-47 | AI messaging usage and cost are metered per business (REQ-BIL-07). |
 
+**Two way AI texting, how it is built (D-313, D-314; `sql/zella_ai_texting.sql`, `n8n/workflows/zella-ai-text-replies.json`;
+built, not applied or deployed, behind `ai_texting_live` and `sms_live`).** Text only; email replies are not built. Who may
+have it follows the price list's `ai_texting` add-on (D-313: Apex included, Core and Nova $19 a month, Custom set business
+by business in its Custom plan). An inbound text from a business with it on becomes one item in its own queue,
+`ai_text_replies`, apart from reminders and other bulk texting (REQ-MSG-42), after STOP, START and HELP have gone through
+the carrier compliance path (REQ-MSG-41). A number that isn't a customer yet is saved as a new lead and answered (owner,
+16 Dec 2026, D-314). The queue wakes the n8n reply worker at once, the way every n8n worker is woken (the owner's rule:
+event based; a once a minute job is only the safety net), and texts waiting more than 5 minutes raise one platform alert.
+The database decides each text (`zella_ai_text_claim`: business active, consent, the team's ownership, regulated
+industry, message only, the plan, the hourly cap, the allowance, texting ready, both switches), the worker asks the AI
+with the call's facts and rules and at most one booking tool (`zella_ai_text_tool`, bound to the text's business and
+number, REQ-MSG-43), and the database sends the reply through the same path as a typed inbox reply
+(`zella_ai_text_report`). The AI replies day and night, saying when the business is closed (D-314); it answers every text,
+and a keyword rule's own reply (CONFIRM, a new time, after hours) is left to it while it really answers, with the rule's
+action as information (D-314). Not built: REQ-MSG-46 (moving the next call attempt to a time the customer gives).
+
 ---
 
 ### 14.4 Emails from Zella Voice to businesses
