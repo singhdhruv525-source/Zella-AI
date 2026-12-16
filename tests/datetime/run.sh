@@ -22,24 +22,13 @@ unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGHOST PGPORT PGDATABASE
 # the date files in deploy order (scripts/deploy_order.mjs). zella_display_timezone is applied in production since
 # 12 Dec 2026 (sql/MANIFEST), so it is part of the base, not a pending file here (deploy queue repair, 15 Dec 2026)
 MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_owner_dates zella_date_cosmetics zella_american_dates zella_money_dates)
-# every pending file (not skipped) from zella_ai_dates to zella_money_dates, in deploy order: the date files and the
-# files a deploy applies between them (zella_email_emergency_ack, zella_pack_90_days, ...), which they build on
-ORDER=($(node "$REPO/scripts/deploy_order.mjs" | awk '$2 !~ /^skip:/ {print $1}' | awk '/^zella_ai_dates$/ {on = 1} on {print} /^zella_money_dates$/ {exit}'))
-[ "${ORDER[0]:-}" = zella_ai_dates ] && [ "${ORDER[${#ORDER[@]} - 1]}" = zella_money_dates ] || { echo "FAIL the deploy order has no zella_ai_dates .. zella_money_dates"; exit 1; }
-P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
-q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
-fails=0; passes=0
-ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
-run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
-fresh() {
-  # the base is production now plus the pending files before zella_ai_dates in the deploy order (tests/lib/pending_until.sh;
-  # deploy queue repair, 15 Dec 2026: the files this suite once applied itself are in production since)
-  zclaim_build || exit 1
-  "$REPO/tests/lib/pending_until.sh" "$DB" zella_ai_dates || { bad "the pending files before sql/zella_ai_dates.sql"; echo "$passes passed, $fails failed"; exit 1; }
-  AT=0
-}
-# AT = how many files of ORDER are applied (a prefix). goto n applies or rolls back (newest first) to exactly n of them
+# every file from zella_ai_dates to zella_money_dates in the order a deploy meets them: those in production in their
+# sql/MANIFEST order (deploy batches 2 and 3, 15 Dec 2026), then the pending ones (not skipped) in deploy order: the date
+# files and the files a deploy applies between them (zella_email_emergency_ack, zella_pack_90_days, ...), which they
+# build on. Read first: a failed read stops the run (CodeAnt on #847: applied files left the deploy order)
+ZORDER_IN=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$') || { echo "FAIL sql/MANIFEST could not be read"; exit 1; }
+ZORDER_PEND=$(node "$REPO/scripts/deploy_order.mjs") || { echo "FAIL scripts/deploy_order.mjs failed"; exit 1; }
+ORDER=($(printf '%s\n%s\n' "$ZORDER_IN" "$(awk '$2 !~ /^skip:/ {print $1}' <<< "$ZORDER_PEND")" | awk '/^zella_ai_dates$/ {on = 1} on {print} /^zella_money_dates$/ {exit}'))
 AT=0
 idx() { local i; for i in "${!ORDER[@]}"; do [ "${ORDER[$i]}" = "$1" ] && { echo "$i"; return; }; done; echo -1; }
 goto() {

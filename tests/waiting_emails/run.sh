@@ -18,8 +18,9 @@
 #   ZWAIT_SCRATCH=<folder> tests/waiting_emails/run.sh       (template ZPG_TEMPLATE, default zwait_live)
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zwait_live}
-# production now (deploy queue repair, 15 Dec 2026): most of these files are in production since; the pending ones before
-# sql/zella_email_emergency_ack.sql come in deploy order (tests/lib/pending_until.sh)
+# production now (deploy queue repair, 15 Dec 2026): most of these files are in production since; the pending files
+# before the first of them still pending come in deploy order (tests/lib/pending_until.sh). sql/zella_email_emergency_ack.sql
+# is in production since 15 Dec 2026 (deploy batch 2), so it is no longer the one to stop before (CodeAnt on #847)
 export LOC_BASE=now
 . "$(dirname "$0")/../locations/lib.sh"
 SCR=${ZWAIT_SCRATCH:-$(mktemp -d)}; mkdir -p "$SCR"
@@ -43,7 +44,11 @@ member "$BB" "${U}06" owner > /dev/null; member "$BB" "${U}11" admin > /dev/null
 member "$BC" "${U}12" owner > /dev/null; member "$BC" "${U}13" admin > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_email_must; do
   in_production $f || { bad "needs $f, which is not in production (sql/MANIFEST)"; loc_done; exit 1; }; done
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_email_emergency_ack || { bad "the pending files before zella_email_emergency_ack"; loc_done; exit 1; }
+ZW_ORDER=$(node "$REPO/scripts/deploy_order.mjs") || { bad "scripts/deploy_order.mjs failed"; loc_done; exit 1; }
+ZW_FIRST=$(awk '$2 !~ /^skip:/ {print $1}' <<< "$ZW_ORDER" | grep -m1 -xF -f <(printf '%s\n' "${FILES[@]}"))
+if [ -n "$ZW_FIRST" ]; then
+  "$REPO/tests/lib/pending_until.sh" "$DB" "$ZW_FIRST" || { bad "the pending files before $ZW_FIRST"; loc_done; exit 1; }
+fi
 srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
 
 FILES=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
