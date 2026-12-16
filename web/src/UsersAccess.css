@@ -20,7 +20,10 @@
 .us-fresh-error { display: block; margin-top: var(--zella-space-1); color: var(--zella-danger); font-weight: 600; }
 
 .us-fresh-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--zella-space-2); }
-.us-fresh-actions .op-small { min-height: 36px; }
+/* 36px with a mouse only; on a touch screen the small button keeps the touch size (OwnerPages.css) */
+@media not all and (pointer: coarse) {
+  .us-fresh-actions .op-small { min-height: 36px; }
+}
 
 .us-fresh-field { display: flex; flex-direction: column; gap: var(--zella-space-1); }
 .us-fresh-field > span { color: var(--zella-text); font-size: var(--zella-text-xs); font-weight: 600; }

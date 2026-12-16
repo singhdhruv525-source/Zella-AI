@@ -7,5 +7,15 @@ import { readFileSync } from "node:fs";
 const css = readFileSync(new URL("../src/OwnerPages.css", import.meta.url), "utf8");
 
 test("a small owner button meets the touch size on a touch screen", () => {
-  assert.match(css, /@media \(pointer: coarse\) \{\s*\.op-small \{ min-height: var\(--zella-tap-min\); \}\s*\}/);
+  assert.match(css, /@media \(pointer: coarse\) \{\s*\.op-small\.op-small \{ min-height: var\(--zella-tap-min\); \}\s*\}/);
+});
+
+// CodeAnt design review on #823 (OwnerPages.css:75-77): the touch rule lost to rules that come later or weigh more
+// (.us-fresh-actions .op-small at 36px, .owner-secondary-button at 39px). On a touch screen it now outweighs any one
+// class rule, and the 36px rule applies only away from touch screens.
+test("on a touch screen no later rule takes a small owner button below the touch size", () => {
+  assert.match(css, /@media \(pointer: coarse\) \{\s*\.op-small\.op-small \{ min-height: var\(--zella-tap-min\); \}\s*\}/);
+  const users = readFileSync(new URL("../src/UsersAccess.css", import.meta.url), "utf8");
+  assert.doesNotMatch(users.replace(/@media not all and \(pointer: coarse\) \{[^}]*\}\s*\}/g, ""), /\.op-small \{[^}]*min-height: 36px/);
+  assert.match(users, /@media not all and \(pointer: coarse\) \{\s*\.us-fresh-actions \.op-small \{ min-height: 36px; \}\s*\}/);
 });

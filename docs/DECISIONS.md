@@ -293,6 +293,7 @@ Not found (no record anywhere).
 | [D-305](#d-305) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
 | [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
+| [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
 
 ## Each decision
 
@@ -1892,6 +1893,22 @@ two step sign in (`zella_owner_call_costs`); nobody at a business sees it. voice
 record (`_shared/vapi-call-events.js` planCallCost); a call whose report was lost gets it when reconciled (D-309). Built
 in `sql/zella_call_costs.sql` (PR #824; built, not applied or deployed). _(14 Dec 2026; Decided; rules: CST-1, CST-3,
 TEN-1, TEN-3, TEN-5, DB-11; built, not applied)_
+
+### D-312
+
+**Messaging profiles, what comes next** (owner, 16 Dec 2026, yes to the four points put to them on #823). Today a bought
+number goes on its business's messaging profile only after it is assigned, by "Put numbers on the profile" on the Texting
+card; assigning and moving a number never call Telnyx (`docs/memory.d/2026-12-15-messaging-profile-numbers.md`).
+1. **On assign.** Assigning a number to a business puts it on that business's own messaging profile at once, when the
+   profile is ready; any problem leaves it for "Put numbers on the profile" and never undoes the assignment.
+2. **On move.** A number that moves to another business is put on the new business's profile, so it never stays on the
+   old business's profile, where a STOP would be kept for the wrong business (`NN-8`).
+3. **Each number's own state.** Which profile each number is on is kept per number and checked against Telnyx, so a
+   number that left and came back is never counted as on the profile from an old entry.
+4. **PRODUCT.md now.** The Texting card and messaging profiles are described in `docs/PRODUCT.md` in #823.
+
+Point 4 is in #823. Points 1 to 3 are a separate follow-up pull request, not built yet.
+_(16 Dec 2026; Decided; rules: NN-8, COM-7, COM-11, ARC-11; 4 in #823, 1 to 3 not built)_
 
 ## Needs a number or conflicts
 

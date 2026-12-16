@@ -71,9 +71,10 @@
   padding: 6px 11px;
   font-size: 12px;
 }
-/* on a touch screen a small button is still the touch size (UX-19), as the kit's buttons are */
+/* on a touch screen a small button is still the touch size (UX-19), as the kit's buttons are. The class is doubled so
+   this outweighs any one class rule that comes later, such as .owner-secondary-button's 39px (CodeAnt on #823). */
 @media (pointer: coarse) {
-  .op-small { min-height: var(--zella-tap-min); }
+  .op-small.op-small { min-height: var(--zella-tap-min); }
 }
 
 /* Pills */

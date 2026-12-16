@@ -106,8 +106,9 @@ test("an action keeps the card busy until the profile has been read again", asyn
   // a failed action is read again too, and hands back its error; busy ends even if the read fails
   log.length = 0;
   const err = new Error("no");
-  const bad = await actThenRead(async () => { throw err; }, async () => { throw new Error("read failed"); }, (b) => log.push(`busy ${b}`));
-  assert.equal(bad.error, err); assert.deepEqual(log, ["busy true", "busy false"]);
+  // the failing read leaves a trace, so this proves it was asked for (CodeAnt nitpick on #823)
+  const bad = await actThenRead(async () => { log.push("act"); throw err; }, async () => { log.push("read"); throw new Error("read failed"); }, (b) => log.push(`busy ${b}`));
+  assert.equal(bad.error, err); assert.deepEqual(log, ["busy true", "act", "read", "busy false"]);
 });
 
 test("the Texting card waits for the read again before it stops being busy", async () => {
