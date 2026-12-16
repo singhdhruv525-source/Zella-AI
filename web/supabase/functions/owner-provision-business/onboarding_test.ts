@@ -66,6 +66,17 @@ Deno.test("the team save never cuts a field short, however long", async () => {
   const sent = (saves[0][1].p_input as { team: Record<string, unknown>[] }).team;
   assertEquals(sent.map((p) => [p.name, p.title, p.phone, p.email]), [[name, title, phone, email]]);
 });
+// CodeAnt on #840 (onboarding.ts:198): a person is left out only when the database would leave them out (its trim takes
+// spaces, tabs, new lines, returns, form feeds and vertical tabs only); a name of a non-breaking space is a name there, so
+// it goes on (left out, its id stays known and the save would switch that member off)
+Deno.test("the team save leaves out only a name the database counts as empty", async () => {
+  const saves: [string, Record<string, unknown>][] = [];
+  const saving = { ...kit, save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
+  const id = "c7d00000-0000-4000-8000-0000000000d1";
+  await onboardingHandlers(noWrites, { businessId: B, known: [id], team: [{ id, name: "\u00a0" }, { name: " \t\n\r\f\v" }, { name: "v" }] }, "u", saving).handlers.setup_save_team();
+  const sent = (saves[0][1].p_input as { team: Record<string, unknown>[] }).team;
+  assertEquals(sent.map((p) => p.name), ["\u00a0", "v"]);
+});
 // D-308: the staff rule is the database's; the edge cuts nothing short and names the refused person by their place
 Deno.test("the team save sends each named person as typed and names a refused one by their place on screen", async () => {
   const sent: Record<string, unknown>[][] = [];

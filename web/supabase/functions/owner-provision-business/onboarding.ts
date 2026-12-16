@@ -195,7 +195,10 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
       // itself is bounded (readJsonLimited, 1 MB, index.ts), and the database refuses a new or changed value too long.
       const asSent = (v: unknown) => (typeof v === "string" ? v : "");
       return { at, entry: { id: text(s.id, 64), key, name: asSent(s.name), title: asSent(s.title), phone: asSent(s.phone), email: asSent(s.email) } };
-    }).filter((p) => p.entry.name.trim());
+    // left out only when the database leaves it out: its trim takes spaces, tabs, new lines, returns, form feeds and
+    // vertical tabs (sql/zella_team_save_rules.sql), not every Unicode space as JS trim() does, or a member named with a
+    // non-breaking space would be left out while known, and switched off (CodeAnt on #840)
+    }).filter((p) => /[^ \t\n\r\f\v]/.test(p.entry.name));
 
     // New members work the business's opening hours until their own are set in the CRM; a member removed here is switched
     // off, never deleted, so past bookings keep their name. One database transaction (sql/zella_setup_saves.sql).
