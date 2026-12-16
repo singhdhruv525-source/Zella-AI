@@ -175,6 +175,9 @@ export function PaymentScreen({ api, state, onState, onComplete }) {
 export function DoneScreen({ api, state, onComplete }) {
   const action = useAction();
   const [appOnly, setAppOnly] = useState(false);
+  // the app words replace the Open my CRM button without a new step, so their heading takes focus to be read out
+  const appOnlyHeading = useRef(null);
+  useEffect(() => { if (appOnly) appOnlyHeading.current?.focus(); }, [appOnly]);
   const checks = Array.isArray(state.go_live?.checks) ? state.go_live.checks : [];
   async function open() {
     const ok = state.completed_at ? true : await action.run(() => onComplete("done", { stay: true }));
@@ -185,7 +188,7 @@ export function DoneScreen({ api, state, onComplete }) {
   if (appOnly) {
     return (
       <section className="zob-card zob-section" aria-labelledby="zob-apponly">
-        <h2 id="zob-apponly">{APP_ONLY_WORDS.title}</h2>
+        <h2 id="zob-apponly" ref={appOnlyHeading} tabIndex={-1}>{APP_ONLY_WORDS.title}</h2>
         <p className="zob-lead">Thank you. {state.business_name} is set up. {APP_ONLY_WORDS.refusal}</p>
         <p>{APP_ONLY_WORDS.download}</p>
         <p>{APP_ONLY_WORDS.upgrade}</p>

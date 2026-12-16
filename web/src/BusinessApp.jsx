@@ -133,6 +133,9 @@ function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, 
     return () => { live = false; };
   }, [workspace.id, attempt]);
   const access = answer.id === workspace.id ? answer.access : "loading";
+  // the refusal replaces the workspace (or the loading words): its heading takes focus so it is read out
+  const heading = useRef(null);
+  useEffect(() => { if (access !== "loading") heading.current?.focus(); }, [access]);
   if (access === "loading") return <Loading text="Opening your workspace…" />;
   if (access === "open" || access === "not_built") return children;
   const others = workspaces.filter((w) => w.id !== workspace.id);
@@ -145,7 +148,7 @@ function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, 
           <div className="ba-brand-name">Zella Voice</div>
         </div>
         <div className="ba-eyebrow">{workspace.name}</div>
-        <h1>{appOnly ? APP_ONLY_WORDS.title : "We couldn't open your workspace"}</h1>
+        <h1 ref={heading} tabIndex={-1}>{appOnly ? APP_ONLY_WORDS.title : "We couldn't open your workspace"}</h1>
         {appOnly ? (
           <>
             <p className="ba-auth-description">{APP_ONLY_WORDS.refusal} {APP_ONLY_WORDS.download}</p>

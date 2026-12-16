@@ -56,3 +56,29 @@ test("setup sends an app only owner to the app words and everyone else to /app; 
   assert.match(app, /<WebCrmGate workspace=\{workspace\}/);
   assert.match(app, /if \(access === "open" \|\| access === "not_built"\) return children;/);
 });
+
+// CodeAnt (16 Dec 2026): when the answer replaces what was on screen, focus moves to the new heading, so keyboard and
+// screen reader users hear the refusal instead of being left on a control that is gone.
+test("the app only words take focus when they replace the CRM or the Open my CRM button", () => {
+  const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
+  const gate = app.slice(app.indexOf("function WebCrmGate"), app.indexOf("function", app.indexOf("function WebCrmGate") + 10));
+  assert.match(gate, /<h1 ref=\{heading\} tabIndex=\{-1\}>/);
+  assert.match(gate, /useEffect\(\(\) => \{ if \(access !== "loading"\) heading\.current\?\.focus\(\); \}, \[access\]\);/);
+  const done = readFileSync(new URL("../src/onboarding/FinishScreens.jsx", import.meta.url), "utf8");
+  assert.match(done, /<h2 id="zob-apponly" ref=\{appOnlyHeading\} tabIndex=\{-1\}>/);
+  assert.match(done, /useEffect\(\(\) => \{ if \(appOnly\) appOnlyHeading\.current\?\.focus\(\); \}, \[appOnly\]\);/);
+});
+
+test("the plan card's web CRM line wraps on a narrow card instead of running into the next one", () => {
+  const css = readFileSync(new URL("../src/plan/planStep.css", import.meta.url), "utf8");
+  const rule = css.match(/\.ps-limits li\.ps-access \{([^}]*)\}/);
+  assert.ok(rule, "the access row rule is there");
+  assert.doesNotMatch(rule[1], /white-space:\s*nowrap/);
+  assert.match(css, /\.ps-access span \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
+});
+
+test("tiers.js says the web CRM line is the plan card's words only, and who enforces what", () => {
+  const tiers = readFileSync(new URL("../src/lib/tiers.js", import.meta.url), "utf8");
+  assert.doesNotMatch(tiers, /the server decides access/);
+  assert.match(tiers, /not yet enforced on the server/);
+});
