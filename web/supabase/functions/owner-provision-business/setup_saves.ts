@@ -74,6 +74,12 @@ const REFUSALS: Record<string, [string, number]> = {
   FALLBACK_NOT_US: ["Enter a US fallback number. Nothing was saved.", 400],
   FALLBACK_SAME_LINE: ["The fallback number must be a different line from the number that forwards to Zella Voice, or calls would loop. Nothing was saved.", 400],
   TRANSFER_NOT_US: ["Enter a US transfer number, or leave it empty. Nothing was saved.", 400],
+  // the team step's people (sql/zella_team_save_rules.sql, D-308); the refusal also names the person (member)
+  STAFF_NAME_REQUIRED: ["Enter a name for this person. Nothing was saved.", 400],
+  STAFF_NAME_TOO_LONG: ["Use a name of up to 120 characters for this person. Nothing was saved.", 400],
+  STAFF_ROLE_TOO_LONG: ["Use a role of up to 80 characters for this person. Nothing was saved.", 400],
+  STAFF_PHONE_NOT_US: ["Enter a US phone number with its area code for this person, or leave it empty. Nothing was saved.", 400],
+  STAFF_EMAIL_INVALID: ["Enter an email address like name@business.com for this person, or leave it empty. Nothing was saved.", 400],
 };
 const NOT_INSTALLED = "Setup saves need the latest Zella Voice database update. Nothing was saved.";
 const SAVE_UNCONFIRMED = "The save couldn't be confirmed. Reload the page to check what was saved before you try again.";
@@ -113,6 +119,12 @@ export async function setupSave(server: SupabaseClient, action: string, args: Js
   const gate = industryGateWords({ message });
   if (gate) throw coded(message.includes("PILOT_REASON_REQUIRED") ? "PILOT_REASON_REQUIRED" : "INDUSTRY_NOT_LAUNCHED", gate, 409);
   const code = Object.keys(REFUSALS).find((c) => message === c || message.startsWith(`${c}:`) || message.startsWith(`${c} `));
+  if (code?.startsWith("STAFF_")) {
+    // the entry's place in the team that was sent (from 0), in the refusal's detail
+    const at = Number(String((error as { details?: unknown }).details ?? ""));
+    const refused = coded(code, REFUSALS[code][0], REFUSALS[code][1]);
+    throw Number.isInteger(at) && at >= 0 && String((error as { details?: unknown }).details ?? "").trim() !== "" ? Object.assign(refused, { member: at }) : refused;
+  }
   if (code) throw coded(code, REFUSALS[code][0], REFUSALS[code][1]);
   // only a database error (a five character SQLSTATE) proves the transaction rolled back
   if (!/^[0-9A-Z]{5}$/.test(String(error.code ?? ""))) {
