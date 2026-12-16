@@ -25,3 +25,15 @@ test("a problem marks the part it belongs to", () => {
   assert.deepEqual([...problemParts({ ...V, faqs: [] }, { modelDirty: true })], ["style"]);
   assert.deepEqual([...problemParts({ ...V, faqs: [], escalation: { ...V.escalation, transferTo: { phone: "+1555" } } }, { phoneProblem: bad })], ["transfer"]);
 });
+
+// CodeAnt on #849 (4942997006): hiding the tick isn't enough; no industry may start a new business with text replies
+// ticked, or its first save is refused (CAPABILITY_NOT_AVAILABLE, sql/zella_receptionist_save_rules.sql). Replies to
+// texts are set on the Automations step (owner, 15 Dec 2026); a business that saved it before keeps it.
+test("no industry starts a new business with text replies ticked", async () => {
+  const cfg = await import("../src/onboardingConfig.js");
+  const { HIDDEN_CAPABILITIES } = await import("../src/wizard/receptionistSummary.js");
+  const configs = Object.values(cfg).flatMap((v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.values(v) : []))
+    .filter((c) => c && Array.isArray(c.capabilities));
+  assert.ok(configs.length > 0, "industry configurations found");
+  for (const c of configs) for (const key of HIDDEN_CAPABILITIES) assert.ok(!c.capabilities.includes(key), `${c.kind}: ${key}`);
+});
