@@ -20,6 +20,7 @@ import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
 import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
 import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
 import { CLOSURE_PERMISSIONS, closureHandlers } from "./closures.ts";
+import { AUTOMATION_PLAN_PERMISSIONS, automationPlanHandlers } from "./automation_plan.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
 import {
   DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessDetail, detailHandlers, lifecycleOf,
@@ -784,6 +785,16 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
   return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
+// A refusal from the plan rule names the automation by its stored name; a standard one is named by its kind instead, the
+// wizard's row (its title there differs: "Lead reactivation" is "Win back quiet customers"), so the step marks the right
+// row (CodeAnt on #846). An industry rule's name is its row's own.
+export function namedByKind(error: unknown) {
+  const named = (error as { automation?: unknown })?.automation;
+  if (typeof named !== "string") return error;
+  const kind = AUTOMATION_TYPES.find((type) => AUTOMATIONS[type].name === named);
+  return kind ? Object.assign(error as object, { automation: kind }) : error;
+}
+
 // The standard automations are built here from their definitions; the database function gives each its status
 // (zella_setup_automation_status, BIZ-07) with the switch passed in, checks the rows and writes them with the
 // industry's rules and the daily report, in one transaction.
@@ -812,6 +823,7 @@ async function saveAutomations(fields: Json, save: Save) {
       return { name: text(item.name, 100), enabled: bool(item.enabled, false), notify_via: oneOf(item.notifyVia, ["sms", "email", "both"] as const, "both") };
     })
     : null;
+  // a plan refusal names a standard automation by its kind, the wizard's row
   return await save("setup_save_automations", { p_business_id: businessId, p_input: {
     standard,
     rules,
@@ -821,7 +833,7 @@ async function saveAutomations(fields: Json, save: Save) {
     // BIZ-07 (live.ts): with the switch on, an enabled automation of a live business starts at once
     start_on_save: startOnSave(Deno.env.get(START_ON_SAVE_SWITCH)),
     audit: { enabled: AUTOMATION_TYPES.filter((type) => bool(obj(input[type]).enabled)) },
-  } });
+  } }).catch((error) => { throw namedByKind(error); });
 }
 
 // The daily report: sent at the hour chosen here (business time), never at an assumed one. Saved only when the request
@@ -955,7 +967,7 @@ export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
     PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action] ??
-    CLOSURE_PERMISSIONS[action];
+    CLOSURE_PERMISSIONS[action] ?? AUTOMATION_PLAN_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -3400,13 +3412,14 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const closures = closureHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const automationPlan = automationPlanHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, ownerRole);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const enrollmentProof = action === "me_mfa_authorize_add" ? codeEnteredAt(authorization) : null;
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, ownerRole,
       enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? automationPlan.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
@@ -3450,7 +3463,9 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         const addon = (error as { addon?: unknown }).addon;
         // a refused team member is named by their place in the screen's list (onboarding.ts saveTeam)
         const member = (error as { member?: unknown }).member;
-        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}) } : { error: error.message }, error.status);
+        // an automation the database refused, by its name or kind (setup_saves.ts), so the automations step marks its row
+        const automation = (error as { automation?: unknown }).automation;
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}), ...(typeof automation === "string" ? { automation } : {}) } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, errorTag(error));
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);
