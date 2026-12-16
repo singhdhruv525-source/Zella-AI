@@ -29,19 +29,26 @@ without the owner's approval of that exact step. Every `*_live` switch is still 
   before and after checks lived in that session's scratchpad; if lost, rebuild them from main (production equals
   `sql/MANIFEST` on `claude/dates-applied-docs`, `9c4baa2ae`, plus the 2 group D files). When the group is done, its
   record (with a memory.d entry) is a PR of its own.
-- **Builder:** fixes made locally, **not pushed** (each push waits for the owner's OK; a reclaimed container loses
-  them):
-  - #851: all 3 threads fixed at `4d190a15e`.
-  - #852: 2 of 3 fixed at `4f68bf7d4`; the 17:19 SQL thread (booking as a string or array) in progress.
-  - #856: ReviewStep thread fixed and `claude/setup-addons` merged in at `7e3751823`; the reviewFinish.js thread being
-    verified.
-  - #857: fixed at `549e77b58`.
-  - Chain kept up to date locally: #854 `9e8ce363d`, #855 `77b31c3ad`.
-  - **New, not pushed:** a Providers page (its own admin sidebar item; owner, 14 and 16 Dec 2026) on local branch
+- **Builder (17:50 UTC):** every CodeAnt fix is done locally; **nothing is pushed yet** (each push waits for the
+  owner's OK; a reclaimed container loses them). Every local head is a fast forward of its origin.
+  - #851 `claude/two-way-texting`: local `4d190a15e` (origin `60aa54592`). Thread 4949631634 fixed (lease 4 minutes,
+    one text per run, one run per waiting text up to 10); 4949639389 fixed (the new text isn't repeated); 4949623458
+    no change (its caller is the Automations texting card in #848; reply ready). md5: `zella_ai_text_claim`
+    `1150f7c8`, `zella_dispatch_ai_text_replies` `e5f262bd`.
+  - #852 `claude/setup-hours-services`: local `c8fd6fa83` (origin `1ac65ff3d`). All 3 fixed (null booking choice
+    refused; saved answer kept; booking as a string, array or number refused) and merged with its new base
+    `claude/setup-step2-plan` (`16eaa48d6`). Save md5 `6d265d47`.
+  - #854 `claude/setup-crm`: local `fa77e7934` (merge of #852 only). #855 `claude/setup-addons`: local `5818374e6`
+    (merge of #854 only).
+  - #856 `claude/setup-review`: local `a0163d61b`. Both threads fixed (any answer finishSetup would refuse now blocks
+    Finish) and the conflict with `claude/setup-addons` cleared.
+  - #857 `claude/live-business-edit`: local `549e77b58`. Fields are locked while saving.
+  - **New, never pushed:** a Providers page (its own admin sidebar item; owner, 14 and 16 Dec 2026) on
     `claude/providers-page` (`7185104d9`): 17 outside services, keys added or not, health checks, counts, n8n
-    workflows, history, alerts, balances, budgets and costs. Two new migrations, `zella_provider_checks_more` and
-    `zella_provider_budgets`. It moves the old Providers view from AI and phone into it. It comes to the PR session
-    for a PR once the owner OKs the push.
+    workflows, history, alerts, balances, budgets and costs; two new migrations, `zella_provider_checks_more` and
+    `zella_provider_budgets`; it moves the old Providers view from AI and phone into it. Needs a PR once pushed.
+  - Next, on the owner's OK: push all 7 branches, post the ready replies, resolve the 9 threads, send the heads to the
+    PR session.
 - **Pull requests:** nothing unpushed. Next: when the builder's heads are pushed, request CodeAnt re-review on each;
   check #758 (`4f0773cfb`) for its assessment; merge clean ones in chain order. After #861 merges, open the callbacks
   record PR, then the dates record PR.
