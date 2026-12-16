@@ -73,3 +73,14 @@ test("a messaging profile Telnyx may still be making is said as still being made
   assert.equal(orderDoneWords({ messaging: { status: "creating", error: "Telnyx didn't answer in time." } }, "Outcome recorded."),
     "Outcome recorded. Telnyx didn't answer in time.");
 });
+
+test("CodeAnt on #823: a number that left the business while it was put on the profile is never called ready", () => {
+  const one = orderDoneWords({ messaging: { status: "ready", numbers_on_profile: 1, numbers_left_business: ["+14155550102"] } }, "Outcome recorded.");
+  assert.doesNotMatch(one, /is ready/);
+  assert.match(one, /^Outcome recorded\. 1 of the business's numbers left it while it was being put on its messaging profile\. Put it on a messaging profile from the business that has it now\.$/);
+  const two = orderDoneWords({ messaging: { status: "ready", numbers_left_business: ["+14155550102", "+14155550103"] } }, "Done at the provider.");
+  assert.match(two, /^Done at the provider\. 2 of the business's numbers left it while they were being put on its messaging profile\. Put them on a messaging profile from the business that has them now\.$/);
+  // both kinds at once: the missing numbers first, then the ones that left
+  const both = orderDoneWords({ messaging: { status: "ready", numbers_refused: ["+14155550104"], numbers_left_business: ["+14155550102"] } }, "Outcome recorded.");
+  assert.match(both, /^Outcome recorded\. 1 of the business's numbers wasn't put on its messaging profile\. Open the business's Phone tab: Texting shows what's left to do\. 1 of the business's numbers left it /);
+});
