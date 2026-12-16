@@ -7,8 +7,9 @@
 # ZT_BEFORE=1 runs the same checks without the two new files (the failing run before the change, for TDD).
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zxrules_live}
-# production now, with the pending files before sql/zella_extra_number_capacity.sql (deploy queue repair, 15 Dec 2026)
-export LOC_BASE=now
+# the state sql/zella_extra_number_capacity.sql meets (tests/lib/state_before.sh): production just before it, now that
+# it is applied (batch 3, 16 Dec 2026); before that, production now plus the pending files before it
+export LOC_BASE=before:zella_extra_number_capacity
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../locations/lib.sh"
 loc_build ${ZT_DB:-zxrules}
@@ -24,7 +25,6 @@ member "$BB" "${U}06" owner > /dev/null; member "$BC" "${U}04" owner > /dev/null
 # these files are in production now (sql/MANIFEST); the pending ones before this file come in deploy order
 for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do
   in_production $f || { bad "needs $f, which is not in production (sql/MANIFEST)"; loc_done; exit 1; }; done
-"$REPO/tests/lib/pending_until.sh" "$DB" $C || { bad "the pending files before $C"; loc_done; exit 1; }
 
 if [ "$BEFORE" = 1 ]; then echo "BEFORE: the two files are not applied"; else
   # R1 to R7 (zella_extra_line_money_rules) are in production since (sql/MANIFEST), and later files build on what it
