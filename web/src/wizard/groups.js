@@ -1,5 +1,5 @@
 // The Setup builder's left rail and slim header (admin redesign screen 3, owner approved mock-up, 1 Dec 2026). The
-// setup wizard's ten steps (WIZARD_STEPS in wizardProgress.js) grouped by the business journey. A step's state comes
+// setup wizard's steps (WIZARD_STEPS in wizardProgress.js) grouped by the business journey. A step's state comes
 // only from stepProgress (what is saved on the server), never from which step is on screen. Pure; tested in
 // web/tests/setupBuilder.test.mjs.
 import { formatRelative } from "../lib/format.js";

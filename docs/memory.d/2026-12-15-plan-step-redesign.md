@@ -14,3 +14,10 @@
   switch and checkbox, and the billing tabs grow to the tap size instead.
 - **Open:** two way AI texting isn't in the price list yet, so the plan step doesn't show it; the texting session
   owns its price list entry. Kit motion (Counter for prices, Shimmer while loading) was offered, not yet asked for.
+- **CodeAnt on #848 (16 Dec 2026):** the plan's automations row now gives another industry's pack at the price list's
+  price beside the business's own ("another industry's pack $19/month" on Core and Nova); the next steps are read again
+  whenever the price list shown changes and are shown only when they come from that same price list (`nextRowsFor`);
+  Custom shows no price list row there (its terms are set on the form and approved), it says the later steps follow them;
+  the kit's switch and link button have a 44px touch area in the wizard and on the plan step (`components.css`); the
+  Apex test fixture has Apex's own 6,000 automation runs, and a test checks the plan list is one column below 760px.
+  Local web tests (failing first for the rows, the read and the touch area).

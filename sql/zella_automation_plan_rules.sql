@@ -3,14 +3,16 @@
 --   zella_automation_pack (new): the price list pack an automation belongs to (Essentials, Follow-up Plus, Win-back and
 --     recall, Membership and package, an industry pack, AI call-back), 'not_listed' for quote follow up, waitlist offers
 --     and team member unavailable (in no pack: hidden until the owner prices them), null for the business's own industry
---     automations and rules, which every plan includes.
+--     automations and rules the price list doesn't name, which every plan includes (one it names follows its pack, for
+--     example the salon and spa Membership renewal reminder, in Membership and package).
 --   zella_plan_includes_pack (new): whether the plan in effect includes a pack, from the price list it was saved with
 --     (included; a paid pack once chosen or active as an add-on; an industry pack for the business's own industry).
 --   zella_automation_plan_trg (new trigger on automations): every writer (Create Business, the CRM's switches and
 --     industry rules, the industry defaults) may switch on only an automation the plan includes
---     (AUTOMATION_NOT_IN_PLAN, its name in the detail); one already on stays on (a downgrade's effect on running
---     automations is a separate decision).
---   zella_setup_automation_plan (new, server only, businesses.view): what the automations step shows by plan.
+--     (AUTOMATION_NOT_IN_PLAN, its name in the detail); one already on stays on while it stays in the same pack, renamed
+--     too (a downgrade's effect on running automations is a separate decision).
+--   zella_setup_automation_plan (new, server only, businesses.view): what the automations step shows by plan; with no
+--     plan, each automation's pack and the price list's packs (only Essentials included); whether recording is on.
 --   zella_apply_industry_automations, zella_apply_industry_defaults (replaced): a default the plan doesn't include is
 --     added switched off, so choosing an industry before a plan never fails.
 --   zella_setup_save_automations (replaced): the timing and channel choices go through zella_clean_automation_config, the
@@ -37,6 +39,7 @@ do $$
 declare t text; f record;
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
+  if to_regprocedure('public.zella_recording_effective(uuid)') is null then raise exception 'VERSION_MISMATCH: zella_recording_effective is missing'; end if;
   foreach t in array array['public.pricing_automations', 'public.pricing_automation_packs', 'public.pricing_automation_pack_plans',
                            'public.pricing_addon_plans', 'public.pricing_plan_limits', 'public.pricing_catalog_versions', 'public.business_addons'] loop
     if to_regclass(t) is null then raise exception 'VERSION_MISMATCH: % is missing', t; end if;
@@ -51,7 +54,7 @@ begin
   end loop;
   for f in select * from (values
       ('public.zella_automation_pack(uuid, text, text)', 'cb9933ef00c95fdd7986e2cedcc3dda9'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
-      ('public.zella_automation_plan_guard()', 'afe49b1c15447a8d00c19cf72abc2e13'), ('public.zella_setup_automation_plan(uuid, uuid)', '6d3c76cef11c3f83692ad896588d1722')) as x(sig, now) loop
+      ('public.zella_automation_plan_guard()', '02d155434eeefe8607f80878c5e79b94'), ('public.zella_setup_automation_plan(uuid, uuid)', '230048b3d00da11cb334b934001e5a91')) as x(sig, now) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.now then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s', f.sig;
     end if;
@@ -143,8 +146,11 @@ CREATE OR REPLACE FUNCTION public.zella_automation_plan_guard()
 AS $function$
 begin
   if new.status = 'disabled' then return new; end if;
-  if tg_op = 'UPDATE' and old.status <> 'disabled' and new.name is not distinct from old.name
-     and new.trigger_type is not distinct from old.trigger_type then
+  -- one already on stays on while it stays in the same pack: a new name in the same pack (the setup save gives the
+  -- wizard's own name) is no new pack, so it is not checked again (CodeAnt on #846)
+  if tg_op = 'UPDATE' and old.status <> 'disabled'
+     and public.zella_automation_pack(old.business_id, old.trigger_type, old.name)
+         is not distinct from public.zella_automation_pack(new.business_id, new.trigger_type, new.name) then
     return new;
   end if;
   if not public.zella_plan_includes_pack(new.business_id, public.zella_automation_pack(new.business_id, new.trigger_type, new.name)) then
@@ -173,8 +179,20 @@ begin
   if not exists (select 1 from public.businesses where id = p_business_id) then raise exception 'NOT_FOUND'; end if;
   bnd := public.zella_billing_period_bounds(p_business_id, now());
   bp := case when bnd is not null then public.zella_billing_plan_at(p_business_id, (bnd ->> 'from')::timestamptz) else public.zella_billing_plan_current(p_business_id) end;
+  -- the wizard's own kinds and the business's industry automations, each with its pack (null: every plan); with no plan
+  -- too, so the step never offers a paid one (CodeAnt on #846)
+  select coalesce(jsonb_object_agg(x.k, public.zella_automation_pack(p_business_id, x.t, x.k)), '{}'::jsonb) into v_autos
+    from (select t as k, t from unnest(array['appointment_reminder', 'appointment_confirmation', 'no_show_follow_up', 'post_appointment_follow_up',
+                   'missed_call_follow_up', 'new_lead_callback', 'lead_reactivation', 'quote_follow_up', 'waitlist_offer', 'staff_unavailable']) t
+          union select p.name, p.trigger_type from public.industry_automation_presets p
+           where p.industry_key in (coalesce(public.zella_industry_key_for(p_business_id)::text, 'other'), 'general')) x;
   if bp.id is null then
-    return jsonb_build_object('plan', null);
+    -- no plan: the current price list's packs, only Essentials included, no prices (they depend on the plan)
+    select coalesce(jsonb_agg(jsonb_build_object('code', k.pack_code, 'name', k.name,
+             'included', public.zella_plan_includes_pack(p_business_id, k.pack_code), 'availability', null, 'priceCents', null) order by k.sort_order), '[]'::jsonb)
+      into v_packs
+      from public.pricing_automation_packs k join public.pricing_catalog_versions c on c.version = k.catalog_version and c.is_current;
+    return jsonb_build_object('plan', null, 'packs', v_packs, 'automations', v_autos, 'recordings', null);
   end if;
   select coalesce(jsonb_agg(jsonb_build_object('code', k.pack_code, 'name', k.name,
            'included', public.zella_plan_includes_pack(p_business_id, k.pack_code),
@@ -184,12 +202,6 @@ begin
     left join public.pricing_automation_pack_plans pp on pp.catalog_version = k.catalog_version and pp.pack_code = k.pack_code and pp.plan_code = 'plan_' || bp.tier
     left join public.pricing_addon_plans ap on ap.catalog_version = k.catalog_version and ap.addon_code = k.addon_code and ap.plan_code = 'plan_' || bp.tier
    where k.catalog_version = bp.catalog_version;
-  -- the wizard's own kinds and the business's industry automations, each with its pack (null: every plan)
-  select coalesce(jsonb_object_agg(x.k, public.zella_automation_pack(p_business_id, x.t, x.k)), '{}'::jsonb) into v_autos
-    from (select t as k, t from unnest(array['appointment_reminder', 'appointment_confirmation', 'no_show_follow_up', 'post_appointment_follow_up',
-                   'missed_call_follow_up', 'new_lead_callback', 'lead_reactivation', 'quote_follow_up', 'waitlist_offer', 'staff_unavailable']) t
-          union select p.name, p.trigger_type from public.industry_automation_presets p
-           where p.industry_key in (coalesce(public.zella_industry_key_for(p_business_id)::text, 'other'), 'general')) x;
   select ap.availability, ap.price_cents into v_rec from public.pricing_addon_plans ap
    where ap.catalog_version = bp.catalog_version and ap.addon_code = 'call_recordings' and ap.plan_code = 'plan_' || bp.tier;
   select l.value, l.unlimited into v_runs from public.pricing_plan_limits l
@@ -200,7 +212,8 @@ begin
     'plan', jsonb_build_object('tier', bp.tier, 'name', initcap(bp.tier), 'priceCents', bp.price_cents, 'interval', bp.billing_interval,
                                'automationRuns', v_runs.value, 'unlimitedRuns', coalesce(v_runs.unlimited, false)),
     'packs', v_packs, 'automations', v_autos,
-    'recordings', jsonb_build_object('availability', v_rec.availability, 'priceCents', v_rec.price_cents, 'retentionDays', v_ret.value,
+    -- on: whether calls are recorded now (zella_recording_effective), so the step never says off when it is on
+    'recordings', jsonb_build_object('on', public.zella_recording_effective(p_business_id), 'availability', v_rec.availability, 'priceCents', v_rec.price_cents, 'retentionDays', v_ret.value,
       'added', exists (select 1 from public.business_addons a where a.business_id = p_business_id and a.addon_code = 'call_recordings' and a.status in ('chosen', 'active'))));
 end $function$;
 revoke all on function public.zella_setup_automation_plan(uuid, uuid) from public, anon, authenticated;
@@ -383,7 +396,7 @@ begin
       ('public.zella_apply_industry_automations(uuid)', '8b5228bbae723b50ae170088ac263dc5'),
       ('public.zella_apply_industry_defaults(uuid)', 'f7cd462ecd62fce9b783d9d54b68f587'), ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '5e44ac0ae90eeedf34bcb58748b1588f'),
       ('public.zella_automation_pack(uuid, text, text)', 'cb9933ef00c95fdd7986e2cedcc3dda9'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
-      ('public.zella_automation_plan_guard()', 'afe49b1c15447a8d00c19cf72abc2e13'), ('public.zella_setup_automation_plan(uuid, uuid)', '6d3c76cef11c3f83692ad896588d1722')) as x(sig, now) loop
+      ('public.zella_automation_plan_guard()', '02d155434eeefe8607f80878c5e79b94'), ('public.zella_setup_automation_plan(uuid, uuid)', '230048b3d00da11cb334b934001e5a91')) as x(sig, now) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.now then raise exception 'VERSION_MISMATCH: % is not this file''s after applying it', f.sig; end if;
   end loop;
   if not exists (select 1 from pg_trigger where tgname = 'zella_automation_plan_trg' and tgrelid = 'public.automations'::regclass and tgenabled = 'O') then

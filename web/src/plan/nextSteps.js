@@ -32,8 +32,10 @@ export function nextStepRows(plan) {
   const packs = Array.isArray(plan.packs) ? plan.packs : [];
   const has = packs.filter((p) => p.inclusion === "included" && !/^industry_/.test(p.code)).map((p) => p.name);
   const add = packs.filter((p) => p.inclusion === "add_on" && isNum(p.price_cents)).map((p) => `${p.name} ${price(p.price_cents)}/month`);
+  // the business's own industry pack; another industry's at the price list's price when it sets one (CodeAnt on #848)
+  const other = packs.find((p) => /^industry_/.test(p.code) && p.inclusion === "if_own_industry" && isNum(p.price_cents));
   const industry = packs.some((p) => /^industry_/.test(p.code) && p.inclusion === "included") ? "Every industry pack."
-    : packs.some((p) => p.inclusion === "if_own_industry") ? "The business's own industry pack." : "";
+    : packs.some((p) => p.inclusion === "if_own_industry") ? `The business's own industry pack${other ? `, another industry's pack ${price(other.price_cents)}/month` : ""}.` : "";
   const auto = [isNum(plan.automation_runs) ? `Up to ${count(plan.automation_runs)} runs per month.` : "",
     has.length ? `Included: ${has.join(", ")}.` : "", industry, add.length ? `Add-ons: ${add.join(", ")}.` : ""].filter(Boolean).join(" ");
   if (auto) rows.push(["bolt", "Automations", auto]);
@@ -45,4 +47,13 @@ export function readNextSteps(data) {
   if (!data || typeof data !== "object" || typeof data.plans !== "object" || data.plans === null) return { status: "error" };
   if (!data.catalog_version) return { status: "none" };
   return { status: "ready", version: data.catalog_version, plans: data.plans };
+}
+
+// the rows for the chosen plan, only from a read of the same price list as the plans shown beside them (version: the
+// options' catalogVersion), and never for Custom, whose terms are set for the business on the form, not the price list's
+// own row (CodeAnt on #848)
+export function nextRowsFor(next, tier, version) {
+  if (next?.status !== "ready" || tier === "custom") return [];
+  if (version && next.version !== version) return [];
+  return nextStepRows(next.plans?.[tier]);
 }

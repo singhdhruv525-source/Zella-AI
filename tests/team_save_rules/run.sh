@@ -65,6 +65,10 @@ refusals() {   # each must FAIL before the file and PASS after it
   # only tabs and new lines is no name either (CodeAnt on #840: btrim alone trims spaces only)
   chk "$1: a name of only tabs and new lines is refused (a direct write too)" "$(direct "insert into public.staff_members (business_id, name) values ('$A', E'\\t\\n')")" "STAFF_NAME_REQUIRED"
   chk "$1: a direct change to a refused phone is refused" "$(direct "update public.staff_members set phone = '+14165550199' where id = '$OLD'")" "STAFF_PHONE_NOT_US"
+  # PostgreSQL reads E'\v' as a plain v, so the trim set must name the vertical tab as E'\x0b' (CodeAnt on #840,
+  # 4935352186): a name of only vertical tabs is no name, and trailing v letters count towards the 120
+  chk "$1: a name of only vertical tabs is refused (a direct write)" "$(direct "insert into public.staff_members (business_id, name) values ('$A', E'\\x0b\\x0b')")" "STAFF_NAME_REQUIRED"
+  chk "$1: a name over 120 characters that ends in v is refused" "$(saved "[{\"name\":\"${LONG:0:118}vvv\"}]")" "STAFF_NAME_TOO_LONG"
   q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'; update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
 }
 keeps() {   # must PASS before and after
@@ -77,6 +81,10 @@ keeps() {   # must PASS before and after
   q "update public.staff_members set is_active = true where id = '$OLD'" > /dev/null
   chk "$1: a phone saved before the rule stays while only the name changes" "$(direct "update public.staff_members set name = 'Example Older Person Two' where id = '$OLD'")" "written"
   chk "$1: and when the save keeps it unchanged" "$(saved "[{\"id\":\"$OLD\",\"name\":\"Example Older Person\",\"phone\":\"+442071234567\"}]")" "saved"
+  # a person named v (or Bev) is a name, never trimmed away (CodeAnt on #840, 4935352186: E'\v' is a plain v)
+  q "update public.staff_members set is_active = true where id = '$OLD'" > /dev/null
+  chk "$1: a person named v is saved by the team save" "$(saved '[{"name":"v"}]')$(q "select count(*) from public.staff_members where business_id = '$A' and is_active and name = 'v'")" "saved1"
+  chk "$1: and by a direct write" "$(direct "insert into public.staff_members (business_id, name) values ('$A', 'v')")" "written"
   chk "$1: switching a person off still works" "$(direct "update public.staff_members set is_active = false where id = '$OLD'")" "written"
   q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'; update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
 }
@@ -127,7 +135,7 @@ chk "the rule's function isn't callable by signed in users or the public" \
 # and changes nothing (CodeAnt on #840); the function is renamed away and back, so nothing else is touched
 q "alter function public.zella_staff_member_problem(text, text, text, text) rename to zz_tsr_away" > /dev/null
 chk "the rollback refuses a half installed rule (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
-chk "the refused rollback changed nothing" "$(save_def)$(q "select count(*) from pg_trigger where tgname = 'zella_staff_member_rules_trg'")" "6ead6f9643e113487ba7d2c1ed0a8eab1"
+chk "the refused rollback changed nothing" "$(save_def)$(q "select count(*) from pg_trigger where tgname = 'zella_staff_member_rules_trg'")" "91d190239facda7a514730d38f41f12e1"
 q "alter function public.zz_tsr_away(text, text, text, text) rename to zella_staff_member_problem" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"

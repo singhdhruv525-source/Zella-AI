@@ -77,6 +77,10 @@ refusals() {   # each must FAIL before the file and PASS after it
   chk "$1: switching an automation off and on again on Core is refused" \
     "$(run "update public.automations set status = 'disabled' where id = '$OLD'; update public.automations set status = 'active' where id = '$OLD'")" "AUTOMATION_NOT_IN_PLAN"
   q "update public.automations set status = 'active' where id = '$OLD'" > /dev/null 2>&1 || q "set session_replication_role = replica; update public.automations set status = 'active' where id = '$OLD'" > /dev/null
+  # CodeAnt on #846: an automation that is on and is retyped into a pack the plan doesn't include is refused
+  chk "$1: retyping an automation that is on into AI call-back on Core is refused" \
+    "$(run "insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions, conditions) values ('$CORE', 'Appointment reminders', 'appointment_reminder', 'paused', '{}', '[]', '{}'); update public.automations set trigger_type = 'new_lead_callback' where business_id = '$CORE' and trigger_type = 'appointment_reminder'")" "AUTOMATION_NOT_IN_PLAN"
+  clear
   chk "$1: the setup save refuses AI call-back on Core" "$(save "$CORE" "$(std new_lead_callback true '{"minutes_after":5,"notify_via":"both"}')")" "AUTOMATION_NOT_IN_PLAN"
   chk "$1: and saves nothing" "$(saved_on "$CORE")" "1"
   chk "$1: the setup save refuses a timing that isn't offered" "$(save "$NOVA" "$(std no_show_follow_up true '{"minutes_after":45,"channel":"sms"}')")" "AUTOMATION_SETTING_INVALID"
@@ -90,6 +94,11 @@ keeps() {   # must PASS before and after
   chk "$1: Core switches on the business's own industry automation (in no pack)" "$(on "$HVAC" 'Emergency intake' record_status_action)" "written"
   chk "$1: an automation already on stays on when its settings change" "$(run "update public.automations set trigger_config = '{\"days\":30}' where id = '$OLD'")" "written"
   chk "$1: the usual setup save on Core saves" "$(save "$CORE" "$USUAL")" "written"
+  # CodeAnt on #846 (automationPlan.js:79): an automation on before the rule stays on when the setup save sends it on with
+  # the wizard's own name (a new name in the same pack is no new pack)
+  q "set session_replication_role = replica; insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions, conditions) values ('$CORE', 'Lead reactivation', 'lead_reactivation', 'active', '{}', '[]', '{}')" > /dev/null
+  chk "$1: the setup save keeps a Win back automation already on, renamed, on Core" \
+    "$(save "$CORE" "$(std lead_reactivation true '{"days_inactive":90,"notify_via":"both"}')")$(q "select status <> 'disabled' from public.automations where business_id = '$CORE' and trigger_type = 'lead_reactivation'")" "writtent"
   chk "$1: applying the industry automations on Core works" "$(run "select public.zella_apply_industry_automations('$CORE')")" "written"
   clear
 }
@@ -112,6 +121,19 @@ chk "after: the step's read says Core doesn't include Follow-up Plus, at \$19" \
 chk "after: and call recordings at \$19 on Core" "$(q "select public.zella_setup_automation_plan('${U}1', '$CORE') #>> '{recordings,priceCents}'")" "1900"
 chk "after: the new functions aren't callable by signed in users or the public" \
   "$(q "select bool_or(has_function_privilege(r, f, 'execute'))::text from unnest(array['authenticated', 'anon']) r, unnest(array['public.zella_automation_pack(uuid, text, text)', 'public.zella_plan_includes_pack(uuid, text)', 'public.zella_setup_automation_plan(uuid, uuid)']) f")" "false"
+# CodeAnt on #846 (4935710967, 4935403458): with no plan the read still names each automation's pack and lists the packs,
+# so the step never offers a paid one; and it says whether recording is on (4935353899)
+chk "after: with no plan, the read names Win back's pack" "$(q "select public.zella_setup_automation_plan('${U}1', '$NOPLAN') #>> '{automations,lead_reactivation}'")" "win_back_recall"
+chk "after: with no plan, the read lists Essentials included and Follow-up Plus not" \
+  "$(q "select string_agg(p ->> 'code' || '=' || (p ->> 'included'), ',' order by p ->> 'code') from jsonb_array_elements(public.zella_setup_automation_plan('${U}1', '$NOPLAN') -> 'packs') p where p ->> 'code' in ('essentials', 'follow_up_plus')")" "essentials=true,follow_up_plus=false"
+chk "after: the read says recording is off for Core" "$(q "select public.zella_setup_automation_plan('${U}1', '$CORE') #>> '{recordings,on}'")" "false"
+# CodeAnt on #846 (4935463649): a missing or changed plan trigger is drift; the rollback refuses and undoes nothing
+q "drop trigger zella_automation_plan_trg on public.automations" > /dev/null
+chk "the rollback refuses a missing plan trigger (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
+q "create trigger zella_automation_plan_trg before insert on public.automations for each row execute function public.zella_automation_plan_guard()" > /dev/null
+chk "the rollback refuses a changed plan trigger (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
+chk "the refused rollbacks changed nothing" "$(q "select count(*) from pg_proc where proname in ('zella_automation_pack', 'zella_plan_includes_pack', 'zella_automation_plan_guard', 'zella_setup_automation_plan')")" "4"
+"${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applying again restores the trigger" || bad "applying again restores the trigger"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores every replaced function exactly" "$(defs)" "$before"

@@ -25,7 +25,7 @@ import { wallClock } from "../lib/time.js";
 import { callOwnerFunction } from "./api";
 import { REPORT_ROLES } from "./options";
 import { termFor } from "./setupData";
-import { allowed, dollars, packHint, packOf, packTag, recordingTag, summary } from "./automationPlan.js";
+import { allowed, dollars, keptOn, packOf, packWords, recordingState, recordingTag, summary } from "./automationPlan.js";
 
 const ICONS = {
   appointment_reminder: "notifications_active", appointment_confirmation: "event_available", no_show_follow_up: "event_busy",
@@ -53,13 +53,15 @@ const TEXT = (word) => {
 const tile = "tw:size-9 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-[var(--zella-subtle)]";
 
 // one automation row (List 3): its switch, what it does and, when on, its choices in words with Change
+// running: on when the step loaded though the plan doesn't include it; it stays on (and can be switched off) as the
+// database keeps it (CodeAnt on #846)
 function Row({ row, onToggle, onChange, problem }) {
-  const locked = !row.allowed;
+  const locked = !row.allowed && !row.running;
   return (
     <Item size="sm" className="tw:rounded-none tw:border-x-0 tw:border-t-0 tw:border-b-border tw:px-0 tw:py-3 tw:last:border-b-0">
       <ItemMedia className={tile}><Icon name={row.icon} /></ItemMedia>
       <ItemContent className="tw:min-w-0 tw:gap-0.5">
-        <ItemTitle className="tw:flex-wrap">{row.name}{problem && <StatusBadge tone="danger">Needs attention</StatusBadge>}</ItemTitle>
+        <ItemTitle className="tw:flex-wrap">{row.name}{!row.allowed && row.running && <StatusBadge tone="warning">Still on, not in the plan</StatusBadge>}{problem && <StatusBadge tone="danger">Needs attention</StatusBadge>}</ItemTitle>
         <ItemDescription className="tw:line-clamp-none">{row.description}</ItemDescription>
         {row.enabled && !locked && (
           <p className="tw:m-0 tw:text-[13px] tw:text-foreground">
@@ -151,12 +153,16 @@ function ChangeSheet({ row, onDone, onClose }) {
 function Recordings({ rec, planName }) {
   const tag = recordingTag(rec, planName);
   if (!tag) return null;
+  // On or Off only as the database answers it (zella_recording_effective); never assumed (CodeAnt on #846)
+  const state = recordingState(rec);
   return (
     <Item size="sm" className="tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:bg-card tw:px-4 tw:py-3">
       <ItemMedia className={tile}><Icon name="graphic_eq" /></ItemMedia>
       <ItemContent className="tw:min-w-0 tw:gap-0.5">
-        <ItemTitle className="tw:flex-wrap">Call recordings and transcripts<StatusBadge tone={tag.tone}>{tag.text}</StatusBadge><StatusBadge tone="neutral">Off</StatusBadge></ItemTitle>
-        <ItemDescription className="tw:line-clamp-none">Recording stays off until counsel approves the wording callers hear and deletion at the voice provider is switched on. A Zella Voice owner switches it on for each business in Settings, Legal, Policy configuration.</ItemDescription>
+        <ItemTitle className="tw:flex-wrap">Call recordings and transcripts<StatusBadge tone={tag.tone}>{tag.text}</StatusBadge><StatusBadge tone={state.tone}>{state.text}</StatusBadge></ItemTitle>
+        <ItemDescription className="tw:line-clamp-none">{rec?.on === true
+          ? "Calls to this business are recorded now. A Zella Voice owner changes it in Settings, Legal, Policy configuration."
+          : "Recording stays off until counsel approves the wording callers hear and deletion at the voice provider is switched on. A Zella Voice owner switches it on for each business in Settings, Legal, Policy configuration."}</ItemDescription>
       </ItemContent>
       <ItemActions><Button variant="outline" size="sm" asChild><a href="/settings/legal/policy">Open recording policy</a></Button></ItemActions>
     </Item>
@@ -236,11 +242,11 @@ export function AutomationsPlanStep({ businessId, value, onChange, rules = [], o
   const std = TEXT(appt).filter(({ type }) => value[type] && packOf(info, type) !== "not_listed").map(({ type, title, description }) => ({
     key: type, type, icon: ICONS[type] ?? "bolt", name: words(title), description,
     enabled: Boolean(value[type]?.enabled), settings: value[type]?.settings ?? {}, notify: value[type]?.settings?.notify_via ?? "both",
-    summary: summary(type, value[type]?.settings), allowed: allowed(info, type), pack: packOf(info, type),
+    summary: summary(type, value[type]?.settings), allowed: allowed(info, type), running: keptOn(value[type]), pack: packOf(info, type),
   }));
   const own = rules.filter((r) => packOf(info, r.name) !== "not_listed").map((r) => ({
     key: `rule:${r.name}`, rule: r.name, icon: "auto_awesome", name: words(r.name), description: r.description ?? "",
-    enabled: Boolean(r.enabled), notify: r.notifyVia || "both", summary: "", allowed: allowed(info, r.name), pack: packOf(info, r.name),
+    enabled: Boolean(r.enabled), notify: r.notifyVia || "both", summary: "", allowed: allowed(info, r.name), running: keptOn(r), pack: packOf(info, r.name),
   }));
   const rows = [...std, ...own];
   const setRow = (row, patch) => {
@@ -248,8 +254,10 @@ export function AutomationsPlanStep({ businessId, value, onChange, rules = [], o
     else onRules?.(rules.map((r) => (r.name === row.rule ? { ...r, ...("enabled" in patch ? { enabled: patch.enabled } : {}), ...(patch.notifyVia ? { notifyVia: patch.notifyVia } : {}) } : r)));
   };
   const setAll = (enabled) => {
-    onChange(Object.fromEntries(Object.entries(value).map(([type, item]) => [type, allowed(info, type) ? { ...item, enabled } : item])));
-    onRules?.(rules.map((r) => (allowed(info, r.name) ? { ...r, enabled } : r)));
+    // one still running that the plan doesn't include can be switched off, never back on
+    const can = (key, item) => allowed(info, key) || (!enabled && keptOn(item));
+    onChange(Object.fromEntries(Object.entries(value).map(([type, item]) => [type, can(type, item) ? { ...item, enabled } : item])));
+    onRules?.(rules.map((r) => (can(r.name, r) ? { ...r, enabled } : r)));
   };
   const problemFor = (row) => (refused && (refused.automation === row.type || refused.automation === row.rule || refused.automation === row.name) ? refused.message : "");
 
@@ -276,12 +284,12 @@ export function AutomationsPlanStep({ businessId, value, onChange, rules = [], o
   const groups = [];
   for (const pack of info?.packs ?? []) {
     const inPack = rows.filter((r) => r.pack === pack.code);
-    if (inPack.length) groups.push({ key: pack.code, title: pack.name, tag: packTag(pack, planName), hint: info?.plan ? packHint(pack, planName) : "Choose the plan first, on the Plan and pricing step.", rows: inPack });
+    if (inPack.length) groups.push({ key: pack.code, title: pack.name, ...packWords(pack, info?.plan), rows: inPack });
   }
   const ownRows = rows.filter((r) => r.pack === null);
   if (ownRows.length) groups.push({ key: "own", title: `Made for ${industryName || "this business"}`, tag: info?.plan ? { tone: "success", text: "Included in every plan" } : null,
     hint: "These follow this business's own records and customers, such as a status change or a service coming due.", rows: ownRows });
-  const usable = rows.filter((r) => r.allowed);
+  const usable = rows.filter((r) => r.allowed || r.running);
   const onCount = usable.filter((r) => r.enabled).length;
   const plan = info?.plan;
   const runs = plan ? (plan.unlimitedRuns ? "no limit on automation runs" : plan.automationRuns ? `up to ${Number(plan.automationRuns).toLocaleString("en-US")} automation runs a month` : "") : "";

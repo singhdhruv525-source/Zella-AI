@@ -40,12 +40,12 @@ do $$ begin
   if to_regprocedure('public.zella_us_destination_problem(text)') is null then raise exception 'VERSION_MISMATCH: zella_us_destination_problem is missing'; end if;
   if to_regprocedure('public.zella_valid_email(text)') is null then raise exception 'VERSION_MISMATCH: zella_valid_email is missing'; end if;
   if to_regprocedure('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('a35631a984a4d95995a3470b5c9efa78', '6ead6f9643e113487ba7d2c1ed0a8eab') then
+     or md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('a35631a984a4d95995a3470b5c9efa78', '91d190239facda7a514730d38f41f12e') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_team is missing or not the version this file was written against';
   end if;
   -- the rule's own two functions are new: either absent, or already this file's
   if to_regprocedure('public.zella_staff_member_problem(text, text, text, text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_staff_member_problem(text, text, text, text)'))) <> '471bc105711ed78de2efe551e24ff4d6' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_staff_member_problem(text, text, text, text)'))) <> '12bf3630888be1db5722447a58f5422a' then
     raise exception 'VERSION_MISMATCH: zella_staff_member_problem exists and is not this file''s';
   end if;
   if to_regprocedure('public.zella_staff_member_rules()') is not null
@@ -68,8 +68,8 @@ CREATE OR REPLACE FUNCTION public.zella_staff_member_problem(p_name text, p_titl
  SET search_path TO 'public'
 AS $function$
   select case
-    when nullif(btrim(coalesce(p_name, ''), E' \t\n\r\f\v'), '') is null then 'STAFF_NAME_REQUIRED'
-    when length(btrim(p_name, E' \t\n\r\f\v')) > 120 then 'STAFF_NAME_TOO_LONG'
+    when nullif(btrim(coalesce(p_name, ''), E' \t\n\r\f\x0b'), '') is null then 'STAFF_NAME_REQUIRED'
+    when length(btrim(p_name, E' \t\n\r\f\x0b')) > 120 then 'STAFF_NAME_TOO_LONG'
     when length(coalesce(p_title, '')) > 80 then 'STAFF_ROLE_TOO_LONG'
     when coalesce(p_phone, '') <> '' and (p_phone !~ '^\+1[0-9]{10}$' or public.zella_us_destination_problem(p_phone) is not null) then 'STAFF_PHONE_NOT_US'
     when coalesce(p_email, '') <> '' and not public.zella_valid_email(p_email) then 'STAFF_EMAIL_INVALID'
@@ -132,7 +132,7 @@ begin
   -- each entry's id is read once, as a UUID (any letter case): an id named twice is refused; every id that names one of
   -- this business's active members is that entry's own, so no other entry takes that row (4794912719, 4794912724)
   for m in select x from jsonb_array_elements(p_input -> 'team') x loop
-    continue when nullif(btrim(coalesce(m ->> 'name', ''), E' \t\n\r\f\v'), '') is null;
+    continue when nullif(btrim(coalesce(m ->> 'name', ''), E' \t\n\r\f\x0b'), '') is null;
     v_try := null;
     begin v_try := nullif(m ->> 'id', '')::uuid; exception when others then v_try := null; end;
     if v_try is not null then
@@ -164,7 +164,7 @@ begin
   v_keys := case when jsonb_typeof(b.setup_data -> 'team_keys') = 'object' then b.setup_data -> 'team_keys' else '{}'::jsonb end;
   for m in select x from jsonb_array_elements(p_input -> 'team') x loop
     v_at := v_at + 1;
-    continue when nullif(btrim(coalesce(m ->> 'name', ''), E' \t\n\r\f\v'), '') is null;
+    continue when nullif(btrim(coalesce(m ->> 'name', ''), E' \t\n\r\f\x0b'), '') is null;
     v_id := null;
     begin v_id := nullif(m ->> 'id', '')::uuid; exception when others then v_id := null; end;
     v_key := lower(nullif(m ->> 'key', ''));
@@ -216,8 +216,8 @@ end $function$;
 
 -- each function is now exactly this file's (the save's grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '6ead6f9643e113487ba7d2c1ed0a8eab'
-     or md5(pg_get_functiondef('public.zella_staff_member_problem(text, text, text, text)'::regprocedure)) <> '471bc105711ed78de2efe551e24ff4d6'
+  if md5(pg_get_functiondef('public.zella_setup_save_team(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '91d190239facda7a514730d38f41f12e'
+     or md5(pg_get_functiondef('public.zella_staff_member_problem(text, text, text, text)'::regprocedure)) <> '12bf3630888be1db5722447a58f5422a'
      or md5(pg_get_functiondef('public.zella_staff_member_rules()'::regprocedure)) <> 'a6a2d32c565096403a3d24a41cb9a43d'
      or not exists (select 1 from pg_trigger where tgname = 'zella_staff_member_rules_trg' and tgrelid = 'public.staff_members'::regclass and tgenabled = 'O') then
     raise exception 'VERSION_MISMATCH: the team rules are not this file''s after applying it';

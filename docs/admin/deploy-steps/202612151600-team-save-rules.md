@@ -15,7 +15,7 @@ off without `known`, the safe side); release the web app soon after the edge fun
    `select count(*) from public.staff_members where length(btrim(name)) > 120 or length(coalesce(title, '')) > 80 or (coalesce(phone, '') <> '' and (phone !~ '^\+1[0-9]{10}$' or public.zella_us_destination_problem(phone) is not null)) or (coalesce(email, '') <> '' and not public.zella_valid_email(email));`
    (a row it counts stays as it is; only a change to that field is checked).
 2. Apply `sql/zella_team_save_rules.sql` at read committed. Verify: the first query gives
-   `6ead6f9643e113487ba7d2c1ed0a8eab`, and
+   `91d190239facda7a514730d38f41f12e`, and
    `select tgenabled from pg_trigger where tgname = 'zella_staff_member_rules_trg';` gives `O`. Record it in
    `sql/MANIFEST`, remove `docs/admin/deploy-order.d/202612151600-zella_team_save_rules.txt`, refresh the fingerprint.
 3. Deploy `owner-provision-business` (its own approval), and check the deployed version equals the reviewed source.

@@ -189,12 +189,16 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
       // The email goes on as sent: the screen tidies a changed one and keeps one saved before the rule exactly as saved.
       const key = text(s.key, 64);
       if (key && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError("Reload the page and try again. Nothing was saved.");
-      // name, role, phone and email go on exactly as the screen sent them (spaces too, only cut at a length the database
-      // refuses anyway): a field saved before the rule and kept unchanged must reach the database unchanged, and the
-      // screen tidies only what changed (CodeAnt on #840)
-      const asSent = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
-      return { at, entry: { id: text(s.id, 64), key, name: asSent(s.name, 500), title: asSent(s.title, 500), phone: asSent(s.phone, 40), email: asSent(s.email, 500) } };
-    }).filter((p) => p.entry.name.trim());
+      // name, role, phone and email go on exactly as the screen sent them, spaces too, never cut short: a field saved
+      // before the rule and kept unchanged must reach the database unchanged, however long (cut, the database would see
+      // it as changed and refuse the whole save), and the screen tidies only what changed (CodeAnt on #840). The request
+      // itself is bounded (readJsonLimited, 1 MB, index.ts), and the database refuses a new or changed value too long.
+      const asSent = (v: unknown) => (typeof v === "string" ? v : "");
+      return { at, entry: { id: text(s.id, 64), key, name: asSent(s.name), title: asSent(s.title), phone: asSent(s.phone), email: asSent(s.email) } };
+    // left out only when the database leaves it out: its trim takes spaces, tabs, new lines, returns, form feeds and
+    // vertical tabs (sql/zella_team_save_rules.sql), not every Unicode space as JS trim() does, or a member named with a
+    // non-breaking space would be left out while known, and switched off (CodeAnt on #840)
+    }).filter((p) => /[^ \t\n\r\f\v]/.test(p.entry.name));
 
     // New members work the business's opening hours until their own are set in the CRM; a member removed here is switched
     // off, never deleted, so past bookings keep their name. One database transaction (sql/zella_setup_saves.sql).
@@ -386,7 +390,9 @@ export async function loadOnboarding(admin: SupabaseClient, businessId: string, 
     admin.from("business_verification_documents")
       .select("id, kind, file_name, mime_type, size_bytes, status, review_note, created_at, reviewed_at")
       .eq("business_id", businessId).neq("status", "replaced").order("created_at", { ascending: false }),
-    admin.from("staff_members").select("id, name, title, phone, email").eq("business_id", businessId).eq("is_active", true).order("sort_order").order("name").limit(KNOWN_LIMIT + 1),
+    // the exact count says whether there are more: PostgREST answers at most max_rows rows (1000, config.toml) whatever
+    // the limit asks for, so one row past the bound can't be read (CodeAnt on #840, 4935329898)
+    admin.from("staff_members").select("id, name, title, phone, email", { count: "exact" }).eq("business_id", businessId).eq("is_active", true).order("sort_order").order("name").limit(KNOWN_LIMIT),
   ]);
   if (docs.error && !missingTable(docs.error)) throw docs.error;
   if (staff.error) throw staff.error;
@@ -398,7 +404,8 @@ export async function loadOnboarding(admin: SupabaseClient, businessId: string, 
     documentsAvailable: !docs.error,
     documents: docs.error ? [] : docs.data ?? [],
     team: (staff.data ?? []).slice(0, KNOWN_LIMIT),
-    teamMore: (staff.data ?? []).length > KNOWN_LIMIT,
+    // more active members than the screen got (past KNOWN_LIMIT, or past a lower max_rows): the screen saves nothing
+    teamMore: (staff.count ?? 0) > Math.min((staff.data ?? []).length, KNOWN_LIMIT),
     hours: hours ?? [],
     operations: (setupData.operations && typeof setupData.operations === "object") ? setupData.operations : null,
     spamAvailable: !spam.error,
