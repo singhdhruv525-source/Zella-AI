@@ -2,7 +2,8 @@
 // closed all day or with special hours. Each one saves (and is removed) right away through owner-provision-business,
 // which asks the audited admin functions (sql/zella_setup_closures.sql); the server decides who may and checks every
 // rule again (UX-3). Every state is shown as it is (UX-1): checking, couldn't check, none yet, saving, saved.
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useClosures } from "./useClosures.js";
 import { callOwnerFunction } from "./api";
 import { timeLabel } from "./hoursRanges.js";
 import { Icon } from "@/Icon";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 
 const dateLabel = (d) => {
   const [y, m, day] = String(d ?? "").split("-").map(Number);
@@ -21,23 +23,14 @@ const when = (c) => (c.starts_on === c.ends_on ? dateLabel(c.starts_on) : `${dat
 const hoursOf = (c) => (c.opens ? `Open ${timeLabel(c.opens)} to ${timeLabel(c.closes)}` : "Closed all day");
 const EMPTY = { label: "", startsOn: "", endsOn: "", special: false, opens: "", closes: "" };
 
-export function ClosedDays({ businessId }) {
-  const [load, setLoad] = useState({ loading: true });
-  const [tick, setTick] = useState(0);
+// closures: the step's own useClosures, so the list and the summary row agree; without it, it loads its own
+export function ClosedDays({ businessId, closures }) {
+  const own = useClosures(closures ? null : businessId);
+  const { load, reload } = closures ?? own;
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState("");
   const [said, setSaid] = useState({ text: "", tone: "" });
-
-  useEffect(() => {
-    if (!businessId) return undefined;
-    let off = false;
-    callOwnerFunction("setup_closures", { businessId }).then(
-      (d) => { if (!off) setLoad({ rows: d?.closures ?? [] }); },
-      (e) => { if (!off) setLoad({ error: e.message }); });
-    return () => { off = true; };
-  }, [businessId, tick]);
-  const reload = () => { setLoad((l) => ({ ...l, loading: true })); setTick((t) => t + 1); };
 
   if (!businessId) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Save step 1 first. Then closed days can be added here.</p>;
   if (load.loading && !load.rows) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground" role="status">Checking this business's closed days…</p>;
@@ -79,16 +72,18 @@ export function ClosedDays({ businessId }) {
   return (
     <div className="tw:flex tw:flex-col tw:gap-2">
       {load.rows.length ? (
-        <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0">
+        <ItemGroup className="tw:gap-0">
           {load.rows.map((c) => (
-            <li key={c.id} className="tw:flex tw:items-center tw:justify-between tw:gap-3 tw:rounded-md tw:border tw:px-3 tw:py-2 tw:text-sm">
-              <span><span className="tw:font-medium">{c.label}</span> <span className="tw:text-muted-foreground">{when(c)} · {hoursOf(c)}</span></span>
-              <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${c.label}`} disabled={Boolean(busy)} onClick={() => remove(c)}>
-                <Icon name="close" size="sm" />
-              </Button>
-            </li>
+            <Item key={c.id} size="sm" className="tw:rounded-none tw:border-x-0 tw:border-t-0 tw:border-b-border tw:px-0 tw:last:border-b-0">
+              <ItemContent><ItemTitle>{c.label}</ItemTitle><ItemDescription>{when(c)}. {hoursOf(c)}.</ItemDescription></ItemContent>
+              <ItemActions>
+                <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${c.label}`} disabled={Boolean(busy)} onClick={() => remove(c)}>
+                  <Icon name="delete" size="sm" />
+                </Button>
+              </ItemActions>
+            </Item>
           ))}
-        </ul>
+        </ItemGroup>
       ) : !adding && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No closed days yet. The AI receptionist uses the opening hours every day.</p>}
 
       {adding ? (

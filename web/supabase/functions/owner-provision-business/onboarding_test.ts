@@ -36,6 +36,23 @@ Deno.test("hours and services go to their one database save, built from the requ
   const failing = { ...kit, save: async () => { throw new Error("insert failed"); } } as unknown as OnboardingKit;
   await assertRejects(onboardingHandlers(noWrites, { operations: {} }, "u", failing).handlers.setup_save_operations, Error, "insert failed");
 });
+// sql/zella_operations_save_rules.sql: services and booking choices reach the database as typed, so it decides and
+// says why; nothing is cut short or swapped for a default without a word
+Deno.test("hours and services: services and booking choices are passed on as typed, not cut or swapped", async () => {
+  const saves: [string, { p_input: Record<string, unknown> }][] = [];
+  const saving = { ...kit, save: async (action: string, args: unknown) => { saves.push([action, args as { p_input: Record<string, unknown> }]); return {}; } } as unknown as OnboardingKit;
+  const long = "n".repeat(130);
+  const many = Array.from({ length: 101 }, (_, i) => ({ name: `Service ${i}` }));
+  await onboardingHandlers(noWrites, { operations: { hours: {}, about: "Hi", services: [{ name: long }, { name: "", price: "$20" }, { name: "" }, ...many],
+    booking: { defaultMinutes: 1000, arrivalWindowMinutes: 45 } } }, "u", saving).handlers.setup_save_operations();
+  const input = saves[0][1].p_input;
+  const services = (input.knowledge as { services: { name: string; price: string }[] }).services;
+  assertEquals(services[0].name, long, "a long name reaches the database whole");
+  assertEquals([services[1].name, services[1].price], ["", "$20"], "a service without a name but with a price reaches the database");
+  assertEquals(services.length, 103, "only the wholly empty row is skipped; over 100 reach the database");
+  const booking = input.booking as Record<string, number>;
+  assertEquals([booking.default_minutes, booking.arrival_window_minutes, booking.buffer_minutes, booking.min_notice_hours, booking.max_days_ahead], [1000, 45, 0, 2, 60]);
+});
 Deno.test("the team and spam saves go to their database save with the palette, the days and clamped settings", async () => {
   const saves: [string, Record<string, unknown>][] = [];
   const saving = { ...kit, EMAIL_RE: /@/, optionalPhone: () => "", save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;

@@ -250,7 +250,7 @@ export function KitHoursStep() {
   return (
     <div className="tw:flex tw:flex-col tw:gap-6">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-4 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-dashed tw:border-border tw:p-3">
-        <span className="tw:text-sm tw:font-medium">Mock-up</span>
+        <span className="tw:text-sm tw:font-medium">Mockup</span>
         <Switcher label="Layout" value={layout} onChange={setLayout} options={[["A", "A: every part on the page"], ["B", "B: summary rows"]]} />
         <Switcher label="State" value={state} onChange={setState} options={STATES} />
       </div>

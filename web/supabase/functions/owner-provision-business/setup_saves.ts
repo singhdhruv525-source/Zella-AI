@@ -80,6 +80,15 @@ const REFUSALS: Record<string, [string, number]> = {
   STAFF_ROLE_TOO_LONG: ["Use a role of up to 80 characters for this person. Nothing was saved.", 400],
   STAFF_PHONE_NOT_US: ["Enter a US phone number with its area code for this person, or leave it empty. Nothing was saved.", 400],
   STAFF_EMAIL_INVALID: ["Enter an email address like name@business.com for this person, or leave it empty. Nothing was saved.", 400],
+  // the Hours and services step (sql/zella_operations_save_rules.sql); a service refusal also names the service (service)
+  SERVICE_NAME_REQUIRED: ["Give this service a name. Nothing was saved.", 400],
+  SERVICE_NAME_TOO_LONG: ["Use a service name of up to 120 characters. Nothing was saved.", 400],
+  SERVICE_DETAIL_TOO_LONG: ["Keep this service's description to 600 characters, and its price and usual length to 60 each. Nothing was saved.", 400],
+  SERVICE_DUPLICATE: ["Two services have the same name. Rename or remove one. Nothing was saved.", 400],
+  SERVICES_TOO_MANY: ["A business can list up to 100 services. Remove some to save. Nothing was saved.", 400],
+  HOURS_CLOSE_BEFORE_OPEN: ["A closing time must be after its opening time. Nothing was saved.", 400],
+  ABOUT_TOO_LONG: ["Keep the short description to 3000 characters. Nothing was saved.", 400],
+  BOOKING_INVALID: ["One of the booking choices isn't offered. Choose one from the list. Nothing was saved.", 400],
   // the automations step by plan (sql/zella_automation_plan_rules.sql, D-311); the refusal names the automation
   AUTOMATION_NOT_IN_PLAN: ["This automation isn't in the business's plan. Switch it off, add its pack on the Add ons step, or choose a plan that includes it. Nothing was saved.", 400],
   AUTOMATION_SETTING_INVALID: ["One of this automation's choices isn't offered. Choose one from the list. Nothing was saved.", 400],
@@ -127,6 +136,18 @@ export async function setupSave(server: SupabaseClient, action: string, args: Js
     const at = Number(String((error as { details?: unknown }).details ?? ""));
     const refused = coded(code, REFUSALS[code][0], REFUSALS[code][1]);
     throw Number.isInteger(at) && at >= 0 && String((error as { details?: unknown }).details ?? "").trim() !== "" ? Object.assign(refused, { member: at }) : refused;
+  }
+  if (code?.startsWith("SERVICE_")) {
+    // the service's place in the list that was sent (from 0), in the refusal's detail
+    const raw = String((error as { details?: unknown }).details ?? "").trim();
+    const at = Number(raw);
+    const refused = coded(code, REFUSALS[code][0], REFUSALS[code][1]);
+    throw raw !== "" && Number.isInteger(at) && at >= 0 ? Object.assign(refused, { service: at }) : refused;
+  }
+  if (code === "HOURS_CLOSE_BEFORE_OPEN") {
+    // the weekday (0 Sunday), in the refusal's detail: the message names the day
+    const day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][Number(String((error as { details?: unknown }).details ?? "").trim())];
+    throw coded(code, day ? `On ${day} a closing time is at or before its opening time. Nothing was saved.` : REFUSALS[code][0], REFUSALS[code][1]);
   }
   if (code === "AUTOMATION_NOT_IN_PLAN" || code === "AUTOMATION_SETTING_INVALID") {
     // the automation's name (not in the plan) or kind (a choice not offered), in the refusal's detail
