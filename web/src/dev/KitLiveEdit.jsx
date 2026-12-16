@@ -112,7 +112,7 @@ export function KitLiveEdit() {
         canManage isCancelled={false} setupDone onOpenSetup={() => null} edit={edit} />
       {layout === "B" && panel && part && (
         <div className="tw:fixed tw:inset-x-4 tw:bottom-4 tw:z-50 tw:mx-auto tw:max-w-3xl tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:bg-card tw:p-4 tw:shadow-lg">
-          <p className="tw:m-0 tw:mb-3 tw:text-sm tw:font-medium">{part[1]}: edited in place inside its card (shown here below the page for the mock-up)</p>
+          <p className="tw:m-0 tw:mb-3 tw:text-sm tw:font-medium">{part[1]}: edited in place inside its card (shown here below the page for the mockup)</p>
           {FORMS[part[0]]()}
           <div className="tw:mt-3 tw:flex tw:justify-end tw:gap-2"><Button variant="outline" onClick={() => setPanel(null)}>Cancel</Button><Button>Save changes</Button></div>
         </div>
