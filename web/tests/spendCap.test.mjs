@@ -137,3 +137,21 @@ test("the box shows a saved cap exactly, as it would be typed", () => {
   assert.equal(spendCapInput(-1), "");
   for (const c of [0, 1, 99, 100, 12345, Number.MAX_SAFE_INTEGER]) assert.equal(spendCapCheck(spendCapInput(c), null).cents, c);
 });
+
+// CodeAnt on #758 (two threads at BillingPanels.jsx:280): while the fresh cap read is pending, the amount can't be
+// edited and Save can't start a second read or save, so an earlier choice never lands after a newer one
+test("one save at a time: no edits or repeat saves while the fresh cap read is pending", () => {
+  const src = readFileSync(new URL("../src/settings/BillingPanels.jsx", import.meta.url), "utf8");
+  const form = src.slice(src.indexOf("function SpendCapForm("), src.indexOf("// ---------- Paid extra locations"));
+  const decide = form.slice(form.indexOf("const decide = async"), form.indexOf("return (", form.indexOf("const decide = async")));
+  // a ref, not state: two clicks in the same tick both see it
+  assert.match(decide, /if \(deciding\.current\) return;\s*deciding\.current = true;/);
+  assert.match(decide, /finally \{[^}]*deciding\.current = false;/);
+  // the save is awaited inside the guard, so a second Save waits for the first to finish
+  assert.match(decide, /await save\(\)/);
+  // and Cancel during the read (the one change the disabled box doesn't stop) means nothing is saved
+  assert.match(form, /capNow\.current = form\.values\.cap;/);
+  assert.match(decide, /const asked = form\.values\.cap;[\s\S]*if \(capNow\.current !== asked\) return;/);
+  assert.match(form, /<input inputMode="decimal"[^>]*disabled=\{checking\}/);
+  assert.match(form, /<SaveBar form=\{form\} disabled=\{check\.cents == null \|\| checking\}/);
+});

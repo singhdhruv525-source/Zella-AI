@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import PaymentsPanel from "../billing/PaymentsPanel";
 import { getBillingApi } from "../billing/billingApi";
@@ -273,23 +273,40 @@ function SpendCapForm({ w, max, onEdit, onSaved }) {
     onSaved?.(spendCapSaved(data));
     return { cap: spendCapInput(spendCapView(data).cents ?? check.cents) };
   }, "Saved.");
-  // raising asks first, decided on the cap read again now: another tab may have lowered it since this page loaded
+  // raising asks first, decided on the cap read again now: another tab may have lowered it since this page loaded.
+  // One at a time: while that read is pending the amount can't be edited and Save starts nothing more, so an earlier
+  // choice never reaches the setter after a newer one (CodeAnt on #758).
+  const deciding = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const capNow = useRef(form.values.cap);
+  useEffect(() => { capNow.current = form.values.cap; });
   const decide = async () => {
-    const { data, error } = await supabase.rpc("zella_auto_reload_cap_max", { p_business_id: w.id });
-    if (spendCapNeedsConfirm(form.values.cap, data, Boolean(error) || !spendCapSettable(data))) setConfirm(true); else save();
+    if (deciding.current) return;
+    deciding.current = true;
+    setChecking(true);
+    const asked = form.values.cap;
+    try {
+      const { data, error } = await supabase.rpc("zella_auto_reload_cap_max", { p_business_id: w.id });
+      setChecking(false);
+      if (capNow.current !== asked) return;   // changed (Cancel) while reading: save nothing
+      if (spendCapNeedsConfirm(form.values.cap, data, Boolean(error) || !spendCapSettable(data))) setConfirm(true); else await save();
+    } finally {
+      setChecking(false);
+      deciding.current = false;
+    }
   };
   return (
     <Card title="Monthly spend cap" sub="The most your automatic pack reloads can add to your bill in a month, above your plan. Pay as you go keeps its own monthly limit, in AI usage protection. Fixed add-on fees don't count.">
       <Facts rows={[["Your cap now", view.amount], ["Set by", view.setBy], ["Your plan's default", view.planDefault]]} />
       <div className="zs-grid">
         <Field label="New monthly spend cap (USD)" hint="Any amount, $0 or more. There's no maximum." error={form.values.cap === "" ? "" : check.problem}>
-          <input inputMode="decimal" value={form.values.cap} onChange={(e) => { onEdit?.(); form.set("cap")(e); }} />
+          <input inputMode="decimal" value={form.values.cap} disabled={checking} onChange={(e) => { onEdit?.(); form.set("cap")(e); }} />
         </Field>
       </div>
       {check.raising && <Banner tone="warn">{SPEND_CAP_WARNING}</Banner>}
       {!check.raising && check.cents != null && view.cents != null && check.cents < view.cents && <Banner>Auto reload limits above the new cap come down to it. A cap of $0 turns auto reload off.</Banner>}
       <Banner>Nothing is bought or charged automatically until online payments are switched on.</Banner>
-      <SaveBar form={form} disabled={check.cents == null} onSave={decide} label="Save spend cap" />
+      <SaveBar form={form} disabled={check.cents == null || checking} onSave={decide} label="Save spend cap" />
       {confirm && <Confirm title="Raise your monthly spend cap?" confirmLabel="Raise cap" onClose={() => setConfirm(false)} onConfirm={save}>
         {SPEND_CAP_WARNING} Your new cap: {money(check.cents)} a month.
       </Confirm>}
