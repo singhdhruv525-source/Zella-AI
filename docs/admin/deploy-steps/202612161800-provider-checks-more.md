@@ -14,7 +14,7 @@ Checks only ever run while `provider_checks_live` is on, which is a separate own
    and `provider_bills`, and `select count(*) from zella_function_archive where migration = 'zella_provider_checks_more';` is 2.
    Then record it in `sql/MANIFEST`, remove its deploy order file, refresh `sql/live/production.fingerprint` read only.
 3. Deploy `owner-provision-business` (owner's approval): it adds the actions `provider_check`, `provider_costs`,
-   `provider_bills` and `provider_bill_set`. Before the SQL is applied, `provider_check` would be refused by the database
+   `provider_bills` and `provider_bill_set` (`provider_check` also checks n8n itself through its API, with `N8N_API_KEY` and `N8N_API_URL`). Before the SQL is applied, `provider_check` would be refused by the database
    (`UNKNOWN_PROVIDER`) and the bills actions answer that the function is missing; deploy after step 2.
 4. n8n (owner's approval, by hand): import the rebuilt `n8n/workflows/zella-connection-tests.json` and put the existing
    "Anthropic" credential on its new **Check Anthropic** box (like the Telnyx, Vapi and Resend boxes). Until then the

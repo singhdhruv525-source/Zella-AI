@@ -62,7 +62,9 @@ Deno.test("checks: each of the three asked once, read only, its key only in its 
   ]);
   const env = envOf({ STRIPE_SECRET_KEY: SECRET, CARTESIA_API_KEY: SECRET + "c", ELEVENLABS_API_KEY: SECRET + "e" });
   const out = await providerHealthHandlers(admin, {}, "u1", K, env, f, NOW).handlers.provider_check() as { results: Record<string, unknown>[] };
-  assertEquals(out.results.map((r) => [r.provider, r.ok, r.detail]), [["stripe", true, "ok"], ["cartesia", false, "key rejected (401)"], ["elevenlabs", false, "no answer"]]);
+  // n8n is checked last, through its own API (here its key isn't added)
+  assertEquals(out.results.map((r) => [r.provider, r.ok, r.detail]), [["stripe", true, "ok"], ["cartesia", false, "key rejected (401)"], ["elevenlabs", false, "no answer"],
+    ["n8n", false, "key not added"]]);
   assertEquals(out.results[0].checked_at, "2026-12-16T12:00:00.000Z");
   assertEquals(asked.map((a) => a.url), ["https://api.stripe.com/v1/balance", "https://api.cartesia.ai/voices?limit=1", "https://api.elevenlabs.io/v1/user"]);
   assertEquals(asked[0].headers.Authorization, `Bearer ${SECRET}`);
@@ -70,7 +72,7 @@ Deno.test("checks: each of the three asked once, read only, its key only in its 
   assertEquals(asked[2].headers["xi-api-key"], SECRET + "e");
   const recs = calls.filter((c) => c.fn === "zella_record_provider_check").map((c) => c.args);
   assertEquals(recs, [{ p_provider: "stripe", p_ok: true, p_detail: "ok" }, { p_provider: "cartesia", p_ok: false, p_detail: "key rejected (401)" },
-    { p_provider: "elevenlabs", p_ok: false, p_detail: "no answer" }]);
+    { p_provider: "elevenlabs", p_ok: false, p_detail: "no answer" }, { p_provider: "n8n", p_ok: false, p_detail: "key not added" }]);
   // no key and no answer's text ever leaves: not in the result, not in what was recorded
   assert(!JSON.stringify(out).includes(SECRET) && !JSON.stringify(recs).includes(SECRET));
   assert(!JSON.stringify(out).includes("acct_x") && !JSON.stringify(recs).includes("bad key"));
@@ -81,8 +83,9 @@ Deno.test("checks: a service whose key isn't added is recorded as such and never
   const { f, asked } = net([["https://api.stripe.com", 200]]);
   const out = await providerHealthHandlers(admin, {}, "u1", K, envOf({ STRIPE_SECRET_KEY: SECRET }), f, NOW).handlers.provider_check() as { results: Record<string, unknown>[] };
   assertEquals(asked.length, 1);
-  assertEquals(out.results.slice(1).map((r) => [r.provider, r.ok, r.detail]), [["cartesia", false, "key not added"], ["elevenlabs", false, "key not added"]]);
-  assertEquals(calls.filter((c) => c.fn === "zella_record_provider_check").length, 3);
+  assertEquals(out.results.slice(1).map((r) => [r.provider, r.ok, r.detail]), [["cartesia", false, "key not added"], ["elevenlabs", false, "key not added"],
+    ["n8n", false, "key not added"]]);
+  assertEquals(calls.filter((c) => c.fn === "zella_record_provider_check").length, 4);
 });
 
 Deno.test("checks: only https or a local address replaces a service's address", async () => {
