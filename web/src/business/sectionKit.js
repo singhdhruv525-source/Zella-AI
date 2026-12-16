@@ -188,7 +188,9 @@ export function connectionCards(connections, more = {}) {
   const c = connections?.available ? connections.state : null;
   if (!c) return null;
   const sources = (Array.isArray(c.lead_sources) ? c.lead_sources : []).map((k) => SOURCE_WORDS[k] ?? humanize(k));
-  const nums = Array.isArray(more.numbers) ? more.numbers : [];
+  // only the business's own numbers (no location, or the Main one; business_detail's main flag): another location's
+  // number is never shown as the business's. An older server without the flag: every number counts (CodeAnt on #816)
+  const nums = (Array.isArray(more.numbers) ? more.numbers : []).filter((n) => n?.main !== false);
   // the server sends numbers newest first, paused ones too: an active number leads, as in the header (header.js)
   const first = nums.find((n) => n?.status === "active") ?? nums[0];
   const card = (key, icon, name, ok, needed, text, okWord = "Connected", offWord, offTone) => ({
@@ -275,8 +277,10 @@ export function callDetailView(d, tz = "America/New_York") {
   return {
     ...row,
     // who answered, only for a call the server counts as answered (its answered flag, D-286): ai_handled is set on calls no
-    // one answered too (CodeAnt on #816)
-    answeredBy: !isAnswered(c) ? "Not answered" : c.ai_handled === true ? "The AI receptionist" : c.ai_handled === false ? "A person" : "Not recorded",
+    // one answered too (CodeAnt on #816). A completed call whose flag wasn't sent is Ended, so who answered is Not
+    // recorded, never Not answered (UX-1, CodeAnt on #816)
+    answeredBy: isAnswered(c) ? (c.ai_handled === true ? "The AI receptionist" : c.ai_handled === false ? "A person" : "Not recorded")
+      : c.status === "completed" && typeof c.answered !== "boolean" ? "Not recorded" : "Not answered",
     transfer: c.transfer_status ? humanize(c.transfer_status) : "No transfer",
     summary: opened && typeof d.content.summary === "string" && d.content.summary.trim() ? d.content.summary.trim() : null,
     canOpenSummary: !opened && d.content_allowed === true && c.has_transcript === true,
@@ -378,4 +382,28 @@ export function usageStat(overview, resource) {
   const granted = Number(plan.granted ?? 0), used = Number(plan.used ?? 0);
   return { value: `${formatCount(used) || "0"} of ${formatCount(granted) || "0"}`, pct: granted > 0 ? Math.min(100, Math.round((100 * used) / granted)) : 0,
     note: "The owner is alerted at 80%" };
+}
+
+// ---------------------------------------------------------------- People: invitations
+// An invitation still on its way: pending or sent, and not past its expiry. Failed and expired ones stay listed (they can
+// be sent again) but are never counted as waiting (CodeAnt on #816).
+const past = (at, now) => Boolean(at) && !Number.isNaN(Date.parse(at)) && Date.parse(at) <= now;
+const isWaiting = (i, now) => (i?.status === "pending" || i?.status === "sent") && !past(i?.expires_at, now);
+export function invitationGroups(invitations, now = Date.now()) {
+  const all = Array.isArray(invitations) ? invitations : [];
+  // a canceled (revoked) invitation isn't open: it is listed with the closed ones
+  const open = all.filter((i) => i?.status !== "accepted" && i?.status !== "revoked");
+  const waiting = open.filter((i) => isWaiting(i, now)).length;
+  const stuck = open.length - waiting;
+  const description = !all.length ? "No invitations sent yet."
+    : `${waiting ? `${waiting} waiting` : "None waiting"}${stuck ? `, ${stuck} failed or expired` : ""}.`;
+  return { open, waiting, stuck, description, accepted: all.filter((i) => i?.status === "accepted"), revoked: all.filter((i) => i?.status === "revoked") };
+}
+// The owner's invitation as the People tab's empty state says it: none, waiting, failed or expired (anything else, such as
+// accepted, reads as waiting until the member list shows the owner)
+export function ownerInviteState(invitation, now = Date.now()) {
+  if (!invitation) return "none";
+  if (invitation.status === "failed") return "failed";
+  if (invitation.status === "expired" || ((invitation.status === "pending" || invitation.status === "sent") && past(invitation.expires_at, now))) return "expired";
+  return "waiting";
 }

@@ -18,7 +18,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { initials } from "./vitals.js";
 import { Details, EmptyBlock, Notice, RowMenu, Section } from "./kit";
 import { Icon } from "@/Icon";
-import { SHOWN_MEMBERS, lastSeen, wentLive } from "./sectionKit.js";
+import { SHOWN_MEMBERS, invitationGroups, lastSeen, ownerInviteState, wentLive } from "./sectionKit.js";
 
 // inviteEmailsLive: the invitation emails switch as the page read it (true, false, or null when unknown; R6, D-145)
 // the lead phrase in bold, the rest in body text
@@ -110,10 +110,11 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
     ? <Button type="button" variant="outline" onClick={() => onOpenSetup(b.id, "owner")}><Icon name="person_add" size="sm" />Invite the owner</Button>
     : null;
   const tz = b?.timezone ?? "America/New_York";
-  // a canceled (revoked) invitation isn't waiting: it is listed with the closed ones
-  const waiting = invitations.filter((i) => i.status !== "accepted" && i.status !== "revoked");
-  const accepted = invitations.filter((i) => i.status === "accepted");
-  const revoked = invitations.filter((i) => i.status === "revoked");
+  // open invitations (failed and expired ones too, so they can be sent again), but only those on their way count as
+  // waiting; canceled ones are listed with the closed ones (sectionKit.js invitationGroups, CodeAnt on #816)
+  const { open: waiting, description: inviteWords, accepted, revoked } = invitationGroups(data.invitations ?? [], Date.now());
+  // the owner's invitation as the empty state says it: a failed or expired one is never "was invited" (CodeAnt on #816)
+  const ownerInvite = ownerInviteState(invitation, Date.now());
   const canResend = canManage && invitation && invitation.status !== "accepted" && !isCancelled;
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
@@ -191,16 +192,19 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
         ) : wentLive(b) ? (
           <EmptyBlock icon="group" title="No members yet">The owner is added when their invitation is sent.</EmptyBlock>
         ) : (
-          <EmptyBlock icon="person_add" title={invitation ? "The owner hasn't joined yet" : "No owner yet"} action={addOwner}>
-            {invitation
-              ? "The owner was invited. They show here once they accept, and can then invite their team."
-              : "Every business needs an owner before it goes live. The owner gets an email to join and can then invite their team."}
+          <EmptyBlock icon="person_add" action={addOwner}
+            title={ownerInvite === "failed" ? "The owner's invitation didn't go through" : ownerInvite === "expired" ? "The owner's invitation expired"
+              : ownerInvite === "waiting" ? "The owner hasn't joined yet" : "No owner yet"}>
+            {ownerInvite === "failed" || ownerInvite === "expired"
+              ? "The owner hasn't been able to join. Send the invitation again under Invitations."
+              : ownerInvite === "waiting" ? "The owner was invited. They show here once they accept, and can then invite their team."
+                : "Every business needs an owner before it goes live. The owner gets an email to join and can then invite their team."}
           </EmptyBlock>
         )}
       </Section>
 
       <Section flush={waiting.length > 0} title="Invitations"
-        description={waiting.length ? `${waiting.length} waiting.` : invitations.length ? "None waiting." : "No invitations sent yet."}>
+        description={inviteWords}>
         {(invitations.length > 0 && inviteEmailsLive === false) || (retryAt && canManage) ? (
           <div className="tw:flex tw:flex-col tw:gap-1 tw:px-6 tw:pb-3 tw:text-sm">
             {/* owner review M2 on #704: the card says the switch is off, next to the invitations it is about (UX-1) */}
@@ -209,7 +213,7 @@ export default function PeopleTab({ data, b, invitation, isCancelled, canManage,
           </div>
         ) : null}
         {waiting.length > 0 && (
-          <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:divide-y tw:border-t tw:p-0" aria-label="Waiting invitations">
+          <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:divide-y tw:border-t tw:p-0" aria-label="Open invitations">
             {waiting.map((i) => (
               <li key={i.id} className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:px-6 tw:py-3 tw:text-sm">
                 <span className="tw:min-w-0 tw:flex-[1_1_220px]">

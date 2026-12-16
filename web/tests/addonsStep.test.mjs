@@ -330,7 +330,7 @@ test("Add ons: no save while the quote is being read again, so a save never uses
 test("Add ons: a fresh quote clears a draft made from the old one, and a save drops any older read (CodeAnt on #816)", () => {
   const c = src("admin/BusinessAddons.jsx");
   // a quote read that lands replaces the numbers a draft was made from, so the draft goes with them
-  assert.match(c, /setQuote\(q\);\n(?:\s+\/\/[^\n]*\n)?\s+setWant\(\{\}\); setKeep\(\[\]\); setNumbers\(\[\]\); key\.current = null;/);
+  assert.match(c, /setQuote\(q\);\n(?:\s+\/\/[^\n]*\n)?\s+setWant\(\{\}\); setKeep\(\[\]\); setReason\(""\); setNumbers\(\[\]\); key\.current = null;/);
   // a confirmed save is newer than any read still on its way: that read is dropped
   assert.match(c, /if \(!got\) \{ setSaid\(\{ lines: \[\], bad: SAVE_UNCONFIRMED \}\); return; \}\n\s+asked\.current\+\+; setRetrying\(false\);/);
   assert.equal((c.match(/asked\.current\+\+; setRetrying\(false\);/g) ?? []).length, 2);

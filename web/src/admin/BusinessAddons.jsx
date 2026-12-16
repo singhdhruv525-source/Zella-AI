@@ -60,7 +60,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
       if (!readQuote(q)) { setQuote(false); setError("The add ons answer was incomplete, so they can't be shown."); return; }
       setQuote(q);
       // the draft was made from the numbers this quote replaces, so it goes with them (CodeAnt on #816)
-      setWant({}); setKeep([]); setNumbers([]); key.current = null;
+      setWant({}); setKeep([]); setReason(""); setNumbers([]); key.current = null;
       setCatalog(c && c.available !== false ? readPriceList(c) : null);
       setError("");
     } catch (e) {
@@ -175,7 +175,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
                   <Confirm id="po-bao-replace" title="Ask for a replacement number?">
                     <p className={muted}>The failed order stays on record. Nothing is bought until another owner approves the new request.</p>
                     <NumberPicker need={1} chosen={replace.picked} onChange={(picked) => setReplace((r) => ({ ...r, picked, key: newKey() }))} disabled={busy} />
-                    <label className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">What the business asked for</span><input className={FIELD} value={replace.reason} maxLength={300} onChange={(e) => setReplace((r) => ({ ...r, reason: e.target.value, key: newKey() }))} disabled={busy} /></label>
+                    <label htmlFor="po-bao-replace-reason" className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">Why the business wants a replacement number</span><input id="po-bao-replace-reason" className={FIELD} value={replace.reason} maxLength={300} onChange={(e) => setReplace((r) => ({ ...r, reason: e.target.value, key: newKey() }))} disabled={busy} /></label>
                     <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
                       <Button type="button" variant="ghost" onClick={() => setReplace(null)} disabled={busy}>Go back</Button>
                       <Button type="button" variant="outline" onClick={askReplacement} disabled={busy || retrying || replace.picked.length !== 1 || replace.reason.trim().length < 5}>{busy ? "Asking…" : "Ask for this number"}</Button>
@@ -185,7 +185,7 @@ export default function BusinessAddons({ businessId, canManage, canTelephony = f
                 {canManage && changes.length > 0 && (
                   <Confirm id="po-bao-confirm" title={`Change ${changes.length} ${changes.length === 1 ? "add on" : "add ons"}?`}>
                     <NumberPicker need={need} chosen={numbers.slice(0, need)} onChange={setNumbers} disabled={busy || retrying} />
-                    <label className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">What the business asked for</span><input value={reason} className={FIELD} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={busy || retrying} /></label>
+                    <label htmlFor="po-bao-confirm-reason" className="tw:flex tw:flex-col tw:gap-2 tw:text-sm"><span className="tw:font-medium">What the business asked for</span><input value={reason} id="po-bao-confirm-reason" className={FIELD} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={busy || retrying} /></label>
                     <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
                       <Button type="button" variant="ghost" onClick={() => { setWant({}); setKeep([]); setReason(""); setNumbers([]); }} disabled={busy}>Undo</Button>
                       <Button type="button" variant="outline" onClick={save} disabled={busy || retrying || reason.trim().length < 5 || numbers.length < need}>{busy ? "Saving…" : "Save changes"}</Button>

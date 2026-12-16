@@ -6,9 +6,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  SECTION_CHECKS, callRows, connectionCards, connectionProblems, countWords, listState, pagerView, sectionTodo, tabCounts, wentLive,
+  SECTION_CHECKS, callRows, connectionCards, connectionProblems, countWords, invitationGroups, listState, ownerInviteState, pagerView, sectionTodo, tabCounts, wentLive,
 } from "../src/business/sectionKit.js";
-import { tabRow } from "../src/business/header.js";
+import { headerView, tabRow } from "../src/business/header.js";
 import { DETAIL_TABS } from "../src/business/tabs.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -328,7 +328,8 @@ test("People tab: kit tables, emails as the server sent them, the same dialogs a
   // before live: the strip and an empty block that names the one step; never a made up invite
   // the empty card says it all before live (the strip was a duplicate); one step opens the owner step
   assert.doesNotMatch(tab, /<ToDo /);
-  assert.match(tab, /<EmptyBlock icon="person_add" title=\{invitation \? "The owner hasn't joined yet" : "No owner yet"\}/);
+  assert.match(tab, /<EmptyBlock icon="person_add" action=\{addOwner\}/);
+  assert.match(tab, /: ownerInvite === "waiting" \? "The owner hasn't joined yet" : "No owner yet"\}/);
   assert.match(tab, /onClick=\{\(\) => onOpenSetup\(b\.id, "owner"\)\}><Icon name="person_add" size="sm" \/>Invite the owner<\/Button>/);
   assert.doesNotMatch(tab, /owner-table|owner-secondary-button|className="op-|wiz-link-danger|banner-info/);
 });
@@ -531,19 +532,38 @@ test("CodeAnt on #816: on a server without p_filter, the filtered read's fallbac
   const kit = await import("../src/business/sectionKit.js");
   assert.equal(typeof kit.callsReader, "function", "sectionKit.js has callsReader");
   const sent = [];
-  const read = async (a) => { sent.push(a); if ("p_filter" in a) throw { code: "PGRST202", message: "Could not find the function" }; return { rows: [], total: 3, n: sent.length }; };
+  // the first plain query is held until the test lets it answer, so the rerun really starts while it is in flight
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let hold = true;
+  const read = async (a) => {
+    sent.push(a);
+    if ("p_filter" in a) throw { code: "PGRST202", message: "Could not find the function" };
+    const n = sent.length;
+    if (hold) { hold = false; await gate; }
+    return { rows: [], total: 3, n };
+  };
   const reader = kit.callsReader(read);
   const args = (offset) => (f, withFilter) => callArgs("b1", { filter: f, offset, from: "x", withFilter });
   const d1 = {};
   let off = 0;
   const turnOff = () => { off += 1; };
-  // Missed picked: the filtered read fails as unsupported, the plain list is read, the tabs hide and the filter clears
-  const first = reader({ key: ["b1", 0, d1], filterOn: true, filter: "missed", args: args(0), turnOff });
-  const answer = await first;
+  // Missed picked: the filtered read fails as unsupported, the plain list is read, the tabs hide and the filter clears.
+  // The rerun starts while the first read is still in flight (turnOff has run, its answer hasn't come): wait for turnOff
+  // only, never for the first answer, so the test covers the overlap it is about
+  let turnedOff;
+  const offNow = new Promise((r) => { turnedOff = r; });
+  const first = reader({ key: ["b1", 0, d1], filterOn: true, filter: "missed", args: args(0), turnOff: () => { turnOff(); turnedOff(); } });
+  let firstDone = false;
+  first.then(() => { firstDone = true; });
+  await offNow;
   assert.equal(off, 1);
   // the cleared filter reruns the read (React drops the first one's answer): it shares the plain query already sent
-  const again = await reader({ key: ["b1", 0, d1], filterOn: false, filter: null, args: args(0), turnOff });
-  assert.deepEqual(again, answer);
+  const againP = reader({ key: ["b1", 0, d1], filterOn: false, filter: null, args: args(0), turnOff });
+  assert.equal(firstDone, false, "the rerun started before the first read answered");
+  release();
+  const [answer, again] = await Promise.all([first, againP]);
+  assert.equal(again, answer, "the very same answer, not a second read");
   assert.equal(sent.filter((a) => "p_filter" in a).length, 1, "one filtered try");
   assert.equal(sent.filter((a) => !("p_filter" in a)).length, 1, "one plain query, not two");
   // a later page, or a Try again of the same page, reads afresh
@@ -761,7 +781,8 @@ test("People density: last sign in as Today or the date, waiting invitations as 
   const tab = src("business/PeopleTab.jsx");
   assert.match(tab, /lastSeen\(m\.last_sign_in_at, tz\)/);
   assert.doesNotMatch(tab, />Added<\/TableHead>/);
-  assert.match(tab, /const waiting = invitations\.filter\(\(i\) => i\.status !== "accepted" && i\.status !== "revoked"\);/);
+  // the open ones are listed (failed and expired too, to send again); only those on their way are counted as waiting
+  assert.match(tab, /const \{ open: waiting, description: inviteWords, accepted, revoked \} = invitationGroups\(data\.invitations \?\? \[\], Date\.now\(\)\);/);
   assert.match(tab, /<Details title=\{`Accepted invitations \(\$\{accepted\.length\}\)`\}/);
   assert.match(tab, /i\.id === invitation\?\.id && canResend/);
   assert.match(tab, /\{i\.last_error && <span/);
@@ -918,8 +939,9 @@ test("CodeAnt on #816: Terminology shows the saved word, even when only the sing
 
 test("CodeAnt on #816: a revoked invitation isn't waiting; it is listed with the closed ones", () => {
   const tab = readFileSync(new URL("../src/business/PeopleTab.jsx", import.meta.url), "utf8");
-  assert.match(tab, /const waiting = invitations\.filter\(\(i\) => i\.status !== "accepted" && i\.status !== "revoked"\);/);
-  assert.match(tab, /const revoked = invitations\.filter\(\(i\) => i\.status === "revoked"\);/);
+  const g = invitationGroups([{ id: "a", status: "sent" }, { id: "r", status: "revoked" }], Date.parse("2026-12-15T12:00:00Z"));
+  assert.deepEqual([g.open.map((i) => i.id), g.revoked.map((i) => i.id)], [["a"], ["r"]]);
+  assert.match(tab, /\{ open: waiting, description: inviteWords, accepted, revoked \} = invitationGroups\(/);
   assert.match(tab, /<Details title=\{`Canceled invitations \(\$\{revoked\.length\}\)`\} note="Canceled before they were accepted">/);
 });
 
@@ -1133,8 +1155,9 @@ test("Call detail: a missed or failed call is never said to be answered, whateve
   }
   assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: false, answered: true } }).answeredBy, "A person");
   assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true, answered: true } }).answeredBy, "The AI receptionist");
-  // only the server's answered flag says answered (D-286): without it, or when it says no, the call is Not answered
-  assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true } }).answeredBy, "Not answered");
+  // only the server's answered flag says answered (D-286): when it says no, the call is Not answered; a completed call
+  // without it is Ended, so who answered is Not recorded (CodeAnt on #816, head 0328786)
+  assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true } }).answeredBy, "Not recorded");
   assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true, answered: false } }).answeredBy, "Not answered");
 });
 
@@ -1216,4 +1239,87 @@ test("Calls: a stale unsupported answer from before a Refresh doesn't turn the f
   const tab = src("business/CallsTab.jsx");
   assert.match(tab, /const shownData = useRef\(data\);\s*shownData\.current = data;/);
   assert.match(tab, /turnOff: \(\) => \{ if \(shownData\.current !== data\) return; setFilterOffFor\(data\); setFilter\(null\); \},/);
+});
+
+// ---------------------------------------------------------------- CodeAnt on #816, head 0328786
+test("CodeAnt on #816: a completed call whose answered flag wasn't sent says Not recorded for who answered, matching its Ended status", () => {
+  const base = { id: "c3", direction: "inbound", duration_seconds: 90, started_at: "2026-12-13T15:00:00Z", created_at: "2026-12-13T15:00:00Z" };
+  const v = callDetailView({ call: { ...base, status: "completed", ai_handled: true } });
+  assert.equal(v.status.word, "Ended");
+  assert.equal(v.answeredBy, "Not recorded");
+  assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true, answered: null } }).answeredBy, "Not recorded");
+  // the server said no: Not answered, as the status says
+  assert.equal(callDetailView({ call: { ...base, status: "completed", ai_handled: true, answered: false } }).answeredBy, "Not answered");
+  // a missed or failed call without the flag is still never answered
+  assert.equal(callDetailView({ call: { ...base, status: "missed" } }).answeredBy, "Not answered");
+});
+
+test("CodeAnt on #816: the phone card shows the business's own number (no location, or Main), never another location's", () => {
+  const state = { phone: true, phone_numbers: 2, vapi_linked: false, calendar: false, leads: false, lead_sources: [] };
+  const phone = (nums) => connectionCards({ available: true, state }, { numbers: nums }).find((c) => c.key === "phone").text;
+  // newest first: a location's active number is newer than the business's own
+  assert.equal(phone([{ e164: "+15555550199", label: "Uptown", status: "active", main: false }, { e164: "+15555550142", status: "active", main: true }]),
+    "(555) 555 0142");
+  // only a location's numbers: the business has none of its own to show
+  assert.equal(phone([{ e164: "+15555550199", status: "active", main: false }]), "2 active");
+  // an older server without the main flag: every number counts, as before
+  assert.equal(phone([{ e164: "+15555550142", status: "active" }]), "(555) 555 0142");
+});
+
+test("CodeAnt on #816: the header shows the business's own number, never another location's", () => {
+  const data = { business: { id: "b1", is_active: true, onboarding_status: "active" }, numbers: { available: true, rows: [
+    { e164: "+15555550199", status: "active", main: false }, { e164: "+15555550142", status: "paused", main: true }] } };
+  const h = headerView(data, { canManage: true });
+  const ph = h.meta.find((m) => m.key === "phone");
+  assert.equal(ph.text, "(555) 555 0142, paused");
+});
+
+test("CodeAnt on #816: failed and expired invitations are not counted as waiting", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  const g = invitationGroups([
+    { id: "1", status: "sent", expires_at: "2026-12-20T00:00:00Z" },
+    { id: "2", status: "pending" },
+    { id: "3", status: "failed" },
+    { id: "4", status: "expired" },
+    { id: "5", status: "sent", expires_at: "2026-12-10T00:00:00Z" },
+    { id: "6", status: "accepted" },
+    { id: "7", status: "revoked" },
+  ], now);
+  assert.deepEqual(g.open.map((i) => i.id), ["1", "2", "3", "4", "5"]);
+  assert.equal(g.waiting, 2);
+  assert.equal(g.stuck, 3);
+  assert.deepEqual([g.accepted.length, g.revoked.length], [1, 1]);
+  assert.equal(g.description, "2 waiting, 3 failed or expired.");
+  assert.equal(invitationGroups([{ id: "3", status: "failed" }], now).description, "None waiting, 1 failed or expired.");
+  assert.equal(invitationGroups([{ id: "6", status: "accepted" }], now).description, "None waiting.");
+  assert.equal(invitationGroups([], now).description, "No invitations sent yet.");
+  assert.equal(invitationGroups([{ id: "1", status: "sent" }], now).description, "1 waiting.");
+});
+
+test("CodeAnt on #816: People never says the owner was invited when the owner's invitation failed or expired", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  assert.equal(ownerInviteState(null, now), "none");
+  assert.equal(ownerInviteState({ status: "sent", expires_at: "2026-12-20T00:00:00Z" }, now), "waiting");
+  assert.equal(ownerInviteState({ status: "failed" }, now), "failed");
+  assert.equal(ownerInviteState({ status: "expired" }, now), "expired");
+  assert.equal(ownerInviteState({ status: "sent", expires_at: "2026-12-10T00:00:00Z" }, now), "expired");
+  const t = code("business/PeopleTab.jsx");
+  assert.match(t, /ownerInviteState\(invitation, Date\.now\(\)\)/);
+  assert.match(t, /The owner's invitation didn't go through/);
+  assert.match(t, /The owner's invitation expired/);
+  assert.match(t, /invitationGroups\(data\.invitations \?\? \[\], Date\.now\(\)\)/);
+  assert.match(t, /aria-label="Open invitations"/);
+});
+
+test("CodeAnt on #816: the add ons reason goes with the draft when a refreshed quote clears it", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /setQuote\(q\);\s*\/\/[^\n]*\n\s*setWant\(\{\}\); setKeep\(\[\]\); setReason\(""\); setNumbers\(\[\]\); key\.current = null;/);
+});
+
+test("CodeAnt on #816: the two reason fields on the add ons card have their own labels", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /<label htmlFor="po-bao-replace-reason"[^>]*>[^<]*<span[^>]*>Why the business wants a replacement number<\/span>/);
+  assert.match(c, /id="po-bao-replace-reason"/);
+  assert.match(c, /<label htmlFor="po-bao-confirm-reason"[^>]*>[^<]*<span[^>]*>What the business asked for<\/span>/);
+  assert.match(c, /id="po-bao-confirm-reason"/);
 });
