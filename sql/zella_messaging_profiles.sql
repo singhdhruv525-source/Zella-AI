@@ -18,8 +18,8 @@
 --      business's own active numbers not on it yet (to_attach), for owner-provision-business to put on it at Telnyx.
 --   6. zella_messaging_profile_attached(actor, business, numbers) (server only): telephony.manage; records the numbers
 --      Telnyx put on the profile, only the business's own active ones (TEN-5), read with their rows FOR SHARE so a move or
---      pause in flight is waited for; the others are named back (numbers_left_out); audited
---      telephony.messaging_numbers_attached.
+--      pause in flight is waited for; the others are named back (numbers_left_out); the numbers recorded come off every
+--      other business's list (a number sits on one profile at Telnyx); audited telephony.messaging_numbers_attached.
 -- Every function is new: absent or exactly this file's, otherwise VERSION_MISMATCH. Safe to run twice. Read committed,
 -- under the zella_schema_change lock. Needs the owner's approval (NN-4). Verify: tests/messaging_profiles/run.sh.
 -- Rollback: sql/rollback/zella_messaging_profiles_rollback.sql (refuses while a profile is recorded, DB-4).
@@ -44,7 +44,7 @@ begin
       ('public.zella_messaging_profile_finish(uuid,uuid,uuid,text,text,text)', 'fcdd6bbeeebbc5de13d2188357b681aa'),
       ('public.zella_messaging_profile_get(uuid,uuid)', '291e9acb652a96695b91e8a2378e3893'),
       ('public.zella_messaging_profile_numbers(uuid,uuid)', 'a8347618ec8becd013b2953d6cbc561d'),
-      ('public.zella_messaging_profile_attached(uuid,uuid,text[])', '130308496ecc794522109f82531a5764')) v(sig, want) loop
+      ('public.zella_messaging_profile_attached(uuid,uuid,text[])', '9f5e1a936584ffdbec16f7833de8fd33')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null then
       if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
         raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
@@ -165,6 +165,10 @@ begin
   -- meanwhile): never recorded here, and named back, since at Telnyx it now sits on this business's profile
   select coalesce(array_agg(distinct x order by x), '{}') into v_left from unnest(coalesce(p_numbers, '{}')) x where not (x = any (v_new));
   update public.business_messaging_profiles set attached_numbers = v_new, updated_at = now() where business_id = p_business;
+  -- at Telnyx a number sits on one profile: those on this one now are off every other business's list, so a number
+  -- that comes back to a business it left is put on that business's profile again (CodeAnt on #823)
+  update public.business_messaging_profiles o set attached_numbers = array(select x from unnest(o.attached_numbers) x where not (x = any (v_new))), updated_at = now()
+   where o.business_id <> p_business and o.attached_numbers && v_new;
   perform public.zella_actor_audit(p_actor, 'telephony.messaging_numbers_attached', 'business_messaging_profile', null, p_business,
     jsonb_build_object('numbers', cardinality(v_before)), jsonb_build_object('numbers', cardinality(v_new), 'left_out', cardinality(v_left)));
   return jsonb_build_object('numbers_on_profile', cardinality(v_new), 'numbers_left_out', to_jsonb(v_left));

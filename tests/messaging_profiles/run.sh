@@ -4,9 +4,10 @@
 # production; QA-1). No provider is called: the claim and finish steps only. Checks: before, there is nowhere to record a
 # profile; applies twice; only telephony.manage claims, a closed business is refused; one claim at a time (a second is
 # BUSY), the finish needs that claim and records ready or failed, audited; a ready profile is never claimed again; a
-# failed one is claimed again keeping the profile id made so far; the read needs businesses.view and shows no id;
-# signed in people and anonymous can't call anything or read the table; the rollback refuses while a profile is recorded,
-# is exact otherwise, and runs twice; a changed function stops the file.
+# failed one is claimed again keeping the profile id made so far; a number put on another business's profile and moved back is put on
+# this one again; the read needs businesses.view and shows no id;
+# signed in people and anonymous can't call anything or read the table; the rollback refuses while a profile is recorded
+# (a claim that commits while it runs included), is exact otherwise, and runs twice; a changed function stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zmsp_$ZSFX}
@@ -84,8 +85,45 @@ for role in authenticated anon; do
 done
 [ "$(q "select relrowsecurity from pg_class where oid = 'public.business_messaging_profiles'::regclass")" = t ] && ok "row security on (TEN-2)" || bad "rls"
 
+# CodeAnt on #823 (sql/zella_messaging_profiles.sql:142): a number put on A's profile, moved to B and put on B's profile
+# (at Telnyx a number sits on one profile), then moved back to A, is put on A's profile again: B's record takes it off
+# A's list, so A's list never says it is still there
+X=+15550170006
+c3=$(claim "$OWNER" "$OTHER"); C3=$(echo "$c3" | sed -E 's/.*"claim": "([0-9a-f-]+)".*/\1/')
+srv "select public.zella_messaging_profile_finish('$OWNER', '$OTHER', '$C3', 'ready', 'mp_2', null)" > /dev/null
+q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BIZ', '$X', 'active')" > /dev/null
+srv "select public.zella_messaging_profile_attached('$OWNER', '$BIZ', array['$X'])" > /dev/null
+move_num() {   # the number moves from one business to the other through a number move (the move guard refuses a plain update)
+  local m; m=$(q "insert into public.number_moves (phone_number_id, e164, from_business, to_business, reason, consent_note, consent_at, prepared_by, status, hold_until)
+    select id, e164, '$2', '$3', 'Test move', 'Owner agreed', now(), '$OWNER', 'approved', now() - interval '1 minute' from public.business_phone_numbers where e164 = '$1' returning id" | head -1)
+  q "select public.zella_number_move_complete('$OWNER', '$m')" > /dev/null; q "update public.business_phone_numbers set status = 'active' where e164 = '$1'" > /dev/null; }   # a moved number arrives paused
+move_num "$X" "$BIZ" "$OTHER"
+v=$(srv "select public.zella_messaging_profile_numbers('$OWNER', '$OTHER') -> 'to_attach'"); [[ "$v" == *"$X"* ]] || bad "moved to B, B should put it on: $v"
+srv "select public.zella_messaging_profile_attached('$OWNER', '$OTHER', array['$X'])" > /dev/null
+move_num "$X" "$OTHER" "$BIZ"
+v=$(srv "select public.zella_messaging_profile_numbers('$OWNER', '$BIZ') -> 'to_attach'")
+g=$(srv "select public.zella_messaging_profile_get('$RO', '$BIZ') ->> 'numbers_on_profile'")
+[[ "$v" == *"$X"* && "$g" == 1 && "$(q "select count(*) from public.business_messaging_profiles where '$X' = any (attached_numbers)")" == 1 ]] \
+  && ok "a number put on another business's profile and moved back is put on this profile again, not read as still on it" || bad "moved back: to_attach $v, on profile $g"
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *PROFILES_RECORDED* ]] && [ "$(q "select to_regclass('public.business_messaging_profiles') is not null")" = t ] && ok "the rollback refuses while a profile is recorded (DB-4)" || bad "rb refuse $v"
 q "delete from public.business_messaging_profiles; delete from public.number_moves where e164 like '+1555017000%'; delete from public.business_phone_numbers where e164 like '+1555017000%'" > /dev/null
+# CodeAnt on #823 (rollback:20): a claim that commits while the rollback runs is seen, never dropped with the table (the
+# admin's handler would then make a Telnyx profile its finish can't record). Session A claims and holds its transaction
+# until the rollback (B) is waiting on the table, then commits: the rollback refuses (PROFILES_RECORDED), table kept
+RACE=zmsp_race_$ZSFX
+( "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "set application_name = '${RACE}_a'" -c "begin" -c "set local role service_role" \
+    -c "select public.zella_messaging_profile_claim('$OWNER', '$BIZ')" -c "reset role" \
+    -c "do \$\$ begin for i in 1..400 loop perform pg_stat_clear_snapshot();
+          exit when exists (select 1 from pg_stat_activity where application_name = '${RACE}_b' and wait_event_type = 'Lock'); perform pg_sleep(0.02); end loop; end \$\$" \
+    -c "commit" > /dev/null 2>&1 ) &
+CLAIMER=$!
+for _ in $(seq 1 200); do
+  [ "$(q "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.application_name = '${RACE}_a' and l.locktype = 'relation' and l.relation = to_regclass('public.business_messaging_profiles') and l.mode = 'RowExclusiveLock'")" = 1 ] && break; sleep 0.05
+done
+v=$(PGAPPNAME=${RACE}_b "${P[@]}" -d "$DB" -f "$RB" 2>&1); wait "$CLAIMER"
+[[ "$v" == *PROFILES_RECORDED* ]] && [ "$(q "select count(*) from public.business_messaging_profiles where business_id = '$BIZ'")" = 1 ] \
+  && ok "a claim that commits while the rollback waits is seen: refused (PROFILES_RECORDED), the table and the claim kept" || bad "claim during rollback: $v"
+q "delete from public.business_messaging_profiles" > /dev/null
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 \
   && [ "$(q "select to_regclass('public.business_messaging_profiles') is null and to_regprocedure('public.zella_messaging_profile_claim(uuid,uuid)') is null and to_regprocedure('public.zella_messaging_profile_attached(uuid,uuid,text[])') is null")" = t ] && ok "rolls back twice, exactly" || bad "rollback"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
