@@ -293,7 +293,7 @@ Not found (no record anywhere).
 | [D-305](#d-305) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
 | [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
-| [D-313](#d-312) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
+| [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
 
 ## Each decision
 
