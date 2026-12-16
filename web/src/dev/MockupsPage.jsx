@@ -28,6 +28,8 @@ import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
 import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
+import { KitTextInbox } from "./KitTextInbox.jsx";
+import { CrmFrame } from "./CrmFrame.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 
@@ -330,6 +332,7 @@ function Settings() {
 }
 
 const PAGES = {
+  "crm-text-inbox": { body: KitTextInbox, crm: "inbox" },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
@@ -347,6 +350,8 @@ export default function MockupsPage() {
   const key = window.location.pathname.split("/")[3] || "overview";
   const p = PAGES[key] ?? PAGES.overview;
   const Body = p.body;
+  // a CRM page (the business's own app): the CRM's frame, sidebar and look, not the admin dashboard's
+  if (p.crm) return <CrmFrame current={p.crm}><Body /></CrmFrame>;
   return (
     <div className="owner-app">
       <AppShell nav={p.nav(p.current)} current={p.current} brand={<Brand withAction={p.action} />} footer={p.footer} header={<TopBar crumbs={p.crumbs} />}>

@@ -1927,6 +1927,25 @@ card; assigning and moving a number never call Telnyx (`docs/memory.d/2026-12-15
 Point 4 is in #823. Points 1 to 3 are a separate follow-up pull request, not built yet.
 _(16 Dec 2026; Decided; rules: NN-8, COM-7, COM-11, ARC-11; 4 in #823, 1 to 3 not built)_
 
+### D-314
+
+**Two way AI texting: how the AI answers (owner, 16 Dec 2026).** Owner's words: "two way texting buid it completely",
+"build two way texring first", and four answers relayed by the main session the same day. 1. Night texts: the AI replies
+any time, day or night (the customer texted first); when the business is closed it says so and offers to book or take a
+message. 2. A number that isn't a customer yet: the AI replies normally and the number is saved as a new lead (source
+text_message, lead stage new). 3. Keyword auto replies, "AI answers all": while the AI really answers a customer's texts,
+a keyword rule's own reply (CONFIRM, a new time, after hours) is not sent and the AI is told what the rule did (an
+appointment confirmed, the team told); its action still happens. STOP, START, HELP and the other carrier words stay
+with the carrier compliance path, before any AI, and the AI never texts a number that opted out. While the AI can't
+really answer (a switch off, the team owns the conversation, and so on) the rule replies as before. 4. Undo: the
+rollback turns AI replies off and removes the AI's parts; every text, conversation, lead and work record stays. Also
+built (the owner's standing rule, every automation event based, 15 Dec 2026): the reply worker is woken by the text,
+a once a minute job is only the safety net, customer replies have their own queue apart from bulk texting, and texts
+waiting more than 5 minutes raise an alert; a load test on the isolated copy (50 businesses, 200 texts at once) queued
+them in about 0.5 s and cleared them in about 2.4 s, the AI's own time left out. Built in `sql/zella_ai_texting.sql`
+and `n8n/workflows/zella-ai-text-replies.json` (branch `claude/two-way-texting`). _(16 Dec 2026; Decided; rules: NN-3,
+NN-6, NN-8, ARC-2, ARC-4, ARC-7, COM-1, COM-3, AI-1, AI-3, AI-6, DB-4; built, not applied)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
