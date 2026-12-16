@@ -240,7 +240,7 @@ export const WORKFLOWS = {
   meta: ["Meta Health", "Meta Leads", "Meta Sender", "Meta Webhook"],
 };
 // "Zella Voice - Follow-up Texts" -> "Follow up Texts" (the server's workflowLabel, n8n.ts)
-const label = (name) => String(name).replace(/^Zella(\s+Voice)?\s*[-:]\s*/i, "").replace(/[-‐–—]+/g, " ").replace(/\s+/g, " ").trim();
+const label = (name) => String(name).replace(/^Zella(\s+Voice)?\s*[-:]\s*/i, "").replace(/[-\u2010\u2013\u2014]+/g, " ").replace(/\s+/g, " ").trim();
 
 export function workflowRows(key, n8n) {
   const names = key === "n8n" ? null : WORKFLOWS[key];
