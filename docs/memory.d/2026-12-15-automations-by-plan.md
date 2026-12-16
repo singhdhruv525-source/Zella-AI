@@ -32,3 +32,7 @@
   the fix), local web tests.
 - **Lesson:** inside a PL/pgSQL block, a table alias with the name of a record variable (`a`) is read as the variable, and
   a constant cast such as `'f()'::regprocedure` can fail at planning even behind a guard; use `to_regprocedure` there.
+- **CodeAnt on #846 (nitpicks):** a plan refusal named a standard automation by its stored name ("Lead reactivation"),
+  which matched no row on the step (its row is the kind, titled "Win back quiet customers"); the save now names a
+  standard one by its kind (`namedByKind`, index.ts; Deno test). The wizard's step count is no longer written as a
+  number in PRODUCT (the rail shows the steps this business has).
