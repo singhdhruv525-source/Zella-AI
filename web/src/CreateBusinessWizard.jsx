@@ -47,6 +47,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import SetupStepper from "./wizard/SetupStepper.jsx";
 import { displayIdentity } from "./admin/spaces/identity.js";
 import { dayProblem } from "./wizard/hoursRanges.js";
+import { detailsForSave } from "./wizard/hoursSummary.js";
 
 // what each step is for, under its heading (owner-approved mock-up, 14 Dec 2026); a step without a line here shows its
 // own sections' words instead
@@ -491,13 +492,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
     if (key === "operations") {
       const o = setup.operations;
-      const details = config.details
-        .map((d) => {
-          const raw = o.details[d.key];
-          const value = d.type === "select" ? d.options.find(([v]) => v === raw)?.[1] ?? "" : raw;
-          return { key: d.key, label: d.label, value: value === undefined || value === null ? "" : value };
-        })
-        .filter((d) => d.value !== "");
+      const details = detailsForSave(config.details, o.details);
       await write("setup_save_operations", {
         businessId,
         operations: { hours: o.hours, about: o.about, services: o.services, details, booking: o.booking, appointments: config.appointments },

@@ -86,3 +86,21 @@ export function rangeWords(day, i) {
   const after = i === 0 ? "" : i === 1 ? " after the break" : " after the second break";
   return [`${day} opens${after}`, `${day} closes${after}`];
 }
+
+// A select's choices: its options, and a saved answer none of them has (words from an older configuration), so the
+// select can show it and the next save keeps it (CodeAnt on #852).
+export function selectChoices(field, value) {
+  const options = field?.options ?? [];
+  if (typeof value !== "string" || value === "" || options.some(([k]) => k === value)) return options;
+  return [...options, [value, `${value} (saved earlier)`]];
+}
+
+// The step's industry answers as the save sends them: a select's key back to its words; a saved answer no option has
+// is sent as it was saved, never dropped; an empty answer is left out.
+export function detailsForSave(fields, values) {
+  return (fields ?? []).map((d) => {
+    const raw = values?.[d.key];
+    const value = d.type === "select" ? (d.options.find(([v]) => v === raw)?.[1] ?? (typeof raw === "string" ? raw : "")) : raw;
+    return { key: d.key, label: d.label, value: value === undefined || value === null ? "" : value };
+  }).filter((d) => d.value !== "");
+}

@@ -11,7 +11,7 @@ import { MISSING_TIMES, dayProblem } from "./hoursRanges.js";
 import { usTimeZones } from "./usPlaces.js";
 import { ClosedDays } from "./ClosedDays";
 import { useClosures } from "./useClosures.js";
-import { AHEAD_OPTIONS, BUFFER_OPTIONS, NOTICE_OPTIONS, aboutSummary, bookingSummary, closedSummary, problemRows, servicesSummary, timeOptions, rangeWords } from "./hoursSummary.js";
+import { AHEAD_OPTIONS, BUFFER_OPTIONS, NOTICE_OPTIONS, aboutSummary, bookingSummary, closedSummary, problemRows, selectChoices, servicesSummary, timeOptions, rangeWords } from "./hoursSummary.js";
 import { ARRIVAL_WINDOW_OPTIONS, LENGTH_OPTIONS } from "../onboardingConfig";
 import { Icon } from "@/Icon";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -119,7 +119,7 @@ function DetailControl({ field, value, onChange, id }) {
     return (
       <NativeSelect id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
         <NativeSelectOption value="">Not set</NativeSelectOption>
-        {field.options.map(([k, word]) => <NativeSelectOption key={k} value={k}>{word}</NativeSelectOption>)}
+        {selectChoices(field, value).map(([k, word]) => <NativeSelectOption key={k} value={k}>{word}</NativeSelectOption>)}
       </NativeSelect>
     );
   }
