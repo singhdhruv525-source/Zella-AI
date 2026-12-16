@@ -93,6 +93,9 @@ export function answeredTile(read) {
   const rows = read?.data?.rows, total = Number(read?.data?.total);
   if (!read || read.error || !Array.isArray(rows) || !Number.isFinite(total)) return { label, value: read?.loading ? "Loading…" : "Not available", note: "" };
   if (rows.length < total) return { label, value: "Not available", note: "Over 100 calls, see AI and phone" };
+  // a database without the answered-reader update sends no answered flag: which calls were answered is unknown, so no
+  // count is shown rather than a false zero (CodeAnt on #816)
+  if (rows.some((r) => typeof r?.answered !== "boolean")) return { label, value: "Not available", note: "Couldn't be read" };
   // answered calls only, by the server's answered flag (D-286): a call is created ringing with ai_handled true, before
   // anyone answers (CodeAnt on #816)
   const n = rows.filter((r) => r?.ai_handled === true && isAnswered(r)).length;

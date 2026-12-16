@@ -475,6 +475,19 @@ test("CodeAnt on #816: Answered by the AI counts only answered calls, never one 
   const v = tile([{ status: "completed", ai_handled: true, answered: true }, { status: "answered", ai_handled: true, answered: true }, { status: "ringing", ai_handled: true, answered: false }, { status: "missed", ai_handled: true, answered: false }, { status: "completed", ai_handled: false, answered: true }]);
   assert.equal(v.value, "2");
   assert.equal(v.note, "40% of calls");
-  // only the server's answered flag counts (D-286): a completed call without it, or one it doesn't count, never does
-  assert.equal(tile([{ status: "completed", ai_handled: true }, { status: "completed", ai_handled: true, answered: false }]).value, "0");
+  // only the server's answered flag counts (D-286): a call it doesn't count never does
+  assert.equal(tile([{ status: "completed", ai_handled: true, answered: false }, { status: "missed", ai_handled: true, answered: false }]).value, "0");
+});
+
+test("CodeAnt on #816: a server without the answered flag gives Not available, never a false zero", () => {
+  // a database without the answered-reader update sends rows with no answered field: which were answered is unknown
+  const read = (rows) => ({ data: { rows, total: rows.length } });
+  const tile = (rows) => liveTiles({}, read(rows))[1];
+  const old = tile([{ status: "completed", ai_handled: true }, { status: "completed", ai_handled: true }]);
+  assert.equal(old.value, "Not available");
+  assert.equal(old.note, "Couldn't be read");
+  // one row without it is enough: the count would be short
+  assert.equal(tile([{ status: "completed", ai_handled: true, answered: true }, { status: "completed", ai_handled: true }]).value, "Not available");
+  // no calls at all is still a true zero
+  assert.equal(tile([]).value, "0");
 });
