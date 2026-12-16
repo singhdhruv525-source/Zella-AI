@@ -15,8 +15,8 @@ DB=${ZT_DB:-zella_price_pack_$$}   # one per run: concurrent runs never drop eac
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
 # the base is production now (owner-pay, the rollover cap and the billing tab reads are in sql/MANIFEST) plus the
 # pending files before this one in the deploy order (tests/lib/pending_until.sh; deploy queue repair, 15 Dec 2026)
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
-"$REPO/tests/lib/pending_until.sh" $DB zella_pack_90_days || { echo "FAIL the pending files before sql/zella_pack_90_days.sql"; exit 1; }
+# applied since (batch 3, 16 Dec 2026): tests/lib/state_before.sh builds production as it was just before it
+"$REPO/tests/lib/state_before.sh" $DB zella_pack_90_days || { echo "FAIL the state before sql/zella_pack_90_days.sql"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
