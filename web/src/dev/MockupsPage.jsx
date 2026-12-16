@@ -26,6 +26,7 @@ import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
 import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
+import { KitTextInbox } from "./KitTextInbox.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -326,6 +327,7 @@ function Settings() {
 }
 
 const PAGES = {
+  "crm-text-inbox": { crumbs: ["Example Salon", "Inbox"], body: KitTextInbox, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
