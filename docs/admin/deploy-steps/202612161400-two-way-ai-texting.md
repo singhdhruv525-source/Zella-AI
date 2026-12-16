@@ -3,8 +3,9 @@
 Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1`). Never through the Supabase MCP.
 Nothing is texted by any step here: AI texting stays off until the owner turns `ai_texting_live` on with a second person.
 
-1. Prerequisite: pull request #758 merged and applied first. It brings price list v12 (`sql/zella_pricing_v12.sql`,
-   D-313), which isn't on main until #758 merges; without it the `ai_texting` add-on doesn't exist.
+1. Prerequisite: pull request #758 (branch `claude/pricing-v12-owner-limits`, open) merged and applied first. It brings
+   price list v12 (`sql/zella_pricing_v12.sql`, D-313), which is in that pull request only, not in this one or on main
+   until #758 merges; without it the `ai_texting` add-on doesn't exist and the check below gives 0: stop there.
    Read only: `select count(*) from public.pricing_addon_plans p join public.pricing_catalog_versions v on v.version = p.catalog_version and v.is_current where p.addon_code = 'ai_texting';` gives 4.
 2. Apply `sql/zella_ai_texting.sql` at read committed. Verify: `select value from public.platform_settings where key = 'ai_texting_live';`
    gives `false`; `select tgenabled from pg_trigger where tgname = 'zella_kick_ai_text_replies';` gives `D`;
