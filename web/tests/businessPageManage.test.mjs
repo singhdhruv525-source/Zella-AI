@@ -51,7 +51,8 @@ test("Edit buttons: only with businesses.manage, once setup is finished, never o
     assert.ok(steps.length > 0, f);
     for (const s of steps) assert.ok(keys.has(s), `${f}: ${s}`);
   }
-  assert.match(src("business/BillingTab.jsx"), /edit\("plan", "Change plan"\)/);
+  // the kit's outline button (owner-approved mock-up, 13 Dec 2026); "Choose a plan" while none is saved, the same step
+  assert.match(src("business/BillingTab.jsx"), /edit\("plan", hasPlan \? "Change plan" : "Choose a plan", true\)/);
 });
 
 test("Manage menu: lifecycle actions in the header, only with businesses.lifecycle, through the same confirm dialogs", () => {
@@ -77,7 +78,8 @@ test("Billing tab: invoices filtered to this business on the server, shown only 
   // the redesigned tab (owner decision MA5): one invoices and payments list, read from the server for this business
   const tab = src("business/BillingTab.jsx");
   assert.match(tab, /const viewer = Boolean\(can\?\.\("billing\.view"\)\);/);
-  assert.match(tab, /if \(!viewer\) return <div className="bt"><Empty>Billing is shown to admins who can see billing\.<\/Empty><\/div>;/);
+  // the kit's empty block (owner-approved mock-up, 13 Dec 2026), the same words and gate
+  assert.match(tab, /if \(!viewer\) return <Section flush title="Billing"><EmptyBlock icon="lock" title="Billing is shown to admins who can see billing\.">/);
   assert.match(tab, /rpc\("zella_admin_billing_payments", \{ p_business_id: businessId, p_state: state, p_limit: PAGE, p_offset: offset \}\)/);
   assert.match(tab, /const manager = Boolean\(can\?\.\("billing\.manage"\)\);/);
   assert.match(tab, /action=\{manager && <GrantPack/);
@@ -89,7 +91,8 @@ test("Support tab: the newest tickets with the Support page's own words", () => 
   const tab = src("business/SupportTab.jsx");
   assert.match(tab, /from "\.\.\/supportLabels"/);
   assert.match(src("SupportTickets.jsx"), /from "\.\/supportLabels"/);
-  assert.match(tab, /can\?\.\("support\.manage"\) && <button/);
+  // the kit's outline Button (owner-approved mock-up, 13 Dec 2026), behind the same permission
+  assert.match(tab, /can\?\.\("support\.manage"\) && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => navigate\("\/support"\)\}>Open Support<\/Button>/);
 });
 
 test("Manage menu: Shift+Tab back to Manage closes it; a click on Manage closes it once (CodeRabbit, PR #155)", () => {

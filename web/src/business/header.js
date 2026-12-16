@@ -6,7 +6,8 @@ import { checksOf, statusOf } from "./journey.js";
 import { groupedTabs } from "./sections.js";
 import { tabName } from "../ui/topTabsLogic.js";
 import { formatDate, setupDone as isSetupDone } from "../ownerFormat.js";
-import { formatPhone, formatTimeZone } from "../lib/format.js";
+import { formatCount, formatPhone, formatTimeZone } from "../lib/format.js";
+import { countWords } from "./sectionKit.js";
 
 // StatusBadge tones; statusOf's coral "live" is the badge's success
 const TONE = { live: "success", success: "success", warning: "warning", danger: "danger", neutral: "neutral", info: "info" };
@@ -51,7 +52,8 @@ export function headerView(data, can = {}) {
   // the business's own Zella Voice number (never a caller's), where it is, its time zone and when it was added. There is
   // no go live date in business_detail, so a live business says Added too, never a guessed "Live since".
   // numbers come newest first and include paused ones: an active number first, else the newest with its status
-  const rows = data?.numbers?.available && Array.isArray(data.numbers.rows) ? data.numbers.rows.filter((n) => n?.e164) : [];
+  // only the business's own numbers (no location, or the Main one): another location's is never shown as the business's
+  const rows = data?.numbers?.available && Array.isArray(data.numbers.rows) ? data.numbers.rows.filter((n) => n?.e164 && n.main !== false) : [];
   const shown = rows.find((n) => n.status === "active") ?? rows[0] ?? null;
   const number = shown ? formatPhone(shown.e164) + (shown.status === "active" ? "" : `, ${String(shown.status ?? "status not known").replace(/_/g, " ")}`) : null;
   const place = [b.city, b.country].filter(Boolean).join(", ");
@@ -75,11 +77,17 @@ export function headerView(data, can = {}) {
 
 // The section tabs as one row, in the sections' order (sections.js groupedTabs, without the group names). hints:
 // { [slug]: words } from sectionHints, railHint and billingHint; tones: { [slug]: "quiet" | "danger" } for the hints
-// that have one. A hint is said in the tab's accessible name ("People, No owner") and shown as a dot.
-export function tabRow(tabs, hints = {}, tones = {}) {
+// that have one. A hint is said in the tab's accessible name ("People, No owner") and shown as a dot. counts:
+// { [slug]: number } from sectionKit.js tabCounts (only what business_detail sent); a count shows as the tab's count
+// badge and is said in its name ("Calls, 128 in all"). A tab without one has no count key at all.
+export function tabRow(tabs, hints = {}, tones = {}, counts = {}) {
   return groupedTabs(tabs).flatMap((g) => g.tabs).map((t) => {
     const hint = hints[t.slug] || undefined;
     const tone = tones[t.slug];
-    return { slug: t.slug, label: t.label, hint, name: tabName(t.label, hint), dot: hint ? (tone === "quiet" || tone === "danger" ? tone : "warning") : null };
+    const n = counts?.[t.slug];
+    const has = typeof n === "number" && Number.isFinite(n);
+    const said = [has ? countWords(t.slug, n) : "", hint].filter(Boolean).join(", ");
+    const row = { slug: t.slug, label: t.label, hint, name: tabName(t.label, said || undefined), dot: hint ? (tone === "quiet" || tone === "danger" ? tone : "warning") : null };
+    return has ? { ...row, count: formatCount(n) } : row;
   });
 }

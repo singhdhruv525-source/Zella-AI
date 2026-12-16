@@ -9,6 +9,7 @@ import { displayIdentity, industryIcon } from "./admin/spaces/identity.js";
 import { checksOf } from "./business/journey.js";
 import { billingHint, sectionHints } from "./business/sections.js";
 import { headerView, tabRow } from "./business/header.js";
+import { tabCounts } from "./business/sectionKit.js";
 import BusinessHeader from "./business/BusinessHeader.jsx";
 import { formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError, rpc, useLoad } from "./admin/adminOps";
@@ -265,8 +266,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   // facts and Edit setup (business/header.js)
   const checks = checksOf(data);
   const view = headerView(data, { canManage, canLifecycle });
-  // the section tabs in one row; a hint is in the tab's name ("People, No owner") and shows as a dot
-  const tabItems = tabRow(tabs, hints, { locations: locHint?.tone, billing: billHint?.tone });
+  // the section tabs in one row; a hint is in the tab's name ("People, No owner") and shows as a dot; a count (calls,
+  // members, open tickets) only where business_detail sent one (sectionKit.js tabCounts), never from an extra read
+  const tabItems = tabRow(tabs, hints, { locations: locHint?.tone, billing: billHint?.tone }, tabCounts(data));
   // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
   // step: the wizard step to open (wizardProgress.js), or none for where setup resumes
   const openSetup = (id = b.id, step = null) => {

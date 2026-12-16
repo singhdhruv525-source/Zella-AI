@@ -1,44 +1,63 @@
-// One business's page, Activity tab: admin and system changes, each with what it was before and after (BIZ-17), the
-// total (BIZ-30), and, separately, who opened the business or revealed its contacts (Support access, BIZ-22).
-// The server sends this only to admins with audit.view; the tab is hidden for anyone else.
+// One business's page, Activity tab, in the kit's layout (owner-approved mock-ups KitBusinessTabs.jsx and
+// KitBusinessSetupTabs.jsx): admin and system changes as a timeline, each with what changed in plain words (BIZ-17), the
+// total (BIZ-30), and, beside it, who opened the business or revealed its contacts (Support access, BIZ-22). The
+// server sends this only to admins with audit.view; the tab is hidden for anyone else. Density (compare/differences.md,
+// 13 Dec 2026): the newest four lead and All activity shows the rest; the database's own "(system record)" rows, which
+// repeat a person's change beside them, show only when asked; the lines leave out ids, JSON and internal settings and say
+// money and stored words plainly (sectionKit.js activityLines). The Audit logs page keeps the full record.
+import { useState } from "react";
 import { actionLabel } from "../copy/auditActions";
-import { changeLines } from "./changes";
 import { formatDateTime, timeAgo } from "../ownerFormat";
-import { Card, Empty } from "./shared";
+import { Button } from "@/components/ui/button";
+import { BodyState, EmptyBlock, Section, Timeline } from "./kit";
+import { activityLines, isSystemRecord } from "./sectionKit.js";
 
-function Row({ log }) {
-  const lines = changeLines(log.old_data, log.new_data);
-  return (
-    <li>
-      <div>
-        <strong>{actionLabel(log.action, log.entity_type)}</strong>
-        <span>{log.actor ?? (log.user_id ? "Someone not shown here" : "Zella Voice system")}, {formatDateTime(log.created_at)} ({timeAgo(log.created_at)})</span>
-        {lines.length > 0 && <ul className="bd-changes">{lines.map((l) => <li key={l}>{l}</li>)}</ul>}
-      </div>
-    </li>
-  );
-}
+const SHOWN = 4;
+
+// one row of the timeline: what happened, who and when (the exact time on hover), and what changed
+const item = (log) => ({
+  key: log.id,
+  title: actionLabel(log.action, log.entity_type),
+  meta: <>{log.actor ?? (log.user_id ? "Someone not shown here" : "Zella Voice system")},{" "}
+    <time dateTime={log.created_at} title={formatDateTime(log.created_at)}>{timeAgo(log.created_at).toLowerCase()}</time></>,
+  lines: activityLines(log.old_data, log.new_data),
+});
 
 export default function ActivityTab({ data }) {
+  const [all, setAll] = useState(false);
+  const [system, setSystem] = useState(false);
   const total = typeof data.activityCount === "number" ? data.activityCount : null;
+  const list = data.activity.filter((log) => system || !isSystemRecord(log));
+  const hidden = data.activity.length - list.length;
+  // business_detail sends the newest records only; when the business has more, the button never says it shows them all
+  const more = total !== null && total > data.activity.length;
+  const shown = all ? list : list.slice(0, SHOWN);
   // null from the server: the list couldn't be read (never shown as "nobody opened it")
   const support = Array.isArray(data.supportAccess) ? data.supportAccess : [];
   const supportUnavailable = data.activityAllowed === true && data.supportAccess === null;
   return (
-    <div className="op-stack">
-      <Card title="Activity" description={total !== null && total > data.activity.length
-        ? `Admin and system changes to this business. The newest ${data.activity.length} of ${total}.`
-        : "Admin and system changes to this business."}>
-        {data.activity.length ? (
-          <ul className="op-list op-activity">{data.activity.map((log) => <Row key={log.id} log={log} />)}</ul>
-        ) : <Empty>No activity recorded yet.</Empty>}
-      </Card>
+    <div className="tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <Section title="Activity" flush={!list.length}
+        description={`Admin and system changes to this business.${total !== null ? ` Showing ${shown.length} of ${total}.` : ""}`}
+        action={data.activity.length > 0 && <>
+          {(hidden > 0 || system) && <Button type="button" variant="ghost" size="sm" aria-pressed={system} onClick={() => setSystem(!system)}>
+            {system ? "Hide system records" : `Include system records (${hidden})`}</Button>}
+          {list.length > SHOWN && <Button type="button" variant="outline" size="sm" onClick={() => setAll(!all)}>{all ? "Show the newest 4" : more ? `Show the ${list.length} loaded` : `All activity (${list.length})`}</Button>}
+        </>}>
+        {list.length
+          ? <Timeline items={shown.map(item)} />
+          // the newest rows loaded are all system records; with older activity not loaded, never "only system records so far"
+          : hidden > 0 ? (more ? <EmptyBlock icon="history" title="No admin changes in the newest records">Only system records are among the newest loaded here. Include system records above to see them; older activity is in the audit log.</EmptyBlock>
+            : <EmptyBlock icon="history" title="Only system records so far">Include system records above to see them.</EmptyBlock>)
+          : <EmptyBlock icon="history" title="No activity recorded yet">Changes made by Zella Voice admins and the system show here, with what they were before and after.</EmptyBlock>}
+      </Section>
       {(Array.isArray(data.supportAccess) || supportUnavailable) && (
-        <Card title="Support access" description="Who opened this business, or revealed its contact details, and why.">
-          {supportUnavailable ? <Empty alert icon="error">Support access history didn't load. Reload the page to try again.</Empty> : support.length ? (
-            <ul className="op-list op-activity">{support.map((log) => <Row key={log.id} log={{ ...log, old_data: null }} />)}</ul>
-          ) : <Empty>No support access recorded. When an admin opens this business for support or shows its contact details, it appears here with their reason.</Empty>}
-        </Card>
+        <Section title="Support access" className="tw:self-start" flush={supportUnavailable}
+          description="Who opened this business, or revealed its contact details, and why.">
+          {supportUnavailable ? <BodyState state="error" title="Support access history didn't load" detail="Nothing was changed. Reload the page to try again." /> : support.length ? (
+            <Timeline items={support.map((log) => item({ ...log, old_data: null }))} />
+          ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No support access recorded. When an admin opens this business for support or shows its contact details, it appears here with their reason.</p>}
+        </Section>
       )}
     </div>
   );
