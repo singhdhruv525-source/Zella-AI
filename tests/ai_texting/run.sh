@@ -134,6 +134,8 @@ checks() {
   ENV=$(q "select public.zella_ai_text_claim(10)")
   I1=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'itemId'"); T1=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'claimToken'")
   t "both switches on and ready: claimed for the AI" "claimed " "$(ST $A)"
+  # the lease covers one text's worst case: 60 s for the AI, 30 s for the tool, 60 s for the AI again (CodeAnt on #851)
+  t "the claim lease is 4 minutes, longer than one text's 150 second worst case" "240" "$(q "select round(extract(epoch from claim_expires_at - claimed_at)) from public.ai_text_replies where id = '$I1'")"
   t "the envelope carries the text and the first name" "Wednesday at 10? Casey" "$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'inboundText'") $(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'customerFirstName'")"
   t "the envelope carries no phone number" f "$(q "select '$ENV' like '%5555550120%'")"
   # night texts (owner, 16 Dec 2026, D-314): the AI replies any time and is told whether the business is open
@@ -250,6 +252,14 @@ checks() {
   q "insert into public.platform_settings (key, value) values ('n8n_base_url', '\"https://n8n.example.test\"') on conflict (key) do update set value = excluded.value" > /dev/null
   t "nothing is called without the n8n secret (as every worker)" no_secret "$(q "select public.zella_dispatch_ai_text_replies()")"
   t "nothing is called while the n8n master switch is off" switched_off "$(q "begin; insert into public.platform_settings (key, value) values ('n8n_dispatch_enabled', 'false') on conflict (key) do update set value = excluded.value; select public.zella_dispatch_ai_text_replies(); rollback")"
+  # one worker run per waiting text, at most 10 at once, since each run claims one text (CodeAnt on #851). Inside a
+  # transaction that is rolled back: the test copy's net.http_post only records the request, nothing is sent.
+  if [ "$(q "select to_regclass('net.http_requests') is not null and to_regprocedure('vault.create_secret(text,text,text)') is not null")" = t ]; then
+    t "three texts due: three worker runs asked for" "called 3" "$(q "begin; select vault.create_secret('zt-secret', 'zella_n8n_secret');
+      update public.ai_text_replies set status = 'done', claim_token = null, claim_expires_at = null where status in ('pending', 'claimed');
+      update public.ai_text_replies set status = 'pending', due_at = now() - interval '1 minute' where id in (select id from public.ai_text_replies order by created_at limit 3);
+      select public.zella_dispatch_ai_text_replies(); select 'called ' || count(*) from net.http_requests where url like '%/ai-text-replies'; rollback")"
+  fi
   if [ "$(q "select to_regnamespace('cron') is not null")" = t ]; then
     t "the safety net job exists, switched off" f "$(q "select active from cron.job where jobname = 'zella_ai_text_replies'")"
   fi

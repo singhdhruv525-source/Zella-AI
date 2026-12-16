@@ -46,13 +46,13 @@ begin
     ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
     ('public.zella_ai_text_decide(uuid)', '6a1e15d49fe515bf2306b2acf7942ffa'),
     ('public.zella_ai_text_handover(uuid,text,text)', '8b9dc5670d9b971f95f159997f016db0'),
-    ('public.zella_ai_text_claim(integer)', '029de7e6883ae902e9dfe668bf08c811'),
+    ('public.zella_ai_text_claim(integer)', '1150f7c8326b6bf5ec78fab16a5e5a73'),
     ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'c4a5b624394b61adab3bedd31398f805'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', '0b71bfc1d404c9d2a8e656a6bfb26cb2'),
     ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5'),
     ('public.zella_ai_text_answers(uuid,uuid)', '9141514d019674dbdceb072f1f2efbcf'),
     ('public.zella_ai_text_keyword_trg()', '14f0727aaa5df2b6e2c61ef905931bb7'),
-    ('public.zella_dispatch_ai_text_replies()', '3d5335c33e81dd2f95f10b76cc005928'),
+    ('public.zella_dispatch_ai_text_replies()', 'e5f262bdb8f0f1a3002fbc82ff44fd13'),
     ('public.zella_kick_ai_text_replies()', '49cd497f6c04525f951f95348eeb41aa'),
     ('public.zella_ai_text_queue_check()', '7f92495a4c851195e1f42fbedc7fabe0')
   ) as v(signature, ours) loop

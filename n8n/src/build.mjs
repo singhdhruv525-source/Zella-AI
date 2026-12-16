@@ -1204,7 +1204,9 @@ const askAI = (name, pos) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, 
 });
 const aiTextReplies = wf('Zella Voice - AI Text Replies', [
   runTrigger('ai-text-replies'),
-  rpcNode('Claim texts', [240, 200], 'zella_ai_text_claim', '={{ JSON.stringify({ p_limit: 10 }) }}'),
+  // one text per run: its 4 minute lease covers the AI (60 s), a tool (30 s) and the AI again (60 s); the database
+  // starts one run per waiting text (zella_dispatch_ai_text_replies, CodeAnt on #851)
+  rpcNode('Claim texts', [240, 200], 'zella_ai_text_claim', '={{ JSON.stringify({ p_limit: 1 }) }}'),
   codeAll('Split texts', [480, 200], 'ai-text-split.js'),
   code('Plan reply', [720, 200], 'ai-text-plan.js'),
   ifBool('Has request', [960, 200], '={{ !!$json.request }}'),
