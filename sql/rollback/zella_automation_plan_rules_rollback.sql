@@ -27,21 +27,21 @@ begin
   end loop;
   -- the new functions: this file's version or gone
   for f in select * from (values
-      ('public.zella_automation_pack(uuid, text, text)', 'cb9933ef00c95fdd7986e2cedcc3dda9'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
-      ('public.zella_automation_plan_guard()', '02d155434eeefe8607f80878c5e79b94'), ('public.zella_setup_automation_plan(uuid, uuid)', '230048b3d00da11cb334b934001e5a91')) as x(sig, now) loop
+      ('public.zella_automation_pack(uuid, text, text)', 'ea1cf4e1b2bd03d4d0ffdcc8efebca94'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
+      ('public.zella_automation_plan_guard()', '326479922bab73fb9664a23a7db28bfc'), ('public.zella_setup_automation_plan(uuid, uuid)', '230048b3d00da11cb334b934001e5a91')) as x(sig, now) loop
     v_now := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     if v_now is not null and v_now <> f.now then
       raise exception 'ROLLBACK_DRIFT: % changed after zella_automation_plan_rules; nothing was undone', f.sig;
     end if;
   end loop;
   -- the plan trigger: while the file's guard is there, exactly the file's trigger (before insert, or an update of status,
-  -- name or trigger_type, for each row, always enabled), so a missing or changed one is drift too (CodeAnt on #846)
+  -- name, trigger_type or business_id, for each row, always enabled), so a missing or changed one is drift too (CodeAnt on #846)
   if to_regprocedure('public.zella_automation_plan_guard()') is not null and not exists (
        select 1 from pg_trigger t
         where t.tgname = 'zella_automation_plan_trg' and t.tgrelid = 'public.automations'::regclass and not t.tgisinternal
           and t.tgfoid = to_regprocedure('public.zella_automation_plan_guard()') and t.tgtype = 23 and t.tgenabled = 'O' and t.tgqual is null
           and (select array_agg(c.attname::text order by c.attname) from pg_attribute c where c.attrelid = t.tgrelid and c.attnum = any (t.tgattr))
-              = array['name', 'status', 'trigger_type']) then
+              = array['business_id', 'name', 'status', 'trigger_type']) then
     raise exception 'ROLLBACK_DRIFT: zella_automation_plan_trg is missing or changed after zella_automation_plan_rules; nothing was undone';
   end if;
   for f in select * from (values

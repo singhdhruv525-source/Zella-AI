@@ -2,6 +2,7 @@
 // the database's answer (contract v1), never from a price typed here.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { blockedLine, canSwitchOn, draftFrom, textingInput, textingTag, waitingFor } from "../src/wizard/aiTexting.js";
 
 const base = { offer: "included", enabled: false, bookingsByText: true, maxRepliesPerHour: 3, regulated: false, platformLive: false, textingReady: { registrationApproved: false, numberActive: false } };
@@ -43,4 +44,11 @@ test("the save sends only the three fields, only when something changed, and nev
   assert.equal(textingInput(core, { ...draftFrom(core), enabled: true }), null);
   assert.deepEqual(draftFrom({}), { enabled: false, bookingsByText: true, maxRepliesPerHour: 3 });
   assert.equal(draftFrom({ maxRepliesPerHour: 9 }).maxRepliesPerHour, 3);
+});
+
+// CodeAnt on #846 (CreateBusinessWizard.jsx:579): a retry that saves clears the earlier refusal too, so the card never
+// keeps saying it failed after the setting was saved
+test("a texting save that works clears the card's earlier refusal", () => {
+  const wizard = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+  assert.match(wizard, /aiTextingInfo\.current = await write\("setup_save_ai_texting", \{ businessId, input \}\);\s*setAiTexting\(null\);\s*setAiTextingRefused\(""\);/);
 });

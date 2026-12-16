@@ -49,7 +49,9 @@ export function sameStep(from, index, to) {
 // (business, owner, hours, team, receptionist, phone, automations), so a status names the journey order's next step
 // only where both orders agree. communications_setup is ambiguous: in the journey order it means Phone was saved (next:
 // AI receptionist); in the older order everything through Phone was (next: Automations). It names the earlier one,
-// "receptionist", so nothing is skipped. Any other status reopens at the first step.
+// "receptionist", so nothing is skipped. business_info names Plan: Plan comes right after Business (D-311) and its save
+// doesn't move the ladder, so the ladder can't say the plan is saved (the resume answer's planSaved can). Any other
+// status reopens at the first step.
 // a step chosen in one list of steps, found again by its key in the list shown now (Locations can come or go while a
 // question about unsaved changes is open); a step that went away gives the fallback
 export const stepIndexOf = (steps, key, fallback) => { const i = steps.findIndex((s) => s.key === key); return i >= 0 ? i : fallback; };
@@ -72,7 +74,7 @@ export function openingStep(steps, key, stepsKnown) {
 
 export const RESUME_AT = {
   started: "business",
-  business_info: "owner",
+  business_info: "plan",
   owner_setup: "integrations",
   industry_setup: "integrations",
   ai_setup: "integrations",

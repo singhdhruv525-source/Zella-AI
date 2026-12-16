@@ -3,9 +3,11 @@
 -- the plan"; the mock-up create-plan approved: "yes i apprrove the plan and pricing mockups").
 --   zella_plan_step_next_steps (new, read only): for each plan of the current price list, from the price list only:
 --     phone numbers included and an extra number's price, locations included and an extra location's price or that it
---     isn't offered, users (null when unlimited) and an extra user's price, AI voices, calls at once, automation runs,
---     call recordings (included and kept how long, a price, or not offered) and every automation pack (included, an add
---     on and its price, for the business's own industry, or not available). Nothing is typed in; nothing is changed.
+--     isn't offered, users (null when unlimited) and an extra user's price (each extra with the most a business may add,
+--     null when none is stated), AI voices, calls at once, automation runs (null, with automation_runs_unlimited, when
+--     unlimited), call recordings (included and kept how long, a price, or not offered) and every automation pack
+--     (included, an add on and its price, for the business's own industry, or not available). Nothing is typed in;
+--     nothing is changed.
 -- Who can call it: a signed in Zella Voice admin with billing.view, as zella_admin_plan_get (NOT_ALLOWED otherwise).
 -- A new function only: if one of this name exists and isn't this file's, VERSION_MISMATCH. Safe to run twice. Read
 -- committed, under the zella_schema_change lock. Needs the owner's approval (NN-4). Verify:
@@ -29,7 +31,7 @@ begin
   end loop;
   if to_regprocedure('public.zella_admin_can(text)') is null then raise exception 'VERSION_MISMATCH: zella_admin_can(text) is missing'; end if;
   if to_regprocedure('public.zella_plan_step_next_steps()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> '9f65115ef3496aa594a8897f9835040a' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> '200b6d5f06a98d201708e50e100518ca' then
     raise exception 'VERSION_MISMATCH: zella_plan_step_next_steps() exists and is not this file''s';
   end if;
 end $$;
@@ -48,7 +50,7 @@ begin
   return jsonb_build_object('catalog_version', v, 'plans', coalesce((
     select jsonb_object_agg(p.tier, jsonb_build_object(
       'phone_numbers', lim.phone_numbers, 'locations', lim.locations, 'users', lim.users, 'ai_voices', lim.ai_voices,
-      'concurrent_calls', lim.concurrent_calls, 'automation_runs', lim.automation_runs,
+      'concurrent_calls', lim.concurrent_calls, 'automation_runs', lim.automation_runs, 'automation_runs_unlimited', lim.runs_unlimited,
       'extra_phone_number', ad.number_, 'extra_location', ad.location_, 'extra_user', ad.user_,
       'recordings', jsonb_build_object('availability', ad.rec ->> 'availability', 'price_cents', ad.rec -> 'price_cents', 'retention_days', lim.retention),
       'packs', coalesce((
@@ -67,13 +69,14 @@ begin
              max(case when l.limit_key = 'users' and not l.unlimited then l.value end) as users,
              max(case when l.limit_key = 'ai_voices' then l.value end) as ai_voices,
              max(case when l.limit_key = 'concurrent_calls' then l.value end) as concurrent_calls,
-             max(case when l.limit_key = 'automation_runs' then l.value end) as automation_runs,
+             max(case when l.limit_key = 'automation_runs' and not l.unlimited then l.value end) as automation_runs,
+             coalesce(bool_or(l.limit_key = 'automation_runs' and l.unlimited), false) as runs_unlimited,
              max(case when l.limit_key = 'recording_retention_days' then l.value end) as retention
       from public.pricing_plan_limits l where l.catalog_version = v and l.plan_code = p.plan_code) lim
     cross join lateral (
-      select max(case when a.addon_code = 'extra_phone_number' then jsonb_build_object('availability', a.availability, 'price_cents', a.price_cents)::text end)::jsonb as number_,
-             max(case when a.addon_code = 'extra_location' then jsonb_build_object('availability', a.availability, 'price_cents', a.price_cents)::text end)::jsonb as location_,
-             max(case when a.addon_code = 'extra_user' then jsonb_build_object('availability', a.availability, 'price_cents', a.price_cents)::text end)::jsonb as user_,
+      select max(case when a.addon_code = 'extra_phone_number' then jsonb_build_object('availability', a.availability, 'price_cents', a.price_cents, 'max_quantity', a.max_quantity)::text end)::jsonb as number_,
+             max(case when a.addon_code = 'extra_location' then jsonb_build_object('availability', a.availability, 'price_cents', a.price_cents, 'max_quantity', a.max_quantity)::text end)::jsonb as location_,
+             max(case when a.addon_code = 'extra_user' then jsonb_build_object('availability', a.availability, 'price_cents', a.price_cents, 'max_quantity', a.max_quantity)::text end)::jsonb as user_,
              max(case when a.addon_code = 'call_recordings' then jsonb_build_object('availability', a.availability, 'price_cents', a.price_cents)::text end)::jsonb as rec
       from public.pricing_addon_plans a where a.catalog_version = v and a.plan_code = p.plan_code) ad
     where p.catalog_version = v), '{}'::jsonb));
@@ -82,7 +85,7 @@ revoke all on function public.zella_plan_step_next_steps() from public, anon;
 grant execute on function public.zella_plan_step_next_steps() to authenticated, service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> '9f65115ef3496aa594a8897f9835040a' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> '200b6d5f06a98d201708e50e100518ca' then
     raise exception 'VERSION_MISMATCH: zella_plan_step_next_steps() is not this file''s after applying it';
   end if;
 end $$;
