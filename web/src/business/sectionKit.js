@@ -296,6 +296,17 @@ const twelve = (hhmm) => {
   const h = Number(m[1]), min = m[2], ap = h >= 12 ? "PM" : "AM", h12 = h % 12 || 12;
   return min === "00" ? `${h12} ${ap}` : `${h12}:${min} ${ap}`;
 };
+// What callers get: the badge under the facts, from the status read. Only when a call was served. A last call on older
+// settings says the next call gets newer settings only when settings for the next call are ready (current_config_hash);
+// with none ready it says so, matching the "Not ready yet" fact, never a promise of newer settings.
+export function callersBadge(st) {
+  const last = st?.delivery?.last_served;
+  if (!last) return null;
+  if (last.is_current) return { tone: "success", text: "Calls get the current settings" };
+  return st.current_config_hash
+    ? { tone: "warning", text: "The next call gets newer settings" }
+    : { tone: "warning", text: "The next call isn't ready yet" };
+}
 // The opening hours the setup saved, in one sentence: days with the same hours run together ("Monday to Friday 8 AM to
 // 6 PM, Saturday 9 AM to 1 PM, Sunday closed"). Days with nothing saved are left out; nothing saved at all is "".
 export function hoursSentence(hours) {

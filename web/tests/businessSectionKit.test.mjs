@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  SECTION_CHECKS, callRows, connectionCards, connectionProblems, countWords, invitationGroups, listState, ownerInviteState, pagerView, sectionTodo, tabCounts, wentLive,
+  SECTION_CHECKS, callersBadge, callRows, connectionCards, connectionProblems, countWords, invitationGroups, listState, ownerInviteState, pagerView, sectionTodo, tabCounts, wentLive,
 } from "../src/business/sectionKit.js";
 import { headerView, tabRow } from "../src/business/header.js";
 import { DETAIL_TABS } from "../src/business/tabs.js";
@@ -283,6 +283,21 @@ test("AI receptionist tab: the kit's Settings layout, Edit in setup on each card
   assert.match(cards, /<Section id="bd-rc-callers"/);
   assert.match(cards, /navigate\("\/ai-phone\/receptionists"\)/);
   assert.doesNotMatch(cards + tab, /owner-secondary-button|owner-table|className="op-/);
+});
+
+test("What callers get: the badge never says newer settings when the next call isn't ready (no current settings)", () => {
+  // last call on older settings, current settings ready: the next call gets newer settings
+  assert.deepEqual(callersBadge({ current_config_hash: "h2", delivery: { last_served: { at: "x", is_current: false } } }), { tone: "warning", text: "The next call gets newer settings" });
+  // last call on older settings, nothing ready now: the same words as the "Not ready yet" fact, never "newer settings"
+  assert.deepEqual(callersBadge({ delivery: { last_served: { at: "x", is_current: false } } }), { tone: "warning", text: "The next call isn't ready yet" });
+  assert.deepEqual(callersBadge({ current_config_hash: null, delivery: { last_served: { at: "x", is_current: false } } }), { tone: "warning", text: "The next call isn't ready yet" });
+  // same settings as now
+  assert.deepEqual(callersBadge({ current_config_hash: "h1", delivery: { last_served: { at: "x", is_current: true } } }), { tone: "success", text: "Calls get the current settings" });
+  // no call served, or the status unknown: no badge
+  assert.equal(callersBadge({ current_config_hash: "h1" }), null);
+  assert.equal(callersBadge({}), null);
+  assert.equal(callersBadge(null), null);
+  assert.match(src("business/ReceptionistCards.jsx"), /const badge = statusOk \? callersBadge\(st\) : null;/);
 });
 
 // ---------------------------------------------------------------- Phone and integrations tab

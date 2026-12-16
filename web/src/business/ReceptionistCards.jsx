@@ -7,6 +7,7 @@ import { humanize } from "../copy/labels";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { BodyState, Facts, Section } from "./kit";
+import { callersBadge } from "./sectionKit.js";
 
 // a value that couldn't be read (null) is "Not available", never "No" (UX-1)
 const yesNo = (v) => (v === null || v === undefined ? "Not available" : v ? "Yes" : "No");
@@ -46,6 +47,7 @@ export function CallersGetCard({ deliveries }) {
   const unknown = "Not known right now";
   const last = st.delivery?.last_served;
   const counts = deliveries.counts;
+  const badge = statusOk ? callersBadge(st) : null;
   return (
     <Section id="bd-rc-callers" title="What callers get" description="The AI receptionist settings calls were last given, compared with what the next call gets now.">
       <Facts rows={[
@@ -55,7 +57,7 @@ export function CallersGetCard({ deliveries }) {
         ["Last time a call couldn't be served", !statusOk ? unknown : st.last_problem ? `${formatDateTime(st.last_problem.at)}: ${(st.last_problem.problems ?? []).map(humanize).join(", ") || "no reason given"}` : "Never"],
         [`Not ready in the last ${deliveries.lastDays} days`, counts ? String(counts.not_ready) : "Not known"],
       ]} />
-      {last && <div className="tw:mt-4">{last.is_current ? <StatusBadge tone="success">Calls get the current settings</StatusBadge> : <StatusBadge tone="warning">The next call gets newer settings</StatusBadge>}</div>}
+      {badge && <div className="tw:mt-4"><StatusBadge tone={badge.tone}>{badge.text}</StatusBadge></div>}
     </Section>
   );
 }
