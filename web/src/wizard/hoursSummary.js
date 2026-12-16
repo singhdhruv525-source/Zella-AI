@@ -69,3 +69,38 @@ export function problemRows(value, details = [], { showErrors = false, refused =
   if (refused && Number.isInteger(refused.service)) rows.add("services");
   return rows;
 }
+
+// The step's saved industry answers back into its controls: a select answer is saved as its words ("Both"), so it is
+// read back as its option's key ("both"); words no option has, and every other answer, stay as saved (CodeAnt on #852).
+export function detailsFromSaved(saved, fields) {
+  return Object.fromEntries((saved ?? []).map((d) => {
+    const field = (fields ?? []).find((f) => f.key === d.key);
+    if (field?.type !== "select") return [d.key, d.value];
+    const option = field.options.find(([k, word]) => k === d.value || word === d.value);
+    return [d.key, option ? option[0] : d.value];
+  }));
+}
+
+// a day's time range said apart from the others, for each time's own name: the first, then after each break
+export function rangeWords(day, i) {
+  const after = i === 0 ? "" : i === 1 ? " after the break" : " after the second break";
+  return [`${day} opens${after}`, `${day} closes${after}`];
+}
+
+// A select's choices: its options, and a saved answer none of them has (words from an older configuration), so the
+// select can show it and the next save keeps it (CodeAnt on #852).
+export function selectChoices(field, value) {
+  const options = field?.options ?? [];
+  if (typeof value !== "string" || value === "" || options.some(([k]) => k === value)) return options;
+  return [...options, [value, `${value} (saved earlier)`]];
+}
+
+// The step's industry answers as the save sends them: a select's key back to its words; a saved answer no option has
+// is sent as it was saved, never dropped; an empty answer is left out.
+export function detailsForSave(fields, values) {
+  return (fields ?? []).map((d) => {
+    const raw = values?.[d.key];
+    const value = d.type === "select" ? (d.options.find(([v]) => v === raw)?.[1] ?? (typeof raw === "string" ? raw : "")) : raw;
+    return { key: d.key, label: d.label, value: value === undefined || value === null ? "" : value };
+  }).filter((d) => d.value !== "");
+}

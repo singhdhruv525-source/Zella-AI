@@ -36,3 +36,12 @@
   which matched no row on the step (its row is the kind, titled "Win back quiet customers"); the save now names a
   standard one by its kind (`namedByKind`, index.ts; Deno test). The wizard's step count is no longer written as a
   number in PRODUCT (the rail shows the steps this business has).
+- **CodeAnt on #846 (16 Dec 2026, later review):** the plan rule now checks an automation that is on when it is moved
+  to another business (the trigger also fires on `business_id`; the "stays on" shortcut needs the same business), and
+  `zella_automation_pack` reads an automation's pack from the price list the business's plan was saved with (the
+  current one with no plan), the same list `zella_plan_includes_pack` reads, so a business on a superseded list is never
+  checked by the new list's packs. The suite now also runs `zella_apply_industry_defaults` on Core. A retry of the two
+  way AI texting save that works clears the earlier refusal; the Businesses list's guess for a draft with only Business
+  saved names Plan and pricing, not Owner. New md5s: the pack `ea1cf4e1b2bd03d4d0ffdcc8efebca94`, the guard
+  `326479922bab73fb9664a23a7db28bfc`. Isolated database (`tests/automation_plan_rules/run.sh`: the two new refusal and
+  older list checks failed before the fix), local web tests (two new, failed before the fix).

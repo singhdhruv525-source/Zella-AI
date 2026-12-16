@@ -7,10 +7,12 @@ const count = (v) => Number(v).toLocaleString("en-US");
 const isNum = (v) => Number.isFinite(Number(v)) && v !== null && v !== "";
 const price = (c) => moneyText(c, "USD").replace(/\.0+$/, "");
 const plural = (n, one, many) => `${count(n)} ${Number(n) === 1 ? one : many}`;
-// an extra one's terms: its price beside it (the owner's billing words, 4 Dec 2026: "/month" beside a price)
+// an extra one's terms: its price beside it (the owner's billing words, 4 Dec 2026: "/month" beside a price), and the
+// most a business may add when the price list states one (CodeAnt on #848: Core adds up to 2 more numbers)
 function extra(x, noun) {
   if (!x) return "";
-  if (x.availability === "price" && isNum(x.price_cents)) return Number(x.price_cents) === 0 ? ` More ${noun}: no charge.` : ` More ${noun}: ${price(x.price_cents)}/month each.`;
+  const most = isNum(x.max_quantity) && Number(x.max_quantity) > 0 ? `, up to ${count(x.max_quantity)} more` : "";
+  if (x.availability === "price" && isNum(x.price_cents)) return Number(x.price_cents) === 0 ? ` More ${noun}: no charge${most}.` : ` More ${noun}: ${price(x.price_cents)}/month each${most}.`;
   if (x.availability === "not_available") return ` No more ${noun} on this plan.`;
   return "";
 }
@@ -30,14 +32,22 @@ export function nextStepRows(plan) {
   if (plan.users === null) rows.push(["group", "Team", "Unlimited users."]);
   else if (isNum(plan.users)) rows.push(["group", "Team", `${plural(plan.users, "user", "users")}.${extra(plan.extra_user, "users")}`]);
   const packs = Array.isArray(plan.packs) ? plan.packs : [];
-  const has = packs.filter((p) => p.inclusion === "included" && !/^industry_/.test(p.code)).map((p) => p.name);
+  const industryPack = (p) => /^industry_/.test(p.code);
+  // "Every industry pack" only when every industry pack is included; when only some are, those are named (CodeAnt on #848)
+  const industries = packs.filter(industryPack);
+  const everyIndustry = industries.length > 0 && industries.every((p) => p.inclusion === "included");
+  const has = packs.filter((p) => p.inclusion === "included" && !(everyIndustry && industryPack(p))).map((p) => p.name);
   const add = packs.filter((p) => p.inclusion === "add_on" && isNum(p.price_cents)).map((p) => `${p.name} ${price(p.price_cents)}/month`);
+  // a pack this plan doesn't offer is said, never left out (AI call-back on Core and Nova; CodeAnt on #848)
+  const none = packs.filter((p) => p.inclusion === "not_available").map((p) => p.name);
   // the business's own industry pack; another industry's at the price list's price when it sets one (CodeAnt on #848)
-  const other = packs.find((p) => /^industry_/.test(p.code) && p.inclusion === "if_own_industry" && isNum(p.price_cents));
-  const industry = packs.some((p) => /^industry_/.test(p.code) && p.inclusion === "included") ? "Every industry pack."
+  const other = packs.find((p) => industryPack(p) && p.inclusion === "if_own_industry" && isNum(p.price_cents));
+  const industry = everyIndustry ? "Every industry pack."
     : packs.some((p) => p.inclusion === "if_own_industry") ? `The business's own industry pack${other ? `, another industry's pack ${price(other.price_cents)}/month` : ""}.` : "";
-  const auto = [isNum(plan.automation_runs) ? `Up to ${count(plan.automation_runs)} runs per month.` : "",
-    has.length ? `Included: ${has.join(", ")}.` : "", industry, add.length ? `Add-ons: ${add.join(", ")}.` : ""].filter(Boolean).join(" ");
+  const runs = plan.automation_runs_unlimited === true ? "Unlimited runs." : isNum(plan.automation_runs) ? `Up to ${count(plan.automation_runs)} runs per month.` : "";
+  const auto = [runs,
+    has.length ? `Included: ${has.join(", ")}.` : "", industry, add.length ? `Add-ons: ${add.join(", ")}.` : "",
+    none.length ? `Not on this plan: ${none.join(", ")}.` : ""].filter(Boolean).join(" ");
   if (auto) rows.push(["bolt", "Automations", auto]);
   return rows;
 }

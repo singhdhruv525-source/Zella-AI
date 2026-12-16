@@ -11,7 +11,7 @@ import { MISSING_TIMES, dayProblem } from "./hoursRanges.js";
 import { usTimeZones } from "./usPlaces.js";
 import { ClosedDays } from "./ClosedDays";
 import { useClosures } from "./useClosures.js";
-import { AHEAD_OPTIONS, BUFFER_OPTIONS, NOTICE_OPTIONS, aboutSummary, bookingSummary, closedSummary, problemRows, servicesSummary, timeOptions } from "./hoursSummary.js";
+import { AHEAD_OPTIONS, BUFFER_OPTIONS, NOTICE_OPTIONS, aboutSummary, bookingSummary, closedSummary, problemRows, selectChoices, servicesSummary, timeOptions, rangeWords } from "./hoursSummary.js";
 import { ARRIVAL_WINDOW_OPTIONS, LENGTH_OPTIONS } from "../onboardingConfig";
 import { Icon } from "@/Icon";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -79,9 +79,9 @@ function DayRow({ label, h, onChange, showErrors }) {
         <div className="tw:col-span-2 tw:flex tw:flex-col tw:gap-2 tw:sm:col-span-1">
           {ranges.map((r, i) => (
             <div key={i} className="tw:grid tw:grid-cols-[1fr_auto_1fr_2.75rem] tw:items-center tw:gap-2 tw:sm:flex">
-              <TimeSelect value={r.open} label={`${label} opens${i ? " after the break" : ""}`} onChange={(v) => setRange(i, { open: v })} />
+              <TimeSelect value={r.open} label={rangeWords(label, i)[0]} onChange={(v) => setRange(i, { open: v })} />
               <span className="tw:text-sm tw:text-muted-foreground">to</span>
-              <TimeSelect value={r.close} label={`${label} closes`} onChange={(v) => setRange(i, { close: v })} />
+              <TimeSelect value={r.close} label={rangeWords(label, i)[1]} onChange={(v) => setRange(i, { close: v })} />
               {i > 0 ? (
                 <Button type="button" variant="ghost" size="icon" aria-label={`Remove this ${label} break`}
                   onClick={() => onChange({ ...h, extra: extra.filter((_, j) => j !== i - 1) })}><Icon name="close" size="sm" /></Button>
@@ -119,7 +119,7 @@ function DetailControl({ field, value, onChange, id }) {
     return (
       <NativeSelect id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
         <NativeSelectOption value="">Not set</NativeSelectOption>
-        {field.options.map(([k, word]) => <NativeSelectOption key={k} value={k}>{word}</NativeSelectOption>)}
+        {selectChoices(field, value).map(([k, word]) => <NativeSelectOption key={k} value={k}>{word}</NativeSelectOption>)}
       </NativeSelect>
     );
   }
