@@ -152,3 +152,56 @@ test("switches come from the platform settings read, which has every switch; one
   const t = providerRow(telnyx, { checklist: checklist({ TELNYX_API_KEY: true }, { sms_live: true }) });
   assert.deepEqual(t.switches.map((x) => [x.key, x.on]), [["sms_live", true], ["number_orders_enabled", null]]);
 });
+
+import { usageFacts, workflowRows, historyWords, WORKFLOWS } from "../src/admin/providers.js";
+
+test("usage facts: Zella Voice's own counts for each service, in words; not installed and failed reads say so", () => {
+  const usage = {
+    numbers: { state: "ok", counts: { active: 2, paused: 1 } },
+    orders: { state: "ok", counts: { requested: 1, completed: 4, needs_check: 1 } },
+    registrations: { state: "ok", counts: { approved: 7, submitted: 1 } },
+    messagingProfiles: { state: "not_installed" },
+    calendars: { state: "ok", counts: { "google:active": 3, "microsoft:error": 1 } },
+    meta: { state: "failed" },
+    googleAds: { state: "ok", counts: { enabled: 2, off: 1 } },
+    stores: { state: "ok", counts: {} },
+  };
+  const t = Object.fromEntries(usageFacts("telnyx", usage));
+  assert.equal(t["Phone numbers"], "3: 2 active, 1 paused");
+  assert.equal(t["Number orders waiting"], "2");
+  assert.equal(t["Texting registrations"], "8: 7 approved, 1 submitted");
+  assert.equal(t["Messaging profiles"], "Not installed yet");
+  assert.equal(Object.fromEntries(usageFacts("google", usage))["Businesses' calendars"], "3 connected");
+  assert.equal(Object.fromEntries(usageFacts("microsoft", usage))["Businesses' calendars"], "0 connected, 1 with a problem");
+  assert.equal(Object.fromEntries(usageFacts("meta", usage))["Connected pages"], "Couldn't be read");
+  assert.equal(Object.fromEntries(usageFacts("google-ads", usage))["Lead form keys"], "2 on, 1 off");
+  assert.equal(Object.fromEntries(usageFacts("shopify", usage))["Connected stores"], "None yet");
+  assert.deepEqual(usageFacts("stripe", usage), []);
+  assert.deepEqual(usageFacts("telnyx", null).length > 0, true);
+  assert.equal(Object.fromEntries(usageFacts("telnyx", null))["Phone numbers"], "Not available");
+});
+
+test("n8n workflows: each service lists the workflows that call it, with n8n's own word for each", () => {
+  assert.ok(WORKFLOWS.anthropic.includes("Call Intelligence"));
+  assert.ok(WORKFLOWS.meta.includes("Meta Leads"));
+  const n8n = { configured: true, ok: true, workflows: [
+    { name: "Zella Voice - Call Intelligence", active: true, lastExecution: { status: "error", startedAt: "2026-12-16T09:00:00Z" } },
+    { name: "Zella Voice - Knowledge", active: false, lastExecution: null },
+  ] };
+  const rows = workflowRows("anthropic", n8n);
+  const ci = rows.find((r) => r.name === "Call Intelligence");
+  assert.equal(ci.state, "On, last run failed");
+  assert.equal(ci.tone, "warning");
+  assert.equal(rows.find((r) => r.name === "Knowledge").state, "Off");
+  assert.equal(rows.find((r) => r.name === "Review Replies").state, "Not in n8n");
+  assert.equal(workflowRows("anthropic", { configured: false })[0].state, "n8n's key isn't added");
+  assert.equal(workflowRows("anthropic", { configured: true, ok: false, error: "x" })[0].state, "n8n couldn't be read");
+  assert.equal(workflowRows("anthropic", null)[0].state, "Not available");
+  assert.deepEqual(workflowRows("stripe", n8n), []);
+});
+
+test("history words: an audit action in plain words, never its code", () => {
+  assert.equal(historyWords("telephony.number_order_requested"), "Number order requested");
+  assert.equal(historyWords("billing.payments_switch"), "Payments switch");
+  assert.equal(historyWords("platform.live_switch_on"), "Live switch on");
+});

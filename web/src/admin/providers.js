@@ -181,3 +181,90 @@ export function costWords(key, usage, { refused = false } = {}) {
 
 export const providerPath = (key) => (key ? `/providers/${key}` : "/providers");
 export const providerFromPath = (key) => PROVIDERS.find((p) => p.key === key) ?? null;
+
+// ---------- Zella Voice's own records for each service (provider_usage, counts only) ----------
+const STATUS_WORD = { needs_check: "to check", needs_reconnect: "need reconnecting", needs_attention: "need attention" };
+const word = (s) => STATUS_WORD[s] ?? String(s).replace(/_/g, " ");
+const total = (counts) => Object.values(counts).reduce((a, b) => a + b, 0);
+const byStatus = (c) => {
+  if (!c) return "Not available";
+  if (c.state === "not_installed") return "Not installed yet";
+  if (c.state !== "ok") return "Couldn't be read";
+  const n = total(c.counts);
+  if (!n) return "None yet";
+  const parts = Object.entries(c.counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v} ${word(k)}`);
+  return parts.length === 1 ? parts[0] : `${n}: ${parts.join(", ")}`;
+};
+const pick = (c, fn) => (!c ? "Not available" : c.state === "not_installed" ? "Not installed yet" : c.state !== "ok" ? "Couldn't be read" : fn(c.counts));
+const WAITING = ["requested", "approved", "placing", "needs_check"];
+const calendarWords = (provider) => (counts) => {
+  let on = 0, bad = 0;
+  for (const [k, v] of Object.entries(counts)) {
+    const [p, s] = k.split(":");
+    if (p !== provider) continue;
+    if (s === "active") on += v; else if (s === "error" || s === "disconnected") bad += v;
+  }
+  return `${on} connected${bad ? `, ${bad} with a problem` : ""}`;
+};
+
+// [label, words] rows for a service's page. An empty list when Zella Voice keeps no records of its own for it.
+export function usageFacts(key, usage) {
+  const u = usage ?? {};
+  switch (key) {
+    case "telnyx": return [
+      ["Phone numbers", byStatus(u.numbers)],
+      ["Number orders waiting", pick(u.orders, (c) => String(WAITING.reduce((a, s) => a + (c[s] ?? 0), 0)))],
+      ["Texting registrations", byStatus(u.registrations)],
+      ["Messaging profiles", byStatus(u.messagingProfiles)],
+      // the first daily spend limit a new profile gets (owner-provision-business/providers.ts FIRST_DAILY_LIMIT)
+      ["Daily spend limit", "$1.00 a day on each new messaging profile, until the plans set it"],
+    ];
+    case "google": return [["Businesses' calendars", pick(u.calendars, calendarWords("google"))]];
+    case "microsoft": return [["Businesses' calendars", pick(u.calendars, calendarWords("microsoft"))]];
+    case "meta": return [["Connected pages", byStatus(u.meta)]];
+    case "google-ads": return [["Lead form keys", pick(u.googleAds, (c) => (total(c) ? `${c.enabled ?? 0} on, ${c.off ?? 0} off` : "None yet"))]];
+    case "shopify": return [["Connected stores", byStatus(u.stores)]];
+    default: return [];
+  }
+}
+
+// ---------- the n8n workflows that call each service (n8n/workflows/*.json, by the addresses they call) ----------
+export const WORKFLOWS = {
+  telnyx: ["Follow up Texts", "SMS Sender", "Staff Texts", "Connection Tests"],
+  vapi: ["Call Reconciliation", "Outbound Calls", "Connection Tests"],
+  anthropic: ["Call Intelligence", "Knowledge", "Review Replies", "Spam Response"],
+  resend: ["Admin Alerts", "Email Sender", "Follow up Emails", "Inbound Email", "Owner Emails", "Connection Tests"],
+  google: ["Calendar Sync", "Email Sender", "Follow up Emails"],
+  microsoft: ["Calendar Sync", "Email Sender", "Follow up Emails"],
+  "google-business": ["Review Replies"],
+  meta: ["Meta Health", "Meta Leads", "Meta Sender", "Meta Webhook"],
+};
+// "Zella Voice - Follow-up Texts" -> "Follow up Texts" (the server's workflowLabel, n8n.ts)
+const label = (name) => String(name).replace(/^Zella(\s+Voice)?\s*[-:]\s*/i, "").replace(/[-‐–—]+/g, " ").replace(/\s+/g, " ").trim();
+
+export function workflowRows(key, n8n) {
+  const names = key === "n8n" ? null : WORKFLOWS[key];
+  if (!names) return [];
+  const one = (state) => [{ name: "n8n", state, tone: "neutral" }];
+  if (!n8n) return one("Not available");
+  if (n8n.configured === false) return one("n8n's key isn't added");
+  if (n8n.ok !== true) return one("n8n couldn't be read");
+  const found = new Map((Array.isArray(n8n.workflows) ? n8n.workflows : []).map((w) => [label(w.name), w]));
+  return names.map((name) => {
+    const w = found.get(name);
+    if (!w) return { name, state: "Not in n8n", tone: "neutral", at: null };
+    if (!w.active) return { name, state: "Off", tone: "neutral", at: w.lastExecution?.startedAt ?? null };
+    const s = w.lastExecution?.status;
+    if (s === "error" || s === "crashed") return { name, state: "On, last run failed", tone: "warning", at: w.lastExecution.startedAt ?? null };
+    if (!s) return { name, state: "On, no runs yet", tone: "success", at: null };
+    return { name, state: "On", tone: "success", at: w.lastExecution.startedAt ?? null };
+  });
+}
+
+// ---------- history (provider_history) ----------
+// "telephony.number_order_requested" -> "Number order requested"
+export function historyWords(action) {
+  const tail = String(action ?? "").split(".").slice(1).join(" ") || String(action ?? "");
+  const w = tail.replace(/_/g, " ").replace(/\s+/g, " ").trim();
+  return w ? w.charAt(0).toUpperCase() + w.slice(1) : "A change";
+}

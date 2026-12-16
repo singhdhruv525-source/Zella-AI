@@ -7,12 +7,16 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { type FetchLike, n8nStatus } from "./n8n.ts";
+import { providerHistory, providerUsage } from "./provider_usage.ts";
 
 type Json = Record<string, unknown>;
 
 export const OPS_PERMISSIONS: Record<string, string> = {
   go_live_checklist: "businesses.view",
   n8n_status: "businesses.view",
+  // the Providers page (provider_usage.ts): counts only, and each service's own changes from audit_logs
+  provider_usage: "businesses.view",
+  provider_history: "audit.view",
 };
 
 // Every server secret Zella Voice reads (Supabase secrets are project wide, so this function can see them all).
@@ -83,6 +87,8 @@ export function opsHandlers(admin: SupabaseClient, _fields: Json, env: (name: st
     go_live_checklist: goLiveChecklist,
     // n8n's own status per Zella Voice workflow; "configured: false" until the owner sets the key and address
     n8n_status: () => n8nStatus(env, fetchImpl),
+    provider_usage: () => providerUsage(admin),
+    provider_history: () => providerHistory(admin, _fields),
   };
   // reads only so far: nothing to audit
   const audited: Record<string, (result: Json) => unknown> = {};

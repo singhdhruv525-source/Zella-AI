@@ -17,7 +17,7 @@ import { rpc } from "./adminOps.jsx";
 import { useRead } from "./aiphone/useRead";
 import { navigate } from "../router";
 import { formatDateTime } from "../ownerFormat.js";
-import { costWords, providerFromPath, providerPath, providerRow, providerRows, providerSummary } from "./providers.js";
+import { costWords, historyWords, providerFromPath, providerPath, providerRow, providerRows, providerSummary, usageFacts, workflowRows } from "./providers.js";
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
 const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString(); };
@@ -27,10 +27,13 @@ function useProviderReads() {
   const health = useRead(() => rpc("zella_platform_health_summary"), []);
   const usage = useRead(() => callOwnerFunction("usage_summary", { from: monthStart() }), []);
   const settings = useRead(() => callOwnerFunction("platform_settings_list"), []);
+  // Zella Voice's own counts for each service (provider_usage) and n8n's view of its workflows (n8n_status)
+  const usageCounts = useRead(() => callOwnerFunction("provider_usage"), []);
+  const n8n = useRead(() => callOwnerFunction("n8n_status"), []);
   const reads = { checklist: checklist.data, health: health.data, healthFailed: !health.data && !health.loading, settings: settings.data };
   const loading = checklist.loading && !checklist.data;
-  const reload = () => { checklist.reload(); health.reload(); usage.reload(); settings.reload(); };
-  return { checklist, usage, reads, loading, reload };
+  const reload = () => { checklist.reload(); health.reload(); usage.reload(); settings.reload(); usageCounts.reload(); n8n.reload(); };
+  return { checklist, usage, usageCounts, n8n, reads, loading, reload };
 }
 
 function Tile({ label, value, loading }) {
@@ -56,8 +59,11 @@ function ReadFailed({ onRetry }) {
 }
 
 function ProviderList() {
-  const { checklist, usage, reads, loading, reload } = useProviderReads();
+  const { checklist, usage, usageCounts, reads, loading, reload } = useProviderReads();
   const rows = providerRows(reads);
+  // a service each business connects shows how many have, from Zella Voice's own records
+  const countLine = (r) => (r.kind === "business" || r.key === "google" || r.key === "microsoft" || r.key === "meta")
+    ? usageFacts(r.key, usageCounts.status === "loading" ? null : usageCounts.data).map(([k, v]) => `${k}: ${v}`)[0] ?? "" : "";
   const sum = providerSummary(rows);
   const failed = checklist.status === "failed" || checklist.status === "refused" || checklist.status === "not_installed";
   // the UI Kit's integrations list (List 8): a search over the names and what each does, and an empty state
@@ -107,6 +113,7 @@ function ProviderList() {
               <div className="tw:flex tw:w-56 tw:flex-col tw:items-start tw:gap-1">
                 {loading ? <Skeleton className="tw:h-5 tw:w-24" /> : <StatusBadge tone={r.tone}>{r.status}</StatusBadge>}
                 {!loading && r.needs && <span className="tw:text-sm tw:text-muted-foreground">{r.needs}</span>}
+                {!loading && countLine(r) && <span className="tw:text-sm tw:text-muted-foreground">{countLine(r)}</span>}
               </div>
               <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" aria-label={`Open ${r.name}`} onClick={() => navigate(providerPath(r.key))}>Open</Button>
             </li>
@@ -130,8 +137,42 @@ function Facts({ rows }) {
   );
 }
 
+function History({ p }) {
+  const h = useRead(() => callOwnerFunction("provider_history", { provider: p.key }), [p.key]);
+  return (
+    <Card>
+      <CardHeader><H2>History</H2><CardDescription>What changed for {p.name} in Zella Voice, and who did it. Everything is in Audit logs.</CardDescription></CardHeader>
+      <CardContent className="tw:flex tw:flex-col tw:divide-y tw:text-sm">
+        {h.status === "loading" ? <Skeleton className="tw:h-10 tw:w-full" />
+          : h.status === "refused" ? <p className="tw:m-0 tw:text-muted-foreground">History needs the Audit logs permission.</p>
+          : !h.data ? <p className="tw:m-0 tw:text-muted-foreground">History couldn't be read just now. Nothing was changed.</p>
+          : h.data.tracked === false ? <p className="tw:m-0 tw:text-muted-foreground">Zella Voice doesn't record changes for {p.name}: it's set up outside Zella Voice.</p>
+          : h.data.rows.length === 0 ? <p className="tw:m-0 tw:text-muted-foreground">Nothing has changed yet.</p>
+          : h.data.rows.map((r) => (
+            <div key={r.id} className="tw:flex tw:flex-col tw:gap-x-4 tw:gap-y-0.5 tw:py-2 tw:first:pt-0 tw:sm:flex-row tw:sm:items-baseline">
+              <span className="tw:text-muted-foreground tw:sm:w-44 tw:sm:shrink-0">{formatDateTime(r.created_at)}</span>
+              <span className="tw:min-w-0 tw:sm:flex-1">{historyWords(r.action)}</span>
+              <span className="tw:min-w-0 tw:text-muted-foreground tw:[overflow-wrap:anywhere]">{r.actor ?? (r.system ? "Zella Voice" : "An admin no longer listed")}</span>
+            </div>
+          ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function n8nSummary(n8n) {
+  if (!n8n) return "Not available";
+  if (n8n.configured === false) return "n8n's key isn't added, so Zella Voice can't read its workflows";
+  if (n8n.ok !== true) return "n8n couldn't be read just now";
+  const w = Array.isArray(n8n.workflows) ? n8n.workflows : [];
+  const on = w.filter((x) => x.active).length, failed = w.filter((x) => x.active && ["error", "crashed"].includes(x.lastExecution?.status)).length;
+  return `${w.length} workflows: ${on} on, ${w.length - on} off${failed ? `, ${failed} whose last run failed` : ""}`;
+}
+
 function ProviderDetail({ p }) {
-  const { checklist, usage, reads, loading, reload } = useProviderReads();
+  const { checklist, usage, usageCounts, n8n, reads, loading, reload } = useProviderReads();
+  const facts = usageFacts(p.key, usageCounts.status === "loading" ? null : usageCounts.data);
+  const flows = workflowRows(p.key, n8n.status === "loading" ? null : n8n.data);
   const r = providerRow(p, reads);
   const failed = checklist.status === "failed" || checklist.status === "refused" || checklist.status === "not_installed";
   const keyTone = { Added: "success", "Not added": "neutral", "Not known": "neutral" };
@@ -159,7 +200,8 @@ function ProviderDetail({ p }) {
       {!loading && r.needs && r.needsYou && (
         <Alert><Icon name="warning" size="sm" /><AlertTitle>Needs you</AlertTitle><AlertDescription>{r.needs}.</AlertDescription></Alert>
       )}
-      <div className="tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
         <Card>
           <CardHeader><H2>What the dashboard controls</H2><CardDescription>Each opens the page where it's changed. Every change there is recorded in Audit logs.</CardDescription></CardHeader>
           <CardContent className="tw:flex tw:flex-col tw:divide-y">
@@ -171,6 +213,25 @@ function ProviderDetail({ p }) {
             ))}
           </CardContent>
         </Card>
+        {(flows.length > 0 || p.key === "n8n") && (
+          <Card>
+            <CardHeader><H2>n8n workflows</H2><CardDescription>{p.key === "n8n" ? "Read from n8n itself." : `The background workflows that use ${p.name}, as n8n reports them.`}</CardDescription></CardHeader>
+            <CardContent className="tw:flex tw:flex-col tw:divide-y tw:text-sm">
+              {p.key === "n8n" ? <p className="tw:m-0">{n8n.status === "loading" ? "Loading" : n8nSummary(n8n.data)}</p>
+                : flows.map((f) => (
+                  <div key={f.name} className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:py-2 tw:first:pt-0">
+                    <span>{f.name}</span>
+                    <span className="tw:flex tw:items-center tw:gap-2">
+                      {f.at && <span className="tw:text-muted-foreground">{formatDateTime(f.at)}</span>}
+                      <StatusBadge tone={f.tone}>{n8n.status === "loading" ? "Loading" : f.state}</StatusBadge>
+                    </span>
+                  </div>
+                ))}
+            </CardContent>
+          </Card>
+        )}
+        <History p={p} />
+        </div>
         <div className="tw:flex tw:flex-col tw:gap-4">
           <Card>
             <CardHeader><H2>Connection</H2><CardDescription>Keys are never shown, only whether they're added.</CardDescription></CardHeader>
@@ -190,6 +251,12 @@ function ProviderDetail({ p }) {
               <CardContent>
                 <Facts rows={r.switches.map((s) => [s.label, loading ? "Loading" : s.on === null ? "Not known" : s.on ? "On" : "Off"])} />
               </CardContent>
+            </Card>
+          )}
+          {facts.length > 0 && (
+            <Card>
+              <CardHeader><H2>In Zella Voice</H2><CardDescription>Counted from Zella Voice's own records.</CardDescription></CardHeader>
+              <CardContent><Facts rows={facts.map(([k, v]) => [k, usageCounts.status === "loading" ? "Loading" : v])} /></CardContent>
             </Card>
           )}
           <Card>
