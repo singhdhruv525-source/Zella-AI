@@ -27,6 +27,7 @@ import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTextInbox } from "./KitTextInbox.jsx";
+import { CrmFrame } from "./CrmFrame.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -327,7 +328,7 @@ function Settings() {
 }
 
 const PAGES = {
-  "crm-text-inbox": { crumbs: ["Example Salon", "Inbox"], body: KitTextInbox, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "crm-text-inbox": { body: KitTextInbox, crm: "inbox" },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
@@ -343,6 +344,8 @@ export default function MockupsPage() {
   const key = window.location.pathname.split("/")[3] || "overview";
   const p = PAGES[key] ?? PAGES.overview;
   const Body = p.body;
+  // a CRM page (the business's own app): the CRM's frame, sidebar and look, not the admin dashboard's
+  if (p.crm) return <CrmFrame current={p.crm}><Body /></CrmFrame>;
   return (
     <div className="owner-app">
       <AppShell nav={p.nav(p.current)} current={p.current} brand={<Brand withAction={p.action} />} footer={p.footer} header={<TopBar crumbs={p.crumbs} />}>
