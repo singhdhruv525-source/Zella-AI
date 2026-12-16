@@ -1,0 +1,4 @@
+# Each business's own Telnyx messaging profile, made from the admin dashboard (owner, 14 Dec 2026, D-293). New table and
+# functions only; nothing calls Telnyx until number orders are on and an admin makes a profile.
+sql: sql/zella_messaging_profiles.sql
+after: zella_number_orders

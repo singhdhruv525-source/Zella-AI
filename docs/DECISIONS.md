@@ -290,10 +290,12 @@ Not found (no record anywhere).
 | [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
 | [D-290](#d-290) | 13 Dec 2026 | Decided (built, switched off, not applied) | Only the business owner changes the plan, in the web CRM or by phone after a code check; upgrades start when paid (the provider's prorated amount, no setup fee difference); downgrades from the period end, cancellable; a plan version is written only when it takes effect | `claude/owner-plan-change`: `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`; `docs/PAYMENTS_ARCHITECTURE.md` §6.6b; `docs/ARCHITECTURE.md` §17.1b |
 | [D-292](#d-292) | 14 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | The admin dashboard never shows a customer's phone number, not even its last 4 digits; support still searches by them | owner |
+| [D-293](#d-293) | 14 Dec 2026 | Decided (being built: #820 to #822 and this one) | Outside services are run from the admin dashboard: numbers picked, approved by the other owner in a popup, bought and assigned there; each business has its own Telnyx messaging profile; the Telnyx daily spend cap follows the plans; texting registration built alongside; Cartesia per business voice and usage | `sql/zella_number_order_assign.sql`, `sql/zella_messaging_profiles.sql`, `web/src/wizard/NumberOrderPanel.jsx`, `web/src/admin/ApprovalPopup.jsx` |
 | [D-305](#d-305) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
 | [D-308](#d-308) | 15 Dec 2026 | Decided (built, not applied) | Create Business, the team step: one database rule for every writer of a team member (a name, a role, a US phone, an email), named refusals, and a save that switches off only members the screen loaded | `sql/zella_team_save_rules.sql` (PR #840) |
 | [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
+| [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
 
 ## Each decision
@@ -1618,6 +1620,25 @@ unchanged. Built in `sql/zella_admin_no_caller_numbers.sql` (built, not applied)
 `owner-provision-business` (`revealContacts`). Open: audit and activity summaries can hold a contact field changed by
 a person (thread on #816); they follow this rule in a follow-up.
 
+### D-293
+
+**Outside services are run from the admin dashboard** (owner, 14 Dec 2026). The owner's words: "everything for what we are
+using external software we should be able to control from our dashboard"; "everything should be built from the admin
+dashboard"; "so I don't need to open Telnyx, everything should be approved from the admin dashboard".
+- **Numbers.** Create Business and the business's Phone tab pick a free number in the area code and ask to buy it; the
+  other Zella Voice owner approves (a popup on any admin page: "other owner should get the popup to approve"); the
+  number is bought at Telnyx, added to Vapi and assigned to the business without a step by hand.
+- **Texting.** Each business has its own Telnyx messaging profile made by the dashboard ("yes obviously that's how it
+  should work"), because Telnyx keeps opt-outs per profile and a STOP to one business must never block another (NN-8).
+  The Telnyx daily spend cap follows the plans, raised only with the owner's approval ("obviously yes"; the per text
+  price and margin are the owner's to set). Texting registration (10DLC) is submitted and tracked from the dashboard,
+  built alongside ("no, later, do it alongside").
+- **Cartesia.** Each business keeps its own voice, and its Cartesia use and cost are counted per business, through one
+  Cartesia account ("yes 1 and 2").
+- **Outside the dashboard, only** creating each service's account and first key (entered in Supabase by the owner),
+  and what needs the owner's own signature or card at the service.
+_(14 Dec 2026; Decided; rules: BIZ-3, NN-3, NN-8, COM-11, ARC-8, DEC-1, SEC-1)_
+
 ### D-294
 
 **Call recording and transcripts follow the plan, with the opening the owner approved (owner, 14 Dec 2026).** Counsel
@@ -1912,6 +1933,21 @@ record (`_shared/vapi-call-events.js` planCallCost); a call whose report was los
 in `sql/zella_call_costs.sql` (PR #824; built, not applied or deployed). _(14 Dec 2026; Decided; rules: CST-1, CST-3,
 TEN-1, TEN-3, TEN-5, DB-11; built, not applied)_
 
+### D-312
+
+**Messaging profiles, what comes next** (owner, 16 Dec 2026, yes to the four points put to them on #823). Today a bought
+number goes on its business's messaging profile only after it is assigned, by "Put numbers on the profile" on the Texting
+card; assigning and moving a number never call Telnyx (`docs/memory.d/2026-12-15-messaging-profile-numbers.md`).
+1. **On assign.** Assigning a number to a business puts it on that business's own messaging profile at once, when the
+   profile is ready; any problem leaves it for "Put numbers on the profile" and never undoes the assignment.
+2. **On move.** A number that moves to another business is put on the new business's profile, so it never stays on the
+   old business's profile, where a STOP would be kept for the wrong business (`NN-8`).
+3. **Each number's own state.** Which profile each number is on is kept per number and checked against Telnyx, so a
+   number that left and came back is never counted as on the profile from an old entry.
+4. **PRODUCT.md now.** The Texting card and messaging profiles are described in `docs/PRODUCT.md` in #823.
+
+Point 4 is in #823. Points 1 to 3 are a separate follow-up pull request, not built yet.
+_(16 Dec 2026; Decided; rules: NN-8, COM-7, COM-11, ARC-11; 4 in #823, 1 to 3 not built)_
 ### D-313
 
 **Two way AI texting in the price list (owner, 15 Dec 2026).** Owner's words: "combine the price list" (one price list
