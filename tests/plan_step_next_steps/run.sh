@@ -5,7 +5,8 @@
 #   - before the file, there is no read of what each plan sets for the later steps (must fail);
 #   - after it, the read gives each plan's numbers, locations, users, AI voices, recordings and packs exactly from the
 #     current price list (v11): Core's recordings and Win back pack are priced, Nova keeps recordings 30 days, Apex has
-#     unlimited users and AI call back, Core can't add a location;
+#     unlimited users and AI call back, Core can't add a location and adds at most 2 numbers; unlimited automation runs
+#     are said, never left out;
 #   - only a signed in admin with billing.view may read it (NOT_ALLOWED for one without, and for anyone signed out);
 #   - a price list change shows at once (nothing is copied); with no current price list it says so;
 #   - applies twice; a function of the same name that isn't this file's is refused (VERSION_MISMATCH); the rollback
@@ -52,6 +53,9 @@ chk "Nova: recordings included, kept 30 days; Win back included" \
   "$(j '{plans,nova,recordings,availability}') $(j '{plans,nova,recordings,retention_days}') $(as 1 "select p ->> 'inclusion' from jsonb_array_elements(($R) #> '{plans,nova,packs}') p where p ->> 'code' = 'win_back_recall'")" "included 30 included"
 chk "Apex: 3 numbers, 3 locations, unlimited users (null), 12 voices, AI call back included" \
   "$(j '{plans,apex,phone_numbers}') $(j '{plans,apex,locations}') $(as 1 "select coalesce(($R) #>> '{plans,apex,users}', 'null')") $(j '{plans,apex,ai_voices}') $(as 1 "select p ->> 'inclusion' from jsonb_array_elements(($R) #> '{plans,apex,packs}') p where p ->> 'code' = 'ai_call_back'")" "3 3 null 12 included"
+# CodeAnt on #848 (sql:74-76): an extra's most a business may add comes with its price (Core: up to 2 more numbers)
+chk "Core: an extra number is \$15, up to 2 more; Custom's has no stated most" \
+  "$(j '{plans,core,extra_phone_number,max_quantity}') $(as 1 "select coalesce(($R) #>> '{plans,custom,extra_phone_number,max_quantity}', 'null')")" "2 null"
 chk "Custom: recordings kept 365 days" "$(j '{plans,custom,recordings,retention_days}')" "365"
 chk "an industry pack on Nova is for the business's own industry, \$19 otherwise" \
   "$(as 1 "select (p ->> 'inclusion') || ':' || (p ->> 'price_cents') from jsonb_array_elements(($R) #> '{plans,nova,packs}') p where p ->> 'code' = 'industry_events'")" "if_own_industry:1900"
@@ -60,6 +64,11 @@ chk "signed out: refused (no execute right)" "$(as "" "$R")" "permission"
 q "set session_replication_role = replica; update public.pricing_plan_limits set value = 7 where catalog_version = 'v11' and plan_code = 'plan_core' and limit_key = 'ai_voices'" > /dev/null
 chk "a price list change shows at once" "$(j '{plans,core,ai_voices}')" "7"
 q "set session_replication_role = replica; update public.pricing_plan_limits set value = 2 where catalog_version = 'v11' and plan_code = 'plan_core' and limit_key = 'ai_voices'" > /dev/null
+# CodeAnt on #848 (sql:70): a plan whose automation runs are unlimited says so, never a missing allowance
+chk "limited automation runs aren't unlimited" "$(j '{plans,core,automation_runs_unlimited}')" "false"
+q "set session_replication_role = replica; update public.pricing_plan_limits set value = null, unlimited = true where catalog_version = 'v11' and plan_code = 'plan_apex' and limit_key = 'automation_runs'" > /dev/null
+chk "unlimited automation runs say so" "$(as 1 "select coalesce(($R) #>> '{plans,apex,automation_runs}', 'null')") $(j '{plans,apex,automation_runs_unlimited}')" "null true"
+q "set session_replication_role = replica; update public.pricing_plan_limits set value = 6000, unlimited = false where catalog_version = 'v11' and plan_code = 'plan_apex' and limit_key = 'automation_runs'" > /dev/null
 q "set session_replication_role = replica; update public.pricing_catalog_versions set is_current = false, status = 'superseded', superseded_at = now() where version = 'v11'" > /dev/null
 chk "no current price list: says so" "$(as 1 "select ($R)::text")" '{"plans": {}, "catalog_version": null}'
 q "set session_replication_role = replica; update public.pricing_catalog_versions set is_current = true, status = 'published', superseded_at = null where version = 'v11'" > /dev/null

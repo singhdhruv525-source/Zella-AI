@@ -74,3 +74,18 @@ test("the kit's switch and link button have a 44px touch area", () => {
   const css = readFileSync(new URL("../src/styles/components.css", import.meta.url), "utf8");
   assert.match(css, /:is\(\.wiz, \.ps\) :is\(\[data-slot="switch"\], \[data-slot="button"\]\[data-variant="link"\]\)::after \{[^}]*min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
 });
+
+// CodeAnt on #848 (sql:74-76): the most a business may add is said beside an extra's price, so the row never promises
+// more than the add-on rules take (Core: up to 2 more numbers)
+test("an extra's most a business may add is said beside its price", () => {
+  const r = rows({ ...CORE, extra_phone_number: { availability: "price", price_cents: 1500, max_quantity: 2 }, extra_user: { availability: "price", price_cents: 1500, max_quantity: 1 } });
+  assert.equal(r["Phone number"], "1 number included. More numbers: $15/month each, up to 2 more.");
+  assert.equal(r.Team, "2 users. More users: $15/month each, up to 1 more.");
+  assert.equal(rows(CORE)["Phone number"], "1 number included. More numbers: $15/month each.", "no stated most: none said");
+});
+
+// CodeAnt on #848 (sql:70): a plan with unlimited automation runs says so
+test("unlimited automation runs are said, never left out", () => {
+  assert.equal(rows({ ...APEX, automation_runs: null, automation_runs_unlimited: true }).Automations,
+    "Unlimited runs. Included: Essentials, AI call-back. Every industry pack.");
+});
