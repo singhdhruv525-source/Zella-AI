@@ -1,8 +1,8 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 16 Dec 2026 after the two callback files (zella_one_callback_per_transfer
-# and zella_emergency_callback_late_failure, after deploy batch 4): 256 groups, 7,142 items; md5 of the lines below (each
-# followed by a newline) 67fbb368bfa95902be9821b898e72df1, the same read only on production and on an isolated build with
-# the same files applied. It covers functions, columns, triggers, policies and indexes, not grants.
+# the first 8 characters of its hash. Captured 16 Dec 2026 after zella_money_dates and zella_business_email_dates
+# (after the two callback files): 256 groups, 7,143 items; md5 of the lines below (each followed by a newline)
+# 01a3e6ecb815dbccba636865377c360b, the same read only on production and on an isolated build with the same files
+# applied. It covers functions, columns, triggers, policies and indexes, not grants.
 # Refresh it read only after every production apply, in the same pull request that appends to sql/MANIFEST.
 00 e5f1ce17
 01 396d7b3a
@@ -15,10 +15,10 @@
 08 27c6bbbf
 09 d0abbffc
 0a b2d8bb2d
-0b cb25d444
+0b 3202312e
 0c 3d5ad0d8
 0d 96fbc3cb
-0e 091ee6c5
+0e b52df18a
 0f 80db0d98
 10 fa476cc1
 11 9573f9ec
@@ -39,8 +39,8 @@
 20 646f39bd
 21 1c6c7170
 22 22c5c0aa
-23 87e8bc80
-24 84adff82
+23 64b5cd8a
+24 072d4fe7
 25 1a332a7c
 26 efa631b0
 27 37a4f26e
@@ -82,10 +82,10 @@
 4b 16a39fd6
 4c 8fbce55a
 4d a4068408
-4e 5e5151ee
+4e 9f2d5758
 4f 6d538436
 50 81b9f2ac
-51 27757037
+51 ed922793
 52 649abe83
 53 dbf158ba
 54 333d6f74
@@ -120,7 +120,7 @@
 71 f6f36b2a
 72 3af2eed3
 73 9d741c39
-74 343643f4
+74 6ed50482
 75 c4f975d0
 76 2cf74d17
 77 b53dbe50
@@ -150,7 +150,7 @@
 8f da4880e7
 90 0b78d2a9
 91 cde3c485
-92 286e92a5
+92 03264327
 93 fae8c648
 94 67968484
 95 afa15fa1
@@ -188,7 +188,7 @@ b4 05af87f2
 b5 9d054c37
 b6 f63ba94e
 b7 84386e0c
-b8 1f8a8ef4
+b8 b8b810f7
 b9 220a758d
 ba bc88fa74
 bb 19013de6
@@ -218,7 +218,7 @@ d2 e6543ad9
 d3 c681f3a6
 d4 4983a82e
 d5 0fd7fe7e
-d6 adb0670b
+d6 99458967
 d7 c72ab219
 d8 95a17cf9
 d9 9e3c7366
@@ -233,13 +233,13 @@ e1 be5fc5ef
 e2 1953da89
 e3 902a618b
 e4 51e231eb
-e5 781417cd
-e6 6e71ae71
+e5 e710f5e1
+e6 2afe8842
 e7 36fb1360
 e8 685ffe7e
 e9 e8fd76e7
 ea 57a4e295
-eb 5ff9f401
+eb 2fcc74ec
 ec 4b8bcab0
 ed 0b865a68
 ee e51eecce

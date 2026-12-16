@@ -327,3 +327,5 @@ zella_owner_continue_plan_ended          # 16 Dec 2026, migration log 2026121608
 zella_hours_ranges                       # 16 Dec 2026, migration log 20261216084032 (owner approved, batch 4)
 zella_one_callback_per_transfer          # 16 Dec 2026, migration log 20261216085958 (owner approved, callbacks)
 zella_emergency_callback_late_failure    # 16 Dec 2026, migration log 20261216091745 (owner approved, callbacks)
+zella_money_dates                        # 16 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, dates)
+zella_business_email_dates               # 16 Dec 2026, migration log 20261216111706 (owner approved, dates)

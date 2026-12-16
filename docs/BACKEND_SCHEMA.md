@@ -20,7 +20,7 @@ It reads the catalog only, never rows.
 | Row security policies | 511 |
 | Columns | 3282 |
 | Views | 3 |
-| Functions | 1817 (1639 security definer, 15 callable by `anon`) |
+| Functions | 1818 (1640 security definer, 15 callable by `anon`) |
 
 Rules every table follows:
 
@@ -7457,7 +7457,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_audit_admin_incident_trg()` | trigger | yes | server only |
 | `zella_audit_privileged()` | trigger | yes | server only |
 
-### `zella_auto_*` (5)
+### `zella_auto_*` (6)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -7466,6 +7466,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_auto_reload_cap_max(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_auto_reload_cap_max_for(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_auto_reload_save(p_business_id uuid, p_resource text, p_enabled boolean, p_threshold integer, p_pack_code text, p_monthly_cap_cents bigint)` | jsonb | yes | signed in |
+| `zella_auto_reload_spent(p_business uuid, p_at timestamp with time zone)`<br>What auto reload spent in the business's own calendar month (the monthly cap). | bigint | yes | server only |
 
 ### `zella_b3_*` (3)
 
