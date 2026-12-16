@@ -51,7 +51,7 @@ test("Review says a rejected document is rejected, not waiting for review", asyn
   assert.equal(documentState([doc("pending_review"), doc("rejected")]), "rejected");
   const review = readFileSync(new URL("../src/wizard/ReviewStep.jsx", import.meta.url), "utf8");
   assert.match(review, /const \{ documents: docState \} = reviewRows\(/);
-  assert.match(review, /docState === "rejected" && <> A document was <strong>rejected<\/strong>: upload a new one on the Owner step\.<\/>/);
-  assert.match(review, /docState === "waiting" && <> The documents stay <strong>waiting for review<\/strong> until an admin marks them verified\.<\/>/);
+  assert.match(review, /docState === "rejected" && <>A document was <strong>rejected<\/strong>: upload a new one on the Owner step\. <\/>/);
+  assert.match(review, /docState === "waiting" && <>The documents stay <strong>waiting for review<\/strong> until an admin marks them verified\. <\/>/);
   assert.doesNotMatch(review, /!verified &&/);
 });

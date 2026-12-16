@@ -252,7 +252,9 @@ test("the builder has the steps across the top, the live preview behind Preview 
   // Save and exit moved to the slim header as a secondary button
   assert.match(wiz, /className="owner-secondary-button" disabled=\{saving\} onClick=\{\(\) => run\(\(\) => onClose\(true\)\)\}>\s*Save and exit/);
   const footer = wiz.slice(wiz.indexOf('<div className="wiz-footer"'));
-  assert.equal((footer.match(/owner-primary-button/g) ?? []).length, 2, "Finish or Save and continue, one at a time");
+  // Finish moved into Review's Finish card (owner, 16 Dec 2026, layout A): the footer's one primary action is Save and continue
+  assert.equal((footer.match(/owner-primary-button/g) ?? []).length, 1, "Save and continue only");
+  assert.match(footer, /\{isLast \? null : /);
 });
 
 test("a draft that didn't load shows an error with Try again, never an empty form", () => {
@@ -283,9 +285,11 @@ test("a save error sits by the action, takes focus, keeps the unsaved notice and
 test("Finish shows why it is disabled, beside it", () => {
   const wiz = src("CreateBusinessWizard.jsx");
   assert.match(wiz, /const blockers = finishBlockers\(/);
-  assert.match(wiz, /<ul className="wiz-blockers" id="wiz-finish-why">/);
-  assert.match(wiz, /aria-describedby=\{blockers\.length \? "wiz-finish-why" : undefined\}/);
-  assert.match(wiz, /disabled=\{saving \|\| blockers\.length > 0\}/);
+  // in Review's Finish card (layout A): the list beside the button, which describes it while blocked
+  assert.match(wiz, /local=\{blockers\} onFinish=\{finish\} finishing=\{saving\}/);
+  const review = src("wizard/ReviewStep.jsx");
+  assert.match(review, /<ul id="wiz-finish-why"/);
+  assert.match(review, /disabled=\{finishing \|\| blocked\} aria-describedby=\{blocked \? "wiz-finish-why" : undefined\}/);
 });
 
 test("Review reads the same agreed rows as the rail, and not yet is grey", () => {
@@ -295,7 +299,7 @@ test("Review reads the same agreed rows as the rail, and not yet is grey", () =>
   assert.match(data, /const rejected = docs\.some\(\(d\) => d\.doc\?\.status === "rejected"\);/, "a rejected document failed");
   assert.match(data, /title: "Verification documents", ok: !rejected, required: false,\s+failed: rejected,/, "a rejected document failed");
   assert.match(data, /failed: setup\.planStatus\?\.state === "error"/, "a plan that couldn't be checked failed");
-  assert.match(review, /\{blocking\.length \? `\$\{blocking\.length\} to do` : "Ready to finish"\}/);
+  assert.match(review, /blocked \? `\$\{items\.length\} to do before finishing` : "Ready to finish"/);
   const css = src("CreateBusinessWizard.css");
   assert.doesNotMatch(css, /\.wiz-review-dot\.missing \{[^}]*danger/);
   assert.match(css, /\.wiz-review-dot\.failed \{[^}]*--status-danger/);
