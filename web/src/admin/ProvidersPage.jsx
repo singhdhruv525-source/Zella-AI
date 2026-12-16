@@ -1,0 +1,194 @@
+// Providers: every outside service Zella Voice uses, on one page, and one page per service (owner, 14 Dec 2026, its own
+// sidebar item; owner approved mock-ups /dev/mockups/providers and /dev/mockups/provider-telnyx). Read only: keys show
+// only as Added or Not added (the values stay in Supabase), switches and numbers change on the pages each service's
+// "What the dashboard controls" links to. Words and rules: admin/providers.js.
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { PageHeader } from "@/components/zv/PageHeader.jsx";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { Icon } from "@/Icon";
+import { callOwnerFunction } from "../wizard/api";
+import { rpc } from "./adminOps.jsx";
+import { useRead } from "./aiphone/useRead";
+import { navigate } from "../router";
+import { formatDateTime } from "../ownerFormat.js";
+import { costWords, providerFromPath, providerPath, providerRow, providerRows, providerSummary } from "./providers.js";
+
+const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
+const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString(); };
+
+function useProviderReads() {
+  const checklist = useRead(() => callOwnerFunction("go_live_checklist"), []);
+  const health = useRead(() => rpc("zella_platform_health_summary"), []);
+  const usage = useRead(() => callOwnerFunction("usage_summary", { from: monthStart() }), []);
+  const reads = { checklist: checklist.data, health: health.data, healthFailed: !health.data && !health.loading };
+  const loading = checklist.loading && !checklist.data;
+  const reload = () => { checklist.reload(); health.reload(); usage.reload(); };
+  return { checklist, usage, reads, loading, reload };
+}
+
+function Tile({ label, value, loading }) {
+  return (
+    <Card className="tw:gap-1 tw:px-4 tw:py-4 tw:sm:px-6 tw:sm:py-5">
+      <div className="tw:text-sm tw:text-muted-foreground">{label}</div>
+      {loading ? <Skeleton className="tw:h-8 tw:w-20" /> : <div className="tw:text-2xl tw:font-semibold tw:tabular-nums">{value}</div>}
+    </Card>
+  );
+}
+
+function ReadFailed({ onRetry }) {
+  return (
+    <Alert variant="destructive">
+      <Icon name="error" size="sm" />
+      <AlertTitle>The providers couldn't be read</AlertTitle>
+      <AlertDescription>
+        <p className="tw:m-0">Nothing was changed. Each service shows as Not known until the read works.</p>
+        <Button variant="outline" size="sm" className="tw:mt-2" onClick={onRetry}>Try again</Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function ProviderList() {
+  const { checklist, usage, reads, loading, reload } = useProviderReads();
+  const rows = providerRows(reads);
+  const sum = providerSummary(rows);
+  const failed = checklist.status === "failed" || checklist.status === "refused" || checklist.status === "not_installed";
+  return (
+    <section className="owner-page zv tw:flex tw:flex-col tw:gap-4">
+      <header className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-4">
+        <PageHeader title="Providers" summary="Every outside service Zella Voice uses. Keys stay in Supabase and only show as Added or Not added." />
+        <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" onClick={reload}><Icon name="refresh" size="sm" /> Check again</Button>
+      </header>
+      {failed && <ReadFailed onRetry={reload} />}
+      <div className="tw:grid tw:grid-cols-3 tw:gap-2 tw:sm:gap-4">
+        <Tile label="Connected" loading={loading} value={sum.connected === null ? "Not known" : `${sum.connected} of ${sum.total}`} />
+        <Tile label="Needs you" loading={loading} value={sum.needsYou === null ? "Not known" : String(sum.needsYou)} />
+        <Tile label="Not known" loading={loading} value={String(sum.unknown)} />
+      </div>
+      <Card className="tw:gap-0 tw:py-0">
+        <ul className="tw:m-0 tw:list-none tw:divide-y tw:p-0">
+          {rows.map((r) => (
+            <li key={r.key} data-provider={r.key} className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-4 tw:gap-y-2 tw:px-6 tw:py-4">
+              <span className="tw:flex tw:size-10 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-[var(--zella-radius-control)] tw:bg-[var(--zella-subtle)]"><Icon name={r.icon} /></span>
+              <div className="tw:min-w-0 tw:flex-1 tw:basis-48">
+                <div className="tw:font-medium">{r.name}</div>
+                <div className="tw:text-sm tw:text-muted-foreground">{r.what}</div>
+              </div>
+              <div className="tw:w-32 tw:text-sm">
+                <div className="tw:text-muted-foreground">This month</div>
+                <div className="tw:tabular-nums">{loading ? "Loading" : costWords(r.key, usage.data, { refused: usage.status === "refused" })}</div>
+              </div>
+              <div className="tw:flex tw:w-56 tw:flex-col tw:items-start tw:gap-1">
+                {loading ? <Skeleton className="tw:h-5 tw:w-24" /> : <StatusBadge tone={r.tone}>{r.status}</StatusBadge>}
+                {!loading && r.needs && <span className="tw:text-sm tw:text-muted-foreground">{r.needs}</span>}
+              </div>
+              <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" aria-label={`Open ${r.name}`} onClick={() => navigate(providerPath(r.key))}>Open</Button>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">
+        This month shows the voice cost estimate for Vapi and Telnyx, for the two Zella Voice owners only. Other services' costs aren't tracked in Zella Voice yet.
+      </p>
+    </section>
+  );
+}
+
+function Facts({ rows }) {
+  return (
+    <dl className="tw:m-0 tw:grid tw:grid-cols-[auto_minmax(0,1fr)] tw:gap-x-4 tw:gap-y-2 tw:text-sm">
+      {rows.map(([k, v]) => (
+        <div key={k} className="tw:contents"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:m-0 tw:min-w-0 tw:text-right tw:[overflow-wrap:anywhere]">{v}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+function ProviderDetail({ p }) {
+  const { checklist, usage, reads, loading, reload } = useProviderReads();
+  const r = providerRow(p, reads);
+  const failed = checklist.status === "failed" || checklist.status === "refused" || checklist.status === "not_installed";
+  const keyTone = { Added: "success", "Not added": "neutral", "Not known": "neutral" };
+  return (
+    <section className="owner-page zv tw:flex tw:flex-col tw:gap-4">
+      <div>
+        <Button variant="ghost" size="sm" className="tw:-ms-3 tw:min-h-[var(--zella-tap-min)]" onClick={() => navigate(providerPath(null))}>
+          <Icon name="arrow_back" size="sm" /> Providers
+        </Button>
+      </div>
+      <header className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3">
+        <div className="tw:flex tw:items-center tw:gap-3">
+          <span className="tw:flex tw:size-12 tw:items-center tw:justify-center tw:rounded-[var(--zella-radius-control)] tw:bg-[var(--zella-subtle)]"><Icon name={p.icon} /></span>
+          <div>
+            <h1 className="tw:m-0 tw:text-[length:var(--zella-text-page)] tw:font-bold">{p.name}</h1>
+            <p className="tw:m-0 tw:text-muted-foreground">{p.what}</p>
+          </div>
+        </div>
+        <div className="tw:flex tw:items-center tw:gap-2">
+          {loading ? <Skeleton className="tw:h-5 tw:w-24" /> : <StatusBadge tone={r.tone}>{r.status}</StatusBadge>}
+          <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" onClick={reload}><Icon name="refresh" size="sm" /> Check again</Button>
+        </div>
+      </header>
+      {failed && <ReadFailed onRetry={reload} />}
+      {!loading && r.needs && r.needsYou && (
+        <Alert><Icon name="warning" size="sm" /><AlertTitle>Needs you</AlertTitle><AlertDescription>{r.needs}.</AlertDescription></Alert>
+      )}
+      <div className="tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_340px]">
+        <Card>
+          <CardHeader><H2>What the dashboard controls</H2><CardDescription>Each opens the page where it's changed. Every change there is recorded in Audit logs.</CardDescription></CardHeader>
+          <CardContent className="tw:flex tw:flex-col tw:divide-y">
+            {p.controls.map((c) => (
+              <div key={c.title} className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:py-3 tw:first:pt-0 tw:last:pb-0">
+                <div className="tw:min-w-0 tw:flex-1"><div className="tw:font-medium">{c.title}</div><div className="tw:text-sm tw:text-muted-foreground">{c.detail}</div></div>
+                <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" aria-label={`Open ${c.title}`} onClick={() => navigate(c.path)}>Open</Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+        <div className="tw:flex tw:flex-col tw:gap-4">
+          <Card>
+            <CardHeader><H2>Connection</H2><CardDescription>Keys are never shown, only whether they're added.</CardDescription></CardHeader>
+            <CardContent className="tw:flex tw:flex-col tw:gap-3">
+              {r.keys.map((k) => (
+                <div key={k.key} className="tw:flex tw:items-center tw:justify-between tw:gap-3 tw:text-sm">
+                  <span>{k.label}</span>{loading ? <Skeleton className="tw:h-5 tw:w-16" /> : <StatusBadge tone={keyTone[k.state]}>{k.state}</StatusBadge>}
+                </div>
+              ))}
+              <Facts rows={[["Health", loading ? "Loading" : r.health], ...(r.checkedAt ? [["Last check", formatDateTime(r.checkedAt)]] : [])]} />
+            </CardContent>
+          </Card>
+          {r.switches.length > 0 && (
+            <Card>
+              <CardHeader><H2>Switches</H2><CardDescription>Turned on and off in AI and phone, Switches.</CardDescription></CardHeader>
+              <CardContent>
+                <Facts rows={r.switches.map((s) => [s.label, loading ? "Loading" : s.on === null ? "Not known" : s.on ? "On" : "Off"])} />
+              </CardContent>
+            </Card>
+          )}
+          <Card>
+            <CardHeader><H2>This month</H2></CardHeader>
+            <CardContent><Facts rows={[["Cost", loading ? "Loading" : costWords(p.key, usage.data, { refused: usage.status === "refused" })]]} /></CardContent>
+          </Card>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// /providers and /providers/<key>; an unknown key reads as not found.
+export default function ProvidersPage({ sub }) {
+  if (!sub) return <ProviderList />;
+  const p = providerFromPath(sub);
+  if (!p) {
+    return (
+      <section className="owner-page zv tw:flex tw:flex-col tw:gap-4">
+        <PageHeader title="Provider not found" summary="There's no outside service with that address." />
+        <div><Button variant="outline" onClick={() => navigate(providerPath(null))}>Back to Providers</Button></div>
+      </section>
+    );
+  }
+  return <ProviderDetail p={p} />;
+}

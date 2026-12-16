@@ -22,9 +22,13 @@ export const SERVER_SECRETS: ServerSecret[] = [
   { key: "ZELLA_APP_URL", label: "App URL for invitation links", required: true, group: "core" },
   { key: "ZELLA_SERVER_SECRET_KEY", label: "Server key for public pages and webhooks", required: true, group: "core" },
   { key: "ZELLA_ALLOWED_ORIGINS", label: "Websites allowed to call Zella Voice (set at go live)", required: false, group: "core" },
+  { key: "STRIPE_SECRET_KEY", label: "Stripe (plans, payments and refunds)", required: false, group: "providers" },
   { key: "STRIPE_WEBHOOK_SECRET", label: "Payment provider webhook signature", required: false, group: "providers" },
   { key: "TELNYX_API_KEY", label: "Telnyx (phone numbers)", required: false, group: "providers" },
   { key: "VAPI_API_KEY", label: "Vapi (voice agents)", required: false, group: "providers" },
+  // voice-sample (web/supabase/functions/voice-sample) reads these two for the voice carousel's samples
+  { key: "CARTESIA_API_KEY", label: "Cartesia (voice samples)", required: false, group: "providers" },
+  { key: "ELEVENLABS_API_KEY", label: "ElevenLabs (voice samples)", required: false, group: "providers" },
   { key: "N8N_WEBHOOK_URL", label: "n8n (automations and emails)", required: false, group: "automations" },
   // n8n's own API, read only, for workflow activation and executions (n8n.ts)
   { key: "N8N_API_KEY", label: "n8n API key (reads workflow status)", required: false, group: "automations" },
