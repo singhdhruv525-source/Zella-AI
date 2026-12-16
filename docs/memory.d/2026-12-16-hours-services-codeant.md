@@ -11,3 +11,6 @@
   save keeps it. Lesson: a value saved as display words must be read back through the same option list.
 - **Preflight** in the deploy steps also finds duplicate service names and over 100 services (0 of 2 on 16 Dec 2026).
 - Tests: `tests/operations_save_rules/run.sh` (isolated copy, 48 pass), edge 466 pass, web unit tests.
+- A booking sent as anything but an object or null (words, a list, a number) is now refused with BOOKING_INVALID
+  instead of read as "doesn't take bookings" (CodeAnt on #852, sql/zella_operations_save_rules.sql:79). The save's md5
+  is now `6d265d47a6e26af9ad0e260ea80117e1` (was `16462d142966d30482b779f6c609fe60`).
