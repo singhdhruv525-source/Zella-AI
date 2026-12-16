@@ -257,7 +257,6 @@ export function termFor(terminology, key) {
 export function reviewRows(setup, industries, config, docsReady, voice) {
   const r = setup.receptionist;
   const o = setup.operations;
-  const enabledModules = setup.modules.filter((m) => m.enabled);
   const enabledAutomations = Object.values(setup.automations).filter((a) => a.enabled).length + setup.industryRules.filter((x) => x.enabled).length;
   const industry = industries.find((i) => i.id === setup.business.industryId);
   const leads = Object.entries(setup.integrations.leadSources).filter(([, on]) => on).map(([k]) => ({ meta: "Meta", website: "Website", google: "Google" })[k]);
@@ -296,8 +295,6 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
     { key: "integrations", title: "Spam protection", ok: true,
       detail: !setup.spamAvailable ? "Not set up on Zella Voice yet" : setup.spam.enabled ? `On, suspicious callers ${setup.spam.call_screening === "screen" ? "screened" : "flagged"}` : "Off (platform rules still apply)" },
     { key: "automations", title: "Automations", ok: true, detail: `${enabledAutomations} turned on (paused until go live)` },
-    { key: "crm", title: "CRM setup", ok: enabledModules.length > 0,
-      detail: `${enabledModules.length} modules, ${termFor(setup.terminology, "customers")}, ${termFor(setup.terminology, "appointments")}` },
     // REQ-BIL-57: the owner is invited only after a billing admin has reviewed and saved the plan (checked again by the server)
     { key: "plan", title: "Plan and pricing", ok: setup.planStatus?.state === "ok" && setup.planStatus.saved, required: true,
       failed: setup.planStatus?.state === "error",

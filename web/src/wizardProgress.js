@@ -21,7 +21,8 @@ export const WIZARD_STEPS = [
   { key: "operations", label: "Hours and services" },
   { key: "team", label: "Team", optional: true },
   { key: "automations", label: "Automations" },
-  { key: "crm", label: "CRM setup", optional: true },
+  // CRM setup was removed from the wizard (owner, 16 Dec 2026: "just remove it for now"): a business keeps its
+  // industry's modules (switched on when it is created), work and words; what it does is changed in its Settings
   // after the plan, because what they offer depends on it: the add ons the plan allows (owner decision O7, PR #177) and,
   // only when the server says the business can have more than one location, Locations (approved mock-up MA2, D2)
   { key: "addons", label: "Add ons", optional: true },
@@ -77,7 +78,7 @@ export const RESUME_AT = {
   industry_setup: "integrations",
   ai_setup: "integrations",
   communications_setup: "receptionist",
-  automation_setup: "crm",
+  automation_setup: "addons",
   testing: "review",
   ready: "review",
   active: "review",
@@ -127,10 +128,6 @@ export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFr
     const saved = stepSaved(step.key, status, savedKeys, savedSteps, savedFrom);
     let done;
     if (step.key === "review") done = Boolean(saved);
-    // CRM has no ladder status: it is two saves (modules, then terminology) and only the terminology save records the
-    // crm marker. With markers it needs that marker too, so a partial save (modules only) is not done; an older draft
-    // (no markers, or a first marker that kept an older ladder than "started") keeps the earlier rule, its data.
-    else if (step.key === "crm") done = dataOk && (!recorded || Boolean(before && before !== "started") || savedKeys.has("crm") || Object.hasOwn(savedSteps, "crm"));
     // Hours and services on a draft with markers: its own marker, or the ladder before the first marker, as savedResume
     // reads it (the rail and where setup reopens agree); an older draft without markers keeps its data rule
     else if (step.key === "operations" && recorded) done = dataOk && (savedKeys.has("operations") || Object.hasOwn(savedSteps, "operations") || Boolean(before && rank(before) >= rank("industry_setup")));

@@ -8,9 +8,9 @@ import { SETUP_GROUPS } from "../src/wizard/groups.js";
 import { WIZARD_STEPS } from "../src/wizardProgress.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
-const WIZARD = ["CreateBusinessWizard.jsx", ...["AutomationsStep.jsx", "BusinessStep.jsx", "CrmSetupStep.jsx", "IntegrationsStep.jsx",
-  "ModulesStep.jsx", "OperationsStep.jsx", "OwnerStep.jsx", "ReceptionistStep.jsx", "ReviewStep.jsx", "TeamStep.jsx",
-  "TerminologyStep.jsx", "api.js", "fields.jsx", "options.js", "setupData.js"].map((f) => `wizard/${f}`),
+const WIZARD = ["CreateBusinessWizard.jsx", ...["AutomationsStep.jsx", "BusinessStep.jsx", "IntegrationsStep.jsx",
+  "OperationsStep.jsx", "OwnerStep.jsx", "ReceptionistStep.jsx", "ReviewStep.jsx", "TeamStep.jsx",
+  "api.js", "fields.jsx", "options.js", "setupData.js"].map((f) => `wizard/${f}`),
   // the unsaved changes question moved to the pop-up system (UnsavedConfirm), so its words are checked there
   "ui/ConfirmPopup.jsx"];
 // Text people read: the source with comments, hover tips (title="...") and regex literals taken out.
@@ -116,7 +116,6 @@ test("words for the business, not for the admin, and the business's own words (U
   assert.doesNotMatch(integrations, /\(Telnyx\)/, "provider names stay off the screen");
   // the approved mock-up (step 3 in parts, D-302): Calendar is Connections' first row
   assert.match(integrations, /<Field label="Calendar" hint="Where bookings go\. Optional">/);
-  assert.match(src("wizard/ModulesStep.jsx"), /Modules a selected feature needs are switched on automatically\./);
 });
 
 test("empty states teach what will appear and how to add it (UX-11)", () => {
@@ -124,8 +123,6 @@ test("empty states teach what will appear and how to add it (UX-11)", () => {
   assert.doesNotMatch(src("wizard/TeamStep.jsx"), /You can skip this\./);
   // the team step's empty state (approved mock-up create-team, D-308): what appears and how, and that it can be skipped
   assert.match(src("wizard/TeamStep.jsx"), /Add the people callers can book with\. You can skip this step: bookings then follow the business's opening hours\./);
-  assert.doesNotMatch(src("wizard/ModulesStep.jsx"), /No modules are configured for this industry yet/);
-  assert.match(src("wizard/ModulesStep.jsx"), /<strong>This industry has no modules yet<\/strong>/);
 });
 
 test("the copy deck for the redesigned builder exists, has every part and follows the house style", () => {
