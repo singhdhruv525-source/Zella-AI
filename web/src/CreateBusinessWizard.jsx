@@ -901,7 +901,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}
             {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} saving={saving} />}
-            {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} saved={savedSet}
+            {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} steps={STEPS} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} saved={savedSet}
               local={blockers} onFinish={finish} finishing={saving}
               finishLabel={setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save and finish" : "Finish and send invitation"} />}
           </div>}

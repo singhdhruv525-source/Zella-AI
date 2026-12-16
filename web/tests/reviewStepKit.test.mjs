@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { finishItems, reviewGroups } from "../src/wizard/reviewFinish.js";
+import { finishItems, reviewGroups, shownStep } from "../src/wizard/reviewFinish.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
@@ -38,4 +38,19 @@ test("not yet is grey, red only for something that failed; each Open button sits
   const { ROW_TONE } = await import("../src/wizard/reviewFinish.js");
   assert.deepEqual(ROW_TONE, { done: "success", failed: "danger", notyet: "neutral", optional: "neutral" });
   assert.match(src("wizard/ReviewStep.jsx"), /<li key=\{b\.text\} className="tw:flex tw:flex-col tw:items-start tw:gap-2 tw:text-sm">/);
+});
+
+// CodeAnt on #856: the wizard moves by a step's place among the steps it shows (Texting registration and Locations come
+// and go), so Review's Open and Edit buttons find their step there, never by its place in the full list
+test("Open and Edit go to the step's place among the steps shown, or show no button when it isn't shown", () => {
+  const steps = [{ key: "business" }, { key: "owner" }, { key: "integrations" }, { key: "connections" }, { key: "review" }];
+  assert.equal(shownStep(steps, "connections"), 3);
+  assert.equal(shownStep(steps, "texting"), null);
+  assert.equal(shownStep(steps, undefined), null);
+  const review = readFileSync(new URL("../src/wizard/ReviewStep.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(review, /goTo\(STEP\[/);
+  assert.match(review, /onClick=\{\(\) => goTo\(shownStep\(steps, row\.key\)\)\}/);
+  assert.match(review, /shownStep\(steps, b\.step\) !== null && <Button/);
+  const wizard = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+  assert.match(wizard, /<ReviewStep [^>]*steps=\{STEPS\}/);
 });

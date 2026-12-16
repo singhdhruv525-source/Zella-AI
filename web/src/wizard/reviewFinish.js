@@ -24,3 +24,10 @@ export function reviewGroups(rows) {
 // a row's badge: the word the row already carries; grey for not yet and optional, red only for something that failed
 // (a rejected document, a plan that couldn't be checked), as the rail says it
 export const ROW_TONE = { done: "success", failed: "danger", notyet: "neutral", optional: "neutral" };
+
+// A step's place among the steps the wizard shows (the wizard's goTo takes that place); null when it isn't shown now
+// (Texting registration and Locations come and go), so no button leads to the wrong step (CodeAnt on #856)
+export function shownStep(steps, key) {
+  const i = key ? (steps ?? []).findIndex((s) => s.key === key) : -1;
+  return i >= 0 ? i : null;
+}

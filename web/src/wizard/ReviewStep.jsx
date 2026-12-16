@@ -6,11 +6,11 @@ import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { callOwnerFunction } from "./api";
 import { Icon } from "@/Icon";
-import { RUNGS, STEP } from "./options";
+import { RUNGS } from "./options";
 import { reviewRows } from "./setupData";
 import { agreedRows, railLabel } from "./groups";
 import { WIZARD_STEPS } from "../wizardProgress.js";
-import { ROW_TONE, finishItems, reviewGroups } from "./reviewFinish.js";
+import { ROW_TONE, finishItems, reviewGroups, shownStep } from "./reviewFinish.js";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -62,7 +62,7 @@ export function Readiness({ businessId }) {
 
 // progress: stepProgress(...), the same source as the setup rail, so the two agree. local: the wizard's finishBlockers;
 // onFinish, finishing and finishLabel: the wizard's Finish (moved into this card from the footer)
-export function ReviewStep({ businessId, setup, industries, goTo, config, docsReady, onRetryPlan, voice, progress = null, saved = null,
+export function ReviewStep({ businessId, setup, industries, goTo, steps = [], config, docsReady, onRetryPlan, voice, progress = null, saved = null,
   local = [], onFinish, finishing = false, finishLabel = "Finish and send invitation" }) {
   const { documents: docState } = reviewRows(setup, industries, config, docsReady, voice);
   const rows = agreedRows(reviewRows(setup, industries, config, docsReady, voice).rows, progress, saved);
@@ -95,7 +95,7 @@ export function ReviewStep({ businessId, setup, industries, goTo, config, docsRe
                         {row.required && row.state !== "done" && <span className="tw:text-[13px] tw:font-normal tw:text-muted-foreground">Required</span>}</ItemTitle>
                       <ItemDescription className="tw:line-clamp-none">{row.detail}</ItemDescription>
                     </ItemContent>
-                    <ItemActions><Button type="button" variant="outline" size="sm" aria-label={`Edit ${row.title.toLowerCase()}`} onClick={() => goTo(STEP[row.key])}>Edit</Button></ItemActions>
+                    {shownStep(steps, row.key) !== null && <ItemActions><Button type="button" variant="outline" size="sm" aria-label={`Edit ${row.title.toLowerCase()}`} onClick={() => goTo(shownStep(steps, row.key))}>Edit</Button></ItemActions>}
                   </Item>
                 ))}
               </ItemGroup>
@@ -123,7 +123,7 @@ export function ReviewStep({ businessId, setup, industries, goTo, config, docsRe
               {items.map((b) => (
                 <li key={b.text} className="tw:flex tw:flex-col tw:items-start tw:gap-2 tw:text-sm">
                   <span className="tw:flex tw:items-start tw:gap-2"><Icon name="priority_high" size="sm" />{b.text}</span>
-                  {b.step && STEP[b.step] !== undefined && <Button type="button" variant="outline" size="sm" onClick={() => goTo(STEP[b.step])}>Open {railLabel(WIZARD_STEPS.find((w) => w.key === b.step))}</Button>}
+                  {shownStep(steps, b.step) !== null && <Button type="button" variant="outline" size="sm" onClick={() => goTo(shownStep(steps, b.step))}>Open {railLabel(WIZARD_STEPS.find((w) => w.key === b.step))}</Button>}
                 </li>
               ))}
             </ul>
