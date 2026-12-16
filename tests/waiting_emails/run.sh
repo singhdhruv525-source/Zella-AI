@@ -44,17 +44,19 @@ member "$BB" "${U}06" owner > /dev/null; member "$BB" "${U}11" admin > /dev/null
 member "$BC" "${U}12" owner > /dev/null; member "$BC" "${U}13" admin > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_email_must; do
   in_production $f || { bad "needs $f, which is not in production (sql/MANIFEST)"; loc_done; exit 1; }; done
+FILES=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
+  zella_texting_pause zella_email_texting_pause zella_support_access zella_ownership_transfer)
+SOURCED=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
+  zella_texting_pause zella_email_texting_pause)
 ZW_ORDER=$(node "$REPO/scripts/deploy_order.mjs") || { bad "scripts/deploy_order.mjs failed"; loc_done; exit 1; }
+# FILES is set above: under set -u an unset list fails only inside the process substitution, so grep would match
+# nothing and the pending files would be skipped (CodeAnt on #847, 16 Dec 2026)
 ZW_FIRST=$(awk '$2 !~ /^skip:/ {print $1}' <<< "$ZW_ORDER" | grep -m1 -xF -f <(printf '%s\n' "${FILES[@]}"))
 if [ -n "$ZW_FIRST" ]; then
   "$REPO/tests/lib/pending_until.sh" "$DB" "$ZW_FIRST" || { bad "the pending files before $ZW_FIRST"; loc_done; exit 1; }
 fi
 srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
 
-FILES=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
-  zella_texting_pause zella_email_texting_pause zella_support_access zella_ownership_transfer)
-SOURCED=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
-  zella_texting_pause zella_email_texting_pause)
 # ---- without its source each file refuses clearly and changes nothing (DB-3)
 S0=$(snapshot); refused=0
 # (a file whose source production already has can't be tried without it: those are left out, and counted)
