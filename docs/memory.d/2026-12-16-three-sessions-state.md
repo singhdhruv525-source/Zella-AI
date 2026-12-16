@@ -12,6 +12,30 @@ without the owner's approval of that exact step. Every `*_live` switch is still 
 | Deploy (`session_01MYG5NPy6YcWcHsrNQRkdQs`) | Applies approved files to production, one step at a time, and checks each against the tested copy | Group D (Create Business) in progress: files 1 and 2 of 12 are on production and match the tested copy (`zella_number_order_assign`, `zella_messaging_profiles`). File 3, `zella_photo_id_only.sql`, waits for the owner to paste it in the SQL editor. Then files 4 to 8 through MCP, the rest, then `owner-provision-business`, then the web app |
 | Pull requests (`session_01MYG5NQqqzuDW5S9qj14eRN`) | Reviews, fixes CodeAnt findings, keeps branches up to date, merges clean PRs (owner: "merge them if codeant finished") | Watching 7 PRs (table below) |
 
+## Restart points for 17 Dec 2026 (owner: start each session tomorrow exactly from here)
+
+- **Deploy:** group D files 1 and 2 are applied and match the tested copy: `zella_number_order_assign` (migration log
+  `20261216170339`) and `zella_messaging_profiles` (`20261216171110`). Next: file 3, `zella_photo_id_only.sql`, for the
+  owner to paste in the SQL editor. Its starting state on production was checked and matched; check it again read only
+  before the owner pastes. Then files 4 to 8 through MCP, the rest, `owner-provision-business`, then the web app (not
+  hosted yet). When the group is done, its record (with a memory.d entry) is a PR of its own.
+- **Builder:** fixes made locally, **not pushed** (each push waits for the owner's OK; a reclaimed container loses
+  them):
+  - #851: all 3 threads fixed at `4d190a15e`.
+  - #852: 2 of 3 fixed at `4f68bf7d4`; the 17:19 SQL thread (booking as a string or array) in progress.
+  - #856: ReviewStep thread fixed and `claude/setup-addons` merged in at `7e3751823`; the reviewFinish.js thread being
+    verified.
+  - #857: fixed at `549e77b58`.
+  - Chain kept up to date locally: #854 `9e8ce363d`, #855 `77b31c3ad`.
+  - **New, not pushed:** a Providers page (its own admin sidebar item; owner, 14 and 16 Dec 2026) on local branch
+    `claude/providers-page` (`7185104d9`): 17 outside services, keys added or not, health checks, counts, n8n
+    workflows, history, alerts, balances, budgets and costs. Two new migrations, `zella_provider_checks_more` and
+    `zella_provider_budgets`. It moves the old Providers view from AI and phone into it. It comes to the PR session
+    for a PR once the owner OKs the push.
+- **Pull requests:** nothing unpushed. Next: when the builder's heads are pushed, request CodeAnt re-review on each;
+  check #758 (`4f0773cfb`) for its assessment; merge clean ones in chain order. After #861 merges, open the callbacks
+  record PR, then the dates record PR.
+
 ## What is live (on top of `docs/HANDOFF.md` section 2)
 
 - Deploy batches 3 and 4 are applied and recorded (`docs/memory.d/2026-12-16-deploy-batch-3-applied.md`, `-batch-4-`).
