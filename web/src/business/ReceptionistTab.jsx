@@ -6,7 +6,7 @@
 // a voice chosen but not saved yet stays, with its leave warning. The page shell
 // passes what it worked out from business_detail. The AI model card (ModelCard) is the business's own model, chosen by a
 // Zella Voice owner (owner, 14 Dec 2026, D-295); it sits in Details with the languages and voice.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
@@ -17,14 +17,27 @@ import { ModelCard } from "./ModelCard";
 import { CallersGetCard, RoutingCard } from "./ReceptionistCards";
 import { label, POLICY_LABELS } from "./shared";
 import { formatPhone } from "../lib/format.js";
-import { Details, Facts, Missing, Section, SettingsLayout, Tags, ToDo } from "./kit";
+import { Details, Facts, Missing, Notice, Section, SettingsLayout, Tags, ToDo } from "./kit";
+import { LiveSectionEdit } from "./LiveSectionEdit";
+import { LIVE_SECTIONS, liveEditOpen, savedWords } from "./liveEdit.js";
 import { hoursSentence, sectionTodo, wentLive } from "./sectionKit.js";
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
-export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, businessId, checks, canManage, isCancelled, setupDone, onOpenSetup, edit = () => null }) {
+export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, businessId, checks, canManage, isCancelled, setupDone, onOpenSetup, edit = () => null, load }) {
   const [languagesSaved, setLanguagesSaved] = useState(0);
   const before = !wentLive(b);
+  // a live business edits each section right here (LiveSectionEdit, layout B: the tab becomes the section's form); before
+  // it goes live, Edit in setup opens that setup step as before
+  const liveEdits = liveEditOpen({ live: !before, canManage, isCancelled, setupDone });
+  const [editing, setEditing] = useState(null);
+  const [saved, setSaved] = useState(null);   // { text, warn } after a save here
+  const savedRef = useRef(null);
+  // back from a save, the tab opens at its result
+  useEffect(() => { if (saved && !editing) savedRef.current?.scrollIntoView?.({ block: "center" }); }, [saved, editing]);
+  const editButton = (section, step) => (liveEdits
+    ? <Button type="button" variant="outline" size="sm" aria-label={`Edit ${section === "services" ? term("services") : LIVE_SECTIONS[section].title}`} onClick={() => { setSaved(null); setEditing(section); }}>Edit</Button>
+    : edit(step, "Edit in setup", true));
   const services = term("services");
   const faqs = kb.faqs ?? [];
   const policies = Object.entries(kb.policies || {});
@@ -40,14 +53,21 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
     { id: "bd-rc-rules", icon: "rule", label: "Rules" },
     { id: "bd-rc-details", icon: "tune", label: "Details" },
   ];
+  if (editing) {
+    return (
+      <LiveSectionEdit section={editing} businessId={businessId} term={term} onClose={() => setEditing(null)}
+        onSaved={({ section, liveSyncWarning }) => { setSaved({ text: savedWords(section, liveSyncWarning, term), warn: liveSyncWarning }); setEditing(null); load?.(); }} />
+    );
+  }
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
+      {saved && <div ref={savedRef} className="tw:scroll-mt-4"><Notice tone={saved.warn ? "warning" : "success"} title={saved.text} /></div>}
       {before && (
         <ToDo todo={sectionTodo(checks, "receptionist")}
           action={canManage && !isCancelled && !b?.suspended_at && !setupDone && <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id)}>Continue setup</Button>} />
       )}
-      <SettingsLayout sections={sections} label="AI receptionist sections" note="Languages, voice and the AI model are saved here; the rest is changed in setup. Changes reach the next call.">
-        <Section id="bd-rc-identity" title="Identity and voice" description="How the AI receptionist introduces itself." action={edit("receptionist", "Edit in setup", true)}>
+      <SettingsLayout sections={sections} label="AI receptionist sections" note={liveEdits ? "Every section is changed here. Changes reach the next call." : "Languages, voice and the AI model are saved here; the rest is changed in setup. Changes reach the next call."}>
+        <Section id="bd-rc-identity" title="Identity and voice" description="How the AI receptionist introduces itself." action={editButton("identity", "receptionist")}>
           <Facts missingBadge={before} rows={[
             ["Status", <StatusBadge key="status" tone={r.status === "active" ? "success" : "neutral"}>{r.status === "active" ? "Live" : r.status === "missing" ? "Not set up" : "Off, not connected"}</StatusBadge>],
             ["Name", r.name, true],
@@ -58,7 +78,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
           ]} />
         </Section>
 
-        <Section id="bd-rc-about" title="About and hours" description="What the AI receptionist may say about the business." action={edit("operations", "Edit in setup", true)}>
+        <Section id="bd-rc-about" title="About and hours" description="What the AI receptionist may say about the business." action={editButton("about", "operations")}>
           <Facts missingBadge={before} rows={[
             ["Description", kb.about],
             ["Service area", kb.service_area, true],
@@ -66,7 +86,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
           ]} />
         </Section>
 
-        {showServices && <Section id="bd-rc-services" flush={Boolean(kb.services?.length)} title={services} description={`${kb.services?.length || 0} added`} action={edit("operations", "Edit in setup", true)}>
+        {showServices && <Section id="bd-rc-services" flush={Boolean(kb.services?.length)} title={services} description={`${kb.services?.length || 0} added`} action={editButton("services", "operations")}>
           {kb.services?.length ? (
             <Table>
               <TableHeader><TableRow><TableHead className="tw:ps-6">Name</TableHead><TableHead>Price</TableHead><TableHead>Duration</TableHead><TableHead className="tw:pe-6">Description</TableHead></TableRow></TableHeader>
@@ -84,7 +104,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
           ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No {services.toLowerCase()} added yet.</p>}
         </Section>}
 
-        <Section id="bd-rc-faqs" title="FAQs" description={faqs.length ? `${faqs.length} added` : "No approved answers yet"} action={edit("receptionist", "Edit in setup", true)}>
+        <Section id="bd-rc-faqs" title="FAQs" description={faqs.length ? `${faqs.length} added` : "No approved answers yet"} action={editButton("faqs", "receptionist")}>
           {faqs.length ? (
             <div className="tw:flex tw:flex-col tw:divide-y tw:text-sm">
               {faqs.map((f, i) => (
@@ -100,13 +120,13 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
           ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Until FAQs are added, the AI receptionist takes a message for every question it can't answer.</p>}
         </Section>
 
-        {showPolicies && <Section id="bd-rc-policies" title="Policies" action={edit("receptionist", "Edit in setup", true)}>
+        {showPolicies && <Section id="bd-rc-policies" title="Policies" action={editButton("policies", "receptionist")}>
           {policies.length
             ? <Facts rows={policies.map(([k, v]) => [POLICY_LABELS[k] ?? k, v])} />
             : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No policies added yet.</p>}
         </Section>}
 
-        <Section id="bd-rc-rules" title="Rules" description="What it may do, when it hands over, and what it must never do." action={edit("receptionist", "Edit in setup", true)}>
+        <Section id="bd-rc-rules" title="Rules" description="What it may do, when it hands over, and what it must never do." action={editButton("rules", "receptionist")}>
           <div className="tw:flex tw:flex-col tw:gap-4 tw:text-sm">
             <div>
               <h3 className="tw:m-0 tw:mb-2 tw:text-sm tw:font-medium">Can do</h3>

@@ -619,6 +619,17 @@ What each section shows and what an admin can do there:
   & hours and services (Hours and services), Identity & voice, FAQs and Policies (AI receptionist), Setup choices (Phone &
   integrations), Terminology (CRM setup), Plan (Plan and pricing, "Change plan"), and an automation's Set up
   (Automations). Only with `businesses.manage`, never on a canceled business; a live business confirms first.
+- **A live business's AI receptionist, edited on its page (owner, 16 Dec 2026, layout B):** on a live business the AI
+  receptionist tab's Edit buttons (Identity and voice, About and hours, Services, FAQs, Policies, Rules) no longer open
+  setup: the tab turns into that section's form, with the page header and tabs kept, a Back button, and "This business
+  is live. A saved change reaches the next call. It is recorded in Activity with who made it." The form reads the step
+  as saved when it opens (`setup_load`), changes only that section's fields, and saves the whole step through setup's
+  own save and database rules (`setup_save_receptionist`, `setup_save_operations`; `web/src/wizard/stepSaves.js` builds
+  the same body for both). Save changes waits for a change; the steps' own checks run first ("Nothing was saved"); a
+  refusal or a lost answer says so and keeps the changes. Back on the tab it says "<Section> saved. The next call uses
+  it. Recorded in Activity.", or that the live receptionist hasn't confirmed it yet. Hours and services open only once
+  the business's industry is read, so its own details are never dropped. Before go live, Edit in setup opens the setup
+  step as before. Business information and the other tabs still edit through setup (next).
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:dfd15a8f99fdc04c48572987a7fd7fb08db724ff1e6397707fe351904602f3d0 -->
