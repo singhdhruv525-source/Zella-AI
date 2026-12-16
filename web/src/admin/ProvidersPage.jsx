@@ -2,9 +2,12 @@
 // sidebar item; owner approved mock-ups /dev/mockups/providers and /dev/mockups/provider-telnyx). Read only: keys show
 // only as Added or Not added (the values stay in Supabase), switches and numbers change on the pages each service's
 // "What the dashboard controls" links to. Words and rules: admin/providers.js.
+import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/zv/PageHeader.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
@@ -23,9 +26,10 @@ function useProviderReads() {
   const checklist = useRead(() => callOwnerFunction("go_live_checklist"), []);
   const health = useRead(() => rpc("zella_platform_health_summary"), []);
   const usage = useRead(() => callOwnerFunction("usage_summary", { from: monthStart() }), []);
-  const reads = { checklist: checklist.data, health: health.data, healthFailed: !health.data && !health.loading };
+  const settings = useRead(() => callOwnerFunction("platform_settings_list"), []);
+  const reads = { checklist: checklist.data, health: health.data, healthFailed: !health.data && !health.loading, settings: settings.data };
   const loading = checklist.loading && !checklist.data;
-  const reload = () => { checklist.reload(); health.reload(); usage.reload(); };
+  const reload = () => { checklist.reload(); health.reload(); usage.reload(); settings.reload(); };
   return { checklist, usage, reads, loading, reload };
 }
 
@@ -56,6 +60,10 @@ function ProviderList() {
   const rows = providerRows(reads);
   const sum = providerSummary(rows);
   const failed = checklist.status === "failed" || checklist.status === "refused" || checklist.status === "not_installed";
+  // the UI Kit's integrations list (List 8): a search over the names and what each does, and an empty state
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = q ? rows.filter((r) => `${r.name} ${r.what}`.toLowerCase().includes(q)) : rows;
   return (
     <section className="owner-page zv tw:flex tw:flex-col tw:gap-4">
       <header className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-4">
@@ -69,8 +77,23 @@ function ProviderList() {
         <Tile label="Not known" loading={loading} value={String(sum.unknown)} />
       </div>
       <Card className="tw:gap-0 tw:py-0">
+        <CardHeader className="tw:gap-3 tw:border-b tw:px-6 tw:py-4">
+          <div className="tw:flex tw:flex-col tw:gap-1">
+            <H2>Services</H2>
+            <CardDescription>{rows.length} outside services. {sum.elsewhere} of them are set up in n8n, in Vapi or by each business, so Zella Voice can't check their keys.</CardDescription>
+          </div>
+          <InputGroup className="tw:max-w-sm">
+            <InputGroupAddon><Icon name="search" size="sm" /></InputGroupAddon>
+            <InputGroupInput aria-label="Search services" placeholder="Search services" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </InputGroup>
+        </CardHeader>
+        {shown.length === 0 && (
+          <Empty className="tw:py-8">
+            <EmptyHeader><EmptyTitle>No service matches "{query.trim()}"</EmptyTitle><EmptyDescription>Try another name, like Telnyx or Stripe.</EmptyDescription></EmptyHeader>
+          </Empty>
+        )}
         <ul className="tw:m-0 tw:list-none tw:divide-y tw:p-0">
-          {rows.map((r) => (
+          {shown.map((r) => (
             <li key={r.key} data-provider={r.key} className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-4 tw:gap-y-2 tw:px-6 tw:py-4">
               <span className="tw:flex tw:size-10 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-[var(--zella-radius-control)] tw:bg-[var(--zella-subtle)]"><Icon name={r.icon} /></span>
               <div className="tw:min-w-0 tw:flex-1 tw:basis-48">
@@ -152,6 +175,7 @@ function ProviderDetail({ p }) {
           <Card>
             <CardHeader><H2>Connection</H2><CardDescription>Keys are never shown, only whether they're added.</CardDescription></CardHeader>
             <CardContent className="tw:flex tw:flex-col tw:gap-3">
+              {r.keys.length === 0 && <p className="tw:m-0 tw:text-sm">{r.kind === "host" ? "Zella Voice runs on Supabase: this page loaded from it." : `${r.needs}.`}</p>}
               {r.keys.map((k) => (
                 <div key={k.key} className="tw:flex tw:items-center tw:justify-between tw:gap-3 tw:text-sm">
                   <span>{k.label}</span>{loading ? <Skeleton className="tw:h-5 tw:w-16" /> : <StatusBadge tone={keyTone[k.state]}>{k.state}</StatusBadge>}

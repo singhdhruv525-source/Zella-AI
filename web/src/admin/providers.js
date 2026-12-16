@@ -6,11 +6,22 @@
 //   keys      go_live_checklist's secrets: added or not added, never the value. A key the server didn't report (an older
 //             server, or the read failed) is Not known.
 //   health    zella_platform_health_summary (Telnyx, Vapi and Resend only), and only while provider_checks_live is on.
-//   switches  go_live_checklist's switches: On or Off, as the database reads them.
+//   switches  platform_settings_list: On or Off, as the database reads them (one never saved is Off); without that
+//             read, go_live_checklist's switches, and a switch neither has is Not known.
 //   cost      usage_summary's voice estimate per provider, for the two Zella Voice owners only (AP10).
-// Only services Zella Voice reads a key for are listed.
+// Every outside service Zella Voice uses is listed (owner, 16 Dec 2026: "all the external apps we are using"). `kind`:
+//   keys      Zella Voice's server holds its keys, so the page can say whether they're added
+//   host      Supabase itself: Connected once the server answered
+//   n8n       its key is kept in n8n's credentials (Anthropic, Meta, Google Business Profile): Kept in n8n
+//   vapi      chosen inside Vapi for calls (Deepgram, speech to text): Set in Vapi
+//   business  each business connects its own (Shopify stores, Google Ads lead forms): Each business
+// The last three are never called Connected or Not connected: Zella Voice can't see them.
 
 export const PROVIDERS = [
+  { key: "supabase", kind: "host", icon: "database", name: "Supabase", what: "Database, sign in, files and the server functions",
+    keys: [], health: null, switches: [],
+    controls: [{ title: "Platform operations", detail: "Scheduled jobs, failed events and alerts.", path: "/operations" },
+      { title: "Developer settings", detail: "Server configuration, as set or not set.", path: "/settings/developer" }] },
   { key: "telnyx", icon: "call", name: "Telnyx", what: "Phone numbers and texts",
     keys: [["TELNYX_API_KEY", "Telnyx key"]], health: "telnyx", switches: ["sms_live", "number_orders_enabled"],
     controls: [
@@ -27,6 +38,13 @@ export const PROVIDERS = [
       { title: "Switches", detail: "Calls are turned on and off here.", path: "/ai-phone/switches" },
       { title: "Costs and errors", detail: "Voice costs, rates and Vapi's own error log.", path: "/ai-phone/providers" },
     ] },
+  { key: "deepgram", kind: "vapi", icon: "hearing", name: "Deepgram", what: "Speech to text on every call, through Vapi",
+    keys: [], health: null, switches: [],
+    controls: [{ title: "AI receptionists", detail: "The call settings Vapi uses.", path: "/ai-phone/receptionists" }] },
+  { key: "anthropic", kind: "n8n", icon: "psychology", name: "Anthropic", what: "The AI model: call summaries, review replies, knowledge and text replies",
+    keys: [], health: null, switches: ["call_intel_live", "review_ai_live", "knowledge_ai_live"],
+    controls: [{ title: "Automations", detail: "The n8n workflows that use it, and their runs.", path: "/automations" },
+      { title: "Switches", detail: "Each AI feature is turned on and off here.", path: "/ai-phone/switches" }] },
   { key: "cartesia", icon: "record_voice_over", name: "Cartesia", what: "Voices and voice samples",
     keys: [["CARTESIA_API_KEY", "Cartesia key"]], health: null, switches: ["voice_samples_live"],
     controls: [{ title: "Switches", detail: "Voice samples are turned on and off here.", path: "/ai-phone/switches" }] },
@@ -53,24 +71,50 @@ export const PROVIDERS = [
     keys: [["MICROSOFT_CALENDAR_CLIENT_ID", "Calendar app ID"], ["MICROSOFT_CALENDAR_CLIENT_SECRET", "Calendar app secret"],
       ["MICROSOFT_MAIL_CLIENT_ID", "Outlook app ID"], ["MICROSOFT_MAIL_CLIENT_SECRET", "Outlook app secret"]], health: null, switches: ["calendar_sync_live"],
     controls: [{ title: "Integrations", detail: "Each business's connected calendar and mailbox.", path: "/integrations" }] },
-];
+  { key: "google-business", kind: "n8n", icon: "rate_review", name: "Google Business Profile", what: "Google reviews and the replies to them",
+    keys: [], health: null, switches: ["reviews_live"],
+    controls: [{ title: "Automations", detail: "The review workflows and their runs.", path: "/automations" }] },
+  { key: "google-ads", kind: "business", icon: "ads_click", name: "Google Ads", what: "Lead forms, with each business's own key",
+    keys: [], health: null, switches: [],
+    controls: [{ title: "Integrations", detail: "Each business's lead sources.", path: "/integrations" }] },
+  { key: "meta", kind: "n8n", icon: "campaign", name: "Meta", what: "Facebook and Instagram lead forms and messages",
+    keys: [], health: null, switches: [],
+    controls: [{ title: "Automations", detail: "The Meta workflows and their runs.", path: "/automations" },
+      { title: "Integrations", detail: "Each business's lead sources.", path: "/integrations" }] },
+  { key: "shopify", kind: "business", icon: "storefront", name: "Shopify", what: "Each business's store orders, read only",
+    keys: [], health: null, switches: [],
+    controls: [{ title: "Integrations", detail: "Each business's connected store.", path: "/integrations" }] },
+].map((p) => ({ kind: "keys", ...p }));
+
+// Where a key Zella Voice can't see is kept, in words.
+const ELSEWHERE = {
+  n8n: ["Kept in n8n", "Its key is kept in n8n, which Zella Voice can't read. Check it in n8n's Credentials"],
+  vapi: ["Set in Vapi", "Chosen inside Vapi for calls, which Zella Voice can't read. Check it in Vapi"],
+  business: ["Each business", "Each business connects its own. See them in Integrations"],
+};
+export const ELSEWHERE_WORDS = new Set(Object.values(ELSEWHERE).map(([w]) => w));
 
 export const SWITCH_WORDS = {
   sms_live: "Texts", number_orders_enabled: "Number orders", calls_live: "Calls", voice_samples_live: "Voice samples",
   email_live: "Emails", n8n_dispatch_enabled: "Sending work to n8n", calendar_sync_live: "Calendar sync",
+  call_intel_live: "Call summaries", review_ai_live: "AI review replies", knowledge_ai_live: "AI knowledge answers", reviews_live: "Reviews",
 };
 
 const listJoin = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 // One provider's row: status, tone, what needs the owner, keys, health and switches in words.
-export function providerRow(p, { checklist, health, healthFailed = false } = {}) {
+export function providerRow(p, { checklist, health, healthFailed = false, settings } = {}) {
   const secrets = Array.isArray(checklist?.secrets) ? checklist.secrets : null;
   const switches = Array.isArray(checklist?.switches) ? checklist.switches : [];
   const keys = p.keys.map(([key, label]) => {
     const s = secrets?.find((x) => x.key === key);
     return { key, label, state: !s ? "Not known" : s.set ? "Added" : "Not added" };
   });
-  const sw = (key) => switches.find((x) => x.key === key);
+  const saved = Array.isArray(settings?.settings) ? settings.settings : null;
+  const sw = (key) => {
+    if (saved) { const row = saved.find((x) => x.key === key); return { key, on: row?.value === true }; }
+    return switches.find((x) => x.key === key);
+  };
   const rowSwitches = p.switches.map((key) => ({ key, label: SWITCH_WORDS[key] ?? key, on: sw(key) ? sw(key).on === true : null }));
 
   const checksOn = sw("provider_checks_live")?.on === true;
@@ -82,6 +126,14 @@ export function providerRow(p, { checklist, health, healthFailed = false } = {})
   else if (!h || !h.checked_at) healthWord = "No check has run yet";
   else { failing = h.ok !== true; healthWord = failing ? "Not answering" : "Answering"; checkedAt = h.checked_at; }
 
+  const base = { key: p.key, icon: p.icon, name: p.name, what: p.what, keys, switches: rowSwitches, health: healthWord, checkedAt, controls: p.controls, kind: p.kind };
+  if (ELSEWHERE[p.kind]) {
+    const [status, needs] = ELSEWHERE[p.kind];
+    return { ...base, status, tone: "neutral", needs, needsYou: false };
+  }
+  if (p.kind === "host") {
+    return { ...base, status: secrets ? "Connected" : "Not known", tone: secrets ? "success" : "neutral", needs: "", needsYou: false };
+  }
   const missing = keys.filter((k) => k.state === "Not added").map((k) => k.label);
   const unknown = keys.some((k) => k.state === "Not known");
   let status, tone, needs = "";
@@ -97,18 +149,20 @@ export function providerRow(p, { checklist, health, healthFailed = false } = {})
       needs = `${said} ${off.length > 1 || /s$/.test(off[0]) ? "are" : "is"} switched off`;
     }
   }
-  return { key: p.key, icon: p.icon, name: p.name, what: p.what, status, tone, needs, needsYou: status === "Needs attention",
-    keys, switches: rowSwitches, health: healthWord, checkedAt, controls: p.controls };
+  return { ...base, status, tone, needs, needsYou: status === "Needs attention" };
 }
 
 export const providerRows = (reads) => PROVIDERS.map((p) => providerRow(p, reads));
 
 // The three numbers on top. Null when nothing could be read (shown in words, never 0).
+// Services set up elsewhere (n8n, Vapi, each business) aren't counted: Zella Voice can't check them.
 export function providerSummary(rows) {
-  const known = rows.filter((r) => r.status !== "Not known");
-  if (!known.length) return { connected: null, total: rows.length, needsYou: null, unknown: rows.length };
-  return { connected: rows.filter((r) => r.status === "Connected").length, total: rows.length,
-    needsYou: rows.filter((r) => r.needsYou).length, unknown: rows.length - known.length };
+  const elsewhere = rows.filter((r) => ELSEWHERE_WORDS.has(r.status)).length;
+  const checked = rows.filter((r) => !ELSEWHERE_WORDS.has(r.status));
+  const known = checked.filter((r) => r.status !== "Not known");
+  if (!known.length) return { connected: null, total: checked.length, needsYou: null, unknown: checked.length, elsewhere };
+  return { connected: checked.filter((r) => r.status === "Connected").length, total: checked.length,
+    needsYou: checked.filter((r) => r.needsYou).length, unknown: checked.length - known.length, elsewhere };
 }
 
 const usd = (v, c) => { try { return new Intl.NumberFormat("en-US", { style: "currency", currency: c || "USD" }).format(v); } catch { return `${v} ${c}`; } };

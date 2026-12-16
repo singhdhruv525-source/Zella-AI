@@ -11,12 +11,13 @@ const telnyx = PROVIDERS.find((p) => p.key === "telnyx");
 test("every provider names its keys, what it does and where it is controlled", () => {
   for (const p of PROVIDERS) {
     assert.ok(p.name && p.what && p.icon, p.key);
-    assert.ok(Array.isArray(p.keys) && p.keys.length > 0, p.key);
+    assert.ok(Array.isArray(p.keys) && (p.keys.length > 0 || p.kind !== "keys"), p.key);
     assert.ok(Array.isArray(p.controls), p.key);
     for (const c of p.controls) assert.ok(c.title && c.detail && c.path.startsWith("/"), `${p.key} ${c.title}`);
   }
-  // only services Zella Voice actually reads a key for: no Meta until there is one
-  assert.equal(PROVIDERS.some((p) => p.key === "meta"), false);
+  // every outside service Zella Voice uses, not only the ones it holds a key for (owner, 16 Dec 2026)
+  for (const k of ["supabase", "telnyx", "vapi", "deepgram", "anthropic", "cartesia", "elevenlabs", "stripe", "resend", "n8n",
+    "google", "microsoft", "google-business", "google-ads", "meta", "shopify"]) assert.ok(PROVIDERS.some((p) => p.key === k), k);
 });
 
 test("a provider whose keys are all added is Connected", () => {
@@ -76,7 +77,7 @@ test("the summary counts what it knows and says what it doesn't", () => {
   const rows = providerRows({ checklist: checklist({ TELNYX_API_KEY: true, VAPI_API_KEY: false }) });
   const s = providerSummary(rows);
   assert.equal(s.connected, rows.filter((r) => r.status === "Connected").length);
-  assert.equal(s.total, PROVIDERS.length);
+  assert.equal(s.total + s.elsewhere, PROVIDERS.length);
   assert.ok(s.unknown > 0);
   assert.equal(providerSummary(providerRows({ checklist: null })).connected, null);
 });
@@ -114,4 +115,40 @@ test("words: several missing keys read as No keys added; switched off services i
   assert.equal(r.needs, "Texts and number orders are switched off");
   const one = providerRow(telnyx, { checklist: checklist({ TELNYX_API_KEY: true }, { sms_live: false, number_orders_enabled: true }) });
   assert.equal(one.needs, "Texts are switched off");
+});
+
+test("a service whose key Zella Voice can't see says where it is kept, never Connected or Not connected", () => {
+  const read = { checklist: checklist({ TELNYX_API_KEY: true }) };
+  const at = (k) => providerRow(PROVIDERS.find((p) => p.key === k), read);
+  assert.equal(at("anthropic").status, "Kept in n8n");
+  assert.match(at("anthropic").needs, /n8n/);
+  assert.equal(at("meta").status, "Kept in n8n");
+  assert.equal(at("deepgram").status, "Set in Vapi");
+  assert.equal(at("shopify").status, "Each business");
+  assert.equal(at("google-ads").status, "Each business");
+  for (const k of ["anthropic", "deepgram", "shopify"]) { assert.equal(at(k).tone, "neutral"); assert.equal(at(k).needsYou, false); }
+});
+
+test("Supabase is Connected once the server answered, Not known when it didn't", () => {
+  const sb = PROVIDERS.find((p) => p.key === "supabase");
+  assert.equal(providerRow(sb, { checklist: checklist({}) }).status, "Connected");
+  assert.equal(providerRow(sb, { checklist: null }).status, "Not known");
+});
+
+test("the summary counts only services Zella Voice can check, and says how many are set up elsewhere", () => {
+  const rows = providerRows({ checklist: checklist({ TELNYX_API_KEY: true }) });
+  const s = providerSummary(rows);
+  const elsewhere = rows.filter((r) => ["Kept in n8n", "Set in Vapi", "Each business"].includes(r.status)).length;
+  assert.equal(s.elsewhere, elsewhere);
+  assert.equal(s.total, rows.length - elsewhere);
+});
+
+test("switches come from the platform settings read, which has every switch; one never saved is Off", () => {
+  const anthropic = PROVIDERS.find((p) => p.key === "anthropic");
+  const settings = { settings: [{ key: "call_intel_live", value: true }, { key: "review_ai_live", value: false }] };
+  const r = providerRow(anthropic, { checklist: checklist({}), settings });
+  assert.deepEqual(r.switches.map((x) => [x.key, x.on]), [["call_intel_live", true], ["review_ai_live", false], ["knowledge_ai_live", false]]);
+  // without that read, the checklist's switches are used, and a switch neither read has is Not known (null)
+  const t = providerRow(telnyx, { checklist: checklist({ TELNYX_API_KEY: true }, { sms_live: true }) });
+  assert.deepEqual(t.switches.map((x) => [x.key, x.on]), [["sms_live", true], ["number_orders_enabled", null]]);
 });
