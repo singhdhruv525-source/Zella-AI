@@ -1379,5 +1379,5 @@ html:root:has(.ba-root) .ba-menu-label { letter-spacing: 0; text-transform: none
 
 /* The kit's field with an icon (components/ui/input-group.jsx, the team step's phone and email): the focus ring goes
    round the whole field, as on every other field (the page's :focus-visible rule, index.css), not round the box inside */
-[data-slot="input-group"]:focus-within { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
+[data-slot="input-group"]:has(:focus-visible) { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 [data-slot="input-group-control"]:focus-visible { outline: none; }

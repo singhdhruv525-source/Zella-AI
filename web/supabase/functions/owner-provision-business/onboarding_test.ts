@@ -56,6 +56,16 @@ Deno.test("the team save sends each field exactly as the screen sent it, never t
   const sent = (saves[0][1].p_input as { team: Record<string, unknown>[] }).team;
   assertEquals(sent.map((p) => [p.name, p.title, p.phone, p.email]), [[" Ann Lee ", " Colorist ", " 5125550142 ", " old@@example "]]);
 });
+// CodeAnt on #840 (onboarding.ts:196): a value saved before the rule that is longer than any cap goes on whole; cut
+// short, the database would see it as changed, check it, and refuse the whole team save
+Deno.test("the team save never cuts a field short, however long", async () => {
+  const saves: [string, Record<string, unknown>][] = [];
+  const saving = { ...kit, save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
+  const name = "N".repeat(700), title = "T".repeat(600), phone = "+44 20 7123 4567 extension 1234567890 12345", email = `${"e".repeat(600)}@example.com`;
+  await onboardingHandlers(noWrites, { businessId: B, team: [{ id: "c7d00000-0000-4000-8000-0000000000c1", name, title, phone, email }] }, "u", saving).handlers.setup_save_team();
+  const sent = (saves[0][1].p_input as { team: Record<string, unknown>[] }).team;
+  assertEquals(sent.map((p) => [p.name, p.title, p.phone, p.email]), [[name, title, phone, email]]);
+});
 // D-308: the staff rule is the database's; the edge cuts nothing short and names the refused person by their place
 Deno.test("the team save sends each named person as typed and names a refused one by their place on screen", async () => {
   const sent: Record<string, unknown>[][] = [];
@@ -164,15 +174,20 @@ Deno.test("the team save passes on the members the screen knew about; a malforme
 // the setup read loads at most KNOWN_LIMIT active members, so "known" always fits the save; past it the screen is told
 // (teamMore) and shows only the first KNOWN_LIMIT (CodeAnt on #840)
 Deno.test("the setup read loads the active team up to its bound and says when there are more", async () => {
-  const read = (rows: number) => {
+  // a stand in for PostgREST: at most maxRows rows whatever the limit (max_rows), and the exact count when asked for
+  const read = (rows: number, maxRows = 1000) => {
     const limits: number[] = [];
     const chain = (table: string): Record<string, unknown> => {
       const data = table === "staff_members" ? Array.from({ length: rows }, (_, i) => ({ id: `m${i}`, name: `P${i}` })) : [];
+      let counted = false;
       const q: Record<string, unknown> = {
-        select: () => q, eq: () => q, neq: () => q, order: () => q,
+        select: (_c: string, o?: { count?: string }) => { counted = o?.count === "exact"; return q; }, eq: () => q, neq: () => q, order: () => q,
         limit: (n: number) => { limits.push(n); return q; },
         maybeSingle: async () => ({ data: null, error: null }),
-        then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: table === "staff_members" ? data.slice(0, limits.at(-1) ?? data.length) : data, error: null }).then(ok),
+        then: (ok: (v: unknown) => unknown) => Promise.resolve({
+          data: table === "staff_members" ? data.slice(0, Math.min(limits.at(-1) ?? data.length, maxRows)) : data,
+          count: counted ? data.length : null, error: null,
+        }).then(ok),
       };
       return q;
     };
@@ -180,7 +195,16 @@ Deno.test("the setup read loads the active team up to its bound and says when th
   };
   const over = read(KNOWN_LIMIT + 5);
   const a = await loadOnboarding(over.admin, B, {});
-  assertEquals([a.team.length, a.teamMore, over.limits], [KNOWN_LIMIT, true, [KNOWN_LIMIT + 1]]);
+  assertEquals([a.team.length, a.teamMore], [KNOWN_LIMIT, true]);
   const b = await loadOnboarding(read(60).admin, B, {});
   assertEquals([b.team.length, b.teamMore], [60, false]);
+  const exact = await loadOnboarding(read(KNOWN_LIMIT).admin, B, {});
+  assertEquals([exact.team.length, exact.teamMore], [KNOWN_LIMIT, false]);
+  // CodeAnt on #840 (4935329898): PostgREST answers at most max_rows rows (1000, web/supabase/config.toml) whatever the
+  // limit asks for, so "more" comes from the exact count, never from one row past the bound; a lower max_rows (here 400)
+  // shows part of the team and says so, so the screen saves nothing
+  const one = await loadOnboarding(read(KNOWN_LIMIT + 1).admin, B, {});
+  assertEquals([one.team.length, one.teamMore], [KNOWN_LIMIT, true]);
+  const low = await loadOnboarding(read(600, 400).admin, B, {});
+  assertEquals([low.team.length, low.teamMore], [400, true]);
 });
