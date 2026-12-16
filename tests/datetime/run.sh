@@ -29,6 +29,21 @@ MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_owner_da
 ZORDER_IN=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$') || { echo "FAIL sql/MANIFEST could not be read"; exit 1; }
 ZORDER_PEND=$(node "$REPO/scripts/deploy_order.mjs") || { echo "FAIL scripts/deploy_order.mjs failed"; exit 1; }
 ORDER=($(printf '%s\n%s\n' "$ZORDER_IN" "$(awk '$2 !~ /^skip:/ {print $1}' <<< "$ZORDER_PEND")" | awk '/^zella_ai_dates$/ {on = 1} on {print} /^zella_money_dates$/ {exit}'))
+[ "${ORDER[0]:-}" = zella_ai_dates ] && [ "${ORDER[${#ORDER[@]} - 1]}" = zella_money_dates ] || { echo "FAIL the deploy order has no zella_ai_dates .. zella_money_dates"; exit 1; }
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
+q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
+fails=0; passes=0
+ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
+run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
+fresh() {
+  # the base is production as it was just before zella_ai_dates (applied 15 Dec 2026, deploy batch 2: sql/MANIFEST up
+  # to it, rebuilt; tests/lib/build_live.sh --until). ORDER then applies the files after it from the repository's text
+  # (CodeAnt on #847: pending_until.sh refuses a file that is no longer pending)
+  zclaim_build --until zella_ai_dates || exit 1
+  AT=0
+}
+# AT = how many files of ORDER are applied (a prefix). goto n applies or rolls back (newest first) to exactly n of them
 AT=0
 idx() { local i; for i in "${!ORDER[@]}"; do [ "${ORDER[$i]}" = "$1" ] && { echo "$i"; return; }; done; echo -1; }
 goto() {
