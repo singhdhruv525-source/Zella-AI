@@ -29,7 +29,7 @@ IND=c7000000-0000-0000-0000-000000000001; IREG=c7000000-0000-0000-0000-000000000
 REQ=d7000000-0000-0000-0000-000000000001
 CV=$(q "select version from public.pricing_catalog_versions where is_current")
 
-# fixtures: the price list's ai_texting rows (as the owner's v12 carries them, D-(pending)) are written into the current
+# fixtures: the price list's ai_texting rows (as the owner's v12 carries them, D-313) are written into the current
 # version of this throwaway copy; the frozen-version trigger is bypassed for this fixture only
 "${P[@]}" -c "set session_replication_role = replica;
    insert into public.pricing_addons (catalog_version, addon_code, kind, name, sort_order, price_cents, currency, billing)
@@ -108,8 +108,6 @@ checks() {
   t "the inbound text is linked to the conversation" 1 "$(q "select count(*) from public.sms_messages s join public.ai_text_replies r on r.inbound_sms_id = s.id and s.conversation_id = r.conversation_id where s.business_id = '$A'")"
   IN $B +15555550121 "Is the shop open Sunday?"
   t "a business with it off: no work item" 0 "$(ITEMS $B)"
-  IN $A +15555550199 "Who is this?"
-  t "an unknown number: no work item (the team is told as before)" 1 "$(ITEMS $A)"
   IN $C +15555550122 "STOP"
   t "STOP never reaches the AI" 0 "$(ITEMS $C)"
   t "STOP still opts out at once" f "$(q "select public.zella_can_contact('$C', '$CC', 'sms', 'transactional')")"
@@ -138,6 +136,8 @@ checks() {
   t "both switches on and ready: claimed for the AI" "claimed " "$(ST $A)"
   t "the envelope carries the text and the first name" "Wednesday at 10? Casey" "$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'inboundText'") $(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'customerFirstName'")"
   t "the envelope carries no phone number" f "$(q "select '$ENV' like '%5555550120%'")"
+  # night texts (owner, 16 Dec 2026, D-314): the AI replies any time and is told whether the business is open
+  t "the envelope says whether the business is open now" true "$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'businessOpen'")"
   # --- tools are bound to the claimed item ----------------------------------------------------------------------------
   t "a wrong claim token is refused" CLAIM_INVALID "$(q "select public.zella_ai_text_tool('$I1', gen_random_uuid(), 'booking', 'availability', '{}'::jsonb)")"
   t "an unknown tool is refused" BAD_TOOL "$(q "select public.zella_ai_text_tool('$I1', '$T1', 'transfer', 'call', '{}'::jsonb)")"
@@ -188,8 +188,13 @@ checks() {
   t "opted out before the claim: skipped" "skipped opted_out" "$(ST $E)"
   q "update public.customers set do_not_sms = false where id = '$CE'" > /dev/null
   IN $E +15555550125 "Thanks"
-  q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, max_attempts) values ('$E', '$CE', 'reply_after_hours', 'sms', now(), 2)" > /dev/null; CL
-  t "a keyword rule already answered: skipped (one reply only)" "skipped keyword_rule_replied" "$(ST $E)"
+  # keyword replies (owner, 16 Dec 2026, D-314: "AI answers all"): the rule's own reply isn't sent, the AI answers and
+  # is told what the rule did
+  q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, max_attempts) values ('$E', '$CE', 'reply_after_hours', 'sms', now(), 2)" > /dev/null
+  t "a keyword rule's own reply is left to the AI" "skipped ai_answers" "$(q "select status || ' ' || coalesce(outcome, '') from public.followup_tasks where business_id = '$E' order by created_at desc limit 1")"
+  ENV=$(q "select public.zella_ai_text_claim(10)"); I5=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'itemId'"); T5=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'claimToken'")
+  t "the AI answers it, told what the rule did" '["after_hours"]' "$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'keywordActions'")"
+  t "the AI's reply is queued" queued "$(q "select public.zella_ai_text_report('$I5', '$T5', '{\"kind\": \"reply\", \"text\": \"We are closed now. Shall I book you for tomorrow?\"}'::jsonb) ->> 'result'")"
   q "insert into public.business_ai_texting (business_id, enabled) values ('$R', true)" > /dev/null
   IN $R +15555550123 "Can you tell me about my results?"; CL
   t "a regulated industry: always the team" "handed_over regulated_industry" "$(ST $R)"
@@ -201,6 +206,28 @@ checks() {
   q "insert into public.business_members (business_id, user_id, role, status) values ('$E', '$AO', 'staff', 'active')" > /dev/null
   t "a typed inbox reply is queued through the same path" queued \
     "$(as $AO "select public.zella_inbox_reply((select id from public.conversations where business_id = '$E' limit 1), 'We will call you today.')")"
+  # a number that isn't a customer yet (owner, 16 Dec 2026, D-314): saved as a new lead, and the AI replies normally
+  IN $C +15555550198 "Hi, do you do color?"
+  t "an unknown number is saved as a new lead" "1 text_message new" "$(q "select count(*) || ' ' || max(source) || ' ' || max(lead_stage) from public.customers where business_id = '$C' and phone = '+15555550198'")"
+  t "its text becomes a work item for the AI" 1 "$(ITEMS $C)"
+  t "the text is linked to the new lead" t "$(q "select customer_id is not null from public.sms_messages where business_id = '$C' and from_number = '+15555550198'")"
+  IN $B +15555550197 "Hello?"
+  t "with AI texting off, an unknown number is not saved" 0 "$(q "select count(*) from public.customers where business_id = '$B' and phone = '+15555550197'")"
+  # while the AI can't really answer (its switch off), a keyword rule replies as before: nobody is left without one
+  q "update public.platform_settings set value = 'false' where key = 'ai_texting_live'" > /dev/null
+  q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, max_attempts) values ('$A', '$CA', 'reply_confirmed', 'sms', now(), 2)" > /dev/null
+  t "AI texting off: the keyword rule's own reply stays to be sent" pending "$(q "select status from public.followup_tasks where business_id = '$A' and kind = 'reply_confirmed' order by created_at desc limit 1")"
+  q "update public.platform_settings set value = 'true' where key = 'ai_texting_live'" > /dev/null
+  # the reply worker is woken by the text (the owner's rule: event based; a timer only as a safety net)
+  t "the wake trigger exists, switched off" D "$(q "select tgenabled from pg_trigger where tgname = 'zella_kick_ai_text_replies'")"
+  t "nothing is called until the worker is set up" not_set_up "$(q "select public.zella_dispatch_ai_text_replies()")"
+  if [ "$(q "select to_regnamespace('cron') is not null")" = t ]; then
+    t "the safety net job exists, switched off" f "$(q "select active from cron.job where jobname = 'zella_ai_text_replies'")"
+  fi
+  q "update public.ai_text_replies set status = 'pending', due_at = now() - interval '10 minutes' where business_id = '$C'" > /dev/null
+  t "texts waiting before the worker is set up: counted, no alert" "1 0" "$(q "select public.zella_ai_text_queue_check()") $(q "select count(*) from public.platform_alerts where kind = 'ai_text_queue_waiting'")"
+  q "insert into public.platform_settings (key, value) values ('ai_text_replies_url', '\"https://n8n.example.test/webhook/ai-text-replies\"') on conflict (key) do update set value = excluded.value" > /dev/null
+  t "texts waiting more than 5 minutes once it is set up: one alert" "1 1" "$(q "select public.zella_ai_text_queue_check()") $(q "select count(*) from public.platform_alerts where kind = 'ai_text_queue_waiting'")"
 }
 
 if [ "${BEFORE:-}" = 1 ]; then
@@ -215,12 +242,18 @@ t "the API roles can't turn the switch on directly" SECOND_PERSON_REQUIRED "$(q 
 t "row security is on for both tables, with the two step sign in policy" 4 \
   "$(q "select count(*) from pg_class c join pg_policy p on p.polrelid = c.oid where c.relname in ('business_ai_texting', 'ai_text_replies') and c.relrowsecurity and p.polname in ('zella_mfa_required', 'business_ai_texting_read', 'ai_text_replies_read')")"
 checks
-# the rollback: refuses while work items or switched on settings exist, then exact
-fp=$(SNAP)
-t "the rollback refuses while work items exist, nothing changed" "ROLLBACK_DRIFT $fp" "$(q "$(cat "$RB")") $(SNAP)"
-"${P[@]}" -c "delete from public.ai_text_replies; update public.business_ai_texting set enabled = false; update public.platform_settings set value = 'false' where key = 'ai_texting_live';
-  delete from public.business_plans where tier = 'custom' and ai_texting" > /dev/null 2>&1 || bad "clearing the test rows"
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(SNAP)" = "$before" ] && ok "the rollback puts every schema item back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+# the rollback (owner, 16 Dec 2026, D-314): AI replies off, the AI's parts removed, every text and conversation kept
+KEPT() { q "select (select count(*) from public.sms_messages) || ' ' || (select count(*) from public.conversations) || ' ' || (select count(*) from public.conversation_messages) || ' ' || (select count(*) from public.customers) || ' ' || (select count(*) from public.followup_tasks)"; }
+kept=$(KEPT)
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "the rollback runs while AI texting is on and work items exist" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+t "every text, conversation, message, lead and task is kept" "$kept" "$(KEPT)"
+t "the AI's parts are gone: no claim, no switch, no keyword or wake trigger" "t 0 0" \
+  "$(q "select to_regprocedure('public.zella_ai_text_claim(integer)') is null") $(q "select count(*) from public.platform_settings where key = 'ai_texting_live'") $(q "select count(*) from pg_trigger where tgname in ('zella_ai_text_keyword', 'zella_kick_ai_text_replies', 'zella_ai_text_enqueue')")"
+t "the work items are kept as the record of what the AI did" t "$(q "select (select count(*) from public.ai_text_replies) > 0")"
+t "a saved Custom plan keeps its choice" t "$(q "select bool_or(ai_texting) from public.business_plans")"
+# otherwise exact: with the kept records cleared (test rows only), the schema is as before the file
+"${P[@]}" -c "drop table public.ai_text_replies; alter table public.business_plans drop column ai_texting" > /dev/null 2>&1
+[ "$(SNAP)" = "$before" ] && ok "otherwise the rollback puts every schema item back exactly" || bad "rollback not exact"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(SNAP)" = "$before" ] && ok "the rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(SNAP)" = "$after" ] && ok "applies again after the rollback" || bad "re-apply"
 "${P[@]}" -c "create or replace function public.zella_ai_text_claim(p_limit integer default 10) returns jsonb language sql as 'select null::jsonb'" > /dev/null

@@ -1,11 +1,11 @@
 -- Zella Voice: two way AI texting, the server rules (architecture §14.3, REQ-MSG-40 to REQ-MSG-47; owner approval to
--- start, 15 Dec 2026; owner decisions D-(pending) (plans, Custom per business); NN-3, NN-6, NN-8, ARC-2, ARC-4,
+-- start, 15 Dec 2026; owner decisions D-313 (plans, Custom per business); NN-3, NN-6, NN-8, ARC-2, ARC-4,
 -- ARC-7, ARC-8, TEN-1 to TEN-13, COM-1, COM-3, COM-7, COM-12, AI-1, AI-3, AI-6, AI-13, BIL-9, DB-1 to DB-4, DB-13).
 -- A customer replies by text and the AI receptionist answers, with the same tools and rules it uses on calls. Built
 -- behind two switches that stay off: nothing is texted by this file or by anything it adds while either is off.
 --
 -- Purpose:
---   1. Who may have it (D-(pending)). The price list's ai_texting add-on decides it for the business's plan tier,
+--   1. Who may have it (D-313). The price list's ai_texting add-on decides it for the business's plan tier,
 --      read from the CURRENT catalog version, never pinned: availability 'included' (Apex) = allowed; 'price' (Core,
 --      Nova, $19 a month) = allowed only with the business's ai_texting add-on chosen or active; 'contract' (Custom) =
 --      allowed only when the business's saved Custom plan includes it; no row or 'not_available' = not offered.
@@ -29,15 +29,23 @@
 --      still handled first, by it (REQ-MSG-41, NN-8). STOP, START and HELP never make a row; the trigger never fails the
 --      inbound insert (any error is a platform alert), so an opt-out is never lost. It threads the text into the
 --      customer's open text conversation (made with the AI as its owner when there is none), so the team sees it in
---      the inbox. A text from an unknown number (no customer record) makes no row: it stays a notice to the team.
+--      the inbox. A text from a number that isn't a customer yet is saved as a new lead (source text_message, lead stage
+--      new) and answered as any other (owner, 16 Dec 2026, D-314); with AI texting off nothing changes for it.
 --   6. zella_ai_text_claim(limit) (server only, SKIP LOCKED, at most 50): decides each due row in the database:
 --      business not active; opted out (zella_can_contact); the team owns the conversation (conversations.ai_handled
 --      false: a team member took over or replied, zella_inbox_handover; the AI stays silent until a person hands it
---      back with zella_inbox_handover(conversation, true)); a keyword rule already answered it (followup_tasks reply_*);
+--      back with zella_inbox_handover(conversation, true));
 --      the business switch off; message only mode; a regulated industry (handed to the team, REQ-MSG-44); not in the
 --      plan; the hourly reply cap (handed to the team); the text allowance used (zella_message_gate); texting not ready
 --      (no own number or registration not approved, zella_text_sender); either switch off (dry run with the reason);
---      the contact window (COM-3: a reply to the customer's own text goes at once, zella_contact_window 'immediate').
+--      the contact window (COM-3: a reply to the customer's own text goes at once, zella_contact_window 'immediate'; at
+--      night too, owner, 16 Dec 2026, D-314: the claim says whether the business is open, and when it is closed the AI
+--      says so and offers to book or take a message).
+--      Keyword replies (owner, 16 Dec 2026, D-314, "AI answers all"): while the AI really answers a customer's texts
+--      (zella_ai_text_answers), a keyword rule's own reply task (CONFIRM, a new time, after hours) is kept as skipped,
+--      outcome ai_answers (zella_ai_text_keyword_trg on followup_tasks): its action still happens (an appointment
+--      confirmed, the team told), and the claim tells the AI what it did (keywordActions). STOP, START and HELP stay
+--      with the carrier's compliance path, before any AI; the AI never texts a number that opted out.
 --      Only a row that passes everything is handed to the worker, with a claim token valid 2 minutes and the context it
 --      needs (business name, customer's first name, the conversation's last 10 messages of the last 7 days).
 --   7. zella_ai_text_tool(item, token, tool, action, args): the call tools, bound to the claimed row's business and
@@ -57,6 +65,12 @@
 --      zella_inbox_reply is replaced with a version that calls it (same checks, same errors, same rows; original archived).
 --  10. Metering (REQ-MSG-47, BIL-9, CST-1): each AI reply records usage_records usage_type 'ai_text_reply' (no charge:
 --      only 'ai_call' rows are charged); the text itself counts against the plan's text allowance like every text.
+--  11. The reply worker is woken by the text (the owner's rule: every automation is event based; ARCHITECTURE §15):
+--      a new work item calls the n8n reply worker at once (zella_kick_ai_text_replies, once per statement, never able
+--      to fail the insert), a once a minute job is only the safety net (zella_ai_text_replies), and texts waiting more
+--      than 5 minutes raise one platform alert (zella_ai_text_queue_check). Customer replies have their own queue,
+--      apart from reminders and other bulk texting. The trigger and the job are created switched OFF, and nothing is
+--      called until ai_text_replies_url and the vault secret zella_ai_text_replies_secret are set.
 --
 -- Version guard (DB-3): every function this file calls or replaces must be production's version (md5 read from the
 -- isolated copy of production, tests/lib/build_live.sh, 15 Dec 2026), or already this file's; each new function must be
@@ -98,6 +112,9 @@ begin
     ('public.zella_sms_stop_keyword(text)', '0276cafa78919152e37bccd086becb50', null),
     ('public.zella_handle_inbound_sms_keyword(uuid,text,text)', '8edd6d1e4963e5c3e1bbb7474b543e00', null),
     ('public.zella_receive_inbound_sms(text,text,text,text)', 'bebfccdb3557921a25fd7c8b78aa89f1', null),
+    ('public.zella_business_open(uuid,timestamp with time zone)', 'de75f600847bcbe2dff5f2574619f50e', null),
+    ('public.zella_sms_e164(text)', 'fef9a91ba4db8e2acfdefb966ac3dbba', null),
+    ('public.zella_setting(text,jsonb)', '6d3e55c3b42ff90f053a7320d6945e6e', null),
     ('public.zella_ai_booking(text,uuid,text,jsonb)', '3241f334d1adcdbad549a465e3c57e6e', '66f76c38e5cccbcaf1244ddd42631b15'),
     ('public.zella_ai_manage_booking(text,uuid,text,jsonb)', '4e44bde81572948e1df7dc516f1c8e14', '6495116f0458a0dfca123450a988767b'),
     ('public.zella_message_only(uuid)', '176ea134ef1067b01619d89c5ff4decd', null),
@@ -124,13 +141,18 @@ begin
     ('public.zella_setup_load_ai_texting(uuid,uuid)', 'e201af951ef477a650b3b2a08e5c04a7'),
     ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '0b74f53feacff8c84d472ec72b02c10e'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
-    ('public.zella_ai_text_enqueue_trg()', '92a0ee38c100afe7e6d5ed47bceff21a'),
-    ('public.zella_ai_text_decide(uuid)', 'e13bde73fbd5d228e03bc9673cf943cb'),
+    ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
+    ('public.zella_ai_text_decide(uuid)', '6a1e15d49fe515bf2306b2acf7942ffa'),
     ('public.zella_ai_text_handover(uuid,text,text)', '8b9dc5670d9b971f95f159997f016db0'),
-    ('public.zella_ai_text_claim(integer)', '4f505b815dcba730ceb49fcd9d1c5c66'),
+    ('public.zella_ai_text_claim(integer)', '9c7c1563ec5e590cb5da61d7369ebc98'),
     ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'c4a5b624394b61adab3bedd31398f805'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', '0b71bfc1d404c9d2a8e656a6bfb26cb2'),
-    ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5')
+    ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5'),
+    ('public.zella_ai_text_answers(uuid,uuid)', '9141514d019674dbdceb072f1f2efbcf'),
+    ('public.zella_ai_text_keyword_trg()', '14f0727aaa5df2b6e2c61ef905931bb7'),
+    ('public.zella_dispatch_ai_text_replies()', '3df9a87fe32123e6acaf56290db0c84b'),
+    ('public.zella_kick_ai_text_replies()', '49cd497f6c04525f951f95348eeb41aa'),
+    ('public.zella_ai_text_queue_check()', 'cb3caf9db563ac8b1828bcff7a149589')
   ) as expected(signature, checksum) loop
     if to_regprocedure(item.signature) is not null and md5(pg_get_functiondef(to_regprocedure(item.signature))) <> item.checksum then
       raise exception 'VERSION_MISMATCH: % is not this file''s version', item.signature;
@@ -139,11 +161,11 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
--- 1. The Custom plan's choice (D-(pending))
+-- 1. The Custom plan's choice (D-313)
 -- ---------------------------------------------------------------------------------------------------------------
 alter table public.business_plans add column if not exists ai_texting boolean not null default false;
 comment on column public.business_plans.ai_texting is
-  'Two way AI texting included in this plan version: only a Custom plan may say true (its own choice, D-(pending)); Apex includes it through the price list, Core and Nova through the add-on.';
+  'Two way AI texting included in this plan version: only a Custom plan may say true (its own choice, D-313); Apex includes it through the price list, Core and Nova through the add-on.';
 
 create or replace function pg_temp.zella_ai_texting_swap(p_sig text, p_md5 text, p_old text, p_new text) returns void
 language plpgsql as $$
@@ -468,22 +490,29 @@ end $function$;
 -- ---------------------------------------------------------------------------------------------------------------
 create or replace function public.zella_ai_text_enqueue_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_conv uuid; v_word text;
+declare v_conv uuid; v_word text; v_cust uuid := new.customer_id;
 begin
-  if new.direction is distinct from 'inbound' or new.customer_id is null then return null; end if;
+  if new.direction is distinct from 'inbound' then return null; end if;
   -- STOP and the other keywords stay with zella_handle_inbound_sms_keyword, before any AI (REQ-MSG-41)
   v_word := upper(regexp_replace(trim(coalesce(new.message_body, '')), '[^A-Za-z]', '', 'g'));
   if public.zella_sms_stop_keyword(new.message_body) is not null or v_word in ('START', 'UNSTOP', 'HELP', 'INFO') then return null; end if;
   if not exists (select 1 from public.business_ai_texting s where s.business_id = new.business_id and s.enabled) then return null; end if;
   begin
+    -- a number that isn't a customer yet: saved as a new lead, and the AI replies normally (owner, 16 Dec 2026, D-314)
+    if v_cust is null then
+      if public.zella_sms_e164(new.from_number) is null then return null; end if;
+      insert into public.customers (business_id, phone, source, lead_stage)
+      values (new.business_id, public.zella_sms_e164(new.from_number), 'text_message', 'new') returning id into v_cust;
+      update public.sms_messages set customer_id = v_cust where id = new.id and business_id = new.business_id;
+    end if;
     v_conv := new.conversation_id;
     if v_conv is null then
       select c.id into v_conv from public.conversations c
-       where c.business_id = new.business_id and c.customer_id = new.customer_id and c.channel = 'sms' and c.status <> 'closed'
+       where c.business_id = new.business_id and c.customer_id = v_cust and c.channel = 'sms' and c.status <> 'closed'
        order by c.last_message_at desc nulls last, c.created_at desc limit 1;
       if v_conv is null then
         insert into public.conversations (business_id, customer_id, channel, status, ai_handled)
-        values (new.business_id, new.customer_id, 'sms', 'open', true) returning id into v_conv;
+        values (new.business_id, v_cust, 'sms', 'open', true) returning id into v_conv;
       end if;
       update public.sms_messages set conversation_id = v_conv where id = new.id and business_id = new.business_id;
     end if;
@@ -491,7 +520,7 @@ begin
     values (v_conv, new.business_id, 'customer', 'text', new.message_body, jsonb_build_object('sms_id', new.id));
     update public.conversations set last_message_at = now(), last_inbound_at = now(), status = 'open', updated_at = now() where id = v_conv;
     insert into public.ai_text_replies (business_id, conversation_id, inbound_sms_id, customer_id)
-    values (new.business_id, v_conv, new.id, new.customer_id)
+    values (new.business_id, v_conv, new.id, v_cust)
     on conflict (inbound_sms_id) do nothing;
   exception when others then
     begin
@@ -507,6 +536,47 @@ end $$;
 drop trigger if exists zella_ai_text_enqueue on public.sms_messages;
 create trigger zella_ai_text_enqueue after insert on public.sms_messages
   for each row execute function public.zella_ai_text_enqueue_trg();
+
+-- whether the AI really answers this customer's texts now (owner, 16 Dec 2026, D-314: "AI answers all"): the business
+-- has it on and in its plan, both switches are on, texting is ready, the industry isn't regulated, the business isn't
+-- in message only mode, the customer can be texted and the team doesn't own the conversation. Only then a keyword
+-- rule's own reply is left to the AI; otherwise the rule replies as before, so a customer is never left without one.
+create or replace function public.zella_ai_text_answers(p_business_id uuid, p_customer_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select s.enabled from public.business_ai_texting s where s.business_id = p_business_id), false)
+     and coalesce((public.zella_ai_texting_offer(p_business_id) ->> 'allowed')::boolean, false)
+     and coalesce(public.zella_setting('ai_texting_live', 'false'::jsonb) = 'true'::jsonb, false)
+     and coalesce(public.zella_setting('sms_live', 'false'::jsonb) = 'true'::jsonb, false)
+     and public.zella_text_sender(p_business_id) ->> 'reason' is null
+     and not coalesce((select i.regulated from public.businesses b join public.industries i on i.id = b.industry_id where b.id = p_business_id), false)
+     and not public.zella_message_only(p_business_id)
+     and p_customer_id is not null and public.zella_can_contact(p_business_id, p_customer_id, 'sms', 'transactional')
+     and not exists (select 1 from public.conversations c where c.business_id = p_business_id and c.customer_id = p_customer_id
+                       and c.channel = 'sms' and c.status <> 'closed' and not coalesce(c.ai_handled, false))
+$$;
+revoke all on function public.zella_ai_text_answers(uuid, uuid) from public, anon, authenticated;
+
+-- a keyword rule's reply task (CONFIRM, a new time, after hours) is kept, as skipped with outcome ai_answers, while the
+-- AI answers: its action (an appointment confirmed, the team told about a new time) still happens; only its text is
+-- left to the AI, which is told about it. HELP's reply (reply_help) is the carrier's, never touched.
+create or replace function public.zella_ai_text_keyword_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.channel = 'sms' and new.kind in ('reply_confirmed', 'reply_reschedule', 'reply_after_hours') and new.status = 'pending' then
+    begin
+      if public.zella_ai_text_answers(new.business_id, new.customer_id) then
+        new.status := 'skipped'; new.outcome := 'ai_answers'; new.completed_at := now();
+      end if;
+    exception when others then
+      raise warning 'ai texting keyword check skipped for task: %', sqlerrm;   -- the rule replies as before
+    end;
+  end if;
+  return new;
+end $$;
+revoke all on function public.zella_ai_text_keyword_trg() from public, anon, authenticated;
+drop trigger if exists zella_ai_text_keyword on public.followup_tasks;
+create trigger zella_ai_text_keyword before insert on public.followup_tasks
+  for each row execute function public.zella_ai_text_keyword_trg();
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 7. The rules, the claim, the tools and the report
@@ -566,11 +636,9 @@ begin
   if c.id is null or not coalesce(c.ai_handled, false) then
     return jsonb_build_object('decision', 'skip', 'reason', 'team_owns_conversation');
   end if;
-  -- a keyword rule (CONFIRM, a new time, after hours) already answered this text: one reply only (REQ-MSG-42)
-  if exists (select 1 from public.followup_tasks f where f.business_id = r.business_id and f.customer_id = r.customer_id
-              and f.kind like 'reply\_%' and f.created_at >= coalesce(m.created_at, r.created_at)) then
-    return jsonb_build_object('decision', 'skip', 'reason', 'keyword_rule_replied');
-  end if;
+  -- a keyword rule's own reply (CONFIRM, a new time, after hours) isn't sent while the AI answers: the AI answers every
+  -- text and gets the rule's action as information (owner, 16 Dec 2026, D-314; zella_ai_text_keyword_trg). HELP never
+  -- reaches here (the carrier's own reply, before any AI).
   if not coalesce(s.enabled, false) then return jsonb_build_object('decision', 'skip', 'reason', 'business_switch_off'); end if;
   if public.zella_message_only(r.business_id) then return jsonb_build_object('decision', 'skip', 'reason', 'message_only'); end if;
   v_reg := coalesce((select i.regulated from public.industries i where i.id = b.industry_id), false);
@@ -629,6 +697,14 @@ begin
         'businessName', (select b.name from public.businesses b where b.id = r.business_id),
         'customerFirstName', (select nullif(trim(c.first_name), '') from public.customers c where c.id = r.customer_id and c.business_id = r.business_id),
         'bookingsByText', (select s.bookings_by_text from public.business_ai_texting s where s.business_id = r.business_id),
+        -- night texts (owner, 16 Dec 2026, D-314): the AI replies any time; when closed it says so and offers to book or
+        -- take a message
+        'businessOpen', coalesce((public.zella_business_open(r.business_id, now()) ->> 'open')::boolean, true),
+        -- what a keyword rule did with this text, as information for the AI (its own reply wasn't sent)
+        'keywordActions', (select coalesce(jsonb_agg(distinct case f.kind when 'reply_confirmed' then 'appointment_confirmed'
+                             when 'reply_reschedule' then 'new_time_requested_team_told' else 'after_hours' end), '[]'::jsonb)
+                             from public.followup_tasks f where f.business_id = r.business_id and f.customer_id = r.customer_id
+                              and f.outcome = 'ai_answers' and f.created_at >= (select m.created_at from public.sms_messages m where m.id = r.inbound_sms_id)),
         'inboundText', (select m.message_body from public.sms_messages m where m.id = r.inbound_sms_id and m.business_id = r.business_id),
         'recent', (select coalesce(jsonb_agg(jsonb_build_object('from', x.sender_type, 'text', x.content, 'at', x.created_at) order by x.created_at), '[]'::jsonb)
                      from (select cm.sender_type, cm.content, cm.created_at from public.conversation_messages cm
@@ -748,6 +824,78 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- 7b. The reply worker is woken by the text, not a timer (the owner's rule: every automation is event based, as
+--     email, sql/zella_email_delivery.sql; ARCHITECTURE §15). Customer replies have their own queue (ai_text_replies),
+--     apart from reminders and other bulk texting, so they never wait behind it (owner, 15 Dec 2026).
+-- ---------------------------------------------------------------------------------------------------------------
+-- calls the n8n reply worker (its address in platform_settings ai_text_replies_url, its secret in the vault as
+-- zella_ai_text_replies_secret) when anything is due; nothing is called until both are set. The worker claims,
+-- decides with the rules above and reports; while a switch is off the claim records a dry run and nothing is texted.
+create or replace function public.zella_dispatch_ai_text_replies() returns text
+language plpgsql security definer set search_path = public as $$
+declare v_url text := nullif(trim(public.zella_setting('ai_text_replies_url', '""'::jsonb) #>> '{}'), ''); v_secret text; n integer;
+begin
+  if v_url is null or v_url !~ '^https://' then return 'not_set_up'; end if;
+  select decrypted_secret into v_secret from vault.decrypted_secrets where name = 'zella_ai_text_replies_secret' limit 1;
+  if v_secret is null then return 'no_secret'; end if;
+  select count(*) into n from public.ai_text_replies
+   where (status = 'pending' and due_at <= now()) or (status = 'claimed' and claim_expires_at < now());
+  if n = 0 then return 'nothing_due'; end if;
+  perform net.http_post(url := v_url, headers := jsonb_build_object('Content-Type', 'application/json', 'X-Zella-Secret', v_secret),
+                        body := '{}'::jsonb, timeout_milliseconds := 25000);
+  return 'called';
+end $$;
+
+-- a new work item wakes the worker at once: once per statement, never able to fail the insert that fired it (the text
+-- is kept either way). Created switched OFF: turning it on is a live switch for the owner
+--   alter table public.ai_text_replies enable trigger zella_kick_ai_text_replies;
+create or replace function public.zella_kick_ai_text_replies() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  begin
+    perform public.zella_dispatch_ai_text_replies();
+  exception when others then
+    raise warning 'zella_kick_ai_text_replies: %', sqlerrm;   -- the next kick or the safety net picks the text up
+  end;
+  return null;
+end $$;
+do $$ begin
+  if not exists (select 1 from pg_trigger where tgname = 'zella_kick_ai_text_replies' and tgrelid = 'public.ai_text_replies'::regclass) then
+    create trigger zella_kick_ai_text_replies after insert on public.ai_text_replies for each statement execute function public.zella_kick_ai_text_replies();
+    alter table public.ai_text_replies disable trigger zella_kick_ai_text_replies;
+  end if;
+end $$;
+
+-- customer texts waiting too long for the AI (owner, 15 Dec 2026: replies must not wait): one platform alert while any
+-- has waited more than 5 minutes past its time, only once the worker is set up (before that nothing is meant to run).
+-- Returns how many are waiting.
+create or replace function public.zella_ai_text_queue_check() returns integer
+language plpgsql security definer set search_path = public as $$
+declare n integer; v_oldest timestamptz;
+begin
+  select count(*), min(due_at) into n, v_oldest from public.ai_text_replies where status = 'pending' and due_at < now() - interval '5 minutes';
+  if n > 0 and nullif(trim(public.zella_setting('ai_text_replies_url', '""'::jsonb) #>> '{}'), '') is not null then
+    perform public.zella_platform_alert('ai_text_queue_waiting', 'Customer texts are waiting for the AI',
+      n || ' customer texts have waited more than 5 minutes for an AI reply. The team sees them in the inbox.', 'warning', null,
+      'ai_text_queue_waiting', jsonb_build_object('waiting', n, 'oldest_minutes', floor(extract(epoch from now() - v_oldest) / 60)));
+  end if;
+  return n;
+end $$;
+
+-- the safety net: every minute, for retries, a claim that timed out and anything a kick missed, plus the waiting check;
+-- created switched OFF like the other timed jobs (turning it on is a live switch for the owner)
+do $$ declare v_id bigint; begin
+  if to_regnamespace('cron') is not null and not exists (select 1 from cron.job where jobname = 'zella_ai_text_replies') then
+    v_id := cron.schedule('zella_ai_text_replies', '* * * * *', 'select public.zella_dispatch_ai_text_replies(); select public.zella_ai_text_queue_check()');
+    if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
+      perform cron.alter_job(job_id := v_id, active := false);
+    else
+      update cron.job set active = false where jobid = v_id;
+    end if;
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------------------------------------------------
 -- 8. Execute rights: the server only (SEC-6, SEC-7)
 -- ---------------------------------------------------------------------------------------------------------------
 do $$
@@ -757,7 +905,9 @@ begin
     'public.zella_setup_load_ai_texting(uuid,uuid)', 'public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)',
     'public.zella_business_plans_ai_texting_trg()', 'public.zella_ai_text_enqueue_trg()', 'public.zella_ai_text_decide(uuid)',
     'public.zella_ai_text_handover(uuid,text,text)', 'public.zella_ai_text_claim(integer)', 'public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)',
-    'public.zella_ai_text_report(uuid,uuid,jsonb)', 'public.zella_sms_queue_reply(uuid,uuid,uuid,text)'] loop
+    'public.zella_ai_text_report(uuid,uuid,jsonb)', 'public.zella_sms_queue_reply(uuid,uuid,uuid,text)',
+    'public.zella_ai_text_answers(uuid,uuid)', 'public.zella_ai_text_keyword_trg()', 'public.zella_dispatch_ai_text_replies()',
+    'public.zella_kick_ai_text_replies()', 'public.zella_ai_text_queue_check()'] loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     execute format('grant execute on function %s to service_role', f);
   end loop;
@@ -775,13 +925,18 @@ begin
     ('public.zella_setup_load_ai_texting(uuid,uuid)', 'e201af951ef477a650b3b2a08e5c04a7'),
     ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '0b74f53feacff8c84d472ec72b02c10e'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
-    ('public.zella_ai_text_enqueue_trg()', '92a0ee38c100afe7e6d5ed47bceff21a'),
-    ('public.zella_ai_text_decide(uuid)', 'e13bde73fbd5d228e03bc9673cf943cb'),
+    ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
+    ('public.zella_ai_text_decide(uuid)', '6a1e15d49fe515bf2306b2acf7942ffa'),
     ('public.zella_ai_text_handover(uuid,text,text)', '8b9dc5670d9b971f95f159997f016db0'),
-    ('public.zella_ai_text_claim(integer)', '4f505b815dcba730ceb49fcd9d1c5c66'),
+    ('public.zella_ai_text_claim(integer)', '9c7c1563ec5e590cb5da61d7369ebc98'),
     ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'c4a5b624394b61adab3bedd31398f805'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', '0b71bfc1d404c9d2a8e656a6bfb26cb2'),
-    ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5')
+    ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5'),
+    ('public.zella_ai_text_answers(uuid,uuid)', '9141514d019674dbdceb072f1f2efbcf'),
+    ('public.zella_ai_text_keyword_trg()', '14f0727aaa5df2b6e2c61ef905931bb7'),
+    ('public.zella_dispatch_ai_text_replies()', '3df9a87fe32123e6acaf56290db0c84b'),
+    ('public.zella_kick_ai_text_replies()', '49cd497f6c04525f951f95348eeb41aa'),
+    ('public.zella_ai_text_queue_check()', 'cb3caf9db563ac8b1828bcff7a149589')
   ) as expected(signature, checksum) loop
     if md5(pg_get_functiondef(to_regprocedure(item.signature))) <> item.checksum then
       raise exception 'VERSION_MISMATCH: % did not come out as this file''s version', item.signature;
