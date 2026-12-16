@@ -277,7 +277,7 @@ test("AI receptionist tab: the kit's Settings layout, Edit in setup on each card
   assert.match(tab, /<StatusBadge key="status" tone=\{r\.status === "active" \? "success" : "neutral"\}>\{r\.status === "active" \? "Live" : r\.status === "missing" \? "Not set up" : "Off, not connected"\}<\/StatusBadge>/);
   // the language and voice panels stay the Settings panels they are (shared with the business's Settings)
   assert.match(tab, /<LanguagesCard businessId=\{businessId\} onSaved=\{\(\) => setLanguagesSaved\(\(n\) => n \+ 1\)\} \/>/);
-  assert.match(tab, /<VoicePanel key=\{languagesSaved\} businessId=\{businessId\} \/>/);
+  assert.match(tab, /<VoicePanel reload=\{languagesSaved\} businessId=\{businessId\} \/>/);
   const cards = src("business/ReceptionistCards.jsx");
   assert.match(cards, /<Section id="bd-rc-routing"/);
   assert.match(cards, /<Section id="bd-rc-callers"/);
@@ -1337,4 +1337,26 @@ test("CodeAnt on #816: the two reason fields on the add ons card have their own 
   assert.match(c, /id="po-bao-replace-reason"/);
   assert.match(c, /<label htmlFor="po-bao-confirm-reason"[^>]*>[^<]*<span[^>]*>What the business asked for<\/span>/);
   assert.match(c, /id="po-bao-confirm-reason"/);
+});
+
+test("CodeAnt on #816: a language save reloads the voice list without remounting it, so an unsaved voice choice stays", () => {
+  const tab = src("business/ReceptionistTab.jsx");
+  assert.doesNotMatch(tab, /<VoicePanel key=/);
+  assert.match(tab, /<VoicePanel reload=\{languagesSaved\} businessId=\{businessId\} \/>/);
+  const v = src("settings/VoicePanel.jsx");
+  assert.match(v, /export function VoicePanel\(\{ businessId, reload = 0 \}\)/);
+  // the list is read again in place (useAsync keeps the data while loading, so the editor stays mounted)
+  assert.match(v, /useEffect\(\(\) => \{ if \(asked\.current !== reload\) \{ asked\.current = reload; refetch\(\); \} \}, \[reload, refetch\]\);/);
+  assert.doesNotMatch(v, /<Editor key=/);
+  // a saved voice the server changed (a language save can clear an unfit one) becomes the baseline; a choice not yet
+  // saved stays, still unsaved, so the leave warning still guards it (UX-5)
+  assert.match(v, /form\.rebase\(\{ voice: savedVoice \}\);\s*if \(typed !== savedVoice\) form\.setValues\(\{ voice: typed \}\);/);
+});
+
+test("CodeAnt on #816: Close a location clears the shared reason once Make it main or a team save succeeds", () => {
+  const c = src("business/LocationClose.jsx");
+  assert.match(c, /async function act\(fn, text, after\) \{/);
+  assert.match(c, /const r = await fn\(\); after\?\.\(\);/);
+  assert.match(c, /api\.makeMain\(newMain, reason\.trim\(\)\), `[^`]*is now the main location\.`, \(\) => setReason\(""\)\)/);
+  assert.match(c, /saved\+\+; \}\s*setReason\(""\); setSaid\("Their locations are changed\."\);/);
 });

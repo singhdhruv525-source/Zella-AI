@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { supabase } from "../supabase";
 import { useAsync, useForm } from "./SettingsKit";
 import { PanelCard, PanelLoad, PanelNote, PanelSaveBar } from "@/components/zv/SettingsParts.jsx";
@@ -15,6 +15,18 @@ import { defaultVoiceName, unusedVoiceNote, voiceError, voiceLabel } from "./voi
 function Editor({ businessId, data }) {
   const labelId = useId();
   const form = useForm({ voice: data.voice_id ?? "" });
+  // read again (after a language save) the saved voice may have changed on the server: it becomes the saved value,
+  // and a voice chosen here but not saved yet stays chosen and unsaved, so leaving still warns (UX-5)
+  const savedVoice = data.voice_id ?? "";
+  const seen = useRef(savedVoice);
+  useEffect(() => {
+    if (seen.current === savedVoice) return;
+    seen.current = savedVoice;
+    const typed = form.dirty ? form.values.voice : savedVoice;
+    form.rebase({ voice: savedVoice });
+    if (typed !== savedVoice) form.setValues({ voice: typed });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedVoice]);
   const choices = data.choices ?? [];
   const find = (id) => choices.find((c) => c.id === id);
   const defaultName = defaultVoiceName(data);
@@ -46,7 +58,12 @@ function Editor({ businessId, data }) {
   );
 }
 
-export function VoicePanel({ businessId }) {
+// reload: a number that changes when the list should be read again (a language save); the editor stays mounted, so
+// an unsaved choice isn't lost (CodeAnt on #816)
+export function VoicePanel({ businessId, reload = 0 }) {
   const state = useAsync(() => loadVoice(businessId), [businessId]);
-  return <PanelLoad state={state} title="Voice" what="The voice">{(data) => <Editor key={data.voice_id ?? "default"} businessId={businessId} data={data} />}</PanelLoad>;
+  const refetch = state.reload;
+  const asked = useRef(reload);
+  useEffect(() => { if (asked.current !== reload) { asked.current = reload; refetch(); } }, [reload, refetch]);
+  return <PanelLoad state={state} title="Voice" what="The voice">{(data) => <Editor businessId={businessId} data={data} />}</PanelLoad>;
 }
