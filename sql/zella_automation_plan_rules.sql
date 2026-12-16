@@ -1,16 +1,17 @@
 -- Zella Voice: automations follow the business's plan (Create Business, the automations step, D-311; owner, 15 Dec
 -- 2026: "automation should work according to plans", "follow the price list", "own industry, every plan", "yes build it").
---   zella_automation_pack (new): the price list pack an automation belongs to (Essentials, Follow-up Plus, Win-back and
---     recall, Membership and package, an industry pack, AI call-back), 'not_listed' for quote follow up, waitlist offers
---     and team member unavailable (in no pack: hidden until the owner prices them), null for the business's own industry
---     automations and rules the price list doesn't name, which every plan includes (one it names follows its pack, for
---     example the salon and spa Membership renewal reminder, in Membership and package).
+--   zella_automation_pack (new): the pack an automation belongs to in the price list the plan was saved with
+--     (Essentials, Follow-up Plus, Win-back and recall, Membership and package, an industry pack, AI call-back; the
+--     current list with no plan), 'not_listed' for quote follow up, waitlist offers and team member unavailable (in no
+--     pack: hidden until the owner prices them), null for the business's own industry automations and rules the price
+--     list doesn't name, which every plan includes (one it names follows its pack, for example the salon and spa
+--     Membership renewal reminder, in Membership and package).
 --   zella_plan_includes_pack (new): whether the plan in effect includes a pack, from the price list it was saved with
 --     (included; a paid pack once chosen or active as an add-on; an industry pack for the business's own industry).
 --   zella_automation_plan_trg (new trigger on automations): every writer (Create Business, the CRM's switches and
---     industry rules, the industry defaults) may switch on only an automation the plan includes
---     (AUTOMATION_NOT_IN_PLAN, its name in the detail); one already on stays on while it stays in the same pack, renamed
---     too (a downgrade's effect on running automations is a separate decision).
+--     industry rules, the industry defaults) may switch on, or move to another business, only an automation the plan
+--     includes (AUTOMATION_NOT_IN_PLAN, its name in the detail); one already on stays on while it stays in the same pack
+--     of the same business, renamed too (a downgrade's effect on running automations is a separate decision).
 --   zella_setup_automation_plan (new, server only, businesses.view): what the automations step shows by plan; with no
 --     plan, each automation's pack and the price list's packs (only Essentials included); whether recording is on.
 --   zella_apply_industry_automations, zella_apply_industry_defaults (replaced): a default the plan doesn't include is
@@ -53,8 +54,8 @@ begin
     end if;
   end loop;
   for f in select * from (values
-      ('public.zella_automation_pack(uuid, text, text)', 'cb9933ef00c95fdd7986e2cedcc3dda9'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
-      ('public.zella_automation_plan_guard()', '02d155434eeefe8607f80878c5e79b94'), ('public.zella_setup_automation_plan(uuid, uuid)', '230048b3d00da11cb334b934001e5a91')) as x(sig, now) loop
+      ('public.zella_automation_pack(uuid, text, text)', 'ea1cf4e1b2bd03d4d0ffdcc8efebca94'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
+      ('public.zella_automation_plan_guard()', '326479922bab73fb9664a23a7db28bfc'), ('public.zella_setup_automation_plan(uuid, uuid)', '230048b3d00da11cb334b934001e5a91')) as x(sig, now) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.now then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s', f.sig;
     end if;
@@ -71,7 +72,8 @@ select 'zella_automation_plan_rules', s, pg_get_functiondef(to_regprocedure(s)),
 on conflict (migration, signature) do nothing;
 
 -- the pack of the price list an automation belongs to (D-311): the setup wizard's own kinds by their kind, any other by
--- its name in the current published price list (hyphens as spaces, any case); 'not_listed' for a kind the price list
+-- its name (hyphens as spaces, any case) in the price list the business's plan in effect was saved with, the one
+-- zella_plan_includes_pack reads (the current one with no plan; CodeAnt on #846); 'not_listed' for a kind the price list
 -- doesn't name (quote follow up, waitlist offers, team member unavailable: hidden until the owner prices them); null for
 -- the business's own industry automations and its own rules, which every plan includes (owner, 15 Dec 2026)
 CREATE OR REPLACE FUNCTION public.zella_automation_pack(p_business_id uuid, p_trigger_type text, p_name text)
@@ -80,7 +82,7 @@ CREATE OR REPLACE FUNCTION public.zella_automation_pack(p_business_id uuid, p_tr
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare v text;
+declare v text; bp public.business_plans; bnd jsonb; v_cat text;
 begin
   v := case p_trigger_type
          when 'appointment_reminder' then 'essentials' when 'appointment_confirmation' then 'essentials'
@@ -91,9 +93,13 @@ begin
          when 'quote_follow_up' then 'not_listed' when 'waitlist_offer' then 'not_listed' when 'staff_unavailable' then 'not_listed'
        end;
   if v is not null then return v; end if;
+  -- the plan in effect, as zella_plan_includes_pack reads it
+  bnd := public.zella_billing_period_bounds(p_business_id, now());
+  bp := case when bnd is not null then public.zella_billing_plan_at(p_business_id, (bnd ->> 'from')::timestamptz) else public.zella_billing_plan_current(p_business_id) end;
+  v_cat := coalesce(bp.catalog_version, (select c.version from public.pricing_catalog_versions c where c.is_current));
   select a.pack_code into v from public.pricing_automations a
-    join public.pricing_catalog_versions c on c.version = a.catalog_version and c.is_current
-   where lower(replace(a.name, '-', ' ')) = lower(replace(btrim(coalesce(p_name, '')), '-', ' '))
+   where a.catalog_version = v_cat
+     and lower(replace(a.name, '-', ' ')) = lower(replace(btrim(coalesce(p_name, '')), '-', ' '))
    order by a.sort_order limit 1;
   return v;
 end $function$;
@@ -146,9 +152,10 @@ CREATE OR REPLACE FUNCTION public.zella_automation_plan_guard()
 AS $function$
 begin
   if new.status = 'disabled' then return new; end if;
-  -- one already on stays on while it stays in the same pack: a new name in the same pack (the setup save gives the
-  -- wizard's own name) is no new pack, so it is not checked again (CodeAnt on #846)
-  if tg_op = 'UPDATE' and old.status <> 'disabled'
+  -- one already on stays on while it stays in the same pack of the same business: a new name in the same pack (the
+  -- setup save gives the wizard's own name) is no new pack, so it is not checked again; one moved to another business
+  -- is checked against that business's plan (CodeAnt on #846)
+  if tg_op = 'UPDATE' and old.status <> 'disabled' and old.business_id = new.business_id
      and public.zella_automation_pack(old.business_id, old.trigger_type, old.name)
          is not distinct from public.zella_automation_pack(new.business_id, new.trigger_type, new.name) then
     return new;
@@ -161,7 +168,7 @@ end $function$;
 revoke all on function public.zella_automation_plan_guard() from public, anon, authenticated;
 
 drop trigger if exists zella_automation_plan_trg on public.automations;
-create trigger zella_automation_plan_trg before insert or update of status, name, trigger_type on public.automations
+create trigger zella_automation_plan_trg before insert or update of status, name, trigger_type, business_id on public.automations
   for each row execute function public.zella_automation_plan_guard();
 
 -- what the Create Business automations step shows (D-311): the plan in effect, each pack with whether the plan
@@ -395,8 +402,8 @@ begin
   for f in select * from (values
       ('public.zella_apply_industry_automations(uuid)', '8b5228bbae723b50ae170088ac263dc5'),
       ('public.zella_apply_industry_defaults(uuid)', 'f7cd462ecd62fce9b783d9d54b68f587'), ('public.zella_setup_save_automations(uuid, uuid, jsonb, jsonb)', '5e44ac0ae90eeedf34bcb58748b1588f'),
-      ('public.zella_automation_pack(uuid, text, text)', 'cb9933ef00c95fdd7986e2cedcc3dda9'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
-      ('public.zella_automation_plan_guard()', '02d155434eeefe8607f80878c5e79b94'), ('public.zella_setup_automation_plan(uuid, uuid)', '230048b3d00da11cb334b934001e5a91')) as x(sig, now) loop
+      ('public.zella_automation_pack(uuid, text, text)', 'ea1cf4e1b2bd03d4d0ffdcc8efebca94'), ('public.zella_plan_includes_pack(uuid, text)', '63fca80e75b1ef6aa02c7d59e85099b7'),
+      ('public.zella_automation_plan_guard()', '326479922bab73fb9664a23a7db28bfc'), ('public.zella_setup_automation_plan(uuid, uuid)', '230048b3d00da11cb334b934001e5a91')) as x(sig, now) loop
     if md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.now then raise exception 'VERSION_MISMATCH: % is not this file''s after applying it', f.sig; end if;
   end loop;
   if not exists (select 1 from pg_trigger where tgname = 'zella_automation_plan_trg' and tgrelid = 'public.automations'::regclass and tgenabled = 'O') then
