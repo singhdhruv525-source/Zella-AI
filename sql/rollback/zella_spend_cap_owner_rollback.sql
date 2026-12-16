@@ -8,8 +8,8 @@
 --   OWNER_CAPS_SET     a business owner's spend cap is saved: without this file it would read as a Zella Voice owner's.
 --                      A Zella Voice owner clears it first (zella_admin_set_auto_reload_cap_max(business, null, reason))
 --                      or the owner decides, so no value is lost or relabeled without someone deciding it (DB-4)
---   OUT_OF_OLD_BOUNDS  a saved cap of 0 or above $100,000, or a pay as you go limit above $1,000,000, which the old
---                      checks would refuse; the same: someone decides first
+--   OUT_OF_OLD_BOUNDS  a saved cap of 0 or above $100,000, an auto reload limit above $100,000, or a pay as you go
+--                      limit above $1,000,000, which the old checks would refuse; the same: someone decides first
 -- No auto reload setting is touched (one the owner lowered stays as they saved it); audit rows stay. Safe to run twice.
 -- Run it with sql/rollback/run.sh.
 begin;
@@ -36,14 +36,17 @@ begin
   -- no cap or limit can be saved between the checks and the change: a save in flight finishes first and is seen here
   lock table public.auto_reload_cap_overrides in access exclusive mode;
   lock table public.business_usage_preferences in access exclusive mode;
+  lock table public.auto_reload_settings in exclusive mode;   -- reads go on; no auto reload limit is saved meanwhile
   if exists (select 1 from public.auto_reload_cap_overrides where set_by_kind = 'business_owner') then
     raise exception 'OWNER_CAPS_SET: a business owner saved their own spend cap; clear or decide on those first';
   end if;
   if exists (select 1 from public.auto_reload_cap_overrides where max_cap_cents < 1 or max_cap_cents > 10000000)
-     or exists (select 1 from public.business_usage_preferences where spend_limit_cents > 100000000) then
+     or exists (select 1 from public.business_usage_preferences where spend_limit_cents > 100000000)
+     -- a plan with no default lets auto reload save above $100,000 here; the old save refuses that (CodeAnt on #758)
+     or exists (select 1 from public.auto_reload_settings where monthly_cap_cents > 10000000) then
     raise exception 'OUT_OF_OLD_BOUNDS: a saved cap or limit is outside what the old checks allow; decide on it first';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)'))) is distinct from '7a0651415d90ce1feb3162c7fbf73956' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)'))) is distinct from '66ea8be4f537ab8e503640221c3e3ef4' then
     raise exception 'ROLLBACK_DRIFT: zella_owner_spend_cap_set has changed since zella_spend_cap_owner';
   end if;
   for f in select signature from public.zella_function_archive where migration = 'zella_spend_cap_owner' loop

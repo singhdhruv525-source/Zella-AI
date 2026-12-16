@@ -9,7 +9,8 @@
 --                     list work, and a rollback never deletes it (DB-4). The owner decides first.
 -- Audit rows are never removed: the rollback adds a pricing.catalog_withdrawn row. The catalog trigger refuses every
 -- delete, so it is switched off for the deletes and back on in the same transaction (an exclusive lock on each table,
--- so nothing else writes them meanwhile). Safe to run twice. Run it with sql/rollback/run.sh.
+-- so nothing else writes them meanwhile; taken NOWAIT and retried for up to 10 s, LOCK_BUSY, so it never deadlocks a
+-- plan or add-on write). Safe to run twice. Run it with sql/rollback/run.sh.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -38,7 +39,7 @@ declare
   v12_md5 constant text := 'bb5cbc99bd90e2d2087cb4ee18e838fb';
   tabs constant text[] := array['pricing_automations', 'pricing_automation_pack_plans', 'pricing_automation_packs', 'pricing_overage',
                                 'pricing_addon_plans', 'pricing_addons', 'pricing_plan_limits', 'pricing_plans', 'pricing_catalog_versions'];
-  t text; v_status boolean; v_used boolean;
+  t text; v_status boolean; v_used boolean; i integer := 0;
 begin
   -- two steps: PostgreSQL resolves the whole condition before it runs, so a missing table would fail the subquery
   if to_regclass('public.pricing_catalog_versions') is null then
@@ -49,11 +50,25 @@ begin
     raise notice 'zella_pricing_v12: already rolled back, nothing to do';
     return;
   end if;
-  -- nothing may start pointing at v12 or edit the catalog between the checks and the deletes
-  foreach t in array tabs loop execute format('lock table public.%I in access exclusive mode', t); end loop;
-  if to_regclass('public.business_plans') is not null then lock table public.business_plans in exclusive mode; end if;
-  if to_regclass('public.business_addons') is not null then lock table public.business_addons in exclusive mode; end if;
-  if to_regclass('public.price_change_notices') is not null then lock table public.price_change_notices in exclusive mode; end if;
+  -- nothing may start pointing at v12 or edit the catalog between the checks and the deletes. Every lock is taken
+  -- NOWAIT, all of them again after a short pause when one is busy: a plan or add-on write holds its own table and then
+  -- needs the catalog for its foreign key, so waiting here while holding the catalog would deadlock it (CodeAnt on
+  -- #758). After 10 s it stops (LOCK_BUSY) and nothing changes.
+  loop
+    begin
+      foreach t in array tabs loop execute format('lock table public.%I in access exclusive mode nowait', t); end loop;
+      if to_regclass('public.business_plans') is not null then lock table public.business_plans in exclusive mode nowait; end if;
+      if to_regclass('public.business_addons') is not null then lock table public.business_addons in exclusive mode nowait; end if;
+      if to_regclass('public.price_change_notices') is not null then lock table public.price_change_notices in exclusive mode nowait; end if;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: the price list or the plans and add-ons that point at it stayed in use for 10 seconds. Nothing was changed; run this file again.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
 
   v_status := exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'pricing_catalog_versions' and column_name = 'status');
   if not exists (select 1 from public.pricing_catalog_versions where version = 'v12' and is_current) then

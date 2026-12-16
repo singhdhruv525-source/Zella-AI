@@ -15,7 +15,8 @@
 --     business_owner). Auto reload limits saved above a lower cap come down to it (a cap of 0 switches auto reload
 --     off), so the cap the owner sets is the one that applies. One audit row, billing.spend_cap_set, in the same
 --     transaction: who (user_id), the old value and its source, the new value, the plan's default, and any auto reload
---     limit it lowered. Saving the value already set changes nothing (result unchanged, no audit row).
+--     limit it lowered. Saving the value already set changes nothing (result unchanged, no audit row), unless an auto
+--     reload limit is above it (a Zella Voice owner's lower cap leaves limits as saved): then they come down to it.
 --   zella_auto_reload_cap_max_for(business)  replaced (archived): { max_cents, source, plan_default_cents }; source
 --     owner (the business owner set it), override (a Zella Voice owner set it), plan (the price list's default), or none
 --     (no plan default: Custom, the old base and pro plans, no plan) with max_cents null: no maximum. The $100,000
@@ -78,7 +79,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_onboarding_authorize is not the version this file was written against';
   end if;
   if to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)'))) <> '7a0651415d90ce1feb3162c7fbf73956' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)'))) <> '66ea8be4f537ab8e503640221c3e3ef4' then
     raise exception 'VERSION_MISMATCH: a different zella_owner_spend_cap_set already exists';
   end if;
   for s in select jsonb_object_keys(replaced) loop
@@ -215,7 +216,11 @@ begin
   perform public.zella_onboarding_authorize(p_business_id, true, false);
   v_old := public.zella_auto_reload_cap_max_for(p_business_id);
   v_set := exists (select 1 from public.auto_reload_cap_overrides o where o.business_id = p_business_id);
-  if v_set and (v_old ->> 'max_cents')::bigint = p_cap_cents then
+  -- unchanged only when no auto reload limit is above it: a Zella Voice owner's lower cap leaves limits as they were
+  -- saved, so saving that same cap here still brings them down (CodeAnt on #758)
+  if v_set and (v_old ->> 'max_cents')::bigint = p_cap_cents
+     and not exists (select 1 from public.auto_reload_settings a
+                      where a.business_id = p_business_id and (a.monthly_cap_cents > p_cap_cents or (p_cap_cents = 0 and a.enabled))) then
     return jsonb_build_object('result', 'unchanged', 'auto_reload_lowered', '[]'::jsonb) || v_old;
   end if;
   insert into public.auto_reload_cap_overrides (business_id, max_cap_cents, reason, set_by, set_at, set_by_kind)
@@ -249,7 +254,7 @@ declare s text;
     "public.zella_auto_reload_save(uuid,text,boolean,integer,text,bigint)": "0f6f20c84de62c4cce4d385e3550fd91",
     "public.zella_auto_reload_cap_max_for(uuid)": "b12a7dc103b7a8f1b3ddadee63fc0b72",
     "public.zella_admin_set_auto_reload_cap_max(uuid,bigint,text)": "845045de6d1d91f54dcf8c90e5cc71b4",
-    "public.zella_owner_spend_cap_set(uuid,bigint)": "7a0651415d90ce1feb3162c7fbf73956"
+    "public.zella_owner_spend_cap_set(uuid,bigint)": "66ea8be4f537ab8e503640221c3e3ef4"
   }';
 begin
   for s in select jsonb_object_keys(mine) loop

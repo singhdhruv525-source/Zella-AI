@@ -177,4 +177,30 @@ do $$ begin
 end $$;
 reset role;
 select 'PASS no platform maximum: auto reload above $100,000 and the pay as you go limit above $1,000,000 save';
+-- 7. CodeAnt on #758 (sql/zella_spend_cap_owner.sql:220): a Zella Voice owner lowers the cap below a saved auto reload
+-- limit (their function never lowers limits); the business owner then saves that same cap: the limit comes down to
+-- it, instead of "unchanged" leaving reloads above the cap
+set local role authenticated;
+select pg_temp.as_user('5c000000-0000-0000-0000-000000000021');
+do $$ begin
+  assert pg_temp.reload('5c000000-0000-0000-0000-0000000000b1', 20000) = 'saved', 'B saves auto reload at $200 under its $250 cap';
+end $$;
+select pg_temp.as_user('5c000000-0000-0000-0000-000000000001', 'aal2');
+do $$ begin
+  perform public.zella_admin_set_auto_reload_cap_max('5c000000-0000-0000-0000-0000000000b1', 10000, 'Asked by the owner on the phone');
+end $$;
+select pg_temp.as_user('5c000000-0000-0000-0000-000000000021');
+do $$ declare r jsonb; begin
+  r := pg_temp.cap('5c000000-0000-0000-0000-0000000000b1', 10000);
+  assert r ->> 'result' = 'saved' and r -> 'auto_reload_lowered' = '[{"enabled": true, "new_cents": 10000, "old_cents": 20000, "resource": "minutes"}]',
+    'the same cap with a limit above it lowers the limit: ' || r::text;
+  r := pg_temp.cap('5c000000-0000-0000-0000-0000000000b1', 10000);
+  assert r ->> 'result' = 'unchanged', 'then the same cap again changes nothing';
+end $$;
+reset role;
+do $$ begin
+  assert (select monthly_cap_cents from public.auto_reload_settings where business_id = '5c000000-0000-0000-0000-0000000000b1' and resource = 'minutes') = 10000,
+    'B''s auto reload limit is at the cap';
+end $$;
+select 'PASS saving the cap a Zella Voice owner lowered brings auto reload limits above it down to it';
 rollback;

@@ -100,7 +100,12 @@ s1=$(snap); out=$(rollback); [[ "$out" == *OUT_OF_OLD_BOUNDS* ]] && [ "$(snap)" 
 q "delete from public.auto_reload_cap_overrides where business_id = '5c000000-0000-0000-0000-0000000000e1';
    insert into public.business_usage_preferences (business_id, overage_mode, spend_limit_cents) values ('5c000000-0000-0000-0000-0000000000e1', 'auto_top_up', 100000001)" > /dev/null
 out=$(rollback); [[ "$out" == *OUT_OF_OLD_BOUNDS* ]] && ok "the rollback refuses a pay as you go limit above the old \$1,000,000 (OUT_OF_OLD_BOUNDS)" || bad "pref bounds: $out"
-q "delete from public.business_usage_preferences where business_id = '5c000000-0000-0000-0000-0000000000e1'; delete from public.businesses where id = '5c000000-0000-0000-0000-0000000000e1'" > /dev/null
+# CodeAnt on #758 (rollback:43): a plan with no default lets auto reload save above the old $100,000; the rollback
+# refuses that too, instead of leaving a limit the old save would refuse
+q "delete from public.business_usage_preferences where business_id = '5c000000-0000-0000-0000-0000000000e1';
+   insert into public.auto_reload_settings (business_id, resource, enabled, threshold, pack_code, monthly_cap_cents) values ('5c000000-0000-0000-0000-0000000000e1', 'minutes', true, 10, 'minutes_100', 10000001)" > /dev/null
+s1=$(snap); out=$(rollback); [[ "$out" == *OUT_OF_OLD_BOUNDS* ]] && [ "$(snap)" = "$s1" ] && ok "the rollback refuses an auto reload limit above the old \$100,000 (OUT_OF_OLD_BOUNDS), nothing changed" || bad "reload bounds: $out"
+q "delete from public.auto_reload_settings where business_id = '5c000000-0000-0000-0000-0000000000e1'; delete from public.businesses where id = '5c000000-0000-0000-0000-0000000000e1'" > /dev/null
 [ "$(snap)" = "$after" ] || bad "the refusal fixtures were not cleaned up"
 out=$(PGOPTIONS='-c default_transaction_isolation=serializable' rollback); [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(snap)" = "$after" ] && ok "the rollback refuses outside read committed" || bad "rollback isolation: $out"
 rollback > /dev/null && rollback > /dev/null && ok "the rollback runs twice" || bad "rollback: $(rollback)"

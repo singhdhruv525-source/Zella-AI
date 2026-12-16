@@ -14,7 +14,8 @@
 #     included (INCLUDED_IN_PLAN) and Custom prices it in its contract (CONTRACT_PRICED);
 #   - one audit row (pricing.catalog_published) names the three changes;
 #   - the rollback, run twice through sql/rollback/run.sh, restores the catalog, the version rows, the triggers and the
-#     structure exactly; it refuses (ROLLBACK_BLOCKED) while a later version points at v12; the file applies again;
+#     structure exactly; it refuses (ROLLBACK_BLOCKED) while a later version points at v12; an add-on chosen while it
+#     runs never deadlocks with it; the file applies again;
 #   - the migration refuses while a draft exists or when the current version isn't v11 (VERSION_MISMATCH);
 #   - on a database with v11 only (production's state just before sql/zella_pricing_versions.sql, built with
 #     tests/lib/build_live.sh --until), it applies and rolls back exactly too.
@@ -143,6 +144,29 @@ out=$(printf 'begin;\nalter table public.pricing_catalog_versions rename to zv12
   | "${P[@]}" -d "$DB" -f - 2>&1)
 [[ "$out" == *"already rolled back, nothing to do"* && "$out" != *ERROR* ]] && [ "$(snap)" = "$after" ] \
   && ok "the rollback with no price list table: already rolled back, nothing to do (no error)" || bad "no table: $out"
+# CodeAnt on #758 (rollback:55): an add-on chosen while the rollback runs never deadlocks with it. The insert holds
+# business_addons and then needs pricing_addons for its foreign key; the rollback held the catalog and then waited on
+# business_addons. A third session holds business_plans, so the rollback stops after the catalog (the old order) until
+# the insert waits too; then it lets go. The add-on is on v12, so once it commits the rollback refuses, nothing changed
+DLB=e7120000-0000-4000-8000-0000000000b1; DL=zv12_dl_$ZSFX
+q "insert into public.businesses (id, name, industry_id, onboarding_status, timezone) values ('$DLB', 'Rollback Race Salon', (select id from public.industries order by slug limit 1), 'active', 'America/Chicago')" > /dev/null
+( "${P[@]}" -d "$DB" -c "set application_name = '${DL}_h'" -c "begin" -c "lock table public.business_plans in row exclusive mode" \
+    -c "do \$\$ begin for i in 1..150 loop perform pg_stat_clear_snapshot();
+          exit when (select count(*) from pg_stat_activity where application_name in ('${DL}_r', '${DL}_x') and wait_event_type = 'Lock') = 2; perform pg_sleep(0.02); end loop; end \$\$" \
+    -c "commit" > /dev/null 2>&1 ) &
+DH=$!
+sleep 0.3
+( PGAPPNAME=${DL}_r rollback > "$HERE/.dlr_$ZSFX.log" 2>&1 ) & DR=$!
+sleep 0.5
+( "${P[@]}" -d "$DB" -c "set application_name = '${DL}_x'" -c "begin" \
+    -c "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status) values ('$DLB', 'v12', 'ai_texting', 1, 'chosen')" \
+    -c "select pg_sleep(0.5)" -c "commit" > "$HERE/.dlx_$ZSFX.log" 2>&1 ) & DX=$!
+wait "$DR" "$DX" "$DH"
+dr=$(cat "$HERE/.dlr_$ZSFX.log"); dx=$(cat "$HERE/.dlx_$ZSFX.log"); rm -f "$HERE/.dlr_$ZSFX.log" "$HERE/.dlx_$ZSFX.log"
+[[ "$dr$dx" != *deadlock* && "$dx" != *ERROR* && "$dr" == *"ROLLBACK_BLOCKED: a business has an add-on chosen on v12"* ]] \
+  && [ "$(q "select count(*) from public.business_addons where business_id = '$DLB'")" = 1 ] && [ "$(snap)" = "$after" ] \
+  && ok "an add-on chosen while the rollback runs: no deadlock; it is kept and the rollback refuses (ROLLBACK_BLOCKED)" || bad "add-on during the rollback: [$dr] [$dx] addons=$(q "select count(*) from public.business_addons where business_id = '$DLB'") v12=$(q "select count(*) from public.pricing_catalog_versions where version = 'v12'")"
+q "delete from public.business_addons where business_id = '$DLB'; delete from public.businesses where id = '$DLB'" > /dev/null
 rollback > /dev/null && rollback > /dev/null && ok "the rollback runs twice" || bad "rollback: $(rollback)"
 [ "$(snap)" = "$before" ] && ok "the rollback restores the catalog, the version rows, the triggers and the structure exactly" || bad "not exact after the rollback"
 behavior && bad "the behavior checks still pass after the rollback" || ok "after the rollback Nova and Apex are capped again"
