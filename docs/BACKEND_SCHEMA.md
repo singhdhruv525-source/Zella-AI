@@ -20,7 +20,7 @@ It reads the catalog only, never rows.
 | Row security policies | 511 |
 | Columns | 3282 |
 | Views | 3 |
-| Functions | 1807 (1633 security definer, 15 callable by `anon`) |
+| Functions | 1817 (1639 security definer, 15 callable by `anon`) |
 
 Rules every table follows:
 
@@ -1592,7 +1592,7 @@ Possible duplicate customers waiting for staff to merge or keep apart.
 - `customer_id` → `public.customers` (on delete cascade).
 - `business_id, customer_id` → `public.customers` (on delete no action).
 - Row security: on; policies: duplicate_reviews_select (select), zella_mfa_required (all).
-- Triggers: `zella_erased_customer_link_guard`, `zz_tenant_links`.
+- Triggers: `zella_erased_customer_link_guard`, `zella_form_consent_confirm`, `zz_tenant_links`.
 
 ### `crm_tasks`
 
@@ -8103,6 +8103,18 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_flag_overdue_leads()` | integer | yes | server only |
 | `zella_flag_unrecorded_appointments()` | integer | yes | server only |
 
+### `zella_form_*` (7)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_form_consent_confirm_trg()` | trigger | yes | server only |
+| `zella_form_detail_blocked(p_business_id uuid, p_channel text, p_purpose text, p_digits text, p_email text)` | boolean | yes | server only |
+| `zella_form_lead_release_keys(p_business_id uuid, p_lead uuid, p_keys text[])` | void | yes | server only |
+| `zella_form_lead_review(p_business_id uuid, p_kind text, p_source text, p_name text, p_phone text, p_email text, p_default_name text, p_label text, p_consent jsonb, p_evidence jsonb, p_callback boolean)` | jsonb | yes | server only |
+| `zella_form_not_called_note(p_summary text)` | text |  | server only |
+| `zella_form_recent_submission(p_business_id uuid, p_kind text, p_digits text, p_email text)` | uuid | yes | server only |
+| `zella_form_submission_lock(p_business_id uuid, p_digits text, p_email text)` | void | yes | server only |
+
 ### `zella_google_*` (3)
 
 | Function | Returns | SD | Who may call |
@@ -9416,7 +9428,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (227)
+### Smaller groups and older helpers (230)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -9449,6 +9461,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_clean_automation_config(p_type text, p_cfg jsonb)` | jsonb |  | server only |
 | `zella_clean_origins(p_origins text[])` | text[] |  | signed in |
 | `zella_clear_live_notice(p_business_id uuid, p_notice_id uuid)` | void | yes | signed in |
+| `zella_clients_page(p_business_id uuid, p_query text, p_source text, p_sort text, p_dir text, p_limit integer, p_after jsonb)` | jsonb |  | signed in |
 | `zella_code_sentence(p_template_key text, p_template_body text, p_vars jsonb)` | text |  | server only |
 | `zella_concurrent_call_limit(p_business_id uuid)` | integer | yes | server only |
 | `zella_connection_counts()` | jsonb | yes | signed in |
@@ -9515,6 +9528,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_lead_rule_check()` | trigger | yes | server only |
 | `zella_lead_source_report(p_business_id uuid, p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | signed in |
 | `zella_leads_page(p_business_id uuid, p_filter text, p_source text, p_assignee text, p_query text, p_view text, p_limit integer, p_after jsonb)` | jsonb |  | signed in |
+| `zella_leads_page_sorted(p_business_id uuid, p_filter text, p_source text, p_assignee text, p_query text, p_view text, p_sort text, p_dir text, p_limit integer, p_after jsonb)` | jsonb |  | signed in |
 | `zella_ledger_post(p_business_id uuid, p_key text, p_lines jsonb)` | boolean | yes | server only |
 | `zella_list_drafts(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_list_invitations(p_business_id uuid)` | jsonb | yes | signed in |
@@ -9614,6 +9628,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_skip_reminder(p_reminder_id uuid, p_reason text)` | text | yes | server only |
 | `zella_slot_say(p_start timestamp with time zone, p_tz text, p_window integer)` | text |  | anon, signed in |
 | `zella_social_flow(p_conversation_id uuid, p_text text, p_intent text)` | text | yes | server only |
+| `zella_sort_cursor(p_after jsonb, OUT n boolean, OUT t timestamp with time zone, OUT x text, OUT id uuid)` | record |  | signed in |
 | `zella_start_execution(p_workflow_key text, p_business_id uuid, p_event_id uuid, p_workflow_version text, p_correlation_id uuid)` | uuid | yes | server only |
 | `zella_stop_callbacks_for(p_business_id uuid, p_customer_id uuid, p_phone text, p_reason text)` | integer | yes | server only |
 | `zella_strict_e164(p text)` | text |  | server only |
