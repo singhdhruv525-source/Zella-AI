@@ -34,3 +34,8 @@ test("quantity buttons are 44px and say what they do; numbers are shown the US w
   assert.match(step, /className="tw:size-11" aria-label=\{`One more \$\{name\}`\}/);
   assert.match(src("wizard/NumberPicker.jsx"), /phoneShown\(n\.e164\)/);
 });
+
+test("a row that can't be added says why once, in its badge (no grey copy of the same words)", () => {
+  assert.match(render, /\{\(i\.pickable \|\| i\.note\) && <ItemDescription/);
+  assert.doesNotMatch(render, /: i\.note \|\| i\.state\}/);
+});

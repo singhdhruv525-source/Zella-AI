@@ -213,7 +213,8 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
                         <Item size="sm" className="tw:rounded-none tw:border-x-0 tw:border-t-0 tw:border-b-border tw:px-0 tw:py-3 tw:last:border-b-0">
                           <ItemContent className="tw:min-w-0">
                             <ItemTitle className="tw:flex-wrap">{i.name}</ItemTitle>
-                            <ItemDescription className="tw:line-clamp-none">{i.pickable ? `${i.price}${i.max !== null ? `, up to ${i.max}` : ""}` : i.note || i.state}</ItemDescription>
+                            {/* a row that can't be added says why once, in its badge; only an extra reason is written here */}
+                            {(i.pickable || i.note) && <ItemDescription className="tw:line-clamp-none">{i.pickable ? `${i.price}${i.max !== null ? `, up to ${i.max}` : ""}` : i.note}</ItemDescription>}
                           </ItemContent>
                           <ItemActions>
                             {!i.pickable ? <StatusBadge tone={/^Included/.test(i.state) ? "success" : "neutral"}>{i.state}</StatusBadge>
