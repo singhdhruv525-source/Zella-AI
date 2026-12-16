@@ -46,7 +46,7 @@ begin
      or exists (select 1 from public.auto_reload_settings where monthly_cap_cents > 10000000) then
     raise exception 'OUT_OF_OLD_BOUNDS: a saved cap or limit is outside what the old checks allow; decide on it first';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)'))) is distinct from '167adffd63950d4b303db0c94398d29f' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)'))) is distinct from '736ab045c2c88e05208c88b56bee36e7' then
     raise exception 'ROLLBACK_DRIFT: zella_owner_spend_cap_set has changed since zella_spend_cap_owner';
   end if;
   for f in select signature from public.zella_function_archive where migration = 'zella_spend_cap_owner' loop

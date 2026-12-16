@@ -80,7 +80,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_onboarding_authorize is not the version this file was written against';
   end if;
   if to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)'))) <> '167adffd63950d4b303db0c94398d29f' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_spend_cap_set(uuid,bigint)'))) <> '736ab045c2c88e05208c88b56bee36e7' then
     raise exception 'VERSION_MISMATCH: a different zella_owner_spend_cap_set already exists';
   end if;
   for s in select jsonb_object_keys(replaced) loop
@@ -229,23 +229,24 @@ begin
   -- saved, so saving that same cap here still brings them down (CodeAnt on #758)
   if v_set and (v_old ->> 'max_cents')::bigint = p_cap_cents
      and not exists (select 1 from public.auto_reload_settings a
-                      where a.business_id = p_business_id and (a.monthly_cap_cents > p_cap_cents or (p_cap_cents = 0 and a.enabled))) then
+                      where a.business_id = p_business_id and (a.monthly_cap_cents > p_cap_cents or (a.enabled and p_cap_cents < greatest(coalesce((select c.price_cents from public.billing_pack_catalog c where c.code = a.pack_code), 0), 1)))) then
     return jsonb_build_object('result', 'unchanged', 'auto_reload_lowered', '[]'::jsonb) || v_old;
   end if;
   insert into public.auto_reload_cap_overrides (business_id, max_cap_cents, reason, set_by, set_at, set_by_kind)
   values (p_business_id, p_cap_cents, 'Set by the business owner in Billing settings', v_uid, now(), 'business_owner')
   on conflict (business_id) do update set max_cap_cents = excluded.max_cap_cents, reason = excluded.reason, set_by = excluded.set_by,
     set_at = now(), set_by_kind = excluded.set_by_kind;
-  -- auto reload limits above the new cap come down to it; a cap of 0 switches auto reload off (the limit itself must
-  -- stay above 0), so nothing is bought automatically above what the owner just set
+  -- auto reload limits above the new cap come down to it; a cap of 0, or one below the price of the pack auto reload
+  -- buys, switches that auto reload off (it could never buy the pack; CodeAnt on #758; the limit itself must stay above
+  -- 0), so nothing is bought automatically above what the owner just set
   select coalesce(jsonb_agg(jsonb_build_object('resource', a.resource, 'old_cents', a.monthly_cap_cents, 'new_cents', case when p_cap_cents > 0 then p_cap_cents else a.monthly_cap_cents end,
-                                               'enabled', a.enabled and p_cap_cents > 0) order by a.resource), '[]'::jsonb)
+                                               'enabled', a.enabled and p_cap_cents >= greatest(coalesce((select c.price_cents from public.billing_pack_catalog c where c.code = a.pack_code), 0), 1)) order by a.resource), '[]'::jsonb)
     into v_lowered from public.auto_reload_settings a
-   where a.business_id = p_business_id and (a.monthly_cap_cents > p_cap_cents or (p_cap_cents = 0 and a.enabled));
+   where a.business_id = p_business_id and (a.monthly_cap_cents > p_cap_cents or (a.enabled and p_cap_cents < greatest(coalesce((select c.price_cents from public.billing_pack_catalog c where c.code = a.pack_code), 0), 1)));
   update public.auto_reload_settings a
      set monthly_cap_cents = case when p_cap_cents > 0 then p_cap_cents else a.monthly_cap_cents end,
-         enabled = a.enabled and p_cap_cents > 0, updated_by = v_uid, updated_at = now()
-   where a.business_id = p_business_id and (a.monthly_cap_cents > p_cap_cents or (p_cap_cents = 0 and a.enabled));
+         enabled = a.enabled and p_cap_cents >= greatest(coalesce((select c.price_cents from public.billing_pack_catalog c where c.code = a.pack_code), 0), 1), updated_by = v_uid, updated_at = now()
+   where a.business_id = p_business_id and (a.monthly_cap_cents > p_cap_cents or (a.enabled and p_cap_cents < greatest(coalesce((select c.price_cents from public.billing_pack_catalog c where c.code = a.pack_code), 0), 1)));
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (p_business_id, v_uid, 'billing.spend_cap_set', 'business', p_business_id,
           jsonb_build_object('max_cents', v_old -> 'max_cents', 'source', v_old ->> 'source'),
@@ -263,7 +264,7 @@ declare s text;
     "public.zella_auto_reload_save(uuid,text,boolean,integer,text,bigint)": "0f6f20c84de62c4cce4d385e3550fd91",
     "public.zella_auto_reload_cap_max_for(uuid)": "b12a7dc103b7a8f1b3ddadee63fc0b72",
     "public.zella_admin_set_auto_reload_cap_max(uuid,bigint,text)": "845045de6d1d91f54dcf8c90e5cc71b4",
-    "public.zella_owner_spend_cap_set(uuid,bigint)": "167adffd63950d4b303db0c94398d29f"
+    "public.zella_owner_spend_cap_set(uuid,bigint)": "736ab045c2c88e05208c88b56bee36e7"
   }';
 begin
   for s in select jsonb_object_keys(mine) loop

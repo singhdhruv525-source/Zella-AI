@@ -33,7 +33,7 @@ both in the same release, and nobody adds the `ai_texting` add-on to a business 
    - Read only, before: md5 of `zella_auto_reload_save` `aa86e2cf`, `zella_auto_reload_cap_max_for` `3ef46658`,
      `zella_admin_set_auto_reload_cap_max` `0838d760`, `zella_auto_reload_cap_max` `6a258828`,
      `zella_onboarding_authorize` `131fcdd0`; `select count(*) from auto_reload_cap_overrides;` (counts only).
-   - Apply. After: `0f6f20c8`, `b12a7dc1`, `845045de`, and `zella_owner_spend_cap_set` `167adffd` with grants
+   - Apply. After: `0f6f20c8`, `b12a7dc1`, `845045de`, and `zella_owner_spend_cap_set` `736ab045` with grants
      `{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}`; the table's grants unchanged; every
      saved row reads `set_by_kind = zella_voice`.
    - Deploy the web app with it or after it (Settings, Billing and subscription, Spend cap). Before the file, the page

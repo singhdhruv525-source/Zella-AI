@@ -219,4 +219,20 @@ do $$ begin
     'B''s auto reload limit is at the cap';
 end $$;
 select 'PASS saving the cap a Zella Voice owner lowered brings auto reload limits above it down to it';
+-- 5. a cap below the auto reload pack's price switches that auto reload off: it could never buy the pack (CodeAnt on #758)
+set local role authenticated;
+select pg_temp.as_user('5c000000-0000-0000-0000-000000000011');
+do $$ declare r jsonb; begin
+  r := pg_temp.cap('5c000000-0000-0000-0000-0000000000a1', 50000);
+  assert pg_temp.reload('5c000000-0000-0000-0000-0000000000a1', 20000) = 'saved', 'auto reload on again, $200 limit, the $30 pack';
+  r := pg_temp.cap('5c000000-0000-0000-0000-0000000000a1', 2000);
+  assert r -> 'auto_reload_lowered' = '[{"enabled": false, "new_cents": 2000, "old_cents": 20000, "resource": "minutes"}]', 'below the pack: ' || r::text;
+  assert pg_temp.cap('5c000000-0000-0000-0000-0000000000a1', 2000) ->> 'result' = 'unchanged', 'the same cap again changes nothing';
+end $$;
+reset role;
+do $$ begin
+  assert (select monthly_cap_cents || ':' || enabled from public.auto_reload_settings where business_id = '5c000000-0000-0000-0000-0000000000a1' and resource = 'minutes')
+         = '2000:false', 'auto reload: off at a cap below the $30 pack';
+end $$;
+select 'PASS a cap below the auto reload pack''s price switches that auto reload off';
 rollback;

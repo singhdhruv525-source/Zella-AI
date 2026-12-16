@@ -54,6 +54,11 @@ test("after a save the owner is told the new cap, and any auto reload limit it l
     "Saved. Your monthly spend cap is $50. Your auto reload limit for minutes was lowered to it.");
   assert.equal(spendCapSaved({ result: "saved", max_cents: 0, auto_reload_lowered: [{ resource: "emails" }] }),
     "Saved. Your monthly spend cap is $0. Auto reload for emails is now off.");
+  // a cap below the auto reload pack's price switches that auto reload off (CodeAnt on #758)
+  assert.equal(spendCapSaved({ result: "saved", max_cents: 2000, auto_reload_lowered: [{ resource: "minutes", enabled: false }] }),
+    "Saved. Your monthly spend cap is $20. Auto reload for minutes is now off: the cap is below the price of its pack.");
+  assert.equal(spendCapSaved({ result: "saved", max_cents: 5000, auto_reload_lowered: [{ resource: "minutes", enabled: true }, { resource: "texts", enabled: false }] }),
+    "Saved. Your monthly spend cap is $50. Your auto reload limit for minutes was lowered to it. Auto reload for texts is now off: the cap is below the price of its pack.");
 });
 
 // TEN-9: only the owner sees amounts. The panel reads the cap with zella_auto_reload_cap_max, which the database answers

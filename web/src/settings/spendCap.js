@@ -54,8 +54,12 @@ const andList = (items) => (items.length > 1 ? `${items.slice(0, -1).join(", ")}
 export function spendCapSaved(r) {
   const amount = dollars(capCents(r) ?? 0);
   if (r?.result === "unchanged") return `No change: your monthly spend cap is already ${amount}.`;
-  const lowered = (Array.isArray(r?.auto_reload_lowered) ? r.auto_reload_lowered : []).map((x) => RES[x?.resource]).filter(Boolean);
-  const after = !lowered.length ? "" : capCents(r) === 0 ? ` Auto reload for ${andList(lowered)} is now off.`
-    : lowered.length > 1 ? ` Your auto reload limits for ${andList(lowered)} were lowered to it.` : ` Your auto reload limit for ${lowered[0]} was lowered to it.`;
-  return `Saved. Your monthly spend cap is ${amount}.${after}`;
+  const rows = (Array.isArray(r?.auto_reload_lowered) ? r.auto_reload_lowered : []).filter((x) => RES[x?.resource]);
+  const names = (list) => list.map((x) => RES[x.resource]);
+  if (capCents(r) === 0) return `Saved. Your monthly spend cap is ${amount}.${rows.length ? ` Auto reload for ${andList(names(rows))} is now off.` : ""}`;
+  // a cap below the price of the pack auto reload buys switches that auto reload off (enabled false)
+  const lowered = names(rows.filter((x) => x.enabled !== false)), off = names(rows.filter((x) => x.enabled === false));
+  const down = !lowered.length ? "" : lowered.length > 1 ? ` Your auto reload limits for ${andList(lowered)} were lowered to it.` : ` Your auto reload limit for ${lowered[0]} was lowered to it.`;
+  const stopped = !off.length ? "" : ` Auto reload for ${andList(off)} is now off: the cap is below the price of ${off.length > 1 ? "their packs" : "its pack"}.`;
+  return `Saved. Your monthly spend cap is ${amount}.${down}${stopped}`;
 }
