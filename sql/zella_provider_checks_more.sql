@@ -3,9 +3,10 @@
 -- Before: zella_record_provider_check() accepts only telnyx, vapi and resend, and zella_claim_provider_checks() hands
 -- only those three to the Connection Tests workflow (n8n). Costs are tracked only for voice (zella_voice_usage).
 -- After:
---   1. zella_record_provider_check() also accepts stripe, cartesia, elevenlabs and anthropic. Stripe, Cartesia and
---      ElevenLabs are checked by the owner-provision-business action provider_check (their keys are Supabase secrets);
---      Anthropic by the Connection Tests workflow (its key is an n8n credential).
+--   1. zella_record_provider_check() also accepts stripe, cartesia, elevenlabs, anthropic and n8n. Stripe, Cartesia and
+--      ElevenLabs are checked by the owner-provision-business action provider_check (their keys are Supabase secrets),
+--      and n8n by the same action through n8n's own API (N8N_API_KEY); Anthropic by the Connection Tests workflow (its
+--      key is an n8n credential).
 --   2. zella_claim_provider_checks() also hands out anthropic (the workflow's own check). The three the server checks are
 --      never handed to the workflow.
 --   Both are one exact text change made on the live definition (nothing retyped). Each function must be production's
@@ -24,7 +25,7 @@
 -- Rollback: sql/rollback/zella_provider_checks_more_rollback.sql (the two functions back exactly; the two new functions
 -- dropped; provider_bills and any provider_health rows are kept, DB-4).
 -- Tests: tests/provider_checks_more/run.sh. Verify:
---   select md5(pg_get_functiondef('public.zella_record_provider_check(text,boolean,text)'::regprocedure));  -- 98c42d7667908e66f1072d313c83f9d4
+--   select md5(pg_get_functiondef('public.zella_record_provider_check(text,boolean,text)'::regprocedure));  -- 24b0012d34c008cd332d64cd2a6a2a68
 --   select md5(pg_get_functiondef('public.zella_claim_provider_checks(integer)'::regprocedure));            -- 76b861f076df11ff157d51748e5b1161
 begin;
 do $$ begin
@@ -46,9 +47,9 @@ begin
     raise exception 'VERSION_MISMATCH: a different provider_bills table already exists';
   end if;
   for r in select * from (values
-      ('public.zella_record_provider_check(text,boolean,text)', 'a1e326e19d39c53ea4d742e913afd203', '98c42d7667908e66f1072d313c83f9d4',
+      ('public.zella_record_provider_check(text,boolean,text)', 'a1e326e19d39c53ea4d742e913afd203', '24b0012d34c008cd332d64cd2a6a2a68',
        'if p_provider not in (''telnyx'', ''vapi'', ''resend'') then',
-       'if p_provider not in (''telnyx'', ''vapi'', ''resend'', ''stripe'', ''cartesia'', ''elevenlabs'', ''anthropic'') then'),
+       'if p_provider not in (''telnyx'', ''vapi'', ''resend'', ''stripe'', ''cartesia'', ''elevenlabs'', ''anthropic'', ''n8n'') then'),
       ('public.zella_claim_provider_checks(integer)', '42a5d0a4d4b45d42336e8e1865c33dac', '76b861f076df11ff157d51748e5b1161',
        'foreach p in array array[''telnyx'', ''vapi'', ''resend''] loop',
        'foreach p in array array[''telnyx'', ''vapi'', ''resend'', ''anthropic''] loop')

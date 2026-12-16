@@ -5,10 +5,11 @@
 // Every action runs after index.ts has checked the caller's sign in, two step sign in, platform role and the
 // permission in PROVIDER_HEALTH_PERMISSIONS. Keys never leave the server: they go only in the request to their own
 // service, and an answer keeps only its status number (never the body, which can hold account details).
-//   provider_check     {}                     -> { results: [{ provider, ok, detail, checked_at }] }
+//   provider_check     {}                     -> { results: [{ provider, ok, detail, checked_at }] } (stripe, cartesia, elevenlabs, n8n)
 //                      Stripe GET /v1/balance, Cartesia GET /voices?limit=1, ElevenLabs GET /v1/user; 10 s each;
 //                      each result recorded by zella_record_provider_check. Refused while provider_checks_live is off.
 //                      A service whose key isn't added is reported, not called: { ok: false, detail: "key not added" }.
+//                      n8n itself is checked last, through its own API (n8nStatus, N8N_API_KEY and N8N_API_URL).
 //   provider_costs     {}                     -> { stripe: { fees: { USD: cents }, complete, available } }
 //                      the two Zella Voice owners only (zella_platform_is_approver, as voice costs, AP10).
 //   provider_bills     { month: "2026-12" }   -> { month: "2026-12-01", rows: [{ provider, amount_cents, currency, note, set_at }] }
@@ -16,6 +17,7 @@
 //                      both: the two Zella Voice owners only (the database checks and audits).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { n8nStatus } from "./n8n.ts";
 
 type Json = Record<string, unknown>;
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -119,6 +121,13 @@ export function providerHealthHandlers(admin: SupabaseClient, fields: Json, user
       if (rec.error) throw rec.error;
       results.push({ provider: c.provider, ok, detail, checked_at: now().toISOString() });
     }
+    // n8n itself, through its own read only API: answered with the workflows list, or why not (never the key)
+    const n = await n8nStatus(env, fetchImpl as never);
+    const n8nOk = n.configured === true && n.ok === true;
+    const n8nDetail = n.configured !== true ? "key not added" : n.ok ? "ok" : String(n.error).slice(0, 60);
+    const rec = await admin.rpc("zella_record_provider_check", { p_provider: "n8n", p_ok: n8nOk, p_detail: n8nDetail });
+    if (rec.error) throw rec.error;
+    results.push({ provider: "n8n", ok: n8nOk, detail: n8nDetail, checked_at: now().toISOString() });
     return { results };
   };
 

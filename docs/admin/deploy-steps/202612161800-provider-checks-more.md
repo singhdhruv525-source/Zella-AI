@@ -10,11 +10,11 @@ Checks only ever run while `provider_checks_live` is on, which is a separate own
 1. Before (read only):
    `select md5(pg_get_functiondef('public.zella_record_provider_check(text,boolean,text)'::regprocedure)), md5(pg_get_functiondef('public.zella_claim_provider_checks(integer)'::regprocedure)), to_regclass('public.provider_bills');`
    gives `a1e326e19d39c53ea4d742e913afd203`, `42a5d0a4d4b45d42336e8e1865c33dac` and null. Anything else: stop.
-2. Apply at read committed. Verify: the same query gives `98c42d7667908e66f1072d313c83f9d4`, `76b861f076df11ff157d51748e5b1161`
+2. Apply at read committed. Verify: the same query gives `24b0012d34c008cd332d64cd2a6a2a68`, `76b861f076df11ff157d51748e5b1161`
    and `provider_bills`, and `select count(*) from zella_function_archive where migration = 'zella_provider_checks_more';` is 2.
    Then record it in `sql/MANIFEST`, remove its deploy order file, refresh `sql/live/production.fingerprint` read only.
 3. Deploy `owner-provision-business` (owner's approval): it adds the actions `provider_check`, `provider_costs`,
-   `provider_bills` and `provider_bill_set`. Before the SQL is applied, `provider_check` would be refused by the database
+   `provider_bills` and `provider_bill_set` (`provider_check` also checks n8n itself through its API, with `N8N_API_KEY` and `N8N_API_URL`). Before the SQL is applied, `provider_check` would be refused by the database
    (`UNKNOWN_PROVIDER`) and the bills actions answer that the function is missing; deploy after step 2.
 4. n8n (owner's approval, by hand): import the rebuilt `n8n/workflows/zella-connection-tests.json` and put the existing
    "Anthropic" credential on its new **Check Anthropic** box (like the Telnyx, Vapi and Resend boxes). Until then the

@@ -34,7 +34,7 @@ one() { q "$1" | tail -1; }
 q "insert into public.platform_settings (key, value) values ('provider_checks_live', 'true'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null
 
 checks() {
-  for p in stripe cartesia elevenlabs anthropic; do
+  for p in stripe cartesia elevenlabs anthropic n8n; do
     [ "$(srv "select public.zella_record_provider_check('$p', true, null)")" = ok ] && ok "records a $p check" || bad "record $p"
   done
   [ "$(srv "select public.zella_record_provider_check('telnyx', false, 'timeout')")" = failed ] && ok "the old services still record" || bad "record telnyx"
@@ -68,7 +68,7 @@ if [ "${BEFORE:-}" = 1 ]; then checks; echo "$passes passed, $fails failed (befo
 before=$(one "$FP")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 after=$(one "$FP")
-[ "$(one "select md5(pg_get_functiondef($REC)) || '/' || md5(pg_get_functiondef($CLAIM))")" = "98c42d7667908e66f1072d313c83f9d4/76b861f076df11ff157d51748e5b1161" ] \
+[ "$(one "select md5(pg_get_functiondef($REC)) || '/' || md5(pg_get_functiondef($CLAIM))")" = "24b0012d34c008cd332d64cd2a6a2a68/76b861f076df11ff157d51748e5b1161" ] \
   && ok "both functions are this file's version" || bad "new md5s"
 [ "$(one "$ARCH")" = 2 ] && ok "both old versions are archived" || bad "archive"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(one "$FP")" = "$after" ] && ok "a second run changes nothing (DB-2)" || bad "second run"
