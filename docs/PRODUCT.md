@@ -47,7 +47,7 @@ sends an invite link. On a phone the link asks to download the Zella Voice app (
 setup on the web and offers the app too: set password, verify documents, review the plan, pay (while payments are
 live), then the dashboard. The app is for every business. The web CRM dashboard is for Nova, Apex and Custom
 businesses (which can also use the app); Core is app only (owner, 4 Dec 2026, D-77; Nova added 10 Dec 2026, D-278;
-what happens on a downgrade to Core is open, D-78). The web CRM gate (D-307, built, not applied): Decided by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app (option 2) (§8.10). Nothing goes live until the owner's identity is verified, a
+on a downgrade to Core the web CRM closes at the next page load once the Core version takes effect, D-78 and D-315 point 4; what the business is told before then is open). The web CRM gate (D-307, built, not applied): Decided by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app (option 2) (§8.10). Nothing goes live until the owner's identity is verified, a
 plan is chosen, payment is confirmed (once payments are live; while they are off, going live doesn't wait for payment)
 and the go live checks pass. No demo or sample data is ever loaded into production.
 

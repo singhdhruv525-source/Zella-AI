@@ -939,7 +939,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-160
 
-**Downgrades only by the business owner, from the next period.** Downgrades are done by the business owner from their own CRM and take effect from the next billing period. The admin dashboard doesn't start downgrades. Relation to D-78: D-78 (when web CRM access ends after a downgrade to Core, and what the business is told) stays open; D-160 sets when every downgrade takes effect, so access most likely ends then, but the owner has not said so. Core has no web CRM (D-77; Nova has it since D-278, 10 Dec 2026), so for Core "their CRM" means the Zella Voice app. _(5 Dec 2026; Decided; rules: BIL-8, TEN-9; not built yet)_ Owner's words: "they can downgrade from their CRM but downgrade happens from next month" (5 Dec 2026).
+**Downgrades only by the business owner, from the next period.** Downgrades are done by the business owner from their own CRM and take effect from the next billing period. The admin dashboard doesn't start downgrades. Relation to D-78: D-160 sets when every downgrade takes effect, and D-78 (decided 16 Dec 2026 by D-315 point 4) closes the web CRM at the next page load once the Core version takes effect; what the business is told before then is still open. Core has no web CRM (D-77; Nova has it since D-278, 10 Dec 2026), so for Core "their CRM" means the Zella Voice app. _(5 Dec 2026; Decided; rules: BIL-8, TEN-9; not built yet)_ Owner's words: "they can downgrade from their CRM but downgrade happens from next month" (5 Dec 2026).
 
 ### D-161
 
@@ -2012,9 +2012,10 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-76: resolved. Reconfirmed by the owner on 5 Dec 2026; ARCHITECTURE §23.1g and REQ-BIL-33 now record it, and it
   is out of §23.2 and the open lists (#723).
 - D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
-- D-160 and D-78: D-160 makes every downgrade take effect from the next billing period; D-78 (when web CRM access ends
-  after a downgrade to Core, as Nova keeps the web CRM since D-278, and what the business is told) stays open. Proposal for the owner: access ends
-  when the downgrade takes effect, at the next billing period, and the owner is told when they choose the downgrade.
+- D-160 and D-78: resolved for when access ends. D-160 makes every downgrade take effect from the next billing period, and
+  D-78 (decided 16 Dec 2026 by D-315 point 4) closes the web CRM at the next page load once the Core version takes
+  effect. Still open: what the business is told before then. Proposal for the owner: tell them when they choose the
+  downgrade.
 - D-115 and ARCHITECTURE REQ-LC-06: resolved by D-173 (5 Dec 2026). REQ-LC-06 says only owners invite admins; D-115
   had let Zella Voice admins set the Admin role. D-173 limits Zella Voice admins to Manager and keeps REQ-LC-06 as
   written, so ARCHITECTURE needs no change for this; #697 builds it.
