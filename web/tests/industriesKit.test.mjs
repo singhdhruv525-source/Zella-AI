@@ -99,3 +99,31 @@ test("Modules & features: where a module is offered, and the three numbers, from
   assert.deepEqual(moduleTiles(data), [["Modules", "2"], ["Offered in every industry", "1 of 2"], ["Switched off somewhere", "1"]]);
   assert.deepEqual(moduleTiles(null), [["Modules", "Not available"], ["Offered in every industry", "Not available"], ["Switched off somewhere", "Not available"]]);
 });
+
+import { readFileSync } from "node:fs";
+const srcOf = (f) => readFileSync(new URL(`../src/admin/industries/${f}`, import.meta.url), "utf8");
+
+test("the industry page keeps the old page's rules: switching a module off lists who loses it and asks for a reason", () => {
+  const d = srcOf("IndustryDetail.jsx");
+  assert.match(d, /const losing = modulesLosingUsers\(industry\.modules, draft\.modules, usage\);/);
+  assert.match(d, /if \(losing\.length\) return setConfirm\(\{ kind: "modules", losing \}\);/);
+  // counting failed or still counting: never saved as "nobody loses it"
+  assert.match(d, /if \(off && usage === undefined\) return setError/);
+  assert.match(d, /if \(off && usage === null\) return setError/);
+  // a business started using the module meanwhile: counted again, the draft kept
+  assert.match(d, /if \(err\?\.status === 409\) \{ setUsageTick/);
+  // sensitive off needs the typed word, as before
+  assert.match(d, /word=\{confirm\.sensitive \? undefined : "TURN OFF"\}/);
+});
+
+test("launch status and safety lines: owner only on screen, the database decides, a reason and the legal tick are asked for", () => {
+  const dlg = srcOf("IndustryDialogs.jsx");
+  assert.match(dlg, /callOwnerFunction\("industry_status_set", \{ industryId: industry\.id, launchState: to, expectedLaunchState: c\.current, reason: reason\.trim\(\), legalReview: legal \}\)/);
+  assert.match(dlg, /if \(legalNeeded && !legal\) return setError/);
+  assert.match(dlg, /callOwnerFunction\("industry_safety_save", \{ industryId: industry\.id, lines, expectedMd5: d\.md5 \?\? null, reason: reason\.trim\(\), legalReview: legal \}\)/);
+  assert.match(dlg, /if \(industry\.regulated && !legal\) return setMsg/);
+  // only an owner sees the editor; everyone else reads the lines
+  assert.match(dlg, /const canEdit = owner && d\?\.can_edit !== false;/);
+  const detail = srcOf("IndustryDetail.jsx");
+  assert.match(detail, /\{owner && industry\.launchState != null && \(/);
+});

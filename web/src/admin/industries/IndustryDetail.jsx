@@ -213,6 +213,8 @@ function Receptionist({ industry, draft, setDraft, owner }) {
 // ---------- Modules ----------
 function Modules({ industry, draft, setDraft, usage }) {
   const setModule = (i, m) => setDraft({ ...draft, modules: draft.modules.map((x, j) => (j === i ? m : x)) });
+  // a module's name and description show as text; Rename opens them (a new module opens at once)
+  const [renaming, setRenaming] = useState(() => new Set());
   const on = draft.modules.filter((m) => m.isActive).length;
   return (
     <Card className="tw:gap-0 tw:py-0">
@@ -223,10 +225,17 @@ function Modules({ industry, draft, setDraft, usage }) {
           const n = m.id && usage ? usage[m.id] ?? 0 : null;
           return (
             <li key={m.id || `new-${i}`} className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:px-6 tw:py-3">
-              <div className="tw:flex tw:min-w-0 tw:flex-1 tw:basis-64 tw:flex-col tw:gap-1">
-                <Input aria-label="Module name" value={m.name} placeholder="Module name" onChange={(e) => setModule(i, { ...m, name: e.target.value })} className="tw:min-h-[var(--zella-tap-min)] tw:font-medium" />
-                <Input aria-label="Module description" value={m.description} placeholder="Short description (optional)" onChange={(e) => setModule(i, { ...m, description: e.target.value })} className="tw:min-h-[var(--zella-tap-min)]" />
-              </div>
+              {!m.id || renaming.has(m.id) ? (
+                <div className="tw:flex tw:min-w-0 tw:flex-1 tw:basis-64 tw:flex-col tw:gap-1">
+                  <Input aria-label="Module name" value={m.name} placeholder="Module name" onChange={(e) => setModule(i, { ...m, name: e.target.value })} className="tw:min-h-[var(--zella-tap-min)] tw:font-medium" />
+                  <Input aria-label="Module description" value={m.description} placeholder="Short description (optional)" onChange={(e) => setModule(i, { ...m, description: e.target.value })} className="tw:min-h-[var(--zella-tap-min)]" />
+                </div>
+              ) : (
+                <div className="tw:flex tw:min-w-0 tw:flex-1 tw:basis-64 tw:items-center tw:gap-2">
+                  <div className="tw:min-w-0"><div className="tw:font-medium">{m.name}</div><div className="tw:text-sm tw:text-muted-foreground">{m.description || "No description"}</div></div>
+                  <Button variant="ghost" size="sm" className="tw:min-h-[var(--zella-tap-min)]" aria-label={`Rename ${m.name}`} onClick={() => setRenaming((x) => new Set(x).add(m.id))}>Rename</Button>
+                </div>
+              )}
               <span className="tw:w-44 tw:text-sm tw:text-muted-foreground">
                 {!m.id ? "New" : usage === undefined ? "Couldn't count businesses" : usage === null ? "Counting businesses" : n ? `On for ${businessWord(n)}` : "No business has it on"}
               </span>
