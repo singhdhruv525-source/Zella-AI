@@ -33,8 +33,9 @@
 --      is a BINDING error, never dropped (money may have been taken). Packs are unchanged.
 --   7. zella_billing_renewal_paid (server only), in the event's transaction, idempotent per checkout: binding checks
 --      (succeeded, USD, the checkout's amount and the link's, this business's customer), the checkout paid, the
---      subscription's current_period_start and current_period_end set to the period paid for (which ends a renewal
---      stop at once), a stopped business back to active, the payment and the ledger recorded once (keyed on the
+--      subscription's current_period_start and current_period_end set to the period paid for, from the later of its
+--      planned start and the payment, so a resume paid late still gets its whole period (CodeAnt on #894); this ends a
+--      renewal stop at once; a stopped business back to active, the payment and the ledger recorded once (keyed on the
 --      PaymentIntent), and the same amount queued as a credit on the Stripe customer's balance (kind renewal_credit), so
 --      the renewal invoice Stripe issues for that period is settled from the credit, never charged again, and can't go
 --      past due and restart a stop.
@@ -325,7 +326,11 @@ end $$;
 create or replace function public.zella_billing_renewal_paid(e public.billing_events, o jsonb, l public.billing_stripe_links) returns text
 language plpgsql security definer set search_path = public as $$
 declare r public.renewal_checkouts; s public.subscriptions; v_amount bigint := (o ->> 'amount')::bigint; v_cus text;
+  v_paid timestamptz := least(coalesce(e.event_created_at, now()), now()); v_start timestamptz; v_end timestamptz;
 begin
+  -- one lock order with zella_owner_renewal_checkout_start: the subscription first, then the checkout, so a start and a
+  -- payment at once never deadlock (CodeAnt on #894). A checkout's subscription never changes, so it is read unlocked
+  select * into s from public.subscriptions where id = (select x.subscription_id from public.renewal_checkouts x where x.id = l.local_id) for update;
   select * into r from public.renewal_checkouts where id = l.local_id for update;
   if r.id is null or r.business_id <> l.business_id then raise exception 'BINDING: no renewal checkout for this payment'; end if;
   -- "is distinct from": a missing field fails closed, never NULL past the check (CodeAnt on #894)
@@ -338,9 +343,14 @@ begin
   if o #>> '{metadata,renewal_checkout_id}' is distinct from r.id::text then raise exception 'BINDING: the payment names another checkout'; end if;
   if r.status = 'paid' then return 'applied'; end if;   -- the same event again, or another event for the same payment
   if r.status <> 'pending' then raise exception 'BINDING: renewal checkout is %', r.status; end if;
-  select * into s from public.subscriptions where id = r.subscription_id for update;
-  update public.renewal_checkouts set status = 'paid', paid_at = least(coalesce(e.event_created_at, now()), now()), payment_intent = coalesce(payment_intent, o ->> 'id') where id = r.id;
-  -- the period paid for: a renewal stop ends at once (now < the new end), and a stopped business is active again
+  -- the period paid for, from the later of its planned start and the payment: an early renewal paid in time starts at
+  -- the renewal moment; a resume (or a renewal paid after the renewal moment) runs its whole period from the payment,
+  -- however long after the start it was paid (CodeAnt on #894). The checkout records the period it gave
+  v_start := greatest(r.period_start, v_paid);
+  v_end := v_start + case r.billing_interval when 'yearly' then interval '1 year' else interval '1 month' end;
+  update public.renewal_checkouts set status = 'paid', paid_at = v_paid, payment_intent = coalesce(payment_intent, o ->> 'id'),
+         period_start = v_start, period_end = v_end where id = r.id returning * into r;
+  -- a renewal stop ends at once (now < the new end), and a stopped business is active again
   update public.subscriptions set current_period_start = r.period_start, current_period_end = r.period_end,
          status = case when status in ('past_due', 'paused_nonpayment', 'grace_period', 'renewal_due') then 'active' else status end,
          past_due_since = case when status in ('past_due', 'paused_nonpayment', 'grace_period') then null else past_due_since end,
