@@ -3,7 +3,8 @@
 -- the plan"; the mock-up create-plan approved: "yes i apprrove the plan and pricing mockups").
 --   zella_plan_step_next_steps (new, read only): for each plan of the current price list, from the price list only:
 --     phone numbers included and an extra number's price, locations included and an extra location's price or that it
---     isn't offered, users (null when unlimited) and an extra user's price (each extra with the most a business may add,
+--     isn't offered, users (null, with users_unlimited, when unlimited; null without it when the price list has no users
+--     limit: CodeAnt on #848) and an extra user's price (each extra with the most a business may add,
 --     null when none is stated), AI voices, calls at once, automation runs (null, with automation_runs_unlimited, when
 --     unlimited), call recordings (included and kept how long, a price, or not offered) and every automation pack
 --     (included, an add on and its price, for the business's own industry, or not available). Nothing is typed in;
@@ -31,7 +32,7 @@ begin
   end loop;
   if to_regprocedure('public.zella_admin_can(text)') is null then raise exception 'VERSION_MISMATCH: zella_admin_can(text) is missing'; end if;
   if to_regprocedure('public.zella_plan_step_next_steps()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> '200b6d5f06a98d201708e50e100518ca' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> 'a6547973f8cb40b29a2d2c469a2a6e77' then
     raise exception 'VERSION_MISMATCH: zella_plan_step_next_steps() exists and is not this file''s';
   end if;
 end $$;
@@ -51,6 +52,7 @@ begin
     select jsonb_object_agg(p.tier, jsonb_build_object(
       'phone_numbers', lim.phone_numbers, 'locations', lim.locations, 'users', lim.users, 'ai_voices', lim.ai_voices,
       'concurrent_calls', lim.concurrent_calls, 'automation_runs', lim.automation_runs, 'automation_runs_unlimited', lim.runs_unlimited,
+      'users_unlimited', lim.users_unlimited,
       'extra_phone_number', ad.number_, 'extra_location', ad.location_, 'extra_user', ad.user_,
       'recordings', jsonb_build_object('availability', ad.rec ->> 'availability', 'price_cents', ad.rec -> 'price_cents', 'retention_days', lim.retention),
       'packs', coalesce((
@@ -60,7 +62,7 @@ begin
                                     and kp.inclusion in ('add_on', 'if_own_industry')))
                order by k.sort_order, k.pack_code)
         from public.pricing_automation_packs k
-        join public.pricing_automation_pack_plans kp on kp.catalog_version = v and kp.pack_code = k.pack_code and kp.plan_code = p.plan_code
+        left join public.pricing_automation_pack_plans kp on kp.catalog_version = v and kp.pack_code = k.pack_code and kp.plan_code = p.plan_code   -- a pack with no row for a plan is listed, with no inclusion (CodeAnt on #848)
         where k.catalog_version = v), '[]'::jsonb)))
     from public.pricing_plans p
     cross join lateral (
@@ -71,6 +73,7 @@ begin
              max(case when l.limit_key = 'concurrent_calls' then l.value end) as concurrent_calls,
              max(case when l.limit_key = 'automation_runs' and not l.unlimited then l.value end) as automation_runs,
              coalesce(bool_or(l.limit_key = 'automation_runs' and l.unlimited), false) as runs_unlimited,
+             coalesce(bool_or(l.limit_key = 'users' and l.unlimited), false) as users_unlimited,
              max(case when l.limit_key = 'recording_retention_days' then l.value end) as retention
       from public.pricing_plan_limits l where l.catalog_version = v and l.plan_code = p.plan_code) lim
     cross join lateral (
@@ -85,7 +88,7 @@ revoke all on function public.zella_plan_step_next_steps() from public, anon;
 grant execute on function public.zella_plan_step_next_steps() to authenticated, service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> '200b6d5f06a98d201708e50e100518ca' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> 'a6547973f8cb40b29a2d2c469a2a6e77' then
     raise exception 'VERSION_MISMATCH: zella_plan_step_next_steps() is not this file''s after applying it';
   end if;
 end $$;

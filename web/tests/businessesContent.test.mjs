@@ -40,8 +40,8 @@ test("untrue claims: canceled data, recording, answering, suspended cards and au
   assert.doesNotMatch(ov, /Answering calls/, "live is not the same as answering");
   assert.doesNotMatch(ov, /Calls recorded/);
   // the calls count is the stat card's, from callsTile (the real callCount, "Calls", never "recorded")
-  assert.match(ov, /<StatCards tiles=\{live \? liveTiles\(data\) : setupTiles\(data\)\} \/>/);
-  assert.match(src("business/vitals.js"), /export const liveTiles = \(data\) => \[callsTile\(data\)/);
+  assert.match(ov, /<StatCards tiles=\{live \? liveTiles\(data, calls30\) : setupTiles\(data\)\} \/>/);
+  assert.match(src("business/vitals.js"), /export const liveTiles = \(data, calls30\) => \[calls30Tile\(data, calls30\)/);
   assert.doesNotMatch(src("business/CallsTab.jsx"), /recorded in all/);
   assert.equal(callsTile({ callCount: 4 }).label, "Calls");
   assert.equal(callsTile({}).label, "Calls");

@@ -18,7 +18,7 @@ import { Icon } from "../Icon";
 import { supabase } from "../supabase";
 import { PLAN_KEYS, billingNote, cardView, compareRows, minimumText, priceListLabel } from "./planModel.js";
 import { nextRowsFor, readNextSteps } from "./nextSteps.js";
-import { tierLabel } from "../lib/tiers.js";
+import { tierLabel, webCrmLine } from "../lib/tiers.js";
 
 export function BillingChoice({ value, onPick, disabled, note = "" }) {
   return (
@@ -66,6 +66,18 @@ function NextSteps({ next, tier, version }) {
   );
 }
 
+// which plans get the web CRM (D-278): "Web CRM and app" with a tick, or "App only" with a cross; the words carry it, the
+// icon repeats it. The words wrap on a narrow card or with larger text, never running into what is beside them.
+function WebCrm({ tier }) {
+  const l = webCrmLine(tier);
+  return (
+    <p className="ps-access tw:m-0 tw:flex tw:items-center tw:gap-2 tw:text-sm">
+      <Icon name={l.icon} className={l.tone === "yes" ? "tw:shrink-0 tw:text-[var(--zella-success)]" : "tw:shrink-0 tw:text-muted-foreground"} />
+      <span className="tw:min-w-0 tw:[overflow-wrap:anywhere]">{l.text}</span>
+    </p>
+  );
+}
+
 // one plan in the radio list: its name, its main limits in a line, its price
 function PlanOption({ k, options, interval, disabled }) {
   const c = k === "custom" ? null : cardView(options, k, interval);
@@ -101,7 +113,7 @@ function PlanDetail({ tier, options, interval, next, minimum }) {
     <Card className="tw:shadow-none">
       <CardHeader>
         <CardTitle><h3 className="tw:m-0 tw:text-lg tw:font-semibold">{tierLabel(tier)}</h3></CardTitle>
-        <CardDescription>{tier === "custom" ? (minimum || "For larger businesses") : "Every plan includes the AI receptionist and CRM."}</CardDescription>
+        <CardDescription>{tier === "custom" ? (minimum || "For larger businesses") : "Every plan includes the AI receptionist and the Zella Voice app with its CRM."}</CardDescription>
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-5">
         {c && (
@@ -116,6 +128,7 @@ function PlanDetail({ tier, options, interval, next, minimum }) {
           </ul>
         )}
         {tier === "custom" && <p className="tw:m-0 tw:text-sm">The price and allowances are set for this business below, and a Zella Voice owner approves them.</p>}
+        <WebCrm tier={tier} />
         <Separator />
         <div className="tw:flex tw:flex-col tw:gap-3">
           <h4 className="tw:m-0 tw:text-sm tw:font-semibold">What it sets for the next steps</h4>
@@ -138,7 +151,7 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
       <CardHeader>
         <CardTitle><h2 id={`${id}-h`} className="tw:m-0 tw:text-base tw:font-semibold">Choose a plan</h2></CardTitle>
         <CardDescription className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2">
-          <span className="tw:inline-flex tw:items-center tw:gap-1"><Icon name="check" />Every plan includes the AI receptionist and CRM.</span>
+          <span className="tw:inline-flex tw:items-center tw:gap-1"><Icon name="check" />Every plan includes the AI receptionist and the Zella Voice app with its CRM.</span>
           {label && <span className="tw:text-xs">{label}{changedAt ? `, updated ${changedAt}` : ""}</span>}
         </CardDescription>
       </CardHeader>

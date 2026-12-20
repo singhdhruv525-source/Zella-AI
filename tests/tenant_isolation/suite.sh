@@ -10,6 +10,9 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# production's applied files the records still list as pending (tests/lib/applied_unrecorded.sh): the suite meets
+# what production really is
+"$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; exit 1; }
 fails=0; done_m=""
 for t in "$HERE"/suite/*_test.sql; do
   for m in $(sed -n 's/^-- applies: //p' "$t"); do

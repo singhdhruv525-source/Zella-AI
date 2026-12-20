@@ -159,10 +159,6 @@ function TwoWayTexting({ plan, mode }) {
                 <FieldDescription>It confirms a change only after it is saved in the calendar.</FieldDescription>
               </div>
             </Field>
-            <Field className="tw:max-w-[260px]">
-              <FieldLabel htmlFor="tw-max">Most AI replies an hour, in one conversation</FieldLabel>
-              <NativeSelect id="tw-max" defaultValue="3">{[1, 2, 3, 4, 5].map((n) => <NativeSelectOption key={n} value={n}>{n}</NativeSelectOption>)}</NativeSelect>
-            </Field>
           </FieldGroup>
         )}
       </CardContent>

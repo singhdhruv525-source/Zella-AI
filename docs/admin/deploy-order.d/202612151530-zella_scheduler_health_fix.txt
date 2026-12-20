@@ -1,5 +1,0 @@
-# Puts back the tested zella_admin_scheduler_health() after the copying slip when zella_business_clock.sql was applied
-# through the Supabase connection on 15 Dec 2026 (migration log 20261215152054). Needs that file applied first. On a
-# copy built from the files (the tested version already) it changes nothing.
-sql: sql/zella_scheduler_health_fix.sql
-after: zella_business_clock

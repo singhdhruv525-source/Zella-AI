@@ -18,8 +18,9 @@
 #   ZWAIT_SCRATCH=<folder> tests/waiting_emails/run.sh       (template ZPG_TEMPLATE, default zwait_live)
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zwait_live}
-# production now (deploy queue repair, 15 Dec 2026): most of these files are in production since; the pending ones before
-# sql/zella_email_emergency_ack.sql come in deploy order (tests/lib/pending_until.sh)
+# production now (deploy queue repair, 15 Dec 2026): most of these files are in production since; the pending files
+# before the first of them still pending come in deploy order (tests/lib/pending_until.sh). sql/zella_email_emergency_ack.sql
+# is in production since 15 Dec 2026 (deploy batch 2), so it is no longer the one to stop before (CodeAnt on #847)
 export LOC_BASE=now
 . "$(dirname "$0")/../locations/lib.sh"
 SCR=${ZWAIT_SCRATCH:-$(mktemp -d)}; mkdir -p "$SCR"
@@ -43,13 +44,19 @@ member "$BB" "${U}06" owner > /dev/null; member "$BB" "${U}11" admin > /dev/null
 member "$BC" "${U}12" owner > /dev/null; member "$BC" "${U}13" admin > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_email_must; do
   in_production $f || { bad "needs $f, which is not in production (sql/MANIFEST)"; loc_done; exit 1; }; done
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_email_emergency_ack || { bad "the pending files before zella_email_emergency_ack"; loc_done; exit 1; }
-srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
-
 FILES=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
   zella_texting_pause zella_email_texting_pause zella_support_access zella_ownership_transfer)
 SOURCED=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
   zella_texting_pause zella_email_texting_pause)
+ZW_ORDER=$(node "$REPO/scripts/deploy_order.mjs") || { bad "scripts/deploy_order.mjs failed"; loc_done; exit 1; }
+# FILES is set above: under set -u an unset list fails only inside the process substitution, so grep would match
+# nothing and the pending files would be skipped (CodeAnt on #847, 16 Dec 2026)
+ZW_FIRST=$(awk '$2 !~ /^skip:/ {print $1}' <<< "$ZW_ORDER" | grep -m1 -xF -f <(printf '%s\n' "${FILES[@]}"))
+if [ -n "$ZW_FIRST" ]; then
+  "$REPO/tests/lib/pending_until.sh" "$DB" "$ZW_FIRST" || { bad "the pending files before $ZW_FIRST"; loc_done; exit 1; }
+fi
+srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
+
 # ---- without its source each file refuses clearly and changes nothing (DB-3)
 S0=$(snapshot); refused=0
 # (a file whose source production already has can't be tried without it: those are left out, and counted)
@@ -470,8 +477,8 @@ Q0=$(q "select count(*) from public.billing_email_intents"); RBN=0; TABS=""
 for M in "${EMAILS[@]}"; do in_production $M && continue; RBN=$((RBN + 1)); [ $M = zella_email_read_only ] || TABS="$TABS ${ETAB[$M]}"; rollback $M || bad "rollback $M: $(rollback_err $M)"; done
 TLIST=$(for t in $TABS; do printf "'public.%s'::regclass," "$t"; done); TLIST=${TLIST%,}
 [ "$(q "select count(*) from public.billing_email_intents")" = "$Q0" ] && [ "$(q "select count(*) from pg_trigger where tgname like 'zella_email_%' and tgrelid in ($TLIST)")" = 0 ] \
-  && [ -z "$(q "select 1 from pg_proc where proname = 'zella_claim_platform_emails' and prosrc like '%withdrawn: the emergency%'")" ] \
-  && ok "the $RBN pending email rollbacks run with emails queued, keep every queued email, remove their triggers and restore the outbox claim" || bad "rollback with emails"
+  && { in_production zella_email_emergency_ack || [ -z "$(q "select 1 from pg_proc where proname = 'zella_claim_platform_emails' and prosrc like '%withdrawn: the emergency%'")" ]; } \
+  && ok "the $RBN pending email rollbacks run with emails queued, keep every queued email, remove their triggers and restore the outbox claim (the M6 withdrawal stays while sql/zella_email_emergency_ack.sql is in production)" || bad "rollback with emails"
 [ "$(rollback_try zella_texting_pause)/$(rollback_try zella_support_access)/$(rollback_try zella_ownership_transfer)" = "ROLLBACK_BLOCKED/ROLLBACK_BLOCKED/ROLLBACK_BLOCKED" ] \
   && ok "the pause, support access and ownership transfer rollbacks refuse once they hold records (roll forward)" || bad "feature rollbacks"
 # a record written while the rollback runs: the rollback waits for it and refuses, nothing is dropped (the tables are
@@ -487,8 +494,11 @@ race() { # migration table insert
                  values ('$BA', '$TA', array['transcripts'], 'Race test opening', '${U}08', now(), now() + interval '2 hours')")" = "ROLLBACK_BLOCKED/1" ] \
   && [ "$(race zella_ownership_transfer ownership_transfers "insert into public.ownership_transfers (business_id, from_user, to_user, status) values ('$BC', '${U}12', '${U}13', 'cancelled')")" = "ROLLBACK_BLOCKED/1" ] \
   && ok "a pause, grant or transfer written while its rollback runs is kept: the rollback waits for it and refuses" || bad "rollback race"
+# sql/zella_email_emergency_ack.sql is in production since 15 Dec 2026 (deploy batch 2) and is not rolled back above:
+# then its trigger still queues one M6 for the new alert; while it is pending, its rollback leaves none (CodeAnt on #847)
+M6B=$(n M6 "$BA"); if in_production zella_email_emergency_ack; then M6W=$((M6B + 1)); M6S="queues its one M6 (the email file is in production)"; else M6W=$M6B; M6S="queues nothing"; fi
 CD=$(call "$BA" emergency 30); srv "select public.zella_emergency_ack_check()" > /dev/null
-[ "$(q "select count(*) from public.emergency_ack_alerts where call_id = '$CD'")/$(n M6 "$BA")" = "1/1" ] && ok "after the rollback the source works as before and queues nothing" || bad "source after rollback"
+[ "$(q "select count(*) from public.emergency_ack_alerts where call_id = '$CD'")/$(n M6 "$BA")" = "1/$M6W" ] && ok "after the rollbacks the source works as before and $M6S" || bad "source after rollback"
 
 # the claim missing (dropped by someone else): M6's rollback refuses it as drift (ROLLBACK_DRIFT), never a raw error,
 # and changes nothing; with the claim put back from the archive it rolls back as before (CodeAnt on #838)

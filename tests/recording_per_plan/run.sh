@@ -90,7 +90,12 @@ NOVA=$(biz "Nova Salon" beauty-salon en-US "Ava"); plan "$NOVA" 1 nova
 APEX=$(biz "Apex Fitness" fitness en-US ""); plan "$APEX" 1 apex
 CUST=$(biz "Custom Electric" electrical en-US "Max"); plan "$CUST" 1 custom
 NONE=$(biz "No Plan Salon" beauty-salon en-US "Ava")
-DENT=$(biz "Nova Dental" dental en-US "Ava"); plan "$DENT" 1 nova
+# dental stays not launched (zella_industry_launch_gate, L6), so a new dental business is refused INDUSTRY_NOT_LAUNCHED.
+# This one stands for a dental business made before the gate (kept working, DB-5): the gate is off only for this insert.
+q "alter table public.businesses disable trigger zella_business_industry_gate_trg" > /dev/null || bad "gate off"
+DENT=$(biz "Nova Dental" dental en-US "Ava")
+q "alter table public.businesses enable trigger zella_business_industry_gate_trg" > /dev/null || bad "gate on"
+plan "$DENT" 1 nova
 ESNV=$(biz "Salon Lucia" beauty-salon es-US "Lucía"); plan "$ESNV" 1 nova
 ESCO=$(biz "Salon Rosa" beauty-salon es-US "Rosa"); plan "$ESCO" 1 core
 SAVD=$(biz "Saved Greeting Salon" beauty-salon en-US "Ava"); plan "$SAVD" 1 nova
@@ -98,6 +103,8 @@ FRNV=$(biz "Salon Paris" beauty-salon fr "Amélie"); plan "$FRNV" 1 nova
 ENFR=$(biz "Bistro Lyon" beauty-salon en-US "Ava"); plan "$ENFR" 1 nova
 # owner, 14 Dec 2026: an English business that also speaks Spanish (its plan includes Spanish), and one that also speaks French
 ENES=$(biz "Bistro Bilingue" beauty-salon en-US "Ava"); plan "$ENES" 1 nova en,es
+# plans name only English and Spanish (owner decision E2), and since zella_plan_limits_closed the receptionist speaks only
+# the languages its plan names, so a French extra is never spoken and the business records in English
 ENFX=$(biz "Cafe Trois" beauty-salon en-US "Ava"); plan "$ENFX" 1 nova
 # owner, 14 Dec 2026 ("Same thing should happen"): a Spanish first business that also speaks English
 ESEN=$(biz "Salon Madrid" beauty-salon es "Carmen"); plan "$ESEN" 1 nova en,es
@@ -423,11 +430,11 @@ ENES_REC="Thank you for calling Bistro Bilingue. This is Ava, the AI receptionis
 ENES_NOREC="Thank you for calling Bistro Bilingue. This is Ava, the AI receptionist. How may I assist you today?"
 chk "English and Spanish business, both wordings saved: on" "$(eff "$ENES")" t
 chk "English and Spanish business: an English call hears the English wording" "$(greet "$ENES")" "$ENES_REC"
-chk "a business that also speaks French: off (no approved French wording)" "$(eff "$ENFX")" f
+chk "a business that chose French as an extra: its plan names no French, the receptionist speaks English, so it records" "$(eff "$ENFX")" t
 # CodeAnt on #826: the languages the receptionist really speaks (zella_business_language_plan, within the plan's allowance)
 chk "a French extra the plan no longer covers (one language): the receptionist doesn't speak it, so it records" "$(eff "$ENDG")" t
 plan "$ENDG" 2 nova en,es
-chk "with a plan of two languages the receptionist speaks French again: off" "$(eff "$ENDG")" f
+chk "a plan of two languages without French: the receptionist still doesn't speak it, so it records" "$(eff "$ENDG")" t
 plan "$ENDG" 3 nova
 chk "a French business: off, even with both wordings saved" "$(eff "$FRNV")" f
 fr=$(greet "$FRNV"); [[ "$fr" != *"$EN_SAY"* && "$fr" != *"$ES_SAY"* ]] && ok "a French business hears no recording sentence" || bad "French recording sentence: $fr"

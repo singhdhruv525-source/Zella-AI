@@ -1,6 +1,6 @@
 // Two way AI texting in the automations step (owner approved mock-up create-automations, 15 Dec 2026: "ys build it").
 // Built from the owner's shadcn UI Kit, as the mock-up: a Card with a Switch, an Alert while texting isn't live, a
-// Checkbox field and a NativeSelect. It reads its own state (setup_load_ai_texting, contract v2 from the two way texting
+// Checkbox field. It reads its own state (setup_load_ai_texting, contract v2 from the two way texting
 // session); the wizard's Save and continue saves it (setup_save_ai_texting), only when something changed. A failed read
 // never blocks the step: the card says so and offers Try again.
 import { useEffect, useRef, useState } from "react";
@@ -9,13 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { callOwnerFunction } from "./api";
-import { MAX_REPLIES, blockedLine, canSwitchOn, draftFrom, textingTag, waitingFor } from "./aiTexting.js";
+import { blockedLine, canSwitchOn, canUseSwitch, draftFrom, textingTag, waitingFor } from "./aiTexting.js";
 
 const TITLE = "Two way AI texting";
 
@@ -71,7 +70,9 @@ export function AiTextingCard({ businessId, planName, draft, onLoaded, onChange,
         </CardTitle>
         <CardDescription>When a customer texts back, the AI receptionist answers with the same rules it uses on calls.</CardDescription>
         <CardAction>
-          <Switch checked={value.enabled && usable} disabled={!usable} onCheckedChange={(on) => set({ enabled: on })} aria-label={TITLE} />
+          {/* on only when it can be; an existing on can always be switched off (CodeAnt on #846) */}
+          <Switch checked={value.enabled && (usable || info.enabled === true)} disabled={!canUseSwitch(info, value)}
+            onCheckedChange={(on) => set({ enabled: on && (usable || info.enabled === true) })} aria-label={TITLE} />
         </CardAction>
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-4">
@@ -85,7 +86,7 @@ export function AiTextingCard({ businessId, planName, draft, onLoaded, onChange,
               : <><AlertTitle>Waiting for texting to be ready</AlertTitle><AlertDescription>Waiting for the texting registration and the business's own number. Nothing is sent before then.</AlertDescription></>}
           </Alert>
         )}
-        {usable && value.enabled && (
+        {(usable || info.enabled === true) && value.enabled && (
           <FieldGroup className="tw:gap-4">
             <Field orientation="horizontal">
               <Checkbox id="ai-texting-book" checked={value.bookingsByText} onCheckedChange={(v) => set({ bookingsByText: v === true })} />
@@ -93,12 +94,6 @@ export function AiTextingCard({ businessId, planName, draft, onLoaded, onChange,
                 <FieldLabel htmlFor="ai-texting-book">Let the AI book, move and cancel appointments by text</FieldLabel>
                 <FieldDescription>It confirms a change only after it is saved in the calendar.</FieldDescription>
               </div>
-            </Field>
-            <Field className="tw:max-w-[260px]">
-              <FieldLabel htmlFor="ai-texting-max">Most AI replies an hour, in one conversation</FieldLabel>
-              <NativeSelect id="ai-texting-max" value={String(value.maxRepliesPerHour)} onChange={(e) => set({ maxRepliesPerHour: Number(e.target.value) })}>
-                {MAX_REPLIES.map((n) => <NativeSelectOption key={n} value={String(n)}>{n}</NativeSelectOption>)}
-              </NativeSelect>
             </Field>
           </FieldGroup>
         )}

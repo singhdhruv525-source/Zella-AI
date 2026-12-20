@@ -26,6 +26,13 @@
 - **CodeAnt on #848 (16 Dec 2026, later review):** the read gives each extra's most a business may add
   (`max_quantity`: Core adds up to 2 more numbers) and says when automation runs are unlimited
   (`automation_runs_unlimited`), and the rows say both ("More numbers: $15/month each, up to 2 more.", "Unlimited
-  runs."). The Billing tab sentence above now says what a Stripe managed business sees. New md5
-  `200b6d5f06a98d201708e50e100518ca`. Isolated database (`tests/plan_step_next_steps/run.sh`: 3 new checks failed
+  runs."). The Billing tab sentence above now says what a Stripe managed business sees. md5 then
+  `200b6d5f06a98d201708e50e100518ca` (since replaced; the file's own guard holds the current md5, see below). Isolated database (`tests/plan_step_next_steps/run.sh`: 3 new checks failed
   before the fix), local web tests (2 new, failed before the fix).
+
+- **CodeAnt on #848 (20 Dec 2026):** the read listed only packs with a row for the plan (an inner join), so the page
+  could say "Every industry pack" from the packs that had rows. Now a left join lists every pack, with no inclusion
+  when the plan has no row, and the page never counts that pack as included. The version check of the rows also needs a
+  version on both sides now. Current md5 `a6547973f8cb40b29a2d2c469a2a6e77` (the users_unlimited change of 20 Dec made
+  `717ecce4b26f3d6dff6d72f22e7afd83`). Isolated database (`tests/plan_step_next_steps/run.sh`, the new check failed
+  first), local web tests.
