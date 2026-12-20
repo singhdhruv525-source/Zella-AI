@@ -3,3 +3,5 @@
 # which sets the 30 day call_recordings period this file reads.
 sql: sql/zella_vapi_recording_30_days.sql
 after: zella_retention_30_days
+# It reads calls_view as zella_call_answered_readers leaves it, and refuses (VERSION_MISMATCH) before it (deploy session, 20 Dec 2026).
+after: zella_call_answered_readers
