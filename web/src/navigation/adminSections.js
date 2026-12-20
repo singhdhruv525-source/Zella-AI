@@ -10,7 +10,8 @@ export const ADMIN_SECTIONS = [
   { key: "Plans and offers", icon: "credit_card", group: "Configuration", pages: ["Plans & subscriptions", "Offers & promotions"] },
   { key: "AI and phone", icon: "smart_toy", group: "AI & communications", pages: ["AI and phone"] },
   { key: "Messaging", icon: "forum", group: "AI & communications", pages: ["Messaging"] },
-  { key: "Operations", icon: "monitor_heart", group: "Operations", pages: ["Platform operations", "Automations", "Integrations"] },
+  // one screen with four tabs (owner, 20 Dec 2026): Health, Go live, Automations and Integrations, so no row of links
+  { key: "Operations", icon: "monitor_heart", group: "Operations", pages: ["Platform operations", "Automations", "Integrations"], oneScreen: true },
   { key: "Support", icon: "support_agent", group: "Operations", pages: ["Support"] },
   { key: "Security", icon: "gpp_maybe", group: "Administration", pages: ["Security & abuse", "Users & access", "Audit logs"] },
   { key: "Settings", icon: "settings", group: "Administration", pages: ["Settings"] },
@@ -32,7 +33,7 @@ export function visibleSections(allowed) {
 // the section has only one page they may use (nothing to move between).
 export function sectionLinks(page, allowed) {
   const s = sectionOf(page);
-  if (!s) return [];
+  if (!s || s.oneScreen) return [];
   const open = s.pages.filter((p) => allowed(p));
   return open.length > 1 && open.includes(page) ? open : [];
 }

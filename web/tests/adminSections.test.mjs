@@ -25,7 +25,9 @@ test("the menu item opens the first page the admin may use; a section with none 
 
 test("the links at the top of a page list only pages the admin may open, and only when there is somewhere to go", () => {
   const all = () => true;
-  assert.deepEqual(sectionLinks("Automations", all), ["Platform operations", "Automations", "Integrations"]);
+  // Operations is one screen with its own tabs (owner, 20 Dec 2026): no row of links on top
+  assert.deepEqual(sectionLinks("Automations", all), []);
+  assert.deepEqual(sectionLinks("Platform operations", all), []);
   assert.deepEqual(sectionLinks("Messaging", all), []);
   assert.deepEqual(sectionLinks("Businesses", (p) => p !== "Verification"), []);
   assert.deepEqual(sectionLinks("Users & access", (p) => p !== "Security & abuse"), ["Users & access", "Audit logs"]);

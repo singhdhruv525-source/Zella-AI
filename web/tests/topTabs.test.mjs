@@ -188,7 +188,9 @@ test("the screens that already had top tabs use the same pills", () => {
   assert.match(src("SecurityAbuse.jsx"), /<PillTabs label="Security and abuse sections"/);
   assert.doesNotMatch(src("SecurityAbuse.jsx"), /className="op-tabs"/);
   assert.match(src("admin/aiphone/AiPhonePage.jsx"), /<PillNav label="AI and phone views"/);
-  for (const f of ["admin/AutomationsPage.jsx", "admin/MessagingPage.jsx", "admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
+  for (const f of ["admin/MessagingPage.jsx", "admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
+  // Automations is a tab of the one Operations page now (owner, 20 Dec 2026): its views are a kit row of buttons
+  assert.match(src("admin/opsKit/AutomationsTab.jsx"), /<nav aria-label="Automations views"/);
 });
 
 test("the band never clips Manage or a picker: its decoration is a clipped layer of its own", () => {

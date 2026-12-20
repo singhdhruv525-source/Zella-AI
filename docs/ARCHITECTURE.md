@@ -3437,13 +3437,13 @@ Each item links to its source, and the timeline is filterable by type.
 | REQ-ADM-06 | Billing | subscriptions, failed payments, credits | `billing.*` |
 | REQ-ADM-07 | **AI and phone** (one area, owner decisions AP1 and AA16, 2 Dec 2026; §18.5b) | Today, Numbers, Receptionists, Calls, Quality, Providers and Switches in one sidebar item: buy, assign, move and release numbers, caller-ID and texting registration status, assistants, calls and the per-call explainer, call samples, emergencies, provider health and (owner and partner only) rates, live switches | `businesses.view` to read; each action's own rule in the database |
 | REQ-ADM-08 | Provider keys (Settings) | the provider keys only, as "Added" or "Not added" (never the values); provider health and test results moved into AI and phone (AP1) | `integrations.manage` |
-| REQ-ADM-09 | Automation queues | queue depth, oldest due, stuck queues, dispatcher state, dead letters, retry | ops |
+| REQ-ADM-09 | Automation queues | queue depth, oldest due, stuck queues, dispatcher state, dead letters, retry; on Operations, Health (queue, scheduled jobs, n8n) and Automations (runs, failed runs, retry) since 20 Dec 2026 | ops |
 | REQ-ADM-10 | Outgoing call attempts (cross-business) | spot carrier rejections and anomalies | ops |
 | REQ-ADM-11 | Failed messages | cross-business failures | `comms.manage` |
 | REQ-ADM-12 | Spam & abuse | incidents, global rules | `security.*` |
 | REQ-ADM-13 | Support | tickets, audited access to a business | `support.manage` |
 | REQ-ADM-14 | Audit logs | every privileged action; filters (business, action, person, dates, record) with a (created_at, id) cursor; CSV export of at most 10,000 entries, itself audited (`audit.exported`) | `audit.view`; export also needs the owner or super admin role |
-| REQ-ADM-15 | Monitoring & incidents | alerts, status page incidents | ops |
+| REQ-ADM-15 | Monitoring & incidents | alerts, status page incidents; on Operations, Health; every incident change needs `support.manage`, checked in the database (owners always pass) | ops |
 | REQ-ADM-16 | Platform settings & kill switches | live switches per channel, per business override, maintenance mode | Zella Voice owner |
 | REQ-ADM-17 | Industry configuration | presets, policies, safety lines, defaults | `ai.configure` |
 | REQ-ADM-18 | Growth (prospects, demos) | Zella Voice sales pipeline. **Later (owner, 16 Nov 2026): not before launch**; no page, menu item or permission until then | `growth.manage` (later) |

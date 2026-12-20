@@ -8,6 +8,7 @@
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
+//   /dev/mockups/ops-built[-golive|-automations|-failed|-integrations]  the built Operations page, for screenshots
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +32,9 @@ import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import { KitOpsHealth, KitOpsGoLive, KitOpsAutomations, KitOpsIntegrations } from "./KitOperations.jsx";
+import OperationsPage from "../admin/opsKit/OperationsPage.jsx";
+// the built Operations page as a Zella Voice owner sees it (every button), for screenshots beside the mock-up
+const PREVIEW_ME = { platform_owner: true, permissions: ["businesses.view", "integrations.manage", "support.manage", "platform.configure"] };
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -335,6 +339,8 @@ const PAGES = {
   "ops-golive": { crumbs: ["Platform", "Operations"], body: KitOpsGoLive, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   "ops-automations": { crumbs: ["Platform", "Operations"], body: KitOpsAutomations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   "ops-integrations": { crumbs: ["Platform", "Operations"], body: KitOpsIntegrations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
+  ...Object.fromEntries([["", "health"], ["-golive", "go-live"], ["-automations", "automations"], ["-failed", "automations", "failed"], ["-integrations", "integrations"]].map(([suffix, tab, view]) => [`ops-built${suffix}`,
+    { crumbs: ["Platform", "Operations"], body: () => <OperationsPage me={PREVIEW_ME} preview={{ tab, view: view ?? "directory" }} onNavigate={() => {}} onOpenBusiness={() => {}} />, nav: menuToday, current: "Operations", footer: <StatusFooter /> }])),
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
