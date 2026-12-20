@@ -14,8 +14,9 @@
 --      archived), and a BEFORE INSERT trigger copies it from the approved custom_plan_requests row into the plan version
 --      (the plan rows themselves stay immutable). Core, Nova and Apex plan rows always carry false.
 --   2. business_ai_texting: one row per business (business_id, TEN-1): the business's own switch (enabled, default
---      off), whether the AI may book, move and cancel by text, and the most AI replies per conversation per hour (1 to
---      5, default 3; REQ-MSG-42's loop guard). Row security on; owners, admins and managers read it; only the server
+--      off), whether the AI may book, move and cancel by text. There is no hourly reply limit (owner, 20 Dec 2026, D-32):
+--      the business's texts (plan, packs, overage; the message gate) are the only limit, and each inbound text gets at
+--      most one reply (REQ-MSG-42). Row security on; owners, admins and managers read it; only the server
 --      writes it (zella_setup_save_ai_texting).
 --   3. The platform switch ai_texting_live (platform_settings, false), in live_switch_catalog, so it is turned on only
 --      by two people (zella_live_switches.sql), and turned off by one.
@@ -140,14 +141,14 @@ begin
   -- the functions this file adds: absent, or exactly this file's
   for item in select * from (values
     ('public.zella_ai_texting_offer(uuid)', '97ece46ca1492a8e3275e8cdc4559e7d'),
-    ('public.zella_ai_texting_state(uuid)', '9b15e1d65cd9bd7e77cb13984cdfdfed'),
+    ('public.zella_ai_texting_state(uuid)', 'a88674a1ba3f2b115fe5e3a948fe6f8e'),
     ('public.zella_setup_load_ai_texting(uuid,uuid)', 'e201af951ef477a650b3b2a08e5c04a7'),
-    ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '4df7c9143ae5ca07009defdc64fc6e87'),
+    ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '6e0a2325654ccf24c166d84fef53eabf'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
     ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
-    ('public.zella_ai_text_decide(uuid)', '7407e4d40a16b4848ae3e95ad9cbf265'),
-    ('public.zella_ai_text_handover(uuid,text,text)', '8b9dc5670d9b971f95f159997f016db0'),
-    ('public.zella_ai_text_claim(integer)', '079df751c75969257f666fae8d0b67f9'),
+    ('public.zella_ai_text_decide(uuid)', 'a01e9ea310c72c56a66576b30b51769d'),
+    ('public.zella_ai_text_handover(uuid,text,text)', '24748346cf640ba0a54495fd652ef646'),
+    ('public.zella_ai_text_claim(integer)', '1150f7c8326b6bf5ec78fab16a5e5a73'),
     ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'c4a5b624394b61adab3bedd31398f805'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', '439b9cf983c4cc351045a1b4af83c2f5'),
     ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5'),
@@ -223,13 +224,12 @@ create table if not exists public.business_ai_texting (
   business_id uuid primary key references public.businesses(id) on delete cascade,
   enabled boolean not null default false,
   bookings_by_text boolean not null default true,
-  max_replies_per_hour integer not null default 3 check (max_replies_per_hour between 1 and 5),
   updated_by uuid,
   updated_at timestamptz not null default now(),
   created_at timestamptz not null default now()
 );
 comment on table public.business_ai_texting is
-  'Two way AI texting settings per business: its own switch (off by default), bookings by text, and the most AI replies per conversation per hour. Written only by zella_setup_save_ai_texting.';
+  'Two way AI texting settings per business: its own switch (off by default), and bookings by text (no hourly reply limit: the texts the business has are the limit, D-32). Written only by zella_setup_save_ai_texting.';
 alter table public.business_ai_texting enable row level security;
 revoke all on public.business_ai_texting from public, anon, authenticated;
 grant select on public.business_ai_texting to authenticated;
@@ -336,7 +336,6 @@ begin
     'offer', o ->> 'offer', 'plan', o -> 'plan', 'addonPriceMinor', o -> 'addonPriceMinor', 'currency', o ->> 'currency',
     'addonActive', (o ->> 'addonActive')::boolean,
     'enabled', coalesce(s.enabled, false), 'bookingsByText', coalesce(s.bookings_by_text, true),
-    'maxRepliesPerHour', coalesce(s.max_replies_per_hour, 3),
     'regulated', coalesce((select i.regulated from public.businesses b join public.industries i on i.id = b.industry_id where b.id = p_business_id), false),
     'platformLive', coalesce(public.zella_setting('ai_texting_live', 'false'::jsonb) = 'true'::jsonb, false),
     'textingReady', jsonb_build_object('registrationApproved', v_sender ->> 'registration' = 'approved',
@@ -356,16 +355,14 @@ language plpgsql security definer set search_path = public as $$
 declare v_actor uuid := public.zella_setup_save_authorize(p_actor); b public.businesses; v_before jsonb; v_after jsonb; o jsonb;
 begin
   if jsonb_typeof(p_input) is distinct from 'object'
-     or exists (select 1 from jsonb_object_keys(p_input) k where k not in ('enabled', 'bookingsByText', 'maxRepliesPerHour'))
+     or exists (select 1 from jsonb_object_keys(p_input) k where k not in ('enabled', 'bookingsByText'))
      or jsonb_typeof(p_input -> 'enabled') is distinct from 'boolean'
-     or jsonb_typeof(p_input -> 'bookingsByText') is distinct from 'boolean'
-     or jsonb_typeof(p_input -> 'maxRepliesPerHour') is distinct from 'number'
-     or (p_input ->> 'maxRepliesPerHour') !~ '^[1-5]$' then
+     or jsonb_typeof(p_input -> 'bookingsByText') is distinct from 'boolean' then
     raise exception 'INVALID_INPUT';
   end if;
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
-  select jsonb_build_object('enabled', s.enabled, 'bookingsByText', s.bookings_by_text, 'maxRepliesPerHour', s.max_replies_per_hour)
+  select jsonb_build_object('enabled', s.enabled, 'bookingsByText', s.bookings_by_text)
     into v_before from public.business_ai_texting s where s.business_id = p_business_id;
   if (p_input ->> 'enabled')::boolean then
     -- never switched on while Zella Voice texting isn't live; a setting already on stays on and can be switched off
@@ -378,12 +375,11 @@ begin
     o := public.zella_ai_texting_offer(p_business_id);
     if not coalesce((o ->> 'allowed')::boolean, false) then raise exception 'PLAN_NOT_INCLUDED' using detail = o ->> 'offer'; end if;
   end if;
-  insert into public.business_ai_texting as s (business_id, enabled, bookings_by_text, max_replies_per_hour, updated_by, updated_at)
-  values (p_business_id, (p_input ->> 'enabled')::boolean, (p_input ->> 'bookingsByText')::boolean, (p_input ->> 'maxRepliesPerHour')::int, v_actor, now())
+  insert into public.business_ai_texting as s (business_id, enabled, bookings_by_text, updated_by, updated_at)
+  values (p_business_id, (p_input ->> 'enabled')::boolean, (p_input ->> 'bookingsByText')::boolean, v_actor, now())
   on conflict (business_id) do update set enabled = excluded.enabled, bookings_by_text = excluded.bookings_by_text,
-    max_replies_per_hour = excluded.max_replies_per_hour, updated_by = excluded.updated_by, updated_at = now();
-  v_after := jsonb_build_object('enabled', (p_input ->> 'enabled')::boolean, 'bookingsByText', (p_input ->> 'bookingsByText')::boolean,
-                                'maxRepliesPerHour', (p_input ->> 'maxRepliesPerHour')::int);
+    updated_by = excluded.updated_by, updated_at = now();
+  v_after := jsonb_build_object('enabled', (p_input ->> 'enabled')::boolean, 'bookingsByText', (p_input ->> 'bookingsByText')::boolean);
   if v_before is distinct from v_after then
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
     values (p_business_id, v_actor, 'ai_texting.settings_updated', 'business', p_business_id, v_before,
@@ -606,7 +602,6 @@ begin
     when 'asked_for_person' then 'the customer asked for a person'
     when 'emergency' then 'it may be urgent'
     when 'regulated_industry' then 'texts in this industry are answered by the team'
-    when 'reply_limit' then 'the AI reached its reply limit for this hour'
     when 'booking_not_confirmed' then 'a booking change could not be confirmed'
     else 'it needs a person' end;
   update public.conversations set ai_handled = false, handover_at = now(), status = 'open',
@@ -655,13 +650,7 @@ begin
   if not coalesce((public.zella_ai_texting_offer(r.business_id) ->> 'allowed')::boolean, false) then
     return jsonb_build_object('decision', 'skip', 'reason', 'plan_not_included');
   end if;
-  -- replies sent in the last hour and texts already claimed for an answer both count, so a batch or a second worker
-  -- never goes past the cap (CodeAnt on #851; the claim takes a per conversation lock before deciding)
-  if (select count(*) from public.ai_text_replies x where x.business_id = r.business_id and x.conversation_id = r.conversation_id
-        and x.id <> r.id and ((x.status = 'done' and x.finished_at > now() - interval '1 hour')
-                               or (x.status = 'claimed' and x.claim_expires_at >= now()))) >= s.max_replies_per_hour then
-    return jsonb_build_object('decision', 'handover', 'reason', 'reply_limit');
-  end if;
+  -- no hourly reply limit (owner, 20 Dec 2026, D-32): the business's texts are the limit, checked by the message gate below
   if not coalesce((public.zella_message_gate(r.business_id, 'sms', 'ai_text_reply') ->> 'allow')::boolean, false) then
     return jsonb_build_object('decision', 'skip', 'reason',
       case when public.zella_message_gate(r.business_id, 'sms', 'ai_text_reply') ->> 'reason' = 'no_active_plan' then 'no_active_plan' else 'allowance_used' end);
@@ -699,8 +688,6 @@ begin
     end if;
   end loop;
   for r in select * from public.ai_text_replies where status = 'pending' and due_at <= now() order by due_at, id limit v_lim for update skip locked loop
-    -- one claim at a time per conversation, so two workers count each other's claims against the cap
-    perform pg_advisory_xact_lock(hashtextextended('zella_ai_text_conversation:' || r.conversation_id::text, 0));
     d := public.zella_ai_text_decide(r.id);
     if d ->> 'decision' = 'reply' then
       v_token := gen_random_uuid();
@@ -948,14 +935,14 @@ begin
     ('public.zella_inbox_reply(uuid,text,text)', '8d3db8543bbbbfc915136ab877fbf71f'),
     ('public.zella_plan_evaluate_internal(jsonb)', 'd31217fb126732245ae40889bf38f6cb'),
     ('public.zella_ai_texting_offer(uuid)', '97ece46ca1492a8e3275e8cdc4559e7d'),
-    ('public.zella_ai_texting_state(uuid)', '9b15e1d65cd9bd7e77cb13984cdfdfed'),
+    ('public.zella_ai_texting_state(uuid)', 'a88674a1ba3f2b115fe5e3a948fe6f8e'),
     ('public.zella_setup_load_ai_texting(uuid,uuid)', 'e201af951ef477a650b3b2a08e5c04a7'),
-    ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '4df7c9143ae5ca07009defdc64fc6e87'),
+    ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '6e0a2325654ccf24c166d84fef53eabf'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
     ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
-    ('public.zella_ai_text_decide(uuid)', '7407e4d40a16b4848ae3e95ad9cbf265'),
-    ('public.zella_ai_text_handover(uuid,text,text)', '8b9dc5670d9b971f95f159997f016db0'),
-    ('public.zella_ai_text_claim(integer)', '079df751c75969257f666fae8d0b67f9'),
+    ('public.zella_ai_text_decide(uuid)', 'a01e9ea310c72c56a66576b30b51769d'),
+    ('public.zella_ai_text_handover(uuid,text,text)', '24748346cf640ba0a54495fd652ef646'),
+    ('public.zella_ai_text_claim(integer)', '1150f7c8326b6bf5ec78fab16a5e5a73'),
     ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'c4a5b624394b61adab3bedd31398f805'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', '439b9cf983c4cc351045a1b4af83c2f5'),
     ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5'),

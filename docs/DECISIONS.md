@@ -50,7 +50,7 @@ Not found (no record anywhere).
 | [D-29](#d-29) | 9 Nov 2026 | Open | Waitlist ranking and offers | open question (ARCHITECTURE §23.2) |
 | [D-30](#d-30) | 9 Nov 2026 | Open | Expiry of abandoned Create Business drafts | open question (ARCHITECTURE §23.2) |
 | [D-31](#d-31) | 9 Nov 2026 | Open | Monitoring and pager provider | open question (ARCHITECTURE §23.2) |
-| [D-32](#d-32) | 9 Nov 2026 | Open | AI replies per conversation per hour | open question (ARCHITECTURE §23.2) |
+| [D-32](#d-32) | 9 Nov 2026 | Decided (20 Dec 2026) | No hourly cap on AI text replies: the texts the business has are the only limit | ARCHITECTURE REQ-MSG-42, #851 |
 | [D-33](#d-33) | 9 Nov 2026 | Open | Default AI budget per business | open question (ARCHITECTURE §23.2) |
 | [D-34](#d-34) | 13 Nov 2026 | Decided | Payment provider: Stripe | main (merged), ARCHITECTURE §17, §19, §39 |
 | [D-35](#d-35) | 9 Nov 2026 | Open | Overriding a resource conflict | open question (ARCHITECTURE §23.2) |
@@ -429,7 +429,7 @@ Not found (no record anywhere).
 
 ### D-32
 
-**AI replies per conversation per hour.** The cap on AI replies in one conversation per hour. _(9 Nov 2026; Open; rules: COM-12; open question (ARCHITECTURE §23.2))_
+**AI replies per conversation per hour.** No hourly cap (owner, 20 Dec 2026: "there is nothing like hourly limit it is depends on how many text business have"). The AI answers every text it may answer; the texts the business has (plan, packs, overage, checked by the message gate before every reply) are the only limit, and each inbound text gets at most one reply (REQ-MSG-42). The setup's "Most AI replies an hour" setting is removed (#851, #846). _(9 Nov 2026; Decided 20 Dec 2026; rules: COM-12, REQ-MSG-42)_
 
 ### D-33
 

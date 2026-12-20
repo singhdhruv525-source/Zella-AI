@@ -2183,7 +2183,7 @@ flowchart TD
 |---|---|
 | REQ-MSG-40 | The AI may reply automatically by text and email to inbound replies, where the customer has consented and the business's rules allow it. It uses the existing conversation and the lead or appointment context. |
 | REQ-MSG-41 | STOP and other opt-out wording are honoured **immediately**, before any AI processing. |
-| REQ-MSG-42 | Exactly one reply per inbound message (dedupe key = inbound message ID); no reply loops (max AI replies per conversation per hour [D-32]). |
+| REQ-MSG-42 | Exactly one reply per inbound message (dedupe key = inbound message ID), so a reply never answers itself. No hourly cap on AI replies in a conversation (owner, 20 Dec 2026, D-32): the texts the business has (plan, packs, overage, checked by the message gate before every reply) are the only limit. |
 | REQ-MSG-43 | Booking changes go through the authorised booking backend; the AI describes a change as done only after the backend confirms it. |
 | REQ-MSG-44 | Complex, sensitive or uncertain conversations, and every message in regulated industries, are escalated to staff. |
 | REQ-MSG-45 | Staff can take over any conversation. AI replies then stay paused until a staff member explicitly hands control back. The current owner (AI or staff) is shown in the inbox. |
@@ -4365,7 +4365,6 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-30 | Draft expiry for abandoned Create Business drafts (default built: flag after 30 days, alert once, never delete automatically) | owner |
 | D-31 | Monitoring and pager provider | owner |
 | D-36 | Late-arrival minutes before staff are prompted to mark a no-show | owner |
-| D-32 | Limit on AI replies per conversation per hour | engineering |
 | D-33 | Default internal monthly AI budget per business and alert thresholds (75% / 90% proposed) | owner |
 | D-45 | ~~Fair-use review multiple~~ **Decided 4 Dec 2026:** 3 times the plan minutes two months in a row; the owner reviews and talks to the business; nothing is cut off automatically (REQ-BIL-25) | owner, closed |
 | D-46 | Yearly plans: any annual discount; rollover on downgrade (allowance reset decided: monthly). Probably answered: the price list v11 gives 2 months free a year (plans, 4 Dec 2026) and P7 sets downgrade rollover; owner to confirm closing it | owner |

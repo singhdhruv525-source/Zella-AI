@@ -11,7 +11,7 @@ class InputError extends Error { constructor(message: string, public status = 40
 const BIZ = "11111111-1111-4111-8111-111111111111";
 const ADMIN = "22222222-2222-4222-8222-222222222222";
 const STATE = { offer: "addon", plan: "core", addonPriceMinor: 1900, currency: "USD", addonActive: true, enabled: true, bookingsByText: true,
-  maxRepliesPerHour: 3, regulated: false, platformLive: false, textingReady: { registrationApproved: false, numberActive: false } };
+  regulated: false, platformLive: false, textingReady: { registrationApproved: false, numberActive: false } };
 
 function rpcClient(answers: Record<string, { data?: unknown; error?: { code?: string; message?: string } | null }>) {
   const calls: [string, Record<string, unknown>][] = [];
@@ -27,12 +27,10 @@ Deno.test("both actions need businesses.manage, as the database functions check"
   assertEquals(SAVE_FUNCTIONS.setup_save_ai_texting, "zella_setup_save_ai_texting");
 });
 
-Deno.test("the input is exactly three fields", () => {
-  assertEquals(cleanAiTexting({ enabled: true, bookingsByText: false, maxRepliesPerHour: 2 }, InputError),
-    { enabled: true, bookingsByText: false, maxRepliesPerHour: 2 });
-  for (const bad of [null, [], {}, { enabled: true }, { enabled: "true", bookingsByText: true, maxRepliesPerHour: 3 },
-    { enabled: true, bookingsByText: true, maxRepliesPerHour: 0 }, { enabled: true, bookingsByText: true, maxRepliesPerHour: 6 },
-    { enabled: true, bookingsByText: true, maxRepliesPerHour: 2.5 }, { enabled: true, bookingsByText: true, maxRepliesPerHour: 3, businessId: BIZ }]) {
+Deno.test("the input is exactly two fields: no hourly reply limit (owner, 20 Dec 2026, D-32)", () => {
+  assertEquals(cleanAiTexting({ enabled: true, bookingsByText: false }, InputError), { enabled: true, bookingsByText: false });
+  for (const bad of [null, [], {}, { enabled: true }, { enabled: "true", bookingsByText: true },
+    { enabled: true, bookingsByText: true, maxRepliesPerHour: 3 }, { enabled: true, bookingsByText: true, businessId: BIZ }]) {
     assertThrows(() => cleanAiTexting(bad, InputError), InputError);
   }
 });
@@ -57,16 +55,16 @@ const save = (client: SupabaseClient) => (action: string, args: Record<string, u
 
 Deno.test("the save sends the cleaned input and returns the database's object", async () => {
   const c = rpcClient({ zella_setup_save_ai_texting: { data: STATE } });
-  const r = await saveAiTexting({ businessId: BIZ, input: { enabled: true, bookingsByText: true, maxRepliesPerHour: 3 } }, save(c.client),
+  const r = await saveAiTexting({ businessId: BIZ, input: { enabled: true, bookingsByText: true } }, save(c.client),
     async () => STATE, InputError);
   assertEquals(r, STATE);
   assertEquals(c.calls, [["zella_setup_save_ai_texting", { p_actor: ADMIN, p_business_id: BIZ,
-    p_input: { enabled: true, bookingsByText: true, maxRepliesPerHour: 3 }, p_context: { ip: null, user_agent: null } }]]);
+    p_input: { enabled: true, bookingsByText: true }, p_context: { ip: null, user_agent: null } }]]);
 });
 
 Deno.test("a plan refusal: the add-on words, or the Custom plan's words", async () => {
   const c = rpcClient({ zella_setup_save_ai_texting: { error: { code: "P0001", message: "PLAN_NOT_INCLUDED" } } });
-  const input = { businessId: BIZ, input: { enabled: true, bookingsByText: true, maxRepliesPerHour: 3 } };
+  const input = { businessId: BIZ, input: { enabled: true, bookingsByText: true } };
   let e = await assertRejects(() => saveAiTexting(input, save(c.client), async () => ({ offer: "addon" }), InputError), InputError);
   assertEquals(e.message, AI_TEXTING_WORDS.PLAN_NOT_INCLUDED);
   e = await assertRejects(() => saveAiTexting(input, save(c.client), async () => ({ offer: "custom_not_included" }), InputError), InputError);
@@ -78,7 +76,7 @@ Deno.test("a plan refusal: the add-on words, or the Custom plan's words", async 
 
 Deno.test("a regulated industry's refusal in words", async () => {
   const c = rpcClient({ zella_setup_save_ai_texting: { error: { code: "P0001", message: "REGULATED_STAFF_ONLY" } } });
-  const e = await assertRejects(() => saveAiTexting({ businessId: BIZ, input: { enabled: true, bookingsByText: true, maxRepliesPerHour: 3 } },
+  const e = await assertRejects(() => saveAiTexting({ businessId: BIZ, input: { enabled: true, bookingsByText: true } },
     save(c.client), async () => STATE, InputError), InputError);
   assertEquals(e.message, AI_TEXTING_WORDS.REGULATED_STAFF_ONLY);
 });
@@ -93,7 +91,7 @@ Deno.test("the words follow the house style: $19 a month, Two way, no Zella alon
 // CodeAnt on #846: the database refuses switching two way AI texting on before Zella Voice texting is live
 Deno.test("switching on before texting is live is refused in words", async () => {
   const c = rpcClient({ zella_setup_save_ai_texting: { error: { code: "P0001", message: "TEXTING_NOT_LIVE" } } });
-  const e = await assertRejects(() => saveAiTexting({ businessId: BIZ, input: { enabled: true, bookingsByText: true, maxRepliesPerHour: 3 } },
+  const e = await assertRejects(() => saveAiTexting({ businessId: BIZ, input: { enabled: true, bookingsByText: true } },
     save(c.client), async () => STATE, InputError), InputError);
   assertEquals(e.message, AI_TEXTING_WORDS.TEXTING_NOT_LIVE);
 });

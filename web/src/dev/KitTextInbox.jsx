@@ -39,7 +39,7 @@ const THREADS = {
   ] },
   limit: { name: "Dana Evans", lead: false, owner: "team", messages: [
     ["customer", "And one more question", "4:40 PM"],
-    ["system", "The AI receptionist handed this conversation to the team: it reached its reply limit for this hour.", "4:40 PM"],
+    ["system", "The AI receptionist handed this conversation to the team: the customer asked for a person.", "4:40 PM"],
   ] },
   off: { name: "Eli Fox", lead: false, owner: "ai", messages: [
     ["customer", "Can I move my visit to Friday?", "9:12 AM"],

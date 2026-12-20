@@ -75,27 +75,27 @@ checks() {
   # --- the setup save ---------------------------------------------------------------------------------------------
   S() { q "select public.zella_setup_save_ai_texting('${3:-$OWN}', '$1', '$2'::jsonb, '{}'::jsonb) ->> 'enabled'"; }
   # CodeAnt on #846: never switched on while Zella Voice texting isn't live (the switch is off here)
-  t "texting not live: Apex can't switch it on" TEXTING_NOT_LIVE "$(S $A '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
-  t "texting not live: off can be saved" false "$(S $A '{"enabled": false, "bookingsByText": true, "maxRepliesPerHour": 3}')"
+  t "texting not live: Apex can't switch it on" TEXTING_NOT_LIVE "$(S $A '{"enabled": true, "bookingsByText": true}')"
+  t "texting not live: off can be saved" false "$(S $A '{"enabled": false, "bookingsByText": true}')"
   q "update public.platform_settings set value = 'true'::jsonb where key = 'ai_texting_live'" > /dev/null
-  t "Core without the add-on can't turn it on" PLAN_NOT_INCLUDED "$(S $B '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
-  t "Custom without it can't turn it on" PLAN_NOT_INCLUDED "$(S $D '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
-  t "a regulated industry can't turn it on" REGULATED_STAFF_ONLY "$(S $R '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
-  t "off can always be saved" false "$(S $B '{"enabled": false, "bookingsByText": false, "maxRepliesPerHour": 2}')"
-  t "Nova with the add-on turns it on" true "$(S $C '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
-  t "Custom with it turns it on" true "$(S $E '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
-  t "Apex turns it on" true "$(S $A '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 1}')"
+  t "Core without the add-on can't turn it on" PLAN_NOT_INCLUDED "$(S $B '{"enabled": true, "bookingsByText": true}')"
+  t "Custom without it can't turn it on" PLAN_NOT_INCLUDED "$(S $D '{"enabled": true, "bookingsByText": true}')"
+  t "a regulated industry can't turn it on" REGULATED_STAFF_ONLY "$(S $R '{"enabled": true, "bookingsByText": true}')"
+  t "off can always be saved" false "$(S $B '{"enabled": false, "bookingsByText": false}')"
+  t "Nova with the add-on turns it on" true "$(S $C '{"enabled": true, "bookingsByText": true}')"
+  t "Custom with it turns it on" true "$(S $E '{"enabled": true, "bookingsByText": true}')"
+  t "Apex turns it on" true "$(S $A '{"enabled": true, "bookingsByText": true}')"
   q "update public.platform_settings set value = 'false'::jsonb where key = 'ai_texting_live'" > /dev/null
-  t "texting switched off again: a setting already on can be saved on" true "$(S $A '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 1}')"
+  t "texting switched off again: a setting already on can be saved on" true "$(S $A '{"enabled": true, "bookingsByText": true}')"
   # the switch stays off from here, as the checks below expect
-  for bad_in in '{"enabled": true}' '{"enabled": "yes", "bookingsByText": true, "maxRepliesPerHour": 3}' '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 6}' \
-                '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 2.5}' '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3, "businessId": "x"}' '[]'; do
+  for bad_in in '{"enabled": true}' '{"enabled": "yes", "bookingsByText": true}' '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}' \
+                '{"enabled": true, "bookingsByText": true, "businessId": "x"}' '[]'; do
     t "refused input $bad_in" INVALID_INPUT "$(S $A "$bad_in")"
   done
-  t "an unknown business" NOT_FOUND "$(S b7000000-0000-0000-0000-0000000000ff '{"enabled": false, "bookingsByText": true, "maxRepliesPerHour": 3}')"
-  t "an admin without businesses.manage" NOT_ALLOWED "$(S $A '{"enabled": false, "bookingsByText": true, "maxRepliesPerHour": 3}' $RO)"
+  t "an unknown business" NOT_FOUND "$(S b7000000-0000-0000-0000-0000000000ff '{"enabled": false, "bookingsByText": true}')"
+  t "an admin without businesses.manage" NOT_ALLOWED "$(S $A '{"enabled": false, "bookingsByText": true}' $RO)"
   t "the load needs the same admin" NOT_ALLOWED "$(q "select public.zella_setup_load_ai_texting('$RO', '$A')")"
-  t "each change is audited with before and after (off saved, then on; the same save again isn't a change)" "2 3" "$(q "select count(*) || ' ' || coalesce(max(new_data ->> 'maxRepliesPerHour'), '') from public.audit_logs where business_id = '$A' and action = 'ai_texting.settings_updated'")"
+  t "each change is audited with before and after (off saved, then on; the same save again isn't a change)" "2 true" "$(q "select count(*) || ' ' || coalesce(max(new_data ->> 'bookingsByText'), '') from public.audit_logs where business_id = '$A' and action = 'ai_texting.settings_updated'")"
   # --- who can call and read what (TEN-7, SEC-7) ---------------------------------------------------------------------
   t "a signed in user can't run the setup save" permission \
     "$(as $AO "select public.zella_setup_save_ai_texting('$AO', '$A', '{}'::jsonb, '{}'::jsonb)")"
@@ -104,7 +104,7 @@ checks() {
   t "another business's owner reads none of them" 0 "$(as $BO "select count(*) from public.business_ai_texting where business_id = '$A'")"
   t "staff don't read the settings" 0 "$(as $AS "select count(*) from public.business_ai_texting")"
   t "a signed in user can't write the settings" permission \
-    "$(as $AO "update public.business_ai_texting set max_replies_per_hour = 5")"
+    "$(as $AO "update public.business_ai_texting set bookings_by_text = false")"
   # --- an inbound text becomes one work item ------------------------------------------------------------------------
   CA=$(cust $A +15555550120); CB=$(cust $B +15555550121); CC=$(cust $C +15555550122); CR=$(cust $R +15555550123)
   IN() { q "select public.zella_handle_inbound_sms_keyword('$1', '$2', '$3') ->> 'action'" >/dev/null; }
@@ -193,23 +193,24 @@ checks() {
   t "the AI's message is in the conversation" 1 "$(q "select count(*) from public.conversation_messages where business_id = '$A' and sender_type = 'ai'")"
   t "the reply is metered once" 1 "$(q "select count(*) from public.usage_records where business_id = '$A' and usage_type = 'ai_text_reply'")"
   t "a second report with the same token is refused" CLAIM_INVALID "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"reply\", \"text\": \"Again\"}'::jsonb)")"
-  # --- the reply cap hands over (REQ-MSG-42) --------------------------------------------------------------------------
-  IN $A +15555550120 "Yes please"; CL
-  t "past the hourly cap: handed to the team" "handed_over reply_limit" "$(ST $A)"
+  # --- no hourly reply limit (owner, 20 Dec 2026, D-32): the business's texts are the only limit (the message gate) --
+  IN $A +15555550120 "Yes please"
+  ENV=$(q "select public.zella_ai_text_claim(10)")
+  t "a second text in the same hour is answered too" "claimed " "$(ST $A)"
+  I6=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'itemId'"); T6=$(q "select (('$ENV'::jsonb -> 'items') -> 0) ->> 'claimToken'")
+  t "the AI can still hand a conversation to the team" handed_over \
+    "$(q "select public.zella_ai_text_report('$I6', '$T6', '{\"kind\": \"handover\", \"reason\": \"asked_for_person\"}'::jsonb) ->> 'result'")"
   t "the conversation is now the team's" f "$(q "select ai_handled from public.conversations where business_id = '$A'")"
   t "the team got a notification record" 1 "$(q "select count(*) from public.staff_notifications where business_id = '$A' and kind = 'ai_texting_handover'")"
   IN $A +15555550120 "Hello?"; CL
   t "the team owns it: the AI stays silent" "skipped team_owns_conversation" "$(ST $A)"
-  # CodeAnt on #851 (4993192286): texts claimed in the same run count against the hourly cap, so two waiting texts in
-  # one conversation with room for one more reply get one claim and one handover (inside a transaction, undone after)
-  t "the cap counts texts already claimed, not only replies sent" "claimed:,handed_over:reply_limit" "$(q "begin;
+  t "several texts waiting in one conversation are each answered, never handed over for their number" "claimed:,claimed:" "$(q "begin;
      update public.conversations set ai_handled = true where business_id = '$A';
-     update public.ai_text_replies set finished_at = now() - interval '2 hours' where business_id = '$A' and status = 'done';
      select public.zella_handle_inbound_sms_keyword('$A', '+15555550120', 'First question?') is null;
      select public.zella_handle_inbound_sms_keyword('$A', '+15555550120', 'Second question?') is null;
      select public.zella_ai_text_claim(10) is null;
-     select string_agg(status || ':' || coalesce(reason, ''), ',' order by status || ':' || coalesce(reason, '')) from (select r.status, r.reason, r.inbound_sms_id from public.ai_text_replies r
-       join public.sms_messages m on m.id = r.inbound_sms_id where r.business_id = '$A' and m.message_body like '% question?' order by m.created_at, m.id) x;
+     select string_agg(status || ':' || coalesce(reason, ''), ',' order by status || ':' || coalesce(reason, '')) from (select r.status, r.reason from public.ai_text_replies r
+       join public.sms_messages m on m.id = r.inbound_sms_id where r.business_id = '$A' and m.message_body like '% question?') x;
      rollback;" | tail -1)"
   # --- Custom business E: handover, takeover during work, failures --------------------------------------------------
   CE=$(cust $E +15555550125)

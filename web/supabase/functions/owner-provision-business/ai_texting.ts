@@ -23,17 +23,16 @@ export const AI_TEXTING_WORDS = {
   LOAD_FAILED: "Two way AI texting couldn't be loaded. Reload the page to try again.",
 } as const;
 
-// The input, exactly: three fields, no others (SEC-13). The database checks them again.
-export function cleanAiTexting(raw: unknown, InputError: InputErrorClass): { enabled: boolean; bookingsByText: boolean; maxRepliesPerHour: number } {
+// The input, exactly: two fields, no others (SEC-13). The database checks them again. There is no hourly reply limit
+// (owner, 20 Dec 2026, D-32): the texts the business has are the limit.
+export function cleanAiTexting(raw: unknown, InputError: InputErrorClass): { enabled: boolean; bookingsByText: boolean } {
   const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Json : null;
   const keys = input ? Object.keys(input) : [];
-  const allowed = ["enabled", "bookingsByText", "maxRepliesPerHour"];
-  if (!input || keys.some((k) => !allowed.includes(k)) || typeof input.enabled !== "boolean" || typeof input.bookingsByText !== "boolean"
-      || typeof input.maxRepliesPerHour !== "number" || !Number.isInteger(input.maxRepliesPerHour)
-      || input.maxRepliesPerHour < 1 || input.maxRepliesPerHour > 5) {
+  const allowed = ["enabled", "bookingsByText"];
+  if (!input || keys.some((k) => !allowed.includes(k)) || typeof input.enabled !== "boolean" || typeof input.bookingsByText !== "boolean") {
     throw new InputError("Something in the request wasn't valid. Reload the page and try again. Nothing was saved.", 400);
   }
-  return { enabled: input.enabled, bookingsByText: input.bookingsByText, maxRepliesPerHour: input.maxRepliesPerHour };
+  return { enabled: input.enabled, bookingsByText: input.bookingsByText };
 }
 
 // The read: the same object the save answers with. server: the service key client; actor: the signed in admin, whom the
