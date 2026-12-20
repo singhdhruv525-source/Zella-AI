@@ -407,12 +407,18 @@ const callResults = secureVapi(wf('Zella Voice - Call Results', [
   rpcNode('Record inbound call', [960, 320], 'zella_record_inbound_call', '={{ JSON.stringify($json.inbound) }}', { full: true }),
   ifBool('Is a status update', [960, 520], '={{ !!$json.status }}'),
   rpcNode('Record call status', [1200, 520], 'zella_record_call_status', '={{ JSON.stringify($json.status) }}', { full: true }),
+  // the call's cost (CST-1), after the record: zella_record_call_cost answers unknown_call before the call row exists
+  ifBool('Has a cost', [1200, 200], "={{ !!$('Plan').item.json.cost }}"),
+  rpcNode('Record call cost', [1440, 200], 'zella_record_call_cost', "={{ JSON.stringify($('Plan').item.json.cost) }}", { full: true }),
 ], {
   'Vapi report': { main: [[link('Plan')]] },
   'Plan': { main: [[link('Is a call result')]] },
   'Is a call result': { main: [[link('Record call result')], [link('Is an inbound call')]] },
   'Is an inbound call': { main: [[link('Record inbound call')], [link('Is a status update')]] },
   'Is a status update': { main: [[link('Record call status')], []] },
+  'Record call result': { main: [[link('Has a cost')]] },
+  'Record inbound call': { main: [[link('Has a cost')]] },
+  'Has a cost': { main: [[link('Record call cost')], []] },
 }), 'Vapi report', false);
 
 // Knowledge: (1) publish knowledge an owner added or changed, (2) draft answers for questions the assistant could not
@@ -763,10 +769,12 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
 
 // ------------------------------------------------------------------ Connection Tests
 // Every few hours (when provider_checks_live is true) the dispatcher wakes this workflow. It makes one cheap read-only call to
-// each provider (Telnyx, Vapi, Resend) and records only whether it worked. The three boxes ship with NO credential, for
+// each provider (Telnyx, Vapi, Resend, Anthropic) and records only whether it worked. The four boxes ship with NO credential, for
 // the same reason as the sender boxes: add each provider's key by hand when going live.
-const checkBox = (name, position, url) => node(name, 'n8n-nodes-base.httpRequest', 4.2, position, {
+// headers: plain, non secret headers the call needs beside the key (Anthropic's API version).
+const checkBox = (name, position, url, headers) => node(name, 'n8n-nodes-base.httpRequest', 4.2, position, {
   method: 'GET', url, authentication: 'none',
+  ...(headers ? { sendHeaders: true, headerParameters: { parameters: headers } } : {}),
   options: { timeout: 10000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
 });
 const connectionTests = wf('Zella Voice - Connection Tests', [
@@ -779,19 +787,24 @@ const connectionTests = wf('Zella Voice - Connection Tests', [
   checkBox('Check Vapi', [1200, 200], 'https://api.vapi.ai/assistant?limit=1'),
   ifBool('Is Resend', [1200, 420], "={{ $json.provider === 'resend' }}"),
   checkBox('Check Resend', [1440, 340], 'https://api.resend.com/domains'),
-  code('Read result', [1680, 200], 'provider-check-after.js'),
-  ifBool('Has result', [1920, 200], '={{ !!$json.record }}'),
-  rpcNode('Record check', [2160, 200], 'zella_record_provider_check', '={{ JSON.stringify($json.record) }}', { full: true }),
+  ifBool('Is Anthropic', [1440, 540], "={{ $json.provider === 'anthropic' }}"),
+  // the n8n credential "Anthropic" (x-api-key) is added by hand when going live, like the others
+  checkBox('Check Anthropic', [1680, 460], 'https://api.anthropic.com/v1/models?limit=1', [{ name: 'anthropic-version', value: '2023-06-01' }]),
+  code('Read result', [1920, 200], 'provider-check-after.js'),
+  ifBool('Has result', [2160, 200], '={{ !!$json.record }}'),
+  rpcNode('Record check', [2400, 200], 'zella_record_provider_check', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim checks')]] },
   'Claim checks': { main: [[link('Plan')]] },
   'Plan': { main: [[link('Is Telnyx')]] },
   'Is Telnyx': { main: [[link('Check Telnyx')], [link('Is Vapi')]] },
   'Is Vapi': { main: [[link('Check Vapi')], [link('Is Resend')]] },
-  'Is Resend': { main: [[link('Check Resend')], []] },
+  'Is Resend': { main: [[link('Check Resend')], [link('Is Anthropic')]] },
+  'Is Anthropic': { main: [[link('Check Anthropic')], []] },
   'Check Telnyx': { main: [[link('Read result')]] },
   'Check Vapi': { main: [[link('Read result')]] },
   'Check Resend': { main: [[link('Read result')]] },
+  'Check Anthropic': { main: [[link('Read result')]] },
   'Read result': { main: [[link('Has result')]] },
   'Has result': { main: [[link('Record check')], []] },
 });

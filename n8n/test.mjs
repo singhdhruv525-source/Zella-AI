@@ -721,6 +721,32 @@ test('a bad number is reported as a failed attempt, never dialled', () => {
   const a = cplan({ ...CT, customer: { ...CT.customer, phone: '12' } }); assert.equal(a.call, null); assert.equal(a.record.rpc, 'zella_complete_followup_task'); assert.equal(a.record.body.p_outcome, 'failed');
   const b = cplan({ ...CB, contact_number: 'x' }); assert.equal(b.record.rpc, 'zella_record_callback_attempt'); assert.equal(b.record.body.p_outcome, 'invalid_number');
 });
+// D-276 spec §5.4: with dedicated_receptionist_live on, the database hands the business's own assistant, one of its own
+// numbers and the saved prompt's variables (mode 'dedicated'), or holds the call (hold 'assistant_not_ready')
+const DT = { ...CT, mode: 'dedicated', assistant_id: 'asst-a', phone_number_id: 'pn-a', variables: { zella_closures: '', zella_notices: 'Closed early today.', business_name: 'not this', bad: 5 } };
+test('dedicated: the business\'s own assistant and number; the saved prompt\'s variables, then the call\'s own, and the outbound marker', () => {
+  const p = cplan(DT); assert.equal(p.record, null); assert.equal(p.call.assistantId, 'asst-a'); assert.equal(p.call.phoneNumberId, 'pn-a');
+  const v = p.call.assistantOverrides.variableValues;
+  assert.equal(v.zella_notices, 'Closed early today.'); assert.equal(v.zella_closures, ''); assert.equal(v.zella_direction, 'outbound');
+  assert.equal(v.business_name, 'Salon'); assert.equal(v.first_name, 'Sam'); assert.ok(!('bad' in v));
+  assert.deepEqual(p.call.metadata, { zella_source: 'task', zella_id: 't-1', business_id: 'b1' });
+  assert.equal(cplan({ ...CB, mode: 'dedicated', assistant_id: 'asst-a', phone_number_id: 'pn-a', variables: {} }).call.assistantOverrides.variableValues.zella_direction, 'outbound');
+});
+test('held (assistant not ready): released for 15 minutes with that reason, no attempt used, never dialled', () => {
+  for (const c of [CT, CB]) {
+    const p = cplan({ ...c, mode: 'dedicated', live: false, hold: 'assistant_not_ready' });
+    assert.equal(p.call, null); assert.deepEqual(p.record, { rpc: 'zella_release_call', body: { p_source: c.source, p_id: c.id, p_reason: 'assistant_not_ready', p_defer_minutes: 15 } });
+  }
+  // marked live but missing its own assistant or number: never the shared one, never dialled
+  for (const miss of [{ assistant_id: null }, { phone_number_id: null }, { assistant_id: '' }]) {
+    const p = cplan({ ...DT, ...miss }); assert.equal(p.call, null); assert.equal(p.record.body.p_reason, 'assistant_not_ready'); assert.equal(p.record.body.p_defer_minutes, 15);
+  }
+  assert.equal(cplan({ ...CT, live: false, hold: 'surprise' }).record.body.p_reason, 'dry_run');   // only known reasons
+});
+test('the shared path (switch off) is unchanged: no saved-prompt variables, no outbound marker', () => {
+  const v = cplan(CT).call.assistantOverrides.variableValues;
+  assert.deepEqual(Object.keys(v).sort(), ['appointment_time', 'appointment_title', 'business_name', 'call_reason', 'first_name']);
+});
 const cafter = (r, plan) => runCode('call-after.js', { json: r, nodes: { Plan: plan } }).json;
 test('Vapi accepted the call: the provider call id is remembered', () => {
   const r = cafter({ statusCode: 201, body: { id: 'call_123' } }, { source: 'task', id: 't-1', call: {} }); assert.equal(r.record.rpc, 'zella_mark_call_placed'); assert.equal(r.record.body.p_provider_call_id, 'call_123');
@@ -1630,9 +1656,11 @@ test('customer messages: the timed check is on the daily list', () => {
 
 
 // ---------------- connection tests
-test('connection tests: only the three known providers pass the plan step', () => {
-  for (const p of ['telnyx', 'vapi', 'resend']) assert.equal(runCode('provider-check-plan.js', { json: { provider: p } }).json.provider, p);
+test('connection tests: only the four known providers pass the plan step', () => {
+  for (const p of ['telnyx', 'vapi', 'resend', 'anthropic']) assert.equal(runCode('provider-check-plan.js', { json: { provider: p } }).json.provider, p);
   assert.equal(runCode('provider-check-plan.js', { json: { provider: 'evil.example.com' } }).json.provider, null);
+  // the server checks these three itself (owner-provision-business provider_check): never sent from n8n
+  for (const p of ['stripe', 'cartesia', 'elevenlabs']) assert.equal(runCode('provider-check-plan.js', { json: { provider: p } }).json.provider, null);
 });
 test('connection tests: result keeps only a status, never the response text', () => {
   const after = (status, body) => runCode('provider-check-after.js', { json: { statusCode: status, body }, nodes: { Plan: { provider: 'vapi' } } }).json.record;
@@ -1645,7 +1673,15 @@ test('connection tests: result keeps only a status, never the response text', ()
 });
 test('connection tests: the three provider boxes ship with no credential, and the workflow runs only when called', () => {
   const w = wfJson('zella-connection-tests.json');
-  for (const n of ['Check Telnyx', 'Check Vapi', 'Check Resend']) { const node = w.nodes.find((x) => x.name === n); assert.equal(node.parameters.authentication, 'none'); assert.equal(node.credentials, undefined); }
+  for (const n of ['Check Telnyx', 'Check Vapi', 'Check Resend', 'Check Anthropic']) { const node = w.nodes.find((x) => x.name === n); assert.equal(node.parameters.authentication, 'none'); assert.equal(node.credentials, undefined); }
+  // Anthropic (owner, 16 Dec 2026): a read only list call, with the API version header the key needs beside it
+  const a = w.nodes.find((x) => x.name === 'Check Anthropic');
+  assert.equal(a.parameters.url, 'https://api.anthropic.com/v1/models?limit=1');
+  assert.equal(a.parameters.method, 'GET');
+  assert.deepEqual(a.parameters.headerParameters.parameters, [{ name: 'anthropic-version', value: '2023-06-01' }]);
+  assert.equal(w.connections['Is Resend'].main[1][0].node, 'Is Anthropic');
+  assert.equal(w.connections['Is Anthropic'].main[0][0].node, 'Check Anthropic');
+  assert.equal(w.connections['Check Anthropic'].main[0][0].node, 'Read result');
   assert.ok(!JSON.stringify(w).includes('scheduleTrigger'));
 });
 
@@ -2932,6 +2968,25 @@ test('SMS Sender: a Telnyx request that fails (timeout) reaches After send, and 
   const fu = fuFile.nodes.find((x) => x.name === 'Send via Telnyx');
   assert.equal(fu.onError, undefined, 'follow-up texts are unchanged here');
   assert.ok(!fuFile.nodes.some((x) => x.name === 'Provider answered'));
+});
+
+test('CodeAnt on #824: Call Results (the fallback webhook) records the call cost too, after the call record it needs', () => {
+  const cost = { type: 'end-of-call-report', cost: 0.12, call: { id: 'call_c1', type: 'inboundPhoneCall', costBreakdown: { tts: 0.04, total: 0.12 } } };
+  const pin = rplan(cost);
+  assert.ok(pin.inbound, 'an inbound report is still recorded');
+  assert.deepEqual([pin.cost.p_provider_call_id, pin.cost.p_total_micros, pin.cost.p_tts_micros], ['call_c1', 120000, 40000]);
+  assert.equal(rplan(rep({ cost: 0.05 })).cost.p_total_micros, 50000, 'a call Zella Voice placed has its cost too');
+  assert.equal(rplan({ type: 'status-update', status: 'ended', cost: 1, call: { id: 'c-1' } }).cost, null);
+  assert.equal(rplan(rep({})).cost, null, 'no cost reported: nothing recorded, never 0');
+  const w = wfJson('zella-call-results.json');
+  const rec = w.nodes.find((n) => n.name === 'Record call cost');
+  assert.ok(rec && rec.parameters.url.endsWith('/rpc/zella_record_call_cost'));
+  assert.equal(rec.parameters.jsonBody, "={{ JSON.stringify($('Plan').item.json.cost) }}");
+  const has = w.nodes.find((n) => n.name === 'Has a cost');
+  assert.ok(JSON.stringify(has.parameters).includes("!!$('Plan').item.json.cost"));
+  // after the record (zella_record_call_cost answers unknown_call when the call row isn't there yet), as voice-rules does
+  for (const from of ['Record call result', 'Record inbound call']) assert.deepEqual(w.connections[from].main[0].map((l) => l.node), ['Has a cost'], from);
+  assert.deepEqual(w.connections['Has a cost'].main.map((b) => b[0] && b[0].node), ['Record call cost', undefined]);
 });
 
 console.log(`${passed} passed, ${failures.length} failed`);

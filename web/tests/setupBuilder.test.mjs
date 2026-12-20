@@ -17,19 +17,20 @@ const hoursOf = (spec) => Object.fromEntries(DAYS.map(([d]) => [d, spec[d] ?? { 
 // ---------------------------------------------------------------- rail groups
 test("the steps are grouped by the business journey, each real step exactly once (Add ons and Locations after Plan)", () => {
   assert.deepEqual(SETUP_GROUPS.map((g) => g.name), ["Business", "Owner", "Phone number", "AI receptionist", "Before calls"]);
-  assert.deepEqual(SETUP_GROUPS.map((g) => g.steps), [["business"], ["owner"], ["integrations"],
+  assert.deepEqual(SETUP_GROUPS.map((g) => g.steps), [["business"], ["owner"], ["integrations", "texting", "connections"],
     ["receptionist", "operations", "team"], ["automations", "crm", "plan", "addons", "locations", "review"]]);
   const all = SETUP_GROUPS.flatMap((g) => g.steps).sort();
   assert.deepEqual(all, WIZARD_STEPS.map((s) => s.key).sort());
 });
 
 test("rail labels say and, never an ampersand", () => {
-  const labels = railGroups(visibleSteps(WIZARD_STEPS), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
-  assert.deepEqual(labels, ["Business", "Owner and verification", "Phone and integrations", "AI receptionist",
+  // Texting registration only when the business will text its customers (owner, 14 Dec 2026)
+  const labels = railGroups(visibleSteps(WIZARD_STEPS, { texting: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
+  assert.deepEqual(labels, ["Business", "Owner and verification", "Phone number", "Texting registration", "Connections", "AI receptionist",
     "Hours and services", "Team", "Automations", "CRM setup", "Plan and pricing", "Add ons", "Review"]);
   const withLocations = railGroups(visibleSteps(WIZARD_STEPS, { locations: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
   assert.deepEqual(withLocations.slice(-4), ["Plan and pricing", "Add ons", "Locations", "Review"]);
-  assert.equal(railLabel({ label: "Plan & pricing" }), "Plan and pricing");
+  assert.equal(railLabel({ label: "Plan and pricing" }), "Plan and pricing");
 });
 
 test("each item keeps its real step index, so a click opens that step", () => {
@@ -75,9 +76,10 @@ test("before the first save only the first step can be opened", () => {
 
 // ---------------------------------------------------------------- one source for the rail and Review
 test("progress says how many steps are done, never the position on screen", () => {
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), { business: "done", owner: "done", team: "optional" }), "2 of 11 done");
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), {}), "0 of 11 done");
-  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { locations: true }), {}), "0 of 12 done", "Locations only when the plan allows more than one");
+  // 12 shown; 13 with Texting registration (a business that texts its customers), 14 with Locations too
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), { business: "done", owner: "done", team: "optional" }), "2 of 12 done");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { texting: true }), {}), "0 of 13 done");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { texting: true, locations: true }), {}), "0 of 14 done", "Locations only when the plan allows more than one");
 });
 
 test("Review rows agree with the rail: a step whose data is fine but not saved yet is Not yet on both", () => {
@@ -108,8 +110,10 @@ test("Review never calls a required step Optional: an unsaved required step is N
   assert.deepEqual(agreedRows(rows, progress).map((r) => [r.key, r.state, r.word]), [
     ["receptionist", "notyet", "Not yet"], ["automations", "notyet", "Not yet"], ["team", "optional", "Optional"], ["crm", "optional", "Optional"],
   ]);
-  // a required row of an optional step still follows the rail's word for its step
-  assert.equal(agreedRows([{ key: "integrations", ok: false, required: true }], { integrations: "optional" })[0].state, "optional");
+  // a required row of an optional step (the fallback number) is Not yet when missing, never Optional (CodeAnt nitpick on
+  // #837: finishing needs it); an optional row of that step still follows the rail
+  assert.equal(agreedRows([{ key: "integrations", ok: false, required: true }], { integrations: "optional" })[0].state, "notyet");
+  assert.equal(agreedRows([{ key: "integrations", ok: false }], { integrations: "optional" })[0].state, "optional");
   // without progress the row's own flag decides, as before
   assert.deepEqual(agreedRows([{ key: "receptionist", ok: false }, { key: "plan", ok: false, required: true }], null).map((r) => r.state), ["optional", "notyet"]);
 });
@@ -225,18 +229,21 @@ test("the go-live count comes from the review rows, and says Not checked yet bef
 
 test("the status pill reads the real onboarding status", () => {
   assert.deepEqual(previewStatus("owner_setup", false), { label: "Not saved yet", tone: "neutral" });
-  assert.deepEqual(previewStatus("owner_setup", true), { label: "Draft, next step: Phone and integrations", tone: "warning" });
+  assert.deepEqual(previewStatus("owner_setup", true), { label: "Draft, next step: Phone number", tone: "warning" });
   assert.deepEqual(previewStatus("active", true), { label: "Workspace active", tone: "success" }, "Live is only for a recorded go live");
 });
 
 // ---------------------------------------------------------------- the screen
-test("the builder has the steps across the top, the live preview and exactly one primary action in its footer", () => {
+test("the builder has the steps across the top, the live preview behind Preview and exactly one primary action in its footer", () => {
   const wiz = src("CreateBusinessWizard.jsx");
-  // the rail moved to the top tabs shell's stepper (owner decision MA6): a nav named Setup steps
-  assert.match(wiz, /<TopTabs\s+tint="ind"/);
-  assert.match(wiz, /steps=\{\{\s*label: "Setup steps"/);
-  assert.match(src("ui/TopTabs.jsx"), /<nav className=\{`zt-steps-wrap zt-row\$\{fadeClass\(fade\)\}`\} aria-label=\{label\}>/);
-  assert.match(wiz, /<aside className=\{`wiz-live\$\{previewOpen \? " is-open" : ""\}`\} aria-label="Live preview">/);
+  // the steps across the top on the kit's Stepper (owner-approved mock-up, 14 Dec 2026; was the top tabs shell, MA6):
+  // a nav named Setup steps, one item per setup group (tests/setupStepper.test.mjs)
+  assert.match(wiz, /<SetupStepper groups=\{groups\} disabled=\{saving\} onPick=\{\(it\) => request\(it\.index\)\} \/>/);
+  assert.match(src("wizard/SetupStepper.jsx"), /<nav aria-label="Setup steps"/);
+  // the live preview opens beside the form from Preview, so the form takes the full width
+  assert.match(wiz, /<Button type="button" variant="outline" onClick=\{\(\) => setPreviewOpen\(true\)\}>/);
+  assert.match(wiz, /<Sheet open=\{previewOpen\} onOpenChange=\{setPreviewOpen\}>/);
+  assert.match(wiz, /<SheetContent side="right" aria-label="Live preview"/);
   assert.match(wiz, /railGroups\(STEPS, progress, step, Boolean\(businessId\), failedSteps\)/);
   assert.match(wiz, /reviewRows\(persisted, industries, persistedConfig, docsReady\)\.rows/);
   assert.doesNotMatch(wiz, /role="progressbar"/, "the rail replaces the progress bar");
@@ -281,9 +288,10 @@ test("Finish shows why it is disabled, beside it", () => {
 
 test("Review reads the same agreed rows as the rail, and not yet is grey", () => {
   const review = src("wizard/ReviewStep.jsx");
-  assert.match(review, /agreedRows\(reviewRows\(setup, industries, config, docsReady, voice\)\.rows, progress\)/);
+  assert.match(review, /agreedRows\(reviewRows\(setup, industries, config, docsReady, voice\)\.rows, progress, saved\)/);
   const data = src("wizard/setupData.js");
-  assert.match(data, /failed: docs\.some\(\(d\) => d\.doc\?\.status === "rejected"\)/, "a rejected document failed");
+  assert.match(data, /const rejected = docs\.some\(\(d\) => d\.doc\?\.status === "rejected"\);/, "a rejected document failed");
+  assert.match(data, /title: "Verification documents", ok: !rejected, required: false,\s+failed: rejected,/, "a rejected document failed");
   assert.match(data, /failed: setup\.planStatus\?\.state === "error"/, "a plan that couldn't be checked failed");
   assert.match(review, /\{blocking\.length \? `\$\{blocking\.length\} to do` : "Ready to finish"\}/);
   const css = src("CreateBusinessWizard.css");
@@ -346,7 +354,7 @@ test("saved steps come from the server, and a draft reopens at the first step no
 });
 
 test("the preview's next step is the step the wizard opens at, not the status ladder's guess", () => {
-  assert.deepEqual(previewStatus("owner_setup", true, "Owner & verification"), { label: "Draft, next step: Owner and verification", tone: "warning" });
+  assert.deepEqual(previewStatus("owner_setup", true, "Owner and verification"), { label: "Draft, next step: Owner and verification", tone: "warning" });
   // a finished setup keeps its own words
   assert.deepEqual(previewStatus("active", true, "Review"), { label: "Workspace active", tone: "success" });
   assert.match(readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8"),
@@ -410,7 +418,8 @@ test("the wizard opens where the Businesses card says, and says when the live re
   // (on this branch resumeOf also takes the plan check resumeTo waited for; the current one otherwise)
   assert.match(wiz, /const resumeOf = \(s, plan = planStatus, keys = new Set\(\)\) => savedResume\(STEPS, resumeInputs\(s, keys, plan\)\);/);
   // one Phone save writes the choices and the spam settings together; no separate spam call
-  assert.match(wiz, /await write\("setup_save_integrations", \{ businessId, integrations: setup\.integrations, \.\.\.\(setup\.spamAvailable \? \{ spam: setup\.spam \} : \{\}\) \}\)/);
+  // step 3 in parts (D-302): Connections saves the choices with the spam settings, the Phone number part without them
+  assert.match(wiz, /await write\("setup_save_integrations", \{ businessId, integrations: setup\.integrations, part: "connections", spam: setup\.spam \}\)/);
   assert.doesNotMatch(wiz, /write\("setup_save_spam"/);
   // a save whose live update wasn't confirmed keeps its step pending until a save with a confirmed update
   assert.match(wiz, /notePending\("receptionist", await write\("setup_save_receptionist"/);
@@ -426,7 +435,9 @@ test("the wizard opens where the Businesses card says, and says when the live re
 // save is the same member (never matched by name and email)
 test("a new team member carries a client key into the team save", () => {
   const step = src("wizard/TeamStep.jsx");
-  assert.match(step, /onChange\(\[\.\.\.value, \{ id: "", key: newMemberKey\(\), name: "", title: "", phone: "", email: "" \}\]\)/);
+  // the team step (D-308): a person added from the sheet gets a new key; the save sends the whole list (the edge function
+  // leaves out a row with no name and names a refused person by their place on screen)
+  assert.match(step, /onChange\(\[\.\.\.value, \{ id: "", key: newMemberKey\(\), \.\.\.person \}\]\)/);
   assert.match(src("wizard/setupData.js"), /export const newMemberKey = \(\) => /);
-  assert.match(src("CreateBusinessWizard.jsx"), /write\("setup_save_team", \{ businessId, team: setup\.team\.filter\(\(m\) => m\.name\.trim\(\)\) \}\)/);
+  assert.match(src("CreateBusinessWizard.jsx"), /write\("setup_save_team", \{ businessId, team: setup\.team, known: knownIds\(saved\?\.team\) \}\)/);
 });

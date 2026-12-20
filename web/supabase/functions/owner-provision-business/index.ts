@@ -1,3 +1,6 @@
+import { callerGreeting } from "./greeting.ts";
+import { integrationsPart, textsCustomers } from "./setup_parts.ts";
+import { cleanTexting, loadTexting, withTaxIdChoice } from "./texting.ts";
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
 import { APP_URL_MISSING, EMAIL_SWITCH_UNKNOWN, FinishError, appUrlUsable, askEmailGate, finishSetupWith } from "./owner_invite.ts";
 import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
@@ -16,7 +19,11 @@ import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
 import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
 import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
+import { CLOSURE_PERMISSIONS, closureHandlers } from "./closures.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
+import { PROVIDER_HEALTH_PERMISSIONS, providerHealthHandlers } from "./provider_health.ts";
+import { PROVIDER_MORE_PERMISSIONS, providerMoreHandlers } from "./provider_more.ts";
+import { INDUSTRY_CONTROL_PERMISSIONS, industryControlHandlers, industryExtras } from "./industry_controls.ts";
 import {
   DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessDetail, detailHandlers, lifecycleOf,
   resendAllowedAt, withBefore,
@@ -469,6 +476,9 @@ async function loadSetup(admin: SupabaseClient, businessId: string) {
       voiceConfig: obj(config?.voice_config),
     },
     automations: automationsResult.data ?? [],
+    // the greeting callers hear now, built by the call path itself (greeting.ts); null when it can't be read
+    callerGreeting: await callerGreeting(admin, businessId, typeof config?.voice_config?.greeting === "string" ? config.voice_config.greeting : ""),
+    texting: await loadTexting(admin, businessId),
     dailyReport,
     industryRules: await industryRuleList(admin, businessId),
     ...(await loadOnboarding(admin, businessId, obj(business.setup_data))),
@@ -668,7 +678,9 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, save: Save)
     if (choice && !voiceFitsLanguage(choice, wizardLanguage)) throw new InputError(VOICE_REASONS.VOICE_LANGUAGE);
   }
   const saveInput = {
-    agent_name: text(input.name, 80) || "AI Receptionist",
+    // passed whole (capped far above the rule) so the database refuses a name over 80 instead of it being cut short
+    // (RECEPTIONIST_NAME_INVALID; CodeAnt on #837)
+    agent_name: text(input.name, 500) || "AI Receptionist",
     personality,
     tone: text(input.instructions, 2000),
     capabilities,
@@ -752,6 +764,7 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
       if (v && sameLine(v, forwardFrom)) throw new InputError("The fallback number must be a different line from the business number that forwards to Zella Voice, or calls would loop");
       return v ? toE164(v)! : "";
     })(),
+    ...textsCustomers(input, (m) => new InputError(m)),
     calendar: oneOf(input.calendar, ["google", "outlook", "none"] as const, "none"),
     email: oneOf(input.email, ["gmail", "outlook", "none"] as const, "none"),
     lead_sources: {
@@ -761,10 +774,13 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
     },
   };
 
+  // which part of the step this is (D-302): the Phone number part sends no spam settings; Connections sends them
+  const part = integrationsPart(fields, (m) => new InputError(m));
   const result = await save("setup_save_integrations", { p_business_id: businessId, p_input: {
     choices,
-    // its spam settings in the same transaction: the Phone step is marked saved only with them (owner decision, 4 Dec 2026)
-    ...(fields.spam && typeof fields.spam === "object" && !Array.isArray(fields.spam) ? { spam: cleanSpam(obj(fields.spam), bool) } : {}),
+    ...(part ? { part } : {}),
+    // its spam settings in the same transaction (Connections, or a save with no part: owner decision, 4 Dec 2026)
+    ...(part !== "phone" && fields.spam && typeof fields.spam === "object" && !Array.isArray(fields.spam) ? { spam: cleanSpam(obj(fields.spam), bool) } : {}),
     audit: { phone_mode: text(phone.mode, 40), calendar: text(input.calendar, 20), email: text(input.email, 20), lead_sources: leads },
   } });
   // after the save committed: its transfer and fallback numbers reach the receptionist; a problem is the step's warning
@@ -941,7 +957,9 @@ type AuditContext = { userId: string; ip: string | null; userAgent: string | nul
 export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
-    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action];
+    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action] ??
+    CLOSURE_PERMISSIONS[action] ?? PROVIDER_HEALTH_PERMISSIONS[action] ?? PROVIDER_MORE_PERMISSIONS[action] ??
+    INDUSTRY_CONTROL_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -1413,6 +1431,8 @@ async function industriesList(admin: SupabaseClient) {
   const industryData = !missingColumn(dataResult.error) && !missingColumn(defaultsResult.error);
   if (industryData && (dataResult.error ?? defaultsResult.error)) throw dataResult.error ?? defaultsResult.error;
   const dataById = new Map(industryData ? (dataResult.data ?? []).map((d: Json) => [d.id, d]) : []);
+  // launch status, regulated and safety lines (owner, 20 Dec 2026: the Industries page; industry_controls.ts)
+  const extras = await industryExtras(admin);
   const defaultsById = new Map(industryData ? (defaultsResult.data ?? []).map((d: Json) => [d.industry_id, d.automation_defaults]) : []);
 
   return {
@@ -1427,6 +1447,9 @@ async function industriesList(admin: SupabaseClient) {
       configUpdatedAt: configByIndustry.get(industry.id)?.updated_at ?? null,
       modules: modules.filter((m) => m.industry_id === industry.id),
       businessCount: counts.get(industry.id) ?? 0,
+      launchState: extras.get(industry.id)?.launchState ?? null,
+      regulated: extras.get(industry.id)?.regulated ?? null,
+      safetyLineCount: extras.get(industry.id)?.safetyLineCount ?? 0,
     })),
   };
 }
@@ -3318,6 +3341,15 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       setup_save_business: () => saveBusiness(fields, save),
       setup_save_owner: () => saveOwner(adminClient, fields, save),
       setup_save_terminology: () => saveTerminology(fields, save),
+      // step 3's texting registration (D-303): its details, checked and saved by the database
+      setup_save_texting: async () => {
+        const businessId = requireId(fields.businessId);
+        // the reads show the tax ID only masked, so a save without a new one keeps the saved one (texting.ts)
+        const r = await save("setup_save_texting", { p_business_id: businessId, p_input: withTaxIdChoice(cleanTexting(obj(fields.texting))) });
+        // who asked is the admin this save ran for (p_actor, which the database records as requested_by), so the screen
+        // never takes it from its own lookup (CodeAnt nitpick on #837)
+        return r?.requestStatus === "waiting_approval" ? { ...r, requestedBy: user.id } : r;
+      },
       setup_save_modules: () => saveModules(adminClient, fields),
       setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),
       setup_save_integrations: () => saveIntegrations(adminClient, fields, save),
@@ -3372,17 +3404,21 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     }, callerClient);   // document_review decides as the admin themselves (zella_admin_document_decide, I8)
     const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole, callerClient);
     const ops = opsHandlers(adminClient, fields);
+    const providerHealth = providerHealthHandlers(adminClient, fields, user.id, { InputError });
+    const providerMore = providerMoreHandlers(adminClient, fields, user.id, { InputError });
     const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const closures = closureHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const industryControls = industryControlHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, ownerRole);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const enrollmentProof = action === "me_mfa_authorize_add" ? codeEnteredAt(authorization) : null;
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, ownerRole,
       enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? providerHealth.handlers[action] ?? providerMore.handlers[action] ?? industryControls.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
@@ -3424,7 +3460,9 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         const code = (error as { code?: unknown }).code;
         // a refused add-on is named too (platform.ts ADDON_ERRORS), so the screen can point at it
         const addon = (error as { addon?: unknown }).addon;
-        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}) } : { error: error.message }, error.status);
+        // a refused team member is named by their place in the screen's list (onboarding.ts saveTeam)
+        const member = (error as { member?: unknown }).member;
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}) } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, errorTag(error));
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);

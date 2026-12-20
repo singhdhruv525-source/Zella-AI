@@ -241,3 +241,7 @@ input.ps-code { letter-spacing: 0.3em; font-size: var(--zella-text-xl); }
   .ps-layout * { scroll-margin-bottom: calc(var(--ps-bar-h) + var(--ps-bar-bottom) + var(--zella-space-2) + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { .ps * { transition: none !important; scroll-behavior: auto !important; } }
+/* the setup builder's footer sits at the foot of its card (position: static, CreateBusinessWizard.css), not pinned, so
+   the plan's total bar rests on the screen's bottom (above the phone's app bar), not the footer's height above it */
+.wiz-builder .ps { --ps-bar-bottom: 0px; }
+html.pn-phone:not(.pn-kb) .wiz-builder .ps { --ps-bar-bottom: calc(var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h)); }

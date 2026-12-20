@@ -108,7 +108,7 @@ test("last test call: passed or failed with its date; none only when the checkli
 test("plan: Not available, no plan, or the plan in words; the price only when the server shows prices", () => {
   assert.deepEqual(planUsageView({}).plan, { state: "unknown", title: NOT, detail: "" });
   assert.equal(planUsageView({ plan: { available: false } }).plan.state, "unknown");
-  assert.deepEqual(planUsageView({ plan: { available: true, plan: null } }).plan, { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan & pricing." });
+  assert.deepEqual(planUsageView({ plan: { available: true, plan: null } }).plan, { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan and pricing." });
   const p = { tier: "growth", billing_interval: "monthly", version: 3, price_cents: 9900 };
   assert.deepEqual(planUsageView({ plan: { available: true, plan: p, pricesShown: true } }).plan, { state: "ready", title: "Growth plan, monthly", detail: "Version 3, $99.00" });
   const hidden = planUsageView({ plan: { available: true, plan: { tier: "growth", billing_interval: "monthly", version: 3 }, pricesShown: false } }).plan;
@@ -164,6 +164,27 @@ test("CodeAnt on #804: 20 numbers is the most business_detail sends, so a full l
   assert.equal(row({ numbers: { available: true, rows: rows.slice(0, 3) } }, "numbers").text, "3 active");
 });
 
+// CodeAnt on #832: business_detail appends older active numbers to the newest 20 (marked older since #837), so more
+// than 20 rows are never all "the newest 20"
+test("the newest 20 numbers plus older active ones are said as that", () => {
+  const rows = [...[...Array(20)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(3)].map((_, i) => ({ id: `a${i}`, status: "active", older: true }))];
+  assert.equal(row({ numbers: { available: true, rows } }, "numbers").text, "0 of 20 active of the newest 20, and 3 older active numbers");
+});
+
+// CodeAnt on #832: the older active numbers are read at most 20 too, newest first, so with 20 or more active seen in all
+// there may be more than it sent, and the text never claims all of them
+test("with 20 active numbers seen in all, the older ones are said as at least that many", () => {
+  const rows = [...[...Array(20)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(20)].map((_, i) => ({ id: `a${i}`, status: "active", older: true }))];
+  assert.equal(row({ numbers: { available: true, rows } }, "numbers").text, "0 of 20 active of the newest 20, and at least 20 older active numbers");
+  const mixed = [...[...Array(15)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(5)].map((_, i) => ({ id: `n${i}`, status: "active" })),
+    ...[...Array(15)].map((_, i) => ({ id: `a${i}`, status: "active", older: true }))];
+  assert.equal(row({ numbers: { available: true, rows: mixed } }, "numbers").text, "5 of 20 active of the newest 20, and at least 15 older active numbers");
+  // fewer than 20 active in all: every one was read, so no "at least"
+  const few = [...[...Array(18)].map((_, i) => ({ id: `p${i}`, status: "paused" })), ...[...Array(2)].map((_, i) => ({ id: `n${i}`, status: "active" })),
+    ...[...Array(3)].map((_, i) => ({ id: `a${i}`, status: "active", older: true }))];
+  assert.equal(row({ numbers: { available: true, rows: few } }, "numbers").text, "2 of 20 active of the newest 20, and 3 older active numbers");
+});
+
 test("CodeAnt on #804: transfers routed to the fallback number need the fallback number, not the transfer number", () => {
   const r = (routing) => row({ routing }, "transfers");
   assert.equal(r({ transfer_enabled: true, transfer_route: "fallback", transfer_number: null, fallback_number: "+15555550101", transfer_open_hours_only: false }).tone, "ok");
@@ -174,4 +195,16 @@ test("CodeAnt on #804: transfers routed to the fallback number need the fallback
 test("#810's activation.lastTestAvailable: false makes the test call row Not available, whatever the checklist says", () => {
   const r = row({ activation: { available: true, lastTest: null, lastTestAvailable: false, report: { checks: [{ key: "test_call", ok: false }] } } }, "test_call");
   assert.equal(r.text, "Not available");
+});
+
+// CodeAnt on #837: past the cap business_detail also sends older active numbers and the main one (older: true), so the
+// list is longer than 20; they are counted apart and the words stay true
+test("numbers read past the cap are counted apart from the newest 20", () => {
+  const newest = [...Array(20)].map((_, i) => ({ id: `n${i}`, status: i < 5 ? "active" : "pending" }));
+  const older = [{ id: "o1", status: "active", older: true }, { id: "o2", status: "active", older: true }];
+  assert.equal(row({ numbers: { available: true, capped: true, rows: [...newest, ...older] } }, "numbers").text,
+    "5 of 20 active of the newest 20, and 2 older active numbers");
+  assert.equal(row({ numbers: { available: true, capped: true, rows: [...newest, older[0]] } }, "numbers").text,
+    "5 of 20 active of the newest 20, and 1 older active number");
+  assert.equal(row({ numbers: { available: true, capped: true, rows: [...newest, older[0]] } }, "numbers").tone, "warning");
 });

@@ -623,7 +623,7 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
         (d) => ({ plan: planView(((d as Row[]) ?? [])[0] ?? null, can.has(PRICES_PERMISSION)), pricesShown: can.has(PRICES_PERMISSION) })),
       optional(() => admin.from("billing_periods").select("id, period_start, period_end, is_trial").eq("business_id", businessId)
         .order("period_start", { ascending: false }).limit(3), (d) => ({ rows: (d as Row[]) ?? [] })),
-      optional(() => admin.from("business_phone_numbers").select("id, e164, label, status, created_at").eq("business_id", businessId)
+      optional(() => admin.from("business_phone_numbers").select("id, e164, label, status, created_at, location_id").eq("business_id", businessId)
         .order("created_at", { ascending: false }).limit(DETAIL_LIMITS.numbers), (d) => ({ rows: (d as Row[]) ?? [] })),
       optional(() => admin.from("platform_alerts").select("id, kind, severity, title, status, occurrences, last_seen_at", { count: "exact" })
         .eq("business_id", businessId).neq("status", "resolved").order("last_seen_at", { ascending: false }).limit(DETAIL_LIMITS.alerts),
@@ -658,6 +658,47 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
         (d) => ({ state: (Array.isArray(d) ? d[0] : null) ?? null })),
     ]);
 
+  // the read is capped at the newest numbers; an active one older than those is read too, so the business's own number is
+  // never missed (the setup panel would offer to buy another; CodeAnt on #832). Rows read past the cap say so (older), and
+  // the list says it was capped, so the page counts them apart from the newest (CodeAnt on #837)
+  const capped = numbers.available && numbers.rows.length >= DETAIL_LIMITS.numbers;
+  const older = (rows: Row[]) => rows.map((r) => ({ ...r, older: true }));
+  if (capped && numbers.available) {
+    const active = await optional(() => admin.from("business_phone_numbers").select("id, e164, label, status, created_at, location_id")
+      .eq("business_id", businessId).eq("status", "active").order("created_at", { ascending: false }).limit(DETAIL_LIMITS.numbers),
+      (d) => ({ rows: (d as Row[]) ?? [] }));
+    if (active.available) {
+      const seen = new Set(numbers.rows.map((r) => r.id));
+      numbers.rows = [...numbers.rows, ...older(active.rows.filter((r) => !seen.has(r.id)))];
+    }
+  }
+
+  // each number says whether it is the main location's (the business's own number, CodeAnt on #829): a number of another
+  // location is not. Without the main location read, every number counts as before.
+  if (numbers.available && (capped || numbers.rows.some((r) => r.location_id))) {
+    const main = await optional(() => admin.from("locations").select("id").eq("business_id", businessId).eq("is_main", true).maybeSingle(),
+      (d) => ({ id: ((d as Row | null)?.id as string | undefined) ?? null }));
+    const isMain = (r: Row) => !r.location_id || !main.available || !main.id || r.location_id === main.id;
+    // whether the business has its own active number never depends on a cap (CodeAnt 4921443128): past the cap, the main
+    // location's active number (no location, or the main one) is read on its own, one row each
+    if (capped && !numbers.rows.some((r) => r.status === "active" && isMain(r))) {
+      const cols = "id, e164, label, status, created_at, location_id";
+      const own = await Promise.all([
+        optional(() => admin.from("business_phone_numbers").select(cols).eq("business_id", businessId).eq("status", "active")
+          .is("location_id", null).order("created_at", { ascending: false }).limit(1), (d) => ({ rows: (d as Row[]) ?? [] })),
+        main.available && main.id
+          ? optional(() => admin.from("business_phone_numbers").select(cols).eq("business_id", businessId).eq("status", "active")
+            .eq("location_id", main.id).order("created_at", { ascending: false }).limit(1), (d) => ({ rows: (d as Row[]) ?? [] }))
+          : Promise.resolve({ available: false as const }),
+      ]);
+      const seen = new Set(numbers.rows.map((r) => r.id));
+      for (const o of own) if (o.available) numbers.rows = [...numbers.rows, ...older(o.rows.filter((r) => !seen.has(r.id)))];
+    }
+    numbers.rows = numbers.rows.map((r) => ({ ...r, main: isMain(r) }));
+  } else if (numbers.available) {
+    numbers.rows = numbers.rows.map((r) => ({ ...r, main: true }));
+  }
+
   const period = periods.available ? currentPeriod(periods.rows, now) : null;
   const buckets = period
     ? await optional(() => admin.from("allowance_buckets").select("resource, kind, granted, used, expires_at").eq("period_id", period.id)
@@ -674,7 +715,7 @@ async function detailExtras(admin: SupabaseClient, businessId: string, setup: an
       totals: usageSummary(buckets.available ? buckets.rows : []),
       balances: buckets.available ? buckets.rows : [],
     },
-    numbers,
+    numbers: numbers.available ? { ...numbers, capped } : numbers,
     alerts,
     // lastTestAvailable: false when the read failed, so the page says "not available" instead of "none yet"
     activation: { ...activation, lastTest: lastTest.available ? lastTest.test : null, lastTestAvailable: lastTest.available },
@@ -728,20 +769,20 @@ async function supportAccessList(admin: SupabaseClient, businessId: string) {
 }
 
 // The contact details business_detail masks, for one response, after the reason is recorded. The audit row is written
-// FIRST: if it can't be written, nothing is revealed (fails closed).
+// FIRST: if it can't be written, nothing is revealed (fails closed). Callers' numbers are never revealed (D-292: the
+// admin dashboard never shows a customer's phone number).
 export async function revealContacts(admin: SupabaseClient, businessId: string, userId: string, reason: string) {
-  const [invitations, members, calls, integrations] = await Promise.all([
+  const [invitations, members, integrations] = await Promise.all([
     admin.from("business_invitations").select("id, email, last_error").eq("business_id", businessId),
     admin.from("business_members").select("user_id").eq("business_id", businessId).limit(DETAIL_LIMITS.members),
-    admin.from("calls").select("id, from_number, to_number").eq("business_id", businessId).order("created_at", { ascending: false }).limit(10),
     admin.from("integrations").select("id, account_email, error_message").eq("business_id", businessId),
   ]);
-  const failed = invitations.error ?? members.error ?? calls.error ?? integrations.error;
+  const failed = invitations.error ?? members.error ?? integrations.error;
   if (failed) throw failed;
-  const fields = ["member_emails", "invitation_emails", "call_numbers", "connection_accounts"];
+  const fields = ["member_emails", "invitation_emails", "connection_accounts"];
   const { error: auditError } = await admin.from("audit_logs").insert({
     action: "support.contacts_revealed", business_id: businessId, user_id: userId, entity_type: "business", entity_id: businessId,
-    new_data: { reason, fields, counts: { members: members.data?.length ?? 0, invitations: invitations.data?.length ?? 0, calls: calls.data?.length ?? 0, connections: integrations.data?.length ?? 0 } },
+    new_data: { reason, fields, counts: { members: members.data?.length ?? 0, invitations: invitations.data?.length ?? 0, connections: integrations.data?.length ?? 0 } },
   });
   if (auditError) {
     console.error("Reveal audit failed; nothing revealed", auditError);
@@ -752,7 +793,6 @@ export async function revealContacts(admin: SupabaseClient, businessId: string, 
     businessId,
     members: (members.data ?? []).map((m) => ({ user_id: m.user_id, email: who[m.user_id]?.email ?? null })),
     invitations: invitations.data ?? [],
-    calls: calls.data ?? [],
     integrations: integrations.data ?? [],
   };
 }

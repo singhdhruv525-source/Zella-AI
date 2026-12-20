@@ -1,0 +1,3 @@
+# Dedicated receptionist (D-276), step 1 of docs/admin/deploy-steps/202612091200-dedicated-receptionist.md.
+sql: sql/zella_ai_eval_runner.sql
+after: zella_ai_eval_admin

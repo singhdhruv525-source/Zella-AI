@@ -12,7 +12,7 @@ import { setupPath, wizardStepFromPath } from "./wizardProgress";
 import { SECTION_GROUPS, sectionLinks, sectionOf, visibleSections } from "./navigation/adminSections";
 import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
-import IndustryConfiguration from "./IndustryConfiguration";
+import IndustriesPage from "./admin/industries/IndustriesPage";
 import UsersAccess from "./UsersAccess";
 import IntegrationsPage from "./IntegrationsPage";
 import SupportTickets from "./SupportTickets";
@@ -22,8 +22,9 @@ import SettingsPage from "./SettingsPage";
 import AiPhonePage from "./admin/aiphone/AiPhonePage";
 import { legacyTarget } from "./admin/aiPhone.js";
 import MessagingPage from "./admin/MessagingPage";
+import ProvidersPage from "./admin/ProvidersPage";
 import AutomationsPage from "./admin/AutomationsPage";
-import ModulesPage from "./ModulesPage";
+import ModulesKit from "./admin/industries/ModulesKit";
 import OffersPage from "./OffersPage";
 import VerificationDesk from "./admin/VerificationDesk.jsx";
 import SecurityAbuse from "./SecurityAbuse";
@@ -66,6 +67,8 @@ const NAVIGATION = [
   // /ai-phone/<view>, and /ai-phone/numbers/<id> or /ai-phone/calls/<id> for one item; /agents and /voice/* redirect.
   { label: "AI and phone", icon: "smart_toy", path: "/ai-phone", tabs: true, group: "AI & communications", perm: "businesses.view" },
   { label: "Messaging", icon: "forum", path: "/messaging", tabs: true, group: "AI & communications", perm: "businesses.view" },
+  // Providers (owner, 14 Dec 2026: its own sidebar item, not under Settings): /providers and /providers/<service>
+  { label: "Providers", icon: "hub", path: "/providers", tabs: true, group: "AI & communications", perm: "businesses.view" },
   { label: "Platform operations", icon: "monitor_heart", path: "/operations", group: "Operations", perm: "businesses.view" },
   { label: "Automations", icon: "bolt", path: "/automations", tabs: true, group: "Operations", perm: "businesses.view" },
   { label: "Integrations", icon: "hub", path: "/integrations", group: "Operations", perm: "businesses.view" },
@@ -107,6 +110,10 @@ function readRoute(path) {
   } else if (item.label === "Settings" && second) {
     route.section = second;
     route.sub = third ?? null;
+  } else if (item.label === "Industry configuration" && second && !fourth) {
+    // /industries/<slug> and /industries/<slug>/<tab> (admin/industries/industries.js); an unknown tab opens Overview
+    route.sub = second;
+    route.itemId = third ?? null;
   } else if (item.label === "AI and phone" && second && (!third || UUID_RE.test(third)) && !fourth) {
     route.sub = second;
     route.itemId = third ?? null;
@@ -480,7 +487,12 @@ export default function OwnerDashboard({ onSignOut }) {
           <div className="owner-breadcrumb">
             <span>Platform</span>
             <span>/</span>
-            <strong>{activePage ? (currentItem?.title ?? activePage) : "Page not found"}</strong>
+            {/* a new business being made (approved mock-up): Platform / Businesses / Create a business */}
+            {wizard && !wizard.businessId ? <>
+              <span>Businesses</span>
+              <span>/</span>
+              <strong>Create a business</strong>
+            </> : <strong>{activePage ? (currentItem?.title ?? activePage) : "Page not found"}</strong>}
           </div>
 
           <div className="owner-top-actions">
@@ -602,9 +614,10 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Audit logs" ? (
             <AuditLogs onOpenBusiness={setDetailId} />
           ) : activePage === "Industry configuration" ? (
-            <IndustryConfiguration />
+            <IndustriesPage sub={sub} itemId={itemId}
+              onOpenIndustryBusinesses={allowed(navItem("Businesses")) ? (id) => openList({ industryId: id }) : null} />
           ) : activePage === "Modules & features" ? (
-            <ModulesPage onNavigate={goTo} />
+            <ModulesKit />
           ) : activePage === "Users & access" ? (
             <UsersAccess />
           ) : activePage === "Integrations" ? (
@@ -621,6 +634,8 @@ export default function OwnerDashboard({ onSignOut }) {
             <AiPhonePage me={me} sub={sub} itemId={itemId} onOpenBusiness={setDetailId} />
           ) : activePage === "Messaging" ? (
             <MessagingPage me={me} sub={sub} onOpenBusiness={setDetailId} />
+          ) : activePage === "Providers" ? (
+            <ProvidersPage sub={sub} me={me} />
           ) : activePage === "Automations" ? (
             <AutomationsPage me={me} sub={sub} onOpenBusiness={setDetailId} />
           ) : activePage === "Settings" ? (
