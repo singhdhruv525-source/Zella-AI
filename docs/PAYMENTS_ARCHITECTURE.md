@@ -578,7 +578,7 @@ Stripe's payment is applied); the renewal link's pg_cron job `zella_renewal_link
 renewal invoice settled from the customer credit posts no cash twice: production's `zella_stripe_on_invoice_paid`
 (`2c91b24c…`) records a payment and posts cash only from `amount_paid`, which is 0 for an invoice paid from the
 customer's balance (read 20 Dec 2026; no change needed; not run end to end against Stripe).
-**Plan change and add-ons (D-319, 20 Dec 2026; built, not applied).** A renewal-specific path, not the plan change path:
+**Plan change and add-ons (D-326, 20 Dec 2026; built, not applied).** A renewal-specific path, not the plan change path:
 `zella_plan_change_begin` charges an upgrade at once with proration and accepts only owner, phone or admin requests for Core,
 Nova or Apex, while a renewal is prepaid for the next period. On the confirmed payment the new plan's `business_plans`
 version is written, in effect from the period paid for; its Stripe Price is made through the outbox (`renewal_price`) and

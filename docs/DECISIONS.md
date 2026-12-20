@@ -300,7 +300,7 @@ Not found (no record anywhere).
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
 | [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
 | [D-318](#d-318) | 20 Dec 2026 | Decided (part 1 built, not applied) | Custom has no public price and no minimum: Enterprise is "contact Zella Voice", an admin agrees any Custom price, and a business already on Custom renews at its own agreed amount, monthly or yearly as agreed | `sql/zella_renewal_checkout.sql` (part 1), `sql/zella_custom_no_minimum.sql`; the CRM checkout screen with the CRM rebuild |
-| [D-319](#d-319) | 20 Dec 2026 | Decided (built, not applied) | Another plan or interval in the renewal checkout starts at the renewal date, paid at the new plan's price for the next period, no proration, nothing charged twice; while stopped it starts at once, a downgrade included | `sql/zella_renewal_checkout.sql` |
+| [D-326](#d-326) | 20 Dec 2026 | Decided (built, not applied) | Another plan or interval in the renewal checkout starts at the renewal date, paid at the new plan's price for the next period, no proration, nothing charged twice; while stopped it starts at once, a downgrade included | `sql/zella_renewal_checkout.sql` |
 
 ## Each decision
 
@@ -2012,7 +2012,7 @@ business have custom plan he wil renew that amount which we have decided".
    the amount and interval agreed (its latest `business_plans` version with tier `custom`: `price_cents` and
    `billing_interval`), and charges it like any plan. Built in `sql/zella_renewal_checkout.sql` (part 1, not applied).
 
-### D-319
+### D-326
 
 **A plan change in the renewal checkout starts at the renewal date (owner, 20 Dec 2026).** The owner chose "At the
 renewal date". When an owner renewing early (automatic payment off, D-218) picks another plan or interval, they pay the

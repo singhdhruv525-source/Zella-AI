@@ -28,7 +28,7 @@
   only owner, phone or admin origins and Core, Nova or Apex targets) and each add-on's grant; a half change would bill the
   wrong price next period, so the refusals `PLAN_CHANGE_SEPARATE` and `ADDONS_NOT_YET` stay.
 
-## Part 3: plan change and add-ons (D-319, later the same day)
+## Part 3: plan change and add-ons (D-326, later the same day)
 
 - **Owner:** a different plan or interval starts at the renewal date (new plan's price for the next period, no proration,
   nothing charged twice); while stopped it starts at once, a downgrade included.

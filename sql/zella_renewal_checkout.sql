@@ -20,7 +20,7 @@
 --      (zella_billing_consent_text 'plan', automatic payment off: no renewal promise) and must match the sha256. Records
 --      the checkout (the same key answers the same checkout) and queues ONE Stripe PaymentIntent through the billing
 --      outbox (kind renewal_payment, key renewal:<checkout>), the existing server path: never from the browser.
---   4. Another plan or interval (D-319, owner, 20 Dec 2026): priced on the server, it starts at the renewal date when
+--   4. Another plan or interval (D-326, owner, 20 Dec 2026): priced on the server, it starts at the renewal date when
 --      renewing early, through a subscription schedule (the current phase, then the new Price for one period, no
 --      proration, then released); while stopped it starts at once (a downgrade included, D-217), the subscription's Price
 --      switched with a new cycle from now, its first invoice settled from the customer credit. The plan's version is
@@ -104,7 +104,7 @@ create table if not exists public.renewal_checkouts (
   amount_minor bigint not null check (amount_minor > 0),   -- the total charged: the plan and the add-ons
   plan_amount_minor bigint not null check (plan_amount_minor > 0),   -- the plan's part (the customer credit that settles Stripe's renewal invoice)
   addons jsonb not null default '[]' check (jsonb_typeof(addons) = 'array'),   -- [{code, name, monthly_minor, months, amount_minor}], priced by the server
-  plan_change boolean not null default false,   -- another plan or interval than the current one (D-319)
+  plan_change boolean not null default false,   -- another plan or interval than the current one (D-326)
   to_plan_id uuid references public.business_plans(id) on delete restrict,   -- the version written for a change, in effect from period_start
   stripe_price text,   -- the Stripe Price of that version
   stripe_schedule_id text,   -- renew early with a change: the subscription schedule that moves to it at the renewal moment
@@ -266,7 +266,7 @@ begin
   if not coalesce((w ->> 'open')::boolean, false) then raise exception 'CHECKOUT_CLOSED'; end if;
   if w ? 'pay_invoice' then raise exception 'PAY_INVOICE'; end if;   -- the open invoice's own Pay now is the way back
   cur := public.zella_renewal_current(p_business_id);
-  -- D-319 (owner, 20 Dec 2026): another plan or interval is allowed, priced on the server; it starts at the renewal date
+  -- D-326 (owner, 20 Dec 2026): another plan or interval is allowed, priced on the server; it starts at the renewal date
   -- (renewing early) or at once (while stopped, a downgrade included, D-217). A Custom plan is renewed only as agreed.
   v_change := cur ->> 'tier' is distinct from p_tier or cur ->> 'interval' is distinct from p_interval;
   if v_change and (p_tier = 'custom' or cur ->> 'tier' = 'custom') then raise exception 'NOT_OFFERED'; end if;
@@ -340,7 +340,7 @@ begin
   update public.billing_outbox set status = 'cancelled', updated_at = now() where id = r.id;
 end $$;
 
--- D-319: the plan change's after steps (each its own outbox command and key; the pipeline calls
+-- D-326: the plan change's after steps (each its own outbox command and key; the pipeline calls
 -- zella_stripe_after_<kind> after a send and zella_stripe_failed_<kind> after a refusal)
 -- the Price is made: linked to the version, then the subscription moves to it
 create or replace function public.zella_stripe_after_renewal_price(r public.billing_outbox) returns void
@@ -458,7 +458,7 @@ begin
     insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at, stop_at, quantity_after_stop, created_by)
     values (r.business_id, r.catalog_version, a ->> 'code', 1, 'active', r.period_start, r.period_end, 0, r.created_by);
   end loop;
-  -- D-319: another plan or interval. Its version is written now, in effect from the period paid for (the plan, limits and
+  -- D-326: another plan or interval. Its version is written now, in effect from the period paid for (the plan, limits and
   -- entitlements change on the period change, not before: zella_billing_plan_current reads a future version as not yet in
   -- effect); its Stripe Price is made through the outbox, and the after steps move the subscription to it: at the
   -- renewal moment through a subscription schedule (renewing early), or at once while stopped (D-217)
