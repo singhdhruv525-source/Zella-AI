@@ -27,14 +27,17 @@ const FILES = [...TOP.map((f) => join(SRC, f)), ...walk(join(SRC, "admin"))];
 // a value's fallback typed by hand (`?? "None"`, `|| "Not set"`, `: "n/a"`), or the words alone as JSX text
 const FALLBACK = /(?:\?\?|\|\||[?:])\s*["'`](None|Not set|n\/a|N\/A|\u2014|\u2013|-)["'`]/g;
 const JSX_TEXT = />\s*(None|Not set|n\/a|N\/A|\u2014|\u2013)\s*</g;
+// or the word as a whole string anywhere: in a JSX expression, an array, a call or an assignment ({"None"},
+// ["Runs", "n/a"], cell("Not set"), const label = "None"); a lone minus is caught only in the forms above, since
+// split("-") and join("-") are not empty values
+// (an EmptyValue label, `label="None"` or a default `{ label = "Not set" }`, is the spoken name, not a typed value)
+const WHOLE = /(?<![\w])(?<!label=)(?<![{,]\s*label = )["'`](None|Not set|n\/a|N\/A|\u2014|\u2013)["'`]/g;
 // or a helper that answers with the word: `return "None"`
 const RETURNED = /\breturn\s+["'`](None|Not set|n\/a|N\/A|\u2014|\u2013|-)["'`]/g;
 
 // Real states, not empty values (file: the text around the words, and why)
 const ALLOWED = [
   ["admin/AutomationsPage.jsx", 'h.n8n_address_set ? "Set" : "Not set"', "a switch the server reports as set or not"],
-  ["admin/MessagingPage.jsx", 'o.live.sms_sender_set ? "Set" : "Not set"', "a switch the server reports as set or not"],
-  ["admin/MessagingPage.jsx", 'o.live.email_sender_set ? "Set" : "Not set"', "a switch the server reports as set or not"],
   ["admin/ContactLookup.jsx", '.join("; ") : "None"],', "no customer records: a count of zero"],
   ["admin/ContactLookup.jsx", 'words(result.last_blocked.reason)}` : ""}` : "None"],', "no message was ever blocked: a real state"],
   ["admin/aiphone/CallsView.jsx", '.length}` : "None"', "no tool calls: a count of zero (its note says so)"],
@@ -42,6 +45,10 @@ const ALLOWED = [
   ["admin/planDiscount.js", 'if (!Number.isSafeInteger(bp) || bp < 0) return "Not set";', "a discount's words, also used in sentences and the wizard (bpText)"],
   ["admin/planDiscount.js", 'if (bp === 0) return "None";', "a zero discount"],
   ["admin/priceList.js", 'if (v === 0) return "None";', "an allowance of zero"],
+  ["admin/priceList.js", 'const GREY = new Set(["Not stated", "Set in the contract", "Not available", "Priced in the contract", "Not set"]);', "the price list's grey words"],
+  ["admin/priceList.js", 'return cell("Not set");', "the price list's own words for a cell (priceList tests)"],
+  ["admin/priceList.js", 'if (t !== "Not set") return', "reads the price list's own words"],
+  ["admin/plans.js", 'if (price === "Not set") return "Price not set";', "reads the price list's own words"],
   ["admin/priceList.js", 'return { text: "Not set", muted: true', "the price list's own muted words for a cell (priceList tests)"],
   ["admin/priceList.js", 'custom(p) ? "Quoted per business" : "Not set"', "the price list's own words for a yearly price (priceList tests)"],
   ["admin/priceList.js", '${whole(p.setup_fee)}, once` : "Not set"', "the price list's own words for a setup fee (priceList tests)"],
@@ -60,18 +67,24 @@ const ALLOWED = [
 // Every hand typed empty word in one file's text, read whole so a match may run over lines; each is named by the line
 // it starts on. A match on a comment line, or inside a waiver's exact text, is left out.
 function scanText(rel, text) {
-  const out = [];
   const lines = text.split("\n");
-  for (const re of [FALLBACK, JSX_TEXT, RETURNED]) {
+  // the text each waiver covers in this file, as [start, end) ranges: a waiver covers only the words inside it
+  const covered = ALLOWED.filter(([f]) => f === rel).flatMap(([, around]) => {
+    const out = [];
+    for (let i = text.indexOf(around); i >= 0; i = text.indexOf(around, i + 1)) out.push([i, i + around.length]);
+    return out;
+  });
+  const found = new Map();   // one hit per word, however many patterns see it: keyed by where the word is
+  for (const re of [FALLBACK, JSX_TEXT, RETURNED, WHOLE]) {
     for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
+      const at = m.index + m[0].lastIndexOf(m[1]);
       const first = text.slice(0, m.index).split("\n").length - 1;
-      if (/^\s*(\/\/|\*)/.test(lines[first])) continue;   // comments
-      const span = lines.slice(first, first + m[0].split("\n").length).join("\n");
-      if (ALLOWED.some(([f, around]) => f === rel && span.includes(around))) continue;
-      out.push(`${rel}:${first + 1}: ${m[0].replace(/\s+/g, " ").replace(/>\s/, ">").replace(/\s</, "<").trim()}`);
+      if (/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(lines[first])) continue;   // comments, a JSX comment too
+      if (covered.some(([a, b]) => at >= a && at + m[1].length <= b)) continue;
+      if (!found.has(at)) found.set(at, `${rel}:${first + 1}: ${m[0].replace(/\s+/g, " ").replace(/>\s/, ">").replace(/\s</, "<").trim()}`);
     }
   }
-  return out;
+  return [...found.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
 }
 const read = (file) => [relative(SRC, file).replace(/\\/g, "/"), readFileSync(file, "utf8")];
 const hits = () => FILES.flatMap((file) => scanText(...read(file)));
@@ -140,4 +153,23 @@ test("the admin format helpers give the small dash for a missing value, and the 
   assert.equal(f.formatDuration(null), EMPTY);
   assert.ok(FILES.some((p) => p.endsWith("ownerFormat.js")));
   assert.deepEqual(scanText("admin/x.js", 'function a(v) {\n  if (!v) return "None";\n}'), ['admin/x.js:2: return "None"']);
+});
+
+// CodeAnt on #898 (20 Dec, round 4): an empty word written anywhere as a whole string is caught, not only after
+// `??`, `||`, `?`, `:` or `return`: in a JSX expression, an array, a call or an assignment
+test("an empty word as a whole string is caught in any form", () => {
+  for (const code of ['<td>{"None"}</td>', '["Runs", "n/a"]', 'cell("Not set")', 'const label = "None";', "x = '\u2014';"]) {
+    assert.equal(scanText("admin/x.jsx", code).length, 1, code);
+  }
+  // longer words and a lone minus in a split or join stay clean
+  for (const code of ['"None yet"', '"Not set up"', 'a.split("-")', '[a, b].join("-")', '"No plan"']) {
+    assert.deepEqual(scanText("admin/x.jsx", code), [], code);
+  }
+});
+
+// CodeAnt on #898 (20 Dec, round 4): a waiver covers its own words only, never a second empty word on the same line
+test("a waiver covers only the words inside its own text", () => {
+  const waived = 'const pick = (k) => summary.find((r) => r.key === k)?.value ?? "Not set";';
+  assert.deepEqual(scanText("admin/PlansHome.jsx", waived), []);
+  assert.equal(scanText("admin/PlansHome.jsx", waived.replace(";", ' ?? "Not set";')).length, 1);
 });

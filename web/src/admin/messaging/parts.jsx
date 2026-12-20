@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { friendlyError } from "../adminOps.jsx";
+import { EmptyValue, friendlyError } from "../adminOps.jsx";
 import { reasonError } from "./messagingKit.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
@@ -101,7 +101,7 @@ export function Facts({ rows }) {
       {rows.filter(Boolean).map(([k, v]) => (
         <div key={k} className="tw:contents">
           <dt className="tw:text-muted-foreground">{k}</dt>
-          <dd className="tw:m-0 tw:min-w-0 tw:break-words">{v ?? "Not set"}</dd>
+          <dd className="tw:m-0 tw:min-w-0 tw:break-words">{v === null || v === undefined || v === "" ? <EmptyValue /> : v}</dd>
         </div>
       ))}
     </dl>
