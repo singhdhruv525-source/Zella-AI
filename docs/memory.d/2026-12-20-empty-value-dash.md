@@ -5,8 +5,8 @@
   Sentences, labels and messages still use no dashes (BRD-6 now names this one exception).
 - **Built on `claude/empty-value-dash`:** `EMPTY` and `orDash` in `web/src/lib/format.js`; `EmptyValue` in
   `web/src/admin/adminOps.jsx` (and so `when`, `ago`, `num`, `duration`, `Facts`) draws the dash with a visually
-  hidden spoken name; `SettingsKit.jsx` `Facts` shows it; a stat card treats the dash like "Not available" (small
-  note size); `check-dashes.mjs` allows a lone dash only as a whole string or JSX text on its own.
+  hidden spoken name; a stat card treats the dash (text or the `EmptyValue` element) like "Not available" (small
+  note size); `SettingsKit.jsx` `Facts` keeps "None", since the settings kit is shared with the business app; `check-dashes.mjs` allows a lone dash only as a whole string or JSX text on its own.
 - **Not changed on purpose:** the string helpers used in sentences (`whenText`, `numText`, `durationText`, `pct`,
   `SettingsKit` `when` and `money`) keep their words, so a dash never lands inside a sentence.
 - **Still to move:** many pages write their own empty words in cells; they move to `EmptyValue` or `orDash` in their

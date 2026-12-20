@@ -1999,7 +1999,8 @@ place we can use - small dash"; asked where, the owner chose "Empty values only"
 empty or not set, in tables and rows, on every admin page; when something failed to load, the page still says so in
 words with Try again, so a problem is never hidden behind a dash; sentences still use no dashes. Built: `EMPTY` ("–",
 U+2013) and `orDash` in `web/src/lib/format.js`; `EmptyValue` in `web/src/admin/adminOps.jsx` draws the dash with a
-spoken name for screen readers; `SettingsKit.jsx` `Facts` uses it; `check-dashes.mjs` allows only a lone dash (a whole
+spoken name for screen readers (admin `Facts` and stat cards use it; the settings kit, shared with the business
+app, keeps "None"); `check-dashes.mjs` allows only a lone dash (a whole
 string or JSX text on its own). Rules updated: `BRD-6`, `docs/WRITING.md`, `docs/DESIGN_SYSTEM.md`, ARCHITECTURE
 REQ-ADM-21. Pages that write their own empty words move over in their own changes.
 _(20 Dec 2026; Decided; rules: BRD-6, UX-1, UX-9; built on `claude/empty-value-dash`, not merged)_

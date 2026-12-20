@@ -32,13 +32,21 @@ test("the sentence helpers keep their words; a dash is never put in a sentence",
 
 test("a stat card treats the dash like Not available (the small note size, never a 32px figure)", () => {
   const src = read("../src/admin/adminOps.jsx");
-  assert.match(src, /value === "Not available" \|\| value === EMPTY \? "is-na"/);
+  // num() hands a stat card the EmptyValue element, not the string, so the class looks for both
+  assert.match(src, /export const statValueClass = \(value\) => \["owner-stat-value", value === "Not available" \|\| value === EMPTY \|\| value\?\.type === EmptyValue \? "is-na"/);
+  assert.match(src, /export const num = \(n\) => \(formatCount\(n\) \|\| <EmptyValue label="Not available" \/>\);/);
 });
 
-test("the settings kit's Facts shows the dash for an empty fact, never None", () => {
+test("the dash is for admin pages only (D-317): the settings kit, shared with the business app, keeps its words", () => {
   const src = read("../src/settings/SettingsKit.jsx");
   const facts = src.slice(src.indexOf("export function Facts"), src.indexOf("export function Facts") + 400);
-  assert.match(facts, /<EmptyDash \/>/);
-  assert.doesNotMatch(facts, /\? "None" :/);
-  assert.match(src, /function EmptyDash\(\)[\s\S]*aria-hidden="true">\{EMPTY\}[\s\S]*zv-visually-hidden">Not set</);
+  assert.match(facts, /\? "None" :/);
+  assert.doesNotMatch(src, /EmptyDash|EMPTY/);
+});
+
+test("the design system says EMPTY and orDash are plain text, without EmptyValue's muted colour or spoken name", () => {
+  const row = read("../../docs/DESIGN_SYSTEM.md").split("\n").find((l) => l.startsWith("| Empty value |"));
+  assert.ok(row);
+  assert.match(row, /plain text/);
+  assert.match(row, /on a page, use `EmptyValue`/);
 });

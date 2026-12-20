@@ -157,8 +157,8 @@ export function Tabs({ tabs, current, onChange, label = "Sections", id = "op" })
 }
 
 // A stat card's value class: "Not available" (no trustworthy number) is shown in the small note size, never as a
-// 32px figure (owner approved 25 Nov 2026, A10).
-export const statValueClass = (value) => ["owner-stat-value", value === "Not available" || value === EMPTY ? "is-na" : ""].join(" ").trim();
+// 32px figure (owner approved 25 Nov 2026, A10). The dash counts too, as text or as the EmptyValue element num() gives.
+export const statValueClass = (value) => ["owner-stat-value", value === "Not available" || value === EMPTY || value?.type === EmptyValue ? "is-na" : ""].join(" ").trim();
 
 // One quiet status in words with a small coloured dot before it (owner approved 25 Nov 2026): the word carries the
 // meaning, the dot backs it up. Tones: success, warning, danger, info, neutral.
