@@ -198,6 +198,8 @@ GROUPS = [
     }),
     ("Messages and conversations", {
         "texting_registrations": "A business's texting registration (10DLC), a record only; no row means not started.",
+        "business_ai_texting": "A business's two way AI texting settings (D-313, D-314): its switch, bookings by text, the most AI replies an hour per conversation; server written.",
+        "ai_text_replies": "The two way AI texting work queue (D-314): one item per inbound customer text, its own queue apart from bulk texting, with what the AI did; server only.",
         "texting_registration_details": "Create Business step 3's texting registration details (business type, tax ID with who confirmed it as the business's EIN, uses, opt-in and sample text) and the second Zella Voice owner's decision to submit them (sql/zella_texting_details.sql; server only).",
         "irs_ein_prefixes": "The EIN prefixes the IRS issues, the one list a new tax ID's first two digits are checked against (sql/zella_texting_details.sql; server only).",
         "business_messaging_profiles": "Each business's own Telnyx messaging profile and the numbers put on it, made from the admin dashboard (sql/zella_messaging_profiles.sql; server only).",

@@ -1,7 +1,8 @@
 # Failed payment stop R12f: the renewal stop and no packs while paused (#691 rebuilt, 20 Dec 2026)
 
-Two files, each needing the owner's approval (NN-4). Nothing is refused by applying either while `payment_stop_live` is
-off (a dry run, D-125).
+Two files, each needing the owner's approval (NN-4). While `payment_stop_live` is off, neither stops a business or
+refuses anything it does (a dry run, D-125). Applying is a separate matter: the renewal file itself refuses to apply
+(`CHECKOUT_MISSING`) until the renewal checkout exists, switch on or off (below).
 
 ## `sql/zella_payment_stop_packs.sql` (202612202201): can be applied now
 
@@ -22,7 +23,7 @@ D-218; its own pull request) has created `public.zella_owner_renewal_checkout(uu
 2. Apply `sql/zella_payment_stop_renewal.sql` at read committed. It gives up after a 2 second lock wait on
    `payment_stop_events` or `subscriptions`, changing nothing; run it again when calls are quiet.
 3. Check: `zella_payment_stop` is `111f117d6e3234b8a24e717a730b7efc`, `zella_payment_stop_notify_due` is
-   `0cf8969129f0ad4877554f10f1918c03`, `zella_payment_stop_state` is `d43eab2108ce50d0392b5a57dc09478d`.
+   `ed2d075206a9c46faa875a6495781c72`, `zella_payment_stop_state` is `d43eab2108ce50d0392b5a57dc09478d`.
 
 Rollback: `sql/rollback/zella_payment_stop_renewal_rollback.sql` (exact; before the R12e, R12d and R12a rollbacks, which
 refuse while it is applied; refuses while `payment_stop_live` is on).
