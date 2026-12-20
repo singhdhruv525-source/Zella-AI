@@ -65,7 +65,7 @@ export function startsWith(i) {
   const mods = Array.isArray(i?.modules) ? i.modules : [];
   const auto = i?.automationDefaults && typeof i.automationDefaults === "object" ? Object.values(i.automationDefaults) : null;
   return [
-    ["Booking", BOOKING_WORDS[i?.bookingModel] ?? null],   // empty: Facts shows the small dash (D-317)
+    ["Booking", BOOKING_WORDS[i?.bookingModel] ?? null],   // empty: IndustryDetail's Facts shows EmptyValue, the small dash (D-317)
     ["Customers are called", t.customers || null],
     ["Team members are called", t.staff_plural || null],
     ["Modules offered", `${mods.filter((m) => m.is_active).length} of ${mods.length}`],

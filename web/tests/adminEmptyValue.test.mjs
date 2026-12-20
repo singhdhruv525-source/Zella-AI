@@ -84,3 +84,11 @@ test("the guard catches each hand typed empty word", () => {
     assert.equal([...s.matchAll(FALLBACK), ...s.matchAll(JSX_TEXT)].length, 0, s);
   }
 });
+
+// CodeAnt on #898: an industry's starting facts leave a missing value empty, so the page's Facts must draw EmptyValue
+test("the industry page's Facts draws the dash for an empty value, never a blank cell", () => {
+  const page = readFileSync(join(SRC, "admin/industries/IndustryDetail.jsx"), "utf8");
+  const facts = page.slice(page.indexOf("function Facts("), page.indexOf("function Head("));
+  assert.match(facts, /v === null \|\| v === undefined \|\| v === "" \? <EmptyValue \/> : v/);
+  assert.match(page, /import \{ EmptyValue, friendlyError \} from "\.\.\/adminOps\.jsx";/);
+});
