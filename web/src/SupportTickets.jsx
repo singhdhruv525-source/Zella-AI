@@ -192,9 +192,14 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
     // one toast whose Undo calls off every change still waiting, so an earlier one never loses its Undo
     ui.toast(pendingToastText(resolve ? "Ticket resolved" : "Ticket assigned to you", store.waiting()), { undo: () => undoAll(store.changes()) });
   }
-  // opening a ticket or the new ticket form shows the top of the page (scrolled up only when it is out of view)
+  // opening a ticket or the new ticket form shows the top of the page (scrolled up only when it is out of view) and
+  // moves focus to that view's heading, so focus isn't lost when the control that opened it goes away
   const top = useRef(null);
-  useEffect(() => { if (selectedId || creating) top.current?.scrollIntoView?.({ block: "nearest" }); }, [selectedId, creating]);
+  useEffect(() => {
+    if (!selectedId && !creating) return;
+    top.current?.scrollIntoView?.({ block: "nearest" });
+    top.current?.querySelector("[data-view-heading]")?.focus({ preventScroll: true });
+  }, [selectedId, creating]);
 
   async function create(event) {
     event.preventDefault();

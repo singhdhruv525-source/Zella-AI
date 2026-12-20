@@ -1,8 +1,9 @@
 // Support access from a ticket (owner, 20 Dec 2026): read only, for 2 hours, for this ticket's business. Call transcripts
 // and customer contact details only; recordings are never opened this way. A reason of 10 to 300 characters and the
 // admin's two step sign in; the business's owners are emailed, every view is recorded, and they can end it
-// (sql/zella_support_access.sql). What the page shows is exactly what zella_support_access_read returns, 50 at a time;
-// a customer's phone number comes masked to its last 4 digits (sql/zella_support_access_mask.sql, owner 20 Dec 2026).
+// (sql/zella_support_access.sql). The page shows what zella_support_access_read returns, 50 at a time;
+// a customer's phone number shows only its last 4 digits: the page masks it (phoneLast4) and so does the database
+// (sql/zella_support_access_mask.sql, owner 20 Dec 2026), so neither depends on the other's release.
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Icon } from "@/Icon";
 import { formatInstant, viewerZone } from "../../lib/time.js";
-import { ACCESS_AREAS, ACCESS_PAGE, TAP, accessRefusal, areaText, grantOpen, reasonProblem } from "./supportWords.js";
+import { ACCESS_AREAS, ACCESS_PAGE, TAP, accessRefusal, areaText, grantOpen, phoneLast4, reasonProblem } from "./supportWords.js";
 import { closeAccess, openAccess, readAccess } from "./io.js";
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
@@ -82,8 +83,8 @@ function AccessStart({ ticket, ticketOpen, ended, onOpened }) {
           <fieldset className="tw:m-0 tw:grid tw:gap-1 tw:border-0 tw:p-0">
             <legend className="tw:mb-1 tw:text-sm tw:font-medium">What you need to see</legend>
             {ACCESS_AREAS.map(([k, words]) => (
-              <Label key={k} className={`${TAP} tw:flex tw:items-center tw:gap-2 tw:font-normal`}>
-                <Checkbox checked={areas.includes(k)} onCheckedChange={(v) => toggle(k, v === true)} /> {words}
+              <Label key={k} htmlFor={`access-area-${ticket.id}-${k}`} className={`${TAP} tw:flex tw:items-center tw:gap-2 tw:font-normal`}>
+                <Checkbox id={`access-area-${ticket.id}-${k}`} checked={areas.includes(k)} onCheckedChange={(v) => toggle(k, v === true)} /> {words}
               </Label>
             ))}
             <span className="tw:text-xs tw:text-muted-foreground">Recordings are never opened this way.</span>
@@ -174,7 +175,7 @@ function AccessViewer({ grant, onEnded }) {
                 <TableBody>{rows.map((r, i) => (
                   <TableRow key={r.customer_id ?? i}>
                     <TableCell className="tw:whitespace-normal">{r.name || "No name"}</TableCell>
-                    <TableCell>{r.phone || "None"}</TableCell>
+                    <TableCell>{phoneLast4(r.phone) || "None"}</TableCell>
                     <TableCell className="tw:whitespace-normal tw:break-all">{r.email || "None"}</TableCell>
                   </TableRow>))}</TableBody>
               </Table>

@@ -3,6 +3,12 @@ export const TAP = "tw:min-h-[var(--zella-tap-min)]";
 
 // A reply to the business waits this long with Undo before it is sent (owner: "Send, with 10 s undo").
 export const REPLY_UNDO_MS = 10000;
+// A phone number as its last 4 digits ("+15550100123" -> "…0123"), the same as zella_admin_mask; an already masked
+// number stays as it is. Support access masks on the page too, so it never depends on the database release (#879).
+export const phoneLast4 = (p) => {
+  const digits = String(p ?? "").replace(/\D/g, "");
+  return digits ? `…${digits.slice(-4)}` : "";
+};
 // the store key of a reply waiting for its Undo window: never a ticket's own key, so a quick Assign or Resolve on the
 // same ticket is never mistaken for it
 export const replyKey = (ticketId) => `reply:${ticketId}`;

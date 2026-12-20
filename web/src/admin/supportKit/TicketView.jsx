@@ -13,7 +13,7 @@ import { Icon } from "@/Icon";
 import { formatDateTime } from "../../ownerFormat";
 import { businessHoursText } from "../../adminAccess";
 import { CATEGORIES, PRIORITIES, STATUSES, categoryText } from "../../supportLabels";
-import { TAP, assigneeText, replyCountdownText, secondsLeft } from "./supportWords.js";
+import { REPLY_UNDO_MS, TAP, assigneeText, replyCountdownText, secondsLeft } from "./supportWords.js";
 import { SupportAccess } from "./SupportAccess.jsx";
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
@@ -54,7 +54,7 @@ export function TicketView({ ticket: t, data, busy, onBack, onOpenBusiness, onUp
         <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-3">
           <Card>
             <CardHeader>
-              <H2>{t.subject}</H2>
+              <CardTitle><h2 tabIndex={-1} data-view-heading className="tw:m-0 tw:text-base tw:font-semibold tw:outline-none">{t.subject}</h2></CardTitle>
               <CardDescription>
                 {[t.business_name, t.category ? categoryText(t.category) : "", `Opened ${formatDateTime(t.created_at)}${t.creator ? ` by ${t.creator}` : ""}`].filter(Boolean).join(". ")}.
               </CardDescription>
@@ -77,9 +77,11 @@ export function TicketView({ ticket: t, data, busy, onBack, onOpenBusiness, onUp
                 </ul>
               ) : <p className="tw:m-0 tw:text-muted-foreground">No replies yet.</p>}
               {pendingReply && (
-                <div role="status" className="tw:whitespace-pre-wrap tw:break-words tw:rounded-[var(--zella-radius-control)] tw:border tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)] tw:p-3">
+                <div className="tw:whitespace-pre-wrap tw:break-words tw:rounded-[var(--zella-radius-control)] tw:border tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)] tw:p-3">
                   <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
-                    <span className="tw:text-xs">{replyCountdownText(secondsLeft(pendingReply.deadline))}</span>
+                    {/* said once to a screen reader; the countdown ticks every second, so it stays out of the live region */}
+                    <span role="status" className="tw:sr-only">{`Your reply sends in ${REPLY_UNDO_MS / 1000} seconds unless you choose Undo.`}</span>
+                    <span className="tw:text-xs" aria-hidden="true">{replyCountdownText(secondsLeft(pendingReply.deadline))}</span>
                     <Button size="sm" variant="outline" className={TAP} onClick={onUndoReply}>Undo</Button>
                   </div>
                   {pendingReply.text}

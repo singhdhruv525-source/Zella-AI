@@ -14,7 +14,7 @@ export function NewTicket({ draft, setDraft, businesses, busy, onSubmit, onCance
   return (
     <Card className="tw:max-w-[720px]">
       <CardHeader>
-        <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">New ticket</h2></CardTitle>
+        <CardTitle><h2 tabIndex={-1} data-view-heading className="tw:m-0 tw:text-base tw:font-semibold tw:outline-none">New ticket</h2></CardTitle>
         <CardDescription>For a business that asked for help by phone or email. The business sees it in its dashboard.</CardDescription>
       </CardHeader>
       <CardContent>

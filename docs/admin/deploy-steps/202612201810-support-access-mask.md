@@ -4,8 +4,9 @@ Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1
 
 `sql/zella_support_access_mask.sql` changes `zella_support_access_read` so a customer's phone number in Customer contact
 details comes back as its last 4 digits (`zella_admin_mask`, for example `…0123`). Names and emails are unchanged, and
-so are call transcripts, the grant checks, the 50 row limit and the audit of every view. The web release shows the
-number as the database returns it, so it works before and after this file.
+so are call transcripts, the grant checks, the 50 row limit and the audit of every view. The web release masks the
+number to its last 4 digits itself as well (`phoneLast4`), so the page never shows a full number, whichever ships first;
+this file makes sure the full number never leaves the database.
 
 1. Before (read only), on 20 Dec 2026: `5cbb085c944643888cf14931070fd6c0`:
    `select md5(pg_get_functiondef('public.zella_support_access_read(uuid,text,integer,integer)'::regprocedure));`
