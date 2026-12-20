@@ -50,7 +50,7 @@ export function KV({ rows }) {
 export function Steps({ steps, label }) {
   return (
     <ol className={K.steps} aria-label={label}>
-      {steps.map((s) => <li key={s.label} className={s.state === "todo" ? "" : s.state}>{s.label}{s.state === "now" ? <span className="tw:sr-only"> (now)</span> : null}</li>)}
+      {steps.map((s) => <li key={s.label} className={s.state === "todo" ? "" : s.state}>{s.label}{s.state === "now" ? <span className="tw:sr-only"> (now)</span> : s.state === "bad" ? <span className="tw:sr-only"> (held)</span> : null}</li>)}
     </ol>
   );
 }

@@ -77,3 +77,17 @@ test("Today's providers card always lists Vapi and Telnyx", async () => {
   assert.deepEqual(todayProviders({ providers: [] }).map((p) => p.provider), ["vapi", "telnyx"]);
   assert.equal(todayProviders({ providers: [{ provider: "telnyx", status: "down" }, { provider: "vapi" }] })[1].status, "down");
 });
+
+test("every rollout step state the data gives has its own look (done green, held red, now outlined)", async () => {
+  const { rolloutSteps } = await import("../src/admin/aiPhone.js");
+  const kit = readFileSync(new URL("../src/admin/aiphone/kit.js", import.meta.url), "utf8");
+  const steps = kit.match(/steps: "([^"]*)"/)[1];
+  const states = new Set(["proposed", "evaluating", "approved", "held", "approved_all"].flatMap((status) =>
+    rolloutSteps({ status, evaluation: { passed: true } }).map((s) => s.state)));
+  for (const st of states) {
+    if (st === "todo") continue;
+    assert.match(steps, new RegExp(`\\[&>li\\.${st}\\]`), `the step pill styles the "${st}" state`);
+  }
+  assert.match(steps, /\[&>li\.ok\]:bg-\[var\(--zella-success-bg\)\]/);
+  assert.match(steps, /\[&>li\.bad\]:bg-\[var\(--zella-danger-bg\)\]/);
+});

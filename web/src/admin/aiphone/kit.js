@@ -52,7 +52,7 @@ export const K = {
   bars: "tw:flex tw:flex-col tw:gap-2",
   brow: "tw:grid tw:grid-cols-[minmax(0,10rem)_1fr_auto] tw:items-center tw:gap-2 tw:text-sm tw:[&_.trk]:h-2 tw:[&_.trk]:overflow-hidden tw:[&_.trk]:rounded-full tw:[&_.trk]:bg-muted tw:[&_.trk>i]:block tw:[&_.trk>i]:h-full tw:[&_.trk>i]:bg-[var(--zella-live)]",
   num: "tw:text-right",
-  steps: "tw:m-0 tw:flex tw:flex-wrap tw:gap-2 tw:p-0 tw:text-xs tw:[&>li]:list-none tw:[&>li]:rounded-full tw:[&>li]:border tw:[&>li]:border-border tw:[&>li]:px-2 tw:[&>li]:py-0.5 tw:[&>li.done]:bg-[var(--zella-success-bg)] tw:[&>li.now]:border-[var(--zella-live)] tw:[&>li.now]:font-semibold",
+  steps: "tw:m-0 tw:flex tw:flex-wrap tw:gap-2 tw:p-0 tw:text-xs tw:[&>li]:list-none tw:[&>li]:rounded-full tw:[&>li]:border tw:[&>li]:border-border tw:[&>li]:px-2 tw:[&>li]:py-0.5 tw:[&>li.ok]:border-[var(--zella-success-border)] tw:[&>li.ok]:bg-[var(--zella-success-bg)] tw:[&>li.bad]:border-[var(--zella-danger-border)] tw:[&>li.bad]:bg-[var(--zella-danger-bg)] tw:[&>li.bad]:font-semibold tw:[&>li.now]:border-[var(--zella-live)] tw:[&>li.now]:font-semibold",
   kv: "tw:m-0 tw:grid tw:gap-2 tw:text-sm tw:sm:grid-cols-2 tw:[&_dt]:text-muted-foreground tw:[&_dd]:m-0",
 };
 
