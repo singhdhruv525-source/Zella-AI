@@ -67,7 +67,11 @@ fi
 # PSW_STATE=20dec: production's state since 20 Dec 2026 (#746): the per-business AI model and the recording opt outs,
 # whose files come later in the deploy order but are on production, applied first; the file must decide both tables
 if [ "${PSW_STATE:-}" = 20dec ]; then
-  for f in zella_recording_per_plan zella_business_ai_model; do
+  # each only while its table is missing: since 20 Dec 2026 both are in sql/MANIFEST (applied on production), so the base
+  # already has them and running either again is rightly refused by its own version guard
+  for ft in zella_recording_per_plan:call_recording_optouts zella_business_ai_model:business_ai_models; do
+    f=${ft%%:*}; t=${ft#*:}
+    [ "$(q "select to_regclass('public.$t') is null")" = t ] || continue
     "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 20dec: $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
   done
   [ "$(q "select count(*) from unnest(array['business_messaging_profiles','texting_registration_details','business_ai_models','call_recording_optouts']) t where to_regclass('public.' || t) is not null")" = 4 ] \
