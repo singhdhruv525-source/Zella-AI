@@ -18,10 +18,9 @@ import NumbersView from "./NumbersView";
 import ReceptionistsView from "./ReceptionistsView";
 import CallsView from "./CallsView";
 import QualityView from "./QualityView";
-import ProvidersView from "./ProvidersView";
 import SwitchesView from "./SwitchesView";
 
-const VIEW = { today: TodayView, numbers: NumbersView, receptionists: ReceptionistsView, calls: CallsView, quality: QualityView, providers: ProvidersView, switches: SwitchesView };
+const VIEW = { today: TodayView, numbers: NumbersView, receptionists: ReceptionistsView, calls: CallsView, quality: QualityView, switches: SwitchesView };
 
 export default function AiPhonePage({ me, sub, itemId, onOpenBusiness }) {
   const view = viewOf(sub);
