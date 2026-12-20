@@ -570,10 +570,18 @@ flow and its double charge guards:
 4. The same amount is queued as a credit on the Stripe customer's balance (`renewal_credit`, its own key), so the
    `send_invoice` renewal invoice Stripe issues for that period is settled from the credit: nothing is charged twice and it
    can't go past due and restart a stop.
-Open (part 2): billing-api's actions (read, start and send the PaymentIntent now, hand the browser its client secret,
-status), a plan or interval change inside the checkout (the Stripe price changed at the renewal moment), add-ons, the
-invoice.paid handler confirming a credit settled invoice posts no cash again, checking in Stripe's test mode that a credit
-settled `send_invoice` invoice is marked paid at once, scheduling the renewal link, and the CRM screen.
+**Part 2 (20 Dec 2026; `sql/zella_renewal_checkout_part2.sql` and billing-api, built, not applied or deployed):**
+billing-api's `renewal_checkout` (what is open and offered), `renewal_checkout_start` (the database prices the choice and
+queues one PaymentIntent; billing-api sends it now and checks it is this checkout's, this business's, its customer's and
+its amount, in the key's mode, before the browser gets the client secret) and `renewal_checkout_status` (paid only once
+Stripe's payment is applied); the renewal link's pg_cron job `zella_renewal_link`, created switched off. A Stripe
+renewal invoice settled from the customer credit posts no cash twice: production's `zella_stripe_on_invoice_paid`
+(`2c91b24c…`) records a payment and posts cash only from `amount_paid`, which is 0 for an invoice paid from the
+customer's balance (read 20 Dec 2026; no change needed; not run end to end against Stripe).
+Still open: a plan or interval change and add-ons inside the checkout (needs the Stripe subscription's price changed
+at the renewal moment through the plan change path's subscription schedule, and each add-on's grant), checking in
+Stripe's test mode that a credit settled `send_invoice` invoice is marked paid at once, and the CRM screen (with the CRM
+rebuild).
 
 ### 6.4 Packs and auto-reload, race-free (`REQ-BIL-23`)
 
