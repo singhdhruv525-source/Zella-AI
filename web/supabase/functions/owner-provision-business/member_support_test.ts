@@ -49,6 +49,8 @@ function world(members: { user_id: string; role: string; status: string }[], rac
       if (!m) return reply(null, "NOT_MEMBER");
       if (m.status !== a.p_expected) return reply(null, "STALE");
       if (a.p_status === "suspended" && m.role === "owner" && !st.members.some((x) => x !== m && x.role === "owner" && x.status === "active")) return reply(null, "LAST_OWNER");
+      // sql/zella_one_active_owner.sql: a second active owner is refused when the transaction commits
+      if (a.p_status === "active" && m.role === "owner" && st.members.some((x) => x !== m && x.role === "owner" && x.status === "active")) return reply(null, "ONE_OWNER_ONLY: a business has one active owner");
       const before = m.status; m.status = a.p_status;
       return reply({ role: m.role, before });
     },
@@ -87,4 +89,11 @@ Deno.test("member_set_status: refuses a short reason, the last owner, another bu
   const blind = world([OWNER, STAFF]);
   await assertRejects(() => detailHandlers(blind.client, { businessId: BIZ, userId: "s1", status: "suspended", reason: REASON }, kit, "admin-1").handlers.member_set_status(), InputError);
   assertEquals(blind.st.calls.length, 0);
+});
+
+Deno.test("member_set_status: bringing back a suspended owner while another owner is active is refused in words (ONE_OWNER_ONLY)", async () => {
+  const w = world([OWNER, { user_id: "o9", role: "owner", status: "suspended" }]);
+  const e = await assertRejects(() => setStatus(w, "o9", "active"), InputError, "one active owner") as InputError;
+  assertEquals(e.status, 409);
+  assertEquals(w.st.members[1].status, "suspended");
 });

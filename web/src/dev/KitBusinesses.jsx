@@ -8,14 +8,14 @@ import { Icon } from "@/Icon";
 
 const ROWS = [
   ["Example Law Office", "owner@lawoffice.example.com", "Legal", "No plan", "Draft", "No calls yet", "Dec 13, 2026"],
-  ["Example Pipe Pros", "owner@pipepros.example.com", "Plumbing", "Starter", "Live", "No calls yet", "Dec 13, 2026"],
+  ["Example Pipe Pros", "owner@pipepros.example.com", "Plumbing", "Nova", "Live", "3 hours ago", "Dec 13, 2026"],
   ["Example Bistro", "owner@bistro.example.com", "Restaurant", "No plan", "Draft", "No calls yet", "Dec 13, 2026"],
-  ["Example Smile Dental", "owner@smile.example.com", "Dental", "Growth", "Live", "No calls yet", "Dec 12, 2026"],
-  ["Example Dental Studio", "owner@studio.example.com", "Dental", "Starter", "Live", "No calls yet", "Dec 12, 2026"],
+  ["Example Smile Dental", "owner@smile.example.com", "Dental", "Nova", "Live", "No calls yet", "Dec 12, 2026"],
+  ["Example Dental Studio", "owner@studio.example.com", "Dental", "Core", "Live", "No calls yet", "Dec 12, 2026"],
   ["Example Plumbing Co", "owner@plumbingco.example.com", "Plumbing", "No plan", "Draft", "No calls yet", "Dec 11, 2026"],
   ["Example Fitness Club", "owner@fitness.example.com", "Fitness", "No plan", "Draft", "No calls yet", "Dec 11, 2026"],
-  ["Example HVAC Pros", "owner@hvac.example.com", "HVAC", "Starter", "Live", "No calls yet", "Dec 10, 2026"],
-  ["Example Salon", "owner@salon.example.com", "Beauty & Salon", "Growth", "Live", "No calls yet", "Dec 10, 2026"],
+  ["Example HVAC Pros", "owner@hvac.example.com", "HVAC", "Core", "Live", "No calls yet", "Dec 10, 2026"],
+  ["Example Salon", "owner@salon.example.com", "Beauty & Salon", "Nova", "Live", "No calls yet", "Dec 10, 2026"],
 ];
 
 const initials = (n) => n.replace(/^Example /, "").split(" ").slice(0, 2).map((w) => w[0]).join("");

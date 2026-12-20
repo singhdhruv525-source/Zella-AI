@@ -20,7 +20,7 @@ test("AI and phone: Settings keeps only the provider keys, the rest opens the AI
   assert.equal(movedTo("ai", "providers"), "/ai-phone/receptionists");
   assert.equal(movedTo("ai", "testing"), "/ai-phone/quality");
   assert.equal(movedTo("voice", "numbers"), "/ai-phone/numbers");
-  assert.equal(movedTo("voice", "costs"), "/ai-phone/providers");
+  assert.equal(movedTo("voice", "costs"), "/providers/vapi");
   assert.equal(movedTo("voice", null), "/ai-phone");
   assert.equal(movedTo("voice", "anything"), "/ai-phone");
   const ai = settings.slice(settings.indexOf('key: "ai"'), settings.indexOf("] },", settings.indexOf('key: "ai"')));

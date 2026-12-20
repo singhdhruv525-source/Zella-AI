@@ -14,7 +14,7 @@ test("the header shows the industry's icon in the shared palette (D-283), and Li
   // Live (the success badge) only for an honest Live (statusOf: every check done and the AI receptionist answering)
   assert.match(src("business/header.js"), /const TONE = \{ live: "success"/);
   // the vital tiles became the Overview's stat cards, and Manage sits in the header's more menu
-  assert.match(src("business/OverviewTab.jsx"), /liveTiles\(data\) : setupTiles\(data\)/);
+  assert.match(src("business/OverviewTab.jsx"), /liveTiles\(data, calls30\) : setupTiles\(data\)/);
   assert.match(d, /const menu = \[\{ key: "refresh"[^\n]*\.\.\.manageItems\];/);
 });
 
@@ -41,7 +41,9 @@ test("the business page reads the same go live checks as the desk's preview, in 
   assert.match(d, /emailsOffOpen, setEmailsOffOpen, checks, phase: view\.phase,/);
   const ov = src("business/OverviewTab.jsx");
   assert.match(ov, /<ReadyCard data=\{data\} checks=\{checks\} \/>/);
-  assert.match(ov, /firstChecks\(rows\)\.map/);
+  // the Ready list leads with what a person does first, worded as its step (owner-approved density, 13 Dec 2026)
+  assert.match(ov, /readyFirst\(rows\)\.map/);
+  assert.match(ov, /const ordered = readyChecks\(rows\);/);
   // See all opens the full Go live readiness list
   assert.match(ov, /<GoLiveReadinessCard readiness=\{data\.readiness\} activation=\{data\.activation\} \/>/);
 });
