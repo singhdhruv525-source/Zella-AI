@@ -1,0 +1,3 @@
+# Zella Voice's own setup test line and the saved Telnyx key's id learned from it (owner, 14 Dec 2026). New settings and
+# functions only.
+sql: sql/zella_test_line.sql

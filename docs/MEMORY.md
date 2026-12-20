@@ -681,6 +681,112 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 ## 5. Decisions
 
+- **Dedicated receptionist, step 3 part 5: `assistant-sync` is event-based, with a 15-minute safety sweep (owner
+  direction, 9 Dec 2026):** built, not applied (`sql/zella_assistant_sync_wake.sql`). Marking a business wanted or
+  dirty calls the function once per debounced moment (the `zella_kick_platform_emails` pattern: a database event ->
+  `net.http_post`, the secret in Vault), with `not_before` = the row's debounced time (60 s, 10 s for a publish); the
+  function answers 202 and runs then in the background. A burst of edits keeps one time, so one call (a wake log,
+  `assistant_sync_wakes`, dedupes). The timer is only a safety net (every 15 minutes; orphans daily), counts due rows
+  through indexes and makes no HTTP call when nothing is due. Both jobs are created switched off and nothing is
+  called until `assistant_sync_url` is set. Tests: 33 checks with the test server's recording `net.http_post` (one
+  wake after a mark, one for a burst of 5, zero calls when nothing is due) and 3 Deno tests. Open: confirm the edge
+  runtime keeps a background task alive for up to 70 s (`EdgeRuntime.waitUntil`). Lesson: in PL/pgSQL a literal
+  `'...'::regprocedure` is folded when the statement is planned, so guard a function that may not exist with
+  `to_regprocedure(...)`, not a cast.
+
+- **Dedicated receptionist, step 3 part 4: outgoing calls on the business's own assistant and number (D-276 spec
+  §5.4, Q5):** built, not applied (`sql/zella_dedicated_receptionist_outbound.sql`, n8n `call-plan.js`). New
+  `zella_call_config(business, preferred_number)`: switch off or outside the pilot = today's config exactly; else the
+  business's own saved assistant (only active, in sync and holding the current settings; a mismatch marks it dirty),
+  the number the original call came in on (else its oldest active one; never paused) and the saved prompt's
+  variables. The claims (production's `6389cceb` and `b5cfa7ee`, archived) never hand out a held item: a callback is
+  released with the reason for 15 minutes, a task put back 15 minutes, no attempt used either way. The Plan adds the
+  call's own variables and `zella_direction: 'outbound'`, and refuses a dedicated item missing either id. Open for the
+  owner: the saved prompt has no "If this is an outgoing call" section yet (a prompt change, `AI-15`), so the switch
+  must not be on with `calls_live` on until it passes the evaluation set (spec §7.3 step 10).
+
+- **Dedicated receptionist, step 3 part 3: `provider-deletions` learns assistants (D-276 spec §3.5):** built, not
+  deployed. For `object_kind = 'assistant'` it reads the assistant first and asks
+  `zella_provider_deletion_assistant_check` (#766) before `DELETE /assistant/{id}`: another business's metadata, or none,
+  is `not_ours` (recorded as failed `not_ours`, one urgent alert, nothing deleted; production's
+  `zella_provider_deletion_result` is unchanged, so it retries with back-off and dead-letters after 10 like any
+  failure); a 404 on the read is `not_found`; a check that can't be asked is `dispatch_failed` (502), never a pass.
+  Calls are unchanged. Tested with fakes only: 16 Deno tests, and the function's `runOnce` against the real deletion
+  queue on the isolated copy (a closed business's assistant deleted and its row marked `deleted`; B's id carrying A's
+  metadata never deleted).
+
+- **Dedicated receptionist, step 3 part 2: the `assistant-sync` worker (D-276 spec §3.2 to §3.7, §6.5, §8.3):** built,
+  not deployed; its SQL (`sql/zella_assistant_sync_worker.sql`) built, not applied. The worker claims, asks the
+  database to let each request go, sends (create `POST`, whole-payload `PATCH`, verify `GET`, a lost create reconciled
+  by listing assistants made since the claim and matching both the create key and the business) and reports one
+  outcome per claim, never Vapi's body. Echo hash: Vapi's answer projected onto exactly the paths sent, keys sorted,
+  SHA-256 (not md5: it is only compared with the worker's own hashes, and Web Crypto has no md5), so Vapi's defaults
+  are not drift. The verify envelope now carries the payload Vapi was sent (`zella_assistant_sync_claim`, one exact text
+  change, archived). The daily orphan sweep lists every assistant and hands those with Zella Voice metadata to
+  `zella_assistant_queue_orphans` (reason `orphan`; an id any row holds, a create still being reconciled, anything
+  under an hour old and anything already queued are kept; nothing while the switch is off).
+  `zella_provider_deletion_assistant_check` is for `provider-deletions` (next part). Tests: 16 Deno unit tests (an
+  injected fake Vapi and a local fake server through `VAPI_API_BASE`) and 14 end-to-end cases of the worker against the
+  real queue on the isolated copy (every §8.3 row). It is woken by events, with a 15-minute safety sweep (step 3 part 5). Open:
+  `metadata.zella_env` (spec §3.2) isn't in the payload yet, so staging and production must keep separate Vapi
+  organisations (`VEN-2`).
+
+- **Dedicated receptionist, step 3 part 1: `voice-rules` learns the saved answer (D-276 spec §5.1, §8.2):** built,
+  not deployed. A `served` answer from `zella_assistant_for_call` with a uuid `assistant_id` and an object of string
+  `variables` (Liquid-safe names, at most 20, each at most 20,000 characters) becomes
+  `{ assistantId, assistantOverrides: { variableValues } }`; it is checked in `logic_test.ts` against a literal of the
+  SDK's `ServerMessageResponseAssistantRequest` (`@vapi-ai/server-sdk` 3.0.0, `deno check`). Anything malformed gets the
+  spoken refusal, never the standby or another assistant; the standby branch (`ok: false`, `fallback_assistant_id`)
+  is unchanged and kept apart. Deploying it changes nothing while `dedicated_receptionist_live` is off (the database
+  never gives a saved answer then); the deploy is the owner's step 3 (`REL-7`).
+
+- **Dedicated receptionist, step 2c part 3: calls use the saved assistant (D-276 spec §5.1, §5.2):** built, not
+  applied (`sql/zella_dedicated_receptionist_calls.sql`). `zella_assistant_for_call` answers with the business's saved
+  id and that call's variables only when the switch is on, the business is in the pilot, its row is active and in sync
+  and the synced hash is the current one; otherwise today's per-call answer, unchanged, recorded `built`. The daily
+  update gap of part 2 is closed: the desired hash is md5 of the stable assistant, with the closures window and the live
+  notices moved into Liquid variables exactly where they were (the rendered prompt equals today's, also on production's
+  prompt with the payment rule last), so the same settings hash the same on every date (tested today and tomorrow by moving the
+  closures' clock, in a rolled-back transaction). Business text sits in `{% raw %}` blocks (`SEC-21`). The switch still waits for step 3
+  (`voice-rules` must learn the saved answer) and the evaluation set (`AI-15`). Lesson: production's prompt has moved on
+  from `sql/MANIFEST` (b1's payment rule, b3's local-date closures, card 10's `zella_assistant_for_call` `c53f11fc`, not
+  `03ee44c3`): a template built from this branch's MANIFEST is stale. Build the base from the deploy record plus the 98
+  files of the 9 Dec deploy (fingerprint 256 / 6530 / 5020a1bb) and pin against that.
+
+- **Dedicated receptionist, step 2c part 2: the sync queue (D-276 spec §3):** built, not applied
+  (`sql/zella_assistant_sync_queue.sql`). The database owns the work (`ARC-4`): mark wanted and dirty (from publish,
+  knowledge and the sweep), claim (one in flight per business, `SKIP LOCKED`, the platform rate), dispatch (`dry_run`
+  while the switch is off) and result (the §3.6 table, reconcile, drift, back-off, dead letter), plus close, freeze and
+  purge handling through `provider_deletions`. Triggers rather than replaced functions, so the rollback is a drop. Known
+  until part 3: the desired hash is md5 of the whole assistant, which holds today's date, so with the switch on every
+  saved assistant would update once a day; part 3 moves the per-call parts into variables. **Do not turn the switch on
+  until part 3 is applied** (coordinator, 9 Dec 2026). Lesson: a test of the queue
+  must release every envelope it doesn't use, or the claim check (`business_assistants_claim_check`) blocks later
+  updates.
+
+- **Dedicated receptionist, step 2c part 1: the saved receptionist records and the switch (D-276 spec §4, §7.2):**
+  built, not applied (`sql/zella_dedicated_receptionist.sql`). Server-only `business_assistants` and
+  `business_assistant_events`; `dedicated_receptionist_live` off, an empty pilot scope, 30 Vapi requests a minute; only a
+  Zella Voice owner changes the scope (audited); admins read codes and the id's last 6 characters. Nothing writes the
+  tables until the queue file (part 2), and nothing on a call reads them until the routing file (part 3).
+  `live_switch_catalog` is in production (`sql/zella_live_switches.sql`, applied 9 Dec 2026), so the first apply lists
+  the switch; on a fresh database without that table the row is skipped. Events are append only: an update, delete or
+  truncate is refused for every role; only a business purge's cascade removes them.
+
+- **Dedicated receptionist, knowledge cap (owner, 9 Dec 2026, D-276 §5.6; C-1 to C-3 "Accept all (Recommended)"):**
+  built, not applied (`sql/zella_knowledge_cap.sql`, REQ-KNW-08). Its own trigger, not a change to
+  `zella_knowledge_guard`. It also stops staff approving answers: the owner decided "Owner/admin/manager only" (9 Dec 2026, recorded under
+  D-276); staff draft and suggest, the Knowledge base page offers them no approval (`web/src/knowledgeRoles.js`, tested),
+  a viewer reads. Production lets any non-viewer member approve until this is applied. The cap takes effect once this file is applied: the price list v11 is in production (applied 9 Dec 2026 with `zella_pricing_versions.sql`, migrations `zella_max_b2_part2` and `zella_max_b2_part3`).
+
+- **Dedicated receptionist, step 1: the AI evaluation runner (owner, 9 Dec 2026, D-276 Q10 "build the runner first";
+  `AI-15`, `AI-16`):** built, not applied. `sql/zella_ai_eval_runner.sql` and the harness
+  `web/supabase/functions/_shared/eval-harness.js` run a business's test questions against the real assistant payload
+  and tool path with a stand-in model and ten rule checks, and store the run in `ai_eval_runs` (`mode = 'harness'`),
+  pinned to the hash a served call records. No provider call. Lesson: a stand-in model proves the instructions and the
+  tool path, never a real model's behaviour; say which one a result came from. Not wired to the AI model gate or the
+  rollout yet (both still `NEEDS_PASSING_EVAL`). Plan: `docs/superpowers/plans/2026-12-09-dedicated-receptionist.md`.
+
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
@@ -953,6 +1059,23 @@ most often needed:
   Custom, base, pro and no plan keep today's $100,000 until an owner sets one. Saved limits above the maximum are not
   rewritten (`DB-5`); the screen asks for a lower one; the proposal for them is in `docs/admin/DEPLOY_ORDER.md`. Built
   in `sql/zella_auto_reload_cap_max.sql` (branch `claude/auto-reload-cap-from-plan`), not applied.
+  **Superseded for the cap by D-277 (9 Dec 2026), below.**
+- **Plan limits v1 against price list v11 (owner, 9 Dec 2026, D-277):** the owner keeps v11 for Apex ($1,099, $10,990,
+  1,750 minutes), rollover (minutes only, every plan, 40 / 120 / 350), Nova's single automations (D-69) and the Custom
+  threshold, and changes two things, "3,6 update it no limit": (3) no limit on minute packs or pack minutes on Nova and
+  Apex (Core keeps 2 packs, 500 minutes), built as the price list v12 (`sql/zella_pricing_v12.sql`, v11 with that change
+  and, since 15 Dec 2026, D-313's two way AI texting add-on, published as current); (6) the business owner raises their own monthly spend cap with no maximum ("Owner
+  raises, no maximum"), starting at the plan's default ($100 / $300 / $600), with the warning "Charges above your plan
+  are billed up to this amount each month.", audited with who, old and new; a Zella Voice owner keeps the ability; the
+  $100,000 and $1,000,000 platform maximums are gone (`sql/zella_spend_cap_owner.sql`; Settings, Billing and
+  subscription, Spend cap). Both built, not applied; each needs its own approval (`docs/admin/DEPLOY_ORDER.md`, "Plan
+  limits v12 and the owner's spend cap"). The auto reload cap maximum is the spend cap D-106 made, not a separate
+  concept, so it is what changed. Not done: the pay as you go limit (REQ-BIL-32) still isn't checked against the cap.
+  Pay as you go charging isn't built, so today only auto reload charges above the plan, and it stops at the cap; the
+  cap check of REQ-BIL-32 must be built before pay as you go is switched on, or the warning stops being true (CodeAnt on #758),
+  and the owner's pack purchase and the admin grant still have no monthly pack limit (only the setup add-on check does).
+  Lesson: a test copy of production after a large deploy is built fastest as main's manifest plus the deploy's own file
+  list in order (`BASE=` in the two new suites).
 - **Round 6 (owner, 4 Dec 2026):** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after
   30 days' notice at any time, no hold (D-47; replaces round 4's "no hold" for plans). Costs and profit, everywhere,
   only for the two Zella Voice owners, never delegated approvers (closes D-72); implemented on
@@ -1055,8 +1178,10 @@ most often needed:
   client refuses Core; the server does not yet enforce it on other clients, so production is unchanged.
 - **Web CRM by plan (owner, 4 Dec 2026; closes D-77; history, replaced by the entry above):** as first decided, the web
   CRM dashboard was only for Apex and Custom, with Core and Nova app only. Since D-278 (10 Dec 2026) Nova has the web CRM
-  too, and the server block is not built yet: it comes with the app (D-307 option 2, D-316); today the server decides and
-  the web client refuses Core (`UX-3`, `NN-6`). On a computer the invite link finishes setup on the web, then Nova, Apex
+  too, and the server block is not built yet: it comes with the app (D-307 option 2, D-316). Once
+  `sql/zella_web_crm_gate.sql` is applied (built, not applied) the server decides and the web client refuses Core
+  (`UX-3`, `NN-6`); until then `zella_web_crm` doesn't exist, the web client opens the CRM as before, and a Core business
+  is not refused. On a computer the invite link finishes setup on the web, then Nova, Apex
   and Custom land on the web dashboard and Core is pointed to the app. On a downgrade to Core the web CRM closes at the
   next page load once the Core version takes effect (D-78, decided by D-315 point 4); what the business is told before
   then is still open; data stays.
@@ -1107,6 +1232,20 @@ most often needed:
   `id` that isn't text with a 400 (8 Dec 2026, CodeAnt on #607). The lock test waits on the exact per-business lock, not any advisory lock: the number's own lock
   (`zella_number_assign_guard`) comes first, so the old wait could let the second add start too soon (8 Dec 2026,
   CodeAnt nitpicks). The numbers page is AI and phone's Numbers view; Voice & numbers is gone (AP1).
+- **D-276, a dedicated receptionist for every business (owner, 9 Dec 2026, "Own saved assistant"; design only, nothing
+  built):** each business gets its own permanent Vapi assistant, created when it is ready to go live, used for its
+  incoming and outgoing calls on its own number, updated automatically on publish, removed when the business is closed;
+  and each business keeps its own knowledge base. Supersedes D-205 (G-45). The design is
+  `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md`: keep `assistant-request` and answer with the
+  business's saved assistant id while it matches current settings (else today's per-call build), a database-owned sync
+  queue and a new server-only `assistant-sync` worker, deletions through `provider_deletions`, drift found and repaired,
+  knowledge read live through `search_knowledge`, all behind a new switch `dedicated_receptionist_live` (off). The owner
+  accepted all twelve recommendations on 9 Dec 2026 ("Accept all recommended"). Also added the same day: the
+  knowledge base is capped per plan (`knowledge_words`, not enforced anywhere today; spec §5.6). The owner then
+  answered "Accept all (Recommended)" on the knowledge cap (C-1: Custom with no contract value gets 50,000 plus an admin
+  alert; C-2: title, question and answer count; C-3: Settings services, hours and prices don't) and on the new `AI-10` and
+  REQ-VOX-ISO-02 wording, now in the rulebook and ARCHITECTURE §6.7 (both say it isn't built yet). What is live is unchanged: calls still get the
+  per-call build, and outgoing calls still use the shared assistant and number while `calls_live` is off.
 - **D-272, a number move to a business closed after approval (owner, 9 Dec 2026, "Cancel move, alert admin"; built, not
   applied):** `zella_number_move_complete` checked only the business the number leaves, so a business canceled or
   suspended during the 24 hour hold still received the number, paused, where nothing answers it (CodeAnt nitpick on
@@ -2028,7 +2167,8 @@ most often needed:
   its audit history survives; lane B keeps it CASCADE until then), and the whole business export (B8, B9)
   for the offer. Refused while it has payment or billing records: how long those are kept after deletion is an owner
   and legal decision not taken. Provider copies: numbers must be released first; deleting Vapi assistants or call
-  recordings at Vapi isn't built.
+  recordings at Vapi isn't built. (9 Dec 2026, D-276: `sql/zella_provider_deletions_assistant.sql`, built, not applied,
+  lets the deletion queue hold `object_kind = 'assistant'` and reason `orphan`; no worker sends one yet.)
 - **CodeRabbit review routine (owner, 17 Nov 2026; replaced 5 Dec 2026 by CodeAnt AI, D-122):** CodeRabbit reviews a PR in full once, when it opens. Later
   pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
   request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.

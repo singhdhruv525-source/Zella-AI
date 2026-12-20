@@ -13,7 +13,7 @@
 // The admin dashboard's top level pages (the paths in NAVIGATION, OwnerDashboard.jsx). A signed out admin who opens a
 // saved address for one of them gets the sign in, then that page. The test checks this list against NAVIGATION.
 export const ADMIN_PAGES = ["businesses", "verification", "industries", "modules", "plans", "offers", "ai-phone",
-  "messaging", "operations", "automations", "integrations", "support", "security-abuse", "users", "audit-logs", "settings"];
+  "messaging", "providers", "operations", "automations", "integrations", "support", "security-abuse", "users", "audit-logs", "settings"];
 // Old addresses the dashboard still opens and sends on (AI receptionists and Voice and numbers, now AI and phone: AP1).
 export const LEGACY_ADMIN_PAGES = ["agents", "voice"];
 
