@@ -6,7 +6,7 @@ import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad
 import { ATTEMPT_LABEL, CB_CLOSED, CB_REASON, CB_STATUS, NewCallbackModal, PRIORITY_TONE, when } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { usePhoneUi } from "./navigation/phoneContext";
-import { loadPaymentStop, paymentStopStatus } from "./paymentStop";
+import { loadPaymentStop, pausedForPayment, paymentStopStatus } from "./paymentStop";
 import { Skeleton, SwipeRow } from "./navigation/PhoneNav";
 
 /* The callback work queue: what is due now, what is coming, what slipped, and
@@ -109,6 +109,8 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
   }
 
   const [label, tone] = paymentStopStatus(cb, stop) ?? CB_STATUS[cb.status] ?? [cb.status, ""];
+  // paused for payment: it goes to a person, so never "will call" or "retries" beside it (CodeAnt on #887)
+  const paused = pausedForPayment(cb, stop);
   return (
     <Modal wide title={personName(person) ?? cb.contact_number ?? "Callback"} onClose={onClose} busy={busy}
       description={`${CB_REASON[cb.reason] ?? "Call back"}, ${closed ? `closed ${timeAgo(cb.completed_at ?? cb.updated_at)}` : `due ${when(cb.due_at, tz)}`}`}>
@@ -119,8 +121,8 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
           <Pill tone={tone}>{label}</Pill>
           {cb.priority !== "normal" && <Pill tone={PRIORITY_TONE[cb.priority]}>{cb.priority === "urgent" ? "Urgent" : "High priority"}</Pill>}
           <Pill>{cb.attempts} of {cb.max_attempts} tries</Pill>
-          {cb.status === "retry_scheduled" && <Pill tone="info">Zella Voice retries {when(cb.due_at, tz)}</Pill>}
-          {cb.auto_call && !closed && <Pill tone="info">Your AI receptionist will call</Pill>}
+          {!paused && cb.status === "retry_scheduled" && <Pill tone="info">Zella Voice retries {when(cb.due_at, tz)}</Pill>}
+          {!paused && cb.auto_call && !closed && <Pill tone="info">Your AI receptionist will call</Pill>}
           {cb.contact_number && !blocked && <a className="ba-btn sm" href={`tel:${cb.contact_number}`}><Icon name="call" size="sm" />{cb.contact_number}</a>}
           {person && <button type="button" className="ba-btn sm" onClick={() => { onClose(); onOpenPerson(person.id); }}>Open profile</button>}
         </div>
