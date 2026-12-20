@@ -1,5 +1,6 @@
--- Zella Voice, TEST BUILD ONLY (tests/lib/build_live.sh): production's exact text of 11 functions.
--- Production holds these with their comments removed (same logic, checked 12 Dec 2026: removing the comments from the
+-- Zella Voice, TEST BUILD ONLY (tests/lib/build_live.sh): production's exact text of 11 functions (comments removed)
+-- (zella_admin_scheduler_health's copying slip was put back by zella_scheduler_health_fix, applied 15 Dec 2026).
+-- Production holds the 11 with their comments removed (same logic, checked 12 Dec 2026: removing the comments from the
 -- repository's text gives production's md5 exactly). sql/live/fingerprint.sql ignores comments, so the build matched the
 -- fingerprint without this, but files whose version guard checks an exact md5 (04c, zella_business_clock) passed here
 -- and would refuse in production. Each block swaps in production's text only when the function is exactly the

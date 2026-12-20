@@ -18,11 +18,16 @@
 #   ZWAIT_SCRATCH=<folder> tests/waiting_emails/run.sh       (template ZPG_TEMPLATE, default zwait_live)
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zwait_live}
+# production now (deploy queue repair, 15 Dec 2026): most of these files are in production since; the pending files
+# before the first of them still pending come in deploy order (tests/lib/pending_until.sh). sql/zella_email_emergency_ack.sql
+# is in production since 15 Dec 2026 (deploy batch 2), so it is no longer the one to stop before (CodeAnt on #847)
+export LOC_BASE=now
 . "$(dirname "$0")/../locations/lib.sh"
 SCR=${ZWAIT_SCRATCH:-$(mktemp -d)}; mkdir -p "$SCR"
 AIPHONE=e5720ad8d79e6ae3b57f95af54bc169c970d9ef6
 MANAGE=ed54cc14bf7428cd7ba7e17e4fc07def6343e6de; INDUSTRIES=6a39a09d627a0fa10d2a4e7f6ac6d90194bad4f0
-src() { # commit file: the source branch's migration, from git into the scratch folder, then applied
+src() { # commit file: the source branch's migration, from git into the scratch folder, then applied (not when production has it)
+  in_production "$2" && return 0
   git -C "$REPO" show "$1:sql/$2.sql" > "$SCR/$2.sql" 2> /dev/null || { bad "can't read sql/$2.sql at ${1:0:8} (git fetch origin first)"; loc_done; exit 1; }
   "${P[@]}" -f "$SCR/$2.sql" > /dev/null 2>&1 || { bad "source $2: $("${P[@]}" -f "$SCR/$2.sql" 2>&1 | grep -m1 ERROR)"; loc_done; exit 1; }
 }
@@ -37,25 +42,49 @@ for b in "$BA" "$BB" "$BC"; do plan "$b" apex 3 > /dev/null; done
 member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null; member "$BA" "${U}04" staff > /dev/null; member "$BA" "${U}05" viewer > /dev/null
 member "$BB" "${U}06" owner > /dev/null; member "$BB" "${U}11" admin > /dev/null
 member "$BC" "${U}12" owner > /dev/null; member "$BC" "${U}13" admin > /dev/null
-for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_email_must; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
-srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
-
+for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_email_must; do
+  in_production $f || { bad "needs $f, which is not in production (sql/MANIFEST)"; loc_done; exit 1; }; done
 FILES=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
   zella_texting_pause zella_email_texting_pause zella_support_access zella_ownership_transfer)
 SOURCED=(zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines
   zella_texting_pause zella_email_texting_pause)
+ZW_ORDER=$(node "$REPO/scripts/deploy_order.mjs") || { bad "scripts/deploy_order.mjs failed"; loc_done; exit 1; }
+# FILES is set above: under set -u an unset list fails only inside the process substitution, so grep would match
+# nothing and the pending files would be skipped (CodeAnt on #847, 16 Dec 2026)
+ZW_FIRST=$(awk '$2 !~ /^skip:/ {print $1}' <<< "$ZW_ORDER" | grep -m1 -xF -f <(printf '%s\n' "${FILES[@]}"))
+if [ -n "$ZW_FIRST" ]; then
+  "$REPO/tests/lib/pending_until.sh" "$DB" "$ZW_FIRST" || { bad "the pending files before $ZW_FIRST"; loc_done; exit 1; }
+fi
+srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
+
 # ---- without its source each file refuses clearly and changes nothing (DB-3)
 S0=$(snapshot); refused=0
+# (a file whose source production already has can't be tried without it: those are left out, and counted)
+nsrc=0
 for M in "${SOURCED[@]}"; do
+  case $M in zella_email_emergency_ack) need=zella_emergency_ack;; zella_email_number_moves) need=zella_number_moves;; zella_email_texting_registration) need=zella_texting_registration;;
+    zella_email_read_only) need=zella_billing_read_only;; zella_email_industry_updates|zella_email_safety_lines) need=zella_admin_industries;; *) need=zella_texting_pause;; esac
+  if in_production $need || in_production $M; then continue; fi
+  nsrc=$((nsrc + 1))
   apply $M; e=$(apply_err $M); if grep -q VERSION_MISMATCH <<< "$e" && [ "$(snapshot)" = "$S0" ]; then refused=$((refused + 1)); else bad "$M without its source: $e"; fi
 done
-[ "$refused" = ${#SOURCED[@]} ] && ok "each of the ${#SOURCED[@]} files that need another branch refuses with VERSION_MISMATCH before its source migration, and changes nothing" || true
+[ "$refused" = $nsrc ] && [ $nsrc -gt 0 ] && ok "each of the $nsrc files whose source production doesn't have refuses with VERSION_MISMATCH before its source migration, and changes nothing" || true
 
 # ---- the sources, in the order recorded in docs/BUSINESS_EMAILS.md
-src $AIPHONE zella_emergency_ack; src $AIPHONE zella_number_moves; apply zella_texting_registration || { bad "source zella_texting_registration: $(apply_err zella_texting_registration)"; loc_done; exit 1; }; src $MANAGE zella_billing_read_only
+src $AIPHONE zella_emergency_ack; src $AIPHONE zella_number_moves; { in_production zella_texting_registration || apply zella_texting_registration; } || { bad "source zella_texting_registration: $(apply_err zella_texting_registration)"; loc_done; exit 1; }; src $MANAGE zella_billing_read_only
 src $INDUSTRIES zella_industry_identity; src $INDUSTRIES zella_industry_rule_list; src $INDUSTRIES zella_admin_industries
 ok "the source migrations apply from their own branches (git show into a scratch folder)"
-for M in "${FILES[@]}"; do echo "-- $M"; apply_cycle $M; done
+# a file in production (sql/MANIFEST) had its apply and rollback cycle before it was deployed, and later files build on
+# what it made: applying it again must still change nothing (DB-2). Every pending one: the whole cycle
+for M in "${FILES[@]}"; do echo "-- $M"
+  # (or, where a later file in production changed what it made, it refuses with VERSION_MISMATCH on that one function
+  # and changes nothing: only these, each named, so a missing prerequisite or other drift still fails)
+  if in_production $M; then S_M=$(snapshot); apply $M; rc=$?
+    case $M in zella_email_number_moves) superseded='public.zella_email_number_move_trg()';; *) superseded='';; esac
+    { [ $rc = 0 ] || { [ -n "$superseded" ] && grep -qF "VERSION_MISMATCH: $superseded is not the version this file makes" <<< "$(apply_err $M)"; }; } \
+      && [ "$(snapshot)" = "$S_M" ] && ok "in production: applying it again changes nothing" || bad "$M reapply: $(apply_err $M)"
+  else apply_cycle $M; fi
+done
 [ "$(q "select count(*) from cron.job where jobname = 'zella_email_read_only_sweep'")" = 1 ] && ok "M1: the read only sweep runs as a database scheduled job (ARC-5)" || bad "cron"
 
 n() { q "select count(*) from public.billing_email_intents where code = '$1'${2:+ and business_id = '$2'}"; }
@@ -88,6 +117,9 @@ srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:$CA:${U}01'
 srv "select public.zella_queue_platform_email('$BB', 'M6', 'email:M6:$CB:${U}06', 'person6@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TB6\$t\$, true, '${U}06', '{}')" > /dev/null
 q "update public.calls set escalation_acknowledged_at = now() where id = '$CA'" > /dev/null
 q "insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+# production's switch-on cutoff (sql/zella_email_switch_on_cutoff.sql, "don't send old ones") would finish the emails just
+# queued as dry runs; these checks are about emails queued while email is on, so the switch-on moment is set before them
+q "update public.platform_settings set value = to_jsonb(now() - interval '1 day') where key = 'email_live_on_at'" > /dev/null
 GOT=$(srv "select string_agg(dedupe_key, ',') from public.zella_claim_platform_emails(20) where code = 'M6'")
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
 [ "$GOT" = "email:M6:$CB:${U}06" ] && [ "$(q "select status || '/' || last_error from public.platform_emails where dedupe_key = 'email:M6:$CA:${U}01'")" = "suppressed/withdrawn: the emergency call was acknowledged" ] \
@@ -104,6 +136,9 @@ for k in "email:M6:$CX:${U}01" "email:M6:held-blocker:${U}01"; do
 done
 q "update public.platform_emails set attempts = 5, next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:M6:held-blocker:${U}01'" > /dev/null
 q "insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+# production's switch-on cutoff (sql/zella_email_switch_on_cutoff.sql, "don't send old ones") would finish the emails just
+# queued as dry runs; these checks are about emails queued while email is on, so the switch-on moment is set before them
+q "update public.platform_settings set value = to_jsonb(now() - interval '1 day') where key = 'email_live_on_at'" > /dev/null
 "${P[@]}" -c "begin; select 1 from public.platform_emails where dedupe_key = 'email:M6:held-blocker:${U}01' for update; select pg_sleep(1.5);
               update public.calls set escalation_acknowledged_at = now() where id = '$CX'; commit;" > /dev/null 2>&1 &
 sleep 0.5; GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where code = 'M6'"); wait
@@ -111,6 +146,63 @@ q "update public.platform_settings set value = 'false' where key = 'email_live'"
 srv "select count(*) from public.zella_claim_platform_emails(20)" > /dev/null
 [ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:$CX:${U}01'")" = suppressed ] \
   && ok "M6: a call acknowledged between the withdrawal and the claim is not handed over; the next run withdraws it (NN-11)" || bad "M6 race: claimed \"$GOT\""
+
+# an email still sending from an earlier live period (claimed, never answered, then email switched off and on again)
+# finishes as a dry run with a plain reason and is never handed over again ("don't send old ones", owner 4 Dec and
+# 15 Dec 2026); one claimed in the current live period and not answered is still tried again
+for k in stale-send fresh-send; do
+  srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:$k:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+done
+q "update public.platform_emails set status = 'sending', attempts = 1, created_at = now() - interval '2 days', claimed_at = now() - interval '2 days',
+     next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:M6:stale-send:${U}01';
+   update public.platform_emails set status = 'sending', attempts = 1, created_at = now() - interval '30 minutes', claimed_at = now() - interval '20 minutes',
+     next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:M6:fresh-send:${U}01'" > /dev/null
+q "insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+q "update public.platform_settings set value = to_jsonb(now() - interval '1 hour') where key = 'email_live_on_at'" > /dev/null
+GOT=$(srv "select coalesce(string_agg(dedupe_key, ',' order by dedupe_key), '') from public.zella_claim_platform_emails(20) where dedupe_key like 'email:M6:%-send:%'")
+q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
+[ "$GOT" = "email:M6:fresh-send:${U}01" ] \
+  && [ "$(q "select status || '/' || last_error from public.platform_emails where dedupe_key = 'email:M6:stale-send:${U}01'")" = "dry_run/Sending was not confirmed before email was switched off" ] \
+  && ok "an email still sending from before email was switched on again finishes as a dry run and is not handed over; one from the current live period is tried again" \
+  || bad "stale sending: claimed \"$GOT\", $(q "select status || '/' || coalesce(last_error, '-') from public.platform_emails where dedupe_key = 'email:M6:stale-send:${U}01'")"
+
+# a switch change while a claim runs: the claim takes email_live's switch lock (shared) before it reads the switch and
+# its cutoff, so it waits for the change and uses the new cutoff (CodeAnt on #838). Another session, holding the switch's
+# own lock (as zella_live_switches takes it), moves the switch-on moment to now; an email queued 30 minutes ago then
+# finishes as a dry run, never handed over with the old cutoff
+srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:switch-race:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+q "update public.platform_emails set created_at = now() - interval '30 minutes', next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:M6:switch-race:${U}01';
+   insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value;
+   update public.platform_settings set value = to_jsonb(now() - interval '1 hour') where key = 'email_live_on_at'" > /dev/null
+"${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_live_switch:email_live:', 0)); select pg_sleep(1.5);
+              update public.platform_settings set value = to_jsonb(clock_timestamp()) where key = 'email_live_on_at'; commit;" > /dev/null 2>&1 &
+# the claim starts only once that session holds the switch lock (seen in its sleep, after taking it), never on a timer;
+# if it is never seen, the check fails rather than run without the race
+holding() { for _ in $(seq 1 200); do
+    [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and wait_event = 'PgSleep' and query like '%$1%'")" = 1 ] && return 0
+    sleep 0.05; done; return 1; }
+if holding 'zella_live_switch:email_live:'; then
+  GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where dedupe_key like 'email:M6:switch-race:%'")
+else GOT="the other session was never seen holding the lock"; fi; wait
+q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
+[ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:switch-race:${U}01'")" = dry_run ] \
+  && ok "a switch change during a claim: the claim waits for it and uses the new switch-on moment (the earlier email finishes as a dry run)" \
+  || bad "switch race: claimed \"$GOT\", $(q "select status from public.platform_emails where dedupe_key = 'email:M6:switch-race:${U}01'")"
+
+# a direct switch-off (the service role may write off straight to platform_settings, without the switch lock): written
+# but not committed when a claim starts, the claim waits for it and then sees email off, so it hands nothing over
+# (CodeAnt on #839)
+srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:direct-off:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+q "update public.platform_emails set next_attempt_at = now() - interval '1 minute' where dedupe_key = 'email:M6:direct-off:${U}01';
+   insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value;
+   update public.platform_settings set value = to_jsonb(now() - interval '1 day') where key = 'email_live_on_at'" > /dev/null
+"${P[@]}" -c "begin; update public.platform_settings set value = 'false'::jsonb, updated_at = now() where key = 'email_live'; select pg_sleep(1.5); commit; -- direct-off" > /dev/null 2>&1 &
+if holding 'direct-off'; then
+  GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where dedupe_key like 'email:M6:direct-off:%'")
+else GOT="the other session was never seen writing"; fi; wait
+[ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:direct-off:${U}01'")" = dry_run ] \
+  && ok "a direct switch-off written during a claim: the claim waits for it, sees email off and hands nothing over" \
+  || bad "direct off: claimed \"$GOT\", $(q "select status from public.platform_emails where dedupe_key = 'email:M6:direct-off:${U}01'")"
 
 # ---- M8: a number move approved, to the losing business's owners only; never the receiving business
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550199', 'active'), ('$BA', '+15555550198', 'active')" > /dev/null
@@ -239,7 +331,11 @@ CU=$(q "insert into public.customers (business_id, first_name, phone) values ('$
 TK=$(q "insert into public.followup_tasks (business_id, customer_id, kind, channel, due_at, status) values ('$BA', '$CU', 'missed_call', 'sms', now(), 'in_progress') returning id" | head -1)
 # each text to its business's own customer with that number (the dispatch destination rule, applied 8 Dec 2026)
 CUB=$(q "insert into public.customers (business_id, first_name, phone) values ('$BB', 'Casey', '+15555550150') returning id" | head -1)
-logsms() { local m='{}' c="$CU"; [ -n "${4:-}" ] && m=$4; [ "$1" = "$BB" ] && c="$CUB"; srv "select public.zella_log_outbound_sms('$1', '$c', '+15555550150', '+15555550199', 'Hello', '$2', '${3:-queued}', \$j\$$m\$j\$::jsonb) ->> 'duplicate'"; }
+SMSBODY="Hello
+$(q "select btrim(public.zella_sms_stop_line('en-US'))")"
+logsms() { local m='{}' c="$CU"; [ -n "${4:-}" ] && m=$4; [ "$1" = "$BB" ] && c="$CUB"; srv "select public.zella_log_outbound_sms('$1', '$c', '+15555550150', coalesce(public.zella_text_sender('$1') ->> 'from', '+15555550199'), \$b\$$SMSBODY\$b\$, '$2', '${3:-queued}', \$j\$$m\$j\$::jsonb) ->> 'duplicate'"; }
+# (production sends a live text only from the business's own registered number, sql/zella_texting_sender.sql, and
+# only with the exact stop line, sql/zella_sms_stop_line.sql: the text goes from it, with it, as the app sends it)
 [ "$(as "${U}01" "select public.zella_admin_texting_pause('$BA', 'Owner tries to pause')" aal2)/$(as "${U}08" "select public.zella_admin_texting_pause('$BA', 'No comms permission')" aal2)/$(n M11)" = "NOT_ALLOWED/NOT_ALLOWED/0" ] \
   && ok "M11: a business owner, or an admin without comms.manage, can't pause; nothing is queued" || bad "M11 role"
 q "insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'comms.manage')" > /dev/null
@@ -248,6 +344,13 @@ PZ=$(as "${U}09" "select public.zella_admin_texting_pause('$BA', 'Carrier flagge
   && ok "M11: the pause queues one email to the owners; pausing again changes nothing; the other business none" || bad "M11 count $(n M11 "$BA")"
 dated M11 "$BA" since "$(AMDATE Chicago)"
 [ -z "$(q "select 1 from public.billing_email_intents where code = 'M11' and data::text like '%Carrier flagged the texts%'")" ] && ok "M11: the staff note is never emailed; the reason is fixed plain words" || bad "M11 note"
+# production's texts need an approved texting registration first (sql/zella_texting_sender.sql); these checks are about the
+# pause alone, so both businesses' registrations are approved here (M9 and M10 above are done with them)
+q "insert into public.texting_registrations (business_id, status, approved_at) values ('$BA', 'approved', now()), ('$BB', 'approved', now())
+   on conflict (business_id) do update set status = 'approved', approved_at = now(), rejected_at = null, rejection_reason = null" > /dev/null
+# and its own number: the other business needs one to text at all
+[ -n "$(q "select 1 from public.business_phone_numbers where business_id = '$BB' and status = 'active'")" ] \
+  || q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BB', '+15555550189', 'active')" > /dev/null
 [ "$(logsms "$BA" pause-test-1 queued "{\"task_id\":\"$TK\"}")/$(q "select count(*) from public.sms_messages where metadata ->> 'dedupe_key' = 'pause-test-1'")/$(q "select status || ':' || outcome from public.followup_tasks where id = '$TK'")" = "true/0/pending:held: texting_paused" ] \
   && ok "M11: at the dispatch boundary a paused business's live text is not logged or sent; its task is held for later" || bad "M11 boundary $(q "select status || ':' || coalesce(outcome,'') from public.followup_tasks where id = '$TK'")"
 [ "$(logsms "$BA" pause-test-2 dry_run)/$(logsms "$BB" pause-test-3)" = "false/false" ] && ok "M11: a dry run, and another business's text, are not held" || bad "M11 others"
@@ -365,11 +468,17 @@ done
 
 # ---- rollback with emails queued keeps them (they are the record); the three new features refuse once they hold records
 EMAILS=(zella_email_texting_pause zella_email_emergency_ack zella_email_number_moves zella_email_texting_registration zella_email_read_only zella_email_industry_updates zella_email_safety_lines)
-Q0=$(q "select count(*) from public.billing_email_intents")
-for M in "${EMAILS[@]}"; do rollback $M || bad "rollback $M: $(rollback_err $M)"; done
-[ "$(q "select count(*) from public.billing_email_intents")" = "$Q0" ] && [ "$(q "select count(*) from pg_trigger where tgname like 'zella_email_%' and tgrelid in ('public.emergency_ack_alerts'::regclass, 'public.number_moves'::regclass, 'public.texting_registrations'::regclass, 'public.business_industry_updates'::regclass, 'public.business_industry_update_reminders'::regclass, 'public.industry_safety_applications'::regclass, 'public.business_texting_pauses'::regclass)")" = 0 ] \
-  && [ -z "$(q "select 1 from pg_proc where proname = 'zella_claim_platform_emails' and prosrc like '%withdrawn: the emergency%'")" ] \
-  && ok "the ${#EMAILS[@]} email rollbacks run with emails queued, keep every queued email, remove every trigger and restore the outbox claim" || bad "rollback with emails"
+# the files in production (sql/MANIFEST) are not rolled back here: later files build on what they made (their rollbacks
+# ran before they were deployed); every pending one is, and its triggers go (each file's tables below)
+declare -A ETAB=([zella_email_texting_pause]=business_texting_pauses [zella_email_emergency_ack]=emergency_ack_alerts [zella_email_number_moves]=number_moves
+  [zella_email_texting_registration]=texting_registrations [zella_email_read_only]=businesses [zella_email_industry_updates]="business_industry_updates business_industry_update_reminders"
+  [zella_email_safety_lines]=industry_safety_applications)
+Q0=$(q "select count(*) from public.billing_email_intents"); RBN=0; TABS=""
+for M in "${EMAILS[@]}"; do in_production $M && continue; RBN=$((RBN + 1)); [ $M = zella_email_read_only ] || TABS="$TABS ${ETAB[$M]}"; rollback $M || bad "rollback $M: $(rollback_err $M)"; done
+TLIST=$(for t in $TABS; do printf "'public.%s'::regclass," "$t"; done); TLIST=${TLIST%,}
+[ "$(q "select count(*) from public.billing_email_intents")" = "$Q0" ] && [ "$(q "select count(*) from pg_trigger where tgname like 'zella_email_%' and tgrelid in ($TLIST)")" = 0 ] \
+  && { in_production zella_email_emergency_ack || [ -z "$(q "select 1 from pg_proc where proname = 'zella_claim_platform_emails' and prosrc like '%withdrawn: the emergency%'")" ]; } \
+  && ok "the $RBN pending email rollbacks run with emails queued, keep every queued email, remove their triggers and restore the outbox claim (the M6 withdrawal stays while sql/zella_email_emergency_ack.sql is in production)" || bad "rollback with emails"
 [ "$(rollback_try zella_texting_pause)/$(rollback_try zella_support_access)/$(rollback_try zella_ownership_transfer)" = "ROLLBACK_BLOCKED/ROLLBACK_BLOCKED/ROLLBACK_BLOCKED" ] \
   && ok "the pause, support access and ownership transfer rollbacks refuse once they hold records (roll forward)" || bad "feature rollbacks"
 # a record written while the rollback runs: the rollback waits for it and refuses, nothing is dropped (the tables are
@@ -385,6 +494,21 @@ race() { # migration table insert
                  values ('$BA', '$TA', array['transcripts'], 'Race test opening', '${U}08', now(), now() + interval '2 hours')")" = "ROLLBACK_BLOCKED/1" ] \
   && [ "$(race zella_ownership_transfer ownership_transfers "insert into public.ownership_transfers (business_id, from_user, to_user, status) values ('$BC', '${U}12', '${U}13', 'cancelled')")" = "ROLLBACK_BLOCKED/1" ] \
   && ok "a pause, grant or transfer written while its rollback runs is kept: the rollback waits for it and refuses" || bad "rollback race"
+# sql/zella_email_emergency_ack.sql is in production since 15 Dec 2026 (deploy batch 2) and is not rolled back above:
+# then its trigger still queues one M6 for the new alert; while it is pending, its rollback leaves none (CodeAnt on #847)
+M6B=$(n M6 "$BA"); if in_production zella_email_emergency_ack; then M6W=$((M6B + 1)); M6S="queues its one M6 (the email file is in production)"; else M6W=$M6B; M6S="queues nothing"; fi
 CD=$(call "$BA" emergency 30); srv "select public.zella_emergency_ack_check()" > /dev/null
-[ "$(q "select count(*) from public.emergency_ack_alerts where call_id = '$CD'")/$(n M6 "$BA")" = "1/1" ] && ok "after the rollback the source works as before and queues nothing" || bad "source after rollback"
+[ "$(q "select count(*) from public.emergency_ack_alerts where call_id = '$CD'")/$(n M6 "$BA")" = "1/$M6W" ] && ok "after the rollbacks the source works as before and $M6S" || bad "source after rollback"
+
+# the claim missing (dropped by someone else): M6's rollback refuses it as drift (ROLLBACK_DRIFT), never a raw error,
+# and changes nothing; with the claim put back from the archive it rolls back as before (CodeAnt on #838)
+apply zella_email_emergency_ack || bad "M6 apply again: $(apply_err zella_email_emergency_ack)"
+CLAIM_DEF=$(q "select pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)")
+q "drop function public.zella_claim_platform_emails(integer)" > /dev/null
+[ "$(rollback_try zella_email_emergency_ack)" = ROLLBACK_DRIFT ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_email_emergency_ack'")" = 1 ] \
+  && ok "M6 rollback: a missing claim is refused as drift (ROLLBACK_DRIFT) and the archive row is kept" || bad "M6 rollback with the claim missing: $(grep -m1 ERROR "$ZLOG/rollback_zella_email_emergency_ack")"
+"${P[@]}" -c "$CLAIM_DEF" > /dev/null; q "grant execute on function public.zella_claim_platform_emails(integer) to service_role; revoke all on function public.zella_claim_platform_emails(integer) from public, anon, authenticated" > /dev/null
+rollback zella_email_emergency_ack && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_email_emergency_ack'")" = 0 ] \
+  && ok "M6 rollback with the claim back: runs and removes the archive row" || bad "M6 rollback after the claim was put back: $(grep -m1 ERROR "$ZLOG/rollback_zella_email_emergency_ack")"
+
 loc_done

@@ -2960,6 +2960,25 @@ test('SMS Sender: a Telnyx request that fails (timeout) reaches After send, and 
   assert.ok(!fuFile.nodes.some((x) => x.name === 'Provider answered'));
 });
 
+test('CodeAnt on #824: Call Results (the fallback webhook) records the call cost too, after the call record it needs', () => {
+  const cost = { type: 'end-of-call-report', cost: 0.12, call: { id: 'call_c1', type: 'inboundPhoneCall', costBreakdown: { tts: 0.04, total: 0.12 } } };
+  const pin = rplan(cost);
+  assert.ok(pin.inbound, 'an inbound report is still recorded');
+  assert.deepEqual([pin.cost.p_provider_call_id, pin.cost.p_total_micros, pin.cost.p_tts_micros], ['call_c1', 120000, 40000]);
+  assert.equal(rplan(rep({ cost: 0.05 })).cost.p_total_micros, 50000, 'a call Zella Voice placed has its cost too');
+  assert.equal(rplan({ type: 'status-update', status: 'ended', cost: 1, call: { id: 'c-1' } }).cost, null);
+  assert.equal(rplan(rep({})).cost, null, 'no cost reported: nothing recorded, never 0');
+  const w = wfJson('zella-call-results.json');
+  const rec = w.nodes.find((n) => n.name === 'Record call cost');
+  assert.ok(rec && rec.parameters.url.endsWith('/rpc/zella_record_call_cost'));
+  assert.equal(rec.parameters.jsonBody, "={{ JSON.stringify($('Plan').item.json.cost) }}");
+  const has = w.nodes.find((n) => n.name === 'Has a cost');
+  assert.ok(JSON.stringify(has.parameters).includes("!!$('Plan').item.json.cost"));
+  // after the record (zella_record_call_cost answers unknown_call when the call row isn't there yet), as voice-rules does
+  for (const from of ['Record call result', 'Record inbound call']) assert.deepEqual(w.connections[from].main[0].map((l) => l.node), ['Has a cost'], from);
+  assert.deepEqual(w.connections['Has a cost'].main.map((b) => b[0] && b[0].node), ['Record call cost', undefined]);
+});
+
 console.log(`${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log('  FAIL ' + f);
 process.exit(failures.length ? 1 : 0);

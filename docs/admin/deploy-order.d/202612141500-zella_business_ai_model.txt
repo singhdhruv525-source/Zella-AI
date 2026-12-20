@@ -1,0 +1,4 @@
+# Owner, 14 Dec 2026 (D-295): each business's own AI model, chosen from the admin dashboard. Changes one line of
+# zella_assistant_config; accepts production's version or sql/zella_recording_per_plan.sql's. If both are pending,
+# apply zella_recording_per_plan first (its guard does not accept this file's version).
+sql: sql/zella_business_ai_model.sql

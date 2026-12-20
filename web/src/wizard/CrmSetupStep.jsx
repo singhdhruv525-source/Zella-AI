@@ -31,5 +31,5 @@ export function CrmSetupStep({ businessId, terminology, onTerminology, modules, 
 }
 
 // ---------------------------------------------------------------------------
-// Spam protection (part of Phone & integrations): only the channels this business has
+// Spam protection (part of Phone and integrations): only the channels this business has
 // ---------------------------------------------------------------------------

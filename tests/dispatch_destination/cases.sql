@@ -31,6 +31,13 @@ insert into public.profiles (id, phone) values
  ('7e000000-0000-4000-8000-0000000000a1', '(555) 555-0111'), ('7e000000-0000-4000-8000-0000000000a2', '+15555550112'),
  ('7e000000-0000-4000-8000-0000000000b1', '+15555550121')
  on conflict (id) do update set phone = excluded.phone;
+-- fixture: since sql/zella_industry_launch_gate.sql a business is created only in a launched industry (BIZ-10); the
+-- test's own industries are launched inside this test's transaction (production's launch states are not touched)
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then
+    execute 'update public.industries set launch_state = ''launched'' where launch_state is distinct from ''launched''';
+  end if;
+end $$;
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id) values
  ('7e000000-0000-4000-8000-00000000000a', 'Business A', 'UTC', true, 'active', '7e000000-0000-4000-8000-000000000001'),
  ('7e000000-0000-4000-8000-00000000000b', 'Business B', 'UTC', true, 'active', '7e000000-0000-4000-8000-000000000001');

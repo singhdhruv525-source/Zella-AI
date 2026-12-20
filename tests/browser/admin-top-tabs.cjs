@@ -114,7 +114,7 @@ const views = [];   // [file, path-or-fn] for screenshots
     const labels = await p.locator('[role=tablist][aria-label="Business sections"] .zt-group-name').allTextContents();
     check("business page: three groups with their names", groups === 3 && labels.join("|") === "Run it|Set up|Money and support", labels.join("|"));
     const tabNames = await p.locator('[role=tablist][aria-label="Business sections"] [role=tab]').evaluateAll((els) => els.map((e) => e.firstElementChild.firstChild.textContent));
-    check("business page: tab names unchanged", tabNames.join("|").includes("Phone & integrations") && tabNames.includes("Locations"), `${tabNames.length} tabs: ${tabNames.join(", ")}`);
+    check("business page: tab names unchanged", tabNames.join("|").includes("Phone and integrations") && tabNames.includes("Locations"), `${tabNames.length} tabs: ${tabNames.join(", ")}`);
     check("business page: the tabs run across", (await p.locator('[role=tablist][aria-label="Business sections"]').getAttribute("aria-orientation")) === "horizontal");
     const width = await p.evaluate(() => { const t = document.querySelector('[role="tabpanel"]:not([hidden])').getBoundingClientRect().width; const c = document.querySelector(".owner-content").getBoundingClientRect().width; return [Math.round(t), Math.round(c)]; });
     check("business page: the section gets the full content width", width[0] >= width[1] - 70, `${width[0]} of ${width[1]} px`);

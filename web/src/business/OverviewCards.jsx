@@ -75,13 +75,13 @@ export function GoLiveReadinessCard({ readiness, activation }) {
 
 const money = (cents) => (typeof cents === "number" ? `$${(cents / 100).toFixed(2)}` : null);
 
-// action: Change plan on the Billing tab (the setup wizard's Plan & pricing step), when this admin may edit setup.
+// action: Change plan on the Billing tab (the setup wizard's Plan and pricing step), when this admin may edit setup.
 export function PlanCard({ plan, action }) {
   if (!plan) return null;
   if (!plan.available) return <Card title="Plan"><Empty>{NOT_AVAILABLE}</Empty></Card>;
   const p = plan.plan;
   return (
-    <Card title="Plan" description="This business's own plan, saved in Plan & pricing." action={action}>
+    <Card title="Plan" description="This business's own plan, saved in Plan and pricing." action={action}>
       {p ? (
         <dl className="op-facts">
           <div><dt>Plan</dt><dd>{humanize(p.tier)}, {humanize(p.billing_interval)}, version {p.version}</dd></div>
@@ -90,7 +90,7 @@ export function PlanCard({ plan, action }) {
           <div><dt>Seats and numbers</dt><dd>{p.team_seats} seats, {p.phone_numbers} numbers</dd></div>
           {!plan.pricesShown && <div><dt>Price</dt><dd className="op-muted">Shown to admins who can see billing</dd></div>}
         </dl>
-      ) : <Empty>No plan saved yet. A billing admin saves one in Plan & pricing.</Empty>}
+      ) : <Empty>No plan saved yet. A billing admin saves one in Plan and pricing.</Empty>}
     </Card>
   );
 }
@@ -115,7 +115,7 @@ export function UsageCard({ usage, action }) {
   );
 }
 
-// fallback: on the Phone & integrations tab, the fallback number ("Not set" when empty) is the card's last row.
+// fallback: on the Phone and integrations tab, the fallback number ("Not set" when empty) is the card's last row.
 export function NumbersCard({ numbers, title = "Phone numbers", canAssign, businessId, fallback }) {
   if (!numbers) return null;
   const fallbackRow = fallback !== undefined && (

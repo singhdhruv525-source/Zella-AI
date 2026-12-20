@@ -45,11 +45,11 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     alter table business_plans enable trigger zella_business_plans_immutable; delete from auto_reload_settings; commit;`);
   const browser = await chromium.launch();
 
-  // 1. Create Business > Plan & pricing, as a billing admin
+  // 1. Create Business > Plan and pricing, as a billing admin
   const admin = await session(browser, "admin@zella.test");
   await admin.goto(`${APP}/businesses/${DRAFT}/setup`);
   await admin.waitForSelector(".wiz-stepper");
-  await admin.locator(".wiz-stepper button", { hasText: "Plan & pricing" }).click();
+  await admin.locator(".wiz-stepper button", { hasText: "Plan and pricing" }).click();
   await admin.getByText("Not saved yet").first().waitFor();
   check("the plan step starts empty, with nothing preset", await admin.locator('[aria-labelledby="seg-label"] [aria-pressed="true"]').count() === 0
     && await admin.getByRole("textbox", { name: /^Price per month/ }).inputValue() === "");
@@ -87,7 +87,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   check("saving makes version 1 with the reason recorded", row === "1/base/9900/300/Launch discount agreed with the owner", row);
   check("the save is audited", sql(`select count(*) from audit_logs where action = 'billing.plan_saved' and business_id = '${DRAFT}'`) === "1");
   await admin.locator(".wiz-stepper button", { hasText: "Review" }).last().click();
-  const planRow = (page) => page.locator(".wiz-review-row", { hasText: "Plan & pricing" });
+  const planRow = (page) => page.locator(".wiz-review-row", { hasText: "Plan and pricing" });
   await planRow(admin).filter({ hasNotText: "Checking" }).waitFor({ timeout: 8000 }).catch(() => {});
   const review = await planRow(admin).innerText();
   check("the Review step shows the saved plan", /Version 1/.test(review), review.replace(/\s+/g, " "));
@@ -98,7 +98,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   const ops = await session(browser, "ops@zella.test");
   await ops.goto(`${APP}/businesses/${DRAFT}/setup`);
   await ops.waitForSelector(".wiz-stepper", { timeout: 15000 });
-  await ops.locator(".wiz-stepper button", { hasText: "Plan & pricing" }).click();
+  await ops.locator(".wiz-stepper button", { hasText: "Plan and pricing" }).click();
   await ops.getByText(/don't have billing permission/).waitFor({ timeout: 8000 });
   check("an admin without billing permission is told a billing admin sets the plan, and sees no plan form",
     await ops.getByText(/don't have billing permission/).count() === 1 && await ops.getByRole("textbox", { name: /^Price per/ }).count() === 0);

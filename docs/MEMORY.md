@@ -145,7 +145,7 @@ isolated rehearsal; after file 98, 256 groups, 6,530 items, aggregate `5020a1bb`
 baseline plus `sql/MANIFEST` (`sql/live/production.fingerprint`). No live switch changed, no edge function or workflow
 deployed. Still pending: 54 files (`docs/admin/deploy-order.txt`; the plan's section (2) gives each reason). Follow-ups:
 #742 must drop its edits to the 72 applied files it touches; the security test `offer_code_attempts` step 7 now gets
-`one_per_year` (by design, `REQ-BIL-27`) and needs updating; `zella_invitation_resend_authorization`,
+`one_per_year` (by design, `REQ-BIL-27`) and needs updating; `zella_invitation_resend_authorization` (retired 15 Dec 2026, superseded by `zella_staff_invite_resend`),
 `zella_pack_90_days` and `zella_onboarding_pack_90_days` need rebuilds on this set; the edge functions
 `business-email`, `document-link`, `owner-provision-business`, `platform-emails`, `staff-invite` and the n8n workflow
 `zella-followup-emails` now find their database functions by name, and each still needs its own review and deploy card.

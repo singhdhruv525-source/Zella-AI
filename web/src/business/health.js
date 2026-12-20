@@ -80,14 +80,21 @@ function numbers(data) {
   const n = data?.numbers;
   if (!n?.available || !Array.isArray(n.rows)) return unknown("numbers", title);
   if (!n.rows.length) return { key: "numbers", title, tone: "danger", text: "No number assigned" };
-  const active = n.rows.filter((x) => x?.status === "active").length;
-  // business_detail sends the newest 20 at most (DETAIL_LIMITS.numbers): a full list is said as that, never the whole
-  const capped = n.rows.length >= NUMBERS_SENT ? ` of the newest ${NUMBERS_SENT}` : "";
-  if (active === n.rows.length) return { key: "numbers", title, tone: "ok", text: `${formatCount(active)} active${capped}` };
-  return { key: "numbers", title, tone: active ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(n.rows.length)} active${capped}` };
+  // business_detail sends the newest 20 (DETAIL_LIMITS.numbers) and, past that cap, older active numbers and the main
+  // one, marked older: those are counted apart, so "the newest 20" is only ever said of the newest (CodeAnt on #837)
+  const rows = n.rows.filter((x) => !x?.older);
+  const extra = n.rows.length - rows.length;
+  const active = rows.filter((x) => x?.status === "active").length;
+  const capped = rows.length >= NUMBERS_SENT ? ` of the newest ${NUMBERS_SENT}` : "";
+  // the older active numbers are read at most 20, newest first (DETAIL_LIMITS.numbers), and the newest 20 can hold some of
+  // them: with 20 or more active seen in all, there may be more, so it says at least, never all of them (CodeAnt on #832)
+  const atLeast = active + extra >= NUMBERS_SENT ? "at least " : "";
+  const more = extra ? `, and ${atLeast}${formatCount(extra)} older active number${extra === 1 ? "" : "s"}` : "";
+  if (active === rows.length) return { key: "numbers", title, tone: "ok", text: `${formatCount(active)} active${capped}${more}` };
+  return { key: "numbers", title, tone: active || extra ? "warning" : "danger", text: `${formatCount(active)} of ${formatCount(rows.length)} active${capped}${more}` };
 }
 
-// the provider records on the Phone & integrations tab; their error text never shows here (SEC-14)
+// the provider records on the Phone and integrations tab; their error text never shows here (SEC-14)
 const BROKEN = new Set(["error", "disconnected"]);
 function integrations(data) {
   const title = "Integrations";
@@ -135,7 +142,7 @@ export function planUsageView(data) {
   const p = data?.plan;
   let plan;
   if (!p?.available) plan = { state: "unknown", title: NOT, detail: "" };
-  else if (!p.plan) plan = { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan & pricing." };
+  else if (!p.plan) plan = { state: "none", title: "No plan saved yet", detail: "A billing admin saves one in Plan and pricing." };
   else {
     const x = p.plan;
     const title = `${humanize(x.tier)} plan${x.billing_interval ? `, ${humanize(x.billing_interval).toLowerCase()}` : ""}`;

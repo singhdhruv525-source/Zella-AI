@@ -1,6 +1,7 @@
 // Zella Voice: the Vapi server endpoint (assistant server URL and every tool's server URL). Answers, without n8n:
 //   tool-calls                         every tool call in the request, each under its own toolCallId:
-//                                        call_rules -> zella_ai_voice; the 14 Receptionist Brain tools -> zella_ai_tool
+//                                        call_rules -> zella_ai_voice; the 14 Receptionist Brain tools -> zella_ai_tool;
+//                                        do_not_record -> zella_call_recording_optout (the caller asked not to be recorded)
 //   assistant-request                  the assistant for this call (zella_assistant_for_call): the business's own saved
 //                                        assistant by id, with this call's variables, while it holds exactly the current
 //                                        settings (D-276, switch dedicated_receptionist_live); else built from the
@@ -22,7 +23,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { lookupOrder } from "./orders.ts";
-import { assistantReply, AUTH_OK, authHeaders, brainInvalidReply, brainToolReply, plan, recordRefusal, refusalArgs, type ToolCall, toolResult, transferReply, unsupported } from "./logic.ts";
+import { assistantReply, AUTH_OK, authHeaders, brainInvalidReply, brainToolReply, optOutCall, OPTOUT_FAILED, plan, recordRefusal, refusalArgs, type ToolCall, toolResult, transferReply, unsupported } from "./logic.ts";
 import { readBodyLimited } from "../_shared/body.ts";
 import { callerAddress, createRefusalGate, hasCredential } from "./gate.ts";
 
@@ -115,6 +116,8 @@ Deno.serve(async (req: Request) => {
   if (p.kind === "status" || p.kind === "report") {
     // Vapi does not use the answer; a failure is logged and the call is picked up by reconciliation later
     await timed(t, "db", () => call(db, p.kind === "status" ? "zella_record_call_status" : p.rpc, p.record, left()));
+    // the call's cost, after its record (CST-1; sql/zella_call_costs.sql): a failure is logged and never changes the answer
+    if (p.kind === "report" && p.cost) { const cost = p.cost; await timed(t, "db", () => call(db, "zella_record_call_cost", cost, left())); }
     return respond({}, 200, t, started, p.kind);
   }
 
@@ -139,7 +142,7 @@ Deno.serve(async (req: Request) => {
   // must not overlap (booking locks, in-flight idempotency).
   // After the signature check, the business lookup and each tool call's rate-limit check run together (both read-only
   // or counters), then the tool calls run together. Nothing runs before the signature check.
-  const dbCalls = p.calls.filter((c) => c.kind === "rules" || c.kind === "brain");
+  const dbCalls = p.calls.filter((c) => c.kind === "rules" || c.kind === "brain" || c.kind === "optout");
   let businessId: string | null = null;
   let lookupFailed = false;
   const limited = new Set<ToolCall>();
@@ -154,12 +157,15 @@ Deno.serve(async (req: Request) => {
         .then((rl) => { if (!rl.error && rl.data === false) limited.add(c); })) : []),
     ]));
   }
-  const fail = (c: ToolCall) => c.kind === "brain" ? brainToolReply(c.name, c.toolCallId, false, null) : toolResult(c.toolCallId, false, null, c.name);
+  const fail = (c: ToolCall) => c.kind === "brain" ? brainToolReply(c.name, c.toolCallId, false, null)
+    : c.kind === "optout" ? { name: c.name, toolCallId: c.toolCallId, error: OPTOUT_FAILED } : toolResult(c.toolCallId, false, null, c.name);
   let orderChain: Promise<unknown> = Promise.resolve();
   const runOne = async (c: ToolCall): Promise<Record<string, unknown>> => {
     if (c.kind === "unsupported") return unsupported(c.toolCallId, c.name);
     if (c.kind === "invalid") return brainInvalidReply(c.name, c.toolCallId, c.why ?? "bad arguments");
     if (lookupFailed || limited.has(c) || left() < 200) return fail(c);   // dependency down, over the limit or out of time
+    // bound to this request's verified call and the business of the number called (owner, 14 Dec 2026)
+    if (c.kind === "optout") return optOutCall((fn, a) => call(db, fn, a, left()), p.providerCallId, businessId, c.toolCallId);
     if (c.kind === "rules") {
       const r = await call(db, "zella_ai_voice", { p_provider_call_id: p.providerCallId, p_business_id: businessId, p_action: c.action, p_args: c.args }, left());
       return toolResult(c.toolCallId, !r.error, r.data as Record<string, unknown>, c.name);

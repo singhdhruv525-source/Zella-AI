@@ -19,7 +19,8 @@ test("every industry is drawn in the same palette, with its own icon", () => {
 test("no screen draws an industry's own colours", () => {
   const files = ["admin/VerificationDesk.jsx", 
     "admin/spaces/IndustryBadge.jsx", "admin/spaces/IndustryArt.jsx", "admin/spaces/IndustrySpaceCard.jsx", "wizard/BusinessStep.jsx",
-    "BusinessesPage.jsx", "IndustryConfiguration.jsx", "CreateBusinessWizard.jsx", "BusinessDetails.jsx"];
+    "BusinessesPage.jsx", "CreateBusinessWizard.jsx", "BusinessDetails.jsx",
+    "admin/industries/IndustriesPage.jsx", "admin/industries/IndustryDetail.jsx", "admin/industries/IndustryParts.jsx"];
   for (const f of files) assert.doesNotMatch(readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"), /\bidentityOf\(/, f);
 });
 

@@ -16,12 +16,18 @@
 -- Rollback: sql/rollback/zella_extra_number_capacity_rollback.sql (exact; no row is touched).
 -- Tests: tests/extra_line_money_rules/run.sh (R8). Needs the owner's approval before production (NN-4).
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_entitlement_allows(uuid,text,numeric)": ["bc8c784d985dce043ad09aae75063518", "652abf0414775b3a84c42e6f6ab226f1"],
-    "public.zella_plan_limit_state(uuid)": ["66bd323578005c04d362f121ad1f7dca", "c7049449cbf85097b4f79cf5530d8c99"]
+    "public.zella_entitlement_allows(uuid,text,numeric)": ["a205b26bbf20bd19a315aa75773114dc", "652abf0414775b3a84c42e6f6ab226f1"],
+    "public.zella_plan_limit_state(uuid)": ["96a7ed537625b29195dd74f209dba309", "c7049449cbf85097b4f79cf5530d8c99"]
   }';
   owned constant jsonb := '{
     "public.zella_extra_numbers_paid(uuid)": "9a58a11c1970357ca7f85024b42e5a0f"
