@@ -201,6 +201,9 @@ OUT=$(lk_try "$RB"); lk_end rollback; lk_kill "$LK_HOLD" "$LK_RUN"
   && ok "with a call's read of its business held open, the rollback (dropping the empty record) gives up with a lock timeout within seconds, changing nothing (AI-12)" \
   || bad "rollback lock wait (businesses): $(lk_report "$HELD" "$OUT")"
 nocron_cycle "$F" "$RB" && [ "$(fn)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_notices') is null")" = t ] && ok "applies and rolls back without pg_cron; an empty record is dropped" || bad "nocron"
+# the release rehearsal on #894 (QA-5): run again once the empty record is dropped, the rollback still changes nothing
+# and succeeds (safe to run twice), never "relation payment_stop_notices does not exist"
+RB2=$("${P[@]}" -f "$RB" 2>&1); [ $? = 0 ] && [ "$(fn)" = 0 ] && ok "rollback again after the record was dropped: succeeds, changing nothing" || bad "rb after drop: $(grep -m1 ERROR <<< "$RB2")"
 "${P[@]}" -f "$F" > /dev/null 2>&1
 q "do \$\$ begin execute replace(pg_get_functiondef('public.$FN'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed function" || bad "drift apply"
