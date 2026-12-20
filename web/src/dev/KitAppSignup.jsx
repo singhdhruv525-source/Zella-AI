@@ -444,7 +444,7 @@ export function AppRoute({ routeKey }) {
 // the notes for the owner, on their own page (never on a phone screen)
 const NOTES = [
   ["Order", "The steps follow decision 324, the same on the app and the website: welcome, account, your calls, business, AI receptionist, plan, review, payment, then the setup checklist (ID, phone, a test call, the Zella Voice review)."],
-  ["Look", "Modern iOS and Android (your feedback of 20 Dec). Zella Voice palette and Geist for now; the app's own look (decision 58) is still yours to decide."],
+  ["Look", "Modern iOS and Android in the Zella Voice palette and Geist (decision 328)."],
   ["Account", "Apple first on iOS and Google first on Android, or an emailed code. No password."],
   ["Your calls", "\"Not now\" keeps the account and signs out; nothing is set up until they agree. Terms (0.1) and Privacy (0.2) are drafts, and the recording notice wording is empty and not legally reviewed, so this screen can't go live yet."],
   ["Industries", "The six regulated industries are listed under More industries but locked until their legal review."],
@@ -452,9 +452,9 @@ const NOTES = [
   ["Payment", "Apple Pay on iOS and Google Pay on Android come first, then a card, through Stripe, the payment service. No free trial."],
   ["Test call", "One call of up to 2 minutes, after payment (decision 323)."],
   ["Approval", "Every signup waits for a Zella Voice owner's approval (decision 320); declining refunds everything, the setup fee included, and sends the reason (decision 323)."],
-  ["Modern look", "Routes modA (Zella Voice midnight and coral), modB (the Stitch palette) and modA android. Direction A is dark by design; B is light. Method from the React Native App Design plugin: value before asks, one decision per screen, permissions only when needed, every state shown."],
+  ["Modern look", "Routes mod, mod android and mod dark: a modern interface in the original Zella Voice colours (paper, midnight, coral, Geist), light by default, as you asked on 20 Dec (decision 328 answers decision 58). Method from the React Native App Design plugin: value before asks, one decision per screen, permissions only when needed, every state shown."],
   ["Owner question: Apple sign in", "Apple requires Sign in with Apple because Google sign in is offered. It is on the account screen."],
-  ["Owner question: deletion", "Apple requires account deletion inside the app. Mocked in Settings, Delete account (modA settings and delete account). What is deleted and when, and what happens to a transferred number, needs your decision."],
+  ["Owner question: deletion", "Apple requires account deletion inside the app. Mocked in Settings, Delete account (mod settings and mod delete account). What is deleted and when, and what happens to a transferred number, needs your decision."],
   ["Owner question: payment", "Apple may require in app purchase for digital subscriptions. Zella Voice answers phone calls outside the app, which may be exempt. Needs checking before launch; if it is not exempt, the app's payment step opens the website instead."],
   ["References", "iOS: Google Gemini onboarding and voice picker, 1Password and Around sign up, Mozi phone verification, Kin welcome, DailyArt onboarding, 1Password plans, Revolut add a card, Andante account setup (links in KitAppSignup.jsx). Android: Material 3."],
 ];

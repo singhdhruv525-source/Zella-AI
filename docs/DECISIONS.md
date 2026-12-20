@@ -306,6 +306,7 @@ Not found (no record anywhere).
 | [D-323](#d-323) | 20 Dec 2026 | Decided (order updated by D-324; mock-up only, not built) | Self sign-up: no call costs money before payment (review, payment, then the checklist: photo ID, one test call of up to 2 minutes, the Zella Voice review); features a plan lacks show with a plan label, never hidden; declining a paid sign-up refunds everything, setup fee included, and sends the reason | the self sign-up mock-up |
 | [D-324](#d-324) | 20 Dec 2026 | Decided (mock-up only, not built) | The sign-up order, the same on the app and the website: welcome (see how it works), account (Apple, Google or an emailed code, no password), a consent screen about calls, business, a quick AI receptionist, plan, review, payment, then the checklist (ID, phone setup, one test call, the review); messaging, integrations and common questions become "Finish setting up" cards after go live; updates D-323 | the self sign-up mock-up |
 | [D-325](#d-325) | 20 Dec 2026 | Decided | Design sources: the web app's screens come from the owner's shadcn UI Kit; the Zella Voice app's screens are designed from UXKIN references, with the owner's Stitch file as their own reference | every screen from now on |
+| [D-328](#d-328) | 20 Dec 2026 | Decided | The Zella Voice app keeps the Zella Voice colours, tokens and Geist with a modern interface; answers D-58 | the app's screens |
 
 ## Each decision
 
@@ -539,7 +540,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-58
 
-**The Zella Voice app's look.** The current Zella Voice theme or a new one from the Stitch file. _(4 Dec 2026; Open; rules: UX-13; open question (ARCHITECTURE §23.2))_ Owner's words: "we will decide theme later"; "wer will decide theme and everything first update the docs" (4 Dec 2026).
+**The Zella Voice app's look.** The current Zella Voice theme or a new one from the Stitch file. Answered by D-328: the Zella Voice colours with a modern interface. _(4 Dec 2026; Open, answered by D-328 on 20 Dec 2026; rules: UX-13; open question (ARCHITECTURE §23.2))_ Owner's words: "we will decide theme later"; "wer will decide theme and everything first update the docs" (4 Dec 2026).
 
 ### D-59
 
@@ -2066,7 +2067,17 @@ website's sign-up) is designed from the owner's shadcn UI Kit (shadcnuikit.com).
 designed from UXKIN references (real iOS screens and journeys), following the closest real pattern for each step and
 citing the references used; the owner's Stitch file is their own reference for layout and flow, never for the name,
 colours, fonts, trials, badges or providers it shows. Both use the Zella Voice palette, tokens and Geist; the app's own
-look (D-58) is still to be decided. _(20 Dec 2026; Decided)_
+look (D-58) is answered by D-328. _(20 Dec 2026; Decided)_
+
+### D-328
+
+**The app's look (owner, 20 Dec 2026), answering D-58.** "I never meant to update the colors, I meant modern UI, not
+colors." The Zella Voice app keeps the original palette from `web/src/styles/tokens.css` (paper background, midnight
+text and main buttons, coral only for what is selected, live or in progress) and Geist, light by default, with a dark
+mode built from the same tokens. What is modern is the interface: iOS Liquid Glass (frosted bars and sheets, floating
+capsule buttons, large titles, soft depth) and Android Material 3 Expressive, one decision per screen, the voice orb,
+progress rings and sheets. No other palette (the Stitch colours or new gradients). Mock-ups at `/dev/mockups/mod-*`.
+_(20 Dec 2026; Decided; rules: UX-13)_
 
 ## Needs a number or conflicts
 

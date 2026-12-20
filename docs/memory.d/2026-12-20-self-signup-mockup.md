@@ -57,3 +57,9 @@ checklist after a why screen and usable when denied, a celebration with toggles 
 390x844, 375x667 and 430x932 (local Playwright screenshots, not a device). Open for the owner on `sua-notes`: whether
 Apple's in app purchase rule applies (Zella Voice is used outside the app, which may be exempt; if not, the payment
 step opens the website) and what account deletion removes.
+
+Update, later on 20 Dec 2026 (owner: "I never meant to update the colors, I meant modern UI, not colors"): the two
+colour directions are dropped. The modern screens now use only the Zella Voice tokens (paper, midnight, coral, Geist),
+light by default with a dark mode from the same tokens; recorded as D-328, which answers D-58. Routes are `mod-*`,
+`mod-android-*` and `mod-dark-*`; the `modA` and `modB` routes are gone. Lesson: when the owner asks for "more modern",
+change the interface, not the palette, unless they name colours.

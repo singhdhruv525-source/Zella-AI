@@ -8,7 +8,7 @@
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
-//   /dev/mockups/modA-*, modB-*, modA-android-*  the app's sign-up in a 2026 look, two colour directions
+//   /dev/mockups/mod-*, mod-android-*, mod-dark-*  the app's sign-up, modern interface in the Zella Voice colours
 //   /dev/mockups/app-ios-*, app-android-*  the app's sign-up, modern iOS and Android (D-324); notes at sua-notes
 //   /dev/mockups/sua-1-account, sua-3-business, sua-5-plan, sua-7-payment  the website's sign-up at desktop width
 //   /dev/mockups/admin-signup*   the admin's New sign-ups list, the approval review and Ask for changes
@@ -380,7 +380,7 @@ const PAGES = {
 export default function MockupsPage() {
   const key = window.location.pathname.split("/")[3] || "overview";
   if (key.startsWith("app-")) return <AppRoute routeKey={key} />;
-  if (/^mod[AB]-/.test(key)) return <ModernRoute routeKey={key} />;
+  if (key.startsWith("mod-")) return <ModernRoute routeKey={key} />;
   if (key === "sua-notes") return <AppNotes />;
   if (SIGNUP[key]) { const Screen = SIGNUP[key]; return <Screen />; }
   const p = PAGES[key] ?? PAGES.overview;

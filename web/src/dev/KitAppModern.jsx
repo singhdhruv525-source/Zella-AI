@@ -1,14 +1,11 @@
-// Development only: the Zella Voice app's sign-up in a 2026 look, for the owner to choose a direction (D-58 is open).
-// Owner, 20 Dec 2026: "make it more modern", not the plain Zella Voice look. Two directions on the same screens:
-//   A  Zella Voice midnight and coral pushed further: a dark base, coral to amber gradients, frosted glass
-//   B  the owner's Stitch palette modernised: navy, Zella yellow, teal and ivory, glass and gradients, Plus Jakarta
-//      Sans and Inter (loaded from Google Fonts on this dev page only)
-// iOS follows the Liquid Glass language (translucent frosted bars and sheets, floating capsule controls, big bold
-// titles, soft depth, 28px and larger corners); Android follows Material 3 Expressive (bold shapes, tonal surfaces,
-// expressive type). The colours of the two directions are defined here for the choice only; once the owner picks one
-// it becomes tokens in web/src/styles/tokens.css (UX-13), never raw colours in components.
-// One question or decision per screen, in the order of D-324. Routes /dev/mockups/modA-<screen>, modB-<screen> and
-// modA-android-<screen>. UXKIN references (iOS):
+// Development only: the Zella Voice app's sign up with a modern 2026 interface in the original Zella Voice colours.
+// Owner, 20 Dec 2026: "make it more modern", then "I never meant to update the colors, I meant modern UI": decision 328
+// answers decision 58, the app keeps the Zella Voice palette and Geist (tokens only, web/src/styles/tokens.css, UX-13)
+// with a modern interface. iOS follows Liquid Glass (frosted bars and sheets, floating capsule controls, big bold titles,
+// soft depth, 28px and larger corners); Android follows Material 3 Expressive (bold shapes, tonal surfaces). Light is
+// the default; dark mode swaps paper and midnight with the same tokens.
+// One question or decision per screen, in the order of D-324. Routes /dev/mockups/mod-<screen>, mod-android-<screen>
+// and mod-dark-<screen>. UXKIN references (iOS):
 //   welcome     Google Gemini onboarding https://uxkin.com/apps/a_M1F-KUaZfWNG?platform=ios&journey=j_p76cbaLWbSjT
 //               Google Gemini, learning about Gemini https://uxkin.com/apps/a_M1F-KUaZfWNG?platform=ios&screen=s_h_kghDMPAtlp
 //   account     Claude sign up https://uxkin.com/apps/a_UakpAjf56BnB?platform=ios&screen=s_zhgmgWe0o2sJ
@@ -28,29 +25,28 @@
 import { createElement } from "react";
 import { Icon } from "@/Icon";
 
-// font stacks (CSS, kept out of the text check)
-const FONT_HEAD = ["'Plus Jakarta Sans'", "system" + "\u002dui", "sans" + "\u002dserif"].join(", ");
-const FONT_BODY = ["'Inter'", "system" + "\u002dui", "sans" + "\u002dserif"].join(", ");
+// The original Zella Voice palette, only from web/src/styles/tokens.css (decision 328): paper behind white cards, midnight
+// for text and the main action, coral for what is selected, live or in progress, Geist. Dark mode swaps paper and
+// midnight with the same tokens. color-mix only makes see-through versions of those tokens for the glass.
+const mix = (v, pct) => `color-mix(in srgb, var(${v}) ${pct}%, transparent)`;
+const theme = (dark) => ({
+  dark, bg: dark ? "var(--zella-text)" : "var(--zella-bg)", ink: dark ? "var(--zella-bg)" : "var(--zella-text)",
+  mute: dark ? "var(--zella-border-strong)" : "var(--zella-text-secondary)",
+  glass: dark ? mix("--zella-primary-hover", 72) : mix("--zella-card", 72), glassLine: dark ? mix("--zella-bg", 14) : "var(--zella-border)",
+  tonal: dark ? "var(--zella-primary-hover)" : "var(--zella-subtle)", track: dark ? mix("--zella-bg", 14) : "var(--zella-border)",
+  segOn: dark ? mix("--zella-bg", 16) : "var(--zella-card)", sheetBg: dark ? mix("--zella-primary-hover", 92) : mix("--zella-card", 92),
+  accent: "var(--zella-live)", accent2: "var(--zella-bar-2)", grad: "var(--zella-live)", onAccent: "var(--zella-on-coral)",
+  btn: dark ? "var(--zella-bg)" : "var(--zella-primary)", onBtn: dark ? "var(--zella-text)" : "var(--zella-on-primary)",
+  soft: dark ? mix("--zella-live", 18) : "var(--zella-primary-soft)",
+  glowA: mix("--zella-live", 26), glowB: mix("--zella-live", 12), glowC: "transparent", ok: "var(--zella-success)",
+  danger: dark ? "var(--zella-danger-border)" : "var(--zella-danger)", head: "inherit", body: "var(--zella-font)",
+});
+const THEMES = { light: theme(false), dark: theme(true) };
 
-const THEMES = {
-  A: {
-    dark: true, bg: "#07090F", ink: "#F7F5F0", mute: "rgba(247,245,240,0.62)", glass: "rgba(255,255,255,0.07)", glassLine: "rgba(255,255,255,0.14)",
-    tonal: "#171C2A", accent: "#FF4F2E", accent2: "#FFB547", grad: "linear-gradient(135deg,#FF4F2E 0%,#FF7A3D 45%,#FFB547 100%)", onAccent: "#140A05",
-    glowA: "rgba(255,79,46,0.55)", glowB: "rgba(255,181,71,0.35)", glowC: "rgba(124,92,255,0.30)", ok: "#3DDC97", head: "inherit", body: "inherit",
-  },
-  B: {
-    dark: false, bg: "#FBF7EC", ink: "#19344D", mute: "rgba(25,52,77,0.62)", glass: "rgba(255,255,255,0.58)", glassLine: "rgba(255,255,255,0.85)",
-    tonal: "#EFE8D6", accent: "#F4C438", accent2: "#2E8378", grad: "linear-gradient(135deg,#F4C438 0%,#F7D46A 50%,#9ED9C8 100%)", onAccent: "#19344D",
-    glowA: "rgba(244,196,56,0.55)", glowB: "rgba(46,131,120,0.35)", glowC: "rgba(25,52,77,0.18)", ok: "#2E8378",
-    head: FONT_HEAD, body: FONT_BODY,
-  },
-};
-
-// colourful tiles for the industries (production's names)
-const INDUSTRIES = [["Plumbing", "plumbing", "#3B82F6", "#22D3EE"], ["HVAC", "mode_fan", "#06B6D4", "#A7F3D0"], ["Electrical", "bolt", "#F59E0B", "#FDE047"],
-  ["Home Services", "home_repair_service", "#F97316", "#FDBA74"], ["Beauty & Salon", "content_cut", "#EC4899", "#F9A8D4"], ["Spa & Wellness", "spa", "#10B981", "#A7F3D0"],
-  ["Automotive", "directions_car", "#6366F1", "#A5B4FC"], ["Cleaning", "cleaning_services", "#14B8A6", "#99F6E4"], ["Pet Care", "pets", "#8B5CF6", "#DDD6FE"]];
-const VOICES = [["Marissa", "Warm and calm", "#FF4F2E", "#FFB547"], ["Burt", "Friendly and clear", "#3B82F6", "#22D3EE"], ["Andrea", "Bright and upbeat", "#EC4899", "#F9A8D4"], ["Steve", "Steady", "#10B981", "#A7F3D0"]];
+// production's industry names
+const INDUSTRIES = [["Plumbing", "plumbing"], ["HVAC", "mode_fan"], ["Electrical", "bolt"], ["Home Services", "home_repair_service"], ["Beauty & Salon", "content_cut"],
+  ["Spa & Wellness", "spa"], ["Automotive", "directions_car"], ["Cleaning", "cleaning_services"], ["Pet Care", "pets"]];
+const VOICES = [["Marissa", "Warm and calm"], ["Burt", "Friendly and clear"], ["Andrea", "Bright and upbeat"], ["Steve", "Steady"]];
 
 const glass = (t, extra = {}) => ({ background: t.glass, border: `1px solid ${t.glassLine}`, backdropFilter: "blur(24px) saturate(170%)", WebkitBackdropFilter: "blur(24px) saturate(170%)", ...extra });
 const RADIAL = "radial-gradient";   // CSS, kept out of the text check
@@ -61,10 +57,9 @@ const big = (px) => ({ fontSize: px, lineHeight: 1, width: "auto", height: "auto
 function Screen({ t, os, progress, back = true, title, children, footer, light = 1, sheet }) {
   const android = os === "android";
   return (
-    <div className="modz" style={{ minHeight: "100vh", display: "flex", justifyContent: "center", background: t.dark ? "#000" : "#E9E3D2", fontFamily: t.body }}>
+    <div className="modz" style={{ minHeight: "100vh", display: "flex", justifyContent: "center", background: t.dark ? "var(--zella-text)" : "var(--zella-subtle)", fontFamily: t.body }}>
       <style>{".modz button{background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;box-shadow:none;min-height:0}.modz h1,.modz b,.modz p{color:inherit;margin-block:0}"}</style>
       <style>{SMALL}</style>
-      {t.head !== "inherit" ? <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" /> : null}
       <div style={{ position: "relative", width: "100%", maxWidth: 430, height: "100dvh", maxHeight: 932, overflow: "hidden", background: t.bg, color: t.ink, display: "flex", flexDirection: "column" }}>
         {/* the background light */}
         <div aria-hidden="true" style={{ position: "absolute", inset: 0, opacity: light, pointerEvents: "none",
@@ -76,7 +71,7 @@ function Screen({ t, os, progress, back = true, title, children, footer, light =
           <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12, padding: android ? "12px 16px 4px" : "8px 20px 4px" }}>
             {back ? <button type="button" aria-label="Back" style={{ ...(android ? { background: t.tonal } : glass(t)), width: 44, height: 44, borderRadius: android ? 16 : 999, display: "grid", placeItems: "center", color: t.ink }}><Icon name={android ? "arrow_back" : "arrow_back_ios_new"} /></button> : null}
             {progress != null ? (
-              <div style={{ flex: 1, height: 6, borderRadius: 999, background: t.dark ? "rgba(255,255,255,0.12)" : "rgba(25,52,77,0.12)", overflow: "hidden" }} role="progressbar" aria-label="Sign up progress" aria-valuenow={Math.round(progress * 100)}>
+              <div style={{ flex: 1, height: 6, borderRadius: 999, background: t.track, overflow: "hidden" }} role="progressbar" aria-label="Sign up progress" aria-valuenow={Math.round(progress * 100)}>
                 <div style={{ width: `${progress * 100}%`, height: "100%", borderRadius: 999, background: t.grad }} />
               </div>
             ) : null}
@@ -101,19 +96,19 @@ function Cta({ t, os, children, icon, ghost }) {
   const android = os === "android";
   if (ghost) return <button type="button" style={{ width: "100%", height: 48, fontWeight: 600, fontSize: 16, color: t.ink, opacity: 0.85 }}>{children}</button>;
   return (
-    <button type="button" style={{ width: "100%", height: android ? 64 : 58, borderRadius: android ? 22 : 999, background: t.grad, color: t.onAccent, fontFamily: t.head, fontWeight: 700, fontSize: 18,
-      display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: `0 12px 32px ${t.glowA}` }}>
+    <button type="button" style={{ width: "100%", height: android ? 64 : 58, borderRadius: android ? 22 : 999, background: t.btn, color: t.onBtn, fontFamily: t.head, fontWeight: 700, fontSize: 18,
+      display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: "0 10px 24px rgba(11,15,26,0.18)" }}>
       {icon ? <Icon name={icon} /> : null}{children}
     </button>
   );
 }
 
 // a voice orb: layered light, rings and a soft pulse
-function Orb({ c1, c2, size = 220, t }) {
+function Orb({ c1, c2, size = 220 }) {
   return (
     <div aria-hidden="true" style={{ position: "relative", width: size, height: size, margin: "0 auto" }}>
       {[1.35, 1.18].map((k, i) => <span key={k} style={{ position: "absolute", inset: `${(1 - k) * size / 2}px`, borderRadius: "50%", border: `1px solid ${c1}`, opacity: 0.25 + i * 0.2 }} />)}
-      <span style={{ position: "absolute", inset: 0, borderRadius: "50%", background: `${RADIAL}(circle at 30% 28%, #FFFFFF 0%, ${c2} 22%, ${c1} 58%, ${t.dark ? "#2A0B06" : "#19344D"} 100%)`, boxShadow: `0 0 80px ${c1}, inset -18px -24px 60px rgba(0,0,0,0.35)` }} />
+      <span style={{ position: "absolute", inset: 0, borderRadius: "50%", background: `${RADIAL}(circle at 30% 28%, var(--zella-card) 0%, ${c2} 22%, ${c1} 58%, color-mix(in srgb, var(--zella-live) 78%, var(--zella-text)) 100%)`, boxShadow: `0 0 80px ${c1}, inset -18px -24px 60px rgba(0,0,0,0.35)` }} />
       <span style={{ position: "absolute", inset: "18%", borderRadius: "50%", background: `${RADIAL}(circle at 50% 40%, rgba(255,255,255,0.55), transparent 60%)`, mixBlendMode: "screen" }} />
     </div>
   );
@@ -134,7 +129,7 @@ function Ring({ t, value, size = 120, stroke = 12, children }) {
     <div style={{ position: "relative", width: size, height: size }}>
       <svg width={size} height={size} aria-hidden="true" style={{ transform: "rotate(-90deg)" }}>
         <defs><linearGradient id={`rg${size}`} x1="0" x2="1" y1="0" y2="1"><stop offset="0" stopColor={t.accent} /><stop offset="1" stopColor={t.accent2} /></linearGradient></defs>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={t.dark ? "rgba(255,255,255,0.1)" : "rgba(25,52,77,0.1)"} strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={t.track} strokeWidth={stroke} />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`url(#rg${size})`} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - value)} />
       </svg>
       <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>{children}</div>
@@ -151,7 +146,7 @@ const P = { account: 1 / 9, consent: 2 / 9, business: 3 / 9, receptionist: 4 / 9
 function Welcome({ t, os }) {
   const bubble = (who, text, mine) => (
     <div style={{ display: "flex", justifyContent: mine ? "flex-end" : "flex-start" }}>
-      <span style={{ maxWidth: "82%", padding: "10px 14px", borderRadius: 20, fontSize: 15, lineHeight: 1.35, ...(mine ? { background: t.grad, color: t.onAccent, borderBottomRightRadius: 6 } : { background: t.dark ? "rgba(255,255,255,0.1)" : "rgba(25,52,77,0.08)", borderBottomLeftRadius: 6 }) }}>
+      <span style={{ maxWidth: "82%", padding: "10px 14px", borderRadius: 20, fontSize: 15, lineHeight: 1.35, ...(mine ? { background: t.soft, borderBottomRightRadius: 6 } : { background: t.tonal, borderBottomLeftRadius: 6 }) }}>
         <b style={{ display: "block", fontSize: 11, opacity: 0.7, letterSpacing: "0.06em", textTransform: "uppercase" }}>{who}</b>{text}
       </span>
     </div>
@@ -180,7 +175,7 @@ function Account({ t, os }) {
     <Screen t={t} os={os} progress={P.account} title="Create your account" footer={<p style={{ textAlign: "center", color: t.mute, fontSize: 14, paddingBottom: 6 }}>Already with us? <b style={{ color: t.ink }}>Sign in</b></p>}>
       <Sub t={t}>About 10 minutes to your own AI receptionist.</Sub>
       <div style={{ display: "grid", gap: 12 }}>
-        <button type="button" style={btn(t.dark ? "#F7F5F0" : "#19344D", t.dark ? "#07090F" : "#FBF7EC")}><Icon name={os === "android" ? "g_translate" : "phone_iphone"} />{os === "android" ? "Continue with Google" : "Continue with Apple"}</button>
+        <button type="button" style={btn(t.btn, t.onBtn)}><Icon name={os === "android" ? "g_translate" : "phone_iphone"} />{os === "android" ? "Continue with Google" : "Continue with Apple"}</button>
         <button type="button" style={{ ...btn("transparent", t.ink, `1px solid ${t.glassLine}`), ...(os === "android" ? { background: t.tonal } : glass(t)) }}><Icon name={os === "android" ? "phone_iphone" : "g_translate"} />{os === "android" ? "Continue with Apple" : "Continue with Google"}</button>
         <div style={{ display: "flex", alignItems: "center", gap: 12, color: t.mute, fontSize: 13, margin: "6px 0" }}><span style={{ flex: 1, height: 1, background: t.glassLine }} />or<span style={{ flex: 1, height: 1, background: t.glassLine }} /></div>
         <div style={{ ...(os === "android" ? { background: t.tonal, borderRadius: 20 } : glass(t, { borderRadius: 22 })), height: 62, display: "flex", alignItems: "center", gap: 12, padding: "0 18px" }}>
@@ -248,13 +243,16 @@ function Industry({ t, os }) {
   return (
     <Screen t={t} os={os} progress={P.business} title="What kind of business?" footer={<Cta t={t} os={os}>Continue</Cta>}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-        {INDUSTRIES.map(([n, icon, c1, c2], i) => (
-          <div key={n} style={{ aspectRatio: "1 / 1.05", borderRadius: os === "android" ? (i % 2 ? 32 : 18) : 26, padding: 12, display: "flex", flexDirection: "column", justifyContent: "space-between",
-            background: `linear-gradient(150deg, ${c1}, ${c2})`, color: "#0B0F1A", outline: n === "Plumbing" ? `3px solid ${t.ink}` : "none", outlineOffset: 3, boxShadow: `0 10px 24px ${c1}55` }}>
-            <span style={big(34)} className="ba-icon" aria-hidden="true">{icon}</span>
-            <b style={{ fontSize: 13, lineHeight: 1.15 }}>{n}</b>
-          </div>
-        ))}
+        {INDUSTRIES.map(([n, icon], i) => {
+          const on = n === "Plumbing";
+          return (
+            <div key={n} style={{ ...glass(t), aspectRatio: "1 / 1.05", borderRadius: os === "android" ? (i % 2 ? 32 : 18) : 26, padding: 12, display: "flex", flexDirection: "column", justifyContent: "space-between",
+              ...(on ? { background: t.soft, boxShadow: `inset 0 0 0 2px ${t.accent}` } : {}) }}>
+              <span style={{ width: 48, height: 48, borderRadius: 16, display: "grid", placeItems: "center", background: on ? t.accent : t.tonal, color: on ? t.onAccent : t.ink }}><span style={big(28)} className="ba-icon" aria-hidden="true">{icon}</span></span>
+              <b style={{ fontSize: 13, lineHeight: 1.15 }}>{n}</b>
+            </div>
+          );
+        })}
       </div>
       <div style={{ ...glass(t, { borderRadius: 999 }), marginTop: 14, height: 52, display: "flex", alignItems: "center", gap: 10, padding: "0 18px" }}><Icon name="search" /><span style={{ color: t.mute }}>More industries</span><span style={{ marginLeft: "auto", fontSize: 12, color: t.mute }}>6 open after legal review</span></div>
     </Screen>
@@ -264,7 +262,7 @@ function Industry({ t, os }) {
 function Location({ t, os }) {
   return (
     <Screen t={t} os={os} progress={P.business} title="Where are you based?" footer={<Cta t={t} os={os}>Continue</Cta>}>
-      <div style={{ ...glass(t, { borderRadius: 32 }), height: 260, overflow: "hidden", position: "relative", background: t.dark ? "linear-gradient(160deg,#1B2440,#0E1322)" : "linear-gradient(160deg,#DCEFEA,#F4EBD0)" }}>
+      <div style={{ ...glass(t, { borderRadius: 32 }), height: 260, overflow: "hidden", position: "relative", background: t.tonal }}>
         {[...Array(7)].map((_, i) => <span key={i} aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, top: 30 + i * 36, height: 1, background: t.glassLine }} />)}
         <span aria-hidden="true" style={{ position: "absolute", left: "50%", top: "48%", transform: "translate(-50%,-50%)", width: 120, height: 120, borderRadius: "50%", background: `radial-gradient(circle, ${t.glowA}, transparent 70%)` }} />
         <span style={{ position: "absolute", left: "50%", top: "48%", transform: "translate(-50%,-100%)", color: t.accent }} className="ba-icon"><span style={big(48)}>location_on</span></span>
@@ -295,7 +293,7 @@ function Locations({ t, os }) {
 function RecName({ t, os }) {
   return (
     <Screen t={t} os={os} progress={P.receptionist} title="Name your receptionist" footer={<Cta t={t} os={os}>Continue</Cta>}>
-      <div style={{ fontFamily: t.head, fontSize: 56, fontWeight: 800, letterSpacing: "-0.04em", background: t.grad, WebkitBackgroundClip: "text", color: "transparent" }}>Ava</div>
+      <div style={{ fontFamily: t.head, fontSize: 56, fontWeight: 800, letterSpacing: "-0.04em", color: t.ink }}>Ava</div>
       <div style={{ ...glass(t, { borderRadius: 28 }), marginTop: 20, padding: 18 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}><span style={{ width: 10, height: 10, borderRadius: 99, background: t.accent }} /><span style={{ fontSize: 12, letterSpacing: "0.1em", textTransform: "uppercase", color: t.mute }}>How callers hear it</span></div>
         <p style={{ fontSize: 18, lineHeight: 1.4 }}>"Thanks for calling Example Pipe Pros, this is Ava. How can I help?"</p>
@@ -323,15 +321,15 @@ function Tone({ t, os }) {
 }
 
 function Voice({ t, os }) {
-  const [name, feel, c1, c2] = VOICES[0];
+  const [name, feel] = VOICES[0];
   return (
     <Screen t={t} os={os} progress={P.receptionist} title="Pick a voice" footer={<Cta t={t} os={os}>Choose {name}</Cta>}>
-      <div style={{ paddingTop: 6 }}><Orb t={t} c1={c1} c2={c2} size={200} /></div>
+      <div style={{ paddingTop: 6 }}><Orb t={t} c1={t.accent} c2={t.accent2} size={200} /></div>
       <div style={{ textAlign: "center", marginTop: 20 }}><div style={{ fontFamily: t.head, fontSize: 40, fontWeight: 800, letterSpacing: "-0.03em" }}>{name}</div><div style={{ color: t.mute }}>{feel}</div></div>
       <div style={{ display: "flex", gap: 10, overflow: "hidden", marginTop: 18, marginRight: -20 }}>
-        {VOICES.map(([n, , a, b]) => (
-          <div key={n} style={{ ...glass(t, { borderRadius: 24 }), flex: "0 0 104px", padding: 12, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, outline: n === name ? `2px solid ${a}` : "none" }}>
-            <span style={{ width: 40, height: 40, borderRadius: 999, background: `${RADIAL}(circle at 35% 30%, #FFF, ${b} 30%, ${a})`, boxShadow: `0 0 18px ${a}` }} />
+        {VOICES.map(([n]) => (
+          <div key={n} style={{ ...glass(t, { borderRadius: 24 }), flex: "0 0 104px", padding: 12, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, ...(n === name ? { background: t.soft, boxShadow: `inset 0 0 0 2px ${t.accent}` } : {}) }}>
+            <span style={{ width: 40, height: 40, borderRadius: 999, background: n === name ? `${RADIAL}(circle at 35% 30%, var(--zella-card), ${t.accent2} 30%, ${t.accent})` : `${RADIAL}(circle at 35% 30%, var(--zella-card), ${t.track} 40%, ${t.mute})` }} />
             <b style={{ fontSize: 14 }}>{n}</b>{n === "Andrea" || n === "Steve" ? <span style={{ fontSize: 11, color: t.mute }}>Nova and up</span> : null}
           </div>
         ))}
@@ -368,14 +366,14 @@ function PlanSheet({ t, os }) {
   const sheet = (
     <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "flex-end" }}>
       <div role="dialog" aria-label="Choose a plan" style={{ width: "100%", maxHeight: "92%", overflowY: "auto", borderRadius: android ? "28px 28px 0 0" : "36px 36px 0 0", padding: "10px 16px 26px",
-        background: t.dark ? "rgba(22,26,38,0.86)" : "rgba(255,253,246,0.9)", backdropFilter: "blur(30px) saturate(180%)", WebkitBackdropFilter: "blur(30px) saturate(180%)", borderTop: `1px solid ${t.glassLine}` }}>
+        background: t.sheetBg, backdropFilter: "blur(30px) saturate(180%)", WebkitBackdropFilter: "blur(30px) saturate(180%)", borderTop: `1px solid ${t.glassLine}` }}>
         <span aria-hidden="true" style={{ display: "block", width: 40, height: 5, borderRadius: 99, background: t.mute, margin: "0 auto 10px" }} />
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <b style={{ fontFamily: t.head, fontSize: 26, fontWeight: 800, letterSpacing: "-0.02em" }}>Choose a plan</b>
           <button type="button" aria-label="Close" style={{ ...glass(t), width: 36, height: 36, borderRadius: 999, display: "grid", placeItems: "center" }}><Icon name="close" size="sm" /></button>
         </div>
         <div style={{ ...glass(t, { borderRadius: 999 }), display: "grid", gridTemplateColumns: "1fr 1fr", padding: 4, margin: "12px 0" }}>
-          <span style={{ background: t.dark ? "rgba(255,255,255,0.16)" : "#FFFFFF", borderRadius: 999, textAlign: "center", padding: "8px 0", fontWeight: 700 }}>Monthly</span>
+          <span style={{ background: t.segOn, borderRadius: 999, textAlign: "center", padding: "8px 0", fontWeight: 700 }}>Monthly</span>
           <span style={{ textAlign: "center", padding: "8px 0", color: t.mute, fontWeight: 600 }}>Yearly, save 17%</span>
         </div>
         <div style={{ display: "grid", gap: 8 }}>
@@ -384,7 +382,7 @@ function PlanSheet({ t, os }) {
             return (
               <div key={n} style={{ borderRadius: android ? 24 : 22, padding: "12px 16px", display: "flex", alignItems: "center", gap: 12, ...(rec ? { background: t.grad, color: t.onAccent, boxShadow: `0 10px 30px ${t.glowA}` } : glass(t)) }}>
                 <span style={{ width: 22, height: 22, borderRadius: 99, border: `2px solid currentColor`, display: "grid", placeItems: "center" }}>{rec ? <span style={{ width: 10, height: 10, borderRadius: 99, background: "currentColor" }} /> : null}</span>
-                <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontFamily: t.head, fontSize: 18 }}>{n}</b>{rec ? <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, background: "rgba(255,255,255,0.4)", borderRadius: 99, padding: "2px 8px" }}>Most chosen</span> : null}<div style={{ fontSize: 13, opacity: 0.75, lineHeight: 1.3 }}>{what}</div></span>
+                <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontFamily: t.head, fontSize: 18 }}>{n}</b>{rec ? <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, background: t.soft, color: t.ink, borderRadius: 99, padding: "2px 8px" }}>Most chosen</span> : null}<div style={{ fontSize: 13, opacity: 0.75, lineHeight: 1.3 }}>{what}</div></span>
                 <span style={{ textAlign: "right", whiteSpace: "nowrap" }}><b style={{ fontFamily: t.head, fontSize: 20 }}>${m.toLocaleString("en-US")}</b><div style={{ fontSize: 12, opacity: 0.75 }}>a month</div></span>
               </div>
             );
@@ -415,10 +413,11 @@ function Payment({ t, os, declined }) {
   const android = os === "android";
   return (
     <Screen t={t} os={os} progress={P.payment} title="Pay and set up" footer={<div style={{ display: "grid", gap: 10 }}>
-      <button type="button" style={{ height: 58, borderRadius: android ? 22 : 999, background: t.dark ? "#F7F5F0" : "#000", color: t.dark ? "#000" : "#FFF", fontSize: 20, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><Icon name={android ? "g_translate" : "phone_iphone"} />{android ? "G Pay" : "Apple Pay"}</button>
+      <button type="button" style={{ height: 58, borderRadius: android ? 22 : 999, background: t.btn, color: t.onBtn, fontSize: 20, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><Icon name={android ? "g_translate" : "phone_iphone"} />{android ? "G Pay" : "Apple Pay"}</button>
       <Cta t={t} os={os} ghost>Pay with card</Cta></div>}>
-      {declined ? <div role="alert" style={{ borderRadius: 22, padding: "12px 16px", marginBottom: 12, background: "rgba(255,69,58,0.16)", border: "1px solid rgba(255,69,58,0.5)", display: "flex", gap: 10 }}><Icon name="credit_card_off" /><span><b>Your card was declined</b><div style={{ fontSize: 14, color: t.mute }}>Nothing was charged. Try another card or Apple Pay.</div></span></div> : null}
-      <div style={{ borderRadius: 32, padding: 22, background: t.grad, color: t.onAccent, boxShadow: `0 20px 50px ${t.glowA}` }}>
+      {declined ? <div role="alert" style={{ borderRadius: 22, padding: "12px 16px", marginBottom: 12, background: "var(--zella-danger-bg)", color: "var(--zella-danger)", border: "1px solid var(--zella-danger-border)", display: "flex", gap: 10 }}><Icon name="credit_card_off" /><span><b>Your card was declined</b><div style={{ fontSize: 14 }}>Nothing was charged. Try another card or Apple Pay.</div></span></div> : null}
+      <div style={{ borderRadius: 32, padding: 22, background: t.btn, color: t.onBtn, position: "relative", overflow: "hidden" }}>
+        <span aria-hidden="true" style={{ position: "absolute", right: -40, top: -40, width: 160, height: 160, borderRadius: 999, background: `${RADIAL}(circle, ${t.accent}, transparent 70%)`, opacity: 0.55 }} />
         <div style={{ fontSize: 14, fontWeight: 600, opacity: 0.8 }}>Total today</div>
         <div style={{ fontFamily: t.head, fontSize: 56, fontWeight: 800, letterSpacing: "-0.04em" }}>$886</div>
         <div style={{ fontSize: 13, opacity: 0.8 }}>Plus applicable sales tax. Renews Jan 20, 2027.</div>
@@ -441,7 +440,7 @@ function Checklist({ t, os, done = 1, denied }) {
       <div style={{ display: "grid", gap: 10 }}>
         {steps.map(([icon, l], i) => { const off = denied && icon === "notifications"; return (
           <div key={l} style={{ ...(i === done ? { background: t.grad, color: t.onAccent } : os === "android" ? { background: t.tonal, borderRadius: 24 } : glass(t)), borderRadius: os === "android" ? (i === done ? 28 : 20) : 24, padding: "10px 14px", display: "flex", alignItems: "center", gap: 14, opacity: i > done ? 0.6 : 1 }}>
-            <span style={{ width: 40, height: 40, borderRadius: 999, display: "grid", placeItems: "center", background: off ? t.tonal : i < done ? t.ok : "rgba(255,255,255,0.2)", color: i < done && !off ? "#06140D" : "inherit" }}><Icon name={off ? "notifications_off" : i < done ? "check" : icon} /></span>
+            <span style={{ width: 40, height: 40, borderRadius: 999, display: "grid", placeItems: "center", background: off ? t.tonal : i < done ? t.ok : t.track, color: i < done && !off ? "var(--zella-card)" : "inherit" }}><Icon name={off ? "notifications_off" : i < done ? "check" : icon} /></span>
             <b style={{ flex: 1, fontSize: 16 }}>{l}</b>{i === done ? <Icon name="arrow_forward" /> : off ? <span style={{ fontSize: 12, color: t.mute }}>Settings</span> : null}
           </div>
         ); })}
@@ -483,7 +482,7 @@ function TestCall({ t, os }) {
   return (
     <Screen t={t} os={os} back={false} light={1.3} footer={<div style={{ display: "flex", justifyContent: "center", gap: 24, paddingBottom: 10 }}>
       <button type="button" aria-label="Mute" style={{ ...glass(t), width: 68, height: 68, borderRadius: 999, display: "grid", placeItems: "center", color: t.ink }}><Icon name="mic_off" /></button>
-      <button type="button" aria-label="End call" style={{ width: 68, height: 68, borderRadius: 999, background: "#FF3B30", color: "#FFF", display: "grid", placeItems: "center" }}><Icon name="call_end" /></button></div>}>
+      <button type="button" aria-label="End call" style={{ width: 68, height: 68, borderRadius: 999, background: "var(--zella-danger)", color: "var(--zella-card)", display: "grid", placeItems: "center" }}><Icon name="call_end" /></button></div>}>
       <div style={{ paddingTop: 40 }}><Orb t={t} c1={t.accent} c2={t.accent2} size={190} /></div>
       <div style={{ textAlign: "center", marginTop: 24 }}><div style={{ fontFamily: t.head, fontSize: 34, fontWeight: 800 }}>Ava</div><div style={{ color: t.mute }}>Test call, 0:42 of 2:00</div></div>
       <div style={{ ...glass(t, { borderRadius: 28 }), marginTop: 26, padding: 16, fontSize: 15, lineHeight: 1.4 }}>"Is this an emergency, or can I help you book a visit?"</div>
@@ -492,12 +491,12 @@ function TestCall({ t, os }) {
 }
 
 function Toggle({ t, on }) {
-  return <span role="switch" aria-checked={on} style={{ flex: "0 0 52px", height: 32, borderRadius: 99, padding: 3, background: on ? t.grad : (t.dark ? "rgba(255,255,255,0.18)" : "rgba(25,52,77,0.18)"), display: "flex", justifyContent: on ? "flex-end" : "flex-start" }}><span style={{ width: 26, height: 26, borderRadius: 99, background: "#FFF", boxShadow: "0 2px 6px rgba(0,0,0,0.25)" }} /></span>;
+  return <span role="switch" aria-checked={on} style={{ flex: "0 0 52px", height: 32, borderRadius: 99, padding: 3, background: on ? t.grad : t.track, display: "flex", justifyContent: on ? "flex-end" : "flex-start" }}><span style={{ width: 26, height: 26, borderRadius: 99, background: "var(--zella-card)", boxShadow: "0 2px 6px rgba(11,15,26,0.25)" }} /></span>;
 }
 
 // celebration after approval: a badge, then "Finish setting up" toggles and Continue (Structured, Subscribing)
 function Approved({ t, os }) {
-  const bits = [[8, 6, "#FF4F2E", 20], [84, 4, "#FFB547", -15], [26, 18, "#3DDC97", 40], [72, 16, "#7C5CFF", 10], [12, 30, "#F4C438", -30], [90, 26, "#22D3EE", 25], [52, 2, "#EC4899", 60]];
+  const bits = [[8, 6, t.accent, 20], [84, 4, t.accent2, -15], [26, 18, t.ink, 40], [72, 16, t.accent, 10], [12, 30, t.accent2, -30], [90, 26, t.mute, 25], [52, 2, t.accent, 60]];
   const rows = [["sms", "Messaging", "Text callers back from the app", true, "Apex"], ["hub", "Integrations", "Calendar and CRM", false], ["quiz", "Common questions", "Teach Ava your answers", false]];
   return (
     <Screen t={t} os={os} back={false} light={1.3} footer={<Cta t={t} os={os}>Continue</Cta>}>
@@ -526,9 +525,9 @@ function Notify({ t, os, prompt }) {
   const sheet = prompt ? (
     <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.4)", display: "grid", placeItems: "center", padding: 32 }}>
       {android ? (
-        <div role="alertdialog" aria-label="Notifications" style={{ width: "100%", borderRadius: 28, background: t.dark ? "#262A36" : "#F3EDF7", color: t.dark ? "#ECE6F0" : "#1D1B20", padding: 24, textAlign: "center" }}>
+        <div role="alertdialog" aria-label="Notifications" style={{ width: "100%", borderRadius: 28, background: t.dark ? "var(--zella-primary-hover)" : "var(--zella-card)", color: t.ink, padding: 24, textAlign: "center" }}>
           <Icon name="notifications" /><p style={{ fontSize: 20, margin: "12px 0 20px", lineHeight: 1.3 }}>Allow <b>Zella Voice</b> to send you notifications?</p>
-          <div style={{ display: "grid", gap: 8 }}>{["Allow", "Don't allow"].map((l) => <span key={l} style={{ padding: "12px 0", borderRadius: 99, background: t.dark ? "#3A3F4E" : "#E8DEF8", fontWeight: 600 }}>{l}</span>)}</div>
+          <div style={{ display: "grid", gap: 8 }}>{["Allow", "Don't allow"].map((l) => <span key={l} style={{ padding: "12px 0", borderRadius: 99, background: t.tonal, fontWeight: 600 }}>{l}</span>)}</div>
         </div>
       ) : (
         <div role="alertdialog" aria-label="Notifications" style={{ width: 280, borderRadius: 26, background: t.dark ? "rgba(40,40,46,0.92)" : "rgba(242,242,247,0.94)", backdropFilter: "blur(30px)", WebkitBackdropFilter: "blur(30px)", color: t.dark ? "#FFF" : "#000", textAlign: "center", overflow: "hidden" }}>
@@ -559,9 +558,9 @@ function Code({ t, os, error }) {
     <Screen t={t} os={os} progress={P.account} title="Check your email" footer={<Cta t={t} os={os}>Verify</Cta>}>
       <Sub t={t}>We sent a 6 digit code to alex@example.com.</Sub>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(6,1fr)", gap: 8 }}>
-        {"482913".split("").map((d, i) => <span key={i} style={{ ...glass(t, { borderRadius: 18 }), height: 62, display: "grid", placeItems: "center", fontFamily: t.head, fontSize: 28, fontWeight: 800, ...(error ? { borderColor: "#FF453A", boxShadow: "0 0 0 2px rgba(255,69,58,0.5)" } : {}) }}>{d}</span>)}
+        {"482913".split("").map((d, i) => <span key={i} style={{ ...glass(t, { borderRadius: 18 }), height: 62, display: "grid", placeItems: "center", fontFamily: t.head, fontSize: 28, fontWeight: 800, ...(error ? { borderColor: t.danger, boxShadow: `0 0 0 2px ${t.danger}` } : {}) }}>{d}</span>)}
       </div>
-      {error ? <p role="alert" style={{ marginTop: 14, color: "#FF6B5E", fontWeight: 600, display: "flex", gap: 6, alignItems: "center" }}><Icon name="error" size="sm" />That code didn't match. 2 tries left.</p> : null}
+      {error ? <p role="alert" style={{ marginTop: 14, color: t.danger, fontWeight: 600, display: "flex", gap: 6, alignItems: "center" }}><Icon name="error" size="sm" />That code didn't match. 2 tries left.</p> : null}
       <p style={{ marginTop: 14, color: t.mute }}>No email? <b style={{ color: t.ink }}>Send a new code</b> in 0:42</p>
     </Screen>
   );
@@ -571,8 +570,8 @@ function IdUnreadable({ t, os }) {
   return (
     <Screen t={t} os={os} title="We couldn't read your ID" footer={<><Cta t={t} os={os} icon="photo_camera">Try again</Cta><Cta t={t} os={os} ghost>Upload a photo instead</Cta></>}>
       <div style={{ ...glass(t, { borderRadius: 28 }), height: 170, display: "grid", placeItems: "center", position: "relative", overflow: "hidden" }}>
-        <span style={{ width: 220, height: 132, borderRadius: 16, background: t.dark ? "linear-gradient(135deg,#2A3150,#151A2B)" : "linear-gradient(135deg,#DCEFEA,#F4EBD0)", filter: "blur(3px)", border: `2px dashed ${t.mute}` }} />
-        <span style={{ position: "absolute", width: 56, height: 56, borderRadius: 99, background: "#FF453A", color: "#FFF", display: "grid", placeItems: "center" }}><Icon name="blur_on" /></span>
+        <span style={{ width: 220, height: 132, borderRadius: 16, background: t.tonal, filter: "blur(3px)", border: `2px dashed ${t.mute}` }} />
+        <span style={{ position: "absolute", width: 56, height: 56, borderRadius: 99, background: "var(--zella-danger)", color: "var(--zella-card)", display: "grid", placeItems: "center" }}><Icon name="blur_on" /></span>
       </div>
       <div style={{ display: "grid", gap: 10, marginTop: 16 }}>
         {[["light_mode", "Good light, no glare"], ["crop_free", "The whole card inside the frame"], ["back_hand", "Hold still for a second"]].map(([i, l]) => <div key={l} style={{ display: "flex", gap: 12, alignItems: "center", fontSize: 16 }}><span style={{ width: 36, height: 36, borderRadius: 12, background: t.tonal, display: "grid", placeItems: "center" }}><Icon name={i} size="sm" /></span>{l}</div>)}
@@ -583,11 +582,11 @@ function IdUnreadable({ t, os }) {
 
 // Settings and account deletion, reachable inside the app (App Store rule)
 function Settings({ t, os }) {
-  const group = (rows) => <div style={{ ...glass(t, { borderRadius: 24 }), overflow: "hidden", marginBottom: 14 }}>{rows.map(([i, l, d], k) => <div key={l} style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", borderTop: k ? `1px solid ${t.glassLine}` : "none", color: d ? "#FF6B5E" : "inherit" }}><Icon name={i} /><span style={{ flex: 1, fontWeight: 600 }}>{l}</span>{d ? null : <Icon name="chevron_right" size="sm" />}</div>)}</div>;
+  const group = (rows) => <div style={{ ...glass(t, { borderRadius: 24 }), overflow: "hidden", marginBottom: 14 }}>{rows.map(([i, l, d], k) => <div key={l} style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", borderTop: k ? `1px solid ${t.glassLine}` : "none", color: d ? t.danger : "inherit" }}><Icon name={i} /><span style={{ flex: 1, fontWeight: 600 }}>{l}</span>{d ? null : <Icon name="chevron_right" size="sm" />}</div>)}</div>;
   return (
     <Screen t={t} os={os} title="Settings">
       <div style={{ ...glass(t, { borderRadius: 28 }), padding: 16, display: "flex", gap: 14, alignItems: "center", marginBottom: 14 }}>
-        <span style={{ width: 52, height: 52, borderRadius: 99, background: t.grad, color: t.onAccent, display: "grid", placeItems: "center", fontWeight: 800, fontSize: 20 }}>EP</span>
+        <span style={{ width: 52, height: 52, borderRadius: 99, background: t.soft, color: t.ink, display: "grid", placeItems: "center", fontWeight: 800, fontSize: 20 }}>EP</span>
         <span><b style={{ fontFamily: t.head, fontSize: 18 }}>Example Pipe Pros</b><div style={{ color: t.mute, fontSize: 14 }}>alex@example.com, Nova</div></span>
       </div>
       {group([["storefront", "Business"], ["group", "Team"], ["credit_card", "Plan and billing"]])}
@@ -599,7 +598,7 @@ function Settings({ t, os }) {
 
 function DeleteAccount({ t, os }) {
   return (
-    <Screen t={t} os={os} title="Delete your account?" footer={<><button type="button" style={{ width: "100%", height: 58, borderRadius: os === "android" ? 22 : 999, background: "#FF453A", color: "#FFF", fontWeight: 700, fontSize: 18 }}>Delete account</button><Cta t={t} os={os} ghost>Keep my account</Cta></>}>
+    <Screen t={t} os={os} title="Delete your account?" footer={<><button type="button" style={{ width: "100%", height: 58, borderRadius: os === "android" ? 22 : 999, background: "var(--zella-danger)", color: "var(--zella-card)", fontWeight: 700, fontSize: 18 }}>Delete account</button><Cta t={t} os={os} ghost>Keep my account</Cta></>}>
       <Sub t={t}>This can't be undone.</Sub>
       <div style={{ display: "grid", gap: 10 }}>
         {[["call_end", "Ava stops answering", "Calls to your number are no longer answered"], ["delete_sweep", "Your data is deleted", "Calls, recordings, messages and your team"], ["phone_forwarded", "Turn off forwarding", "With your phone company, so calls ring you again"], ["receipt_long", "Billing records", "Some are kept because the law requires it"]].map(([i, a, b]) => (
@@ -616,7 +615,7 @@ function Home({ t, os, empty }) {
     <Screen t={t} os={os} back={false} footer={
       <nav aria-label="App menu" style={{ ...glass(t, { borderRadius: 999 }), display: "grid", gridTemplateColumns: "repeat(4,1fr)", padding: 6, margin: "0 8px" }}>
         {[["home", "Home", true], ["call", "Calls"], ["calendar_month", "Calendar"], ["person", "You"]].map(([icon, l, on]) => (
-          <span key={l} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, padding: "6px 0", borderRadius: 999, fontSize: 11, fontWeight: 600, ...(on ? { background: t.dark ? "rgba(255,255,255,0.14)" : "#FFFFFF" } : { color: t.mute }) }}><Icon name={icon} />{l}</span>
+          <span key={l} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, padding: "6px 0", borderRadius: 999, fontSize: 11, fontWeight: 600, ...(on ? { background: t.segOn } : { color: t.mute }) }}><Icon name={icon} />{l}</span>
         ))}
       </nav>}>
       <div style={{ color: t.mute, marginTop: 6 }}>Good morning, Alex</div>
@@ -632,7 +631,7 @@ function Home({ t, os, empty }) {
           <span style={{ width: 72, height: 72, borderRadius: 24, background: t.tonal, display: "inline-grid", placeItems: "center" }}><span style={big(38)} className="ba-icon" aria-hidden="true">phone_in_talk</span></span>
           <b style={{ display: "block", fontFamily: t.head, fontSize: 20, marginTop: 12 }}>Your first call shows up here</b>
           <p style={{ color: t.mute, fontSize: 14, marginTop: 4 }}>Call your business number to hear Ava.</p>
-          <span style={{ display: "inline-flex", marginTop: 14, background: t.grad, color: t.onAccent, borderRadius: 999, padding: "10px 18px", fontWeight: 700, gap: 6, alignItems: "center" }}><Icon name="call" size="sm" />Call my number</span>
+          <span style={{ display: "inline-flex", marginTop: 14, background: t.btn, color: t.onBtn, borderRadius: 999, padding: "10px 18px", fontWeight: 700, gap: 6, alignItems: "center" }}><Icon name="call" size="sm" />Call my number</span>
         </div>
       ) : (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginTop: 12 }}>
@@ -653,10 +652,10 @@ const SCREENS = { welcome: Welcome, account: Account, code: Code, "code-error": 
   "notify-denied": v(Checklist, { done: 4, denied: true }), "test-call": TestCall, approved: Approved, home: Home, "home-empty": v(Home, { empty: true }),
   settings: Settings, "delete-account": DeleteAccount };
 
-// modA-<screen>, modB-<screen> or modA-android-<screen>
+// mod-<screen>, mod-android-<screen>, mod-dark-<screen>
 export function ModernRoute({ routeKey }) {
-  const m = /^mod(A|B)-(?:(android)-)?(.+)$/.exec(routeKey ?? "");
+  const m = /^mod-(?:(dark)-)?(?:(android)-)?(.+)$/.exec(routeKey ?? "");
   const screen = m && SCREENS[m[3]];
   if (!screen) return <p className="zv tw:p-6">No such screen.</p>;
-  return createElement(screen, { t: THEMES[m[1]], os: m[2] ? "android" : "ios" });
+  return createElement(screen, { t: THEMES[m[1] ? "dark" : "light"], os: m[2] ? "android" : "ios" });
 }
