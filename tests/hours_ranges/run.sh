@@ -13,7 +13,8 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zhrr_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+# applied since (batch 4, 16 Dec 2026): production as it was just before it
+zclaim_build --until zella_hours_ranges > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_hours_ranges.sql"; RB="$REPO/sql/rollback/zella_hours_ranges_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }

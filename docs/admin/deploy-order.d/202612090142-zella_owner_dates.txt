@@ -1,1 +1,0 @@
-sql: sql/zella_owner_dates.sql
