@@ -299,6 +299,7 @@ Not found (no record anywhere).
 | [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
 | [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
+| [D-318](#d-318) | 20 Dec 2026 | Decided (part 1 built, not applied) | Custom has no public price: Enterprise is "contact Zella Voice"; a business already on Custom renews at its own agreed amount, monthly or yearly as agreed | `sql/zella_renewal_checkout.sql` (part 1); the CRM checkout screen with the CRM rebuild |
 
 ## Each decision
 
@@ -1990,6 +1991,24 @@ in the CRM (not the Zella Voice owner from the admin dashboard). Owner's words o
 4. **Moving down to Core (#774, D-78).** A Nova, Apex or Custom business that moves down to Core (app only) keeps the
    web CRM page it has open; the CRM closes at the next page load, so nothing is lost mid task.
 _(16 Dec 2026; Decided; rules: BIL-1, TEN-5, NN-8; 1 and 2 built in #758, not applied; 3 and 4 recorded on the pull requests)_
+
+### D-318
+
+**Custom has no public price; a Custom business renews at its agreed amount (owner, 20 Dec 2026).** Owner's words:
+"custom plan doesnt have any amount where it starts it should only show for enterprise contact zella voice" and "if any
+business have custom plan he wil renew that amount which we have decided".
+
+1. **No starting price.** Wherever plans are offered to a business (the renewal checkout of D-217 and D-218 first), Custom
+   shows no amount and no "from" price: only an Enterprise card, "For enterprise needs, contact Zella Voice", with a way to
+   contact Zella Voice. This replaces the "Custom from $2,499" wording for business facing screens. Still to change in
+   follow-ups (not changed here): `docs/ARCHITECTURE.md` (the plans table, "from $2,499, quoted per deal"), `docs/PRODUCT.md`
+   (the price table, "from $2,499/month, quoted"), `docs/admin/PRICING_BUILD.md` ("For Custom show \"from\" before"),
+   `web/src/plan/planModel.js` (the Custom form's "Minimum $2,499/month" hints, an admin setup screen). The database's
+   minimum for a Custom price (`sql/zella_plan_catalog_lock.sql`, O4) and the catalogue row (`pricing_plans`, `plan_custom`,
+   249900) are unchanged: whether the admin side keeps that floor is a separate question for the owner.
+2. **A business already on Custom renews at its agreed amount.** The checkout offers that business its own Custom plan, at
+   the amount and interval agreed (its latest `business_plans` version with tier `custom`: `price_cents` and
+   `billing_interval`), and charges it like any plan. Built in `sql/zella_renewal_checkout.sql` (part 1, not applied).
 
 ## Needs a number or conflicts
 

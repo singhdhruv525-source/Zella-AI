@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# The prepaid renewal checkout, server side, part 1 (owner decisions D-217, D-218, D-219; owner, 20 Dec 2026; D-318
+# draft), sql/zella_renewal_checkout.sql. BEFORE=1 runs the same checks with a file that changes nothing, to show they
+# fail without it.
+# Checks: the window (early renewal from 7 days before with automatic payment off; closed before that and with
+# automatic payment on; open to resume while stopped, and to pay the open invoice itself when one is there); what is
+# offered (Core, Nova and Apex at catalogue prices, monthly and yearly; never a Custom price, except a business's own
+# agreed Custom plan at its amount); the business's active owner only; starting: the server's price, the agreement's
+# sha256, payments live, one PaymentIntent queued through the outbox with its own key, the same key answers the same
+# checkout, a different plan, add-ons, a second checkout while one waits and paying the open invoice are refused; the
+# outbox after steps (link, card decline); payment_intent.succeeded: the period paid for is set, a stop ends at once, the
+# payment, ledger and customer credit recorded once, a second event changes nothing, a wrong amount, customer or
+# checkout is a BINDING error, an unlinked renewal payment waits or is a BINDING error, a pack payment is unchanged;
+# the renewal link once per period; the renewal stop file (CHECKOUT_MISSING gate) applies on top and its stop ends on
+# payment; rollback refuses while a checkout is paid or waiting and while the renewal stop is applied, is exact, twice,
+# applies again; drift refused.
+# Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called: Stripe's
+# answers and events are made up here. Made up data only.
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${DB:-zrc_renewal_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zrc_renewal_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
+zclaim_check
+zella_after_build() { zclaim_record; }
+. "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop zella_payment_stop_automations zella_payment_stop_notice
+[ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
+F="$REPO/sql/zella_renewal_checkout.sql"; RB="$REPO/sql/rollback/zella_renewal_checkout_rollback.sql"
+if [ "${BEFORE:-0}" = 1 ]; then F=$(mktemp); printf 'begin;\ncommit;\n' > "$F"; fi
+code() { sed -nE 's/^(psql:[^:]*:[0-9]+: )?ERROR: +([A-Z_]+).*/\2/p' | head -1; }
+as() { q "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" | tail -n +2; }
+aserr() { "${P[@]}" -c "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" 2>&1 | code; }
+qerr() { "${P[@]}" -c "$1" 2>&1 | code; }
+ferr() { "${P[@]}" -f "$1" 2>&1 | code; }
+HFN="public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)"
+hmd5() { q "select md5(pg_get_functiondef('$HFN'::regprocedure))"; }
+hash() { q "select encode(sha256(convert_to(public.zella_billing_consent_text('plan', $1, false, null, 0), 'UTF8')), 'hex')"; }
+
+# made up owners, businesses and subscriptions: R renews early (Nova monthly, 5 days left), N not yet (20 days left),
+# W automatic payment on, K Custom (its agreed $3,200 a month), X stopped (past due, no open invoice), Y stopped with an
+# open invoice, Z unpaid renewal (for the renewal stop file)
+O=cb000000-0000-0000-0000-000000000001; ST=cb000000-0000-0000-0000-000000000002
+R=cb000000-0000-0000-0000-0000000000a1; N=cb000000-0000-0000-0000-0000000000a2; W=cb000000-0000-0000-0000-0000000000a3
+K=cb000000-0000-0000-0000-0000000000a4; X=cb000000-0000-0000-0000-0000000000a5; Y=cb000000-0000-0000-0000-0000000000a6; Z=cb000000-0000-0000-0000-0000000000a7
+q "insert into auth.users (id, email, invited_at) values ('$O', 'renewal-owner@test.invalid', now()), ('$ST', 'renewal-staff@test.invalid', now());
+   insert into public.platform_settings (key, value) values ('payments_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb;" > /dev/null || { bad "fixtures"; finish; exit 1; }
+i=0
+for b in $R $N $W $K $X $Y $Z; do i=$((i + 1))
+  q "insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
+       ('$b', 'Renewal Test $i', (select id from public.industries where slug = 'beauty-salon'), 'active', '+1512555030$i', 'America/Chicago');
+     insert into public.business_members (business_id, user_id, role, status) values ('$b', '$O', 'owner', 'active'), ('$b', '$ST', 'staff', 'active');
+     insert into public.billing_stripe_links (stripe_id, kind, business_id, livemode) values ('cus_renew$i', 'customer', '$b', false);" > /dev/null || bad "fixture business $i"
+done
+sub() { # business, status, collection method, period end from now, interval, tier
+  q "insert into public.subscriptions (business_id, status, provider, external_subscription_id, billing_interval, current_period_start, current_period_end, metadata)
+       values ('$1', '$2', 'stripe', 'sub_' || right('$1', 6), '$5', now() + interval '$4' - interval '1 month', now() + interval '$4', jsonb_build_object('collection_method', '$3'));
+     insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, currency, minutes, texts, emails, team_seats,
+         phone_numbers, locations, languages, idempotency_key, values_hash, catalog_version, effective_from)
+       values ('$1', 1, '$6', '$5', case '$6' when 'custom' then 320000 when 'nova' then 49900 else 23900 end, 0, 'USD', 600, 800, 2500, 5, 1, 1, array['en'],
+         'plan-' || right('$1', 6), md5('$1'), 'v11', now() - interval '1 month')" > /dev/null || bad "sub $1"; }
+sub $R active send_invoice '5 days' monthly nova
+sub $N active send_invoice '20 days' monthly nova
+sub $W active charge_automatically '5 days' monthly nova
+sub $K active send_invoice '3 days' monthly custom
+sub $X past_due charge_automatically '10 days' monthly core
+sub $Y past_due charge_automatically '10 days' monthly core
+sub $Z active send_invoice '-1 day' monthly nova
+q "update public.subscriptions set past_due_since = now() - interval '2 days' where business_id in ('$X', '$Y');
+   insert into public.billing_invoices (business_id, stripe_invoice_id, stripe_subscription_id, kind, status, currency, total_minor, amount_due_minor, amount_paid_minor, livemode)
+   values ('$Y', 'in_renewY', 'sub_' || right('$Y', 6), 'renewal', 'open', 'usd', 23900, 23900, 0, false)" > /dev/null || bad "fixture invoice"
+
+# before: the entry point the renewal stop needs is missing
+[ "$(q "select to_regprocedure('public.zella_owner_renewal_checkout(uuid)') is not null")" = t ] && bad "before: already there" || ok "before: no renewal checkout entry point"
+[ "$(PGOPTIONS="-c default_transaction_isolation=repeatable\\ read" "${P[@]}" -f "$F" 2>&1 | code)" = ISOLATION_REQUIRED ] && ok "refuses repeatable read" || bad "repeatable read not refused"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies twice" || bad "second apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+[ "$(hmd5)" = e23581f356b3bf09c0f116b2cee6b1f3 ] && ok "payment_intent.succeeded is this file's version" || bad "handler md5 $(hmd5)"
+
+# the window
+w() { as "$O" "select public.zella_owner_renewal_checkout('$1') ->> '$2'"; }
+[ "$(w $R open)|$(w $R kind)" = "true|renew_early" ] && ok "auto pay off, 5 days left: open to renew early" || bad "R window $(w $R open) $(w $R kind)"
+[ "$(w $N open)|$(as "$O" "select public.zella_owner_renewal_checkout('$N') ->> 'why'")" = "false|not_yet" ] && ok "20 days left: not open yet" || bad "N window"
+[ "$(w $N opens_at | cut -c1-10)" = "$(q "select to_char(current_period_end - interval '7 days', 'YYYY-MM-DD') from public.subscriptions where business_id = '$N'")" ] && ok "says when it opens (7 days before)" || bad "N opens_at"
+[ "$(w $W open)|$(w $W why)" = "false|autopay_on" ] && ok "auto pay on: nothing to pay" || bad "W window"
+[ "$(w $X open)|$(w $X kind)|$(w $X pay_invoice)" = "true|resume|" ] && ok "stopped, no open invoice: open to resume" || bad "X window $(w $X open)|$(w $X kind)|$(w $X pay_invoice)"
+[ "$(w $Y kind)|$(w $Y pay_invoice)" = "resume|$(q "select id from public.billing_invoices where stripe_invoice_id = 'in_renewY'")" ] && ok "stopped with an open invoice: pay that invoice (D-219)" || bad "Y window"
+# what is offered
+plans=$(as "$O" "select string_agg(p ->> 'tier' || ':' || coalesce(p ->> 'monthly_minor', '') || ':' || coalesce(p ->> 'yearly_minor', ''), ' ') from jsonb_array_elements(public.zella_owner_renewal_checkout('$R') -> 'plans') p")
+[ "$plans" = "core:23900:239000 nova:49900:499000 apex:109900:1099000" ] && ok "Core, Nova, Apex at catalogue prices, monthly and yearly; no Custom" || bad "plans: $plans"
+[ "$(as "$O" "select (public.zella_owner_renewal_checkout('$R'))::text ~ '249900|199900'")" = f ] && ok "no Custom starting price anywhere (D-318 draft)" || bad "a Custom price is shown"
+kplans=$(as "$O" "select string_agg(p ->> 'tier' || ':' || coalesce(p ->> 'monthly_minor', '-') || ':' || coalesce(p ->> 'agreed', ''), ' ') from jsonb_array_elements(public.zella_owner_renewal_checkout('$K') -> 'plans') p")
+[ "${kplans%% *}" = "custom:320000:true" ] && ok "a Custom business sees its own agreed plan first, at its amount" || bad "K plans: $kplans"
+[ "$(as "$O" "select jsonb_array_length(public.zella_owner_renewal_checkout('$R') -> 'addons' -> 'core') > 0")" = t ] && ok "the add-ons each plan allows are listed" || bad "add-ons"
+[ "$(aserr "$ST" "select public.zella_owner_renewal_checkout('$R')")" = NOT_ALLOWED ] && ok "staff can't open it (owner only)" || bad "staff opened it"
+case "$(srv "select public.zella_owner_renewal_checkout('$R')")" in NOT_SIGNED_IN|*"permission denied"*) ok "the server key without a person: refused";; *) bad "server key: $(srv "select public.zella_owner_renewal_checkout('$R')")";; esac
+
+# starting
+H=$(hash 49900)
+start() { as "$O" "select public.zella_owner_renewal_checkout_start('$1', '$2', '$3', '[]'::jsonb, '$4', '$5') ->> '$6'"; }
+starterr() { aserr "$O" "select public.zella_owner_renewal_checkout_start('$1', '$2', '$3', ${6:-'[]'::jsonb}, '$4', '$5')"; }
+[ "$(starterr $R nova monthly key-bad-hash-1 "$(hash 23900)")" = CONSENT_MISMATCH ] && ok "another agreement's words: refused" || bad "consent not checked"
+[ "$(starterr $R apex monthly key-apex-0001 "$(hash 109900)")" = PLAN_CHANGE_SEPARATE ] && ok "another plan: refused for now (plan change path first)" || bad "plan change"
+[ "$(starterr $R nova monthly key-addon-001 "$H" "'[{\"code\":\"call_intelligence\"}]'::jsonb")" = ADDONS_NOT_YET ] && ok "add-ons: refused for now" || bad "add-ons not refused"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'payments_live'" > /dev/null
+[ "$(starterr $R nova monthly key-notlive-1 "$H")" = PAYMENTS_NOT_LIVE ] && ok "payments off: refused" || bad "payments off"
+q "update public.platform_settings set value = 'true'::jsonb where key = 'payments_live'" > /dev/null
+[ "$(aserr "$ST" "select public.zella_owner_renewal_checkout_start('$R', 'nova', 'monthly', '[]'::jsonb, 'key-staff-001', '$H')")" = NOT_ALLOWED ] && ok "staff can't start one" || bad "staff started"
+[ "$(starterr $N nova monthly key-notyet-01 "$H")" = CHECKOUT_CLOSED ] && ok "not open yet: refused" || bad "N started"
+[ "$(starterr $Y core monthly key-payinv-01 "$(hash 23900)")" = PAY_INVOICE ] && ok "an open invoice: its own Pay now, never a second payment" || bad "Y started"
+CK=$(start $R nova monthly key-renew-0001 "$H" checkout_id)
+[ -n "$CK" ] && [ "$(start $R nova monthly key-renew-0001 "$H" amount_minor)" = 49900 ] && ok "starts at the server's price; the same key answers the same checkout" || bad "start: $(starterr $R nova monthly key-renew-0001 "$H")"
+[ "$(q "select count(*) || '|' || min(kind) || '|' || min(path) || '|' || min((body ->> 'amount')) || '|' || min(body #>> '{metadata,renewal_checkout_id}') || '|' || min(idempotency_key) from public.billing_outbox where local_id = '$CK'")" = "1|renewal_payment|/v1/payment_intents|49900|$CK|renewal:$CK" ] && ok "one PaymentIntent queued through the outbox, its own key" || bad "outbox: $(q "select count(*), min(kind) from public.billing_outbox where local_id = '$CK'")"
+[ "$(q "select period_start = (select current_period_end from public.subscriptions where business_id = '$R') and period_end = period_start + interval '1 month' from public.renewal_checkouts where id = '$CK'")" = t ] && ok "pays for the next period, from the renewal date" || bad "period"
+[ "$(q "select count(*) from public.billing_payment_consents where payment_id = '$CK' and consent_sha256 = '$H'")" = 1 ] && ok "the agreement is recorded" || bad "consent record"
+[ "$(starterr $R nova monthly key-renew-0002 "$H")" = CHECKOUT_WAITING ] && ok "a second checkout while one waits: refused" || bad "second checkout"
+[ "$(starterr $R nova monthly key-renew-0001 "$(hash 23900)")" = IDEMPOTENCY_CONFLICT ] && ok "the same key with other words: conflict" || bad "idempotency"
+[ "$(as "$ST" "select count(*) from public.renewal_checkouts")" = 0 ] && [ "$(as "$O" "select count(*) from public.renewal_checkouts where id = '$CK'")" = 1 ] && ok "checkouts: the owner reads them, staff don't" || bad "rls"
+[ "$(qerr "set role authenticated; insert into public.renewal_checkouts (business_id) values ('$R')")" = "" ] && [ "$("${P[@]}" -c "set role authenticated; insert into public.renewal_checkouts (business_id) values ('$R')" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "no client writes" || bad "client write"
+
+# the outbox's after step links the PaymentIntent (as Stripe's answer would)
+OB=$(q "select id from public.billing_outbox where local_id = '$CK'")
+q "update public.billing_outbox set stripe_id = 'pi_renewR1', response = '{\"id\":\"pi_renewR1\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$OB';
+   select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$OB'" > /dev/null || bad "after step"
+[ "$(q "select local_kind || '|' || expected_amount_minor from public.billing_stripe_links where stripe_id = 'pi_renewR1'")|$(q "select payment_intent from public.renewal_checkouts where id = '$CK'")" = "renewal|49900|pi_renewR1" ] && ok "after send: the PaymentIntent is linked with its amount" || bad "link"
+
+# payment_intent.succeeded
+ev() { q "insert into public.billing_events (provider, external_event_id, type, data, status, event_created_at) values ('stripe', '$1', 'payment_intent.succeeded', '{}'::jsonb, 'received', now()) returning id"; }
+pay() { # event id, PaymentIntent, amount, customer, checkout
+  q "select public.zella_stripe_on_payment_intent_succeeded(e, jsonb_build_object('id', '$2', 'status', 'succeeded', 'amount', $3, 'currency', 'usd', 'customer', '$4',
+       'metadata', jsonb_build_object('renewal_checkout_id', '$5'))) from public.billing_events e where e.id = '$1'"; }
+payerr() { "${P[@]}" -c "select public.zella_stripe_on_payment_intent_succeeded(e, jsonb_build_object('id', '$2', 'status', 'succeeded', 'amount', $3, 'currency', 'usd', 'customer', '$4',
+       'metadata', jsonb_build_object('renewal_checkout_id', '$5'))) from public.billing_events e where e.id = '$1'" 2>&1 | code; }
+E1=$(ev evt_r1 | head -1)
+[ "$(payerr "$E1" pi_renewR1 23900 cus_renew1 "$CK")" = BINDING ] && ok "a wrong amount: BINDING, nothing applied" || bad "wrong amount"
+[ "$(payerr "$E1" pi_renewR1 49900 cus_other "$CK")" = BINDING ] && ok "another customer: BINDING" || bad "wrong customer"
+END0=$(q "select current_period_end from public.subscriptions where business_id = '$R'")
+[ "$(pay "$E1" pi_renewR1 49900 cus_renew1 "$CK")" = applied ] && ok "the payment applies" || bad "pay: $(payerr "$E1" pi_renewR1 49900 cus_renew1 "$CK")"
+[ "$(q "select status from public.renewal_checkouts where id = '$CK'")|$(q "select current_period_end = (select period_end from public.renewal_checkouts where id = '$CK') from public.subscriptions where business_id = '$R'")" = "paid|t" ] && ok "paid: the subscription runs to the end of the period paid for" || bad "period not moved"
+[ "$(q "select count(*) from public.payments where external_payment_id = 'pi_renewR1'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_credit' and local_id = '$CK' and body ->> 'amount' = '-49900' and path = '/v1/customers/cus_renew1/balance_transactions'")" = "1|1" ] && ok "the payment and ONE customer credit recorded (the renewal invoice is settled from it, never charged again)" || bad "payment or credit"
+E2=$(ev evt_r1b | head -1)
+[ "$(pay "$E2" pi_renewR1 49900 cus_renew1 "$CK")" = applied ] && [ "$(q "select count(*) from public.payments where external_payment_id = 'pi_renewR1'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_credit'")" = "1|1" ] && ok "the same payment again changes nothing" || bad "not idempotent"
+[ "$(as "$O" "select public.zella_owner_renewal_checkout('$R') ->> 'open'")" = false ] && ok "paid: the checkout closes until the next window" || bad "still open"
+# unlinked renewal payments
+E3=$(ev evt_r3 | head -1)
+CX=$(start $X core monthly key-resume-001 "$(hash 23900)" checkout_id)
+[ -n "$CX" ] && [ "$(payerr "$E3" pi_unlinked1 23900 cus_renew5 "$CX")" = WAITING ] && ok "its command still in flight: the event waits, never dropped" || bad "waiting: $CX $(payerr "$E3" pi_unlinked1 23900 cus_renew5 "$CX")"
+[ "$(payerr "$E3" pi_unlinked2 23900 cus_renew5 cb000000-0000-0000-0000-00000000dead)" = BINDING ] && ok "a renewal payment with no link: BINDING (money may have been taken)" || bad "unlinked binding"
+[ "$(q "select public.zella_stripe_on_payment_intent_succeeded(e, '{\"id\":\"pi_plain\",\"status\":\"succeeded\",\"amount\":100,\"currency\":\"usd\",\"metadata\":{}}'::jsonb) from public.billing_events e where e.id = '$E3'")" = ignored ] && ok "a plan invoice's payment is still left to invoice.paid" || bad "plain payment"
+# resume: a stopped business pays and is back at once
+OX=$(q "select id from public.billing_outbox where local_id = '$CX'")
+q "update public.billing_outbox set stripe_id = 'pi_resumeX', response = '{\"id\":\"pi_resumeX\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$OX';
+   select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$OX'" > /dev/null
+[ "$(q "select public.zella_payment_stop('$X') ->> 'stopped'")" = true ] && [ "$(pay "$E3" pi_resumeX 23900 cus_renew5 "$CX")" = applied ] \
+  && [ "$(q "select status || '|' || (past_due_since is null) from public.subscriptions where business_id = '$X'")|$(q "select public.zella_payment_stop('$X') ->> 'stopped'")" = "active|true|false" ] \
+  && ok "resume: paying ends the stop at once" || bad "resume: $(q "select status from public.subscriptions where business_id = '$X'") $(q "select public.zella_payment_stop('$X') ->> 'stopped'")"
+# a card decline
+CK2=$(start $K custom monthly key-custom-01 "$(hash 320000)" checkout_id)
+[ "$(q "select amount_minor || '|' || tier || '|' || (business_plan_id is not null) from public.renewal_checkouts where id = '$CK2'")" = "320000|custom|true" ] && ok "a Custom business renews at its agreed amount" || bad "custom start: $(starterr $K custom monthly key-custom-01 "$(hash 320000)")"
+OK2=$(q "select id from public.billing_outbox where local_id = '$CK2'")
+q "update public.billing_outbox set response = '{\"type\":\"card_error\",\"code\":\"card_declined\"}'::jsonb where id = '$OK2';
+   select public.zella_stripe_failed_renewal_payment(b) from public.billing_outbox b where b.id = '$OK2'" > /dev/null
+[ "$(q "select status || '|' || failure_reason from public.renewal_checkouts where id = '$CK2'")|$(q "select status from public.billing_outbox where id = '$OK2'")" = "failed|card_declined|cancelled" ] && ok "a declined card: the checkout fails, nothing charged, a new one can start" || bad "decline"
+# the renewal link, once per period
+n1=$(q "select public.zella_renewal_link_due(50)"); n2=$(q "select public.zella_renewal_link_due(50)")
+[ "$n1" -ge 1 ] && [ "$n2" = 0 ] && [ "$(q "select count(*) from public.renewal_link_notices where business_id = '$K'")|$(q "select mode from public.renewal_link_notices where business_id = '$K'")" = "1|dry_run" ] && ok "the renewal link: once per period, a dry run while email is off" || bad "link due $n1 $n2"
+[ "$(q "select count(*) from public.renewal_link_notices where business_id in ('$N', '$W')")" = 0 ] && ok "not before 7 days, never with auto pay on" || bad "link too early"
+
+# the renewal stop on top (its CHECKOUT_MISSING gate is met by this file)
+RS="$REPO/sql/zella_payment_stop_renewal.sql"
+if [ "${BEFORE:-0}" = 1 ]; then bad "the renewal stop needs the checkout (skipped before)"; else
+  "${P[@]}" -f "$RS" > /dev/null 2>&1 && ok "the renewal stop file applies on top" || bad "renewal stop: $("${P[@]}" -f "$RS" 2>&1 | grep -m1 ERROR)"
+  [ "$(q "select public.zella_payment_stop('$Z') ->> 'reason'")|$(w $Z kind)" = "renewal_unpaid|resume" ] && ok "an unpaid renewal is stopped, and the checkout is open to resume" || bad "Z stop $(q "select public.zella_payment_stop('$Z')")"
+  CZ=$(start $Z nova monthly key-renewZ-01 "$H" checkout_id); OZ=$(q "select id from public.billing_outbox where local_id = '$CZ'")
+  q "update public.billing_outbox set stripe_id = 'pi_renewZ', response = '{\"id\":\"pi_renewZ\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$OZ';
+     select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$OZ'" > /dev/null
+  EZ=$(ev evt_rz | head -1)
+  [ "$(pay "$EZ" pi_renewZ 49900 cus_renew7 "$CZ")" = applied ] && [ "$(q "select public.zella_payment_stop('$Z') ->> 'stopped'")" = false ] && ok "paying the renewal ends the renewal stop at once" || bad "Z after pay $(q "select public.zella_payment_stop('$Z')")"
+  [ "$(ferr "$RB")" = ROLLBACK_IN_USE ] && ok "rollback refused while the renewal stop is applied" || bad "rollback with the stop applied"
+  "${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_renewal_rollback.sql" > /dev/null 2>&1 || bad "renewal stop rollback: $("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_renewal_rollback.sql" 2>&1 | grep -m1 ERROR)"
+fi
+# rollback
+[ "$(ferr "$RB")" = ROLLBACK_IN_USE ] && ok "rollback refused while a checkout is paid or waiting" || bad "rollback in use"
+q "delete from public.renewal_checkouts" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+[ "$(hmd5)|$(q "select to_regclass('public.renewal_checkouts') is null and to_regprocedure('public.zella_owner_renewal_checkout(uuid)') is null")" = "f48448d764a011c9724e5cfc388415bc|t" ] && ok "rollback is exact: the handler is production's again, nothing of the file is left" || bad "rollback not exact $(hmd5)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "second rollback"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(hmd5)" = e23581f356b3bf09c0f116b2cee6b1f3 ] && ok "applies again" || bad "apply again"
+q "create or replace function public.zella_owner_renewal_checkout_x() returns int language sql as 'select 1'" > /dev/null
+q "comment on function public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb) is 'x'" > /dev/null
+q "select set_config('x.y', '1', false)" > /dev/null
+q "do \$\$ begin execute replace(pg_get_functiondef('$HFN'::regprocedure), 'return ''applied'';
+end', 'return ''applied''; -- changed
+end'); end \$\$" > /dev/null
+[ "$(ferr "$RB")" = ROLLBACK_DRIFT ] && ok "rollback refuses a changed handler" || bad "rollback drift not refused"
+[ "$(ferr "$F")" = VERSION_MISMATCH ] && ok "apply refuses a changed handler" || bad "apply drift not refused"
+finish
