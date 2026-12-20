@@ -64,6 +64,19 @@ if [ -z "${BEFORE:-}" ]; then
   [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_offer_approval_always'")" = 0 ] && ok "rollback clears its archive" || bad "rollback archive"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback runs twice" || bad "second rollback"
   "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again after the rollback" || bad "re-apply"
+  # CodeAnt on #865 (4992490049): one function at the old version and the other at the new one is refused, never
+  # half applied with only one original archived
+  NEED_NEW=$(q "select pg_get_functiondef('public.zella_offer_needs_approval(offers)'::regprocedure)")
+  q "$(q "select definition from public.zella_function_archive where migration = 'zella_offer_approval_always' and signature = 'public.zella_offer_needs_approval(offers)'")" > /dev/null
+  MIXED=$(fp)
+  [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && [ "$(fp)" = "$MIXED" ] && ok "apply refuses a mixed pair (one old, one new), nothing changed" || bad "mixed pair applied"
+  q "$NEED_NEW" > /dev/null; [ "$(fp)" = "$NEW" ] || bad "restore after the mixed case"
+  # CodeAnt on #865 (4992499236): a missing function is drift too; the rollback refuses and keeps its archive
+  SAVE_NEW=$(q "select pg_get_functiondef('public.zella_offer_rule_save(text,boolean,jsonb)'::regprocedure)")
+  q "drop function public.zella_offer_rule_save(text,boolean,jsonb)" > /dev/null
+  [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses when a function is missing (ROLLBACK_DRIFT)" || bad "rollback ran with a function missing"
+  [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_offer_approval_always'")" = 2 ] && ok "and keeps its archive" || bad "archive deleted with a function missing"
+  q "$SAVE_NEW" > /dev/null; [ "$(fp)" = "$NEW" ] || bad "restore after the missing case"
   q "create or replace function public.zella_offer_needs_approval(o public.offers) returns boolean language sql stable as \$\$ select false \$\$" > /dev/null
   [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
   [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"

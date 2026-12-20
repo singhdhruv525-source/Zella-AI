@@ -12,7 +12,7 @@ import { setupPath, wizardStepFromPath } from "./wizardProgress";
 import { SECTION_GROUPS, sectionLinks, sectionOf, visibleSections } from "./navigation/adminSections";
 import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
-import IndustryConfiguration from "./IndustryConfiguration";
+import IndustriesPage from "./admin/industries/IndustriesPage";
 import UsersAccess from "./UsersAccess";
 import Onboarding from "./settings/panels/Onboarding";
 import IntegrationsPage from "./IntegrationsPage";
@@ -24,7 +24,7 @@ import AiPhonePage from "./admin/aiphone/AiPhonePage";
 import { legacyTarget } from "./admin/aiPhone.js";
 import MessagingPage from "./admin/MessagingPage";
 import AutomationsPage from "./admin/AutomationsPage";
-import ModulesPage from "./ModulesPage";
+import ModulesKit from "./admin/industries/ModulesKit";
 import VerificationDesk from "./admin/VerificationDesk.jsx";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
@@ -106,6 +106,10 @@ function readRoute(path) {
   } else if (item.label === "Settings" && second) {
     route.section = second;
     route.sub = third ?? null;
+  } else if (item.label === "Industry configuration" && second && !fourth) {
+    // /industries/<slug> and /industries/<slug>/<tab> (admin/industries/industries.js); an unknown tab opens Overview
+    route.sub = second;
+    route.itemId = third ?? null;
   } else if (item.label === "AI and phone" && second && (!third || UUID_RE.test(third)) && !fourth) {
     route.sub = second;
     route.itemId = third ?? null;
@@ -606,9 +610,10 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Audit logs" ? (
             <AuditLogs onOpenBusiness={setDetailId} />
           ) : activePage === "Industry configuration" ? (
-            <IndustryConfiguration />
+            <IndustriesPage sub={sub} itemId={itemId}
+              onOpenIndustryBusinesses={allowed(navItem("Businesses")) ? (id) => openList({ industryId: id }) : null} />
           ) : activePage === "Modules & features" ? (
-            <ModulesPage onNavigate={goTo} />
+            <ModulesKit />
           ) : activePage === "Users & access" ? (
             <UsersAccess me={me} />
           ) : activePage === "Integrations" ? (

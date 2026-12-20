@@ -1,4 +1,0 @@
-# Owner decisions 13 Dec 2026 (D-291; PRV-4): a canceled business is kept 30 days, call recordings 30 days.
-# After zella_money_dates (its file comes earlier in this order): this file accepts money_dates's lifecycle trigger
-# as well as production's, so either order of the two works for this file.
-sql: sql/zella_retention_30_days.sql

@@ -37,6 +37,9 @@ import SettingsPage from "../SettingsPage.jsx";
 import UsersAccess from "../UsersAccess.jsx";
 import OwnerOverview from "../OwnerOverview.jsx";
 import { KitPlansOverview, KitPlansBusinesses, KitPlansPrice, KitPlansApprovals, KitOffers, KitOfferNew, KitOffersAutomation, KitOffersReports } from "./KitPlansOffers.jsx";
+import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
+import ModulesKit from "../admin/industries/ModulesKit.jsx";
+import { KitIndustriesList, KitIndustryAi, KitIndustryHealthcare, KitIndustryLaunch, KitIndustryModules, KitIndustryPlumbing, KitIndustryWords, KitModulesPage } from "./KitIndustriesV2.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -336,6 +339,9 @@ function Settings() {
   );
 }
 
+// The built Industries pages in the admin shell, for screenshots next to the mock-up: ?i=<slug>&t=<tab>
+const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
+
 const PAGES = {
   // the built admin Settings (owner, 20 Dec 2026), each section with the server's answers faked for screenshots
   ...Object.fromEntries(["platform", "rules", "data", "legal", "system", "account"].map((k) => [`set-built-${k}`,
@@ -356,6 +362,16 @@ const PAGES = {
     .map(([k, body]) => [`set-${k}`, { crumbs: ["Platform", "Settings"], body, nav: menuToday, current: "Settings", footer: <StatusFooter /> }])),
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
+  "industries-v2": { crumbs: ["Platform", "Industries"], body: KitIndustriesList, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industry-v2-plumbing": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryPlumbing, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industry-v2-healthcare": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustryHealthcare, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industry-v2-launch": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustryLaunch, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industry-v2-words": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryWords, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industry-v2-ai": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustryAi, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industry-v2-modules": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryModules, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industries-built": { crumbs: ["Platform", "Industries"], body: IndustriesBuilt, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "modules-built": { crumbs: ["Platform", "Industries", "Modules & features"], body: ModulesKit, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "modules-v2": { crumbs: ["Platform", "Industries", "Modules & features"], body: KitModulesPage, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-team": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitTeamStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },

@@ -45,11 +45,15 @@ q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@aiphone
      ('platform_operations','ai.configure'), ('platform_operations','platform.configure'), ('support_admin','businesses.view'), ('support_admin','support.manage'),
      ('read_only_admin','businesses.view'), ('security_admin','businesses.view'), ('security_admin','calls.content'),
      ('billing_admin','businesses.view'), ('billing_admin','billing.view'), ('billing_admin','billing.manage');
+   -- the launch gate (sql/zella_industry_launch_gate.sql, L6) keeps dental closed to new businesses; these stand for
+   -- businesses made before the gate (DB-5), so its trigger is off for this one insert only, when it exists
+   do \$\$ begin if exists (select 1 from pg_trigger where tgname = 'zella_business_industry_gate_trg' and tgrelid = 'public.businesses'::regclass) then alter table public.businesses disable trigger zella_business_industry_gate_trg; end if; end \$\$;
    insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
      ('$A', 'Maple Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', '+15125550101', 'America/Chicago'),
      ('$B', 'Birch Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', '+15125550102', 'America/Chicago'),
      ('$C', 'Cedar Test Dental', (select id from public.industries where slug = 'dental'), 'active', '+15125550103', 'America/Chicago'),
      ('$S', 'Setup Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'ai_setup', '(512) 555-0100', 'America/Chicago');
+   do \$\$ begin if exists (select 1 from pg_trigger where tgname = 'zella_business_industry_gate_trg' and tgrelid = 'public.businesses'::regclass) then alter table public.businesses enable trigger zella_business_industry_gate_trg; end if; end \$\$;
    insert into public.business_phone_numbers (id, business_id, e164, label, status, vapi_phone_number_id) values
      ('$NA', '$A', '+15125550201', 'Main', 'active', 'vapi-test-a'), ('$NB', '$B', '+15125550202', 'Main', 'active', 'vapi-test-b'),
      ('$NS', '$S', '+15125550204', 'Main', 'active', null)" > /dev/null || { echo "FAIL fixtures"; exit 1; }

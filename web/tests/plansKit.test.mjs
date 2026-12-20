@@ -102,3 +102,35 @@ test("the automation mock-up's rules match the built rules' words", () => {
   assert.doesNotMatch(kit, /pauses the code/);
   for (const k of ["approval_thresholds", "claim_hold", "unusual_activity"]) assert.ok(kit.includes(RULE_WORDS[k][0]), k);
 });
+
+// CodeAnt on #865 (4992499242): the offer editor gets the server's capabilities, never an empty set
+test("the offer editor is given the offers read's capabilities", () => {
+  const s = src("admin/plansKit/OffersTabs.jsx");
+  assert.doesNotMatch(s, /caps=\{\{\}\}/);
+  assert.match(s, /<OfferEditor offerId=\{id\} caps=\{caps\}/);
+  // CodeAnt on #865 (4993735145): no empty fallback either; while the list's capabilities aren't known the editor
+  // waits for them (an empty set would mark every offer type as needing something)
+  assert.doesNotMatch(s, /capabilities \?\? \{\}/);
+  assert.doesNotMatch(s, /caps = \{\}/);
+  assert.match(s, /caps=\{list\?\.capabilities \?\? null\}/);
+  assert.match(s, /editing && isOwner && \(caps \? \(\s*<OfferEditor/);
+});
+
+// CodeAnt on #865 (4992499246): a slower, earlier plans read never replaces a later one
+test("the plans list keeps only the latest read", () => {
+  const s = src("admin/plansKit/PlansTabs.jsx");
+  assert.match(s, /const t = seq\.ticket\(\);[\s\S]{0,200}maybe\("plans_page"/);
+  assert.match(s, /if \(seq\.isLatest\(t\)\) setAnswer\(/);
+});
+
+// CodeAnt on #865 (4992498987): the coupon tick box and its words are tied by id, so the words name and toggle it
+test("the coupon tick box has its own label", () => {
+  const s = src("admin/plansKit/OffersTabs.jsx");
+  assert.match(s, /<Checkbox id="no-coupon"/);
+  assert.match(s, /<Label htmlFor="no-coupon"/);
+});
+
+// CodeAnt on #865 (4992498991): the page's tabs are page links (each has its own address); each shows a focus ring
+test("the plans and offers tabs show a focus ring", () => {
+  assert.match(src("admin/plansKit/PlansOffersPage.jsx"), /aria-current=\{tab === k \? "page" : undefined\}[\s\S]{0,120}tw:focus-visible:shadow-\[var\(--zella-focus\)\]/);
+});

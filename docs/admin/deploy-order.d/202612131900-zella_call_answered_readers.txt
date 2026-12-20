@@ -1,7 +1,0 @@
-# One shared definition of an answered call, part 2 (D-286; owner, 13 Dec 2026, "yes, fix all three"): calls_view's
-# answered column and every reader that says answered, missed or handled. After part 1, and after
-# zella_business_clock, which also changes zella_check_kpis and zella_performance_review: this file accepts production's
-# versions or that file's, but that file does not accept this file's.
-sql: sql/zella_call_answered_readers.sql
-after: zella_call_answered
-after: zella_business_clock

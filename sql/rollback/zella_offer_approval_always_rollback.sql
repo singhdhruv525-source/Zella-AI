@@ -17,6 +17,10 @@ declare a record; v_need text; v_save text; v_new boolean;
 begin
   v_need := md5(pg_get_functiondef(to_regprocedure('public.zella_offer_needs_approval(offers)')));
   v_save := md5(pg_get_functiondef(to_regprocedure('public.zella_offer_rule_save(text,boolean,jsonb)')));
+  -- a missing function is drift too: a null md5 would slip past the check below (CodeAnt on #865)
+  if v_need is null or v_save is null then
+    raise exception 'ROLLBACK_DRIFT: an offer approval function is missing; nothing was undone';
+  end if;
   -- both are this file's, or both the versions before it (not applied, or already rolled back)
   if not ((v_need = 'b32eae6d8d47ff490ab3cde8dfb8cf8d' and v_save = '723462c2d54d2b2faeb339572f3a5d72')
        or (v_need = 'a5e1e55d97759d42e13ebbfeed3da1d6' and v_save = '2f287bffcd6fd0ed38ee2aecd6ebc66b')) then
