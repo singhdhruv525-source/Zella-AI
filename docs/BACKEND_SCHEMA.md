@@ -15,12 +15,12 @@ It reads the catalog only, never rows.
 
 | What | Count |
 |---|---|
-| Tables (schema `public`) | 300 |
-| Tables with row security on | 300 of 300 |
+| Tables (schema `public`) | 302 |
+| Tables with row security on | 302 of 302 |
 | Row security policies | 511 |
-| Columns | 3314 |
+| Columns | 3322 |
 | Views | 3 |
-| Functions | 1837 (1657 security definer, 15 callable by `anon`) |
+| Functions | 1853 (1672 security definer, 16 callable by `anon`) |
 
 Rules every table follows:
 
@@ -67,7 +67,7 @@ Each is a database job; most stay off until the owner approves going live (see `
 - [Business setup and industry configuration](#business-setup-and-industry-configuration): `industries`, `industry_configurations`, `industry_modules`, `business_modules`, `business_capabilities`, `industry_crm_presets`, `industry_automation_presets`, `industry_automation_defaults`, `industry_automation_runs`, `industry_message_policy`, `business_hours`, `business_closures`, `business_languages`, `business_voice`, `business_phone_numbers`, `business_verification_documents`, `provisioning_steps`, `business_export_jobs`, `business_export_tables`, `business_export_rows`, `business_document_cleanup`, `activation_tests`, `owner_onboarding`, `owner_onboarding_steps`, `owner_onboarding_sections`, `identity_verification_events`, `config_migration_snapshots`, `zella_milestones`, `platform_settings`, `business_usage_preferences`
 - [Customers and CRM](#customers-and-crm): `zella_customer_merges`, `customers`, `customer_pending_changes`, `customer_relationships`, `customer_requests`, `customer_consents`, `contact_consents`, `duplicate_reviews`, `crm_tasks`, `crm_record_types`, `crm_records`, `crm_record_events`, `crm_record_files`, `crm_record_secrets`, `record_workflow_presets`, `record_approvals`, `record_milestones`, `record_inspections`, `record_exceptions`, `record_credits`, `quotes`, `customer_charges`, `customer_charge_payments`, `data_rights_requests`
 - [Leads](#leads): `lead_rules`, `lead_questions`, `lead_submissions`, `website_forms`, `website_sources`, `website_pages`, `google_lead_keys`, `google_lead_events`, `assignment_rules`
-- [Calls and the AI receptionist](#calls-and-the-ai-receptionist): `released_phone_numbers`, `released_phone_ids`, `ai_call_verification_failures`, `concurrent_call_limit_reasons`, `calls`, `call_messages`, `call_insights`, `callbacks`, `callback_attempts`, `ai_agents`, `ai_agent_configs`, `agent_config_versions`, `assistant_deliveries`, `ai_tool_calls`, `ai_answer_reports`, `ai_response_samples`, `ai_eval_cases`, `ai_eval_runs`, `vapi_request_receipts`, `vapi_refusals`, `on_call_settings`, `on_call_shifts`, `on_call_reminders_sent`, `store_lookup_guards`, `business_message_only`, `ai_model_choices`, `ai_model_eval_runs`, `ai_model_change_requests`, `ai_change_rollouts`, `call_samples`, `emergency_ack_alerts`, `setup_test_calls`
+- [Calls and the AI receptionist](#calls-and-the-ai-receptionist): `released_phone_numbers`, `released_phone_ids`, `ai_call_verification_failures`, `concurrent_call_limit_reasons`, `calls`, `call_messages`, `call_insights`, `callbacks`, `callback_attempts`, `ai_agents`, `ai_agent_configs`, `agent_config_versions`, `assistant_deliveries`, `ai_tool_calls`, `ai_answer_reports`, `ai_response_samples`, `ai_eval_cases`, `ai_eval_runs`, `vapi_request_receipts`, `vapi_refusals`, `on_call_settings`, `on_call_shifts`, `on_call_reminders_sent`, `store_lookup_guards`, `business_message_only`, `ai_model_choices`, `ai_model_eval_runs`, `business_ai_models`, `ai_model_change_requests`, `ai_change_rollouts`, `call_samples`, `emergency_ack_alerts`, `setup_test_calls`
 - [Knowledge](#knowledge): `knowledge_items`, `knowledge_versions`, `knowledge_gaps`
 - [Scheduling](#scheduling): `appointments`, `appointment_confirmation_codes`, `appointment_reminders`, `appointment_reschedule_links`, `blocked_times`, `resources`, `resource_needs`, `recurring_plans`, `recurring_visits`, `job_dispatch`, `waitlist_entries`, `waitlist_offer_links`, `calendar_connections`, `business_email_senders`, `business_email_mailbox_links`, `business_email_domain_removals`, `calendar_sync_queue`, `restaurant_tables`, `table_combinations`, `table_states`, `table_blocks`, `table_events`
 - [Messages and conversations](#messages-and-conversations): `texting_registrations`, `texting_registration_details`, `irs_ein_prefixes`, `business_messaging_profiles`, `sms_range_counters`, `sms_range_holds`, `business_texting_pauses`, `business_document_links`, `business_documents`, `business_purge_notices`, `conversations`, `conversation_messages`, `conversation_notes`, `message_templates`, `message_drafts`, `inbound_sms_routes`, `sms_messages`, `zella_sms_stop_line_days`, `email_messages`, `platform_emails`, `email_events`, `email_unsubscribe_tokens`, `followup_tasks`, `automation_channel_reviews`, `meta_connections`, `meta_contacts`, `meta_events`, `meta_outbox`, `meta_templates`, `social_flows`, `live_notices`
@@ -76,7 +76,7 @@ Each is a database job; most stay off until the owner approves going live (see `
 - [Locations (sql/zella_location*.sql)](#locations-sqlzella_locationsql): `locations`, `location_settings`, `member_locations`, `staff_locations`, `resource_reservations`, `business_book_anyway`, `book_anyway_uses`, `location_requests`, `location_number_holds`, `location_extra_periods`, `location_go_live_checks`, `location_test_calls`, `location_number_choices`, `location_close_moves`
 - [Offers, reviews and growth](#offers-reviews-and-growth): `offers`, `offer_rules`, `offer_redemptions`, `offer_events`, `offer_job_runs`, `cross_sell_rules`, `review_sources`, `reviews`
 - [Billing and usage](#billing-and-usage): `billing_extra_lines`, `billing_next_bill_previews`, `payment_stop_events`, `plans`, `business_plans`, `billing_pack_catalog`, `pricing_catalog_versions`, `pricing_plans`, `pricing_plan_limits`, `pricing_addons`, `pricing_addon_plans`, `pricing_overage`, `pricing_automation_packs`, `pricing_automation_pack_plans`, `pricing_automations`, `business_plan_discounts`, `business_plan_discount_receipts`, `billing_discount_policy`, `discount_approvals`, `custom_plan_requests`, `business_addons`, `business_addon_requests`, `business_addon_notices`, `price_change_notices`, `billing_periods`, `allowance_buckets`, `pack_purchases`, `usage_charges`, `auto_reload_settings`, `subscriptions`, `payments`, `billing_events`, `billing_stripe_links`, `billing_outbox`, `payment_stop_tables`, `billing_quarantine`, `billing_invoices`, `ledger_operation_keys`, `billing_owner_requests`, `billing_payment_consents`, `billing_checkout_addons`, `billing_checkout_holds`, `auto_reload_cap_overrides`, `billing_checkouts`, `billing_refunds`, `billing_disputes`, `billing_email_intents`, `billing_reconcile_runs`, `billing_plan_changes`, `money_ledger`, `usage_records`, `usage_thresholds`, `usage_threshold_events`, `usage_processing_issues`, `voice_pricing`
-- [Notifications, reports and support](#notifications-reports-and-support): `notifications`, `notification_preferences`, `staff_notifications`, `admin_alert_prefs`, `platform_alerts`, `platform_alert_rules`, `platform_incidents`, `platform_incident_updates`, `business_report_schedules`, `business_report_runs`, `support_tickets`, `support_ticket_notes`, `business_staff_notes`, `business_recording_policies`, `data_retention_policies`, `retention_removed_files`, `retention_purge_runs`, `business_deletion_requests`, `provider_deletions`, `legal_holds`, `number_orders`, `number_moves`, `support_ticket_messages`
+- [Notifications, reports and support](#notifications-reports-and-support): `notifications`, `notification_preferences`, `staff_notifications`, `admin_alert_prefs`, `platform_alerts`, `platform_alert_rules`, `platform_incidents`, `platform_incident_updates`, `business_report_schedules`, `business_report_runs`, `support_tickets`, `support_ticket_notes`, `business_staff_notes`, `business_recording_policies`, `data_retention_policies`, `retention_removed_files`, `retention_purge_runs`, `business_deletion_requests`, `provider_deletions`, `call_recording_optouts`, `legal_holds`, `number_orders`, `number_moves`, `support_ticket_messages`
 - [Functions](#functions)
 
 ## Tenancy, people and access
@@ -2359,7 +2359,7 @@ Every inbound and outbound call: numbers, status, outcome, summary, transcript (
 - `business_id, customer_id` → `public.customers` (on delete no action).
 - `business_id, location_id` → `public.locations` (on delete no action).
 - Row security: on; policies: business members can create calls (insert), business members can update calls (update), business members can view calls (select), zella_mfa_required (all), zella_module_calls_read (select), zella_viewer_no_delete (delete), zella_viewer_no_insert (insert), zella_viewer_no_update (update).
-- Triggers: `zella_billing_call_spam_trg`, `zella_call_insight_queue`, `zella_call_integrity`, `zella_calls_callbacks_trg`, `zella_calls_usage`, `zella_erased_customer_link_guard`, `zella_location_fill`, `zella_spam_call`, `zz_tenant_links`.
+- Triggers: `zella_billing_call_spam_trg`, `zella_call_insight_queue`, `zella_call_integrity`, `zella_calls_callbacks_trg`, `zella_calls_recording_plan`, `zella_calls_usage`, `zella_erased_customer_link_guard`, `zella_location_fill`, `zella_spam_call`, `zz_tenant_links`.
 
 ### `call_messages`
 
@@ -2851,6 +2851,22 @@ Evaluation results per AI model setting and value, written only by a future eval
 
 - Primary key: `id`.
 - Row security: on; policies: zella_mfa_required (all).
+
+### `business_ai_models`
+
+A business's own AI model, chosen by a Zella Voice owner from its page once evaluations pass; no row means the platform model (sql/zella_business_ai_model.sql).
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `business_id` | uuid | yes |  |
+| `model` | text | yes |  |
+| `reason` | text | yes |  |
+| `set_by` | uuid |  |  |
+| `set_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `business_id`.
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
 
 ### `ai_model_change_requests`
 
@@ -6965,7 +6981,7 @@ Recording on or off per business (no row means off); can't be on until a Zella V
 - Primary key: `business_id`.
 - `business_id` → `public.businesses` (on delete cascade).
 - Row security: on; policies: zella_mfa_required (all).
-- Triggers: `zella_recording_policy_guard`.
+- Triggers: `zella_recording_policy_guard`, `zella_recording_provider_deletion_guard`.
 
 ### `data_retention_policies`
 
@@ -7088,6 +7104,20 @@ Calls queued for deletion at Vapi (retention, customer erasure, account deletion
 - `business_id` → `public.businesses` (on delete set null).
 - Row security: on; policies: zella_mfa_required (all).
 - Triggers: `zella_provider_deletion_hold`.
+
+### `call_recording_optouts`
+
+Calls whose caller asked not to be recorded (the do_not_record tool, voice-rules verified): Zella Voice keeps nothing of that call (sql/zella_recording_per_plan.sql; server only).
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `business_id` | uuid | yes |  |
+| `provider_call_id` | text | yes |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `business_id, provider_call_id`.
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
 
 ### `legal_holds`
 
@@ -7660,7 +7690,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_brain_search(p_business_id uuid, p_query text, p_limit integer)` | jsonb | yes | server only |
 | `zella_brain_tool_defs()` | jsonb |  | signed in |
 
-### `zella_business_*` (85)
+### `zella_business_*` (89)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -7720,6 +7750,9 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_business_lifecycle_trigger()` | trigger | yes | server only |
 | `zella_business_local_now(p_business uuid, p_at timestamp with time zone, p_location uuid)` | timestamp without time zone | yes | server only |
 | `zella_business_metrics(p_business_id uuid, p_from timestamp with time zone, p_to timestamp with time zone, p_assigned_to uuid)` | jsonb | yes | signed in |
+| `zella_business_model_effective(p_business uuid)` | text | yes | server only |
+| `zella_business_model_get(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_business_model_save(p_business_id uuid, p_model text, p_reason text)` | jsonb | yes | signed in |
 | `zella_business_moment(p_business uuid, p_local timestamp without time zone, p_location uuid)` | timestamp with time zone | yes | server only |
 | `zella_business_month(p_business_id uuid, p_at timestamp with time zone, OUT month_start timestamp with time zone, OUT month_end timestamp with time zone)` | record | yes | server only |
 | `zella_business_number_move_stop(p_move uuid, p_reason text)` | jsonb | yes | signed in |
@@ -7732,6 +7765,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_business_purge_files_resume(p_actor uuid, p_run uuid)` | text[] | yes | server only |
 | `zella_business_purge_request(p_actor uuid, p_business uuid, p_offered_at timestamp with time zone, p_offer_note text, p_reason text)` | jsonb | yes | server only |
 | `zella_business_readiness(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_business_recording_status(p_business uuid)` | jsonb | yes | signed in |
 | `zella_business_regulated(p_business uuid)` | boolean | yes | server only |
 | `zella_business_request(p_business_id uuid, p_kind text, p_subject text, p_description text, p_details jsonb)` | uuid | yes | signed in |
 | `zella_business_services_get(p_business_id uuid)` | jsonb | yes | signed in |
@@ -7762,7 +7796,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_calendar_mark_error(p_connection_id uuid, p_error text, p_fatal boolean)` | boolean | yes | server only |
 | `zella_calendar_timezone_refresh_trg()` | trigger | yes | server only |
 
-### `zella_call_*` (26)
+### `zella_call_*` (28)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -7777,7 +7811,9 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_call_insights_list(p_business_id uuid, p_limit integer)` | jsonb | yes | signed in |
 | `zella_call_integrity_trg()` | trigger | yes | server only |
 | `zella_call_mark_followed_up(p_call_id uuid)` | boolean | yes | signed in |
+| `zella_call_opening(p_business_id uuid, p_base text)` | text | yes | server only |
 | `zella_call_reconcile_waiting()` | integer | yes | server only |
+| `zella_call_recording_optout(p_provider_call_id text, p_business_id uuid)` | jsonb | yes | server only |
 | `zella_call_row(c calls_view)` | jsonb |  | signed in |
 | `zella_call_sample_open(p_actor uuid, p_id uuid, p_reason text)` | jsonb | yes | server only |
 | `zella_call_sample_verdict(p_actor uuid, p_id uuid, p_verdict text, p_note text)` | jsonb | yes | server only |
@@ -8253,7 +8289,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_knowledge_source_guard()` | trigger | yes | server only |
 | `zella_knowledge_version_log()` | trigger | yes | server only |
 
-### `zella_language_*` (5)
+### `zella_language_*` (6)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -8262,6 +8298,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_language_family(p_code text)` | text |  | server only |
 | `zella_language_plan_info(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_language_plan_refusal(p_business_id uuid, p_primary text, p_extras text[])` | text | yes | server only |
+| `zella_language_switch_prompt(p_business_id uuid)` | text | yes | server only |
 
 ### `zella_legal_*` (3)
 
@@ -8838,16 +8875,24 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_record_workflow_defaults_trg()` | trigger | yes | server only |
 | `zella_record_workflow_save(p_business_id uuid, p_type_key text, p_workflow jsonb)` | jsonb | yes | signed in |
 
-### `zella_recording_*` (6)
+### `zella_recording_*` (14)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
+| `zella_recording_calls_trg()` | trigger | yes | server only |
+| `zella_recording_disclosure_gaps(p_business uuid)` | text[] | yes | server only |
 | `zella_recording_effective(p_business uuid)` | boolean | yes | server only |
+| `zella_recording_in_plan(p_business uuid)` | boolean | yes | server only |
+| `zella_recording_legal_set(p_actor uuid, p_approved boolean, p_disclosure text, p_disclosure_es text, p_reason text)` | jsonb | yes | server only |
 | `zella_recording_legal_set(p_actor uuid, p_approved boolean, p_disclosure text, p_reason text)` | jsonb | yes | server only |
+| `zella_recording_optout_neutralize(p_call_id uuid)` | void | yes | server only |
 | `zella_recording_policies(p_actor uuid)` | jsonb | yes | server only |
 | `zella_recording_policy_guard()` | trigger |  | server only |
 | `zella_recording_policy_set(p_actor uuid, p_business uuid, p_on boolean, p_reason text)` | jsonb | yes | server only |
+| `zella_recording_provider_deletion_guard()` | trigger |  | anon, signed in |
 | `zella_recording_setting_guard()` | trigger |  | server only |
+| `zella_recording_status(p_actor uuid, p_business uuid)` | jsonb | yes | server only |
+| `zella_recording_status_body(p_business uuid, p_offer boolean)` | jsonb | yes | server only |
 
 ### `zella_recover_*` (4)
 
@@ -9515,7 +9560,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (232)
+### Smaller groups and older helpers (233)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -9645,6 +9690,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_oauth_state_issue(p_nonce_hash text, p_user_id uuid, p_business_id uuid, p_provider text, p_seconds integer)` | boolean | yes | server only |
 | `zella_offboard_member(p_business_id uuid, p_user_id uuid, p_reassign_to uuid)` | jsonb | yes | signed in |
 | `zella_offset_instant(p text)`<br>Reads an ISO time only when it carries Z or an offset; otherwise null (booking starts). | timestamp with time zone |  | server only |
+| `zella_opening_seconds(p_business_id uuid)` | integer | yes | server only |
 | `zella_order_lookup_report(p_business_id uuid, p_days integer)` | jsonb | yes | signed in |
 | `zella_parent_business_id_trg()` | trigger | yes | server only |
 | `zella_patch_function(p_signature text, p_marker text, p_anchor text, p_replacement text)` | text |  | server only |

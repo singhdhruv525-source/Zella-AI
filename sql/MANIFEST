@@ -341,3 +341,6 @@ zella_number_orders_per_business         # 20 Dec 2026, not in the log: pasted b
 zella_setup_parts                        # 20 Dec 2026, migration log 20261220071722 (owner approved, group D)
 zella_texting_details                    # 20 Dec 2026, migration log 20261220072016 (owner approved, group D)
 zella_team_save_rules                    # 20 Dec 2026, migration log 20261220074141 (owner approved, group D)
+zella_retention_30_days                  # 20 Dec 2026, migration log 20261220082637 (owner approved, group C)
+zella_recording_per_plan                 # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, group C)
+zella_business_ai_model                  # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, group C)
