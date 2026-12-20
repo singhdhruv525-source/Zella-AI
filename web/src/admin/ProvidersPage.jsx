@@ -19,13 +19,15 @@ import { rpc } from "./adminOps.jsx";
 import { useRead } from "./aiphone/useRead";
 import { navigate } from "../router";
 import { formatDateTime } from "../ownerFormat.js";
+import { viewerZone, zoneDay, zoneMidnight } from "../lib/time.js";
 import { ErrorLog, VoicePrices, VoiceUse } from "./ProvidersVoice.jsx";
 import { BudgetCard, CostHistoryCard } from "./ProvidersMoney.jsx";
 import { balanceFacts, budgetWords, lastSeenFact, statusPageFor, costWords, historyWords, providerAlerts, providerFromPath, providerPath, providerRow, providerRows, providerSummary, usageFacts, workflowRows } from "./providers.js";
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
-const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString(); };
-const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+// the month is the viewer's own (their zone, AA23), never the device clock's
+const thisMonth = () => zoneDay(new Date(), viewerZone()).slice(0, 7);
+const monthStart = () => zoneMidnight(`${thisMonth()}-01`, viewerZone()).toISOString();
 
 function CheckNote({ text }) {
   return text ? <p role="status" className="tw:m-0 tw:text-sm tw:text-muted-foreground">{text}</p> : null;
