@@ -1,0 +1,9 @@
+# Failed payment stop R12f, rebuilt from #691 on production's state (20 Dec 2026): the stop on the renewal date with
+# automatic payment off (D-137 as changed by D-218). No stop without a way back (owner, 20 Dec 2026): the file refuses
+# (CHECKOUT_MISSING) until the renewal checkout (D-217, D-218, its own pull request, not built yet) creates
+# public.zella_owner_renewal_checkout(uuid). That file isn't in this folder yet, so an "after:" can't name it
+# (scripts/deploy_order.mjs refuses an "after:" on a file that is neither pending nor applied); held with skip: until it
+# is, and the checkout's pull request then replaces the skip: line with "after: <its sql file name>".
+sql: sql/zella_payment_stop_renewal.sql
+after: zella_payment_stop_notice
+skip: held until the renewal checkout (D-217, D-218) is built and applied; the file refuses CHECKOUT_MISSING without public.zella_owner_renewal_checkout(uuid)
