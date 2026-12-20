@@ -1,2 +1,0 @@
-# Dedicated receptionist (D-276), step 3 of docs/admin/deploy-steps/202612091200-dedicated-receptionist.md.
-sql: sql/zella_knowledge_cap.sql
