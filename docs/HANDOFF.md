@@ -120,7 +120,7 @@ merged and applied today, the owner's newest decisions (D-313 to D-315) and what
   `brand_name_full` fail the same way on main.
 - #770 small fixes: platform-emails `verify_jwt` in `config.toml`, and an index for stuck sends. The index is not
   applied.
-- #771 docs cleanup: 42 files to `docs/archive/`, 354 screenshots removed (about 170 MB). It also moves the
+- #771 docs cleanup: 42 files to `docs/archive/`, 354 old screenshots removed (about 170 MB; `docs/admin/screenshots/` stays for the browser tests' screenshots, owner, 20 Dec 2026). It also moves the
   `docs/admin/handoff/deploy-*` folders into the archive (20 Dec 2026); `docs/handoff/` still to move after it merges.
 - #753 one file per change for the deploy order and status (D-275). It needs a main merge.
 - #742 lock sweep. It must drop its edits to the 72 files that are now applied (the list is commented on the PR).

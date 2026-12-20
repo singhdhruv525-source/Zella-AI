@@ -39,7 +39,8 @@ Their header comments still say, for example, `docs/ADMIN_AUDIT_2026-11-16.md`: 
 
 ## Removed, not archived
 
-The screenshot folders `docs/admin/screenshots/`, `docs/screenshots/` and `docs/industry-screens/` (images and four
-check logs, about 170 MB) were removed on 9 Dec 2026. They are in git history: `git log --all -- docs/admin/screenshots`
-finds them, and `git show <commit>:<path>` gets one back. Browser test screenshots now go to `tests/browser/out/`
-(ignored by git).
+The old screenshots were removed on 9 Dec 2026: the folders `docs/screenshots/` and `docs/industry-screens/`, and the
+screenshots (images and four check logs) that were in `docs/admin/screenshots/` then, about 170 MB in all. They are in
+git history: `git log --all -- docs/admin/screenshots` finds them, and `git show <commit>:<path>` gets one back.
+`docs/admin/screenshots/` itself stays (owner, 20 Dec 2026): the browser tests save their admin page screenshots
+there, and the newer ones are kept.

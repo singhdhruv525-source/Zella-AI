@@ -7,8 +7,7 @@ const path = require("path");
 const APP = "http://localhost:5190", BACKEND = "http://localhost:54341";
 const BIZ = "920d95e4-b23c-41a5-8752-7814da1e5af4";
 const SUSPENDED = "9b219193-9a94-47fe-afc5-6059e7407a1b";   // suspended for an overdue payment in the isolated copy
-// screenshots go to OUT (default tests/browser/out/toptabs), never into docs/ (screenshot folders removed 9 Dec 2026)
-const SHOTS = process.env.OUT || require("path").join(__dirname, "out/toptabs");
+const SHOTS = require("path").join(__dirname, "../../docs/admin/screenshots/toptabs");
 const out = [];
 const check = (n, ok, x = "") => out.push(`${ok ? "PASS" : "FAIL"} ${n}${x !== "" ? ": " + x : ""}`);
 

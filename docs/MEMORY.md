@@ -683,9 +683,10 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 - **Docs cleanup (owner approved, 9 Dec 2026):** the dated and one-off audits (`docs/*AUDIT*.md`,
   `docs/admin/TIMEZONE_AUDIT.md`), `docs/admin/handoff/`, `docs/review/` and `docs/plans/` moved to `docs/archive/`
   (same paths under it; `docs/archive/README.md`), every link outside SQL updated. SQL files keep the old paths in
-  their comments (applied migrations are never edited; the two pending ones are held). The screenshot folders
-  (`docs/admin/screenshots/`, `docs/screenshots/`, `docs/industry-screens/`, about 170 MB) were removed; they are in git
-  history. `tests/browser/admin-top-tabs.cjs` now writes its screenshots to `tests/browser/out/` (ignored by git).
+  their comments (applied migrations are never edited; the two pending ones are held). The old screenshots
+  (`docs/screenshots/`, `docs/industry-screens/` and what was in `docs/admin/screenshots/` on 9 Dec, about 170 MB) were
+  removed; they are in git history. `docs/admin/screenshots/` itself stays (owner, 20 Dec 2026): the browser tests save
+  their admin page screenshots there, and the newer ones are kept.
   Deploy records made after this go in `docs/archive/admin/handoff/` too, or the record PR moves its folder there.
   The 8 Dec and 9 Dec deploy folders (`deploy-8dec/`, `deploy-9dec-pm/`, `deploy-9dec-max/`), which reached main
   before this cleanup merged, were moved into `docs/archive/admin/handoff/` in the same pull request (20 Dec 2026), with
@@ -2463,7 +2464,7 @@ applied or deployed.
 | Billing emails (every invoice, receipt, renewal notice; auto-debit on/off; SMS for urgent ones) | `docs/BILLING_EMAILS.md`, `docs/PAYMENTS_ARCHITECTURE.md` §6.11 |
 | Look and feel | `docs/DESIGN_SYSTEM.md`, `docs/ZELLA_PRODUCT_VOICE.md`, `docs/ZELLA_STATUS_LANGUAGE_GUIDE.md` |
 | Database reference | `docs/BACKEND_SCHEMA.md` (generated) and `docs/SCHEMA_STATUS.md` (what is applied) |
-| Dated audits, handoff notes, PR review findings, old plans (archived 9 Dec 2026, not kept up to date) | `docs/archive/` (its `README.md` lists them); screenshots removed the same day, in git history |
+| Dated audits, handoff notes, PR review findings, old plans (archived 9 Dec 2026, not kept up to date) | `docs/archive/` (its `README.md` lists them); old screenshots removed the same day, in git history; `docs/admin/screenshots/` stays for the browser tests' screenshots |
 | Going live | `docs/GO_LIVE.md`, `n8n/GO-LIVE.md` |
 | Undoing a migration | `sql/rollback/README.md` |
 | Running tests | each `tests/*/README.md` |
