@@ -46,7 +46,7 @@ merged and applied today, the owner's newest decisions (D-313 to D-315) and what
 - **How the owner applies SQL now:** they paste part files into the Supabase SQL editor themselves and say "done".
   The SQL editor writes no `schema_migrations` row, so `sql/MANIFEST` is the only record of those files. After each
   part, check production read only: the fingerprint (`docs/handoff/2026-12-10/deploy/fingerprint-query.sql`),
-  `busy`, and every `*_live` false.
+  `busy`, and that the `*_live` switches are unchanged (only `payments_live` and `voice_samples_live` on).
 - **Design:** follow `docs/DESIGN_SYSTEM.md` exactly. The owner checks it ("Not following the design rule").
   - Tokens only.
   - 18px icons.
@@ -64,7 +64,8 @@ merged and applied today, the owner's newest decisions (D-313 to D-315) and what
 - **How they went in:**
   - Batches B1 and B2 (files 1 to 29) went in through migrations, so they have `schema_migrations` rows.
   - Files 30 to 98 (B3 to B5) were pasted by the owner into the SQL editor, so they have no migration rows.
-- **Live switches:** every `*_live` switch is **off** (18 keys). Nothing calls, texts or emails anyone.
+- **Live switches (production, read only, 20 Dec 2026):** 16 of the 18 `*_live` keys are **off**. `payments_live` and
+  `voice_samples_live` are **on**. `calls_live`, `sms_live` and `email_live` are off: nothing calls, texts or emails anyone.
 - **Timers:** 8 pg_cron jobs are active. All run inside the database, and none calls n8n. Measured on 9 Dec: about
   30 seconds of work a day in total, 0 failures.
   - `zella_platform_emails` runs every minute. It does one indexed count and calls the platform-emails function
