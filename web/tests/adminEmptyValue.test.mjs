@@ -15,7 +15,7 @@ const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 // Not the business app or the CRM, and not the shared settings kit (its Facts keeps "None").
 const TOP = ["OwnerDashboard.jsx", "OwnerOverview.jsx", "BusinessesPage.jsx", "BusinessDetails.jsx", "IntegrationsPage.jsx",
   "OffersPage.jsx", "PlansPage.jsx", "PlatformOperations.jsx", "PlatformMonitoring.jsx", "SecurityAbuse.jsx", "AuditLogs.jsx",
-  "SupportTickets.jsx", "UsersAccess.jsx", "AdminAlertsBell.jsx"];
+  "SupportTickets.jsx", "UsersAccess.jsx", "AdminAlertsBell.jsx", "ownerFormat.js"];
 function walk(dir) {
   return readdirSync(dir).flatMap((n) => {
     const p = join(dir, n);
@@ -27,6 +27,8 @@ const FILES = [...TOP.map((f) => join(SRC, f)), ...walk(join(SRC, "admin"))];
 // a value's fallback typed by hand (`?? "None"`, `|| "Not set"`, `: "n/a"`), or the words alone as JSX text
 const FALLBACK = /(?:\?\?|\|\||[?:])\s*["'`](None|Not set|n\/a|N\/A|\u2014|\u2013|-)["'`]/g;
 const JSX_TEXT = />\s*(None|Not set|n\/a|N\/A|\u2014|\u2013)\s*</g;
+// or a helper that answers with the word: `return "None"`
+const RETURNED = /\breturn\s+["'`](None|Not set|n\/a|N\/A|\u2014|\u2013|-)["'`]/g;
 
 // Real states, not empty values (file: the text around the words, and why)
 const ALLOWED = [
@@ -37,6 +39,9 @@ const ALLOWED = [
   ["admin/ContactLookup.jsx", 'words(result.last_blocked.reason)}` : ""}` : "None"],', "no message was ever blocked: a real state"],
   ["admin/aiphone/CallsView.jsx", '.length}` : "None"', "no tool calls: a count of zero (its note says so)"],
   ["admin/OffersDesk.jsx", "<span>Taken off charges</span><b>None</b>", "nothing is taken off charges yet: a real zero (its note says why)"],
+  ["admin/planDiscount.js", 'if (!Number.isSafeInteger(bp) || bp < 0) return "Not set";', "a discount's words, also used in sentences and the wizard (bpText)"],
+  ["admin/planDiscount.js", 'if (bp === 0) return "None";', "a zero discount"],
+  ["admin/priceList.js", 'if (v === 0) return "None";', "an allowance of zero"],
   ["admin/priceList.js", 'return { text: "Not set", muted: true', "the price list's own muted words for a cell (priceList tests)"],
   ["admin/priceList.js", 'custom(p) ? "Quoted per business" : "Not set"', "the price list's own words for a yearly price (priceList tests)"],
   ["admin/priceList.js", '${whole(p.setup_fee)}, once` : "Not set"', "the price list's own words for a setup fee (priceList tests)"],
@@ -57,7 +62,7 @@ const ALLOWED = [
 function scanText(rel, text) {
   const out = [];
   const lines = text.split("\n");
-  for (const re of [FALLBACK, JSX_TEXT]) {
+  for (const re of [FALLBACK, JSX_TEXT, RETURNED]) {
     for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
       const first = text.slice(0, m.index).split("\n").length - 1;
       if (/^\s*(\/\/|\*)/.test(lines[first])) continue;   // comments
@@ -124,4 +129,15 @@ test("Integrations: an empty error message is spoken as None, never No error", (
   const page = readFileSync(join(SRC, "IntegrationsPage.jsx"), "utf8");
   assert.match(page, /\{c\.error_message \|\| <EmptyValue label="None" \/>\}/);
   assert.doesNotMatch(page, /No error/);
+});
+
+// CodeAnt on #898 (20 Dec): the admin's own format helpers (ownerFormat.js) gave the word "None" for a missing time
+// or length; they give the small dash now, and the guard reads them and catches `return "None"` too
+test("the admin format helpers give the small dash for a missing value, and the guard covers them", async () => {
+  const { EMPTY } = await import("../src/lib/format.js");
+  const f = await import("../src/ownerFormat.js");
+  for (const fn of [f.formatDate, f.formatDateTime, f.timeAgo]) for (const v of [null, undefined, ""]) assert.equal(fn(v), EMPTY);
+  assert.equal(f.formatDuration(null), EMPTY);
+  assert.ok(FILES.some((p) => p.endsWith("ownerFormat.js")));
+  assert.deepEqual(scanText("admin/x.js", 'function a(v) {\n  if (!v) return "None";\n}'), ['admin/x.js:2: return "None"']);
 });
