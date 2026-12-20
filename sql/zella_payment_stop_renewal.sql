@@ -62,13 +62,13 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text; a_txt text; a_md5 text; v_have boolean;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "a70fc547af33997f370bab1c0b14abc4"],
+    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "3e53c33fa4fd1dc066a056b7d94c7cf1"],
     "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "0cf8969129f0ad4877554f10f1918c03"],
     "public.zella_payment_stop_state(uuid)": ["c4312b3fd449bd6b1407155d0d26083d", "d43eab2108ce50d0392b5a57dc09478d"]
   }';
 begin
   -- no stop without a way back (owner, 20 Dec 2026; D-217, D-218): the renewal checkout's entry point must be there
-  if to_regprocedure('public.zella_owner_renewal_checkout(uuid)') is null then
+  if to_regprocedure('public.zella_owner_renewal_checkout(uuid)') is null or to_regclass('public.renewal_checkouts') is null then
     raise exception 'CHECKOUT_MISSING: apply the renewal checkout (D-217, D-218) first: public.zella_owner_renewal_checkout(uuid) is missing, so an owner whose renewal passed would have no way to turn service back on';
   end if;
   if to_regclass('public.payment_stop_events') is null or to_regclass('public.zella_function_archive') is null then
@@ -144,7 +144,11 @@ begin
                  and exists (select 1 from public.audit_logs a where a.entity_type = 'subscription' and a.entity_id = s.id
                                and a.business_id = p_business and a.action = 'billing.autopay_changed'
                                and coalesce((a.new_data ->> 'autopay')::boolean, false) and a.created_at >= s.current_period_end)))
-        and s.current_period_end is not null and now() >= s.current_period_end, false);
+        and s.current_period_end is not null and now() >= s.current_period_end
+        -- D-327 (owner, 20 Dec 2026): a renewal checkout of this subscription that is paid and covers now is a paid renewal,
+        -- whatever Stripe's period says yet (its event can arrive late), so a paid business is never stopped by it
+        and not exists (select 1 from public.renewal_checkouts rc where rc.subscription_id = s.id and rc.status = 'paid'
+                          and rc.period_start <= now() and rc.period_end > now()), false);
   -- grace_period: the old daily policy job's step after 7 days past due, still unpaid: the past_due stop (CodeAnt on #671)
   if s.status in ('past_due', 'paused_nonpayment', 'grace_period') then
     v_reason := case when s.status = 'grace_period' then 'past_due' else s.status end; v_since := coalesce(s.past_due_since, s.status_changed_at);
