@@ -80,6 +80,7 @@ const REFUSALS: Record<string, [string, number]> = {
   // two way AI texting (sql/zella_ai_texting.sql; a Custom plan gets its own words in ai_texting.ts)
   PLAN_NOT_INCLUDED: [AI_TEXTING_WORDS.PLAN_NOT_INCLUDED, 400],
   REGULATED_STAFF_ONLY: [AI_TEXTING_WORDS.REGULATED_STAFF_ONLY, 400],
+  TEXTING_NOT_LIVE: [AI_TEXTING_WORDS.TEXTING_NOT_LIVE, 400],
   // the team step's people (sql/zella_team_save_rules.sql, D-308); the refusal also names the person (member)
   STAFF_NAME_REQUIRED: ["Enter a name for this person. Nothing was saved.", 400],
   STAFF_NAME_TOO_LONG: ["Use a name of up to 120 characters for this person. Nothing was saved.", 400],

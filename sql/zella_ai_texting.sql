@@ -21,7 +21,8 @@
 --      by two people (zella_live_switches.sql), and turned off by one.
 --   4. Setup reads and saves (server only, the Create Business wizard's Automations step through owner-provision-business):
 --      zella_setup_load_ai_texting(actor, business) and zella_setup_save_ai_texting(actor, business, input, context).
---      Refusals: INVALID_INPUT, NOT_FOUND, NOT_ALLOWED (zella_setup_save_authorize), PLAN_NOT_INCLUDED, REGULATED_STAFF_ONLY.
+--      Refusals: INVALID_INPUT, NOT_FOUND, NOT_ALLOWED (zella_setup_save_authorize), PLAN_NOT_INCLUDED, REGULATED_STAFF_ONLY,
+--      TEXTING_NOT_LIVE (switching on while ai_texting_live is off; a setting already on stays on and can be switched off).
 --      Every save writes an audit row with the values before and after (DB-13).
 --   5. The work queue ai_text_replies (ARC-4): one row per inbound text of a business that has the switch on, unique
 --      per inbound message (REQ-MSG-42: exactly one reply). Made by an AFTER INSERT trigger on sms_messages, so the
@@ -141,7 +142,7 @@ begin
     ('public.zella_ai_texting_offer(uuid)', '97ece46ca1492a8e3275e8cdc4559e7d'),
     ('public.zella_ai_texting_state(uuid)', '9b15e1d65cd9bd7e77cb13984cdfdfed'),
     ('public.zella_setup_load_ai_texting(uuid,uuid)', 'e201af951ef477a650b3b2a08e5c04a7'),
-    ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '0b74f53feacff8c84d472ec72b02c10e'),
+    ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '4df7c9143ae5ca07009defdc64fc6e87'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
     ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
     ('public.zella_ai_text_decide(uuid)', '6a1e15d49fe515bf2306b2acf7942ffa'),
@@ -364,13 +365,19 @@ begin
   end if;
   select * into b from public.businesses where id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
+  select jsonb_build_object('enabled', s.enabled, 'bookingsByText', s.bookings_by_text, 'maxRepliesPerHour', s.max_replies_per_hour)
+    into v_before from public.business_ai_texting s where s.business_id = p_business_id;
   if (p_input ->> 'enabled')::boolean then
+    -- never switched on while Zella Voice texting isn't live; a setting already on stays on and can be switched off
+    -- (CodeAnt on #846)
+    if not coalesce((v_before ->> 'enabled')::boolean, false)
+       and not coalesce(public.zella_setting('ai_texting_live', 'false'::jsonb) = 'true'::jsonb, false) then
+      raise exception 'TEXTING_NOT_LIVE';
+    end if;
     if coalesce((select i.regulated from public.industries i where i.id = b.industry_id), false) then raise exception 'REGULATED_STAFF_ONLY'; end if;
     o := public.zella_ai_texting_offer(p_business_id);
     if not coalesce((o ->> 'allowed')::boolean, false) then raise exception 'PLAN_NOT_INCLUDED' using detail = o ->> 'offer'; end if;
   end if;
-  select jsonb_build_object('enabled', s.enabled, 'bookingsByText', s.bookings_by_text, 'maxRepliesPerHour', s.max_replies_per_hour)
-    into v_before from public.business_ai_texting s where s.business_id = p_business_id;
   insert into public.business_ai_texting as s (business_id, enabled, bookings_by_text, max_replies_per_hour, updated_by, updated_at)
   values (p_business_id, (p_input ->> 'enabled')::boolean, (p_input ->> 'bookingsByText')::boolean, (p_input ->> 'maxRepliesPerHour')::int, v_actor, now())
   on conflict (business_id) do update set enabled = excluded.enabled, bookings_by_text = excluded.bookings_by_text,
@@ -937,7 +944,7 @@ begin
     ('public.zella_ai_texting_offer(uuid)', '97ece46ca1492a8e3275e8cdc4559e7d'),
     ('public.zella_ai_texting_state(uuid)', '9b15e1d65cd9bd7e77cb13984cdfdfed'),
     ('public.zella_setup_load_ai_texting(uuid,uuid)', 'e201af951ef477a650b3b2a08e5c04a7'),
-    ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '0b74f53feacff8c84d472ec72b02c10e'),
+    ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '4df7c9143ae5ca07009defdc64fc6e87'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
     ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
     ('public.zella_ai_text_decide(uuid)', '6a1e15d49fe515bf2306b2acf7942ffa'),

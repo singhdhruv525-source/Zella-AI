@@ -16,6 +16,7 @@ export const AI_TEXTING_WORDS = {
   PLAN_NOT_INCLUDED: "Two way AI texting isn't in this plan. Add it for $19 a month on the Add ons step, or choose Apex. Nothing was saved.",
   PLAN_NOT_INCLUDED_CUSTOM: "Two way AI texting isn't in this business's Custom plan. Change the Custom plan to include it. Nothing was saved.",
   REGULATED_STAFF_ONLY: "This industry can't use AI text replies. Every text goes to the business's team. Nothing was saved.",
+  TEXTING_NOT_LIVE: "Two way AI texting can be switched on once Zella Voice texting is live. Nothing was saved.",
   NOT_ALLOWED: "Your admin role can't change business setup (it needs businesses.manage).",
   NOT_FOUND: "Business not found",
   NOT_INSTALLED: "Two way AI texting needs the latest Zella Voice database update.",

@@ -74,6 +74,10 @@ checks() {
   t "the evaluation keeps a Custom plan's choice" true "$(q "select public.zella_plan_evaluate_internal('{\"tier\": \"custom\", \"billing_interval\": \"monthly\", \"ai_texting\": true}') #>> '{values,ai_texting}'")"
   # --- the setup save ---------------------------------------------------------------------------------------------
   S() { q "select public.zella_setup_save_ai_texting('${3:-$OWN}', '$1', '$2'::jsonb, '{}'::jsonb) ->> 'enabled'"; }
+  # CodeAnt on #846: never switched on while Zella Voice texting isn't live (the switch is off here)
+  t "texting not live: Apex can't switch it on" TEXTING_NOT_LIVE "$(S $A '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
+  t "texting not live: off can be saved" false "$(S $A '{"enabled": false, "bookingsByText": true, "maxRepliesPerHour": 3}')"
+  q "update public.platform_settings set value = 'true'::jsonb where key = 'ai_texting_live'" > /dev/null
   t "Core without the add-on can't turn it on" PLAN_NOT_INCLUDED "$(S $B '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
   t "Custom without it can't turn it on" PLAN_NOT_INCLUDED "$(S $D '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
   t "a regulated industry can't turn it on" REGULATED_STAFF_ONLY "$(S $R '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
@@ -81,6 +85,9 @@ checks() {
   t "Nova with the add-on turns it on" true "$(S $C '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
   t "Custom with it turns it on" true "$(S $E '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3}')"
   t "Apex turns it on" true "$(S $A '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 1}')"
+  q "update public.platform_settings set value = 'false'::jsonb where key = 'ai_texting_live'" > /dev/null
+  t "texting switched off again: a setting already on can be saved on" true "$(S $A '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 1}')"
+  # the switch stays off from here, as the checks below expect
   for bad_in in '{"enabled": true}' '{"enabled": "yes", "bookingsByText": true, "maxRepliesPerHour": 3}' '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 6}' \
                 '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 2.5}' '{"enabled": true, "bookingsByText": true, "maxRepliesPerHour": 3, "businessId": "x"}' '[]'; do
     t "refused input $bad_in" INVALID_INPUT "$(S $A "$bad_in")"
@@ -88,7 +95,7 @@ checks() {
   t "an unknown business" NOT_FOUND "$(S b7000000-0000-0000-0000-0000000000ff '{"enabled": false, "bookingsByText": true, "maxRepliesPerHour": 3}')"
   t "an admin without businesses.manage" NOT_ALLOWED "$(S $A '{"enabled": false, "bookingsByText": true, "maxRepliesPerHour": 3}' $RO)"
   t "the load needs the same admin" NOT_ALLOWED "$(q "select public.zella_setup_load_ai_texting('$RO', '$A')")"
-  t "each change is audited with before and after" "1 1" "$(q "select count(*) || ' ' || coalesce(max(new_data ->> 'maxRepliesPerHour'), '') from public.audit_logs where business_id = '$A' and action = 'ai_texting.settings_updated'")"
+  t "each change is audited with before and after (off saved, then on; the same save again isn't a change)" "2 3" "$(q "select count(*) || ' ' || coalesce(max(new_data ->> 'maxRepliesPerHour'), '') from public.audit_logs where business_id = '$A' and action = 'ai_texting.settings_updated'")"
   # --- who can call and read what (TEN-7, SEC-7) ---------------------------------------------------------------------
   t "a signed in user can't run the setup save" permission \
     "$(as $AO "select public.zella_setup_save_ai_texting('$AO', '$A', '{}'::jsonb, '{}'::jsonb)")"

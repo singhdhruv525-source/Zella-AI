@@ -89,3 +89,11 @@ Deno.test("the words follow the house style: $19 a month, Two way, no Zella alon
   }
   assertEquals(AI_TEXTING_WORDS.PLAN_NOT_INCLUDED.includes("$19 a month"), true);
 });
+
+// CodeAnt on #846: the database refuses switching two way AI texting on before Zella Voice texting is live
+Deno.test("switching on before texting is live is refused in words", async () => {
+  const c = rpcClient({ zella_setup_save_ai_texting: { error: { code: "P0001", message: "TEXTING_NOT_LIVE" } } });
+  const e = await assertRejects(() => saveAiTexting({ businessId: BIZ, input: { enabled: true, bookingsByText: true, maxRepliesPerHour: 3 } },
+    save(c.client), async () => STATE, InputError), InputError);
+  assertEquals(e.message, AI_TEXTING_WORDS.TEXTING_NOT_LIVE);
+});
