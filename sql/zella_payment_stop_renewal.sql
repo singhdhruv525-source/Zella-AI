@@ -15,7 +15,9 @@
 --      unchanged: it stops only when the charge fails (past_due, D-142). When Stripe later marks that unrenewed period
 --      past due (past_due or paused_nonpayment), it is the same stop: reason renewal_unpaid, since the renewal moment, so
 --      no second notice says a payment failed (NN-11). Past due inside the period, or cancelling at period end, stays
---      past_due (CodeAnt on #691); a still-unpaid grace_period subscription is the past_due stop, as in R12a.
+--      past_due (CodeAnt on #691); a still-unpaid grace_period subscription is the past_due stop, as in R12a, and so,
+--      like past_due, keeps renewal_unpaid when it follows an unrenewed period (the old daily job's step 7 days after
+--      past_due: the same stop, its reason and start unchanged, never a second notice; CodeAnt on #891).
 --      Automatic payment turned back ON after the renewal moment never lifts it (D-153): only completing the renewal
 --      ends it. Read from the owner's audited change (billing.autopay_changed, on, at or after current_period_end;
 --      zella_owner_autopay_set is the only path that turns it on). Turned on before the renewal moment it is the charge
