@@ -95,8 +95,8 @@ Not found (no record anywhere).
 | [D-74](#d-74) | 4 Dec 2026 | Decided | A failed add-on renewal | main (merged), ARCHITECTURE §17.3 |
 | [D-75](#d-75) | 4 Dec 2026 | Open | Backend questions on limits | open question (ARCHITECTURE §23.2) |
 | [D-76](#d-76) | 5 Dec 2026 | Decided (reconfirmed 5 Dec 2026) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open); ARCHITECTURE §23.1g |
-| [D-77](#d-77) | 4 Dec 2026 | Decided | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
-| [D-78](#d-78) | 4 Dec 2026 | Open | Web CRM access after a downgrade to Nova or Core | open question (ARCHITECTURE §23.2) |
+| [D-77](#d-77) | 4 Dec 2026 | Decided (changed by D-278) | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
+| [D-78](#d-78) | 4 Dec 2026 | Decided (16 Dec 2026, D-315 point 4) | Web CRM access after a downgrade to Core (D-278): it closes at the next page load | ARCHITECTURE §23.2, D-316 |
 | [D-79](#d-79) | 4 Dec 2026 | Decided | Who approves Custom prices, discounts and trials | main (merged), rulebook header, ARCHITECTURE §23.2 |
 | [D-80](#d-80) | 4 Dec 2026 | Decided | Two Zella Voice owners | main (merged); code [#247](https://github.com/singhdhruv525-source/Zella-AI/pull/247) (merged) |
 | [D-81](#d-81) | 4 Dec 2026 | Decided | Emergency when passing calls to a person is off | main (merged); email [#248](https://github.com/singhdhruv525-source/Zella-AI/pull/248) (merged) |
@@ -289,6 +289,7 @@ Not found (no record anywhere).
 | [D-277](#d-277) | 9 Dec 2026 | Decided | Plan limits v1 against price list v11: keep v11, except no limit on minute packs on Nova and Apex, and the business owner raises their own spend cap with no maximum (supersedes D-106 for the spend cap) | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql`, `sql/zella_spend_cap_owner.sql` (built, not applied) |
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
 | [D-276](#d-276) | 9 Dec 2026 | Decided (built in stacked pull requests #757 to #772, not applied; switch off) | Every business gets its own saved Vapi assistant, created when it is ready to go live, used for its incoming and outgoing calls on its own number, updated automatically on publish, removed when the business is closed | `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md` [#757](https://github.com/singhdhruv525-source/Zella-AI/pull/757) (open) |
+| [D-278](#d-278) | 10 Dec 2026 | Decided | Nova gets the web CRM as well as the app; only Core is app only (reconfirmed 15 Dec 2026; the gate built, not applied: D-307) | ARCHITECTURE REQ-MOB-01a |
 | [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
 | [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 | [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
@@ -296,12 +297,14 @@ Not found (no record anywhere).
 | [D-292](#d-292) | 14 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | The admin dashboard never shows a customer's phone number, not even its last 4 digits; support still searches by them | owner |
 | [D-293](#d-293) | 14 Dec 2026 | Decided (being built: #820 to #822 and this one) | Outside services are run from the admin dashboard: numbers picked, approved by the other owner in a popup, bought and assigned there; each business has its own Telnyx messaging profile; the Telnyx daily spend cap follows the plans; texting registration built alongside; Cartesia per business voice and usage | `sql/zella_number_order_assign.sql`, `sql/zella_messaging_profiles.sql`, `web/src/wizard/NumberOrderPanel.jsx`, `web/src/admin/ApprovalPopup.jsx` |
 | [D-305](#d-305) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
+| [D-307](#d-307) | 15 Dec 2026 | Decided (built, not applied; needs the owner's approval) | The web CRM gate: the server decides by plan (`zella_web_crm`), the web client refuses Core with `WEB_CRM_NOT_IN_PLAN`, not yet enforced on the server; no saved plan keeps the web CRM | ARCHITECTURE REQ-MOB-01a, `sql/zella_web_crm_gate.sql` |
 | [D-308](#d-308) | 15 Dec 2026 | Decided (built, not applied) | Create Business, the team step: one database rule for every writer of a team member (a name, a role, a US phone, an email), named refusals, and a save that switches off only members the screen loaded | `sql/zella_team_save_rules.sql` (PR #840) |
 | [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
 | [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
 | [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
+| [D-316](#d-316) | 20 Dec 2026 | Decided (server block: not built, comes with the app's first pull request) | The web CRM is blocked for Core on the server when the Zella Voice app ships; until then, once the gate is applied, the server decides and the web client refuses | ARCHITECTURE REQ-MOB-01a, D-307, PR #774 |
 | [D-317](#d-317) | 20 Dec 2026 | Decided (built on a branch, not merged) | An empty or not set value shows one small en dash instead of words such as "Not set" or "Not available"; a value that failed to load still says so in words | `claude/empty-value-dash` (`web/src/lib/format.js` EMPTY, `admin/adminOps.jsx` EmptyValue, `check-dashes.mjs`) |
 
 ## Each decision
@@ -612,11 +615,11 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-77
 
-**Smaller plans and the web CRM.** The web CRM is only for Apex and Custom; Core and Nova are app only, blocked on the server. _(4 Dec 2026; Decided; rules: NN-6, UX-3; main (merged), ARCHITECTURE REQ-MOB-01a)_ Owner's words: "yes they cant access the crm" (4 Dec 2026).
+**Smaller plans and the web CRM.** As first decided, the web CRM was only for Apex and Custom, with Core and Nova app only, to be blocked on the server. That server block was never built: it comes with the app (D-307 option 2, D-316), and until `sql/zella_web_crm_gate.sql` is applied (built, not applied) the web client opens the CRM for every plan. Changed on 10 Dec 2026 by D-278 (reconfirmed 15 Dec 2026): Nova gets the web CRM too; only Core is app only. _(4 Dec 2026; Decided (changed by D-278); rules: NN-6, UX-3; main (merged), ARCHITECTURE REQ-MOB-01a)_ Owner's words: "yes they cant access the crm" (4 Dec 2026).
 
 ### D-78
 
-**Web CRM access after a downgrade to Nova or Core.** When access ends and what the business is told; its data stays either way. D-160 (5 Dec 2026) makes every downgrade take effect from the next billing period, which suggests access ends then; the owner has not confirmed that or what the business is told. _(4 Dec 2026; Open; open question (ARCHITECTURE §23.2))_
+**Web CRM access after a downgrade to Core.** When access ends and what the business is told; its data stays either way. D-160 (5 Dec 2026) makes every downgrade take effect from the next billing period. The web CRM gate built by D-307 (15 Dec 2026, built, not applied) follows the plan version in force and is asked when a web CRM workspace opens, so from the period end, when the Core version takes effect, the web CRM no longer opens; a workspace already open stays usable until it is reloaded (not yet enforced on the server). Decided by the owner on 16 Dec 2026 (D-315 point 4, on #758): the web CRM closes at the next page load, and an open session is not cut off mid-use. What the business is told before then is still open. _(4 Dec 2026; Decided 16 Dec 2026; ARCHITECTURE §23.2, D-316)_
 
 ### D-79
 
@@ -944,7 +947,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-160
 
-**Downgrades only by the business owner, from the next period.** Downgrades are done by the business owner from their own CRM and take effect from the next billing period. The admin dashboard doesn't start downgrades. Relation to D-78: D-78 (when web CRM access ends after a downgrade from Apex or Custom to Nova or Core, and what the business is told) stays open; D-160 sets when every downgrade takes effect, so access most likely ends then, but the owner has not said so. Core and Nova have no web CRM (D-77), so for them "their CRM" means the Zella Voice app. _(5 Dec 2026; Decided; rules: BIL-8, TEN-9; not built yet)_ Owner's words: "they can downgrade from their CRM but downgrade happens from next month" (5 Dec 2026).
+**Downgrades only by the business owner, from the next period.** Downgrades are done by the business owner from their own CRM and take effect from the next billing period. The admin dashboard doesn't start downgrades. Relation to D-78: D-160 sets when every downgrade takes effect, and D-78 (decided 16 Dec 2026 by D-315 point 4) closes the web CRM at the next page load once the Core version takes effect; what the business is told before then is still open. Core has no web CRM (D-77; Nova has it since D-278, 10 Dec 2026), so for Core "their CRM" means the Zella Voice app. _(5 Dec 2026; Decided; rules: BIL-8, TEN-9; not built yet)_ Owner's words: "they can downgrade from their CRM but downgrade happens from next month" (5 Dec 2026).
 
 ### D-161
 
@@ -1435,6 +1438,10 @@ suggest knowledge answers, but only an owner, admin or manager approves them (pu
 them); a viewer reads. Enforced by the database (`sql/zella_knowledge_cap.sql`) and the Knowledge base page
 (`web/src/knowledgeRoles.js`); before it, any member who wasn't a viewer could approve.
 
+### D-278
+
+**Nova gets the web CRM.** Nova businesses get the web CRM dashboard as well as the app, like Apex and Custom. Only Core is app only: once `sql/zella_web_crm_gate.sql` is applied the server decides it and the web client refuses Core, but the server does not yet enforce it on other clients (D-307). This changes D-77 (4 Dec 2026). The server block (a plan capability such as `web_crm`) was not built then; it is built since 15 Dec 2026 (D-307, built, not applied): Decided by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app (option 2). Nothing in production changes until it is applied. D-78 now asks when web access ends on a downgrade to Core. Owner's words: "Let nove also have app or crm both" (10 Dec 2026); reconfirmed: "nove includes both crm and app" (15 Dec 2026). _(10 Dec 2026, reconfirmed 15 Dec 2026; Decided; rules: NN-6, UX-3; ARCHITECTURE REQ-MOB-01a)_
+
 ### D-279
 
 **"#742 first (Recommended)"** (owner, 12 Dec 2026). The 16 held database files fixed on 12 Dec (branch
@@ -1597,7 +1604,7 @@ used on other branches). Recorded as the main session relayed them (`DEC-3`):
   `business_members.sms_alerts`; it has been on by default since 28 Oct 2026, so an owner who never turned it off
   counts as allowing texts). Never readable: hashed for checking; the sent words are masked or wiped; no admin screen
   shows it.
-- **App-only owners (Core, Nova):** the phone path covers them; the mobile app's screen is not in this repository.
+- **App-only owners (Core; Nova has the web CRM since D-278):** the phone path covers them; the mobile app's screen is not in this repository.
 - **Limits after a paid upgrade** (owner, 13 Dec 2026, on CodeAnt thread 4905926826 of #811): once a paid upgrade takes
   effect, the seat, phone number and location limits rise at once to the new plan's, as the prorated minutes and texts
   do; downgrades keep their period-end timing (`sql/zella_plan_limits_upgrade_now.sql`).
@@ -1922,6 +1929,29 @@ chosen Yes or No is coral on the coral tint with dark text (white on coral would
 the mock-up leaves it out: the AI receptionist uses it (agent's call, named to the owner). Built, not applied.
 _(15 Dec 2026; Decided; rules: ARC-2, NN-6, DB-12, UX-10, UX-14, UX-19; built, not applied)_
 
+### D-307
+
+**The web CRM gate, option 3 of three** (owner, 15 Dec 2026: "yes as recommended"; numbered D-307 because D-292 to
+D-306 are used by open pull requests, for example #818 uses D-292). Decided by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app (option 2).
+Found first (15 Dec 2026): the web CRM reads and writes the business tables directly with the signed in person's token
+under row security, and the Zella Voice app is to use the same backend (REQ-MOB-01); the token carries no claim that
+tells them apart, and a header the client sets is spoofable, so "the server refuses the web CRM while the app keeps
+working" can't be enforced honestly today. The options put to the owner: (1) web only server entry points, gated (a
+large refactor, shared tables stay reachable); (2) the app proves it is the app (App Attest, Play Integrity) and every
+other client needs the capability (real enforcement; needs the app); (3) the capability in the database and the web
+client refusing, labelled as not yet enforced on the server. Chosen: **3 now, 2 when the app's first pull request lands.**
+The rule (`sql/zella_web_crm_gate.sql`, `zella_web_crm(business)`, member or admin only): a saved plan of Nova, Apex or
+Custom true; a saved Core plan false (`WEB_CRM_NOT_IN_PLAN`); a saved plan whose tier can't be read or isn't one of
+those four false (fails closed, `SEC-9`); **no saved plan true** (owner's change to the recommendation: `BIL-8` and
+`zella_plan_limits_closed`, no saved plan means no plan based limit; all five production businesses are the owner's
+test businesses with no saved plan); Zella Voice admins unaffected. A saved plan is read as `zella_plan_limits_closed`
+reads it, its tier from the version in force now. The web CRM asks before a workspace opens; setup sends a Core owner
+to the app words. Until the app is published, those words say "The Zella Voice app is coming soon. We'll email you as
+soon as it's ready." (owner, 15 Dec 2026), never a store to download it from. Not changed: `zella_capabilities` (the
+industry features, a different thing). _(15 Dec 2026; Decided;
+rules: UX-3, NN-6, SEC-9, BIL-8, NN-4, QA-1; ARCHITECTURE REQ-MOB-01a; built, not applied)_
+
+
 ### D-308
 
 **Create Business, the team step (owner, 15 Dec 2026: "yes build the team step"; approved mock-up create-team).** Built on
@@ -2009,6 +2039,18 @@ in the CRM (not the Zella Voice owner from the admin dashboard). Owner's words o
    web CRM page it has open; the CRM closes at the next page load, so nothing is lost mid task.
 _(16 Dec 2026; Decided; rules: BIL-1, TEN-5, NN-8; 1 and 2 built in #758, not applied; 3 and 4 recorded on the pull requests)_
 
+### D-316
+
+**The web CRM block for Core is put on the server when the app ships** (owner, 20 Dec 2026). CodeAnt rated #774 medium
+risk because the server doesn't refuse Core members who reach the shared CRM functions directly. The owner first answered
+"Block on server". Then the owner was told what D-307 found on 15 Dec: the web CRM and the Zella Voice app use the same
+tables, functions and sign-in token, and nothing tells them apart. So a server block today would also block Core's app,
+which is all Core gets. The owner chose "Block when app ships". The server block is D-307's option 2: the app proves it
+is the app (App Attest, Play Integrity), and every other client needs the `web_crm` capability. It is built with the
+app's first pull request. Until then, #774 ships as built: the server decides (`zella_web_crm`), the web client refuses
+Core with `WEB_CRM_NOT_IN_PLAN`, and the docs say that the server doesn't enforce it yet (`UX-3`, `NN-6`).
+_(20 Dec 2026; Decided; rules: UX-3, NN-6, SEC-9; ARCHITECTURE REQ-MOB-01a; the server block not built)_
+
 ### D-317
 
 **Empty values show a small dash (owner, 20 Dec 2026).** Owner's words: "rather than using not available at multiple
@@ -2065,9 +2107,10 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-76: resolved. Reconfirmed by the owner on 5 Dec 2026; ARCHITECTURE §23.1g and REQ-BIL-33 now record it, and it
   is out of §23.2 and the open lists (#723).
 - D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
-- D-160 and D-78: D-160 makes every downgrade take effect from the next billing period; D-78 (when web CRM access ends
-  after a downgrade to Nova or Core, and what the business is told) stays open. Proposal for the owner: access ends
-  when the downgrade takes effect, at the next billing period, and the owner is told when they choose the downgrade.
+- D-160 and D-78: resolved for when access ends. D-160 makes every downgrade take effect from the next billing period, and
+  D-78 (decided 16 Dec 2026 by D-315 point 4) closes the web CRM at the next page load once the Core version takes
+  effect. Still open: what the business is told before then. Proposal for the owner: tell them when they choose the
+  downgrade.
 - D-115 and ARCHITECTURE REQ-LC-06: resolved by D-173 (5 Dec 2026). REQ-LC-06 says only owners invite admins; D-115
   had let Zella Voice admins set the Admin role. D-173 limits Zella Voice admins to Manager and keeps REQ-LC-06 as
   written, so ARCHITECTURE needs no change for this; #697 builds it.

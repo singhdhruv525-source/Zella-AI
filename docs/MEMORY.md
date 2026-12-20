@@ -1170,15 +1170,21 @@ most often needed:
   anyone who can't sign up themselves, are created by the Zella Voice team in the admin panel, which sends an invite
   link. On a phone the link first asks them to download the Zella Voice app (or opens it when installed); on a computer
   it finishes setup on the web, same steps, and offers the app too. Steps: set password, verify documents, review the
-  plan, pay (while payments are live), then the dashboard. The app is for every business; smaller businesses don't need
-  the web CRM, whose dashboard is mainly for bigger businesses (Custom and larger). Open: whether smaller plans are
-  blocked from the web CRM or simply not pointed to it (D-77). REQ-LC-03, REQ-MOB-01a.
-- **Web CRM by plan (owner, 4 Dec 2026; closes D-77):** the web CRM dashboard is only for Apex and Custom businesses,
-  which can also use the app; Core and Nova are app only and are blocked from the web CRM by the server and the
-  database, not just hidden (`UX-3`, `NN-6`). On a computer the invite link finishes setup on the web, then Apex and
-  Custom land on the web dashboard and Core and Nova are pointed to the app. Build follow-up: a plan capability (for
-  example `web_crm`) checked on the server. Open: when web access ends on a downgrade from Apex to Nova (D-78); data
-  stays.
+  plan, pay (while payments are live), then the dashboard. The app is for every business. Which plans get the web CRM
+  is no longer open: D-77 (4 Dec 2026) gave it to Apex and Custom only, and D-278 (10 Dec 2026) adds Nova, so only
+  Core is app only. REQ-LC-03, REQ-MOB-01a.
+- **Nova gets the web CRM (owner, 10 Dec 2026, reconfirmed 15 Dec 2026, D-278):** Nova, Apex and Custom get the web CRM and the app; only Core is
+  app only. This replaces the D-77 rule below for Nova. The gate is built, not applied (D-307, option 3): the server decides it and the web
+  client refuses Core; the server does not yet enforce it on other clients, so production is unchanged.
+- **Web CRM by plan (owner, 4 Dec 2026; closes D-77; history, replaced by the entry above):** as first decided, the web
+  CRM dashboard was only for Apex and Custom, with Core and Nova app only. Since D-278 (10 Dec 2026) Nova has the web CRM
+  too, and the server block is not built yet: it comes with the app (D-307 option 2, D-316). Once
+  `sql/zella_web_crm_gate.sql` is applied (built, not applied) the server decides and the web client refuses Core
+  (`UX-3`, `NN-6`); until then `zella_web_crm` doesn't exist, the web client opens the CRM as before, and a Core business
+  is not refused. On a computer the invite link finishes setup on the web, then Nova, Apex
+  and Custom land on the web dashboard and Core is pointed to the app. On a downgrade to Core the web CRM closes at the
+  next page load once the Core version takes effect (D-78, decided by D-315 point 4); what the business is told before
+  then is still open; data stays.
 - **D-79, who approves (owner, 4 Dec 2026):** Custom prices, plan-fee discounts and turning on a trial are approved
   by an approver: either of the two Zella Voice owners or an admin an owner chose (`approvals.decide`; trials also need
   `billing.manage`), never for their own request. Both owners are approvers (D-80); the built code recognises the partner
