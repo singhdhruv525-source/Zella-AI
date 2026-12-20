@@ -29,7 +29,7 @@ export const PERMISSIONS: Record<string, string> = {
   business_detail: "businesses.view", industries_list: "businesses.view", agents_list: "businesses.view",
   integrations_overview: "businesses.view", modules_overview: "businesses.view", platform_status: "businesses.view",
   platform_settings_list: "businesses.view", failed_events_list: "businesses.view",
-  setup_save_business: "businesses.manage", setup_save_owner: "businesses.manage", setup_save_terminology: "businesses.manage",
+  setup_save_business: "businesses.manage", setup_save_owner: "businesses.manage", setup_save_terminology: "businesses.manage", setup_save_texting: "businesses.manage",
   setup_save_modules: "businesses.manage", setup_save_receptionist: "businesses.manage", setup_save_integrations: "businesses.manage",
   setup_save_automations: "businesses.manage", setup_finish: "businesses.manage", invitation_resend: "businesses.manage",
   business_suspend: "businesses.lifecycle", business_reactivate: "businesses.lifecycle", business_cancel: "businesses.lifecycle",

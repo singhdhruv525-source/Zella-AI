@@ -27,7 +27,7 @@ export function numberTile(data) {
   if (!n) return { label: "Phone number", value: "Not available", note: "" };
   if (!n.available) return { label: "Phone number", value: "Not available", note: "Couldn't be read" };
   const rows = Array.isArray(n.rows) ? n.rows : [];
-  if (!rows.length) return { label: "Phone number", value: "None yet", note: "Assign one on Phone & integrations", tone: "warning" };
+  if (!rows.length) return { label: "Phone number", value: "None yet", note: "Assign one on Phone and integrations", tone: "warning" };
   return { label: "Phone number", value: rows[0].e164, note: rows.length > 1 ? `and ${rows.length - 1} more` : words(rows[0].status) };
 }
 
