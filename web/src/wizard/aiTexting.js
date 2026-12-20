@@ -23,10 +23,17 @@ export function textingTag(info, planName) {
   return { tone: "neutral", text: "Not available on this plan" };
 }
 
-// may the switch be turned on here (the database refuses it otherwise: PLAN_NOT_INCLUDED, REGULATED_STAFF_ONLY)
+// may the switch be turned on here (the database refuses it otherwise: PLAN_NOT_INCLUDED, REGULATED_STAFF_ONLY); never
+// while Zella Voice texting isn't live (CodeAnt on #846: no new switch on before texting is live)
 export function canSwitchOn(info) {
-  if (!info || info.regulated) return false;
+  if (!info || info.regulated || info.platformLive !== true) return false;
   return info.offer === "included" || (info.offer === "addon" && info.addonActive === true);
+}
+
+// may the switch be used at all: to turn it on (canSwitchOn), or to turn off a setting already saved on, whatever else
+// holds (switching off is always allowed)
+export function canUseSwitch(info, draft) {
+  return canSwitchOn(info) || info?.enabled === true || draft?.enabled === true;
 }
 
 // the one line under the title that says why it can't be switched on, or null
@@ -64,6 +71,7 @@ export function textingInput(info, draft) {
   if (!info || !draft) return null;
   const saved = draftFrom(info);
   const input = Object.fromEntries(FIELDS.map((k) => [k, draft[k]]));
-  if (input.enabled && !canSwitchOn(info)) input.enabled = false;
+  // never newly on when it can't be; a setting already saved on stays on until it is switched off
+  if (input.enabled && !saved.enabled && !canSwitchOn(info)) input.enabled = false;
   return FIELDS.some((k) => input[k] !== saved[k]) ? input : null;
 }

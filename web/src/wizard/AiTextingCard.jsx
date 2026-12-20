@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { callOwnerFunction } from "./api";
-import { MAX_REPLIES, blockedLine, canSwitchOn, draftFrom, textingTag, waitingFor } from "./aiTexting.js";
+import { MAX_REPLIES, blockedLine, canSwitchOn, canUseSwitch, draftFrom, textingTag, waitingFor } from "./aiTexting.js";
 
 const TITLE = "Two way AI texting";
 
@@ -71,7 +71,9 @@ export function AiTextingCard({ businessId, planName, draft, onLoaded, onChange,
         </CardTitle>
         <CardDescription>When a customer texts back, the AI receptionist answers with the same rules it uses on calls.</CardDescription>
         <CardAction>
-          <Switch checked={value.enabled && usable} disabled={!usable} onCheckedChange={(on) => set({ enabled: on })} aria-label={TITLE} />
+          {/* on only when it can be; an existing on can always be switched off (CodeAnt on #846) */}
+          <Switch checked={value.enabled && (usable || info.enabled === true)} disabled={!canUseSwitch(info, value)}
+            onCheckedChange={(on) => set({ enabled: on && (usable || info.enabled === true) })} aria-label={TITLE} />
         </CardAction>
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-4">
@@ -85,7 +87,7 @@ export function AiTextingCard({ businessId, planName, draft, onLoaded, onChange,
               : <><AlertTitle>Waiting for texting to be ready</AlertTitle><AlertDescription>Waiting for the texting registration and the business's own number. Nothing is sent before then.</AlertDescription></>}
           </Alert>
         )}
-        {usable && value.enabled && (
+        {(usable || info.enabled === true) && value.enabled && (
           <FieldGroup className="tw:gap-4">
             <Field orientation="horizontal">
               <Checkbox id="ai-texting-book" checked={value.bookingsByText} onCheckedChange={(v) => set({ bookingsByText: v === true })} />
