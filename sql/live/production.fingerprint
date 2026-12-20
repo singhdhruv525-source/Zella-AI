@@ -1,10 +1,10 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 20 Dec 2026 after group C (zella_retention_30_days,
-# zella_recording_per_plan, zella_business_ai_model): 256 groups, 7,227 items; md5 of the lines below (each followed by
-# a newline) adeaa6cdb4dc242edb0de0736ee5cf55, the same read only on production and on an isolated build with the same
-# files applied. It covers functions, columns, triggers, policies and indexes, not grants.
+# the first 8 characters of its hash. Captured 20 Dec 2026 after group E (zella_export_no_model,
+# zella_continue_plan_link): 256 groups, 7,229 items; md5 of the lines below (each followed by a newline)
+# 0aed311f98e83a4e93cca8480784af1c, the same read only on production and on an isolated build with the same files
+# applied. It covers functions, columns, triggers, policies and indexes, not grants.
 # Refresh it read only after every production apply, in the same pull request that appends to sql/MANIFEST.
-00 e5f1ce17
+00 3dfc9a4b
 01 396d7b3a
 02 3f027d08
 03 f2b5c9a7
@@ -19,7 +19,7 @@
 0c 55dc464a
 0d 96fbc3cb
 0e b52df18a
-0f ed2ab8d0
+0f 90aff42f
 10 562a8e25
 11 9573f9ec
 12 bfbeba12
@@ -72,7 +72,7 @@
 41 47db15f0
 42 6384fc4c
 43 c4f682fc
-44 db80581f
+44 03a92ab2
 45 9278b6c4
 46 2393a990
 47 4f681d1b

@@ -20,7 +20,7 @@ It reads the catalog only, never rows.
 | Row security policies | 511 |
 | Columns | 3322 |
 | Views | 3 |
-| Functions | 1853 (1672 security definer, 16 callable by `anon`) |
+| Functions | 1855 (1673 security definer, 16 callable by `anon`) |
 
 Rules every table follows:
 
@@ -8143,7 +8143,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_erased_notes_candidates()` | TABLE(request_id uuid, business_id uuid, on_hold boolean) |  | server only |
 | `zella_erased_notes_confirmation(p_ids uuid[])` | text |  | server only |
 
-### `zella_export_*` (10)
+### `zella_export_*` (11)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -8153,6 +8153,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_export_files(p_id uuid, p_token uuid)` | jsonb | yes | server only |
 | `zella_export_finish(p_id uuid, p_token uuid, p_ok boolean, p_manifest text, p_error text)` | text | yes | server only |
 | `zella_export_pause(p_id uuid, p_token uuid, p_progress jsonb)` | boolean | yes | server only |
+| `zella_export_platform_only(p_table text)` | text[] |  | server only |
 | `zella_export_progress(p_id uuid, p_token uuid, p_progress jsonb)` | boolean | yes | server only |
 | `zella_export_request(p_business uuid, p_actor uuid, p_reason text)` | uuid | yes | server only |
 | `zella_export_rows(p_id uuid, p_token uuid, p_table text, p_after text, p_limit integer)` | jsonb | yes | server only |
@@ -9560,7 +9561,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (233)
+### Smaller groups and older helpers (234)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -9603,6 +9604,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_connections_to_reconnect(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_consent_record(p_business_id uuid, p_customer_id uuid, p_record_id uuid, p_kind text, p_status text, p_given_by_customer_id uuid, p_scope text, p_expires_at date, p_evidence text)` | uuid | yes | signed in |
 | `zella_consent_revoke(p_id uuid, p_reason text)` | void | yes | signed in |
+| `zella_continue_plan_link(p_business_id uuid, p_cancel_at timestamp with time zone, p_continue boolean, p_user_agent text)` | jsonb | yes | server only |
 | `zella_contrast_ratio(p_a text, p_b text)` | numeric |  | signed in |
 | `zella_conversation_erased(p_conversation_id uuid)` | boolean |  | server only |
 | `zella_conversation_touch()` | trigger | yes | server only |
