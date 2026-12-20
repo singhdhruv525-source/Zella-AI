@@ -582,7 +582,7 @@ test("U4, U9, U13 labels: business size, included in the plan, the Custom card, 
     "Phone numbers included", "Unlimited users (up to 1,000)", "Optional. Leave blank for no overage.", "Why Custom"]) assert.ok(c.includes(t), t);
   assert.ok(c.includes("Filled in from this business's setup. The Custom minimum is checked against these figures."));
   const cards = src("plan/PlanCards.jsx");
-  for (const t of ["Every plan includes the AI receptionist and CRM.", "For larger businesses", "Custom pricing", "Billed annually. Minutes, texts and emails reset monthly."]) assert.ok(cards.includes(t), t);
+  for (const t of ["Every plan includes the AI receptionist and the Zella Voice app with its CRM.", "For larger businesses", "Custom pricing", "Billed annually. Minutes, texts and emails reset monthly."]) assert.ok(cards.includes(t), t);
   assert.ok(!cards.includes("Billed yearly"));
   const o = src("plan/PlanOptions.jsx");
   for (const t of ["English, Spanish or both, included in every plan.", "Request discount", "Amounts appear after the plan is saved.", "Saved plan: ", "Discounts aren't available yet."]) assert.ok(o.includes(t), t);
