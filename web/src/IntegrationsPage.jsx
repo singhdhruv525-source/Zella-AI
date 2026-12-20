@@ -8,14 +8,14 @@ import { LoadNotice, UpdatedAt, useRefreshable } from "./admin/loadState";
 import { countOf, emptyText, metric } from "./admin/loadStatus";
 import { humanize } from "./copy/labels";
 import { NOT_TRACKED } from "./connectionState.js";
-import { DotText, Metric } from "./admin/adminOps";
+import { DotText, EmptyValue, Metric } from "./admin/adminOps";
 
 const PHONE_LABELS = { new_number: "New number", forward: "Forwarding", call_forwarding: "Forwarding", existing_number: "Forwarding" };
 const LEAD_LABELS = { meta: "Meta", website: "Website", google: "Google" };
 
 // Plain text with a small dot (owner approved 25 Nov 2026): green when connected, grey when not yet. The words say it.
 function Need({ wanted, connected, label, available = true }) {
-  if (!wanted) return <span className="op-muted">None</span>;
+  if (!wanted) return <EmptyValue label="None" />;
   if (!available) return <DotText className="in-need">{label}<span className="in-need-state">, not available</span></DotText>;
   return (
     <DotText className="in-need" tone={connected ? "success" : "neutral"}>
@@ -88,7 +88,7 @@ export default function IntegrationsPage({ onOpenBusiness }) {
                     {available && r.voice.connected && <div className="op-muted">{r.voice.answering ? "Answering" : "No call answered in 7 days"}</div>}
                   </td>
                   <td><Need available={available} wanted={r.calendar.wanted} connected={r.calendar.connected} label={r.calendar.wanted === "google" ? "Google Calendar" : "Outlook / Microsoft Calendar"} /></td>
-                  <td>{r.email?.wanted ? <DotText className="in-need">{r.email.wanted === "gmail" ? "Gmail" : "Outlook email"}<span className="in-need-state">, {NOT_TRACKED.toLowerCase()}</span></DotText> : <span className="op-muted">None</span>}</td>
+                  <td>{r.email?.wanted ? <DotText className="in-need">{r.email.wanted === "gmail" ? "Gmail" : "Outlook email"}<span className="in-need-state">, {NOT_TRACKED.toLowerCase()}</span></DotText> : <EmptyValue label="None" />}</td>
                   <td>
                     {r.leads.wanted.length ? (
                       <div className="in-needs">
@@ -96,7 +96,7 @@ export default function IntegrationsPage({ onOpenBusiness }) {
                           <Need key={l} available={available} wanted connected={r.leads.connected.includes(l)} label={LEAD_LABELS[l] ?? l} />
                         ))}
                       </div>
-                    ) : <span className="op-muted">None</span>}
+                    ) : <EmptyValue label="None" />}
                   </td>
                 </tr>
               ))}
@@ -126,7 +126,7 @@ export default function IntegrationsPage({ onOpenBusiness }) {
                   <td>{c.integration_type}</td>
                   <td><Pill tone={c.status === "active" ? "success" : c.status === "error" ? "danger" : "neutral"}>{humanize(c.status)}</Pill></td>
                   <td>{formatDateTime(c.last_synced_at)}</td>
-                  <td className="op-muted">{c.error_message || "None"}</td>
+                  <td className="op-muted">{c.error_message || <EmptyValue label="No error" />}</td>
                 </tr>
               ))}
               {!connections?.length && (

@@ -65,9 +65,9 @@ export function startsWith(i) {
   const mods = Array.isArray(i?.modules) ? i.modules : [];
   const auto = i?.automationDefaults && typeof i.automationDefaults === "object" ? Object.values(i.automationDefaults) : null;
   return [
-    ["Booking", BOOKING_WORDS[i?.bookingModel] ?? "Not set"],
-    ["Customers are called", t.customers || "Not set"],
-    ["Team members are called", t.staff_plural || "Not set"],
+    ["Booking", BOOKING_WORDS[i?.bookingModel] ?? null],   // empty: Facts shows the small dash (D-317)
+    ["Customers are called", t.customers || null],
+    ["Team members are called", t.staff_plural || null],
     ["Modules offered", `${mods.filter((m) => m.is_active).length} of ${mods.length}`],
     ["Automations on at start", auto ? `${auto.filter((a) => a?.enabled).length} of ${auto.length}` : "The standard set"],
     ["Safety lines", Number.isInteger(i?.safetyLineCount) ? safetyWords(i.safetyLineCount) : "Not known"],

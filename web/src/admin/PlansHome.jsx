@@ -10,6 +10,7 @@ import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { isUnknownAction } from "../businessList.js";
 import { planFacts, readPriceList } from "./priceList.js";
+import { EmptyValue } from "./adminOps";
 import TopTabs from "../ui/TopTabs";
 import {
   approvalReasonError, reasonPromptFor, approverCount, approverRows, bigNumbers, decideRefusal, decideText, grantText, nextWaiting, planBusinessRows, planCards, planDetailNav,
@@ -366,7 +367,7 @@ function PlanDetail({ catalog, tier, card, onBack, onOpenBusiness }) {
               <div className="po-nums">
                 <div className="po-num"><span>Businesses</span><b>{card?.count.replace(/ business(es)?$/, "") ?? "Not shown"}</b><small>On this plan</small></div>
                 <div className="po-num"><span>A month</span><b>{card?.price}</b><small>{card?.from ? "Starting price, set per business" : "List price, before discounts"}</small></div>
-                <div className="po-num"><span>Setup fee</span><b>{card?.setup || "Not set"}</b><small>Once, never discounted</small></div>
+                <div className="po-num"><span>Setup fee</span><b>{card?.setup || <EmptyValue />}</b><small>Once, never discounted</small></div>
                 <div className="po-num"><span>Ready in</span><b>{pick("activation").replace(/ business days?$/, "")}</b><small>Business days to activate</small></div>
               </div>
               <div className="po-two">

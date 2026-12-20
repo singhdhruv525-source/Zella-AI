@@ -3591,8 +3591,9 @@ en dash, "–" (owner decision D-317, 20 Dec 2026: `EMPTY` and `orDash` in `web/
 or "None"; a value that failed to load says so in words with Try again, never the dash (`UX-1`), and sentences keep
 their own words ("Never checked", "No calls yet"); times, counts, lengths and phone numbers go through
 `web/src/lib/format.js`. A page adds only its own layout on top. The
-components and their rules are listed in `docs/DESIGN_SYSTEM.md`. Not yet everywhere: many pages still write their own
-empty words ("Not set", "None", "Not recorded") in cells; they move to the shared helpers in their own changes, and
+components and their rules are listed in `docs/DESIGN_SYSTEM.md`. Every admin page uses it
+(20 Dec 2026; `web/tests/adminEmptyValue.test.mjs` fails on a new hand typed empty word on an admin page, with the
+few real states, such as a zero discount, listed in it), and
 `SettingsKit.jsx`'s `when` and `money` keep "None" because they are also used inside sentences (its `Facts` keeps
 "None" too: the settings kit is shared with the business app, and the dash is for admin pages).
 

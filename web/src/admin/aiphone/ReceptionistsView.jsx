@@ -5,7 +5,7 @@
 // evaluation runner isn't built, so the server refuses every approval; this says so instead of drawing a fake grid.
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
-import { can, rpc } from "../adminOps.jsx";
+import { EmptyValue, can, rpc } from "../adminOps.jsx";
 import AgentDeliveries from "../../AgentDeliveries";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { settingLabel } from "../../copy/settingLabels.js";
@@ -59,7 +59,7 @@ export default function ReceptionistsView({ ctx }) {
               <h3>Platform receptionist</h3>
               {/* a settings list the server didn't send is unavailable, never an empty row (UX-1) */}
               {listOrNull(m, "settings") ? <div className="ap-acts">{m.settings.filter((s) => /^voice_llm_/.test(s.key)).map((s) => (
-                <span key={s.key}>{settingLabel(s.key)}: <b>{s.value == null ? "Not set" : String(s.value)}</b></span>
+                <span key={s.key}>{settingLabel(s.key)}: <b>{s.value == null ? <EmptyValue /> : String(s.value)}</b></span>
               ))}</div> : <span data-state="error"><St tone="red">Unavailable</St> The model settings couldn&apos;t be read. <button type="button" className="ap-link" onClick={models.reload}>Try again</button></span>}
               <span className="ap-muted">Values come from settings; nothing here is typed in.</span>
             </>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DataTable, ErrorNote, Panel, Pill, rpc, when, words } from "./adminOps";
+import { DataTable, EmptyValue, ErrorNote, Panel, Pill, rpc, when, words } from "./adminOps";
 import { allJobs, jobLabel, jobState } from "./jobState";
 import { Icon } from "../BusinessUI";
 import "./goLive.css";
@@ -40,7 +40,7 @@ export default function ScheduledJobs({ health, showRefresh = true }) {
             ["Last run", (j) => (j.last_run
               ? <span><Pill tone={j.last_run.status === "succeeded" ? "success" : "danger"}>{words(j.last_run.status)}</Pill><span className="sj-sub">{when(j.last_run.at)}</span></span>
               : <span className="sj-empty">Never</span>)],
-            [<span key="f" className="sj-num">Failures, 24 hours</span>, (j) => (j.failures_24h ? <Pill tone="danger">{j.failures_24h}</Pill> : j.exists ? 0 : <span className="sj-empty">None</span>), "sj-num"],
+            [<span key="f" className="sj-num">Failures, 24 hours</span>, (j) => (j.failures_24h ? <Pill tone="danger">{j.failures_24h}</Pill> : j.exists ? 0 : <EmptyValue label="No job" />), "sj-num"],
             [<span key="a" className="sj-sr">Actions</span>, (j) => <button type="button" className="owner-secondary-button sj-btn-sm" onClick={() => setEditing(j)} aria-label={`Record intent for ${jobLabel(j.name)}`}>Record intent</button>, "sj-actions"],
           ]} />
         <p className="sj-foot">You switch jobs on when you go live. Nothing on this page starts sending to customers.</p>

@@ -4,7 +4,7 @@
 // failures by reason, tool latency per tool, calls at once and the step by step call explainer have no server read
 // yet, so each says "Not built yet" instead of a made up chart (NN-11).
 import { useState } from "react";
-import { can, pct, rpc, since } from "../adminOps.jsx";
+import { EmptyValue, can, pct, rpc, since } from "../adminOps.jsx";
 import { answerRateNote } from "../honestNumbers.js";
 import { CALL_FILTERS, callFilterArgs, callResult, failureWords, heroTiles, periodWords } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
@@ -127,7 +127,7 @@ function CallPanel({ id, ctx, onBack }) {
         {(d) => (
           <>
             <Minis>
-              <Mini tint="nova" label="Length" value={d.call.duration_seconds == null ? "None" : `${Math.floor(d.call.duration_seconds / 60)}:${String(d.call.duration_seconds % 60).padStart(2, "0")}`} note={d.call.duration_seconds == null ? "Not recorded" : "Minutes"} />
+              <Mini tint="nova" label="Length" value={d.call.duration_seconds == null ? <EmptyValue label="Not recorded" /> : `${Math.floor(d.call.duration_seconds / 60)}:${String(d.call.duration_seconds % 60).padStart(2, "0")}`} note={d.call.duration_seconds == null ? "Not recorded" : "Minutes"} />
               <Mini label="Answered by" value={d.call.ai_handled ? "AI" : "A person"} note={d.call.transfer_status ? failureWords(d.call.transfer_status) : "No transfer"} />
               <Mini tint="cust" label="Tools" value={d.tools?.length ? `${d.tools.filter((t) => t.status !== "failed").length} of ${d.tools.length}` : "None"} note={d.tools?.length ? "Answered" : "No tool calls"} />
             </Minis>

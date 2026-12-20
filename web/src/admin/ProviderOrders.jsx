@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, orderDoneWords, ordersBlocked, replacementFields, capReason, testLineView } from "./numberOrders";
-import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
+import { DataTable, EmptyValue, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
 
@@ -44,11 +44,11 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
               }} />}
             {blocked && <NotAvailable title="Not connected yet" tip="Number ordering switch (number_orders_enabled)">{blocked} Until then nothing is bought, released or sent to a provider.</NotAvailable>}
             <DataTable rows={o.orders} empty="No number orders yet." columns={[
-              ["Number", (r) => r.e164], ["Order", (r) => KIND[r.kind]], ["For", (r) => r.business_name ?? "None"],
+              ["Number", (r) => r.e164], ["Order", (r) => KIND[r.kind]], ["For", (r) => r.business_name ?? <EmptyValue label="No business" />],
               ["Status", (r) => <Pill tone={STATUS[r.status]?.[1]}>{STATUS[r.status]?.[0] ?? r.status}</Pill>],
               ["Asked by", (r) => <span title={r.request_reason}>{r.requested_by_email ?? "Unknown"}<br /><span className="op-muted">{r.request_reason}</span></span>],
               ["Decided", (r) => (r.decided_at ? <span title={r.decision_reason ?? ""}>{r.decided_by_email ?? "Unknown"}, {when(r.decided_at)}</span> : "Not yet")],
-              ["Provider", (r) => r.error ?? (r.provider_order_id || r.provider_number_id ? [r.provider_order_id, r.vapi_phone_number_id].filter(Boolean).join(", ") : "None")],
+              ["Provider", (r) => r.error ?? (r.provider_order_id || r.provider_number_id ? [r.provider_order_id, r.vapi_phone_number_id].filter(Boolean).join(", ") : <EmptyValue label="None" />)],
               ["", (r) => { const a = orderActions(r, { you: o.you, owner, manage, blocked }); return (a.approve || a.reject || a.cancel || a.resolve) && <span className="ao-actions">
                 {a.reject && <button type="button" className="owner-secondary-button" disabled={!a.approve} title={a.approve ? undefined : blocked} onClick={() => setDialog({ decide: r, approve: true })}>Approve</button>}
                 {a.reject && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ decide: r, approve: false })}>Reject</button>}
@@ -187,7 +187,7 @@ export function ProviderErrors({ manage }) {
   }
   const part = (name, p) => !p.connected ? <NotAvailable title={`${name} isn't connected yet`}>Its key isn't added on the server, so its errors can't be read.</NotAvailable>
     : <>{p.error && <ErrorNote error={`${name}: ${p.error}`} />}<DataTable rows={p.rows} error={p.error} rowKey={(r) => r.ref ?? r.at} empty={`No recent errors at ${name}.`} columns={[
-      ["When", (r) => when(r.at)], ["What", (r) => r.code ?? "Unknown"], ["Detail", (r) => r.detail ?? r.number ?? "None"], ["Reference", (r) => r.ref ? <code>{r.ref}</code> : "None"]]} /></>;
+      ["When", (r) => when(r.at)], ["What", (r) => r.code ?? "Unknown"], ["Detail", (r) => r.detail ?? r.number ?? <EmptyValue label="None" />], ["Reference", (r) => r.ref ? <code>{r.ref}</code> : <EmptyValue label="None" />]]} /></>;
   return (
     <Panel title="Provider error logs" description="Read from Telnyx and Vapi when you ask; nothing is stored. Caller numbers are shortened."
       action={manage && <button type="button" className="owner-secondary-button" onClick={load} disabled={state?.loading}>{state?.data ? "Refresh" : "Load errors"}</button>}>
