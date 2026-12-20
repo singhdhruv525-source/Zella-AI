@@ -28,6 +28,7 @@ import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
 import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
+import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
@@ -352,6 +353,11 @@ const PAGES = {
   "create-team": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitTeamStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  // the built page with fake server answers, for screenshots (BuiltBusinessPage.jsx)
+  ...Object.fromEntries(["overview", "calls", "automations", "activity", "locations", "receptionist", "phone", "people", "configuration", "billing"].map((t) => [`bizb-${t}`,
+    { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage(t), nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
+  "bizb-people-readonly": { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage("people", true), nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "bizb-activity-readonly": { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage("activity", true), nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "businesses-kit": { crumbs: ["Platform", "Businesses"], body: KitBusinesses, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "overview-kit": { crumbs: ["Platform", "Overview"], body: () => <KitOverview Spaces={Industries} />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   overview: { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
