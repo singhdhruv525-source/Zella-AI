@@ -413,10 +413,15 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     // hasn't been opened yet has no types; the admin can add its industry's types with business_records_save
     // (applyPreset), which needs businesses.manage and is audited, or the CRM adds them when it is first opened.
     const presetPending = !data?.length && ["testing", "ready", "active", "paused"].includes(business.onboarding_status);
+    // one exact count per type (a business has a handful of types): reading the rows themselves stops at the server's
+    // row limit and undercounts a big business (CodeAnt on #816, UX-1)
     const counts = new Map<string, number>();
-    const { data: records, error: recError } = await admin.from("crm_records").select("type_key").eq("business_id", businessId).limit(5000);
-    if (recError) throw recError;
-    for (const r of records ?? []) counts.set(r.type_key, (counts.get(r.type_key) ?? 0) + 1);
+    await Promise.all((data ?? []).map(async (t) => {
+      const { count, error: recError } = await admin.from("crm_records").select("id", { count: "exact", head: true })
+        .eq("business_id", businessId).eq("type_key", t.key);
+      if (recError) throw recError;
+      counts.set(t.key, count ?? 0);
+    }));
     return { businessId, status: business.onboarding_status, presetPending, types: (data ?? []).map((t) => ({ ...t, records: counts.get(t.key) ?? 0 })) };
   };
 
