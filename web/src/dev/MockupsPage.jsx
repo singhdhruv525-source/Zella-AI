@@ -33,6 +33,9 @@ import { KitTeamStep } from "./KitTeamStep.jsx";
 import { KitSettingsAccount, KitSettingsData, KitSettingsLegal, KitSettingsPlatform, KitSettingsRules, KitSettingsSystem } from "./KitSettings.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import PlansOffersPage from "../admin/plansKit/PlansOffersPage.jsx";
+import SettingsPage from "../SettingsPage.jsx";
+import UsersAccess from "../UsersAccess.jsx";
+import OwnerOverview from "../OwnerOverview.jsx";
 import { KitPlansOverview, KitPlansBusinesses, KitPlansPrice, KitPlansApprovals, KitOffers, KitOfferNew, KitOffersAutomation, KitOffersReports } from "./KitPlansOffers.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
@@ -334,6 +337,11 @@ function Settings() {
 }
 
 const PAGES = {
+  // the built admin Settings (owner, 20 Dec 2026), each section with the server's answers faked for screenshots
+  ...Object.fromEntries(["platform", "rules", "data", "legal", "system", "account"].map((k) => [`set-built-${k}`,
+    { crumbs: ["Platform", "Settings"], body: () => <SettingsPage section={k === "platform" ? undefined : k} onSignOut={() => {}} />, nav: menuToday, current: "Settings", footer: <StatusFooter /> }])),
+  "users-built": { crumbs: ["Platform", "Users & access"], body: () => <UsersAccess me={{ platform_owner: true, role: "zella_owner", permissions: ["roles.manage", "security.view"] }} />, nav: menuToday, current: "Users & access", footer: <StatusFooter /> },
+  "overview-built": { crumbs: ["Platform", "Overview"], body: () => <OwnerOverview onOpenBusiness={() => {}} onNavigate={() => {}} showNumbers />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "plans-built": { crumbs: ["Platform", "Plans and offers"], body: () => <PlansOffersPage onOpenBusiness={() => {}} />, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "plans-overview": { crumbs: ["Platform", "Plans and offers"], body: KitPlansOverview, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "plans-businesses": { crumbs: ["Platform", "Plans and offers", "Businesses"], body: KitPlansBusinesses, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },

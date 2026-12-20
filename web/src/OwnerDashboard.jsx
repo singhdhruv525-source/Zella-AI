@@ -14,6 +14,7 @@ import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
 import IndustryConfiguration from "./IndustryConfiguration";
 import UsersAccess from "./UsersAccess";
+import Onboarding from "./settings/panels/Onboarding";
 import IntegrationsPage from "./IntegrationsPage";
 import SupportTickets from "./SupportTickets";
 import PlansOffersPage from "./admin/plansKit/PlansOffersPage.jsx";
@@ -363,7 +364,7 @@ export default function OwnerDashboard({ onSignOut }) {
   const nounFor = (key) => (key === "Support" ? "open" : countFor(key) === 1 ? "open alert" : "open alerts");
   const tabView = (label) => (
     label === "Overview" ? (
-      <OwnerOverview
+      <OwnerOverview showNumbers={can("analytics.view")}
         onCreateBusiness={can("businesses.manage") ? () => setWizard({ businessId: null }) : null}
         onOpenBusiness={setDetailId}
         onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
@@ -434,9 +435,9 @@ export default function OwnerDashboard({ onSignOut }) {
           </button>}
           <PanelAccount name={email || "Platform admin"} detail={adminRoleLabel(me)} initials={(email || "A").slice(0, 1).toUpperCase()}
             rows={[
-              { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/me"); } },
-              { label: "Password and security", icon: "lock", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/security"); } },
-              { label: "Appearance and theme", icon: "palette", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/appearance"); } },
+              { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate("/settings/account"); } },
+              { label: "Password and security", icon: "lock", onClick: () => { setNavOpenAt(null); navigate("/settings/account"); } },
+              { label: "Appearance and theme", icon: "palette", onClick: () => { setNavOpenAt(null); navigate("/settings/account"); } },
               { label: "Sign out", icon: "logout", onClick: () => { setNavOpenAt(null); signOut(); } },
             ]} />
         </SidePanel>
@@ -505,7 +506,7 @@ export default function OwnerDashboard({ onSignOut }) {
             </div>}
             {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
             <button className="owner-icon-button" type="button" aria-label="Appearance and theme" title="Appearance and theme"
-              onClick={() => navigate("/settings/profile/appearance")}>
+              onClick={() => navigate("/settings/account")}>
               <Icon name="palette" />
             </button>
             <div className="owner-avatar" title={[email, adminRoleLabel(me)].filter(Boolean).join(", ") || "Platform admin"}>
@@ -590,7 +591,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onLocation={(id, action) => navigate(`/businesses/${detailId}/locations${id ? `/${id}${action ? `/${action}` : ""}` : ""}`)}
             />
           ) : activePage === "Overview" ? (
-            <OwnerOverview
+            <OwnerOverview showNumbers={can("analytics.view")}
               onCreateBusiness={can("businesses.manage") ? () => setWizard({ businessId: null }) : null}
               onOpenBusiness={setDetailId}
               onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
@@ -609,7 +610,7 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Modules & features" ? (
             <ModulesPage onNavigate={goTo} />
           ) : activePage === "Users & access" ? (
-            <UsersAccess />
+            <UsersAccess me={me} />
           ) : activePage === "Integrations" ? (
             <IntegrationsPage onOpenBusiness={setDetailId} />
           ) : activePage === "Support" ? (
@@ -636,6 +637,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onCreate={() => setWizard({ businessId: null })}
               onOpen={(id, tab) => navigate(tab && tab !== DEFAULT_TAB ? `/businesses/${id}/${tab}` : `/businesses/${id}`)}
               onSetup={(id) => setWizard({ businessId: id })}
+              after={<div className="tw:mt-6"><Onboarding me={me} openSetup={(id) => setWizard({ businessId: id })} openBusiness={(id) => navigate(`/businesses/${id}`)} /></div>}
             />
           ) : (
             <section className="owner-page">

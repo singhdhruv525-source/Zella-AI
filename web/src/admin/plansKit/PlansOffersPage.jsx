@@ -1,5 +1,5 @@
 // Plans and offers: one page in the UI Kit (owner, 20 Dec 2026: "One combined page", the mock-up approved the same
-// day). Seven tabs: Overview, Businesses, Price list, Approvals, Offers, Automation, Reports. /plans opens the
+// day). Seven tabs: Overview (with the unpaid bills and calling usage rules, moved from Settings on 20 Dec 2026), Businesses, Price list, Approvals, Offers, Automation, Reports. /plans opens the
 // overview and /offers opens Offers; the tab is kept in the address (#price, #offers...). The shared plans editor of
 // the old page is gone (owner, 20 Dec 2026: plans come only from the published price list). Reads billing.view; every
 // change is checked again by the server (NN-6). Every discount and every offer waits for an approver
@@ -17,6 +17,7 @@ import { TABS, headLine, tabFrom, tabHash, waitingBadge } from "./plansKit.js";
 import { ApprovalsTab, BusinessesTab, OverviewTab, PriceListTab } from "./PlansTabs.jsx";
 import { AutomationTab, OffersTab, ReportsTab } from "./OffersTabs.jsx";
 import { TAP, callOwnerFunction, maybe } from "./io.js";
+import { CallingUsageLedger, CallingUsageRules, UnpaidBillsCard } from "./BillingRules.jsx";
 
 const settled = (r) => (r.status === "fulfilled" ? r.value : undefined);
 
@@ -106,6 +107,8 @@ export default function PlansOffersPage({ onOpenBusiness }) {
         <OverviewTab me={me} isOwner={isOwner} catalog={catalog.value} catalogState={catalog.state} totals={plans?.totals} approvals={approvals.value}
           offersTotals={offers.value?.totals} report={report} onTab={go} onOpenBusiness={onOpenBusiness} onRetry={load} />
       )}
+      {/* the unpaid bills and calling usage rules (owner, 20 Dec 2026: moved here from Settings) */}
+      {tab === "overview" && <div className="tw:grid tw:gap-4 tw:lg:grid-cols-2"><UnpaidBillsCard isOwner={isOwner} /><CallingUsageRules /></div>}
       {tab === "businesses" && <BusinessesTab onOpenBusiness={onOpenBusiness} tick={tick} />}
       {/* a price list draft stays mounted (hidden) while another tab shows: it keeps its catalog and saved state and is
           never reopened on an older catalog; leaving the page still asks first (its own leave guard) */}
@@ -119,7 +122,7 @@ export default function PlansOffersPage({ onOpenBusiness }) {
           views={offerViews(offers.value ?? {})} onView={setView} loading={loading} /></div>
       )}
       {tab === "automation" && <AutomationTab onChanged={load} onOpenOffer={(id) => { go("offers"); setOpenOffer(id); }} />}
-      {tab === "reports" && <ReportsTab payments={payments} />}
+      {tab === "reports" && <><ReportsTab payments={payments} /><CallingUsageLedger /></>}
     </section>
   );
 }

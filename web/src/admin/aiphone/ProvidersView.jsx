@@ -101,7 +101,7 @@ export default function ProvidersView({ ctx }) {
         </ReadState>
       </div>
       <ProviderErrors manage={can(ctx.me, "telephony.manage")} />
-      <p className="ap-muted">Keys show only as added or not added. <button type="button" className="ap-link" onClick={() => navigate("/settings/ai/keys")}>Open provider keys in Settings</button></p>
+      <p className="ap-muted">Keys show only as added or not added. <button type="button" className="ap-link" onClick={() => navigate("/settings/system")}>Open keys in Settings, System</button></p>
       {adding && <AddPrice onClose={() => setAdding(false)} done={(t) => { ctx.say(t); rates.reload(); month.reload(); }} />}
     </>
   );
