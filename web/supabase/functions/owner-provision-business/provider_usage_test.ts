@@ -71,3 +71,25 @@ Deno.test("permissions: usage needs businesses.view, history needs audit.view", 
   assertEquals(OPS_PERMISSIONS.provider_usage, "businesses.view");
   assertEquals(OPS_PERMISSIONS.provider_history, "audit.view");
 });
+
+// CodeAnt on #862 (4992329980): more rows than the read takes is said as too many, never counted as if complete
+Deno.test("provider_usage: a table with more rows than the read takes is too_many, never an exact count", async () => {
+  const many = Array.from({ length: 10001 }, () => ({ status: "active" }));
+  const out = await providerUsage(fake({ business_phone_numbers: many })) as Record<string, any>;
+  assertEquals(out.numbers, { state: "too_many", limit: 10000 });
+  const exact = await providerUsage(fake({ business_phone_numbers: many.slice(0, 10000) })) as Record<string, any>;
+  assertEquals(exact.numbers, { state: "ok", counts: { active: 10000 } });
+});
+
+// CodeAnt on #862 (4992329983, 4992330075, 4992330077): a service's history holds only its own actions; services whose
+// changes aren't recorded apart from others' have none, said as not tracked
+Deno.test("history: no two services share an action pattern", async () => {
+  const seen = new Map<string, string>();
+  for (const [k, list] of Object.entries(HISTORY_ACTIONS)) for (const a of list) {
+    assert(!seen.has(a), `${a} is both ${seen.get(a)}'s and ${k}'s`);
+    seen.set(a, k);
+  }
+  for (const k of ["cartesia", "elevenlabs", "google", "microsoft", "google-business", "google-ads", "meta", "shopify"]) {
+    assertEquals((await providerHistory(fake({}), { provider: k }) as Record<string, any>).tracked, false, k);
+  }
+});
