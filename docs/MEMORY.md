@@ -343,10 +343,11 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 ## 4. Open problems
 
 - **The build list (owner, 8 Dec 2026):** close the open pull requests first (#728, #288, #729; #731 merged on 8 Dec; #739 was superseded by #288 and #729 and closed without merging; their
-  state and merge order are in `docs/archive/admin/handoff/HANDOFF.md`). Then, grouped in HANDOFF's "Build list": 1. deploy
+  state and merge order on 8 Dec are in the archived `docs/archive/admin/handoff/HANDOFF.md`, not kept up to date; the
+  current state is `docs/HANDOFF.md`). Then, grouped in that 8 Dec HANDOFF's "Build list": 1. deploy
   blockers, 2. held features, 3. screen work (mock-up first, D-227), 4. small fix pull requests, 5. owner questions,
-  6. about 55 older open pull requests to triage (61 open on 8 Dec). `docs/archive/admin/handoff/FOLLOWUPS.md` is the
-  detailed log behind every item; HANDOFF only groups it. Decided on 8 Dec: D-259 (a merged-away customer read only;
+  6. about 55 older open pull requests to triage (61 open on 8 Dec). The archived `docs/archive/admin/handoff/FOLLOWUPS.md` was
+  the detailed log behind every item on 8 Dec (not kept up to date). Decided on 8 Dec: D-259 (a merged-away customer read only;
   mock-up shown on 8 Dec, owner approval pending, built after the pull requests close), D-260 (card details in the caller's language; the wording lands in #288, CodeAnt on #288; #739 closed) and
   D-261 (the one-time backfill for merges made before #728, in #728), and D-262 (screen work: the admin dashboard
   settings first, reviewed now, read only, by a settings specialist with mock-ups for approval; then, after every open
