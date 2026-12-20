@@ -205,3 +205,12 @@ test("a stale health read or a scheduler answer without its counts is incomplete
     assert.equal(healthSummary({ status: "ok", data }, { status: "ok" }, { ...jobs, data: bad }).state, "incomplete", JSON.stringify(bad));
   }
 });
+
+// CodeAnt on #876 (20 Dec, round 4): when the page clears or replaces the search, the field follows it, so the
+// debounce never sends the old words back
+test("the search field follows a value the page changes", () => {
+  const kit = readFileSync(new URL("../src/admin/opsKit/kit.jsx", import.meta.url), "utf8");
+  const fn = kit.slice(kit.indexOf("export function Search("), kit.indexOf("export function Pager("));
+  assert.match(fn, /const \[seen, setSeen\] = useState\(value\);/);
+  assert.match(fn, /if \(value !== seen\) \{ setSeen\(value\); setText\(value \?\? ""\); \}/);
+});

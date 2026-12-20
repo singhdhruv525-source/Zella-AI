@@ -84,6 +84,10 @@ export function Select({ label, value, onChange, options, any = "All", disabled 
 
 export function Search({ label = "Search", value, onChange, placeholder }) {
   const [text, setText] = useState(value ?? "");
+  // a value the page changes (cleared filters, a new search) replaces the typed words, so the debounce below never
+  // sends the old words back
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) { setSeen(value); setText(value ?? ""); }
   useEffect(() => { const t = setTimeout(() => { if (text !== (value ?? "")) onChange(text); }, 350); return () => clearTimeout(t); }, [text, value, onChange]);
   return (
     <div className="tw:grid tw:min-w-[220px] tw:gap-1">
