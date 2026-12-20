@@ -32,6 +32,8 @@ import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
 import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
+import { KitTextInbox } from "./KitTextInbox.jsx";
+import { CrmFrame } from "./CrmFrame.jsx";
 import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import SecurityAbuse from "../SecurityAbuse.jsx";
@@ -374,6 +376,7 @@ const PAGES = {
   "offers-new": { crumbs: ["Platform", "Plans and offers", "New offer"], body: KitOfferNew, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "offers-automation": { crumbs: ["Platform", "Plans and offers", "Automation"], body: KitOffersAutomation, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "offers-reports": { crumbs: ["Platform", "Plans and offers", "Reports"], body: KitOffersReports, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "crm-text-inbox": { body: KitTextInbox, crm: "inbox" },
   "messaging-overview": { crumbs: ["Platform", "Messaging"], body: KitMsgOverview, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
   "messaging-delivery": { crumbs: ["Platform", "Messaging"], body: KitMsgDelivery, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
   "messaging-templates": { crumbs: ["Platform", "Messaging"], body: KitMsgTemplates, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
@@ -436,6 +439,8 @@ export default function MockupsPage() {
   if (key === "payment-stop") return <PaymentStopPreview />;   // the CRM's own frame, not the admin shell
   const p = PAGES[key] ?? PAGES.overview;
   const Body = p.body;
+  // a CRM page (the business's own app): the CRM's frame, sidebar and look, not the admin dashboard's
+  if (p.crm) return <CrmFrame current={p.crm}><Body /></CrmFrame>;
   return (
     <div className="owner-app">
       <AppShell nav={p.nav(p.current)} current={p.current} brand={<Brand withAction={p.action} />} footer={p.footer} header={<TopBar crumbs={p.crumbs} />}>
