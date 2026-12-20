@@ -183,6 +183,10 @@ checks() {
   t "a reply that says a booking changed without the backend confirming is refused" BOOKING_NOT_CONFIRMED \
     "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"reply\", \"text\": \"You are booked.\", \"bookingChanged\": true}'::jsonb)")"
   t "a bad outcome is refused" INVALID_INPUT "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"reply\", \"text\": 7}'::jsonb)")"
+  # CodeAnt on #851 (4993190663): an expired claim can't report, as it can't use a tool
+  q "update public.ai_text_replies set claim_expires_at = now() - interval '1 second' where id = '$I1'" > /dev/null
+  t "an expired claim can't report" CLAIM_INVALID "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"failed\"}'::jsonb)")"
+  q "update public.ai_text_replies set claim_expires_at = now() + interval '4 minutes' where id = '$I1'" > /dev/null
   t "a reply is queued" queued "$(q "select public.zella_ai_text_report('$I1', '$T1', '{\"kind\": \"reply\", \"text\": \"Wednesday at 10 is open. Shall I book it?\"}'::jsonb) ->> 'result'")"
   t "exactly one text, queued, from the conversation, with the stop line" "1 queued true" \
     "$(q "select count(*) || ' ' || max(status) || ' ' || bool_and(message_body like '%STOP%') from public.sms_messages where business_id = '$A' and direction = 'outbound'")"
@@ -196,6 +200,17 @@ checks() {
   t "the team got a notification record" 1 "$(q "select count(*) from public.staff_notifications where business_id = '$A' and kind = 'ai_texting_handover'")"
   IN $A +15555550120 "Hello?"; CL
   t "the team owns it: the AI stays silent" "skipped team_owns_conversation" "$(ST $A)"
+  # CodeAnt on #851 (4993192286): texts claimed in the same run count against the hourly cap, so two waiting texts in
+  # one conversation with room for one more reply get one claim and one handover (inside a transaction, undone after)
+  t "the cap counts texts already claimed, not only replies sent" "claimed:,handed_over:reply_limit" "$(q "begin;
+     update public.conversations set ai_handled = true where business_id = '$A';
+     update public.ai_text_replies set finished_at = now() - interval '2 hours' where business_id = '$A' and status = 'done';
+     select public.zella_handle_inbound_sms_keyword('$A', '+15555550120', 'First question?') is null;
+     select public.zella_handle_inbound_sms_keyword('$A', '+15555550120', 'Second question?') is null;
+     select public.zella_ai_text_claim(10) is null;
+     select string_agg(status || ':' || coalesce(reason, ''), ',' order by status || ':' || coalesce(reason, '')) from (select r.status, r.reason, r.inbound_sms_id from public.ai_text_replies r
+       join public.sms_messages m on m.id = r.inbound_sms_id where r.business_id = '$A' and m.message_body like '% question?' order by m.created_at, m.id) x;
+     rollback;" | tail -1)"
   # --- Custom business E: handover, takeover during work, failures --------------------------------------------------
   CE=$(cust $E +15555550125)
   IN $E +15555550125 "This is the third time, I am furious"

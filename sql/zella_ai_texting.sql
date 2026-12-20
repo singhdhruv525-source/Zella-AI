@@ -145,11 +145,11 @@ begin
     ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '4df7c9143ae5ca07009defdc64fc6e87'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
     ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
-    ('public.zella_ai_text_decide(uuid)', '6a1e15d49fe515bf2306b2acf7942ffa'),
+    ('public.zella_ai_text_decide(uuid)', '7407e4d40a16b4848ae3e95ad9cbf265'),
     ('public.zella_ai_text_handover(uuid,text,text)', '8b9dc5670d9b971f95f159997f016db0'),
-    ('public.zella_ai_text_claim(integer)', '1150f7c8326b6bf5ec78fab16a5e5a73'),
+    ('public.zella_ai_text_claim(integer)', '079df751c75969257f666fae8d0b67f9'),
     ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'c4a5b624394b61adab3bedd31398f805'),
-    ('public.zella_ai_text_report(uuid,uuid,jsonb)', '0b71bfc1d404c9d2a8e656a6bfb26cb2'),
+    ('public.zella_ai_text_report(uuid,uuid,jsonb)', '439b9cf983c4cc351045a1b4af83c2f5'),
     ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5'),
     ('public.zella_ai_text_answers(uuid,uuid)', '9141514d019674dbdceb072f1f2efbcf'),
     ('public.zella_ai_text_keyword_trg()', '14f0727aaa5df2b6e2c61ef905931bb7'),
@@ -655,8 +655,11 @@ begin
   if not coalesce((public.zella_ai_texting_offer(r.business_id) ->> 'allowed')::boolean, false) then
     return jsonb_build_object('decision', 'skip', 'reason', 'plan_not_included');
   end if;
+  -- replies sent in the last hour and texts already claimed for an answer both count, so a batch or a second worker
+  -- never goes past the cap (CodeAnt on #851; the claim takes a per conversation lock before deciding)
   if (select count(*) from public.ai_text_replies x where x.business_id = r.business_id and x.conversation_id = r.conversation_id
-        and x.status = 'done' and x.finished_at > now() - interval '1 hour') >= s.max_replies_per_hour then
+        and x.id <> r.id and ((x.status = 'done' and x.finished_at > now() - interval '1 hour')
+                               or (x.status = 'claimed' and x.claim_expires_at >= now()))) >= s.max_replies_per_hour then
     return jsonb_build_object('decision', 'handover', 'reason', 'reply_limit');
   end if;
   if not coalesce((public.zella_message_gate(r.business_id, 'sms', 'ai_text_reply') ->> 'allow')::boolean, false) then
@@ -696,6 +699,8 @@ begin
     end if;
   end loop;
   for r in select * from public.ai_text_replies where status = 'pending' and due_at <= now() order by due_at, id limit v_lim for update skip locked loop
+    -- one claim at a time per conversation, so two workers count each other's claims against the cap
+    perform pg_advisory_xact_lock(hashtextextended('zella_ai_text_conversation:' || r.conversation_id::text, 0));
     d := public.zella_ai_text_decide(r.id);
     if d ->> 'decision' = 'reply' then
       v_token := gen_random_uuid();
@@ -777,7 +782,8 @@ begin
   if auth.uid() is not null then raise exception 'NOT_ALLOWED'; end if;
   if jsonb_typeof(p_outcome) is distinct from 'object' or v_kind not in ('reply', 'handover', 'failed') then raise exception 'INVALID_INPUT'; end if;
   select * into r from public.ai_text_replies where id = p_item_id for update;
-  if not found or r.status <> 'claimed' or r.claim_token is distinct from p_claim_token then raise exception 'CLAIM_INVALID'; end if;
+  -- an expired claim can't report, as it can't use a tool: its item is the sweep's to take back (CodeAnt on #851)
+  if not found or r.status <> 'claimed' or r.claim_token is distinct from p_claim_token or r.claim_expires_at < now() then raise exception 'CLAIM_INVALID'; end if;
   if v_kind = 'failed' then
     if r.attempts >= r.max_attempts then
       update public.ai_text_replies set status = 'dead_letter', reason = 'worker_failed', claim_token = null, claim_expires_at = null,
@@ -947,11 +953,11 @@ begin
     ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '4df7c9143ae5ca07009defdc64fc6e87'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
     ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
-    ('public.zella_ai_text_decide(uuid)', '6a1e15d49fe515bf2306b2acf7942ffa'),
+    ('public.zella_ai_text_decide(uuid)', '7407e4d40a16b4848ae3e95ad9cbf265'),
     ('public.zella_ai_text_handover(uuid,text,text)', '8b9dc5670d9b971f95f159997f016db0'),
-    ('public.zella_ai_text_claim(integer)', '1150f7c8326b6bf5ec78fab16a5e5a73'),
+    ('public.zella_ai_text_claim(integer)', '079df751c75969257f666fae8d0b67f9'),
     ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'c4a5b624394b61adab3bedd31398f805'),
-    ('public.zella_ai_text_report(uuid,uuid,jsonb)', '0b71bfc1d404c9d2a8e656a6bfb26cb2'),
+    ('public.zella_ai_text_report(uuid,uuid,jsonb)', '439b9cf983c4cc351045a1b4af83c2f5'),
     ('public.zella_sms_queue_reply(uuid,uuid,uuid,text)', '411ce017d690e0b3a632e1e0c4aa5de5'),
     ('public.zella_ai_text_answers(uuid,uuid)', '9141514d019674dbdceb072f1f2efbcf'),
     ('public.zella_ai_text_keyword_trg()', '14f0727aaa5df2b6e2c61ef905931bb7'),
