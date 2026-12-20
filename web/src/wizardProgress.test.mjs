@@ -181,9 +181,8 @@ test("a draft reopens at its first step not done only once the saved-plan check 
   assert.equal(resumeKey(WIZARD_STEPS, done), "review", "every step saved, the plan included: Review");
 });
 
-// review 6167018733 follow-up: the CRM step is two saves (modules, then terminology) and only the second records the
-// "crm" marker. A draft whose modules save went through but whose terminology save failed has modules enabled (its CRM
-// row passes) and no crm marker: reopened, CRM is not done. Older drafts with no markers keep the earlier rule.
+// the CRM setup step was removed (owner, 16 Dec 2026): a business keeps its industry's modules, work and words, so no
+// step or resume point names it any more
 test("CRM setup is no longer a step (owner, 16 Dec 2026): a business keeps its industry's modules, work and words", () => {
   assert.equal(WIZARD_STEPS.some((s) => s.key === "crm"), false);
   assert.equal(Object.values(RESUME_AT).includes("crm"), false);
