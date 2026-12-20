@@ -12,7 +12,7 @@ export const BOOKING_WORDS = {
 
 export const FILTERS = [["all", "All"], ["launched", "Launched"], ["pilot", "Pilot"], ["not_launched", "Not launched"], ["regulated", "Regulated"], ["inactive", "Not offered"]];
 
-const matches = (i, f) => f === "all" || (f === "regulated" ? i.regulated === true : f === "inactive" ? i.is_active === false : i.launch_state === f);
+const matches = (i, f) => f === "all" || (f === "regulated" ? i.regulated === true : f === "inactive" ? i.is_active === false : i.launchState === f);
 
 export function filterIndustries(list, filter, query) {
   const q = String(query ?? "").trim().toLowerCase();
@@ -29,7 +29,7 @@ export function launchWords(state) {
   return { tone, word };
 }
 // the card's first badge: an industry no longer offered says so before its launch status
-export const statusWords = (i) => (i?.is_active === false ? { tone: "warning", word: "Not offered" } : launchWords(i?.launch_state));
+export const statusWords = (i) => (i?.is_active === false ? { tone: "warning", word: "Not offered" } : launchWords(i?.launchState));
 
 // ---------- addresses: /industries, /industries/<slug>, /industries/<slug>/<tab> ----------
 export const INDUSTRY_TABS = [["overview", "Overview"], ["words", "Words"], ["ai", "AI receptionist"], ["modules", "Modules"],
@@ -77,7 +77,7 @@ export function startsWith(i) {
 // ---------- the Change launch status dialog ----------
 export function launchChoices(industry) {
   return {
-    current: industry?.launch_state ?? null,
+    current: industry?.launchState ?? null,
     choices: [
       { value: "not_launched", label: "Not launched", detail: "No new business can choose it." },
       { value: "pilot", label: "Pilot", detail: "Only businesses marked as pilots can choose it." },

@@ -27,5 +27,5 @@ export function IndustryTags({ industry }) {
   );
 }
 // an industry no longer offered still has a launch status; it shows as a second badge
-const statusWordsLaunch = (i) => ({ launched: "Launched", pilot: "Pilot", not_launched: "Not launched" }[i?.launch_state] ?? "Launch status not known");
+const statusWordsLaunch = (i) => ({ launched: "Launched", pilot: "Pilot", not_launched: "Not launched" }[i?.launchState] ?? "Launch status not known");
 

@@ -7,12 +7,12 @@ import {
   toDraft, draftChanged, startsWith, safetyCount, launchChoices, safetyWords, statusWords,
 } from "../src/admin/industries/industries.js";
 
-const ind = (o) => ({ id: o.slug, name: o.name, slug: o.slug, is_active: true, launch_state: "launched", regulated: false, sensitive: false,
+const ind = (o) => ({ id: o.slug, name: o.name, slug: o.slug, is_active: true, launchState: "launched", regulated: false, sensitive: false,
   bookingModel: "field_job", businessCount: 0, modules: [], terminology: {}, automationDefaults: null, description: "", ...o });
 const LIST = [
   ind({ name: "Plumbing", slug: "plumbing", businessCount: 14 }),
-  ind({ name: "Healthcare", slug: "healthcare", launch_state: "not_launched", regulated: true, sensitive: true, bookingModel: "staff_appointment" }),
-  ind({ name: "Hospitality", slug: "hospitality", launch_state: "pilot", bookingModel: "stay" }),
+  ind({ name: "Healthcare", slug: "healthcare", launchState: "not_launched", regulated: true, sensitive: true, bookingModel: "staff_appointment" }),
+  ind({ name: "Hospitality", slug: "hospitality", launchState: "pilot", bookingModel: "stay" }),
   ind({ name: "Old trade", slug: "old", is_active: false }),
 ];
 

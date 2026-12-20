@@ -61,7 +61,7 @@ function Head({ industry, owner, onLaunch }) {
             <h1 tabIndex={-1} className="tw:m-0 tw:mt-1 tw:text-2xl tw:font-semibold">{industry.name}</h1>
             <p className="tw:m-0 tw:text-muted-foreground">{BOOKING_WORDS[industry.bookingModel] ?? "Booking not set"}. {n ? `${businessWord(n)}.` : "No businesses yet."}</p>
           </div>
-          {owner && industry.launch_state !== undefined && (
+          {owner && industry.launchState != null && (
             <Button variant="outline" className="tw:min-h-[var(--zella-tap-min)]" onClick={onLaunch}><Icon name="flag" size="sm" /> Change launch status</Button>
           )}
         </CardContent>
@@ -96,13 +96,13 @@ function SaveBar({ dirty, saving, onDiscard, onSave, canSave }) {
 
 // ---------- Overview ----------
 function Overview({ industry, owner, canConfigure, onOpenBusinesses, onSensitive, onActive, busy }) {
-  const closed = industry.launch_state === "not_launched" || industry.launch_state === "pilot";
+  const closed = industry.launchState === "not_launched" || industry.launchState === "pilot";
   return (
     <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
         {closed && (
           <Alert><Icon name="lock" size="sm" />
-            <AlertTitle>{industry.launch_state === "pilot" ? `Only pilot businesses can choose ${industry.name}` : `New businesses can't choose ${industry.name} yet`}</AlertTitle>
+            <AlertTitle>{industry.launchState === "pilot" ? `Only pilot businesses can choose ${industry.name}` : `New businesses can't choose ${industry.name} yet`}</AlertTitle>
             <AlertDescription>{industry.regulated ? "It's a regulated industry. " : ""}A Zella Voice owner changes its launch status{industry.regulated ? ", after legal review of calling, texting and recording" : ""}. Businesses already in it keep working.</AlertDescription></Alert>
         )}
         {industry.is_active === false && (
