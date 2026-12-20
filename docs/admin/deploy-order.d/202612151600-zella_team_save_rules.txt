@@ -1,0 +1,3 @@
+# Owner, 15 Dec 2026 (D-308): a team member's name, role, US phone and email follow one rule in the database, for
+# Create Business and the CRM. Deploy with owner-provision-business (the refusals in words, the person named).
+sql: sql/zella_team_save_rules.sql

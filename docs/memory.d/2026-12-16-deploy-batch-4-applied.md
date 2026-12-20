@@ -33,3 +33,10 @@ production's) was kept outside the repository.
 **Tests.** `tests/lib/live_check.sh`: PASS, 256 of 256 groups, 7,142 items (isolated local test database). Suites, on
 the same queue before applying: form_lead_match 55/0, platform_emails_sending_index 16/0, crm_sorted_pages 9/0,
 lead_stage_unchanged 8/0, hide_inbound_email_token 10/0, owner_continue_plan_ended 7/0, hours_ranges 17/0.
+
+**After recording.** Six of these suites built production now, which holds their file since this record, so their
+"fails before the file" and "rollback restores" checks failed. They now start from the state just before their file:
+`tests/lib/state_before.sh` (crm_sorted_pages, lead_stage_unchanged, hide_inbound_email_token,
+owner_continue_plan_ended, which also refuse a database name that is not one word) or `zclaim_build --until`
+(hours_ranges, platform_emails_sending_index). form_lead_match already built its own past state. All seven pass again
+on the isolated test database (16 Dec 2026).
