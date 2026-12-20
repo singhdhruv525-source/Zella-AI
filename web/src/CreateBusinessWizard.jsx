@@ -12,7 +12,10 @@ import { RESUME_AT, committedSnapshot, hasUnsavedChanges, namedStep, openingStep
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
-import { AutomationsCombinedStep } from "./wizard/AutomationsStep";
+import { AutomationsPlanStep } from "./wizard/AutomationsStep";
+import { withinPlan } from "./wizard/automationPlan.js";
+import { AiTextingCard } from "./wizard/AiTextingCard.jsx";
+import { textingInput } from "./wizard/aiTexting.js";
 import { BusinessStep } from "./wizard/BusinessStep";
 import { CrmSetupStep } from "./wizard/CrmSetupStep";
 import { ConnectionsStep, IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
@@ -23,7 +26,7 @@ import { OperationsStep } from "./wizard/OperationsStep";
 import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
 import { ReviewStep } from "./wizard/ReviewStep";
-import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
+import { TeamStep } from "./wizard/TeamStep";
 import { KNOWN_LIMIT, TEAM_LIMIT, knownIds, personProblems } from "./wizard/teamStep.js";
 import { UnsavedConfirm } from "./ui/ConfirmPopup";
 import { callOwnerFunction } from "./wizard/api";
@@ -55,6 +58,7 @@ const STEP_INTRO = {
   texting: "US phone networks must approve every business that texts customers. Most of this is filled in from earlier steps; check it and fill the gaps.",
   connections: "The calendar, mailbox and lead sources the business uses, and how calls and texts that look like spam are handled. Each one shows Not connected until it is connected and verified after setup.",
   owner: "Who owns the business. They get the invitation when you finish setup, then verify their photo ID.",
+  automations: "What Zella Voice does on its own for this business, and when, as its plan allows.",
   team: "Who callers can book with. The AI receptionist offers their free times.",
 };
 import { WIZARD_HELD } from "./copy/inviteOutcome";
@@ -107,6 +111,13 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [error, setError] = useState("");
   // the team step's person the staff rule refused ({ member, message }), from the save's answer or the step's check
   const [teamRefused, setTeamRefused] = useState(null);
+  // the automations step: what the plan includes (its read), and an automation the save refused ({ automation, message })
+  const automationPlan = useRef(null);
+  const [automationRefused, setAutomationRefused] = useState(null);
+  // two way AI texting on the automations step: the database's answer, the draft on screen, and a refusal in words
+  const aiTextingInfo = useRef(null);
+  const [aiTexting, setAiTexting] = useState(null);
+  const [aiTextingRefused, setAiTextingRefused] = useState("");
   const [loadError, setLoadError] = useState(""); // a draft that didn't load shows only this and Try again (UX-1)
   // false, or why the last save failed (groups.js saveOutcome): "refused" ("Not saved"), "unconfirmed" ("Save not
   // confirmed": it may have gone through) or "partial" ("Partly saved")
@@ -143,7 +154,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [planDirty, setPlanDirty] = useState(false);
   const [greetingStale, setGreetingStale] = useState(false);   // a receptionist save since callerGreeting was read
   const [modelDirty, setModelDirty] = useState(false); // step 4's AI model, saved by its own card
-  const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty || modelDirty;
+  // two way AI texting counts as unsaved when its draft differs from what the database answered
+  const textingDirty = textingInput(aiTextingInfo.current, aiTexting) !== null;
+  const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty || modelDirty || textingDirty;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
@@ -303,7 +316,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   }, [error]);
 
   // Changing an answer clears the last "fix this" message, so it never describes a problem that's gone.
-  const update = (key) => (value) => { setError(""); if (key === "team") setTeamRefused(null); setSetup((current) => ({ ...current, [key]: value })); };
+  const update = (key) => (value) => { setError(""); if (key === "team") setTeamRefused(null); if (key === "automations" || key === "industryRules") setAutomationRefused(null); setSetup((current) => ({ ...current, [key]: value })); };
 
   // Picking an industry also picks that industry's usual automations. The wording
   // (terminology) follows from the industry on the next save.
@@ -520,10 +533,24 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
     if (key === "automations") {
       const report = setup.dailyReport;
+      // only what the plan includes goes on (the step shows the rest off; the database refuses it anyway, D-311)
+      const planned = withinPlan(automationPlan.current, setup.automations, setup.industryRules);
       await write("setup_save_automations", {
-        businessId, industryRules: setup.industryRules,
-        automations: { ...setup.automations, daily_report: { enabled: report.enabled, hour: report.enabled ? Number(report.hour) : null, roles: report.roles, period: report.period } },
+        businessId, industryRules: planned.industryRules,
+        automations: { ...planned.automations, daily_report: { enabled: report.enabled, hour: report.enabled ? Number(report.hour) : null, roles: report.roles, period: report.period } },
       });
+      // two way AI texting: its own save, only when its read worked and something changed (contract v2)
+      const input = textingInput(aiTextingInfo.current, aiTexting);
+      if (input) {
+        try {
+          aiTextingInfo.current = await write("setup_save_ai_texting", { businessId, input });
+          setAiTexting(null);
+          setAiTextingRefused("");
+        } catch (err) {
+          setAiTextingRefused(err?.message || "Two way AI texting wasn't saved.");
+          throw err;
+        }
+      }
     }
   }
 
@@ -563,6 +590,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       const outcome = saveOutcome(err, wrote.current);
       setSaveFailed(outcome);
       if (key === "team" && Number.isInteger(err?.member)) setTeamRefused({ member: err.member, message: err.message });
+      if (key === "automations" && typeof err?.automation === "string") setAutomationRefused({ automation: err.automation, message: err.message });
       setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !refusedAnswer(err) }));
     } finally {
       busy.current = false;
@@ -612,7 +640,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const discardAndLeave = () => {
     const to = pendingIndex(pending);
     setPending(null);
+    // the AI texting card's own draft goes with the step's changes (CodeAnt on #846)
     setSetup(saved);
+    setAiTexting(null);
+    setAiTextingRefused("");
     setError("");
     dirtyRef.current = false;
     leaveTo(to);
@@ -833,10 +864,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                 spam={<SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} bare />} />
             )}
             {STEPS[step].key === "automations" && (
-              <>
-                <AutomationsCombinedStep value={setup.automations} onChange={update("automations")} rules={setup.industryRules} onRules={update("industryRules")} terminology={terminology} industryName={industry?.name} />
-                <DailyReportStep value={setup.dailyReport} onChange={update("dailyReport")} timezone={setup.business.timezone} showErrors={showErrors} />
-              </>
+              <AutomationsPlanStep businessId={businessId} value={setup.automations} onChange={update("automations")} rules={setup.industryRules} onRules={update("industryRules")}
+                report={setup.dailyReport} onReport={update("dailyReport")} terminology={terminology} industryName={industry?.name} timezone={setup.business.timezone}
+                showErrors={showErrors} onPlan={(info) => { automationPlan.current = info; }} refused={automationRefused} onGoTo={(k) => request(STEP[k])}
+                texting={(planName) => <AiTextingCard businessId={businessId} planName={planName} draft={aiTexting} refused={aiTextingRefused}
+                  onLoaded={(info) => { aiTextingInfo.current = info; setAiTexting(null); }}
+                  onChange={(next) => { setAiTextingRefused(""); setAiTexting(next); }} />} />
             )}
             {STEPS[step].key === "crm" && <CrmSetupStep businessId={businessId} terminology={terminology} onTerminology={update("terminology")} modules={setup.modules} onModules={update("modules")} />}
             {/* the plan step has its own loading, error and primary action (Save plan and continue, or Continue) */}
