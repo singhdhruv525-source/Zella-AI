@@ -138,7 +138,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
   const showCol = (key) => shownCols.some((c) => c.key === key);
   const [selected, setSelected] = useState(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
-  const canEdit = workspace.role !== "viewer";
+  const stopped = useStopped();   // the failed payment stop: no selection or bulk change (R12b; CodeAnt on #888)
+  const canEdit = workspace.role !== "viewer" && !stopped;
   const roster = useRoster(workspace);
 
   // B3-03: filtered, counted and paged by the server across every lead this person may see. The board shows the

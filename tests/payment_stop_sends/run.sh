@@ -9,7 +9,8 @@
 # requeues its failed social message: the gaps); refuses repeatable read; applies, twice; while on: the stopped
 # business's social reply is cancelled with the reason payment_stopped and its approved review reply skipped with the
 # reason payment_stopped (the reply text kept; it stays skipped after payment and the owner approves it again), never sent, at
-# most 200 a claim in fair batches, reached even behind over 200 other businesses (SCL-2); Send again is
+# most 200 a claim in fair batches, never filled by replies that can't be posted, and reached behind over 200 other
+# businesses' postable replies once the claims work through them (SCL-2); Send again is
 # refused PAYMENT_REQUIRED and changes nothing; another business's reply, review and Send again go as before (B
 # unaffected, TEN-3); paying ends it; while off: nothing changes (D-125). Member paths, already covered by the members'
 # write guard: an inbox reply from a stopped business is refused PAYMENT_REQUIRED and queues nothing, another business's
@@ -119,9 +120,10 @@ N1=$(q "select count(*) from public.reviews where external_id like 'bulk_%' and 
 claim_rev > /dev/null
 [ "$N1/$(q "select count(*) from public.reviews where external_id like 'bulk_%' and status = 'approved'")" = "1/0" ] \
   && ok "the skip works in batches of 200 a claim (SCL-2): 201 waiting replies are all skipped over two claims" || bad "batch $N1"
-# fair batches: 1000 other businesses (not stopped, no review source, so their approved replies are never claimed and stay;
-# their ids sort before the stopped one, so an unordered or id-ordered pick of 200 businesses would never reach it)
-# hold older approved replies than the stopped business's new one; it is still reached and skipped at the next claim
+# fair batches, rows that can't be posted: 1000 other businesses (not stopped, no review source, so their approved
+# replies are never claimed and stay; their ids sort before the stopped one) hold older approved replies than the stopped
+# business's new one. They never fill the 200 a claim looks at, which only takes replies the claim could post (an active
+# source), so the stopped business's reply is still reached and skipped at the next claim
 q "insert into public.businesses (id, name, industry_id, onboarding_status, timezone)
    select ('0b000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'Bulk Test Salon ' || g, (select id from public.industries where slug = 'beauty-salon'), 'active', 'America/Chicago'
      from generate_series(1, 1000) g;
@@ -131,8 +133,27 @@ q "insert into public.businesses (id, name, industry_id, onboarding_status, time
    insert into public.reviews (business_id, provider, external_id, status, reply, decided_at) values ('$A', 'google', 'rev_fair', 'approved', 'Thank you fair', now())" > /dev/null || bad "fair setup"
 claim_rev > /dev/null
 [ "$(review fair)/$(q "select count(*) from public.reviews where external_id like 'other_%' and status = 'approved'")" = "skipped|payment_stopped/1000" ] \
-  && ok "fair batches: with over 200 other businesses holding older approved replies, the stopped business's reply is still reached and skipped (SCL-2)" \
+  && ok "fair batches: 1000 other businesses' older replies that can't be posted (no active source) never fill the batch; the stopped business's reply is reached and skipped (SCL-2)" \
   || bad "fair $(review fair)"
+# fair batches, postable rows (CodeAnt on #887): 210 other businesses, each with an active source, hold older postable
+# replies than the stopped business's new one. While more than 200 are ahead of it, it is never claimed (the claim
+# itself checks the stop) and waits; as the claims (25 a time) work through the older ones it is reached and skipped
+q "insert into public.businesses (id, name, industry_id, onboarding_status, timezone)
+   select ('0c000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'Postable Test Salon ' || g, (select id from public.industries where slug = 'beauty-salon'), 'active', 'America/Chicago'
+     from generate_series(1, 210) g;
+   insert into public.review_sources (business_id, account_id, location_id, status)
+   select ('0c000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, (1000 + g)::text, (2000 + g)::text, 'active' from generate_series(1, 210) g;
+   insert into public.reviews (business_id, provider, external_id, status, reply, decided_at)
+   select ('0c000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'google', 'post_' || g, 'approved', 'Thanks', now() - interval '1 hour' - interval '1 minute' * g
+     from generate_series(1, 210) g;
+   insert into public.reviews (business_id, provider, external_id, status, reply, decided_at) values ('$A', 'google', 'rev_fair2', 'approved', 'Thank you fair2', now())" > /dev/null || bad "fair postable setup"
+C1=$(claim_rev); F1=$(review fair2); C2=$(claim_rev); F2=$(review fair2)
+[ "$F1" = "approved|-" ] && [[ "$C1" != *rev_fair2* ]] && [ "$F2" = "skipped|payment_stopped" ] && [[ "$C2" != *rev_fair2* ]] \
+  && [ "$(q "select count(*) from public.reviews where external_id like 'post_%' and status = 'posting'")" = 50 ] \
+  && ok "fair batches: behind 210 other businesses' older postable replies, the stopped business's reply is never claimed; once fewer than 200 are ahead it is reached and skipped (SCL-2)" \
+  || bad "fair postable $F1 $F2"
+# the other businesses' replies are done with, so the later claims see only this file's own rows
+q "update public.reviews set status = 'posted' where external_id like 'post_%'" > /dev/null
 FA=$(failed_social "$A" f1); FB=$(failed_social "$B" f2)
 [ "$(mem "$MA" "select public.zella_retry_failed('$A', 'social', '$FA')")/$(outbox f1)" = "PAYMENT_REQUIRED/failed|graph_error" ] \
   && ok "while on: Send again on a stopped business's failed social message is refused PAYMENT_REQUIRED and changes nothing (never told queued)" || bad "retry A $(outbox f1)"
@@ -186,6 +207,13 @@ q "delete from public.zella_function_archive where migration = 'zella_payment_st
          unnest(array['public.zella_meta_claim_outbox(integer)', 'public.zella_review_claim_posts(integer)']) p")" = f ] && ok "still server only after the rollback" || bad "grants after rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md zella_meta_claim_outbox'(integer)')" = "$M1" ] && ok "applies again" || bad "reapply"
 MINE=$(ALL)
+# CodeAnt on #887: every archive row of this migration must be one of the three this file archives; the rollback's
+# delete never discards an unexpected archived definition unchecked (as the automations rollback)
+q "insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+   values ('zella_payment_stop_sends', 'public.zph12_stray(integer)', 'select 1', md5('select 1'))" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*zph12_stray* ]] && [ "$(ALL)" = "$MINE" ] && [ "$(ARC)" = 4 ] \
+  && ok "rollback refuses an archive row of this migration it did not make (ROLLBACK_DRIFT), changing nothing and keeping the row" || bad "rb stray archive row: $(ALL) $(ARC)"
+q "delete from public.zella_function_archive where migration = 'zella_payment_stop_sends' and signature = 'public.zph12_stray(integer)'" > /dev/null
 # backend review of #682 (P3): an archived copy missing while this file's version is installed is ROLLBACK_ARCHIVE_MISSING
 # (not drift), and a re-run of the file refuses too; a changed copy (its stored md5 kept) is ROLLBACK_DRIFT and the
 # re-run refuses; the archive table itself gone is ROLLBACK_ARCHIVE_MISSING. Each changes nothing.
