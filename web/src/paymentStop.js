@@ -6,7 +6,9 @@ export const PAYMENT_PAUSED = "Paused: plan payment needed";
 
 export function pausedForPayment(item, stop) {
   if (item?.outcome !== "message_only" || !stop?.paused || !stop.since) return false;
-  const at = item.completed_at ?? item.updated_at;
+  // a callback skipped by the stop has no completed_at: its last change stands for the skip time only while it still
+  // needs a person (CodeAnt on #887); once staff pick it up, assign or reschedule it, updated_at is their change
+  const at = item.completed_at ?? (item.status === "needs_review" ? item.updated_at : null);
   return Boolean(at) && new Date(at).getTime() >= new Date(stop.since).getTime();
 }
 
