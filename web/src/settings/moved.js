@@ -8,7 +8,7 @@ export const MOVED = {
   // AI and phone (owner decision AP1): one area; Settings keeps only the provider keys (ai/keys)
   "ai/registry": "/ai-phone/receptionists", "ai/providers": "/ai-phone/receptionists", "ai/configuration": "/ai-phone/receptionists",
   "ai/testing": "/ai-phone/quality", "ai/guardrails": "/ai-phone/receptionists",
-  "voice/providers": "/ai-phone/providers", "voice/numbers": "/ai-phone/numbers", "voice/usage": "/ai-phone/providers", "voice/costs": "/ai-phone/providers",
+  "voice/providers": "/providers/vapi", "voice/numbers": "/ai-phone/numbers", "voice/usage": "/providers/vapi", "voice/costs": "/providers/vapi",
   "voice/limits": "/plans", voice: "/ai-phone",
   offers: "/offers",
   support: "/operations",

@@ -90,6 +90,7 @@ one of those two apps (or a `/dev/` page).
 | --- | --- |
 | `PageHeader` | Title, a one line summary, at most one primary action |
 | `StatusBadge` | Always a word; colour only supports it (`UX-14`) |
+| Empty value | One small en dash "–" for a value that is empty or not set, in the muted text colour, with a spoken name for screen readers (`EmptyValue` in `admin/adminOps.jsx`; owner decision D-317, 20 Dec 2026). `EMPTY` and `orDash` in `lib/format.js` are the bare dash as plain text, without the muted colour or the spoken name, for where only text fits (an export, a `title`); on a page, use `EmptyValue`. Admin pages only: the settings kit, shared with the business app, keeps its words. Never for a value that failed to load (that says so in words, with Try again, `UX-1`), never inside a sentence (`docs/WRITING.md`) |
 | Count badge (a tab's number) | Midnight behind white text (`--zella-primary`, `--zella-on-primary`), never coral (D-285) |
 | `StateView` | Loading (skeletons in the real layout), empty (what will appear and how), error (what happened, was anything saved, Try again), stale, denied. An unknown state is an error, never empty (`UX-1`) |
 | `DataTable` | Paged on the server, sortable, scrolls inside itself, shows a state instead of rows until loaded |

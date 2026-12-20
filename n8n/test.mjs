@@ -1656,9 +1656,11 @@ test('customer messages: the timed check is on the daily list', () => {
 
 
 // ---------------- connection tests
-test('connection tests: only the three known providers pass the plan step', () => {
-  for (const p of ['telnyx', 'vapi', 'resend']) assert.equal(runCode('provider-check-plan.js', { json: { provider: p } }).json.provider, p);
+test('connection tests: only the four known providers pass the plan step', () => {
+  for (const p of ['telnyx', 'vapi', 'resend', 'anthropic']) assert.equal(runCode('provider-check-plan.js', { json: { provider: p } }).json.provider, p);
   assert.equal(runCode('provider-check-plan.js', { json: { provider: 'evil.example.com' } }).json.provider, null);
+  // the server checks these three itself (owner-provision-business provider_check): never sent from n8n
+  for (const p of ['stripe', 'cartesia', 'elevenlabs']) assert.equal(runCode('provider-check-plan.js', { json: { provider: p } }).json.provider, null);
 });
 test('connection tests: result keeps only a status, never the response text', () => {
   const after = (status, body) => runCode('provider-check-after.js', { json: { statusCode: status, body }, nodes: { Plan: { provider: 'vapi' } } }).json.record;
@@ -1671,7 +1673,15 @@ test('connection tests: result keeps only a status, never the response text', ()
 });
 test('connection tests: the three provider boxes ship with no credential, and the workflow runs only when called', () => {
   const w = wfJson('zella-connection-tests.json');
-  for (const n of ['Check Telnyx', 'Check Vapi', 'Check Resend']) { const node = w.nodes.find((x) => x.name === n); assert.equal(node.parameters.authentication, 'none'); assert.equal(node.credentials, undefined); }
+  for (const n of ['Check Telnyx', 'Check Vapi', 'Check Resend', 'Check Anthropic']) { const node = w.nodes.find((x) => x.name === n); assert.equal(node.parameters.authentication, 'none'); assert.equal(node.credentials, undefined); }
+  // Anthropic (owner, 16 Dec 2026): a read only list call, with the API version header the key needs beside it
+  const a = w.nodes.find((x) => x.name === 'Check Anthropic');
+  assert.equal(a.parameters.url, 'https://api.anthropic.com/v1/models?limit=1');
+  assert.equal(a.parameters.method, 'GET');
+  assert.deepEqual(a.parameters.headerParameters.parameters, [{ name: 'anthropic-version', value: '2023-06-01' }]);
+  assert.equal(w.connections['Is Resend'].main[1][0].node, 'Is Anthropic');
+  assert.equal(w.connections['Is Anthropic'].main[0][0].node, 'Check Anthropic');
+  assert.equal(w.connections['Check Anthropic'].main[0][0].node, 'Read result');
   assert.ok(!JSON.stringify(w).includes('scheduleTrigger'));
 });
 

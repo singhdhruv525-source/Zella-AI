@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_test_line.sql` | Zella Voice's own setup test line (owner, 14 Dec 2026: +1 315 916 1886, imported in Vapi as "Zella Voice test line"): settings `setup_test_line` and `vapi_telnyx_credential_id` (ids, not secrets); server only `zella_test_line_record` (the owner or the partner; a +1 number that is no business's; audited) and `zella_test_line_get` (businesses.view; never the ids). owner-provision-business `test_line_find` finds it in Vapi by its exact name, and a bought number is added to Vapi with the learned key id when the secret isn't set. Built, not applied. Tests: `tests/test_line/run.sh` (14 checks) | No: two settings |

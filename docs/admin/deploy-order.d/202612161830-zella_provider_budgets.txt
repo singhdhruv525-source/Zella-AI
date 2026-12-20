@@ -1,0 +1,5 @@
+# The Providers page (owner, 16 Dec 2026, "yes add everything"): a monthly budget per outside service with warnings at
+# 80% and 100%, and six months of costs. New objects only. Needs provider_bills from zella_provider_checks_more.
+sql: sql/zella_provider_budgets.sql
+after: zella_provider_checks_more
+keeps: provider_budgets; the budgets the owners set stay after a rollback (DB-4), and a later apply finds them

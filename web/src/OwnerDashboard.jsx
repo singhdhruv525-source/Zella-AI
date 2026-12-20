@@ -22,6 +22,7 @@ import SettingsPage from "./SettingsPage";
 import AiPhonePage from "./admin/aiphone/AiPhonePage";
 import { legacyTarget } from "./admin/aiPhone.js";
 import MessagingPage from "./admin/MessagingPage";
+import ProvidersPage from "./admin/ProvidersPage";
 import AutomationsPage from "./admin/AutomationsPage";
 import ModulesKit from "./admin/industries/ModulesKit";
 import OffersPage from "./OffersPage";
@@ -46,7 +47,8 @@ import { useSheetEnhancer } from "./navigation/BottomSheet";
 import { PhoneUi } from "./navigation/phoneContext";
 import { BusinessSheet, useAdminSignals } from "./navigation/AdminPhone";
 import { AdminPopups } from "./ui/popupContext.js";
-import { adminRoleLabel } from "./lib/platformOwner.js";
+import { adminRoleLabel, isPlatformOwner } from "./lib/platformOwner.js";
+import ApprovalPopup from "./admin/ApprovalPopup";
 
 loadBusinessFonts();
 
@@ -65,6 +67,8 @@ const NAVIGATION = [
   // /ai-phone/<view>, and /ai-phone/numbers/<id> or /ai-phone/calls/<id> for one item; /agents and /voice/* redirect.
   { label: "AI and phone", icon: "smart_toy", path: "/ai-phone", tabs: true, group: "AI & communications", perm: "businesses.view" },
   { label: "Messaging", icon: "forum", path: "/messaging", tabs: true, group: "AI & communications", perm: "businesses.view" },
+  // Providers (owner, 14 Dec 2026: its own sidebar item, not under Settings): /providers and /providers/<service>
+  { label: "Providers", icon: "hub", path: "/providers", tabs: true, group: "AI & communications", perm: "businesses.view" },
   { label: "Platform operations", icon: "monitor_heart", path: "/operations", group: "Operations", perm: "businesses.view" },
   { label: "Automations", icon: "bolt", path: "/automations", tabs: true, group: "Operations", perm: "businesses.view" },
   { label: "Integrations", icon: "hub", path: "/integrations", group: "Operations", perm: "businesses.view" },
@@ -630,6 +634,8 @@ export default function OwnerDashboard({ onSignOut }) {
             <AiPhonePage me={me} sub={sub} itemId={itemId} onOpenBusiness={setDetailId} />
           ) : activePage === "Messaging" ? (
             <MessagingPage me={me} sub={sub} onOpenBusiness={setDetailId} />
+          ) : activePage === "Providers" ? (
+            <ProvidersPage sub={sub} me={me} />
           ) : activePage === "Automations" ? (
             <AutomationsPage me={me} sub={sub} onOpenBusiness={setDetailId} />
           ) : activePage === "Settings" ? (
@@ -675,6 +681,8 @@ export default function OwnerDashboard({ onSignOut }) {
       )}
       {/* the same toast store in every layout: an Undo still in its time stays reachable past the phone width */}
       {(phone || toaster.toast) && <Toast toast={toaster.toast} onDismiss={toaster.dismiss} />}
+      {/* a request this owner may decide pops up on any page; never to the one who asked (owner, 14 Dec 2026) */}
+      {isPlatformOwner(me) && <ApprovalPopup me={me} />}
       {/* fail closed: only for a signed in admin who may see businesses */}
       {phone && authorized && can("businesses.view") && sheetRow && (
         <BusinessSheet b={sheetRow} canManage={can("businesses.manage")} onClose={() => setBizSheet(null)}
