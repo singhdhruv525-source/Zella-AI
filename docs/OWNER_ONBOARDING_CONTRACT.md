@@ -41,7 +41,9 @@ server key.
 (`business_members.role = 'owner'`, `status = 'active'`) of **that** business. An owner of another business, a team
 member of any role, a Zella Voice admin and an anonymous caller are all refused with `NOT_ALLOWED` (or
 `NOT_SIGNED_IN`). From step 3 on, every write also needs a session verified with the authenticator code (`aal2`),
-otherwise `MFA_REQUIRED`.
+otherwise `MFA_REQUIRED`. One exception, a read only: 5.9 `zella_web_crm` may be asked by any member of the business,
+whatever the role, or a Zella Voice admin with `businesses.view`, and refuses everyone else with `NOT_ALLOWED`, also
+without sign in (never `NOT_SIGNED_IN`); its own section says what it answers.
 
 **Before the first call.** The owner arrives on `/welcome` from the invitation email. After the link is confirmed
 (`verifyOtp`), call the existing `zella_accept_my_invitations()` so the owner's membership becomes active, then
