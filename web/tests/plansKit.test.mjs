@@ -147,3 +147,35 @@ test("an empty later page of approvals goes back to the last page that has items
   assert.match(tabs, /const pageBack = approvalsState === "ready" \? approvalsPageBack\(approvals, page\) : null;/);
   assert.match(tabs, /useEffect\(\(\) => \{ if \(pageBack !== null\) onPage\(pageBack\); \}, \[pageBack, onPage\]\);/);
 });
+
+// CodeAnt on #865 (20 Dec): the Money off choice is a named group, and each choice's words are its own label
+test("Money off is a named radio group, each choice labelled by its words", () => {
+  const offers = src("admin/plansKit/OffersTabs.jsx");
+  assert.match(offers, /<RadioGroup aria-labelledby="no-kind-label"/);
+  assert.match(offers, /<Label id="no-kind-label">Money off<\/Label>/);
+  for (const v of ["percent", "fixed"]) {
+    assert.match(offers, new RegExp(`<RadioGroupItem id="no-kind-${v}" value="${v}" />`));
+    assert.match(offers, new RegExp(`htmlFor="no-kind-${v}"`));
+  }
+});
+
+// CodeAnt on #865 (20 Dec): the owner's own request says to add an approver when nobody else can approve, so the
+// Approvals tab counts the approvers and passes the count to waitingCards
+test("Approvals passes the approver count, so an owner with no other approver is told to add one", () => {
+  const tabs = src("admin/plansKit/PlansTabs.jsx");
+  const fn = tabs.slice(tabs.indexOf("export function ApprovalsTab("));
+  assert.match(fn, /callOwnerFunction\("admins_list"\)\.then\(\(a\) => live && setApprovers\(approverCount\(approverRows\(a\)\)\)\)/);
+  assert.match(fn, /waitingCards\(approvals, \{ isOwner, approvers: approvers \?\? undefined \}\)/);
+  // the hook runs before the tab's early return
+  assert.ok(fn.indexOf("admins_list") < fn.indexOf('if (approvalsState !== "ready") return'));
+});
+
+// CodeAnt on #865 (20 Dec): switching a rule on or off sends only the switch (the database keeps the saved settings,
+// config || p_config), never numbers typed but not saved, and keeps those typed numbers on screen
+test("an offer rule's switch saves only on or off, never the unsaved numbers", () => {
+  const offers = src("admin/plansKit/OffersTabs.jsx");
+  assert.match(offers, /async function save\(row, enabled, withEdits = true\) \{/);
+  assert.match(offers, /if \(!withEdits\) break;|for \(const fld of withEdits \? row\.fields : \[\]\)/);
+  assert.match(offers, /onCheckedChange=\{\(on\) => save\(r, on, false\)\}/);
+  assert.match(offers, /if \(withEdits\) setEdit\(\(e\) => \(\{ \.\.\.e, \[row\.key\]: undefined \}\)\);/);
+});

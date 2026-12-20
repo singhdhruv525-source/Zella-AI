@@ -22,7 +22,7 @@ test("AI and phone: one area (AP1); the provider keys show on Settings, System",
   assert.equal(movedTo("ai", "keys"), "/settings/system");
   assert.equal(movedTo("ai", null), "/ai-phone");
   assert.equal(movedTo("voice", "numbers"), "/ai-phone/numbers");
-  assert.equal(movedTo("voice", "costs"), "/ai-phone/providers");
+  assert.equal(movedTo("voice", "costs"), "/providers/vapi");
   assert.equal(movedTo("voice", null), "/ai-phone");
   assert.equal(movedTo("voice", "anything"), "/ai-phone");
 });

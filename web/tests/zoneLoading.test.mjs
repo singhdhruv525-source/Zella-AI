@@ -90,8 +90,8 @@ test("date editors keep the zone their fields were filled in: the hint names it 
   assert.match(s, /effectiveAt: fromLocalKeeping\(rest\.effectiveAt, zone, original\)/);
   assert.match(s, /effectiveAt: localInput\(x\.effective_at, zone\), original: x\.effective_at/);
   assert.doesNotMatch(s, /yourClock\(\)/);
-  // the voice price editor moved to AI and phone, Providers (owner decision AP1): the same rule there
-  const p = src("admin/aiphone/ProvidersView.jsx");
+  // the voice price editor moved to the Providers page (owner, 16 Dec 2026): the same rule there
+  const p = src("admin/ProvidersVoice.jsx");
   assert.match(p, /const \[zone\] = useState\(viewerZone\);/);
   assert.match(p, /effectiveFrom: f\.effectiveFrom \? fromZoneInput\(f\.effectiveFrom, zone\) : null/);
   assert.match(p, /zoneName\(zone\)/);

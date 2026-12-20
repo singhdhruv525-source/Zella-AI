@@ -1,4 +1,4 @@
-// The admin menu's ten sections (admin dashboard review, 29 Nov 2026): pages that do one job share one menu item, and
+// The admin menu's eleven sections (admin dashboard review, 29 Nov 2026): pages that do one job share one menu item, and
 // a row of links at the top of each page moves between them. Every page keeps its own address, permission and
 // phone tab, so saved links and the server's checks don't change. Pure: tested in web/tests/adminSections.test.mjs.
 // `pages` are NAVIGATION labels (OwnerDashboard.jsx), in the order the row shows them; the menu opens the first one
@@ -11,6 +11,8 @@ export const ADMIN_SECTIONS = [
   { key: "Plans and offers", icon: "credit_card", group: "Configuration", pages: ["Plans & subscriptions", "Offers & promotions"], oneScreen: true },
   { key: "AI and phone", icon: "smart_toy", group: "AI & communications", pages: ["AI and phone"] },
   { key: "Messaging", icon: "forum", group: "AI & communications", pages: ["Messaging"] },
+  // its own item (owner, 14 Dec 2026: "make a providers tab in side bar not in settings")
+  { key: "Providers", icon: "hub", group: "AI & communications", pages: ["Providers"] },
   { key: "Operations", icon: "monitor_heart", group: "Operations", pages: ["Platform operations", "Automations", "Integrations"] },
   { key: "Support", icon: "support_agent", group: "Operations", pages: ["Support"] },
   { key: "Security", icon: "gpp_maybe", group: "Administration", pages: ["Security & abuse", "Users & access", "Audit logs"] },

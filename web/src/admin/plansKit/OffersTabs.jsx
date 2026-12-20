@@ -273,10 +273,16 @@ function NewOfferForm({ taken, start, onCancel, onDone }) {
           )}
         </div>
         <div className="tw:grid tw:gap-2">
-          <Label>Money off</Label>
-          <RadioGroup value={f.kind} onValueChange={(k) => set({ kind: k, amount: "" })} className="tw:flex tw:flex-wrap tw:gap-4">
-            <Label className={`${TAP} tw:flex tw:items-center tw:gap-2 tw:font-normal`}><RadioGroupItem value="percent" /> A percent</Label>
-            <Label className={`${TAP} tw:flex tw:items-center tw:gap-2 tw:font-normal`}><RadioGroupItem value="fixed" /> A dollar amount</Label>
+          <Label id="no-kind-label">Money off</Label>
+          <RadioGroup aria-labelledby="no-kind-label" value={f.kind} onValueChange={(k) => set({ kind: k, amount: "" })} className="tw:flex tw:flex-wrap tw:gap-4">
+            <div className={`${TAP} tw:flex tw:items-center tw:gap-2`}>
+              <RadioGroupItem id="no-kind-percent" value="percent" />
+              <Label htmlFor="no-kind-percent" className="tw:font-normal">A percent</Label>
+            </div>
+            <div className={`${TAP} tw:flex tw:items-center tw:gap-2`}>
+              <RadioGroupItem id="no-kind-fixed" value="fixed" />
+              <Label htmlFor="no-kind-fixed" className="tw:font-normal">A dollar amount</Label>
+            </div>
           </RadioGroup>
         </div>
         <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2">
@@ -326,9 +332,11 @@ export function AutomationTab({ onChanged, onOpenOffer }) {
   }, []);
   useEffect(() => { Promise.resolve().then(load); }, [load]);
   const isOwner = data?.is_owner === true;
-  async function save(row, enabled) {
+  // the switch sends only on or off (withEdits false): the database keeps the saved settings, and numbers typed but not
+  // saved stay typed; Save sends them
+  async function save(row, enabled, withEdits = true) {
     const cfg = {};
-    for (const fld of row.fields) {
+    for (const fld of withEdits ? row.fields : []) {
       const typed = edit[row.key]?.[fld.key];
       if (typed === undefined) continue;
       const p = ruleValueError(typed);
@@ -338,7 +346,7 @@ export function AutomationTab({ onChanged, onOpenOffer }) {
     setBusy(row.key); setError(""); setMsg("");
     try {
       await rpc("zella_offer_rule_save", { p_key: row.key, p_enabled: enabled, p_config: cfg });
-      setEdit((e) => ({ ...e, [row.key]: undefined }));
+      if (withEdits) setEdit((e) => ({ ...e, [row.key]: undefined }));
       setMsg(`${row.title}: saved.`);
       await load(); onChanged();
     } catch (e) { setError(refusal(e)); } finally { setBusy(""); }
@@ -393,7 +401,7 @@ export function AutomationTab({ onChanged, onOpenOffer }) {
                 </TableCell>
                 <TableCell className="tw:text-right tw:align-top">
                   {r.fixed || !r.canChange ? <StatusBadge tone={r.state[1]}>{r.state[0]}</StatusBadge> : (
-                    <Switch aria-label={`${r.title} on`} checked={r.state[0] === "On"} disabled={busy === r.key} onCheckedChange={(on) => save(r, on)} />
+                    <Switch aria-label={`${r.title} on`} checked={r.state[0] === "On"} disabled={busy === r.key} onCheckedChange={(on) => save(r, on, false)} />
                   )}
                 </TableCell>
               </TableRow>))}</TableBody>

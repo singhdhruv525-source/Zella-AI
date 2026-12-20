@@ -4,9 +4,8 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { switchHint } from "../copy/liveSwitches";
 import N8nStatus from "./panels/N8nStatus";
 import { GO_LIVE_PATH } from "../admin/GoLiveChecklist";
-import { Banner, Card, Facts, LoadState, Needs, Pill, SectionSaveBar, SettingRow, Table, useAsync, useForm, when, words } from "./SettingsKit";
-import { settingLabel } from "../copy/settingLabels";
-import { isPlatformOwner } from "../lib/platformOwner.js";
+import { providerPath } from "../admin/providers.js";
+import { Banner, Card, Facts, LinkRows, LoadState, Needs, Pill, Table, useAsync, when, words } from "./SettingsKit";
 
 // Panels the old admin Settings had that other pages still show: texts and email (Messaging) and n8n and webhooks
 // (Automations). Admin Settings itself is in settings/kit (owner, 20 Dec 2026). Every panel reads and writes through
@@ -14,27 +13,9 @@ import { isPlatformOwner } from "../lib/platformOwner.js";
 
 const call = (action, payload) => callOwnerFunction(action, payload);
 
-const settingText = (value) => (typeof value === "string" ? value : Array.isArray(value) ? value.join(", ") : JSON.stringify(value));
-
-function SettingText({ me, row, hint = "Checked by the provider on first use." }) {
-  const form = useForm({ value: settingText(row.value) });
-  const owner = isPlatformOwner(me);
-  const label = row.label ?? settingLabel(row.key);
-  return (
-    <Card>
-      <SettingRow label={label} help={owner ? hint : "Only a Zella Voice owner can change this."}
-        technical={<>Setting key <code>{row.key}</code>, changed {when(row.updated_at)}</>}>
-        <input className="zs-input" aria-label={label} value={form.values.value} onChange={form.set("value")} disabled={!owner} />
-      </SettingRow>
-      {owner && <SectionSaveBar form={form} onSave={() => form.save(async (v) => { await call("platform_setting_save", { key: row.key, value: v.value }); })} />}
-    </Card>
-  );
-}
-
-
 /* ---------------- 8. Communications ---------------- */
 
-export function SmsConfig({ me }) {
+export function SmsConfig() {
   const state = useAsync(() => call("comms_overview"), []);
   return (
     <LoadState state={state}>{(c) => (
@@ -44,18 +25,14 @@ export function SmsConfig({ me }) {
             ["Sent, last 7 days", c.sms.sent7d], ["Failed, last 7 days", c.sms.failed7d], ["People who opted out", c.optOuts],
             ["Message types", "Transactional only (marketing texts are off)"], ["Opt out", "STOP, START and HELP handled automatically"]]} />
         </Card>
-        <SettingTextKey me={me} keyName="sms_from_number" label="Sender number" />
+        {/* a sender change needs a reason (senderSettingSave): it is made on the Providers page's sender card */}
+        <Card><LinkRows rows={[{ title: "Change the sender number", detail: "On the Providers page, Telnyx. A change needs a reason, kept in the audit log.", label: "Open Telnyx", onClick: () => navigate(providerPath("telnyx")) }]} /></Card>
       </>
     )}</LoadState>
   );
 }
 
-function SettingTextKey({ me, keyName, label }) {
-  const state = useAsync(() => call("platform_settings_list"), []);
-  return <LoadState state={state}>{(s) => { const row = s.settings.find((x) => x.key === keyName); return row ? <SettingText me={me} row={{ ...row, label }} /> : null; }}</LoadState>;
-}
-
-export function EmailConfig({ me }) {
+export function EmailConfig() {
   const state = useAsync(() => call("comms_overview"), []);
   return (
     <LoadState state={state}>{(c) => (
@@ -64,7 +41,7 @@ export function EmailConfig({ me }) {
           <Facts rows={[["Provider", c.email.provider], ["Sending", <span key="l" title={switchHint("email_live")}>{c.email.live ? "On" : "Off: test mode, nothing is sent"}</span>], ["Sender", c.email.from || "Not set"],
             ...Object.entries(c.email.events30d).map(([k, v]) => [`${words(k)} (30 days)`, v]), ["Reply to", "Replies go to the inbound address of each business"]]} />
         </Card>
-        <SettingTextKey me={me} keyName="email_from_address" label="Sender address" />
+        <Card><LinkRows rows={[{ title: "Change the sender address", detail: "On the Providers page, Resend. A change needs a reason, kept in the audit log.", label: "Open Resend", onClick: () => navigate(providerPath("resend")) }]} /></Card>
       </>
     )}</LoadState>
   );

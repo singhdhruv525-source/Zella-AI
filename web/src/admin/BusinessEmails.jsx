@@ -32,7 +32,7 @@ export default function BusinessEmails({ onOpenBusiness }) {
 
   return (
     <>
-      <Panel title="Emails to businesses" description={`All ${EMAILS.length} emails Zella Voice will send to a business's owner, billing contacts and team, shown with made up sample values. Wording lives in web/src/emails/businessEmails.js. No sender is connected yet, so nothing on this page is sent.`}>
+      <Panel title="Emails to businesses" description={`All ${EMAILS.length} emails Zella Voice will send to a business's owner, billing contacts and team, shown with made up sample values. No sender is connected yet, so nothing on this page is sent.`}>
         <Filters>
           <Search value={q} onChange={onSearch} placeholder="Code, name or when" />
           <Select label="Group" value={group} onChange={setGroup} options={GROUPS} />
@@ -48,7 +48,7 @@ export default function BusinessEmails({ onOpenBusiness }) {
                     {list.filter((x) => x.group === g).map((x) => (
                       <li key={x.code}>
                         <button type="button" className={x.code === current.code ? "active" : ""} aria-current={x.code === current.code ? "true" : undefined} onClick={() => setCode(x.code)}>
-                          <code>{x.code}</code> <span>{x.name}</span>
+                          <span>{x.name}</span>
                         </button>
                       </li>
                     ))}
@@ -90,7 +90,7 @@ function Outbox({ onOpenBusiness }) {
   const missing = log.errorCode === "PGRST202";   // the function isn't there: the outbox migration isn't applied yet
   return (
     <Panel title="Sent to businesses" description="The platform outbox, once it is installed. No sender is connected yet, so nothing leaves; while email sending is off, queued emails are marked test mode. Once a sender is connected, each email is sent at most once and one that keeps failing is held for a person, who can release it to try again or discard it.">
-      {missing ? <p className="op-muted" title="Needs sql/zella_platform_emails.sql applied">The email outbox isn't switched on yet.</p> : (
+      {missing ? <p className="op-muted">The email outbox isn't switched on yet.</p> : (
         <>
           <Filters>
             <Select label="Business" value={f.business} onChange={set("business")} disabled={!options.data}
@@ -104,7 +104,7 @@ function Outbox({ onOpenBusiness }) {
           {!log.loading && !log.error && !log.data ? <p className="op-muted" role="status">The outbox didn't answer with any data. Not available right now.</p> : (
           <DataTable error={log.error} loading={log.loading} rows={log.data?.rows} empty="No emails to businesses yet." onRow={(r) => setOpen(r.id)}
             columns={[
-              ["When", (r) => when(r.created_at)], ["Business", (r) => r.business_name], ["Email", (r) => <span><code>{r.code}</code> {r.subject}</span>],
+              ["When", (r) => when(r.created_at)], ["Business", (r) => r.business_name], ["Email", (r) => r.subject],
               ["To", (r) => r.to_email], ["Status", (r) => statusPill(r.status)],
               ["Tries", (r) => r.attempts], ["Problem", (r) => r.last_error ?? ""],
             ]} />)}
