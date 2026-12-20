@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { LIVE_SECTIONS, liveEditOpen, savedWords, sectionChanged } from "../src/business/liveEdit.js";
+import { LIVE_SECTIONS, liveEditOpen, savedWords, sectionChanged, sectionProblem, toggleDay } from "../src/business/liveEdit.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
@@ -62,4 +62,45 @@ test("the form's fields are locked while a save is on its way", () => {
   const form = src("business/LiveSectionEdit.jsx");
   assert.match(form, /<fieldset disabled=\{saving\}[^>]*>\s*<SectionFields /);
   assert.match(form, /const set = \(patch\) => \{ if \(savingRef\.current\) return;/);
+});
+
+// CodeAnt on #857: switching a day off and on again keeps its later opening after a break (its extra ranges)
+test("a day switched off and on again keeps its times and its later ranges", () => {
+  const day = { closed: false, open: "08:00", close: "12:00", extra: [{ open: "13:00", close: "17:00" }] };
+  const off = toggleDay(day, false);
+  assert.equal(off.closed, true);
+  assert.deepEqual(toggleDay(off, true), day);
+  // a day that was closed opens at the usual default times
+  assert.deepEqual(toggleDay({ closed: true, open: "", close: "" }, true), { closed: false, open: "09:00", close: "17:00" });
+  assert.match(src("business/LiveSectionEdit.jsx"), /onCheckedChange=\{\(on\) => setDay\(day, toggleDay\(h, on\)\)\}/);
+});
+
+// CodeAnt on #857: a section checks only the fields it shows, so a saved value another section owns can't block its save
+test("a section's save is checked only on its own fields", () => {
+  const draft = { name: "Ava", faqs: [{ question: "Open Sundays?", answer: "" }], escalation: { transferTo: { phone: "?555" } }, policies: {} };
+  assert.equal(sectionProblem("policies", draft), "");
+  assert.equal(sectionProblem("identity", draft), "");
+  assert.match(sectionProblem("faqs", draft), /Answer every FAQ/);
+  assert.match(sectionProblem("rules", draft), /^Transfer phone number: /);
+  assert.match(sectionProblem("identity", { ...draft, name: "x".repeat(81) }), /up to 80 characters/);
+  assert.equal(sectionProblem("services", draft), "");
+  assert.match(src("business/LiveSectionEdit.jsx"), /const check = sectionProblem\(section, draft\);/);
+});
+
+// CodeAnt on #857: Back and Cancel ask before unsaved changes are thrown away
+test("leaving the form with unsaved changes asks first", () => {
+  const form = src("business/LiveSectionEdit.jsx");
+  assert.match(form, /const leave = \(\) => \(changed \? setAsking\(true\) : onClose\(\)\);/);
+  assert.equal((form.match(/onClick=\{leave\}/g) ?? []).length, 2, "Back and Cancel");
+  assert.equal((form.match(/onClick=\{onClose\}/g) ?? []).length, 1, "only Discard changes closes without asking");
+  assert.match(form, /<AlertDialogAction variant="destructive" onClick=\{onClose\}>Discard changes<\/AlertDialogAction>/);
+});
+
+// CodeAnt on #857: when the form closes, focus goes to the saved line, or back to the Edit button that opened it
+test("closing the form puts focus back where the person was", () => {
+  const tab = src("business/ReceptionistTab.jsx");
+  assert.match(tab, /data-live-edit=\{section\}/);
+  assert.match(tab, /savedRef\.current\?\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(tab, /querySelector\(`\[data-live-edit="\$\{opened\.current\}"\]`\)\?\.focus\(\)/);
+  assert.match(tab, /<div ref=\{savedRef\} tabIndex=\{-1\}/);
 });

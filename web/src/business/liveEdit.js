@@ -1,6 +1,7 @@
 // A live business's own edit screens on its AI receptionist tab (business/LiveSectionEdit.jsx; owner, 16 Dec 2026,
 // layout B). Which setup step each section saves through, which of the step's fields it changes, and the words after a
 // save. Pure, tested in tests/liveEdit.test.mjs.
+import { hoursProblem, receptionistProblem } from "../wizard/stepSaves.js";
 
 export const LIVE_SECTIONS = {
   identity: { step: "receptionist", title: "Identity and voice", description: "How the AI receptionist introduces itself.", fields: ["name", "greeting", "personality", "instructions"] },
@@ -34,4 +35,21 @@ export function savedWords(section, liveSyncWarning, term = (k) => k) {
   return liveSyncWarning
     ? `${title} saved and recorded in Activity, but the live AI receptionist hasn't confirmed it yet. Save it again, or check Settings.`
     : `${title} saved. The next call uses it. Recorded in Activity.`;
+}
+
+// A day's open switch, as setup's own (OperationsStep.jsx): off only marks it closed (the save sends no times for a closed
+// day), so on again brings back its times and its later opening after a break (CodeAnt on #857: they were cleared).
+export function toggleDay(h, on) {
+  if (!on) return { ...h, closed: true };
+  return { ...h, closed: false, open: h.open || "09:00", close: h.close || "17:00" };
+}
+
+// The check before a save, on this section's own fields only: a saved value another section owns (a transfer number, an
+// unanswered FAQ) is changed in its own form and can't block this one (CodeAnt on #857). Setup's own checks and words.
+export function sectionProblem(section, draft) {
+  const part = LIVE_SECTIONS[section];
+  if (section === "about") return hoursProblem(draft.hours);
+  if (part?.step !== "receptionist") return "";
+  const own = Object.fromEntries(part.fields.map((f) => [f, draft[f]]));
+  return receptionistProblem({ name: "", faqs: [], escalation: { transferTo: { phone: "" } }, ...own });
 }

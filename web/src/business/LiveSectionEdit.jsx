@@ -6,6 +6,10 @@
 // (audit_logs, with who made it) and the live receptionist update follows it, so the next call uses it.
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,10 +27,10 @@ import { refusedAnswer, saveProblem } from "../wizard/groups";
 import { timeLabel } from "../wizard/hoursRanges.js";
 import { CAPABILITIES, DAYS, ESCALATION_TRIGGERS, PERSONALITIES, POLICIES, TRANSFER_TYPES } from "../wizard/options";
 import { fromServer } from "../wizard/setupData";
-import { areaDetail, hoursProblem, operationsBody, receptionistBody, receptionistProblem } from "../wizard/stepSaves.js";
+import { areaDetail, operationsBody, receptionistBody } from "../wizard/stepSaves.js";
 import { UsPhone } from "../wizard/UsPhone.jsx";
 import { H2 } from "./kit";
-import { LIVE_SECTIONS, sectionChanged } from "./liveEdit.js";
+import { LIVE_SECTIONS, sectionChanged, sectionProblem, toggleDay } from "./liveEdit.js";
 
 // every half hour of the day, in the step's own form ("07:30"), shown the US way
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
@@ -90,7 +94,7 @@ function HoursEditor({ hours, onChange }) {
             <div key={day} className="tw:flex tw:min-h-11 tw:flex-wrap tw:items-center tw:gap-3">
               <span className="tw:w-24 tw:text-sm">{label}</span>
               <Switch aria-label={`Open on ${label}`} checked={open}
-                onCheckedChange={(on) => setDay(day, on ? { closed: false, open: h.open || "09:00", close: h.close || "17:00" } : { closed: true, open: "", close: "", extra: [] })} />
+                onCheckedChange={(on) => setDay(day, toggleDay(h, on))} />
               {open ? (
                 <>
                   <TimeSelect label={`${label} opens`} value={h.open} onChange={(v) => setDay(day, { open: v })} />
@@ -250,10 +254,13 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, onClose,
   const savingRef = useRef(false);
   const set = (patch) => { if (savingRef.current) return; setDraft((d) => ({ ...d, ...patch })); setProblem(""); };
   const changed = loaded && draft ? sectionChanged(section, loaded.setup[part.step], draft) : false;
+  // Back and Cancel ask before unsaved changes are thrown away, as setup does (CodeAnt on #857)
+  const [asking, setAsking] = useState(false);
+  const leave = () => (changed ? setAsking(true) : onClose());
 
   async function save() {
     if (saving || savingRef.current) return;
-    const check = part.step === "receptionist" ? receptionistProblem(draft) : section === "about" ? hoursProblem(draft.hours) : "";
+    const check = sectionProblem(section, draft);
     if (check) { setProblem(`${check} Nothing was saved.`); return; }
     savingRef.current = true;
     setSaving(true);
@@ -277,7 +284,7 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, onClose,
       <CardHeader>
         <div ref={head} tabIndex={-1} className="tw:outline-none"><H2>{section === "services" ? term("services") : part.title}</H2></div>
         <CardDescription>{part.description}</CardDescription>
-        <CardAction><Button type="button" variant="ghost" size="sm" className="tw:min-h-11" onClick={onClose} disabled={saving}><Icon name="arrow_back" size="sm" /> Back</Button></CardAction>
+        <CardAction><Button type="button" variant="ghost" size="sm" className="tw:min-h-11" onClick={leave} disabled={saving}><Icon name="arrow_back" size="sm" /> Back</Button></CardAction>
       </CardHeader>
       <CardContent className="tw:flex tw:max-w-2xl tw:flex-col tw:gap-5">
         <Alert>
@@ -301,9 +308,21 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, onClose,
         {problem && <Alert variant="destructive" role="alert"><Icon name="error" size="sm" /><AlertTitle className="tw:line-clamp-none">{problem}</AlertTitle></Alert>}
       </CardContent>
       <CardFooter className="tw:justify-end tw:gap-2 tw:border-t">
-        <Button type="button" variant="outline" className="tw:min-h-11" onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button type="button" variant="outline" className="tw:min-h-11" onClick={leave} disabled={saving}>Cancel</Button>
         <Button type="button" className="tw:min-h-11" onClick={save} disabled={!draft || saving || !changed}>{saving ? "Saving…" : "Save changes"}</Button>
       </CardFooter>
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+            <AlertDialogDescription>You changed {section === "services" ? term("services") : part.title} but haven&apos;t saved it. Leaving now loses those changes, and the AI receptionist keeps what is saved.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={onClose}>Discard changes</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }

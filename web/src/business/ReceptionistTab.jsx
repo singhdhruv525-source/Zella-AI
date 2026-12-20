@@ -33,10 +33,19 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
   const [editing, setEditing] = useState(null);
   const [saved, setSaved] = useState(null);   // { text, warn } after a save here
   const savedRef = useRef(null);
-  // back from a save, the tab opens at its result
-  useEffect(() => { if (saved && !editing) savedRef.current?.scrollIntoView?.({ block: "center" }); }, [saved, editing]);
+  // back from the form, focus goes to the saved line (scrolled into view), or back to the Edit button that opened it
+  // (CodeAnt on #857: focus was left at the top of the page)
+  const opened = useRef(null);
+  useEffect(() => {
+    if (editing || !opened.current) return;
+    if (saved) {
+      savedRef.current?.scrollIntoView?.({ block: "center" });
+      savedRef.current?.focus({ preventScroll: true });
+    } else document.querySelector(`[data-live-edit="${opened.current}"]`)?.focus();
+    opened.current = null;
+  }, [saved, editing]);
   const editButton = (section, step) => (liveEdits
-    ? <Button type="button" variant="outline" size="sm" aria-label={`Edit ${section === "services" ? term("services") : LIVE_SECTIONS[section].title}`} onClick={() => { setSaved(null); setEditing(section); }}>Edit</Button>
+    ? <Button type="button" variant="outline" size="sm" data-live-edit={section} aria-label={`Edit ${section === "services" ? term("services") : LIVE_SECTIONS[section].title}`} onClick={() => { setSaved(null); opened.current = section; setEditing(section); }}>Edit</Button>
     : edit(step, "Edit in setup", true));
   const services = term("services");
   const faqs = kb.faqs ?? [];
@@ -61,7 +70,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
   }
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
-      {saved && <div ref={savedRef} className="tw:scroll-mt-4"><Notice tone={saved.warn ? "warning" : "success"} title={saved.text} /></div>}
+      {saved && <div ref={savedRef} tabIndex={-1} className="tw:scroll-mt-4 tw:outline-none"><Notice tone={saved.warn ? "warning" : "success"} title={saved.text} /></div>}
       {before && (
         <ToDo todo={sectionTodo(checks, "receptionist")}
           action={canManage && !isCancelled && !b?.suspended_at && !setupDone && <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id)}>Continue setup</Button>} />
