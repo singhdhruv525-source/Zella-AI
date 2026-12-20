@@ -1,5 +1,0 @@
-# The Providers page (owner, 16 Dec 2026, "Everything should exist"): health checks for Stripe, Cartesia, ElevenLabs and
-# Anthropic, and the monthly bills the owners type in. Independent of the other pending files: it changes only the two
-# provider check functions (production's versions read 16 Dec 2026) and adds one table and two functions.
-sql: sql/zella_provider_checks_more.sql
-keeps: provider_bills; the bills the owners typed in stay after a rollback (DB-4), and a later apply finds them
