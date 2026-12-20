@@ -27,7 +27,7 @@ export const MODEL_NAME_PATTERNS = [
   // One space or line break (CRLF included) may sit on either side of the suffix's hyphen, so a name split over two added lines is
   // found (CodeAnt Major on #279); the company's name already allows any spacing, a line break included
   { family: "OpenAI o model", regex: /\b(?:openai[\s_-]+o[1-9](?:-[0-9a-z]+)*|o[1-9](?:\r?\n|\s)?-(?:\r?\n|\s)?(?:mini|pro|preview|high|low)(?:-[0-9a-z]+)*)\b/gi },
-  // a version may follow straight after the name or after an underscore ("gemini2.5", "gemini_2.5"), but no letter may
+  // a version may follow straight after the name or after an underscore (the name, then "2.5" or "_2.5"), but no letter may
   { family: "Google model", regex: /\bgemini(?:[-_.]?\d+(?:\.\d+)*)?(?![a-z])(?:[-_][0-9a-z.]+)*/gi },
   // a version may follow straight after the name (the name, then "3" or "3.1"; CodeAnt on #279), but no letter may,
   // so "llamas" stays clean
