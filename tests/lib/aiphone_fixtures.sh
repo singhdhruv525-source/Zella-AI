@@ -45,6 +45,7 @@ q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@aiphone
      ('platform_operations','ai.configure'), ('platform_operations','platform.configure'), ('support_admin','businesses.view'), ('support_admin','support.manage'),
      ('read_only_admin','businesses.view'), ('security_admin','businesses.view'), ('security_admin','calls.content'),
      ('billing_admin','businesses.view'), ('billing_admin','billing.view'), ('billing_admin','billing.manage');
+   do \$\$ begin if exists (select 1 from information_schema.columns where table_schema='public' and table_name='industries' and column_name='launch_state') then update public.industries set launch_state = 'launched' where slug in ('beauty-salon','dental'); end if; end \$\$;
    insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
      ('$A', 'Maple Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', '+15125550101', 'America/Chicago'),
      ('$B', 'Birch Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', '+15125550102', 'America/Chicago'),
