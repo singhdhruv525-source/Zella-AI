@@ -1,0 +1,86 @@
+// The Plans and offers page in the UI Kit (owner, 20 Dec 2026: one combined page, every discount needs approval).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { FIXED_RULES, RULE_WORDS, TABS, discountRules, headLine, reasonError, ruleRow, ruleValueError, tabFrom, tabHash, waitingBadge } from "../src/admin/plansKit/plansKit.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("seven tabs in the approved order; /plans opens the overview, /offers opens Offers, a hash opens its tab", () => {
+  assert.deepEqual(TABS.map(([, l]) => l), ["Overview", "Businesses", "Price list", "Approvals", "Offers", "Automation", "Reports"]);
+  assert.equal(tabFrom("/plans", ""), "overview");
+  assert.equal(tabFrom("/offers", ""), "offers");
+  assert.equal(tabFrom("/offers", "#reports"), "reports");
+  assert.equal(tabFrom("/plans", "#approvals"), "approvals");
+  assert.equal(tabFrom("/plans", "#overage"), "price");
+  assert.equal(tabFrom("/plans", "#nope"), "overview");
+  assert.equal(tabHash("overview"), "");
+  assert.equal(tabHash("offers"), "#offers");
+});
+
+test("the approvals count is a number only when the server gave one; the head says payments only as the server said", () => {
+  assert.equal(waitingBadge(3), "3");
+  assert.equal(waitingBadge(0), "");
+  assert.equal(waitingBadge(undefined), "");
+  assert.equal(waitingBadge("2"), "");
+  assert.equal(headLine({ version: "v11", payments: "off" }), "Price list v11. Payments are off.");
+  assert.equal(headLine({ payments: "maybe" }), "Payments status isn't shown.");
+});
+
+test("every discount and every offer waits for an approver, in words; the old 10% line is gone", () => {
+  const rules = discountRules();
+  assert.match(rules[0], /^Every discount and every offer waits for an approver\. Nobody approves their own request\.$/);
+  assert.ok(rules.some((r) => r === "A request not decided in 14 days runs out."));
+  assert.ok(rules.some((r) => r === "Each admin can ask for up to 10 discounts a day."));
+  for (const f of ["admin/plansKit/PlansTabs.jsx", "admin/plansKit/OffersTabs.jsx", "admin/plansKit/plansKit.js", "admin/plansHome.js"]) {
+    assert.doesNotMatch(src(f), /above 10%/, f);
+  }
+});
+
+test("the approval thresholds rule is fixed: shown always on, never with a switch or settings", () => {
+  assert.deepEqual(FIXED_RULES, ["approval_thresholds"]);
+  const r = ruleRow({ key: "approval_thresholds", enabled: true, config: { percent_bp: 3000 } }, { isOwner: true });
+  assert.deepEqual([r.title, r.fixed, r.canChange, r.fields, r.state], ["Every offer needs approval", true, false, [], ["Always on", "success"]]);
+  const w = ruleRow({ key: "win_back", enabled: false, config: { inactive_days: 60, max_contacts: 1 } }, { isOwner: true });
+  assert.deepEqual([w.canChange, w.state, w.fields.map((f) => [f.key, f.value])], [true, ["Off", "neutral"], [["inactive_days", 60], ["max_contacts", 1]]]);
+  assert.equal(ruleRow({ key: "win_back", enabled: true, config: {} }, { isOwner: false }).canChange, false);
+  assert.equal(ruleRow({ key: "referral", enabled: false, missing: ["payments"] }, { isOwner: true }).state[0], "Not available yet");
+  // each of the 13 rules in production has words
+  for (const k of ["auto_activate", "auto_expire", "approval_thresholds", "claim_hold", "expiry_warning", "limit_warning", "unusual_activity",
+    "completion_report", "abandoned_checkout", "intro_renewal", "referral", "win_back", "promo_email"]) assert.ok(RULE_WORDS[k], k);
+});
+
+test("rule settings are whole numbers; a reason is 5 to 500 characters as the database counts them", () => {
+  assert.equal(ruleValueError("14"), "");
+  for (const v of ["", "1.5", "-2", "ten", "1234567890"]) assert.equal(ruleValueError(v), "Use a whole number.", v);
+  assert.equal(reasonError("abcd"), "Write a reason of at least 5 characters.");
+  assert.equal(reasonError("  Agreed  "), "");
+  assert.equal(reasonError("\u{1F600}".repeat(501)), "Keep the reason to 500 characters.");
+});
+
+test("one page in the UI Kit: kit components only, no old owner or wizard styles, Zella Voice in full", () => {
+  for (const f of ["admin/plansKit/PlansOffersPage.jsx", "admin/plansKit/PlansTabs.jsx", "admin/plansKit/OffersTabs.jsx", "admin/plansKit/parts.jsx"]) {
+    const s = src(f);
+    assert.doesNotMatch(s, /className="(owner-|wiz-|op-|pd-|po-|sp-)/, f);
+    assert.doesNotMatch(s, /#[0-9a-fA-F]{6}\b/, `${f}: no raw colours`);
+    assert.doesNotMatch(s, /\bZella\b(?! Voice)/, `${f}: the brand in full`);
+  }
+  assert.match(src("admin/plansKit/PlansTabs.jsx"), /from "@\/components\/ui\/card"/);
+  // the shared plans editor is gone; plans come only from the published price list
+  assert.doesNotMatch(src("admin/plansKit/PlansTabs.jsx") + src("admin/plansKit/PlansOffersPage.jsx"), /plan_save|plans_list/);
+});
+
+test("a new offer: saved as a draft with zella_offer_save, then sent for approval when asked; nothing chosen for the owner", () => {
+  const s = src("admin/plansKit/OffersTabs.jsx");
+  assert.match(s, /rpc\("zella_offer_save", \{ p_id: null, p_data: newOfferPayload\(f\) \}\)/);
+  assert.match(s, /rpc\("zella_offer_transition", \{ p_id: id, p_action: "submit", p_note: null \}\)/);
+  assert.match(s, /useState\(\(\) => \(\{ \.\.\.blankNewOffer\(\), \.\.\.\(start \?\? \{\}\) \}\)\)/);
+  // a draft saved but not sent says so, never that it was sent
+  assert.match(s, /Saved as a draft, but it wasn't sent for approval\./);
+});
+
+test("the approval thresholds can't be saved from the page: Automation never sends them", () => {
+  const s = src("admin/plansKit/OffersTabs.jsx");
+  assert.match(s, /r\.fixed \|\| !r\.canChange \? <StatusBadge/);
+  assert.match(src("admin/plansKit/io.js"), /RULE_FIXED: "Every offer needs approval\. This rule can't be changed\."/);
+});

@@ -112,7 +112,7 @@ test("PR #191 review: zone-dependent screens follow the zone they were opened in
   assert.match(mine, /applyOwnZone\(startedBy, await signedIn\(\), z\)/, "a late save applies only for the account that made it");
   assert.doesNotMatch(mine, /setViewerZone\(z \|\| null\)/);
 
-  const reports = src("OffersPage.jsx");
+  const reports = src("admin/plansKit/OffersTabs.jsx");
   assert.match(reports, /dayRangeOf\(from, to, zone\)/);
   assert.match(reports, /\}, \[from, to, zone, seq\]\);/, "a new zone is a new report request");
   assert.match(reports, /pickedRange\(today, 30, picked\)/);
@@ -136,7 +136,7 @@ test("PR #191 review: the table panel can seat or move a reservation just past m
 });
 
 test("PR #191 review: the offers report keeps only the newest answer and marks older figures while it reloads", () => {
-  const s = src("OffersPage.jsx");
+  const s = src("admin/plansKit/OffersTabs.jsx");
   assert.match(s, /const t = seq\.ticket\(\);[\s\S]*if \(seq\.isLatest\(t\)\) setReport\(\{ data: next, key: `\$\{from\}\|\$\{to\}\|\$\{zone\}` \}\);/);
   assert.match(s, /const stale = Boolean\(data\) && \(loading \|\| report\.key !== key\);/);
   assert.match(s, /disabled=\{stale \|\| !data\?\.by_offer\?\.length\}/, "no CSV of figures for other dates");
