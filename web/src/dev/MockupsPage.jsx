@@ -6,6 +6,7 @@
 //   /dev/mockups/overview-kit    Overview built from the owner's shadcn UI Kit CRM dashboard
 //   /dev/mockups/businesses      Businesses: every business, with filters
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
+//   /dev/mockups/set-platform|rules|data|legal|system|account  Settings in the UI Kit, six tabs (mock up)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
 import { useState } from "react";
@@ -29,6 +30,7 @@ import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
+import { KitSettingsAccount, KitSettingsData, KitSettingsLegal, KitSettingsPlatform, KitSettingsRules, KitSettingsSystem } from "./KitSettings.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import PlansOffersPage from "../admin/plansKit/PlansOffersPage.jsx";
 import { KitPlansOverview, KitPlansBusinesses, KitPlansPrice, KitPlansApprovals, KitOffers, KitOfferNew, KitOffersAutomation, KitOffersReports } from "./KitPlansOffers.jsx";
@@ -341,6 +343,9 @@ const PAGES = {
   "offers-new": { crumbs: ["Platform", "Plans and offers", "New offer"], body: KitOfferNew, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "offers-automation": { crumbs: ["Platform", "Plans and offers", "Automation"], body: KitOffersAutomation, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "offers-reports": { crumbs: ["Platform", "Plans and offers", "Reports"], body: KitOffersReports, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  // Settings in the UI Kit (owner, 20 Dec 2026): six tabs, mock up only
+  ...Object.fromEntries([["platform", KitSettingsPlatform], ["rules", KitSettingsRules], ["data", KitSettingsData], ["legal", KitSettingsLegal], ["system", KitSettingsSystem], ["account", KitSettingsAccount]]
+    .map(([k, body]) => [`set-${k}`, { crumbs: ["Platform", "Settings"], body, nav: menuToday, current: "Settings", footer: <StatusFooter /> }])),
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
