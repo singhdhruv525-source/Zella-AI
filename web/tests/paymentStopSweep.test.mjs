@@ -147,3 +147,21 @@ test("Profile lead tab: no stage, lost reason, quote or quote status changes whi
   assert.match(tab, /\{!stopped && <form className="ba-inline-form" onSubmit=/);
   assert.match(tab, /\{q\.status === "issued" && !stopped && \(<>/);
 });
+
+// CodeAnt review on #888 (second pass): the conversation's mark read on opening, a call's escalation actions and the
+// receptionist editor are writes the database refuses while stopped
+test("Inbox: opening a conversation while stopped never tries to mark it read", () => {
+  const pane = between(src("BusinessInbox.jsx"), "function ConversationPane", "/**");
+  assert.match(pane, /if \(isUnread\(c\) && !stopped\) opening\.current = supabase\.rpc\("zella_inbox_mark_read"/);
+});
+
+test("Inbox: a call offers no escalation actions while stopped", () => {
+  const pane = between(src("BusinessInbox.jsx"), "function CallPane", "const FILTERS");
+  assert.match(pane, /\{!stopped && isOpenEscalation\(call\) && <EscalationControls /);
+});
+
+test("Receptionist page: no editor while stopped, with the reason", () => {
+  const page = between(src("BusinessPages.jsx"), "export function ReceptionistPage", "export { AutomationsPage }");
+  assert.match(page, /const stopped = useStopped\(\);/);
+  assert.match(page, /\{stopped \? <p className="ba-muted">\{PAYMENT_STOP_READ_ONLY\}<\/p> : <ReceptionistEditor /);
+});
