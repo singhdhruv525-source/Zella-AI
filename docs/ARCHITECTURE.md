@@ -2184,12 +2184,29 @@ flowchart TD
 |---|---|
 | REQ-MSG-40 | The AI may reply automatically by text and email to inbound replies, where the customer has consented and the business's rules allow it. It uses the existing conversation and the lead or appointment context. |
 | REQ-MSG-41 | STOP and other opt-out wording are honoured **immediately**, before any AI processing. |
-| REQ-MSG-42 | Exactly one reply per inbound message (dedupe key = inbound message ID); no reply loops (max AI replies per conversation per hour [D-32]). |
+| REQ-MSG-42 | Exactly one reply per inbound message (dedupe key = inbound message ID), so a reply never answers itself. No hourly cap on AI replies in a conversation (owner, 20 Dec 2026, D-32): the texts the business has (plan, packs, overage, checked by the message gate before every reply) are the only limit. |
 | REQ-MSG-43 | Booking changes go through the authorised booking backend; the AI describes a change as done only after the backend confirms it. |
 | REQ-MSG-44 | Complex, sensitive or uncertain conversations, and every message in regulated industries, are escalated to staff. |
 | REQ-MSG-45 | Staff can take over any conversation. AI replies then stay paused until a staff member explicitly hands control back. The current owner (AI or staff) is shown in the inbox. |
 | REQ-MSG-46 | If the customer gives a good time to call, the next call attempt is moved to that time, inside the calling window. |
 | REQ-MSG-47 | AI messaging usage and cost are metered per business (REQ-BIL-07). |
+
+**Two way AI texting, how it is built (D-313, D-314; `sql/zella_ai_texting.sql`, `n8n/workflows/zella-ai-text-replies.json`;
+built, not applied or deployed, behind `ai_texting_live` and `sms_live`).** Text only; email replies are not built. Who may
+have it follows the price list's `ai_texting` add-on (D-313: Apex included, Core and Nova $19 a month, Custom set business
+by business in its Custom plan). An inbound text from a business with it on becomes one item in its own queue,
+`ai_text_replies`, apart from reminders and other bulk texting (REQ-MSG-42), after STOP, START and HELP have gone through
+the carrier compliance path (REQ-MSG-41). A number that isn't a customer yet is saved as a new lead and answered (owner,
+16 Dec 2026, D-314). The queue wakes the n8n reply worker at once, the way every n8n worker is woken (the owner's rule:
+event based; a once a minute job is only the safety net), and texts waiting more than 5 minutes raise one platform alert.
+The database decides each text (`zella_ai_text_claim`: business active, consent, the team's ownership, regulated
+industry, message only, the plan, the hourly cap, the allowance, texting ready, both switches), the worker asks the AI
+with the call's facts and rules and at most one booking tool (`zella_ai_text_tool`, bound to the text's business and
+number, REQ-MSG-43, with the same checks as on calls, D-18: the name on the booking and its date to look one up, its
+confirmation code to move or cancel it, three wrong tries a day), and the database sends the reply through the same path as a typed inbox reply
+(`zella_ai_text_report`). The AI replies day and night, saying when the business is closed (D-314); it answers every text,
+and a keyword rule's own reply (CONFIRM, a new time, after hours) is left to it while it really answers, with the rule's
+action as information (D-314). Not built: REQ-MSG-46 (moving the next call attempt to a time the customer gives).
 
 ---
 
@@ -4360,7 +4377,6 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-30 | Draft expiry for abandoned Create Business drafts (default built: flag after 30 days, alert once, never delete automatically) | owner |
 | D-31 | Monitoring and pager provider | owner |
 | D-36 | Late-arrival minutes before staff are prompted to mark a no-show | owner |
-| D-32 | Limit on AI replies per conversation per hour | engineering |
 | D-33 | Default internal monthly AI budget per business and alert thresholds (75% / 90% proposed) | owner |
 | D-45 | ~~Fair-use review multiple~~ **Decided 4 Dec 2026:** 3 times the plan minutes two months in a row; the owner reviews and talks to the business; nothing is cut off automatically (REQ-BIL-25) | owner, closed |
 | D-46 | Yearly plans: any annual discount; rollover on downgrade (allowance reset decided: monthly). Probably answered: the price list v11 gives 2 months free a year (plans, 4 Dec 2026) and P7 sets downgrade rollover; owner to confirm closing it | owner |
