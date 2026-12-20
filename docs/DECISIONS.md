@@ -299,6 +299,10 @@ Not found (no record anywhere).
 | [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
 | [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
+| [D-319](#d-319) | 20 Dec 2026 | Decided (mock-up only, not built) | Self sign-up runs on the website and in the app together, with the same steps; changes PRODUCT §8.10, which said the app only | the self sign-up mock-up (`claude/self-signup-mockup`) |
+| [D-320](#d-320) | 20 Dec 2026 | Decided (mock-up only, not built) | Every self sign-up waits for a Zella Voice owner's approval on the admin dashboard; no number is bought and nothing goes live until it is approved; replaces the first number bought at once after payment and the ID check (REQ-LC-03, REQ-LC-10) | the self sign-up mock-up |
+| [D-321](#d-321) | 20 Dec 2026 | Decided (mock-up only, not built) | The photo ID check comes right after payment, on the setup checklist screen, before the owner's approval | the self sign-up mock-up |
+| [D-322](#d-322) | 20 Dec 2026 | Decided (mock-up only, not built) | "Transfer my current number" is offered at launch; the team does each transfer by hand, and the request shows as under review | the self sign-up mock-up |
 
 ## Each decision
 
@@ -1990,6 +1994,37 @@ in the CRM (not the Zella Voice owner from the admin dashboard). Owner's words o
 4. **Moving down to Core (#774, D-78).** A Nova, Apex or Custom business that moves down to Core (app only) keeps the
    web CRM page it has open; the CRM closes at the next page load, so nothing is lost mid task.
 _(16 Dec 2026; Decided; rules: BIL-1, TEN-5, NN-8; 1 and 2 built in #758, not applied; 3 and 4 recorded on the pull requests)_
+
+### D-319
+
+**Self sign-up on the website and in the app (owner, 20 Dec 2026, relayed by the PR session).** A business can sign
+itself up on the website and in the Zella Voice app, with the same steps in both: get ready (a demo workspace with a
+guided tour, made up data in the web app and the app only, `BIZ-9`), account, business, AI receptionist, phone,
+messaging and integrations, plan, review with a test call, payment with add ons, and the setup checklist. Changes
+PRODUCT §8.10, which said the app only. _(20 Dec 2026; Decided; mock-up only, not built)_
+
+### D-320
+
+**Every self sign-up waits for an owner's approval (owner, 20 Dec 2026).** A self signed-up business appears in the
+admin dashboard's New sign-ups list. A Zella Voice owner reviews it, chooses the business's AI setup and anything else
+needed, then approves, asks for changes or declines. No number is bought, forwarded or transferred and nothing goes
+live until it is approved; the business sees its welcome screen only after approval. Replaces "a self signed-up
+business's first number is bought at once after payment and the ID check, with no separate approval" (4 Dec 2026,
+REQ-LC-03 and REQ-LC-10). _(20 Dec 2026; Decided; mock-up only, not built)_
+
+### D-321
+
+**The photo ID check comes right after payment (owner, 20 Dec 2026).** The owner uploads a photo ID on the setup
+checklist screen right after paying, before the Zella Voice owner's approval. The team reviews it by hand (D-62).
+_(20 Dec 2026; Decided; mock-up only, not built)_
+
+### D-322
+
+**Transfer my current number at launch (owner, 20 Dec 2026).** The phone step offers four choices: a new number,
+keep the number and forward calls, transfer the number, and "I'm not sure, help me choose". Transfer is offered at
+launch; the team does each transfer by hand, and the request shows its status (submitted, under review, action
+needed, completed). Like every number, nothing starts until the sign-up is approved (D-320). _(20 Dec 2026; Decided;
+mock-up only, not built)_
 
 ## Needs a number or conflicts
 

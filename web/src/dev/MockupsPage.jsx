@@ -8,6 +8,8 @@
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
+//   /dev/mockups/su-*            self sign-up, steps 0 to 9 and the welcome screen (owner's flow, 20 Dec 2026), full page
+//   /dev/mockups/admin-signup*   the admin's New sign-ups list, the approval review and Ask for changes
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +31,8 @@ import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
+import { SuAccount, SuBusiness, SuChecklist, SuDemo, SuMessaging, SuPayment, SuPhone, SuPhoneStatus, SuPlan, SuReceptionist, SuReview, SuVoice, SuWelcome } from "./KitSelfSignup.jsx";
+import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
@@ -335,7 +339,18 @@ function Settings() {
 // The built Industries pages in the admin shell, for screenshots next to the mock-up: ?i=<slug>&t=<tab>
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
+// self sign-up: the customer's screens are full pages (no admin shell)
+const SIGNUP = {
+  "su-0-demo": SuDemo, "su-1-account": SuAccount, "su-2-business": SuBusiness, "su-3-receptionist": SuReceptionist, "su-3-voice": SuVoice,
+  "su-4-phone": SuPhone, "su-4-status": SuPhoneStatus, "su-5-messaging": SuMessaging, "su-6-plan": SuPlan, "su-7-review": SuReview,
+  "su-7-testcall": () => <SuReview calling />, "su-8-payment": SuPayment, "su-9-checklist": SuChecklist, "su-9-id": () => <SuChecklist id />,
+  "su-welcome": SuWelcome,
+};
+
 const PAGES = {
+  "admin-signups": { crumbs: ["Platform", "Businesses", "New signups"], body: AdminSignups, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-signup-review": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: AdminSignupReview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-signup-changes": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview changes />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "industries-v2": { crumbs: ["Platform", "Industries"], body: KitIndustriesList, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
@@ -361,6 +376,7 @@ const PAGES = {
 
 export default function MockupsPage() {
   const key = window.location.pathname.split("/")[3] || "overview";
+  if (SIGNUP[key]) { const Screen = SIGNUP[key]; return <Screen />; }
   const p = PAGES[key] ?? PAGES.overview;
   const Body = p.body;
   return (
