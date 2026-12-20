@@ -361,3 +361,4 @@ zella_envelope_reminders                 # 20 Dec 2026, migration log 2026122017
 zella_envelope_followup_texts            # 20 Dec 2026, migration log 20261220170942 (owner approved, D3)
 zella_reminder_retry_wait                # 20 Dec 2026, migration log 20261220171710 (owner approved)
 zella_reminder_unknown                   # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved)
+zella_payment_stop_writes                # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, #746)
