@@ -434,3 +434,27 @@ test("a CSS color-mix() formula is code", () => {
   assert.equal(check('const c = { a: "color-mix(in oklab, var(--primary) 65%, transparent)" };\nexport const A = () => <p style={{ color: c.a }}>Hi</p>;\n').code, 0);
   assert.equal(check('export const s = (i) => `color-mix(in oklab, var(--primary) ${25 + i}%, transparent)`;\n').code, 0);
 });
+
+// Owner decision D-317 (20 Dec 2026): an empty value shows one en dash on its own; a dash inside words is still found.
+test("a lone en dash for an empty value is allowed", () => {
+  assert.equal(check('export const EMPTY = "–";\n').code, 0);
+  assert.equal(check("export const E = '–';\n").code, 0);
+  assert.equal(check('export const A = ({ v }) => <td>{v ?? "–"}</td>;\n').code, 0);
+  assert.equal(check("export const B = () => <td>–</td>;\n").code, 0);
+  assert.equal(check("export const C = () => <td> – </td>;\n").code, 0);
+});
+
+test("an en dash inside a sentence, an em dash, or two dashes are still found", () => {
+  for (const src of [
+    'export const s = "Calls – all of them";\n',
+    "export const A = () => <p>Calls – all of them</p>;\n",
+    'export const s = "–";\nexport const t = "Paused – pay now";\n',
+    'export const s = "—";\n',
+    'export const s = "––";\n',
+    "export const A = () => <td>– –</td>;\n",
+  ]) {
+    const r = check(src);
+    assert.equal(r.code, 1, src);
+    assert.match(r.out, /long dash/);
+  }
+});

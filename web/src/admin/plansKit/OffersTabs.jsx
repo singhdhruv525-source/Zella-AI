@@ -273,10 +273,16 @@ function NewOfferForm({ taken, start, onCancel, onDone }) {
           )}
         </div>
         <div className="tw:grid tw:gap-2">
-          <Label>Money off</Label>
-          <RadioGroup value={f.kind} onValueChange={(k) => set({ kind: k, amount: "" })} className="tw:flex tw:flex-wrap tw:gap-4">
-            <Label className={`${TAP} tw:flex tw:items-center tw:gap-2 tw:font-normal`}><RadioGroupItem value="percent" /> A percent</Label>
-            <Label className={`${TAP} tw:flex tw:items-center tw:gap-2 tw:font-normal`}><RadioGroupItem value="fixed" /> A dollar amount</Label>
+          <Label id="no-kind-label">Money off</Label>
+          <RadioGroup aria-labelledby="no-kind-label" value={f.kind} onValueChange={(k) => set({ kind: k, amount: "" })} className="tw:flex tw:flex-wrap tw:gap-4">
+            <div className={`${TAP} tw:flex tw:items-center tw:gap-2`}>
+              <RadioGroupItem id="no-kind-percent" value="percent" />
+              <Label htmlFor="no-kind-percent" className="tw:font-normal">A percent</Label>
+            </div>
+            <div className={`${TAP} tw:flex tw:items-center tw:gap-2`}>
+              <RadioGroupItem id="no-kind-fixed" value="fixed" />
+              <Label htmlFor="no-kind-fixed" className="tw:font-normal">A dollar amount</Label>
+            </div>
           </RadioGroup>
         </div>
         <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2">

@@ -13,6 +13,7 @@
 //   flaky       the first load fails, a retry works
 //   returning   password and authenticator done, left on Check your details (Finish later)
 //   none        the signed in person owns no business waiting for setup
+//   core        the plan is app only (the server says WEB_CRM_NOT_IN_PLAN): You're all set shows the app words
 // Test hooks (fake only): approveIdentity(), rejectIdentity(note), adminChangeDone(section, note), confirmPayment().
 
 import { mountStandInCard } from "../billing/standinForm.js";
@@ -162,6 +163,7 @@ export function createFakeApi({ scenario = "", storage = null, delay = 120 } = {
     verifyMfa: async () => {},
 
     listBusinesses: () => db(() => ({ businesses: st.scenario === "none" ? [] : [{ business_id: BUSINESS, business_name: "Maple Street Salon", current_step: currentStep(), completed: Boolean(st.completed_at) }] })),
+    webCrm: async () => (st.scenario === "core" ? "app_only" : "open"),
     getState: (id) => db(() => {
       owner(id);
       st.loads += 1;

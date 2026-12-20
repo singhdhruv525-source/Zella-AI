@@ -308,8 +308,16 @@ export function ApprovalsTab({ isOwner, approvals, approvalsState, page, onPage,
   // a later page that came back empty (its last item was decided) goes back to the last page with items
   const pageBack = approvalsState === "ready" ? approvalsPageBack(approvals, page) : null;
   useEffect(() => { if (pageBack !== null) onPage(pageBack); }, [pageBack, onPage]);
+  // the approvers besides this owner, so their own request says to add one when there is none (waitingCards)
+  const [approvers, setApprovers] = useState(null);
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    let live = true;
+    callOwnerFunction("admins_list").then((a) => live && setApprovers(approverCount(approverRows(a)))).catch(() => live && setApprovers(null));
+    return () => { live = false; };
+  }, [isOwner]);
   if (approvalsState !== "ready") return <StateView state={approvalsState} title={approvalsState === "empty" ? "Approvals aren't on this server yet" : undefined} onRetry={onDecided} />;
-  const items = waitingCards(approvals, { isOwner });
+  const items = waitingCards(approvals, { isOwner, approvers: approvers ?? undefined });
   const size = Number.isSafeInteger(approvals.size) && approvals.size > 0 ? approvals.size : 25;
   const total = Number.isSafeInteger(approvals.total) ? approvals.total : items.length;
   async function decide(item, decision) {
