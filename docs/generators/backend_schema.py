@@ -47,6 +47,8 @@ GROUPS = [
         "zella_mfa_policy_gap_prior": "Previous row security and anon and authenticated grants of production's backup tables (with each table's oid), kept so the two step sign in fix's rollback restores them exactly; dropped by that rollback (server only, no tenant data).",
         "rate_limits": "Counters that slow down repeated requests per key and window.",
         "zella_db_small_fixes_record": "What the small database fixes migration changed (view settings and the like), kept for its exact rollback (server only, no tenant data).",
+        "zella_call_attempts_cap_backup": "Saved callback and automation values the 2 call attempts cap lowered or turned off, kept for its exact rollback (sql/zella_call_attempts_cap.sql; server only).",
+        "zella_call_attempts_cap_industry_backup": "Industry starting choices the 2 call attempts cap lowered, kept for its exact rollback (sql/zella_call_attempts_cap.sql; server only, platform data).",
         "zella_call_answered_record": "What the answered call definition (sql/zella_call_answered.sql) changed, kept for its exact rollback (server only, no tenant data).",
         "zella_call_answered_readers_record": "What the answered call readers migration (sql/zella_call_answered_readers.sql) changed, kept for its exact rollback (server only, no tenant data).",
         "zella_admin_no_caller_numbers_record": "What the admin phone number hiding migration (sql/zella_admin_no_caller_numbers.sql) changed, kept for its exact rollback (server only, no tenant data).",

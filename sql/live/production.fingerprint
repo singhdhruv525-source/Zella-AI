@@ -1,8 +1,8 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 20 Dec 2026 after group A (zella_plan_change_on_effect,
-# zella_owner_plan_change, zella_plan_limits_upgrade_now): 256 groups, 7,359 items; md5 of the lines below (each
-# followed by a newline) c607d9fd15be7b530d0ccfac6af05805, the same read only on production and on an isolated build
-# with the same files applied. It covers functions, columns, triggers, policies and indexes, not grants.
+# the first 8 characters of its hash. Captured 20 Dec 2026 after zella_call_attempts_cap (D1) and
+# zella_industry_owner_controls: 256 groups, 7,378 items; md5 of the lines below (each followed by a newline)
+# a3facd7712c134f9367028df1cb87a1b, the same read only on production and on an isolated build with the same files
+# applied. It covers functions, columns, triggers, policies and indexes, not grants.
 # Refresh it read only after every production apply, in the same pull request that appends to sql/MANIFEST.
 00 3dfc9a4b
 01 d6e830db
@@ -40,7 +40,7 @@
 21 32e56901
 22 25bf6aa1
 23 3ec0f196
-24 072d4fe7
+24 303313b8
 25 1a332a7c
 26 eb9122c1
 27 37a4f26e
@@ -72,10 +72,10 @@
 41 47db15f0
 42 6384fc4c
 43 c4f682fc
-44 55245261
-45 1c057e68
+44 88c98358
+45 1501069a
 46 2393a990
-47 4f681d1b
+47 eab7de4b
 48 13504fba
 49 ea0552c0
 4a 67d17594
@@ -126,7 +126,7 @@
 77 edd159f2
 78 7c820d0d
 79 c6de00d0
-7a 3f8c09a8
+7a d7311d3a
 7b 1d5e3808
 7c d4084b30
 7d 0ca8e51c
@@ -141,16 +141,16 @@
 86 82bdaf14
 87 f8b48711
 88 fe3ac591
-89 d83bc868
+89 3da23b1d
 8a 161581c7
 8b aad224ba
 8c 5dabee79
 8d a9fec49d
 8e d83a74cc
 8f da4880e7
-90 47553d52
+90 d21bace6
 91 dd283a4f
-92 0317c2d5
+92 6b59db2b
 93 e4078451
 94 22ecedc4
 95 afa15fa1
@@ -158,9 +158,9 @@
 97 640f0ab1
 98 0ddeb0bd
 99 ba0a549e
-9a a9374c72
+9a d33f715d
 9b a62b476d
-9c 3f5a0666
+9c f3ecf25e
 9d 06e3982f
 9e 6a374511
 9f fac80a52
@@ -169,7 +169,7 @@ a1 eb8d0a7c
 a2 ff357d37
 a3 3dea6ef8
 a4 280265e5
-a5 245473ba
+a5 151b46d7
 a6 185e1618
 a7 885d2108
 a8 3c35a832
@@ -183,7 +183,7 @@ af 44699eef
 b0 63363702
 b1 255a4bf6
 b2 2ce87362
-b3 a11da7c1
+b3 da96e98a
 b4 385fb4ec
 b5 9d054c37
 b6 6b3fdc03
@@ -201,8 +201,8 @@ c1 57484367
 c2 f3f61142
 c3 22ece6be
 c4 e55f360b
-c5 7ad9606e
-c6 f78f2928
+c5 773baf5c
+c6 aaf2cdb3
 c7 470e6a6b
 c8 b1cd3aca
 c9 64d0579c
@@ -222,7 +222,7 @@ d6 6d014ae5
 d7 c72ab219
 d8 95a17cf9
 d9 fa4021aa
-da 15e1d047
+da 1ade502b
 db 841f4000
 dc 79c5ec9a
 dd 9cae908f
@@ -233,8 +233,8 @@ e1 be5fc5ef
 e2 9fdeb0e7
 e3 338f1d08
 e4 be1510ac
-e5 6f468e21
-e6 2afe8842
+e5 45fe768e
+e6 8ee7df41
 e7 863a4c54
 e8 7a268d06
 e9 e8fd76e7
@@ -247,7 +247,7 @@ ef ba27ceab
 f0 c7af23cd
 f1 43a3c7fc
 f2 d5c2917d
-f3 96d757de
+f3 fda45bd5
 f4 91de4c83
 f5 b84b4b72
 f6 59430460
@@ -259,4 +259,4 @@ fb 6bda9141
 fc f2d8acd8
 fd bd0d7a58
 fe e8de0313
-ff 5bdbabec
+ff 8d5dcd2c
