@@ -40,8 +40,8 @@ import {
 const TONES = new Set(["success", "warning", "danger", "info", "neutral"]);
 const badge = (t) => (TONES.has(t) ? t : t === "good" ? "success" : t === "bad" ? "danger" : "neutral");
 
-// Change plan opens the setup wizard's Plan and pricing step; a business on Stripe gets the owner verified phone change (D-290)
-function PlanAction({ businessId, edit, hasPlan, zone, choose = null }) {
+// The plan box's action: a business on Stripe gets the owner verified phone change (D-290); before that, words only
+function PlanAction({ businessId, hasPlan, zone }) {
   const [info, setInfo] = useState(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -59,10 +59,10 @@ function PlanAction({ businessId, edit, hasPlan, zone, choose = null }) {
     return <span className="tw:text-sm tw:text-muted-foreground">Plan details didn&apos;t load. <Button type="button" variant="link" size="sm" className="tw:h-auto tw:px-0" onClick={() => { setInfo(null); setAttempt((n) => n + 1); }}>Try again</Button></span>;
   }
   if (view.kind === "stripe") return <PlanChangeAction businessId={businessId} zone={zone} />;
-  if (view.kind !== "edit") return null;
-  // before setup is finished, edit() offers nothing (setup resumes in order); the plan step opens itself
-  return edit("plan", hasPlan ? "Change plan" : "Choose a plan", true)
-    ?? (choose ? <Button type="button" variant="outline" size="sm" onClick={choose}>{hasPlan ? "Change plan" : "Choose a plan"}</Button> : null);
+  // D-290 (owner, 20 Dec 2026): only the business owner changes the plan, in their CRM or by phone (the owner calls
+  // Zella Voice, is verified by a code and pays on their own page). Before a subscription the plan is chosen in setup
+  // (Continue or Edit setup in the header); this tab offers no admin plan change.
+  return view.kind === "setup" ? <span className="tw:text-sm tw:text-muted-foreground">{hasPlan ? "Chosen in setup." : "Chosen in setup, before go live."} Once the owner pays, only the owner changes it, in their CRM or by phone.</span> : null;
 }
 
 // phones: the sections below the band and Needs attention are collapsible (MA5)
@@ -138,19 +138,17 @@ const REFUSED = { NOT_ALLOWED: "Only billing admins and the two Zella Voice owne
   REASON_REQUIRED: "Give a short reason (at least 3 characters).", NOT_FOUND: "That document wasn't found." };
 const refusedWords = (e) => `${REFUSED[String(e?.message ?? "").trim()] ?? "That didn't work."} Nothing changed.`;
 
-export default function BillingTab({ data, b, businessId, can, load, edit = () => null, setupDone, canManage, isCancelled, onOpenSetup }) {
+export default function BillingTab({ data, b, businessId, can, load }) {
   const narrow = useNarrow();
   const zone = data?.business?.timezone ?? null;
   const viewer = Boolean(can?.("billing.view"));
   const manager = Boolean(can?.("billing.manage"));
   if (!viewer) return <Section flush title="Billing"><EmptyBlock icon="lock" title="Billing is shown to admins who can see billing.">Ask a Zella Voice owner if you need it.</EmptyBlock></Section>;
-  return <BillingPage businessId={businessId} refresh={data} zone={zone} manager={manager} can={can} load={load} edit={edit} narrow={narrow}
-    afterLive={wentLive(b ?? data?.business)}
-    // before setup is finished the plan is chosen in the setup's plan step itself (as Verification's Upload opens its step)
-    choosePlan={canManage && !isCancelled && !(b ?? data?.business)?.suspended_at && !setupDone ? () => onOpenSetup?.(businessId, "plan") : null} />;
+  return <BillingPage businessId={businessId} refresh={data} zone={zone} manager={manager} can={can} load={load} narrow={narrow}
+    afterLive={wentLive(b ?? data?.business)} />;
 }
 
-function BillingPage({ businessId, refresh, zone, manager, can, load, edit, narrow, afterLive, choosePlan }) {
+function BillingPage({ businessId, refresh, zone, manager, can, load, narrow, afterLive }) {
   // refresh: each business_detail answer, so the header's Refresh reads the bill again too
   // the first page of each extras list comes with the bill; Extras asks for the next pages by offset (SCL-1)
   const bill = useLoad(() => rpc("zella_admin_business_billing", { p_business_id: businessId, p_limit: 20, p_offset: 0 }), [businessId, refresh]);
@@ -174,7 +172,7 @@ function BillingPage({ businessId, refresh, zone, manager, can, load, edit, narr
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
       <Standing bill={bill} next={next} ov={ov} zone={zone} businessId={businessId} paymentsOff={paymentsOff}
-        action={manager && <PlanAction key={businessId} businessId={businessId} edit={edit} hasPlan={hasPlan} zone={zone} choose={choosePlan} />} />
+        action={manager && <PlanAction key={businessId} businessId={businessId} hasPlan={hasPlan} zone={zone} />} />
       <Attention bill={bill} failed={failed} open={open} disputes={disputes} zone={zone} paymentsOff={paymentsOff} manager={manager} businessId={businessId} onDecide={setDeciding} afterLive={afterLive} />
       <Payments businessId={businessId} zone={zone} narrow={narrow} />
       <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-2 tw:[&>*]:min-w-0">

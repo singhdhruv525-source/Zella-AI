@@ -80,14 +80,17 @@ export function headerView(data, can = {}) {
 // that have one. A hint is said in the tab's accessible name ("People, No owner") and shown as a dot. counts:
 // { [slug]: number } from sectionKit.js tabCounts (only what business_detail sent); a count shows as the tab's count
 // badge and is said in its name ("Calls, 128 in all"). A tab without one has no count key at all.
+// divider: true on the first tab of each group after the first (a thin line between the groups, as the owner-approved
+// mock-up of 20 Dec 2026); the group names themselves are not shown.
 export function tabRow(tabs, hints = {}, tones = {}, counts = {}) {
-  return groupedTabs(tabs).flatMap((g) => g.tabs).map((t) => {
+  return groupedTabs(tabs).flatMap((g, gi) => g.tabs.map((t, ti) => ({ t, divider: gi > 0 && ti === 0 }))).map(({ t, divider }) => {
     const hint = hints[t.slug] || undefined;
     const tone = tones[t.slug];
     const n = counts?.[t.slug];
     const has = typeof n === "number" && Number.isFinite(n);
     const said = [has ? countWords(t.slug, n) : "", hint].filter(Boolean).join(", ");
     const row = { slug: t.slug, label: t.label, hint, name: tabName(t.label, said || undefined), dot: hint ? (tone === "quiet" || tone === "danger" ? tone : "warning") : null };
-    return has ? { ...row, count: formatCount(n) } : row;
+    const out = has ? { ...row, count: formatCount(n) } : row;
+    return divider ? { ...out, divider: true } : out;
   });
 }

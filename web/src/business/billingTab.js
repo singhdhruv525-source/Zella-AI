@@ -255,7 +255,8 @@ export function planInfoView(info) {
   if (info.unavailable) return { kind: "unavailable" };
   if (info.denied) return { kind: "hidden" };
   if (info.stripe_managed === true) return { kind: "stripe" };
-  if (info.stripe_managed === false && info.can_edit === true) return { kind: "edit" };
+  // owner, 20 Dec 2026 (D-290): no admin plan change from this tab; before a subscription the plan is part of setup
+  if (info.stripe_managed === false && info.can_edit === true) return { kind: "setup" };
   return { kind: "hidden" };
 }
 
