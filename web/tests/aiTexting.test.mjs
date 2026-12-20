@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { blockedLine, canSwitchOn, canUseSwitch, draftFrom, textingInput, textingTag, waitingFor } from "../src/wizard/aiTexting.js";
 
-const base = { offer: "included", enabled: false, bookingsByText: true, maxRepliesPerHour: 3, regulated: false, platformLive: false, textingReady: { registrationApproved: false, numberActive: false } };
+const base = { offer: "included", enabled: false, bookingsByText: true, regulated: false, platformLive: false, textingReady: { registrationApproved: false, numberActive: false } };
 
 test("the badge: included, the add-on's price on the plan, added on, or not offered", () => {
   assert.deepEqual(textingTag(base, "Apex"), { tone: "success", text: "Included in Apex" });
@@ -41,11 +41,12 @@ test("the save sends only the three fields, only when something changed, and nev
   assert.equal(textingInput(base, draftFrom(base)), null);
   assert.equal(textingInput(null, { enabled: true }), null);
   const live = { ...base, platformLive: true };
-  assert.deepEqual(textingInput(live, { ...draftFrom(live), enabled: true, extra: 1 }), { enabled: true, bookingsByText: true, maxRepliesPerHour: 3 });
+  assert.deepEqual(textingInput(live, { ...draftFrom(live), enabled: true, extra: 1 }), { enabled: true, bookingsByText: true });
   const core = { ...base, offer: "addon", addonActive: false };
   assert.equal(textingInput(core, { ...draftFrom(core), enabled: true }), null);
-  assert.deepEqual(draftFrom({}), { enabled: false, bookingsByText: true, maxRepliesPerHour: 3 });
-  assert.equal(draftFrom({ maxRepliesPerHour: 9 }).maxRepliesPerHour, 3);
+  assert.deepEqual(draftFrom({}), { enabled: false, bookingsByText: true });
+  // no hourly reply limit (owner, 20 Dec 2026, D-32): never in the draft or the save, even if an old answer has it
+  assert.equal("maxRepliesPerHour" in draftFrom({ maxRepliesPerHour: 3 }), false);
 });
 
 // CodeAnt on #846 (CreateBusinessWizard.jsx:579): a retry that saves clears the earlier refusal too, so the card never
@@ -63,10 +64,17 @@ test("not live: it can't be switched on or saved on; a setting already on can be
   assert.equal(textingInput(base, { ...draftFrom(base), enabled: true }), null);
   const on = { ...base, enabled: true };
   assert.equal(canUseSwitch(on, draftFrom(on)), true);
-  assert.deepEqual(textingInput(on, { ...draftFrom(on), enabled: false }), { enabled: false, bookingsByText: true, maxRepliesPerHour: 3 });
+  assert.deepEqual(textingInput(on, { ...draftFrom(on), enabled: false }), { enabled: false, bookingsByText: true });
   // left on, nothing changes and nothing is sent
   assert.equal(textingInput(on, draftFrom(on)), null);
   const card = readFileSync(new URL("../src/wizard/AiTextingCard.jsx", import.meta.url), "utf8");
   assert.match(card, /disabled=\{!canUseSwitch\(info, value\)\}/);
   assert.match(card, /set\(\{ enabled: on && \(usable \|\| info\.enabled === true\) \}\)/);
+});
+
+test("the AI texting card has no hourly reply limit (owner, 20 Dec 2026, D-32)", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["../src/wizard/AiTextingCard.jsx", "../src/dev/KitAutomationsStep.jsx"]) {
+    assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /replies an hour/, f);
+  }
 });

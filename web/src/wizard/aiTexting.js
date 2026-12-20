@@ -4,8 +4,8 @@
 // the two way texting session); nothing here decides the plan or the price. Pure, so it is tested without a browser.
 import { dollars } from "./automationPlan.js";
 
-export const MAX_REPLIES = [1, 2, 3, 4, 5];
-const FIELDS = ["enabled", "bookingsByText", "maxRepliesPerHour"];
+// no hourly reply limit (owner, 20 Dec 2026, D-32): the texts the business has are the only limit
+const FIELDS = ["enabled", "bookingsByText"];
 
 // the badge next to the title: included, the add-on's price on this plan, or not offered
 export function textingTag(info, planName) {
@@ -62,11 +62,10 @@ export function draftFrom(info) {
   return {
     enabled: info?.enabled === true,
     bookingsByText: info?.bookingsByText !== false,
-    maxRepliesPerHour: MAX_REPLIES.includes(info?.maxRepliesPerHour) ? info.maxRepliesPerHour : 3,
   };
 }
 
-// what the save sends: only the three fields the save accepts (unknown keys are refused), or null when nothing changed
+// what the save sends: only the two fields the save accepts (unknown keys are refused), or null when nothing changed
 export function textingInput(info, draft) {
   if (!info || !draft) return null;
   const saved = draftFrom(info);
