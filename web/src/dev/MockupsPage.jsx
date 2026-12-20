@@ -30,6 +30,8 @@ import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
+import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
+import ModulesKit from "../admin/industries/ModulesKit.jsx";
 import { KitIndustriesList, KitIndustryAi, KitIndustryHealthcare, KitIndustryLaunch, KitIndustryModules, KitIndustryPlumbing, KitIndustryWords, KitModulesPage } from "./KitIndustriesV2.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
@@ -330,6 +332,9 @@ function Settings() {
   );
 }
 
+// The built Industries pages in the admin shell, for screenshots next to the mock-up: ?i=<slug>&t=<tab>
+const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
+
 const PAGES = {
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
@@ -340,6 +345,8 @@ const PAGES = {
   "industry-v2-words": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryWords, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-ai": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustryAi, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-modules": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryModules, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "industries-built": { crumbs: ["Platform", "Industries"], body: IndustriesBuilt, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "modules-built": { crumbs: ["Platform", "Industries", "Modules & features"], body: ModulesKit, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "modules-v2": { crumbs: ["Platform", "Industries", "Modules & features"], body: KitModulesPage, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-team": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitTeamStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
