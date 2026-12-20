@@ -3441,7 +3441,7 @@ Each item links to its source, and the timeline is filterable by type.
 | REQ-ADM-10 | Outgoing call attempts (cross-business) | spot carrier rejections and anomalies | ops |
 | REQ-ADM-11 | Failed messages | cross-business failures | `comms.manage` |
 | REQ-ADM-12 | Spam & abuse | incidents, global rules | `security.*` |
-| REQ-ADM-13 | Support | tickets (categories from a fixed list, checked by the edge function and the database; a reply waits 10 seconds with Undo), audited read only access to a business from an open ticket (transcripts and customer contact details, never recordings; 2 hours, a reason, two step sign in, the owners emailed; `zella_support_access_*` called as the signed in admin) | `support.manage` |
+| REQ-ADM-13 | Support | tickets (categories from a fixed list, checked by the edge function and the database; a reply waits 10 seconds with Undo), audited read only access to a business from an open ticket (transcripts and customer contact details with phone numbers masked to their last 4 digits, never recordings; 2 hours, a reason, two step sign in, the owners emailed; `zella_support_access_*` called as the signed in admin) | `support.manage` |
 | REQ-ADM-14 | Audit logs | every privileged action; filters (business, action, person, dates, record) with a (created_at, id) cursor; CSV export of at most 10,000 entries, itself audited (`audit.exported`) | `audit.view`; export also needs the owner or super admin role |
 | REQ-ADM-15 | Monitoring & incidents | alerts, status page incidents | ops |
 | REQ-ADM-16 | Platform settings & kill switches | live switches per channel, per business override, maintenance mode | Zella Voice owner |

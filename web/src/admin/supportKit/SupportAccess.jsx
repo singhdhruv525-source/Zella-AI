@@ -1,7 +1,8 @@
 // Support access from a ticket (owner, 20 Dec 2026): read only, for 2 hours, for this ticket's business. Call transcripts
 // and customer contact details only; recordings are never opened this way. A reason of 10 to 300 characters and the
 // admin's two step sign in; the business's owners are emailed, every view is recorded, and they can end it
-// (sql/zella_support_access.sql). What the page shows is exactly what zella_support_access_read returns, 50 at a time.
+// (sql/zella_support_access.sql). What the page shows is exactly what zella_support_access_read returns, 50 at a time;
+// a customer's phone number comes masked to its last 4 digits (sql/zella_support_access_mask.sql, owner 20 Dec 2026).
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Icon } from "@/Icon";
 import { formatInstant, viewerZone } from "../../lib/time.js";
-import { formatPhone } from "../../lib/format.js";
 import { ACCESS_AREAS, ACCESS_PAGE, TAP, accessRefusal, areaText, grantOpen, reasonProblem } from "./supportWords.js";
 import { closeAccess, openAccess, readAccess } from "./io.js";
 
@@ -174,10 +174,11 @@ function AccessViewer({ grant, onEnded }) {
                 <TableBody>{rows.map((r, i) => (
                   <TableRow key={r.customer_id ?? i}>
                     <TableCell className="tw:whitespace-normal">{r.name || "No name"}</TableCell>
-                    <TableCell>{r.phone ? formatPhone(r.phone) : "None"}</TableCell>
+                    <TableCell>{r.phone || "None"}</TableCell>
                     <TableCell className="tw:whitespace-normal tw:break-all">{r.email || "None"}</TableCell>
                   </TableRow>))}</TableBody>
               </Table>
+              <p className="tw:m-0 tw:mt-2 tw:text-xs tw:text-muted-foreground">Phone numbers show only their last 4 digits.</p>
             </div>
           )}
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">

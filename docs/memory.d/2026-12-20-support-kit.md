@@ -14,4 +14,9 @@
   because a NOT VALID check would still block every later change to that ticket. Production has no tickets.
   (3) A reply waits 10 seconds with Undo in the app's store of waiting changes: leaving the page keeps the Undo and
   never sends early; closing the tab sends it with a keepalive request; Undo or a failed send puts the words back.
+- Owner, 20 Dec 2026, "Mask numbers there too": even inside an open grant a customer's phone shows only its last 4
+  digits. Enforced in the database: `sql/zella_support_access_mask.sql` (key 202612201810, built, not applied) makes
+  `zella_support_access_read` return the phone through `zella_admin_mask` (md5 `5cbb085c…` to `779b9cf0…`, the old one
+  archived, exact rollback, `tests/support_access_mask/run.sh`). The page shows the number as returned. Until the file is
+  applied, production still returns full numbers inside a grant. Call transcripts are free text and are not masked by it.
 - Follow up: dead `.st-*` rules remain in `OwnerPages.css`, `components.css`, `admin-polish.css`, `phone-nav.css`.
