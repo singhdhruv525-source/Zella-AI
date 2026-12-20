@@ -156,3 +156,26 @@ test("the health banner never says clear when a check failed or is missing", () 
   assert.equal(healthSummary({ ...ok, data: { ...ok.data, health: { ...ok.data.health, urgentTickets: 2 } } }, { status: "ok" }, jobs).text, "2 issues found");
   assert.equal(healthSummary({ status: "loading" }, { status: "ok" }, jobs), null);
 });
+
+// CodeAnt on #876 (4993140242): an automation read still loading never lets the banner say clear
+test("the health banner waits for the automation check", () => {
+  const ok = { status: "ok", data: { health: { failedSetups: 0, failedInvites: 0, brokenIntegrations: 0, urgentTickets: 0 }, configuration: [] } };
+  const jobs = { loading: false, error: "", data: { failed_24h: { workflows: 0, events: 0 }, alerts: [] } };
+  assert.equal(healthSummary(ok, { status: "loading" }, jobs), null);
+  assert.notEqual(healthSummary(ok, {}, jobs)?.state, "clear");
+  assert.notEqual(healthSummary(ok, undefined, jobs)?.state, "clear");
+});
+
+// CodeAnt on #876 (4993138785): a clickable row shows where focus is and opens on Space as well as Enter
+test("clickable table rows: a visible focus ring, Enter and Space", () => {
+  const kit = readFileSync(new URL("../src/admin/opsKit/kit.jsx", import.meta.url), "utf8");
+  assert.match(kit, /tw:focus-visible:outline-2 tw:focus-visible:outline-\[var\(--zella-primary\)\]/);
+  assert.match(kit, /if \(e\.key === "Enter" \|\| e\.key === " "\) \{ e\.preventDefault\(\); onRow\(r\); \}/);
+});
+
+// CodeAnt on #876 (4993139838): Pause all doesn't promise Resume all brings back one that was changed since
+test("Pause all says Resume all skips an automation changed since", () => {
+  const s = readFileSync(new URL("../src/admin/opsKit/AutomationsTab.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(s, /Resume all brings back exactly these/);
+  assert.match(s, /Resume all brings these back, except any that someone changes in the meantime/);
+});

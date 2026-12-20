@@ -108,7 +108,7 @@ export function Pager({ total, offset = 0, onChange, pageSize = PAGE }) {
   );
 }
 
-// columns: [header, (row) => cell, align]; onRow opens the row (keyboard: Enter)
+// columns: [header, (row) => cell, align]; onRow opens the row (keyboard: Enter or Space, with a visible focus ring)
 export function DataTable({ columns, rows, empty, onRow, loading, error, rowKey = (r) => r.id }) {
   if (error) return <Muted role="status">Results are unavailable. Try again.</Muted>;
   if (loading) return <Muted role="status">Loading</Muted>;
@@ -119,8 +119,8 @@ export function DataTable({ columns, rows, empty, onRow, loading, error, rowKey 
         <TableHeader><TableRow>{columns.map(([h, , align], i) => <TableHead key={i} className={align === "num" ? "tw:text-right" : ""}>{h}</TableHead>)}</TableRow></TableHeader>
         <TableBody>
           {rows.map((r) => (
-            <TableRow key={rowKey(r)} className={onRow ? "tw:cursor-pointer" : undefined} onClick={onRow ? () => onRow(r) : undefined}
-              tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? (e) => { if (e.key === "Enter") onRow(r); } : undefined}>
+            <TableRow key={rowKey(r)} className={onRow ? "tw:cursor-pointer tw:focus-visible:outline-2 tw:focus-visible:outline-[var(--zella-primary)] tw:focus-visible:-outline-offset-2" : undefined} onClick={onRow ? () => onRow(r) : undefined}
+              tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onRow(r); } } : undefined}>
               {columns.map(([, cell, align], i) => <TableCell key={i} className={`tw:whitespace-normal ${align === "num" ? "tw:text-right" : ""}`}>{cell(r)}</TableCell>)}
             </TableRow>
           ))}

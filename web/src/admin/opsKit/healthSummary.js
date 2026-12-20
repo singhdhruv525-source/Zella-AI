@@ -4,7 +4,8 @@ import { isCount } from "../loadStatus.js";
 // The banner: issues, incomplete, failed or nothing found, always scoped to the checks that ran.
 // jobs: the scheduler health reader (useLoad); a failed or missing answer keeps the banner from saying "clear".
 export function healthSummary(r, automation, jobs) {
-  if (r.status === "loading" || (jobs?.loading && !jobs.data)) return null;
+  // every check waits for its answer: the automation read too, so a slow one never lets it say clear
+  if (r.status === "loading" || automation?.status === "loading" || (jobs?.loading && !jobs.data)) return null;
   if (r.status === "failed") return { tone: "warn", state: "failed", text: "Health check failed: no results, so nothing here is confirmed healthy." };
   const h = r.data?.health ?? {};
   const counts = [h.failedSetups, h.failedInvites, h.brokenIntegrations, h.urgentTickets];
@@ -18,6 +19,6 @@ export function healthSummary(r, automation, jobs) {
   const notes = [missing ? `${missing} required ${missing === 1 ? "setting" : "settings"} missing` : "", scheduler ? `${scheduler} from the scheduler` : ""].filter(Boolean).join(", ");
   if (issues) return { tone: "warn", state: "issues", text: `${issues} ${issues === 1 ? "issue" : "issues"} found${notes ? ` (${notes})` : ""}` };
   const jobsRead = jobs ? !jobs.loading && !jobs.error && jobs.data && typeof jobs.data === "object" && !jobs.data.missing : true;
-  if (!complete || automation.status === "failed" || !jobsRead) return { tone: "warn", state: "incomplete", text: "Checks incomplete: no issues in the checks that ran, but some results are missing." };
+  if (!complete || automation?.status !== "ok" || !jobsRead) return { tone: "warn", state: "incomplete", text: "Checks incomplete: no issues in the checks that ran, but some results are missing." };
   return { tone: "ok", state: "clear", text: "No issues found in the checks below" };
 }

@@ -30,6 +30,7 @@ as() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_o
   set local role authenticated; $2; commit;" 2>&1 | grep -v '^{"sub"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
 uuid_re='^[0-9a-f-]{36}$'
 # read only: every action refused
+N0=$(q "select count(*) from public.platform_incidents")
 [ "$(as 3 "select public.zella_open_incident('Fake outage title', 'Fake detail')")" = NOT_ALLOWED ] && ok "read only can't open an incident" || bad "read only open"
 [ "$(as 3 "select public.zella_open_incident_checked('Fake outage title', 'Fake detail', false)")" = NOT_ALLOWED ] && ok "read only can't open one through the checked open" || bad "read only open checked"
 I=$(as 2 "select public.zella_open_incident('Fake outage title', 'Fake detail')")
@@ -38,7 +39,11 @@ I=$(as 2 "select public.zella_open_incident('Fake outage title', 'Fake detail')"
 [ "$(as 3 "select public.zella_incident_post_update('$I', 'Fake update text here', false, null)")" = NOT_ALLOWED ] && ok "read only can't post an update" || bad "read only update"
 [ "$(as 3 "select public.zella_set_incident_public('$I', true, 'Fake public message long enough', 'phone')")" = NOT_ALLOWED ] && ok "read only can't show it to every business" || bad "read only public"
 [ "$(as 3 "select public.zella_resolve_incident('$I', 'Fake note')")" = NOT_ALLOWED ] && ok "read only can't resolve it" || bad "read only resolve"
-[ "$(q "select concat_ws('|', status, is_public) from public.platform_incidents where id = '$I'")" = "open|f" ] && ok "the refusals changed nothing" || bad "refusals wrote"
+# every refused action left no trace: no other incident, the same title, detail, status and visibility, and no update
+[ "$(q "select concat_ws('|', status, is_public, title, detail) from public.platform_incidents where id = '$I'")" = "open|f|Fake outage title|Fake detail" ] \
+  && [ "$(q "select count(*) from public.platform_incidents")" = "$((N0 + 1))" ] \
+  && [ "$(q "select count(*) from public.platform_incident_updates where incident_id = '$I'")" = 0 ] \
+  && ok "the refusals changed nothing (no incident opened, no edit, no update)" || bad "refusals wrote: $(q "select concat_ws('|', status, is_public, title, detail) from public.platform_incidents where id = '$I'") $(q "select count(*) from public.platform_incidents")/$((N0 + 1)) $(q "select count(*) from public.platform_incident_updates where incident_id = '$I'")"
 # support and the owner: allowed
 [ "$(as 2 "select 'shown' from (select public.zella_set_incident_public('$I', true, 'Fake public message long enough', 'phone')) x")" = shown ] && ok "support shows it to every business" || bad "support public: $(as 2 "select public.zella_set_incident_public('$I', true, 'Fake public message long enough', 'phone')")"
 [ "$(as 1 "select 'resolved' from (select public.zella_resolve_incident('$I', 'Fake note')) x")" = resolved ] && ok "a Zella Voice owner resolves it" || bad "owner resolve: $(as 1 "select public.zella_resolve_incident('$I', 'Fake note')")"

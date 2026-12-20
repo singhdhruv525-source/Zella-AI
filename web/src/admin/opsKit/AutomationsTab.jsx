@@ -83,7 +83,7 @@ function Directory({ me, options, say, onOpenBusiness }) {
       {all === "pause" && (
         <ReasonDialog title={`Pause every automation for ${businessName}?`} danger confirmLabel="Pause all" onClose={() => setAll(null)}
           onConfirm={async (reason) => { const r = await rpc("zella_admin_business_automations_pause", { p_business_id: f.business, p_reason: reason }); say(`${r.paused} automation${r.paused === 1 ? "" : "s"} paused.`); list.reload(); }}>
-          <p className="tw:m-0">Every active automation for this business stops sending reminders and follow ups. Nothing for other businesses changes. Resume all brings back exactly these, or each one can be resumed separately.</p>
+          <p className="tw:m-0">Every active automation for this business stops sending reminders and follow ups. Nothing for other businesses changes. Resume all brings these back, except any that someone changes in the meantime; each one can also be resumed separately.</p>
         </ReasonDialog>
       )}
       {all === "resume" && (
