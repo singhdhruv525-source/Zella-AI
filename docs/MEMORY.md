@@ -1053,12 +1053,13 @@ most often needed:
 - **Nova gets the web CRM (owner, 10 Dec 2026, reconfirmed 15 Dec 2026, D-278):** Nova, Apex and Custom get the web CRM and the app; only Core is
   app only. This replaces the D-77 rule below for Nova. The gate is built, not applied (D-307, option 3): the server decides it and the web
   client refuses Core; the server does not yet enforce it on other clients, so production is unchanged.
-- **Web CRM by plan (owner, 4 Dec 2026; closes D-77):** the web CRM dashboard is only for Apex and Custom businesses,
-  which can also use the app; Core and Nova are app only and are blocked from the web CRM by the server and the
-  database, not just hidden (`UX-3`, `NN-6`). On a computer the invite link finishes setup on the web, then Apex and
-  Custom land on the web dashboard and Core and Nova are pointed to the app. Build follow-up: a plan capability (for
-  example `web_crm`) checked on the server. Open: when web access ends on a downgrade (D-78; since D-278 on 10 Dec
-  2026, a downgrade to Core, as Nova keeps the web CRM); data stays.
+- **Web CRM by plan (owner, 4 Dec 2026; closes D-77; history, replaced by the entry above):** as first decided, the web
+  CRM dashboard was only for Apex and Custom, with Core and Nova app only. Since D-278 (10 Dec 2026) Nova has the web CRM
+  too, and the server block is not built yet: it comes with the app (D-307 option 2, D-316); today the server decides and
+  the web client refuses Core (`UX-3`, `NN-6`). On a computer the invite link finishes setup on the web, then Nova, Apex
+  and Custom land on the web dashboard and Core is pointed to the app. On a downgrade to Core the web CRM closes at the
+  next page load once the Core version takes effect (D-78, decided by D-315 point 4); what the business is told before
+  then is still open; data stays.
 - **D-79, who approves (owner, 4 Dec 2026):** Custom prices, plan-fee discounts and turning on a trial are approved
   by an approver: either of the two Zella Voice owners or an admin an owner chose (`approvals.decide`; trials also need
   `billing.manage`), never for their own request. Both owners are approvers (D-80); the built code recognises the partner
