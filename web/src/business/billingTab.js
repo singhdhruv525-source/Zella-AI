@@ -7,12 +7,14 @@ import { adminRequestView, usdCents, whoMayAct, zonedText, canDecide } from "../
 import { INVOICE_STATUS } from "../admin/billingRecords.js";
 import { humanize } from "../copy/labels.js";
 import { actionLabel } from "../copy/auditActions.js";
+import { tierLabel } from "../lib/tiers.js";
 
 export const SECTION_ERROR = "This part didn't load. Nothing changed.";
 
 const num = (n) => Number(n ?? 0).toLocaleString("en-US");
 const safeUrl = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : null);
-const tierName = (t) => (t ? humanize(t) : "");
+// plan names come from the one list (lib/tiers.js tierLabel), never written here (BIZ-7)
+const tierName = (t) => tierLabel(t);
 const plural = (n, one, many = `${one}s`) => `${n} ${Number(n) === 1 ? one : many}`;
 
 // ---------- the standing band (BIL-6 words, AA37): the server's word, never derived here ----------
@@ -253,7 +255,8 @@ export function planInfoView(info) {
   if (info.unavailable) return { kind: "unavailable" };
   if (info.denied) return { kind: "hidden" };
   if (info.stripe_managed === true) return { kind: "stripe" };
-  if (info.stripe_managed === false && info.can_edit === true) return { kind: "edit" };
+  // owner, 20 Dec 2026 (D-290): no admin plan change from this tab; before a subscription the plan is part of setup
+  if (info.stripe_managed === false && info.can_edit === true) return { kind: "setup" };
   return { kind: "hidden" };
 }
 

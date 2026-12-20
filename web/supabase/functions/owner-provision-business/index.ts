@@ -2116,16 +2116,27 @@ async function integrationsOverview(admin: SupabaseClient) {
 const TICKET_STATUSES = ["open", "in_progress", "resolved", "closed"] as const;
 const TICKET_PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 
+// tickets_list's filters, checked: status, one business, and one ticket (the business page's ticket panel reads only its
+// own ticket, never all of a business's; CodeAnt on #816)
+export function ticketListFilters(fields: Json): [string, string][] {
+  const out: [string, string][] = [];
+  const status = text(fields.status, 20);
+  if (status) out.push(["status", oneOf(status, TICKET_STATUSES, "open")]);
+  const businessId = text(fields.businessId, 64);
+  if (businessId) out.push(["business_id", requireId(businessId, "business")]);
+  const ticketId = text(fields.ticketId, 64);
+  if (ticketId) out.push(["id", requireId(ticketId, "ticket")]);
+  return out;
+}
+
 async function ticketsList(admin: SupabaseClient, fields: Json = {}) {
+  const filters = ticketListFilters(fields);
   // OPS-27: filtered on the server (status, business); OPS-25: first_response_at once sql/zella_support_replies.sql is
   // applied (before that the column is missing and the list reads as before).
   const cols = "id, business_id, subject, description, category, priority, status, assigned_to, created_by, metadata, created_at, updated_at, resolved_at";
   const listQuery = (withFirst: boolean) => {
     let q = admin.from("support_tickets").select(withFirst ? `${cols}, first_response_at` : cols).order("created_at", { ascending: false }).limit(500);
-    const status = text(fields.status, 20);
-    if (status) q = q.eq("status", oneOf(status, TICKET_STATUSES, "open"));
-    const businessId = text(fields.businessId, 64);
-    if (businessId) q = q.eq("business_id", requireId(businessId, "business"));
+    for (const [column, value] of filters) q = q.eq(column, value);
     return q;
   };
   let ticketsResult = await listQuery(true);

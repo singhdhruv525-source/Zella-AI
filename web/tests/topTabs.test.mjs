@@ -174,7 +174,9 @@ test("Settings: the admin's categories as tabs and its pages as a second row; th
 
 test("the screens that already had top tabs use the same pills", () => {
   assert.match(src("admin/adminOps.jsx"), /<PillTabs label=\{label\} idPrefix=\{id\} controls=\{null\}/);
-  assert.match(src("SecurityAbuse.jsx"), /<PillTabs label="Security and abuse sections"/);
+  // Security and abuse moved to the owner's UI Kit (owner approved mock-up, 20 Dec 2026): one row of kit tabs
+  assert.match(src("SecurityAbuse.jsx"), /<TabRow label="Security and abuse sections"/);
+  assert.match(src("admin/secaudit/parts.jsx"), /role="tablist"/);
   assert.doesNotMatch(src("SecurityAbuse.jsx"), /className="op-tabs"/);
   assert.match(src("admin/aiphone/AiPhonePage.jsx"), /<PillNav label="AI and phone views"/);
   for (const f of ["admin/MessagingPage.jsx", "admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
