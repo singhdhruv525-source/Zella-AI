@@ -62,6 +62,13 @@ export function sectionProblem(section, draft, config = null) {
 
 // The step to save: as saved now (read again just before the save), with only this section's fields from the form, so a
 // change saved meanwhile to another section of the same step is kept (CodeAnt on #857)
-export function withSection(section, fresh, draft) {
-  return { ...fresh, ...Object.fromEntries(LIVE_SECTIONS[section].fields.map((f) => [f, draft[f]])) };
+// About and hours edits only one industry detail (the area), so only that detail goes on the details saved now, and
+// another detail saved meanwhile is kept too (CodeAnt on #857)
+export function withSection(section, fresh, draft, config = null) {
+  const next = { ...fresh, ...Object.fromEntries(LIVE_SECTIONS[section].fields.map((f) => [f, draft[f]])) };
+  if (section === "about") {
+    const area = areaDetail(config);
+    next.details = area ? { ...(fresh.details ?? {}), [area.key]: draft.details?.[area.key] } : fresh.details;
+  }
+  return next;
 }

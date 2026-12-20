@@ -125,7 +125,7 @@ test("the save puts only this section's fields on the step as saved now", () => 
   assert.deepEqual(withSection("identity", fresh, draft), { ...fresh, name: "Ava", greeting: "Hi", personality: "friendly", instructions: "x" });
   const form = src("business/LiveSectionEdit.jsx");
   assert.match(form, /latest = fromServer\(await callOwnerFunction\("setup_load", \{ businessId \}\), loaded\.industries\);/);
-  assert.match(form, /const now = withSection\(section, latest\[part\.step\], draft\);/);
+  assert.match(form, /const now = withSection\(section, latest\[part\.step\], draft, loaded\.config\);/);
   assert.match(form, /couldn't be read, so nothing was saved\./);
   assert.match(form, /receptionistBody\(businessId, now, latest\.receptionist\.voiceId\)/);
 });
@@ -138,5 +138,25 @@ test("after an unconfirmed live update the section can be saved again unchanged"
   assert.match(tab, /<LiveSectionEdit section=\{editing\} resave=\{unconfirmed\.includes\(editing\)\}/);
   assert.match(tab, /setUnconfirmed\(\(list\) => \[\.\.\.list\.filter\(\(s\) => s !== section\), \.\.\.\(liveSyncWarning \? \[section\] : \[\]\)\]\)/);
   assert.doesNotMatch(tab, /setResave/);
-  assert.match(src("business/LiveSectionEdit.jsx"), /disabled=\{!draft \|\| saving \|\| !\(changed \|\| resave\)\}/);
+  assert.match(src("business/LiveSectionEdit.jsx"), /disabled=\{!draft \|\| saving \|\| !\(changed \|\| resave \|\| pendingLive\)\}/);
+});
+
+// CodeAnt on #857: About and hours edits one industry detail (the area), so only that detail goes on the details saved now
+test("About and hours puts only its area detail on the details saved now", () => {
+  const config = { details: [{ key: "service_area", label: "Service area" }, { key: "license", label: "License number" }] };
+  const fresh = { about: "Old", hours: {}, details: { service_area: "Austin", license: "NEW-2" }, services: [{ name: "Drain" }] };
+  const draft = { about: "New", hours: { mon: {} }, details: { service_area: "Dallas", license: "OLD-1" }, services: [] };
+  assert.deepEqual(withSection("about", fresh, draft, config),
+    { about: "New", hours: { mon: {} }, details: { service_area: "Dallas", license: "NEW-2" }, services: [{ name: "Drain" }] });
+  // an industry without an area question keeps the details as saved now
+  assert.deepEqual(withSection("about", fresh, draft, { details: [] }).details, fresh.details);
+  assert.match(src("business/LiveSectionEdit.jsx"), /const now = withSection\(section, latest\[part\.step\], draft, loaded\.config\);/);
+});
+
+// CodeAnt on #857: the server's own record of a receptionist update not confirmed yet (setup_data.live_sync_pending)
+// also turns Save on, so it survives leaving the tab or reloading the page
+test("a step whose live update the server still has pending can be saved again unchanged", () => {
+  const form = src("business/LiveSectionEdit.jsx");
+  assert.match(form, /const pendingLive = Boolean\(loaded\?\.setup\?\.liveSyncPending\?\.\[part\.step\]\);/);
+  assert.match(form, /disabled=\{!draft \|\| saving \|\| !\(changed \|\| resave \|\| pendingLive\)\}/);
 });

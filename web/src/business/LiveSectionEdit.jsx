@@ -254,6 +254,9 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, resave =
   const savingRef = useRef(false);
   const set = (patch) => { if (savingRef.current) return; setDraft((d) => ({ ...d, ...patch })); setProblem(""); };
   const changed = loaded && draft ? sectionChanged(section, loaded.setup[part.step], draft) : false;
+  // the server's own record that this step's live update isn't confirmed yet: saving again sends it again, so Save is on
+  // even without a change, after leaving the tab or a reload too (CodeAnt on #857)
+  const pendingLive = Boolean(loaded?.setup?.liveSyncPending?.[part.step]);
   // Back and Cancel ask before unsaved changes are thrown away, as setup does (CodeAnt on #857)
   const [asking, setAsking] = useState(false);
   const leave = () => (changed ? setAsking(true) : onClose());
@@ -278,7 +281,7 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, resave =
       return;
     }
     try {
-      const now = withSection(section, latest[part.step], draft);
+      const now = withSection(section, latest[part.step], draft, loaded.config);
       const body = part.step === "receptionist"
         ? receptionistBody(businessId, now, latest.receptionist.voiceId)
         : operationsBody(businessId, now, loaded.config);
@@ -322,7 +325,7 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, resave =
       </CardContent>
       <CardFooter className="tw:justify-end tw:gap-2 tw:border-t">
         <Button type="button" variant="outline" className="tw:min-h-11" onClick={leave} disabled={saving}>Cancel</Button>
-        <Button type="button" className="tw:min-h-11" onClick={save} disabled={!draft || saving || !(changed || resave)}>{saving ? "Saving…" : "Save changes"}</Button>
+        <Button type="button" className="tw:min-h-11" onClick={save} disabled={!draft || saving || !(changed || resave || pendingLive)}>{saving ? "Saving…" : "Save changes"}</Button>
       </CardFooter>
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>
