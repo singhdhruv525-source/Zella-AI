@@ -10,7 +10,7 @@ import { DETAIL_TABS, tabKeyTarget } from "../src/business/tabs.js";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
 test("three groups hold every section exactly once", () => {
-  assert.deepEqual(SECTION_GROUPS.map((g) => g.label), ["Run it", "Set up", "Money and support"]);
+  assert.deepEqual(SECTION_GROUPS.map((g) => g.label), ["Run it", "Set up", "Money"]);   // support tickets are in Activity and support (owner, 20 Dec 2026)
   const all = SECTION_GROUPS.flatMap((g) => g.tabs);
   assert.deepEqual([...all].sort(), DETAIL_TABS.map((t) => t.slug).sort());
 });
@@ -19,7 +19,7 @@ test("groupedTabs keeps only the sections this admin may open, and drops empty g
   const tabs = DETAIL_TABS.filter((t) => t.slug !== "activity");
   const g = groupedTabs(tabs);
   assert.deepEqual(g[0].tabs.map((t) => t.slug), ["overview", "calls", "automations"]);
-  assert.deepEqual(groupedTabs(DETAIL_TABS.filter((t) => ["billing", "support"].includes(t.slug))).map((x) => x.label), ["Money and support"]);
+  assert.deepEqual(groupedTabs(DETAIL_TABS.filter((t) => ["billing"].includes(t.slug))).map((x) => x.label), ["Money"]);
 });
 
 test("sectionHints: what's missing, only from what the server sent", () => {
@@ -62,7 +62,7 @@ test("the page: a header card and one row of the sections in their order, the Ov
   assert.match(d, /<BusinessHeader name=\{b\.name\} view=\{view\}/);
   // the tab counts come from business_detail only (sectionKit.js tabCounts; owner-approved mock-up, 13 Dec 2026)
   assert.match(d, /tabRow\(tabs, hints, \{ locations: locHint\?\.tone, billing: billHint\?\.tone \}, tabCounts\(data\)\)/);
-  assert.match(src("business/header.js"), /groupedTabs\(tabs\)\.flatMap\(\(g\) => g\.tabs\)/);
+  assert.match(src("business/header.js"), /groupedTabs\(tabs\)\.flatMap\(\(g, gi\) => g\.tabs\.map\(\(t, ti\) => \(\{ t, divider: gi > 0 && ti === 0 \}\)\)\)/);
   assert.match(d, /sectionHints\(data\)/);
   // the stat cards, the go live list and the rest of the summary are the Overview tab's own
   assert.match(src("business/OverviewTab.jsx"), /<StatCards tiles=\{live \? liveTiles\(data, calls30\) : setupTiles\(data\)\} \/>/);

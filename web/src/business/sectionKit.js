@@ -167,12 +167,12 @@ export function tabCounts(data) {
   if (Array.isArray(data?.members) && data.members.length && data.members.length < SHOWN_MEMBERS) out.people = data.members.length;
   if (Array.isArray(data?.tickets) && data.tickets.length < SHOWN_TICKETS) {
     const open = data.tickets.filter((t) => OPEN_TICKET.has(t?.status)).length;
-    if (open) out.support = open;
+    if (open) out.activity = open;   // tickets are in Activity and support (owner, 20 Dec 2026)
   }
   return out;
 }
 // the count's words for the tab's accessible name ("Calls, 128 in all")
-const COUNT_WORDS = { calls: (n) => `${formatCount(n)} in all`, people: (n) => `${formatCount(n)} ${n === 1 ? "member" : "members"}`, support: (n) => `${formatCount(n)} open` };
+const COUNT_WORDS = { calls: (n) => `${formatCount(n)} in all`, people: (n) => `${formatCount(n)} ${n === 1 ? "member" : "members"}`, activity: (n) => `${formatCount(n)} open ${n === 1 ? "ticket" : "tickets"}` };
 export const countWords = (slug, n) => (COUNT_WORDS[slug] ?? ((x) => formatCount(x)))(n);
 
 // ---------------------------------------------------------------- Phone and integrations

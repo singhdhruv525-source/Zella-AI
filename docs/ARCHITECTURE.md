@@ -3448,6 +3448,12 @@ Each item links to its source, and the timeline is filterable by type.
 | REQ-ADM-17 | Industry configuration | presets, policies, safety lines, defaults. Since 20 Dec 2026 in the UI Kit (`web/src/admin/industries/`): every industry as a card, then its page with tabs; launch status (`zella_admin_industry_status_set`) and safety lines (`zella_admin_industry_safety_lines`, `_save`) are changed only by a Zella Voice owner with a reason, a regulated industry also needing a legal review tick (BIZ-8, REQ-IND-09), audited; other changes stay direct (REQ-IND-02 and REQ-IND-04 versions not built yet, owner 20 Dec 2026) | `businesses.view`; changes `platform.configure`; launch status and safety lines a Zella Voice owner |
 | REQ-ADM-18 | Growth (prospects, demos) | Zella Voice sales pipeline. **Later (owner, 16 Nov 2026): not before launch**; no page, menu item or permission until then | `growth.manage` (later) |
 
+**REQ-ADM-02 one business's page (owner, 20 Dec 2026):** the header card, then one row of tabs across the top under it,
+with thin lines between the groups (Run it, Set up, Money). Support tickets are inside "Activity and support" (the old
+support tab address redirects); its changes and Support access still need `audit.view`. Billing offers no admin plan
+change (D-290). A business has one active owner, enforced in the database (`sql/zella_one_active_owner.sql`,
+`ONE_OWNER_ONLY`, built, not applied).
+
 Owner decisions of 16 Nov 2026 on platform admin pages (§23.1a):
 - **Growth (REQ-ADM-18): later**, not before launch.
 - **One platform wide default receptionist script (AI-GLOBAL-PROMPT): later.** A default that rolls out to every

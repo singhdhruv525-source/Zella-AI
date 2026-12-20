@@ -94,7 +94,7 @@ test("the pager says what is shown; a list that shrank under a later page keeps 
 
 // ---------------------------------------------------------------- tab counts
 test("tab counts only from what business_detail sent: calls, members and open tickets of a complete list", () => {
-  assert.deepEqual(tabCounts({ callCount: 128, members: [{}, {}, {}], tickets: [{ status: "open" }, { status: "closed" }] }), { calls: 128, people: 3, support: 1 });
+  assert.deepEqual(tabCounts({ callCount: 128, members: [{}, {}, {}], tickets: [{ status: "open" }, { status: "closed" }] }), { calls: 128, people: 3, activity: 1 });
   assert.deepEqual(tabCounts({ callCount: 0, members: [], tickets: [] }), { calls: 0 });
   // the newest 10 tickets may not be all: no count; a count that wasn't sent: left out
   assert.deepEqual(tabCounts({ tickets: Array.from({ length: 10 }, () => ({ status: "open" })) }), {});
@@ -102,15 +102,16 @@ test("tab counts only from what business_detail sent: calls, members and open ti
   assert.deepEqual(tabCounts({ callCount: "12" }), {});
   assert.equal(countWords("calls", 1280), "1,280 in all");
   assert.equal(countWords("people", 1), "1 member");
-  assert.equal(countWords("support", 2), "2 open");
+  assert.equal(countWords("activity", 2), "2 open tickets");
+  assert.equal(countWords("activity", 1), "1 open ticket");
 });
 
 test("the tab row carries a count only where one was sent, in the tab's accessible name too", () => {
   const tabs = DETAIL_TABS.filter((t) => t.slug !== "locations");
-  const row = tabRow(tabs, { people: "No owner" }, {}, { calls: 128, people: 3, support: 1 });
+  const row = tabRow(tabs, { people: "No owner" }, {}, { calls: 128, people: 3, activity: 1 });
   assert.deepEqual(row.find((t) => t.slug === "calls"), { slug: "calls", label: "Calls", hint: undefined, name: "Calls, 128 in all", dot: null, count: "128" });
   assert.deepEqual(row.find((t) => t.slug === "people"), { slug: "people", label: "People", hint: "No owner", name: "People, 3 members, No owner", dot: "warning", count: "3" });
-  assert.equal(row.find((t) => t.slug === "support").name, "Support, 1 open");
+  assert.equal(row.find((t) => t.slug === "activity").name, "Activity and support, 1 open ticket");
   assert.ok(!("count" in row.find((t) => t.slug === "billing")));
   // the page passes the counts from business_detail, and the header draws them as a plain small number (the
   // owner-approved mock-up; compare/differences.md 13 Dec 2026)
@@ -391,10 +392,10 @@ test("Billing tab: every section and read kept, in kit cards; Needs attention, t
   assert.match(tab, /const q = "\(max-width: 640px\)";/);
   assert.match(tab, /collapsible && narrow/);   // the Part fold stays for phones
   assert.match(tab, /<details /);
-  // plan names from the one list, never written here; Change plan opens the setup step as before
+  // plan names from the one list, never written here; no admin plan change here (owner, 20 Dec 2026, D-290)
   assert.match(tab, /tierLabel\(plan\.tier\)/);
   assert.doesNotMatch(tab, /charAt\(0\)\.toUpperCase\(\)/);
-  assert.match(tab, /edit\("plan", hasPlan \? "Change plan" : "Choose a plan", true\)/);
+  assert.match(tab, /\{hasPlan \? "Chosen in setup\." : "Chosen in setup, before go live\."\} Once the owner pays, only the owner changes it, in their CRM or by phone\./);
   // before live: the band says nothing is charged yet (no second strip)
   assert.match(tab, /Nothing is charged until the business goes live and payments are switched on\./);
   // a failed part says what failed, that nothing changed, with Try again; never the server's text
@@ -833,9 +834,9 @@ test("Billing density: one band, three number cards, attention only when needed,
   assert.doesNotMatch(tab, /<ToDo /);
   assert.doesNotMatch(tab, /<Notice tone="info" icon="power_settings_new">/);
   assert.match(tab, /Payments are off, so approvals are recorded as dry runs\./);
-  // no plan yet: the band says so, with Choose a plan, which opens the setup's plan step
+  // no plan yet: the band says so; the plan is chosen in setup, never from this tab (owner, 20 Dec 2026, D-290)
   assert.match(tab, /hasPlan \? s\.word : "No plan yet"/);
-  assert.match(tab, /onOpenSetup\?\.\(businessId, "plan"\)/);
+  assert.doesNotMatch(tab, /onOpenSetup/);
   // the number cards: Next bill, AI minutes and Texts; Owed now only when something is owed
   assert.match(tab, /<StatCard label="AI minutes this period"/);
   assert.match(tab, /<StatCard label="Texts this period"/);
@@ -1138,7 +1139,8 @@ test("Latest activity: the system records note speaks of the latest records only
 
 test("Billing and Overview: no setup shortcut for a suspended business that isn't set up (CodeAnt on #816)", () => {
   const bill = src("business/BillingTab.jsx"), ov = src("business/OverviewTab.jsx");
-  assert.match(bill, /choosePlan=\{canManage && !isCancelled && !\(b \?\? data\?\.business\)\?\.suspended_at && !setupDone \?/);
+  // Billing has no setup shortcut at all since 20 Dec 2026 (D-290), so none for a suspended business either
+  assert.doesNotMatch(bill, /choosePlan|onOpenSetup/);
   assert.match(ov, /\?\? \(canManage && !isCancelled && !b\?\.suspended_at && !isSetupDone\(b\.onboarding_status\)\n/);
 });
 

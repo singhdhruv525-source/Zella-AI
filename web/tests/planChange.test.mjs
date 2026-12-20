@@ -99,9 +99,9 @@ test("CodeAnt on #811: the Billing tab's time zone reaches the plan change, a fa
   const { readFileSync } = await import("node:fs");
   const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
   const billing = read("business/BillingTab.jsx");
-  assert.match(billing, /function PlanAction\(\{ businessId, edit, hasPlan, zone, choose = null \}\)/);
+  assert.match(billing, /function PlanAction\(\{ businessId, hasPlan, zone \}\)/);
   assert.match(billing, /<PlanChangeAction businessId=\{businessId\} zone=\{zone\} \/>/);
-  assert.match(billing, /<PlanAction key=\{businessId\} businessId=\{businessId\} edit=\{edit\} hasPlan=\{hasPlan\} zone=\{zone\} choose=\{choosePlan\} \/>/);
+  assert.match(billing, /<PlanAction key=\{businessId\} businessId=\{businessId\} hasPlan=\{hasPlan\} zone=\{zone\} \/>/);
   const dialog = read("business/PlanChangeDialog.jsx");
   assert.match(dialog, /const \[plansError, setPlansError\] = useState\(false\);/);
   assert.match(dialog, /plansError \? <Alert tone="d" title="The plans didn't load">/);
