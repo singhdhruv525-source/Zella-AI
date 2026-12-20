@@ -18,9 +18,9 @@ It reads the catalog only, never rows.
 | Tables (schema `public`) | 309 |
 | Tables with row security on | 309 of 309 |
 | Row security policies | 512 |
-| Columns | 3393 |
+| Columns | 3398 |
 | Views | 3 |
-| Functions | 1904 (1713 security definer, 16 callable by `anon`) |
+| Functions | 1915 (1723 security definer, 16 callable by `anon`) |
 
 Rules every table follows:
 
@@ -3302,6 +3302,9 @@ Reminders and confirmations due for each appointment.
 | `sent_at` | timestamp with time zone |  |  |
 | `error` | text |  |  |
 | `created_at` | timestamp with time zone | yes | now() |
+| `claim_token_hash` | text |  |  |
+| `claimed_at` | timestamp with time zone |  |  |
+| `claim_expires_at` | timestamp with time zone |  |  |
 
 - Primary key: `id`.
 - `appointment_id` → `public.appointments` (on delete cascade).
@@ -4309,6 +4312,8 @@ Follow-ups due (no-show, thank-you, quote, reactivation, callback fallback).
 | `updated_at` | timestamp with time zone | yes | now() |
 | `entity_ref` | uuid |  |  |
 | `vars` | jsonb | yes | '{}' |
+| `claim_token_hash` | text |  |  |
+| `claim_expires_at` | timestamp with time zone |  |  |
 
 - Primary key: `id`.
 - `appointment_id` → `public.appointments` (on delete cascade).
@@ -4317,7 +4322,7 @@ Follow-ups due (no-show, thank-you, quote, reactivation, callback fallback).
 - `customer_id` → `public.customers` (on delete cascade).
 - `business_id, customer_id` → `public.customers` (on delete no action).
 - Row security: on; policies: followup_tasks_member_select (select), zella_mfa_required (all).
-- Triggers: `zella_erased_customer_link_guard`, `zella_kick_dispatch`, `zella_message_policy`, `zella_spam_reply_guard`, `zz_tenant_links`.
+- Triggers: `zella_erased_customer_link_guard`, `zella_followup_envelope_guard`, `zella_kick_dispatch`, `zella_message_policy`, `zella_spam_reply_guard`, `zz_tenant_links`.
 
 ### `automation_channel_reviews`
 
@@ -8111,7 +8116,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_check_uptime()` | jsonb | yes | server only |
 | `zella_check_usage_thresholds()` | integer | yes | server only |
 
-### `zella_claim_*` (25)
+### `zella_claim_*` (27)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -8129,6 +8134,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_claim_followup_tasks(p_limit integer, p_kinds text[])` | jsonb | yes | server only |
 | `zella_claim_followup_texts(p_limit integer, p_kinds text[])` | jsonb | yes | server only |
 | `zella_claim_followup_texts_base(p_limit integer, p_kinds text[])` | jsonb | yes | server only |
+| `zella_claim_followup_texts_enveloped(p_limit integer, p_kinds text[])` | jsonb | yes | server only |
 | `zella_claim_gap_drafts(p_limit integer)` | jsonb | yes | server only |
 | `zella_claim_gaps_for_suggestion(p_limit integer)` | TABLE(id uuid, business_id uuid, question text, times_asked integer) | yes | server only |
 | `zella_claim_knowledge_updates(p_limit integer)` | SETOF knowledge_items | yes | server only |
@@ -8139,16 +8145,20 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_claim_platform_emails(p_limit integer)` | SETOF platform_emails | yes | server only |
 | `zella_claim_provider_checks(p_limit integer)` | jsonb | yes | server only |
 | `zella_claim_reminders(p_limit integer, p_channel text)` | jsonb | yes | server only |
+| `zella_claim_reminders_enveloped(p_limit integer, p_channel text)` | jsonb | yes | server only |
 | `zella_claim_staff_sms(p_limit integer)` | jsonb | yes | server only |
 
-### `zella_complete_*` (6)
+### `zella_complete_*` (9)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_complete_agent_sync(p_version_id uuid, p_ok boolean, p_error text)` | void | yes | server only |
 | `zella_complete_event(p_event_id uuid, p_ok boolean, p_error_category text, p_error text)` | text | yes | server only |
+| `zella_complete_followup_task(p_task_id uuid, p_business_id uuid, p_claim_token text, p_outcome text, p_notes text, p_retry_in_minutes integer)` | text | yes | server only |
 | `zella_complete_followup_task(p_task_id uuid, p_outcome text, p_notes text, p_provider_call_id text, p_call_id uuid, p_retry_in_minutes integer)` | text | yes | server only |
 | `zella_complete_knowledge_update(p_item_id uuid, p_version integer, p_ok boolean, p_error text)` | text | yes | server only |
+| `zella_complete_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_ok boolean, p_error text)` | text | yes | server only |
+| `zella_complete_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_ok boolean, p_error text, p_retry_in_minutes integer)` | text | yes | server only |
 | `zella_complete_reminder(p_reminder_id uuid, p_ok boolean, p_error text)` | text | yes | server only |
 | `zella_complete_task(p_task_id uuid, p_cancel boolean)` | boolean | yes | signed in |
 
@@ -9152,14 +9162,16 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_remind_reconnects()` | integer | yes | server only |
 | `zella_remind_upcoming_callbacks()` | integer | yes | server only |
 
-### `zella_reminder_*` (8)
+### `zella_reminder_*` (10)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
+| `zella_reminder_channel_stale(p_reminder_id uuid)` | boolean | yes | server only |
 | `zella_reminder_hours_trg()` | trigger |  | server only |
 | `zella_reminder_offsets(p_business_id uuid, p_config jsonb)` | numeric[] |  | server only |
 | `zella_reminder_offsets_valid(p jsonb)` | boolean |  | server only |
 | `zella_reminder_plan(p_start timestamp with time zone, p_now timestamp with time zone, p_offsets numeric[], p_business_tz text, p_recipient_tz text)` | TABLE(hours_before numeric, due_at timestamp with time zone, moved boolean, skipped text) |  | server only |
+| `zella_reminder_reconcile(p_reminder_id uuid, p_sent boolean, p_note text)` | jsonb | yes | signed in |
 | `zella_reminder_response(p_appointment_id uuid, p_response text, p_note text)` | text | yes | server only |
 | `zella_reminder_settings_trg()` | trigger | yes | server only |
 | `zella_reminder_timezone_trg()` | trigger | yes | server only |
@@ -9414,6 +9426,15 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setup_test_calls(p_actor uuid, p_business uuid)` | jsonb | yes | server only |
 | `zella_setup_transfer_patch(p_transfer_type text, p_transfer_phone text, p_integrations_number text, p_owner_phone text, p_current_number text, p_current_source text)` | jsonb |  | server only |
 | `zella_setup_voice_apply(p_business_id uuid, p_voice_id text, p_actor uuid)` | jsonb | yes | server only |
+
+### `zella_skip_*` (4)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_skip_followup_task(p_task_id uuid, p_business_id uuid, p_claim_token text, p_reason text)` | text | yes | server only |
+| `zella_skip_followup_task(p_task_id uuid, p_reason text)` | text | yes | server only |
+| `zella_skip_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_reason text)` | text | yes | server only |
+| `zella_skip_reminder(p_reminder_id uuid, p_reason text)` | text | yes | server only |
 
 ### `zella_sms_*` (17)
 
@@ -9846,6 +9867,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_fail_notification(p_id uuid, p_error text)` | void | yes | server only |
 | `zella_failed_work(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_fk_index_list()` | TABLE(tbl text, cols text, index_name text) |  | server only |
+| `zella_followup_envelope_guard()` | trigger |  | server only |
 | `zella_fulfil_data_rights_request(p_request_id uuid, p_note text)` | jsonb | yes | signed in |
 | `zella_get_call_recording(p_call_id uuid)` | jsonb | yes | signed in |
 | `zella_get_review_link(p_business_id uuid)` | text | yes | signed in |
@@ -9854,6 +9876,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_has_role(p_business_id uuid, p_roles text[])` | boolean | yes | signed in |
 | `zella_hide_phone_numbers(p text)` | text |  | server only |
 | `zella_hide_phone_numbers_json(p jsonb)` | jsonb |  | server only |
+| `zella_hold_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_reason text)` | text | yes | server only |
 | `zella_hold_slot(p_business_id uuid, p_customer_id uuid, p_title text, p_start timestamp with time zone, p_duration_minutes integer, p_staff_id uuid, p_hold_minutes integer)` | uuid | yes | server only |
 | `zella_identity_provider_event(p_provider text, p_event_id text, p_reference text, p_outcome text, p_occurred_at timestamp with time zone, p_subject text)` | jsonb | yes | server only |
 | `zella_inbound_email_address(p_business_id uuid)` | text | yes | server only |
@@ -9969,8 +9992,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_shared_sms_number()` | text | yes | server only |
 | `zella_silence_hooks(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_silence_timeout_seconds()` | integer | yes | server only |
-| `zella_skip_followup_task(p_task_id uuid, p_reason text)` | text | yes | server only |
-| `zella_skip_reminder(p_reminder_id uuid, p_reason text)` | text | yes | server only |
 | `zella_slot_say(p_start timestamp with time zone, p_tz text, p_window integer)` | text |  | anon, signed in |
 | `zella_social_flow(p_conversation_id uuid, p_text text, p_intent text)` | text | yes | server only |
 | `zella_sort_cursor(p_after jsonb, OUT n boolean, OUT t timestamp with time zone, OUT x text, OUT id uuid)` | record |  | signed in |

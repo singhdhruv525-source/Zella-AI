@@ -357,3 +357,7 @@ zella_plan_limits_upgrade_now            # 20 Dec 2026, migration log 2026122010
 zella_call_attempts_cap                  # 20 Dec 2026, migration log 20261220103939 (owner approved, D1)
 zella_industry_owner_controls            # 20 Dec 2026, migration log 20261220114533 (owner approved)
 zella_staff_sms_dry_run                  # 20 Dec 2026, migration log 20261220142749 (owner approved, D6c)
+zella_envelope_reminders                 # 20 Dec 2026, migration log 20261220170309 (owner approved, D2)
+zella_envelope_followup_texts            # 20 Dec 2026, migration log 20261220170942 (owner approved, D3)
+zella_reminder_retry_wait                # 20 Dec 2026, migration log 20261220171710 (owner approved)
+zella_reminder_unknown                   # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved)
