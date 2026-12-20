@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FIXED_RULES, RULE_WORDS, TABS, discountRules, headLine, reasonError, ruleRow, ruleValueError, tabFrom, tabHash, waitingBadge } from "../src/admin/plansKit/plansKit.js";
+import { FIXED_RULES, RULE_WORDS, TABS, discountRules, headLine, reasonError, ruleRow, ruleValueError, tabFrom, tabHash, waitingBadge, approvalsPageBack } from "../src/admin/plansKit/plansKit.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
@@ -133,4 +133,17 @@ test("the coupon tick box has its own label", () => {
 // CodeAnt on #865 (4992498991): the page's tabs are page links (each has its own address); each shows a focus ring
 test("the plans and offers tabs show a focus ring", () => {
   assert.match(src("admin/plansKit/PlansOffersPage.jsx"), /aria-current=\{tab === k \? "page" : undefined\}[\s\S]{0,120}tw:focus-visible:shadow-\[var\(--zella-focus\)\]/);
+});
+
+// CodeAnt on #865 (4994507276): deciding the only item on a later page never leaves an empty page with no pager
+test("an empty later page of approvals goes back to the last page that has items", () => {
+  assert.equal(approvalsPageBack({ rows: [], total: 25, size: 25 }, 1), 0);
+  assert.equal(approvalsPageBack({ rows: [], total: 51, size: 25 }, 3), 2);
+  assert.equal(approvalsPageBack({ rows: [{}], total: 26, size: 25 }, 1), null);
+  assert.equal(approvalsPageBack({ rows: [], total: 0, size: 25 }, 1), 0);
+  assert.equal(approvalsPageBack({ rows: [], total: 0, size: 25 }, 0), null);
+  assert.equal(approvalsPageBack({ rows: [] }, 2), 0);
+  const tabs = src("admin/plansKit/PlansTabs.jsx");
+  assert.match(tabs, /const pageBack = approvalsState === "ready" \? approvalsPageBack\(approvals, page\) : null;/);
+  assert.match(tabs, /useEffect\(\(\) => \{ if \(pageBack !== null\) onPage\(pageBack\); \}, \[pageBack, onPage\]\);/);
 });

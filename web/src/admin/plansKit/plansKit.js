@@ -93,3 +93,13 @@ export function reasonError(text, min = 5) {
   if (n > 500) return "Keep the reason to 500 characters.";
   return "";
 }
+
+// Approvals, waiting list: the page to go back to when a later page came back empty (its last item was decided), or
+// null to stay. The last page that still has items, or the first page when nothing is waiting (CodeAnt on #865).
+export function approvalsPageBack(approvals, page) {
+  if (!(page > 0) || (approvals?.rows ?? []).length) return null;
+  const total = Number.isSafeInteger(approvals?.total) && approvals.total > 0 ? approvals.total : 0;
+  const size = Number.isSafeInteger(approvals?.size) && approvals.size > 0 ? approvals.size : 25;
+  const last = Math.max(0, Math.ceil(total / size) - 1);
+  return last < page ? last : null;
+}
