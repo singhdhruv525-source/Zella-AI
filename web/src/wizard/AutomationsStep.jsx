@@ -22,6 +22,7 @@ import { Icon } from "@/Icon";
 import { NOTIFY_OPTIONS } from "../automationCatalog";
 import { AUTOMATION_OPTIONS, MAX_REMINDER_TIMES, hoursList, reminderChip, toggleReminderTime } from "../automationOptions";
 import { wallClock } from "../lib/time.js";
+import { navigate } from "../router";
 import { callOwnerFunction } from "./api";
 import { REPORT_ROLES } from "./options";
 import { termFor } from "./setupData";
@@ -162,7 +163,8 @@ function Recordings({ rec, planName }) {
         <ItemTitle className="tw:flex-wrap">Call recordings and transcripts<StatusBadge tone={tag.tone}>{tag.text}</StatusBadge><StatusBadge tone={state.tone}>{state.text}</StatusBadge></ItemTitle>
         <ItemDescription className="tw:line-clamp-none">{recordingWords(rec)}</ItemDescription>
       </ItemContent>
-      <ItemActions><Button variant="outline" size="sm" asChild><a href="/settings/legal/policy">Open recording policy</a></Button></ItemActions>
+      {/* the app's own navigation, so the wizard's unsaved changes question asks first (CodeAnt on #846) */}
+      <ItemActions><Button type="button" variant="outline" size="sm" onClick={() => navigate("/settings/legal/policy")}>Open recording policy</Button></ItemActions>
     </Item>
   );
 }
