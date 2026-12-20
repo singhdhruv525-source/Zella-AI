@@ -183,5 +183,5 @@ test("the reply status line says the seconds left when it appears", () => {
   const s = src("admin/supportKit/TicketView.jsx");
   assert.doesNotMatch(s, /REPLY_UNDO_MS \/ 1000/);
   assert.match(s, /const leftAtStart = useMemo\(\(\) => \(pendingReply \? secondsLeft\(pendingReply\.deadline\) : 0\), \[pendingReply\?\.deadline\]\);/);
-  assert.match(s, /<span role="status" className="tw:sr-only">\{`\$\{replyCountdownText\(leftAtStart\)\}\. Choose Undo to keep it\.`\}<\/span>/);
+  assert.match(s, /<span role="status" className="tw:sr-only">\{`\$\{replyCountdownText\(leftAtStart\)\}\. Choose Undo to stop it\.`\}<\/span>/);
 });
