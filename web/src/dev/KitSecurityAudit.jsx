@@ -28,7 +28,7 @@ import { Icon } from "@/Icon";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const ZONE = "Eastern Time";
-const EMPTY = "–";   // an empty value, alone in its cell (owner, 20 Dec 2026)
+const EMPTY = "\u2013";   // an empty value, alone in its cell (owner, 20 Dec 2026)
 const Empty = () => <span className="tw:text-muted-foreground" aria-label="None">{EMPTY}</span>;
 
 /* ---------------- shared parts ---------------- */

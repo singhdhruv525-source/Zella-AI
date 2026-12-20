@@ -1,0 +1,97 @@
+// Security and abuse and Audit logs in the owner's UI Kit (owner approved mock-ups, 20 Dec 2026): four tabs, the
+// incident and entry side panels, one Save per platform defaults card, system changes hidden by default, the phone's
+// Filters button, and the empty value.
+//   cd web && node --test tests/securityAuditKit.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { POLICY, TABS, cardPolicy, tabFrom } from "../src/admin/secaudit/security.js";
+import { RECORD_TYPES, auditQuery, filtersOn, isSystemRecord, recordTypeLabel } from "../src/adminAccess.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("four tabs; the old Platform defaults and Automation tabs open Rules; anything else opens Overview", () => {
+  assert.deepEqual(TABS.map(([k]) => k), ["overview", "incidents", "coverage", "rules"]);
+  assert.deepEqual(TABS.map(([, l]) => l), ["Overview", "Incidents", "Protection by business", "Rules"]);
+  assert.equal(tabFrom("#policy"), "rules");
+  assert.equal(tabFrom("#automation"), "rules");
+  assert.equal(tabFrom("#coverage"), "coverage");
+  assert.equal(tabFrom("#incidents"), "incidents");
+  for (const h of ["", "#", "#nope", "#constructor", null, undefined]) assert.equal(tabFrom(h), "overview", String(h));
+});
+
+test("a defaults card's Save sends its own values over the saved policy, never another card's unsaved edits", () => {
+  const saved = { repeat_call_limit: 5, repeat_window_minutes: 60, medium_score: 40, high_score: 70, retention_days: 365 };
+  const [, , detection] = POLICY[0];
+  const [, , risk] = POLICY[1];
+  // the Risk scores card was edited but not saved; the Detection card saves
+  const out = cardPolicy(saved, detection, { repeat_call_limit: "7", repeat_window_minutes: "60", sms_flood_limit: "" });
+  assert.deepEqual(out, { repeat_call_limit: 7, repeat_window_minutes: 60, medium_score: 40, high_score: 70, retention_days: 365 });
+  const riskOut = cardPolicy(saved, risk, { medium_score: "45", high_score: "75", auto_restrict_hours: "24" });
+  assert.deepEqual(riskOut, { ...saved, medium_score: 45, high_score: 75, auto_restrict_hours: 24 });
+  // every field is in exactly one card
+  const keys = POLICY.flatMap(([, , f]) => f.map(([k]) => k));
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(keys.length, 12);
+});
+
+test("record types are words, never raw table names; system records are the audit trigger's three", () => {
+  for (const [v, l] of RECORD_TYPES) {
+    assert.match(v, /^[a-z][a-z0-9_]*$/);
+    assert.doesNotMatch(l, /_/, l);
+  }
+  assert.equal(recordTypeLabel("platform_settings"), "Platform setting (system record)");
+  assert.equal(recordTypeLabel("industry"), "Industry");
+  assert.equal(recordTypeLabel("some_new_table"), "Some new table");
+  assert.equal(recordTypeLabel("constructor"), "Constructor");
+  assert.equal(recordTypeLabel(""), "");
+  for (const a of ["privileged_insert", "privileged_update", "privileged_delete"]) assert.equal(isSystemRecord(a), true, a);
+  for (const a of ["admin.updated", "privileged_", "privileged_upsert", null]) assert.equal(isSystemRecord(a), false, String(a));
+});
+
+test("the system switch: off by default and left out of the request; on, it's sent; the phone's count ignores it", () => {
+  assert.deepEqual(auditQuery({ businessId: "", system: false }), {});
+  assert.deepEqual(auditQuery({ system: true }), { system: true });
+  assert.equal(filtersOn({ businessId: "b", auditAction: " ", from: "2026-12-01", system: true }), 3);
+  assert.equal(filtersOn({ businessId: "", system: false }), 0);
+  const page = src("AuditLogs.jsx");
+  assert.match(page, /const NONE = \{[^}]*system: false \};/);
+  assert.match(page, /Show system changes/);
+  assert.match(page, /System changes are left out, as on the page\./);   // the export says what it followed
+  // the phone's Filters button says how many are on, and controls the folded filters
+  assert.match(page, /aria-controls="audit-filters"/);
+  assert.match(page, /Filters\{chosen \? ` \(\$\{chosen\} on\)` : ""\}/);
+  assert.match(page, /tw:md:hidden/);
+});
+
+test("Audit logs: no raw record id field; an entry opens in a side panel with the raw record one click away", () => {
+  const page = src("AuditLogs.jsx");
+  assert.doesNotMatch(page, /Record id|The record's id|for example platform_admin/);
+  assert.match(page, /<Sheet open/);
+  assert.match(page, /Show the raw record/);
+  assert.match(page, /Entries for this record/);
+  // the record filter is the list in words; an entity id only comes from "Entries for this record"
+  assert.match(page, /RECORD_TYPES\.map/);
+  assert.doesNotMatch(page, /value=\{filters\.entityId\}/);
+});
+
+test("Security and abuse: an incident opens in a side panel; reasons and the two step on rule stay", () => {
+  const page = src("SecurityAbuse.jsx");
+  assert.match(page, /function IncidentPanel/);
+  assert.match(page, /<Sheet open/);
+  assert.doesNotMatch(page, /Popup|PillTabs/);
+  // a rule needs a reason (3 or more characters); AI second opinion asks for one
+  assert.match(page, /form\.reason\.trim\(\)\.length < 3/);
+  assert.match(page, /reason\.trim\(\)\.length < 3\} onClick=\{\(\) => save\(\{ ai_live: true \}/);
+  // senders are what the server sends (masked); no message text or note field is read
+  assert.doesNotMatch(page, /\.(message_text|body|transcript|note_text)\b/);
+});
+
+test("the empty value is one small dash, alone, with words for a screen reader; failures stay words", () => {
+  const parts = src("admin/secaudit/parts.jsx");
+  assert.match(parts, /export const EMPTY = "\\u2013";/);
+  assert.match(parts, /aria-label="Not set"/);
+  assert.match(parts, /Try again/);
+  // no page writes a dash itself; both use the shared empty value
+  for (const f of ["SecurityAbuse.jsx", "AuditLogs.jsx"]) assert.doesNotMatch(src(f), /[\u2013\u2014]/, f);
+});
