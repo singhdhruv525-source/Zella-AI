@@ -20,7 +20,7 @@ do $$
 declare f record; d text; a record; v_used boolean := false;
 begin
   for f in select * from (values
-      ('public.zella_assistant_parts(uuid)', '91417402545cbc258cf9c3dcbb992056'),
+      ('public.zella_assistant_parts(uuid)', 'a97ce8901fc806923bb79e5a3751ae5a'),
       ('public.zella_assistant_raw(text)', 'd7ac0c20b98ac6e092a68e392b779361'),
       ('public.zella_assistant_saved_answer(uuid,text)', 'a06d55f71cfccf769efbe37adcc1127f')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then

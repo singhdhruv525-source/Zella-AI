@@ -1,2 +1,5 @@
 # Dedicated receptionist (D-276), step 2 of docs/admin/deploy-steps/202612091200-dedicated-receptionist.md.
+# After zella_recording_per_plan: it widened provider_deletions_reason_check (caller_opt_out, opening_not_finished),
+# production has it (read only, 20 Dec 2026), and this file widens that version (rebuilt 20 Dec 2026).
 sql: sql/zella_provider_deletions_assistant.sql
+after: zella_recording_per_plan

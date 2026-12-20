@@ -12,6 +12,8 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdrd_tpl_$ZSFX}
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+# production has files applied that the records still list as pending: the suite runs on what production really is
+"$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
 for f in sql/zella_provider_deletions_assistant.sql sql/zella_dedicated_receptionist.sql sql/zella_assistant_sync_queue.sql \
          sql/zella_assistant_sync_worker.sql tests/tenant_isolation/suite/fixture.sql; do
   "${P[@]}" -d "$DB" -f "$REPO/$f" > /dev/null 2>&1 || { echo "FAIL setup $f"; ZCLAIM_STATUS=1; exit 1; }

@@ -12,15 +12,17 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpda_tpl_$ZSFX}
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+# production has files applied that the records still list as pending: the suite runs on what production really is
+"$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1" 2>&1; }
 run() { "${P[@]}" -d "$DB" -f "$REPO/sql/$1.sql" 2>&1; }
 defs() { q "select string_agg(conname || '=' || pg_get_constraintdef(oid) || '/' || convalidated, ' ; ' order by conname) from pg_constraint
             where conrelid = 'public.provider_deletions'::regclass and conname in ('provider_deletions_object_kind_check', 'provider_deletions_reason_check')"; }
 add() { q "insert into public.provider_deletions (provider, object_kind, external_id, reason) values ('vapi', '$1', '$2', '$3')"; }
-ORIG="provider_deletions_object_kind_check=CHECK ((object_kind = 'call'::text))/true ; provider_deletions_reason_check=CHECK ((reason = ANY (ARRAY['retention'::text, 'customer_erasure'::text, 'business_deletion'::text])))/true"
+ORIG="provider_deletions_object_kind_check=CHECK ((object_kind = 'call'::text))/true ; provider_deletions_reason_check=CHECK ((reason = ANY (ARRAY['retention'::text, 'customer_erasure'::text, 'business_deletion'::text, 'caller_opt_out'::text, 'opening_not_finished'::text])))/true"
 WIDE_OK="CHECK ((object_kind = ANY (ARRAY['call'::text, 'assistant'::text])))"
-WIDE_R="CHECK ((reason = ANY (ARRAY['retention'::text, 'customer_erasure'::text, 'business_deletion'::text, 'orphan'::text])))"
+WIDE_R="CHECK ((reason = ANY (ARRAY['retention'::text, 'customer_erasure'::text, 'business_deletion'::text, 'caller_opt_out'::text, 'opening_not_finished'::text, 'orphan'::text])))"
 NV="provider_deletions_object_kind_check=$WIDE_OK NOT VALID/false ; provider_deletions_reason_check=$WIDE_R NOT VALID/false"
 VAL="provider_deletions_object_kind_check=$WIDE_OK/true ; provider_deletions_reason_check=$WIDE_R/true"
 

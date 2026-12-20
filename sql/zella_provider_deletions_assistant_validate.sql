@@ -17,8 +17,8 @@ do $$
 declare
   ok_orig constant text := 'CHECK ((object_kind = ''call''::text))';
   ok_wide constant text := 'CHECK ((object_kind = ANY (ARRAY[''call''::text, ''assistant''::text])))';
-  r_orig constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text])))';
-  r_wide constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text, ''orphan''::text])))';
+  r_orig constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text, ''caller_opt_out''::text, ''opening_not_finished''::text])))';
+  r_wide constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text, ''caller_opt_out''::text, ''opening_not_finished''::text, ''orphan''::text])))';
   dk text; dr text;
 begin
   select pg_get_constraintdef(oid) into dk from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_object_kind_check';

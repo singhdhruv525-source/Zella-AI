@@ -12,6 +12,8 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zkcap_tpl_$ZSFX}
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+# production has files applied that the records still list as pending: the suite runs on what production really is
+"$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
 # The price list files are applied only where the copy doesn't have them yet (the production-equal copy already has them, so applying them again is refused).
 have() { [ "$("${P[@]}" -d "$DB" -c "$1")" = "t" ]; }
 setup=()

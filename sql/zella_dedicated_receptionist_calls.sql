@@ -3,8 +3,10 @@
 -- §3.3, §5.1, §5.2; NN-6, AI-10, REQ-VOX-ISO-02, SEC-21). Needs sql/zella_assistant_sync_queue.sql.
 --   zella_assistant_parts(business)   server only: { stable, variables, ready_to_send, problems }. stable is today's
 --       assistant (zella_assistant_config, unchanged) with the per-call parts of its prompt taken out: the upcoming
---       closures (a window that moves with the date) and the live notices (they end by the clock) become the Liquid
---       placeholders {{ zella_closures }} and {{ zella_notices }}, exactly where that text was, so the prompt Vapi
+--       closures (a window that moves with the date), the TODAY section (the business's own date and time,
+--       sql/zella_ai_dates.sql; read from the prompt itself) and the live notices (they end by the clock) become the
+--       Liquid placeholders {{ zella_closures }}, {{ zella_today }} and {{ zella_notices }}, exactly where that text
+--       was (rebuilt on production's prompt of 20 Dec 2026, which gained TODAY on 15 Dec), so the prompt Vapi
 --       renders with variables is today's prompt to the character. Every other piece of the prompt sits inside
 --       {% raw %} ... {% endraw %} (any endraw inside is removed), so business-written text such as
 --       {{ customer.number }} is never rendered by Vapi; the saved greeting has its "{{" and "{%" split. When the prompt
@@ -43,7 +45,7 @@ do $$
 declare f record; d text;
 begin
   for f in select * from (values
-      ('public.zella_assistant_parts(uuid)', '91417402545cbc258cf9c3dcbb992056'),
+      ('public.zella_assistant_parts(uuid)', 'a97ce8901fc806923bb79e5a3751ae5a'),
       ('public.zella_assistant_raw(text)', 'd7ac0c20b98ac6e092a68e392b779361'),
       ('public.zella_assistant_saved_answer(uuid,text)', 'a06d55f71cfccf769efbe37adcc1127f')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
@@ -113,12 +115,17 @@ declare
   p text := c #>> '{assistant,model,messages,0,content}';
   v_base text := public.zella_brain_prompt_base(p_business_id);
   v_ctx jsonb := public.zella_brain_context(p_business_id);
-  v_clo text := ''; v_not text := ''; n text; v_head text; v_tail text; v_rest text; i int; v_prompt text; v_problems jsonb := coalesce(c -> 'problems', '[]'::jsonb);
+  -- zella_brain_prompt's TODAY section (sql/zella_ai_dates.sql): its first words and its fixed last line; the line between
+  -- them (the business's own date and time) is read from the prompt itself, never built again, so a minute that turns
+  -- between the two reads can't make the split fail
+  ZELLA_TODAY_HEAD constant text := E'\nTODAY\n- It is ';
+  ZELLA_TODAY_END constant text := E'- "Today", "tomorrow" and days of the week mean this business''s days. Give check_availability dates as YYYY-MM-DD for those days, and give start exactly as check_availability returned it (for a large party, as its instruction says).\n';
+  v_clo text := ''; v_not text := ''; v_today text; v_after text; j int; n text; v_head text; v_tail text; v_rest text; i int; v_prompt text; v_problems jsonb := coalesce(c -> 'problems', '[]'::jsonb);
 begin
   if a is null or p is null or v_base is null then
     return jsonb_build_object('stable', null, 'variables', '{}'::jsonb, 'ready_to_send', false, 'problems', v_problems);
   end if;
-  -- the two per-call texts, built exactly as zella_brain_prompt_base and zella_brain_prompt build them
+  -- two of the per-call texts, built exactly as zella_brain_prompt_base and zella_brain_prompt build them
   if jsonb_array_length(coalesce(v_ctx -> 'closures', '[]'::jsonb)) > 0 then
     v_clo := E'\nUpcoming closures: ' || (select string_agg((x ->> 'label') || ' (' || (x ->> 'from') || ' to ' || (x ->> 'to') || ')', ', ')
                                             from jsonb_array_elements(v_ctx -> 'closures') x) || E'\n';
@@ -129,24 +136,31 @@ begin
     v_not := E'\nRIGHT NOW (this overrides anything above about availability; tell callers when it matters)\n' || n
              || E'\nDo not offer or confirm a booking or table that conflicts with this. Offer another day, a callback, or take a message.\n';
   end if;
-  -- the prompt is the base, then the notices, then the rest (the payment rule, the language notes); the closures sit
-  -- right before the last "The business can answer questions about" line of the base
+  -- the prompt is the base, then TODAY (the business's date and time), then the notices, then the rest (the payment
+  -- rule, the language notes); the closures sit right before the last "The business can answer questions about" line
+  -- of the base
+  v_after := substr(p, length(v_base) + 1);
+  j := position(ZELLA_TODAY_END in v_after);
+  if j > 0 then v_today := left(v_after, j - 1 + length(ZELLA_TODAY_END)); end if;
   i := length(v_base) - position(reverse(ZELLA_MARKER) in reverse(v_base)) - length(ZELLA_MARKER) + 2;
-  if left(p, length(v_base)) is distinct from v_base or substr(p, length(v_base) + 1, length(v_not)) is distinct from v_not
+  if left(p, length(v_base)) is distinct from v_base or v_today is null or left(v_today, length(ZELLA_TODAY_HEAD)) is distinct from ZELLA_TODAY_HEAD
+     or position(E'\n' in substr(v_today, length(ZELLA_TODAY_HEAD) + 1, length(v_today) - length(ZELLA_TODAY_HEAD) - length(ZELLA_TODAY_END) - 1)) > 0
+     or right(left(v_today, length(v_today) - length(ZELLA_TODAY_END)), 2) is distinct from E'.\n'
+     or substr(v_after, length(v_today) + 1, length(v_not)) is distinct from v_not
      or position(ZELLA_MARKER in v_base) = 0 or right(left(v_base, i - 1), length(v_clo)) is distinct from v_clo then
     return jsonb_build_object('stable', null, 'variables', '{}'::jsonb, 'ready_to_send', false,
       'problems', v_problems || '["the receptionist prompt could not be split into its saved and per-call parts"]'::jsonb);
   end if;
   v_head := left(v_base, i - 1 - length(v_clo));
   v_tail := substr(v_base, i);
-  v_rest := substr(p, length(v_base) + length(v_not) + 1);
+  v_rest := substr(v_after, length(v_today) + length(v_not) + 1);
   v_prompt := public.zella_assistant_raw(v_head) || '{{ zella_closures }}' || public.zella_assistant_raw(v_tail)
-              || '{{ zella_notices }}' || public.zella_assistant_raw(v_rest);
+              || '{{ zella_today }}' || '{{ zella_notices }}' || public.zella_assistant_raw(v_rest);
   a := jsonb_set(a, '{model,messages,0,content}', to_jsonb(v_prompt));
   if a ? 'firstMessage' then
     a := jsonb_set(a, '{firstMessage}', to_jsonb(replace(replace(a ->> 'firstMessage', '{{', '{ {'), '{%', '{ %')));
   end if;
-  return jsonb_build_object('stable', a, 'variables', jsonb_build_object('zella_closures', v_clo, 'zella_notices', v_not),
+  return jsonb_build_object('stable', a, 'variables', jsonb_build_object('zella_closures', v_clo, 'zella_today', v_today, 'zella_notices', v_not),
     'ready_to_send', coalesce((c ->> 'ready_to_send')::boolean, false), 'problems', v_problems);
 end $function$;
 revoke all on function public.zella_assistant_parts(uuid) from public, anon, authenticated;

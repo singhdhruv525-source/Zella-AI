@@ -13,6 +13,8 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdrc_tpl_$ZSFX}
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+# production has files applied that the records still list as pending: the suite runs on what production really is
+"$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
 for f in sql/zella_provider_deletions_assistant.sql sql/zella_dedicated_receptionist.sql sql/zella_assistant_sync_queue.sql \
          tests/tenant_isolation/suite/fixture.sql tests/dedicated_receptionist/fixtures.sql tests/assistant_sync_queue/fixtures.sql; do
   "${P[@]}" -d "$DB" -f "$REPO/$f" > /dev/null 2>&1 || { echo "FAIL setup $f"; ZCLAIM_STATUS=1; exit 1; }
@@ -46,7 +48,7 @@ q "insert into public.business_closures (business_id, starts_on, ends_on, label)
    insert into public.live_notices (business_id, kind, message, ends_at) values ('$A', 'closing_early', 'Closed early today for a staff event.', now() + interval '1 day')" > /dev/null
 [ "$(fcmd5)" = "$FORCALL0" ] && ok "before: zella_assistant_for_call is production's version (86d2f66d)" || bad "before for_call $(fcmd5)"
 v=$(q "select md5(pg_get_functiondef('public.zella_brain_prompt(uuid)'::regprocedure)) || '|' || md5(pg_get_functiondef('public.zella_brain_context(uuid)'::regprocedure))")
-[ "$v" = "291dd344249d98c486c88edde1327297|dc1b2a0247fd05cffd11698fccd9ea9b" ] && ok "the base is production's: its prompt (payment rule last) and its closures by the business's own date" || bad "base prompt $v"
+[ "$v" = "dce2e8789e44650416f8101998b71f6c|dc1b2a0247fd05cffd11698fccd9ea9b" ] && ok "the base is production's (20 Dec 2026): its prompt (TODAY, then the notices, the payment rule last) and its closures by the business's own date" || bad "base prompt $v"
 [ "$(built_md5 $A $DAY1)" != "$(built_md5 $A $DAY2)" ] && ok "precondition: today's per-call assistant differs from tomorrow's (the closure ends today; the notice ends tonight)" || bad "precondition"
 [ "$(desired $A $DAY1)" != "$(desired $A $DAY2)" ] && ok "before (red): part 2's desired hash changes from today to tomorrow, so every saved assistant would update daily" || bad "red: the gap isn't shown"
 BEFORE_ANS=$(call a a before-1 $DAY1)
@@ -80,7 +82,9 @@ v=$(pv "concat_ws('|', p #>> '{variables,zella_closures}' like '%Staff training%
 v=$(pv "p #>> '{variables,zella_closures}'" $DAY2); [ -z "$v" ] && ok "tomorrow the closure is gone from the variables" || bad "day2 closures $v"
 v=$(pv "concat_ws('|', (select count(*) from regexp_matches(p #>> '{stable,model,messages,0,content}', '\{\{ zella_closures \}\}', 'g')), (select count(*) from regexp_matches(p #>> '{stable,model,messages,0,content}', '\{\{ zella_notices \}\}', 'g')), p #>> '{stable,model,messages,0,content}' like '%Staff training%', p #>> '{stable,model,messages,0,content}' like '%Closed early%')" $DAY1)
 [ "$v" = "1|1|f|f" ] && ok "the stable prompt holds each placeholder once and neither the closure nor the notice" || bad "stable $v"
-render="replace(replace(replace(replace(p #>> '{stable,model,messages,0,content}', '{% raw %}', ''), '{% endraw %}', ''), '{{ zella_closures }}', p #>> '{variables,zella_closures}'), '{{ zella_notices }}', p #>> '{variables,zella_notices}')"
+v=$(pv "concat_ws('|', (select count(*) from regexp_matches(p #>> '{stable,model,messages,0,content}', '\{\{ zella_today \}\}', 'g')), p #>> '{stable,model,messages,0,content}' like '%TODAY%- It is %', p #>> '{variables,zella_today}' like E'\nTODAY\n- It is %', position('{{ zella_today }}{{ zella_notices }}' in p #>> '{stable,model,messages,0,content}') > 0)" $DAY1)
+[ "$v" = "1|f|t|t" ] && ok "the business's date and time (TODAY, 15 Dec 2026) travel per call: one placeholder, right before the notices, never in the saved prompt" || bad "today $v"
+render="replace(replace(replace(replace(replace(p #>> '{stable,model,messages,0,content}', '{% raw %}', ''), '{% endraw %}', ''), '{{ zella_closures }}', p #>> '{variables,zella_closures}'), '{{ zella_today }}', p #>> '{variables,zella_today}'), '{{ zella_notices }}', p #>> '{variables,zella_notices}')"
 for d in $DAY1 $DAY2; do
   v=$(srv "select $render = public.zella_assistant_config('$A') #>> '{assistant,model,messages,0,content}' from (select public.zella_assistant_parts('$A') p) s" $d)
   [ "$v" = t ] || bad "render $d $v"
@@ -95,8 +99,8 @@ o=$(echo "$v" | grep -o '{% raw %}' | wc -l); c=$(echo "$v" | grep -o '{% endraw
 [ "$o" = "$c" ] && [ "$o" -ge 1 ] && echo "$v" | python3 -c "
 import re,sys; s=sys.stdin.read()
 out=re.sub(r'\{% raw %\}.*?\{% endraw %\}', '', s, flags=re.S)   # what Liquid would read as code
-assert re.findall(r'\{\{.*?\}\}|\{%.*?%\}', out) == ['{{ zella_closures }}', '{{ zella_notices }}'], re.findall(r'\{\{.*?\}\}|\{%.*?%\}', out)
-assert '{{ customer.number }}' in s" && ok "a business name with {{ customer.number }}, {% if %} and {% endraw %}: inert, inside raw blocks; only the two placeholders are live" || bad "escape $v"
+assert re.findall(r'\{\{.*?\}\}|\{%.*?%\}', out) == ['{{ zella_closures }}', '{{ zella_today }}', '{{ zella_notices }}'], re.findall(r'\{\{.*?\}\}|\{%.*?%\}', out)
+assert '{{ customer.number }}' in s" && ok "a business name with {{ customer.number }}, {% if %} and {% endraw %}: inert, inside raw blocks; only the three placeholders are live" || bad "escape $v"
 v=$(pv "p #>> '{stable,firstMessage}'"); [[ "$v" != *"{{"* && "$v" != *"{%"* && "$v" == *customer.number* ]] && ok "the saved greeting has no Liquid sequence left (braces split), the words kept" || bad "greeting $v"
 q "update public.businesses set name = 'Business A' where id = '$A'" > /dev/null
 
@@ -115,7 +119,8 @@ v=$(call a a saved-1 $DAY1)
 echo "$v" | python3 -c "
 import json,sys; d=json.load(sys.stdin)
 assert d['ok'] and d['outcome']=='served' and d['assistant_id']=='0a5e2c1e-1111-4222-8333-444455556666' and 'assistant' not in d, d
-v=d['variables']; assert set(v)=={'zella_closures','zella_notices'} and all(isinstance(x,str) for x in v.values()), v
+v=d['variables']; assert set(v)=={'zella_closures','zella_today','zella_notices'} and all(isinstance(x,str) for x in v.values()), v
+assert v['zella_today'].startswith('\nTODAY\n- It is '), v
 assert 'Staff training' in v['zella_closures'] and 'Closed early' in v['zella_notices']" && ok "in sync, switch on, in the pilot: A's saved id and A's day's variables, no assistant body" || bad "saved $v"
 v=$(q "select concat_ws('|', outcome, delivery_mode, config_hash = (select synced_hash from public.business_assistants where business_id = '$A'), assistant_row = (select id from public.business_assistants where business_id = '$A')) from public.assistant_deliveries where provider_call_id = 'saved-1'")
 [ "$v" = "served|saved|t|t" ] && ok "recorded: served, saved, the synced hash (what Vapi holds), the row" || bad "saved record $v"

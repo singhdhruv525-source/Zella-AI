@@ -1,5 +1,6 @@
 -- Zella Voice: undo sql/zella_provider_deletions_assistant.sql exactly: production's two provider_deletions checks come
--- back, validated (object_kind 'call'; reason 'retention', 'customer_erasure', 'business_deletion'). Refuses:
+-- back, validated (object_kind 'call'; reason 'retention', 'customer_erasure', 'business_deletion', 'caller_opt_out',
+-- 'opening_not_finished', as sql/zella_recording_per_plan.sql left them). Refuses:
 --   ROLLBACK_BLOCKED  the validate step is still in place: run its rollback first (newest first)
 --   ROWS_EXIST        an 'assistant' or 'orphan' row is queued: a rollback never deletes a queued deletion
 --   ROLLBACK_DRIFT    a check is neither this file's nor production's
@@ -18,8 +19,8 @@ do $$
 declare
   ok_orig constant text := 'CHECK ((object_kind = ''call''::text))';
   ok_wide constant text := 'CHECK ((object_kind = ANY (ARRAY[''call''::text, ''assistant''::text])))';
-  r_orig constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text])))';
-  r_wide constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text, ''orphan''::text])))';
+  r_orig constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text, ''caller_opt_out''::text, ''opening_not_finished''::text])))';
+  r_wide constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text, ''caller_opt_out''::text, ''opening_not_finished''::text, ''orphan''::text])))';
   dk text; dr text;
 begin
   select pg_get_constraintdef(oid) into dk from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_object_kind_check';
@@ -37,6 +38,6 @@ begin
   alter table public.provider_deletions drop constraint provider_deletions_object_kind_check;
   alter table public.provider_deletions add constraint provider_deletions_object_kind_check check (object_kind = 'call');
   alter table public.provider_deletions drop constraint provider_deletions_reason_check;
-  alter table public.provider_deletions add constraint provider_deletions_reason_check check (reason in ('retention', 'customer_erasure', 'business_deletion'));
+  alter table public.provider_deletions add constraint provider_deletions_reason_check check (reason in ('retention', 'customer_erasure', 'business_deletion', 'caller_opt_out', 'opening_not_finished'));
 end $$;
 commit;

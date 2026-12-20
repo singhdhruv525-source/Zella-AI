@@ -372,8 +372,8 @@ hangs up with Vapi's error message, as it does today (Q6).
 
 ### 5.2 The stable prompt and its variables
 
-- The stable prompt carries placeholders where today's prompt has per-call text: `{{ zella_today }}` and
-  `{{ zella_notices }}`, filled from `variableValues` on each call. Vapi documents `variableValues` as LiquidJS
+- The stable prompt carries placeholders where today's prompt has per-call text: `{{ zella_closures }}`,
+  `{{ zella_today }}` (the TODAY section, `sql/zella_ai_dates.sql`) and `{{ zella_notices }}`, filled from `variableValues` on each call. Vapi documents `variableValues` as LiquidJS
   (`AssistantOverrides.variableValues`, SDK 3.0.0).
 - **Escaping is a security rule, not a nicety.** Vapi renders Liquid in the prompt, so business-written text in the
   stable prompt (instructions, greeting, service names) that contains `{{` or `{%` could pull in Vapi's reserved

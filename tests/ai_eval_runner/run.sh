@@ -13,6 +13,8 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zevr_tpl_$ZSFX}
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+# production has files applied that the records still list as pending: the suite runs on what production really is
+"$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
 "${P[@]}" -d "$DB" -f "$REPO/tests/tenant_isolation/suite/fixture.sql" > /dev/null && "${P[@]}" -d "$DB" -f "$HERE/fixtures.sql" > /dev/null || { echo "FAIL fixtures"; ZCLAIM_STATUS=1; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1" 2>&1; }

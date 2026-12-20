@@ -1,8 +1,10 @@
 -- Zella Voice: the provider deletion queue learns Vapi assistants (owner decision D-276, 9 Dec 2026; spec
 -- docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md §3.5, §4.3). Expand only: production's
--- provider_deletions checks (sql/zella_privacy_retention.sql) are widened:
+-- provider_deletions checks (sql/zella_privacy_retention.sql; the reasons as sql/zella_recording_per_plan.sql left them,
+-- applied to production by 20 Dec 2026, so this file comes after it) are widened:
 --   object_kind  'call'                                                  -> 'call', 'assistant'
---   reason       'retention', 'customer_erasure', 'business_deletion'    -> the same plus 'orphan'
+--   reason       'retention', 'customer_erasure', 'business_deletion',
+--                'caller_opt_out', 'opening_not_finished'                -> the same plus 'orphan'
 -- (closing a business and the purge use the existing 'business_deletion'; 'orphan' is the daily sweep's, §3.6).
 -- Nothing is queued or sent by this file, and no worker sends an assistant deletion yet: provider-deletions learns
 -- object_kind 'assistant' in a later pull request, behind vapi_deletion_live (off).
@@ -26,8 +28,8 @@ do $$
 declare
   ok_orig constant text := 'CHECK ((object_kind = ''call''::text))';
   ok_wide constant text := 'CHECK ((object_kind = ANY (ARRAY[''call''::text, ''assistant''::text])))';
-  r_orig constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text])))';
-  r_wide constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text, ''orphan''::text])))';
+  r_orig constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text, ''caller_opt_out''::text, ''opening_not_finished''::text])))';
+  r_wide constant text := 'CHECK ((reason = ANY (ARRAY[''retention''::text, ''customer_erasure''::text, ''business_deletion''::text, ''caller_opt_out''::text, ''opening_not_finished''::text, ''orphan''::text])))';
   dk text; dr text;
 begin
   select pg_get_constraintdef(oid) into dk from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_object_kind_check';
@@ -41,7 +43,7 @@ begin
     alter table public.provider_deletions add constraint provider_deletions_object_kind_check check (object_kind in ('call', 'assistant')) not valid;
     alter table public.provider_deletions drop constraint provider_deletions_reason_check;
     alter table public.provider_deletions add constraint provider_deletions_reason_check
-      check (reason in ('retention', 'customer_erasure', 'business_deletion', 'orphan')) not valid;
+      check (reason in ('retention', 'customer_erasure', 'business_deletion', 'caller_opt_out', 'opening_not_finished', 'orphan')) not valid;
   end if;
 end $$;
 commit;
