@@ -286,8 +286,10 @@ test("the list asks the database first, and businesses_list only when the functi
 
 test("the card names the step the wizard opens: the resume read through savedResume (owner decision, 4 Dec 2026)", () => {
   const draft = { onboarding_status: "communications_setup" };
-  const resume = { status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: false };
+  const resume = { status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: true };
   assert.deepEqual(stageCell(draft, resume), { label: "Draft", tone: "warning", note: "Next: Hours and services" });
+  // the plan right after Business (D-311): a draft without a saved plan opens at Plan and pricing
+  assert.equal(stageCell(draft, { ...resume, planSaved: false }).note, "Next: Plan and pricing");
   assert.equal(stageCell(draft, { ...resume, liveSyncPending: { receptionist: "t" } }).note, "Next: AI receptionist");
   assert.equal(stageCell(draft).note, "Next: AI receptionist", "before the resume read answers: the status ladder's guess");
 });
@@ -309,7 +311,7 @@ test("the next step while the resume read runs, and when it fails", () => {
   assert.equal(stageCell(draft, "loading").note, "Next step: checking…");
   assert.equal(stageCell(draft, "failed").note, "Next step not available. Open setup to see it.");
   assert.equal(nextStepNote("communications_setup", "failed"), "Next step not available. Open setup to see it.");
-  assert.equal(nextStepNote("communications_setup", { status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: false }), "Next: Hours and services");
+  assert.equal(nextStepNote("communications_setup", { status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: true }), "Next: Hours and services");
   const rows = markResume([{ id: "a" }, { id: "b", resume: { status: "ai_setup" } }, { id: "c" }], ["a", "b"], "failed");
   assert.deepEqual(rows.map((r) => r.resume ?? null), ["failed", { status: "ai_setup" }, null], "only the drafts asked for, never over an answer");
   const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
@@ -325,4 +327,11 @@ test("CodeAnt on #814: Settings, Onboarding offers no Continue setup for a suspe
   const fn = edge.slice(edge.indexOf("onboarding_overview: async"), edge.indexOf("billing_overview: async"));
   assert.match(fn, /select\("id, name, onboarding_status, suspended_at, industry_id,/);
   assert.match(fn, /return \{ id, name: b\.name, onboarding_status: b\.onboarding_status, suspended_at: b\.suspended_at \?\? null,/);
+});
+
+// CodeAnt on #846 (wizardProgress.js:14): Plan comes right after Business (D-311) and its save doesn't move the ladder,
+// so a draft with Business saved and no resume answer names Plan, never Owner past a required plan that may be unsaved
+test("the ladder's guess after Business names Plan and pricing", () => {
+  assert.equal(nextStepNote("business_info"), "Next: Plan and pricing");
+  assert.equal(nextStepNote("started"), "Next: Business");
 });

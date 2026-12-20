@@ -177,3 +177,15 @@ test("a failed check or save puts focus on its message", () => {
   assert.match(form, /useEffect\(\(\) => \{ if \(problem\) problemRef\.current\?\.focus\(\); \}, \[problem\]\);/);
   assert.match(form, /<Alert ref=\{problemRef\} tabIndex=\{-1\} variant="destructive" role="alert"/);
 });
+
+// CodeAnt on #857 (LiveSectionEdit.jsx:120): a day's later ranges are edited as setup's day rows edit them: each with
+// its own opening and closing time and a remove control, and Add a break up to three ranges (onboarding.ts)
+test("a day's later ranges have their own time selects and a remove control", () => {
+  const form = src("business/LiveSectionEdit.jsx");
+  assert.doesNotMatch(form, /then \{h\.extra\.map/);
+  assert.match(form, /<TimeSelect label=\{`\$\{label\} opens after the break`\} value=\{r\.open\} onChange=\{\(v\) => setExtra\(day, i, \{ open: v \}\)\} \/>/);
+  assert.match(form, /<TimeSelect label=\{`\$\{label\} closes after the break`\} value=\{r\.close\} onChange=\{\(v\) => setExtra\(day, i, \{ close: v \}\)\} \/>/);
+  assert.match(form, /aria-label=\{`Remove this \$\{label\} break`\}/);
+  assert.match(form, /\(h\.extra \?\? \[\]\)\.length \+ 1 < MAX_RANGES && h\.open && h\.close/);
+  assert.doesNotMatch(form, /is kept as it is/);
+});

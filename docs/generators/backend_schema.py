@@ -198,6 +198,8 @@ GROUPS = [
     }),
     ("Messages and conversations", {
         "texting_registrations": "A business's texting registration (10DLC), a record only; no row means not started.",
+        "business_ai_texting": "A business's two way AI texting settings (D-313, D-314): its switch, bookings by text, the most AI replies an hour per conversation; server written.",
+        "ai_text_replies": "The two way AI texting work queue (D-314): one item per inbound customer text, its own queue apart from bulk texting, with what the AI did; server only.",
         "texting_registration_details": "Create Business step 3's texting registration details (business type, tax ID with who confirmed it as the business's EIN, uses, opt-in and sample text) and the second Zella Voice owner's decision to submit them (sql/zella_texting_details.sql; server only).",
         "irs_ein_prefixes": "The EIN prefixes the IRS issues, the one list a new tax ID's first two digits are checked against (sql/zella_texting_details.sql; server only).",
         "business_messaging_profiles": "Each business's own Telnyx messaging profile and the numbers put on it, made from the admin dashboard (sql/zella_messaging_profiles.sql; server only).",
@@ -278,6 +280,8 @@ GROUPS = [
     ("Billing and usage", {
         "billing_extra_lines": "Paid extra locations and numbers on a business's Stripe subscription.",
         "billing_next_bill_previews": "Stripe's preview of each business's next bill, kept with the time it was read.",
+        "renewal_checkouts": "The prepaid renewal checkouts an owner starts (D-217, D-218): the plan, interval, the server's price and the period it pays for, pending, paid or failed, with its PaymentIntent. The business's owner reads; no client writes.",
+        "renewal_link_notices": "The renewal link told once per period from 7 days before renewal with automatic payment off, sent or a dry run. Server only.",
         "payment_stop_events": "One row per business for its latest failed payment stop: when it began and ended, and whether it was only a dry run while payment_stop_live is off.",
         "plans": "Shared (standard) plans, for later. Readable only by billing admins and members of a business on that plan.",
         "business_plans": "Each business's own plan, versioned: tier label, price, setup fee, allowances, languages, trial; a change is a new version.",

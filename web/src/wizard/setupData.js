@@ -167,7 +167,8 @@ export function fromServer(data, industries = []) {
   const industryName = industries.find((i) => i.id === setup.business.industryId)?.name;
   setup.automations = automationDefaultsFor(industryName);
   setup.automationsFromIndustry = industryName || "";
-  setup.industryRules = data.industryRules || [];
+  // running: on when the step loaded, so a save keeps it on even when the plan doesn't include it (CodeAnt on #846)
+  setup.industryRules = (data.industryRules || []).map((r) => ({ ...r, running: r.enabled === true }));
   if (data.dailyReport) {
     setup.dailyReport = {
       enabled: data.dailyReport.enabled === true,
@@ -180,6 +181,7 @@ export function fromServer(data, industries = []) {
     if (setup.automations[row.trigger_type]) {
       setup.automations[row.trigger_type] = {
         enabled: row.status !== "disabled",
+        running: row.status !== "disabled",
         settings: { ...setup.automations[row.trigger_type].settings, ...row.trigger_config },
       };
     }

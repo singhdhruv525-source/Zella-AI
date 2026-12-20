@@ -9,6 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { VOICE_REASONS, planLanguagesMessage } from "./setup_sync.ts";
 import { industryGateWords } from "./lifecycle.ts";
+import { AI_TEXTING_WORDS } from "./ai_texting.ts";
 
 type Json = Record<string, unknown>;
 type InputErrorClass = new (message: string, status?: number) => Error;
@@ -24,6 +25,8 @@ export const SAVE_FUNCTIONS: Record<string, string> = {
   setup_save_automations: "zella_setup_save_automations",
   setup_save_terminology: "zella_setup_save_terminology",
   setup_save_texting: "zella_setup_save_texting",
+  // two way AI texting on the Automations step (sql/zella_ai_texting.sql, ai_texting.ts)
+  setup_save_ai_texting: "zella_setup_save_ai_texting",
 };
 
 // The database's refusals (DB-12), in words. Each refusal rolled the whole save back, so nothing was saved.
@@ -74,12 +77,19 @@ const REFUSALS: Record<string, [string, number]> = {
   FALLBACK_NOT_US: ["Enter a US fallback number. Nothing was saved.", 400],
   FALLBACK_SAME_LINE: ["The fallback number must be a different line from the number that forwards to Zella Voice, or calls would loop. Nothing was saved.", 400],
   TRANSFER_NOT_US: ["Enter a US transfer number, or leave it empty. Nothing was saved.", 400],
+  // two way AI texting (sql/zella_ai_texting.sql; a Custom plan gets its own words in ai_texting.ts)
+  PLAN_NOT_INCLUDED: [AI_TEXTING_WORDS.PLAN_NOT_INCLUDED, 400],
+  REGULATED_STAFF_ONLY: [AI_TEXTING_WORDS.REGULATED_STAFF_ONLY, 400],
+  TEXTING_NOT_LIVE: [AI_TEXTING_WORDS.TEXTING_NOT_LIVE, 400],
   // the team step's people (sql/zella_team_save_rules.sql, D-308); the refusal also names the person (member)
   STAFF_NAME_REQUIRED: ["Enter a name for this person. Nothing was saved.", 400],
   STAFF_NAME_TOO_LONG: ["Use a name of up to 120 characters for this person. Nothing was saved.", 400],
   STAFF_ROLE_TOO_LONG: ["Use a role of up to 80 characters for this person. Nothing was saved.", 400],
   STAFF_PHONE_NOT_US: ["Enter a US phone number with its area code for this person, or leave it empty. Nothing was saved.", 400],
   STAFF_EMAIL_INVALID: ["Enter an email address like name@business.com for this person, or leave it empty. Nothing was saved.", 400],
+  // the automations step by plan (sql/zella_automation_plan_rules.sql, D-311); the refusal names the automation
+  AUTOMATION_NOT_IN_PLAN: ["This automation isn't in the business's plan. Switch it off, add its pack on the Add ons step, or choose a plan that includes it. Nothing was saved.", 400],
+  AUTOMATION_SETTING_INVALID: ["One of this automation's choices isn't offered. Choose one from the list. Nothing was saved.", 400],
 };
 const NOT_INSTALLED = "Setup saves need the latest Zella Voice database update. Nothing was saved.";
 const SAVE_UNCONFIRMED = "The save couldn't be confirmed. Reload the page to check what was saved before you try again.";
@@ -124,6 +134,12 @@ export async function setupSave(server: SupabaseClient, action: string, args: Js
     const at = Number(String((error as { details?: unknown }).details ?? ""));
     const refused = coded(code, REFUSALS[code][0], REFUSALS[code][1]);
     throw Number.isInteger(at) && at >= 0 && String((error as { details?: unknown }).details ?? "").trim() !== "" ? Object.assign(refused, { member: at }) : refused;
+  }
+  if (code === "AUTOMATION_NOT_IN_PLAN" || code === "AUTOMATION_SETTING_INVALID") {
+    // the automation's name (not in the plan) or kind (a choice not offered), in the refusal's detail
+    const which = String((error as { details?: unknown }).details ?? "").trim().slice(0, 100);
+    const refused = coded(code, REFUSALS[code][0], REFUSALS[code][1]);
+    throw which ? Object.assign(refused, { automation: which }) : refused;
   }
   if (code) throw coded(code, REFUSALS[code][0], REFUSALS[code][1]);
   // only a database error (a five character SQLSTATE) proves the transaction rolled back

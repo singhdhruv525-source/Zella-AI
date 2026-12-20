@@ -95,8 +95,13 @@ function Rows({ items, onChange, fields, addLabel, empty, word }) {
   );
 }
 
+// at most three ranges a day (onboarding.ts MAX_RANGES_A_DAY, setup's OperationsStep.jsx)
+const MAX_RANGES = 3;
+
 function HoursEditor({ hours, onChange }) {
   const setDay = (day, patch) => onChange({ ...hours, [day]: { ...hours[day], ...patch } });
+  // a later range after a break, edited as setup's day rows do (CodeAnt on #857)
+  const setExtra = (day, i, patch) => setDay(day, { extra: (hours[day].extra ?? []).map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   return (
     <FieldSet>
       <FieldLegend variant="label">Hours</FieldLegend>
@@ -114,10 +119,21 @@ function HoursEditor({ hours, onChange }) {
                   <TimeSelect label={`${label} opens`} value={h.open} onChange={(v) => setDay(day, { open: v })} />
                   <span className="tw:text-sm tw:text-muted-foreground">to</span>
                   <TimeSelect label={`${label} closes`} value={h.close} onChange={(v) => setDay(day, { close: v })} />
-                  {(h.extra ?? []).length > 0 && (
-                    <span className="tw:text-sm tw:text-muted-foreground">
-                      then {h.extra.map((r) => `${timeLabel(r.open)} to ${timeLabel(r.close)}`).join(", ")}
+                  {(h.extra ?? []).map((r, i) => (
+                    <span key={i} className="tw:flex tw:flex-wrap tw:items-center tw:gap-3">
+                      <span className="tw:text-sm tw:text-muted-foreground">then</span>
+                      <TimeSelect label={`${label} opens after the break`} value={r.open} onChange={(v) => setExtra(day, i, { open: v })} />
+                      <span className="tw:text-sm tw:text-muted-foreground">to</span>
+                      <TimeSelect label={`${label} closes after the break`} value={r.close} onChange={(v) => setExtra(day, i, { close: v })} />
+                      <Button type="button" variant="ghost" size="icon" className="tw:size-11" aria-label={`Remove this ${label} break`}
+                        onClick={() => setDay(day, { extra: h.extra.filter((_, j) => j !== i) })}><Icon name="close" size="sm" /></Button>
                     </span>
+                  ))}
+                  {(h.extra ?? []).length + 1 < MAX_RANGES && h.open && h.close && (
+                    <Button type="button" variant="link" size="sm" className="tw:h-auto tw:p-0"
+                      onClick={() => setDay(day, { extra: [...(h.extra ?? []), { open: "", close: "" }] })}>
+                      {(h.extra ?? []).length === 0 ? "Add a break" : `Add more hours after ${timeLabel(h.extra[h.extra.length - 1].close)}`}
+                    </Button>
                   )}
                 </>
               ) : <span className="tw:text-sm tw:text-muted-foreground">Closed</span>}
@@ -125,7 +141,7 @@ function HoursEditor({ hours, onChange }) {
           );
         })}
       </div>
-      <FieldDescription>In the business's own time zone. A day's later opening after a break is kept as it is.</FieldDescription>
+      <FieldDescription>In the business's own time zone. A day can open again after a break, up to three times a day.</FieldDescription>
     </FieldSet>
   );
 }
