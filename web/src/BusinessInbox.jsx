@@ -13,6 +13,8 @@ import { Assignee, useRoster } from "./BusinessLeads";
 import ManageMenu from "./business/ManageMenu";
 import { ChipSelect } from "./ui/ChipSelect.jsx";
 import "./business/businessDetail.css";
+import { useStopped } from "./paymentStopContext";
+import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
 /* One place for every conversation: a list on the left, the thread on the right.
    Texts and emails can be answered here; calls show their summary and next steps. */
@@ -46,6 +48,7 @@ function Bubble({ m, tz }) {
 function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onListChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation }) {
   const tz = workspace.timezone;
   const c = item.convo;
+  const stopped = useStopped();   // the failed payment stop: no reply, assignment or note can be saved (R12b)
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState("");
   const [note, setNote] = useState("");
@@ -67,7 +70,8 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const opening = useRef(null);
   useEffect(() => {
     let live = true;
-    if (isUnread(c)) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else if (live) onChanged(); else onListChanged(); }).catch(() => { if (live) setError("Couldn't mark this conversation read. Check your connection, then try again."); });
+    // never while stopped: the database refuses the write, so no "couldn't mark read" error either (CodeAnt on #888)
+    if (isUnread(c) && !stopped) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else if (live) onChanged(); else onListChanged(); }).catch(() => { if (live) setError("Couldn't mark this conversation read. Check your connection, then try again."); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.id]);
@@ -93,7 +97,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const channel = c.channel;
   // B3-06: a reply needs the person's contact preferences and the channel's connection to be known. If either lookup
   // failed, replying waits for a retry instead of guessing (the server refuses opted-out people in any case).
-  const blockedWhy = !conversationReady ? { text: "Conversation status unavailable. Replying is paused." } : replyBlock({ channel, person, personStatus, integrations });
+  const blockedWhy = stopped ? { text: PAYMENT_STOP_READ_ONLY } : !conversationReady ? { text: "Conversation status unavailable. Replying is paused." } : replyBlock({ channel, person, personStatus, integrations });
   const send = (event) => {
     event.preventDefault();
     if (!body.trim()) return;
@@ -112,7 +116,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const canCall = fresh && Boolean(person?.phone) && !person.do_not_contact && !person.do_not_call;
   const canText = fresh && Boolean(person?.phone) && !person.do_not_contact && !person.do_not_sms;
   const canEmail = fresh && Boolean(person?.email) && !person.do_not_contact && !person.do_not_email;
-  const locked = Boolean(busy) || !conversationReady;
+  const locked = Boolean(busy) || !conversationReady || stopped;   // stopped: the database refuses these writes (R12b)
   // unread means a customer message newer than the last read, so Mark unread only works where the customer wrote
   const more = [
     ...(c.last_inbound_at && !isUnread(c) ? [{ key: "unread", label: "Mark unread", detail: "Show it as new in the list again", run: () => run("unread", async () => { await opening.current; return supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }); }, "Marked unread.") }] : []),
@@ -134,7 +138,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
           {canCall && <a className="ba-btn sm ba-icon-btn" href={`tel:${person.phone}`} aria-label={`Call ${name}`} title="Call"><Icon name="call" size="sm" /></a>}
           {canText && <a className="ba-btn sm ba-icon-btn" href={`sms:${person.phone}`} aria-label={`Text ${name}`} title="Text"><Icon name="sms" size="sm" /></a>}
           {canEmail && <a className="ba-btn sm ba-icon-btn" href={`mailto:${person.email}`} aria-label={`Email ${name}`} title="Email"><Icon name="mail" size="sm" /></a>}
-          {more.length > 0 && <ManageMenu icon id={`convo-more-${c.id}`} label={`More actions for ${name}`} disabled={locked} items={more} />}
+          {!stopped && more.length > 0 && <ManageMenu icon id={`convo-more-${c.id}`} label={`More actions for ${name}`} disabled={locked} items={more} />}
         </div>
       </header>
       <div className="ba-inbox-handling">
@@ -142,10 +146,10 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
           : c.ai_handled ? <Pill tone="indigo">Your AI receptionist is handling this</Pill>
           : c.handover_at ? <span title={`${formatDay(c.handover_at, tz)}, ${formatTime(c.handover_at, tz)}`}><Pill tone="warning">A person took over</Pill></span>
           : <Pill>Your team replies to this one</Pill>}
-        <button type="button" className="ba-btn sm" disabled={locked}
+        {!stopped && <button type="button" className="ba-btn sm" disabled={locked}
           onClick={() => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? "You took over from the AI receptionist." : c.handover_at ? "Handed back to the AI receptionist." : "Handed to the AI receptionist.")}>
           {c.ai_handled ? "Take over" : c.handover_at ? "Hand back to AI receptionist" : "Hand to AI receptionist"}
-        </button>
+        </button>}
       </div>
       {!conversationReady && <Notice error={conversationError || "Checking conversation status…"} onRetry={onRetryConversation} />}
       {error && <p className="ba-error" role="alert">{error}</p>}
@@ -192,10 +196,10 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
           </>
         )}
       </form>
-      <form className="ba-inline-form ba-note-form" onSubmit={addNote}>
+      {!stopped && <form className="ba-inline-form ba-note-form" onSubmit={addNote}>
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Internal note (customers never see this)" aria-label="Internal note" />
         <button type="submit" className="ba-btn sm" disabled={!note.trim() || Boolean(busy)}>Add note</button>
-      </form>
+      </form>}
     </div>
   );
 }
@@ -221,6 +225,7 @@ function CallPane({ item, person, personStatus, workspace, onChanged, onNotice, 
   const phone = person?.phone ?? call.from_number;
   // Call, like the conversation pane, only once the caller's preferences loaded and they have not opted out (NN-8)
   const callerCanCall = Boolean(phone) && personStatus === "ok" && !person?.do_not_contact && !person?.do_not_call;
+  const stopped = useStopped();   // the failed payment stop: no callback can be scheduled (R12b; CodeAnt on #888)
 
   async function schedule(event) {
     event.preventDefault();
@@ -249,12 +254,12 @@ function CallPane({ item, person, personStatus, workspace, onChanged, onNotice, 
         <div className="ba-kn-head">
           {isOpenEscalation(call) && <Pill tone="danger">Needs a person</Pill>}
           {callerCanCall && <a className="ba-btn sm" href={`tel:${phone}`}><Icon name="call" size="sm" />Call</a>}
-          <button type="button" className="ba-btn sm" onClick={() => setCb({ date: todayInput(tz), time: "10:00" })}>Schedule callback</button>
+          {!stopped && <button type="button" className="ba-btn sm" onClick={() => setCb({ date: todayInput(tz), time: "10:00" })}>Schedule callback</button>}
           {person && <button type="button" className="ba-btn sm" onClick={() => onOpenPerson(person.id)}>Open profile</button>}
         </div>
       </header>
       {error && <p className="ba-error" role="alert">{error}</p>}
-      {cb && (
+      {cb && !stopped && (
         <form className="ba-form-grid ba-finish" onSubmit={schedule}>
           <Field label="Day"><input type="date" min={todayInput(tz)} value={cb.date} onChange={(e) => setCb({ ...cb, date: e.target.value })} required /></Field>
           <Field label="Time"><input type="time" value={cb.time} onChange={(e) => setCb({ ...cb, time: e.target.value })} required /></Field>
@@ -262,7 +267,7 @@ function CallPane({ item, person, personStatus, workspace, onChanged, onNotice, 
         </form>
       )}
       {full.error && <Notice error={`Couldn't load this call's summary and transcript. ${full.error}`} onRetry={full.reload} />}
-      {isOpenEscalation(call) && <EscalationControls call={call} onChanged={onChanged} onNotice={onNotice} />}
+      {!stopped && isOpenEscalation(call) && <EscalationControls call={call} onChanged={onChanged} onNotice={onNotice} />}
       {call.summary && <section><h3 className="ba-sub">Summary</h3><p className="ba-item-text">{call.summary}</p></section>}
       {call.recording_url && recordingAllowed(call) && <section><h3 className="ba-sub">Recording</h3><audio controls preload="none" src={call.recording_url} style={{ width: "100%" }} /></section>}
       {(call.transcript || !["owner", "admin", "manager"].includes(workspace.role)) && <section><h3 className="ba-sub">Transcript</h3><Transcript transcript={call.transcript} role={workspace.role} /></section>}
