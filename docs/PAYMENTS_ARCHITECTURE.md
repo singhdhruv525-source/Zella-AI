@@ -1109,7 +1109,11 @@ Settings › Billing › Payment method (audited, confirmed by email): the subsc
 **Pay now** link in our email or in the app (Settings › Billing and subscription › Invoices and payments). Both open
 the owner's own Zella Voice page for that one invoice (owner, 27 Nov 2026; below), which confirms the invoice's one
 PaymentIntent, so it can never be paid twice. Stripe's hosted invoice page is an error fallback only (owner, 27 Nov 2026; below). An invoice still unpaid at its due date follows the failed-payment path
-(§6.3): service stops at once (D-63, D-137) and comes back when it is paid, with reminders; the day 5 pause is retired. Switching back on needs a working saved card.
+(§6.3): once `payment_stop_live` is on, service stops at once (D-63) and comes back when it is paid, with reminders (while
+it is off the stop is only recorded as a dry run, D-125); the day 5 pause is retired by `sql/zella_billing_stop_words.sql`
+(built, not applied). With automatic payment off there is no plan invoice to pay: D-218 changed D-137, so the renewal is
+paid through the prepaid renewal checkout, and one not completed by the renewal date stops service through
+`sql/zella_payment_stop_renewal.sql` (built, held until the checkout screen ships). Switching back on needs a working saved card.
 
 **Auto pay switch, on by default (owner decision, 27 Nov 2026). Built switched off, not applied**
 (`sql/zella_stripe_owner_pay.sql` extended, since it is not applied yet; `billing-api` `autopay_set`;
@@ -1372,7 +1376,7 @@ stateDiagram-v2
   trialing --> past_due: trial-end charge failed
   active --> past_due: renewal failed
   past_due --> active: paid
-  past_due --> paused_nonpayment: retired, nothing moves here since sql/zella_billing_stop_words.sql, older rows keep it
+  past_due --> paused_nonpayment: to retire, the 5 day sweep still moves rows here until sql/zella_billing_stop_words.sql is applied, older rows keep it
   paused_nonpayment --> active: balance paid
   paused_nonpayment --> cancelled: retired, 30 days unpaid only alerts a person, nothing is cancelled (A8, G-20)
   active --> cancel_scheduled: owner cancels (cancel_at_period_end = true)
@@ -1931,7 +1935,7 @@ yet is kept and applied when its parent arrives, fetching the object from the AP
 |---|---|---|
 | Smart Retries for **subscription** invoices (Billing > Revenue recovery > Retries) | custom schedule: days 2, 3 and 4 after the due date | `REQ-BIL-33` |
 | Retries for **one-time** invoices (Settings > Billing > Invoices > Advanced invoicing features, a separate setting) | on, the same days 2, 3 and 4 | the final pay-as-you-go invoices after a cancel (§6.9) are one-time invoices; *prove* in the sandbox that a declined one is retried |
-| After all retries fail | leave the subscription past due | the one check (`zella_payment_stop`) has stopped service since the first failed charge (D-63); there is no 5-day pause |
+| After all retries fail | leave the subscription past due | once `payment_stop_live` is on, the one check (`zella_payment_stop`) stops service from the first failed charge (D-63); while it is off the stop is only recorded as a dry run (D-125) and service runs. The 5-day pause is retired by `sql/zella_billing_stop_words.sql` (built, not applied) |
 | Past-due resolution | the most recent invoice | §6.3 |
 | Trial ending events | 2 days before the end (day 3) | our reminders |
 | Upcoming renewal events (`invoice.upcoming`) | not used for notices: the renewal notices (3 days before every renewal, also 7 days before yearly) are scheduled by our worker from our own subscription rows (§6.11) | — |
