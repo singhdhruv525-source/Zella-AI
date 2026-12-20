@@ -438,3 +438,27 @@ test("a co-author line naming Claude or Anthropic fails after the cutoff, warns 
   assert.ok(Date.parse(COAUTHOR_CUTOFF) > Date.parse("2026-12-20T00:00:00Z"));
   assert.equal(checkCoAuthors([{ ...after, message: "Fix\n\nco-authored-by: someone <x@anthropic.com>" }]).errors.length, 1);
 });
+
+// CodeAnt on #279 (20 Dec): a version written straight after the Meta name (the name, then "3" or "3.1") is a model name too;
+// "llamas" and "Ollama" stay clean
+test("a Meta model name with its version attached is found", () => {
+  const ll = "lla" + "ma";
+  assert.deepEqual(words(`we used ${ll}3 and ${ll}3.1-8b`), [`${ll}3`, `${ll}3.1-8b`]);
+  assert.deepEqual(words(`${LL} 3 and ${LL}-2`), [LL, `${LL}-2`]);
+  assert.deepEqual(words("Ollama and llamas"), []);
+});
+
+// CodeAnt on #279 (20 Dec): a commit message and the PR body get the same joined reading as added lines, so a name split
+// inside the word over two lines ("Clau" at the end of one, "de Opus" at the start of the next) is found, once
+test("a name split inside the word over two lines of a commit message or the PR body still fails, once", () => {
+  const split = `feat: x\n\nwe used Clau\n${"de Op" + "us"} here`;
+  const c = checkCommits([{ sha: "e".repeat(40), date: "2026-12-20T00:00:00Z", message: split }]);
+  assert.equal(c.errors.length, 1, c.errors.join("\n"));
+  assert.ok(c.errors[0].includes(`"${OPUS}"`), c.errors[0]);
+  const p = checkPrText({ body: `intro\nwe used Gem\nini for this` });
+  assert.equal(p.length, 1, p.join("\n"));
+  assert.match(p[0], /PR body line 2:/);
+  // a name on one line is still reported once
+  assert.equal(checkPrText({ body: `intro\nwe used ${GM}\nok` }).length, 1);
+  assert.equal(checkCommits([{ sha: "f".repeat(40), date: "2026-12-20T00:00:00Z", message: `x\n${OPUS}\ny` }]).errors.length, 1);
+});

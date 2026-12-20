@@ -3,7 +3,7 @@
 // It checks only what a pull request adds:
 //   1. every line the PR adds, in every changed file (untouched old lines are not checked); added lines next to each
 //      other are checked together, so a name split over two of them is found, even inside the word;
-//   2. the PR's commit messages: dated after COMMIT_CUTOFF they fail, dated before it they only warn, because
+//   2. the PR's commit messages (read the same two ways, so a split name is found): dated after COMMIT_CUTOFF they fail, dated before it they only warn, because
 //      commits already pushed can't be rewritten (no force-push, REL-6); squash merge keeps them out of main;
 //   3. the PR title and body, read from the PR_TITLE and PR_BODY environment variables when set.
 // Plain "Claude", "Claude Code", claude.ai and claude.com URLs are never flagged as model names. A co-author line
@@ -28,7 +28,9 @@ export const MODEL_NAME_PATTERNS = [
   // found (CodeAnt Major on #279); the company's name already allows any spacing, a line break included
   { family: "OpenAI o model", regex: /\b(?:openai[\s_-]+o[1-9](?:-[0-9a-z]+)*|o[1-9](?:\r?\n|\s)?-(?:\r?\n|\s)?(?:mini|pro|preview|high|low)(?:-[0-9a-z]+)*)\b/gi },
   { family: "Google model", regex: /\bgemini\b(?:-[0-9a-z.]+)*/gi },
-  { family: "Meta model", regex: /\bllama\b(?:[-.]?\d+(?:\.\d+)*)?(?:-[0-9a-z]+)*/gi },
+  // a version may follow straight after the name (the name, then "3" or "3.1"; CodeAnt on #279), but no letter may,
+  // so "llamas" stays clean
+  { family: "Meta model", regex: /\bllama(?:[-.]?\d+(?:\.\d+)*)?(?![a-z])(?:-[0-9a-z]+)*/gi },
 ];
 
 // Commit messages dated (committer date) before this time only warn; later ones fail. Chosen as the day after
@@ -189,7 +191,8 @@ export function checkCommits(commits, cutoff = COMMIT_CUTOFF) {
   const warnings = [];
   const cut = Date.parse(cutoff);
   for (const { sha, date, message } of commits) {
-    const hits = findModelNames(message);
+    // read like added lines: as written, then with the line breaks taken out (a name split inside the word, CodeAnt on #279)
+    const hits = runHits({ text: String(message ?? "") });
     if (hits.length === 0) continue;
     const subject = String(message).split("\n")[0].slice(0, 72);
     const t = Date.parse(date);
@@ -232,10 +235,9 @@ export function checkPrText({ title, body } = {}) {
   for (const hit of findModelNames(title)) {
     errors.push(`PR title: found the AI model name "${hit.word}". Edit the title to remove it (REL-11).`);
   }
-  const text = String(body ?? "");
-  for (const hit of findModelNames(text)) {
-    const line = text.slice(0, hit.column - 1).split("\n").length;
-    errors.push(`PR body line ${line}: found the AI model name "${hit.word.replace(/\s+/g, " ")}". Edit the description to remove it (REL-11).`);
+  // read like added lines: as written, then with the line breaks taken out (a name split inside the word, CodeAnt on #279)
+  for (const hit of runHits({ text: String(body ?? "") })) {
+    errors.push(`PR body line ${hit.first + 1}: found the AI model name "${hit.word.replace(/\s+/g, " ")}". Edit the description to remove it (REL-11).`);
   }
   return errors;
 }
