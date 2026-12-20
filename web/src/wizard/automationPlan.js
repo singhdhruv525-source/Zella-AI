@@ -24,7 +24,8 @@ const ESSENTIALS = new Set(["appointment_reminder", "appointment_confirmation", 
 // database says). With no plan saved, only Essentials and the business's own (the database maps them then too). An
 // answer without the automations map proves nothing about a paid kind, so only Essentials then (CodeAnt on #846).
 export function allowed(info, key) {
-  if (!info?.automations || typeof info.automations !== "object") return ESSENTIALS.has(key);
+  // an empty map proves nothing either (CodeAnt on #846)
+  if (!info?.automations || typeof info.automations !== "object" || !Object.keys(info.automations).length) return ESSENTIALS.has(key);
   const pack = packOf(info, key);
   if (pack === null || pack === "essentials") return true;
   if (pack === "not_listed") return false;

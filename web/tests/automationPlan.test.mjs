@@ -121,3 +121,10 @@ test("the recording card's words agree with its badge: on, off, or not answered"
   assert.doesNotMatch(unknown, /is off|stays off|recorded now/);
   assert.equal(recordingWords(null), unknown);
 });
+
+// CodeAnt on #846 (4992449302): an empty automations map proves nothing about a paid kind, the same as no map
+test("an empty automations map unlocks only Essentials", () => {
+  assert.equal(allowed({ automations: {} }, "appointment_reminder"), true);
+  assert.equal(allowed({ automations: {} }, "lead_reactivation"), false);
+  assert.equal(allowed({ automations: {} , packs: [] }, "waitlist_offer"), false);
+});
