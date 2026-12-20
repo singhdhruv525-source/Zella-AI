@@ -54,9 +54,12 @@ test("review fixes: the waiting count comes only from a complete Needs you list,
 });
 
 test("review fixes: saving colors keeps the rest of the industry form as the admin left it (UX-5)", () => {
-  const page = src("IndustryConfiguration.jsx");
-  assert.doesNotMatch(page, /onSaved=\{\(\) => load\(/);
-  assert.match(page, /onSaved=\{\(identity\) => setIndustries\(\(list\) => list\.map\(\(i\) => \(i\.id === selected\.id \? \{ \.\.\.i, identity \} : i\)\)\)\}/);
+  // the UI Kit Industries page (owner, 20 Dec 2026): the Look tab patches only the identity into the list
+  const page = src("admin/industries/IndustryDetail.jsx");
+  const list = src("admin/industries/IndustriesPage.jsx");
+  assert.doesNotMatch(page, /onSaved=\{\(\) => onReload\(/);
+  assert.match(page, /onSaved=\{\(identity\) => onPatch\(\{ identity \}\)\}/);
+  assert.match(list, /const replaceIndustry = useCallback\(\(id, patch\) => setIndustries\(\(list\) => list\.map\(\(i\) => \(i\.id === id \? \{ \.\.\.i, \.\.\.patch \} : i\)\)\), \[\]\);/);
   assert.match(src("admin/spaces/IdentityEditor.jsx"), /onSaved\?\.\(r\?\.identity \?\? draft\)/);
 });
 
@@ -72,18 +75,18 @@ test("review fixes: a missing answer is never an empty list or today's count (UX
 });
 
 test("review fixes: unsaved colors are guarded like the rest of the industry form (UX-5)", () => {
-  const page = src("IndustryConfiguration.jsx");
+  // the UI Kit Industries page (owner, 20 Dec 2026): the Look tab's unsaved colors count with the form's draft, and
+  // leaving the industry (another industry, the list, any page) asks first through the router's guard
+  const page = src("admin/industries/IndustryDetail.jsx");
+  const list = src("admin/industries/IndustriesPage.jsx");
   const editor = src("admin/spaces/IdentityEditor.jsx");
   assert.match(editor, /onDirtyChange\?\.\(changed\)/);
   assert.match(page, /<IdentityEditor [^>]*onDirtyChange=\{setIdentityDirty\}/);
-  assert.match(page, /const unsaved = dirty \|\| identityDirty;/);
-  // switching industry and Try again ask first when only the colors changed
-  // (the same industry returns early, closing New industry if it is open: review 6176877194)
-  assert.match(page, /function select\(id\) \{[^{}]*if \(id === selectedId\) \{\n\s+if \(creating\) \{[^{}]*\}\n\s+return;\n\s+\}\n\s+if \(unsaved\) \{/);
-  assert.match(page, /function retry\(\) \{\s*if \(unsaved\) \{/);
-  assert.match(page, /\{pendingReload && unsaved && \(/);
-  // Discard and reload throws the colors draft away too (a fresh editor)
-  assert.match(page, /key=\{`identity-\$\{selected\.id\}-\$\{identityReset\}`\}/);
+  assert.match(page, /onUnsaved\(dirty \|\| identityDirty\)/);
+  assert.match(list, /useEffect\(\(\) => addLeaveGuard\(\(\) => unsavedRef\.current\), \[\]\);/);
+  assert.match(list, /onUnsaved=\{\(v\) => \{ unsavedRef\.current = v; \}\}/);
+  // a fresh editor per industry
+  assert.match(page, /<IdentityEditor key=\{`identity-\$\{industry\.id\}`\}/);
 });
 
 // Owner decision (4 Dec 2026): the Overview's Setups in progress list names the same next step as the Setups page, from
