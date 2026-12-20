@@ -29,6 +29,7 @@ import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
+import { KitBizActivity, KitBizAutomations, KitBizBilling, KitBizCalls, KitBizConfiguration, KitBizLocations, KitBizOverview, KitBizPeople, KitBizPeopleReadOnly, KitBizPhone, KitBizReceptionist } from "./KitBusinessPage.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
@@ -352,6 +353,17 @@ const PAGES = {
   "create-team": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitTeamStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-overview": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizOverview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-calls": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizCalls, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-automations": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizAutomations, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-activity": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizActivity, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-locations": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizLocations, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-receptionist": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizReceptionist, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-phone": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizPhone, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-people": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizPeople, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-people-readonly": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizPeopleReadOnly, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-configuration": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizConfiguration, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "biz-billing": { crumbs: ["Platform", "Businesses", "Example Salon"], body: KitBizBilling, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "businesses-kit": { crumbs: ["Platform", "Businesses"], body: KitBusinesses, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "overview-kit": { crumbs: ["Platform", "Overview"], body: () => <KitOverview Spaces={Industries} />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   overview: { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
