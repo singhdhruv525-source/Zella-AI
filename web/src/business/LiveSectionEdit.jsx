@@ -56,8 +56,21 @@ function Tick({ id, label, checked, onChange, disabled = false, note = "" }) {
 
 function Rows({ items, onChange, fields, addLabel, empty, word }) {
   const set = (i, key, v) => onChange(items.map((x, j) => (j === i ? { ...x, [key]: v } : x)));
+  // focus follows a row added or removed (CodeAnt on #857): into the new row's first field, or the row now in the
+  // removed one's place, else the one before it, else Add
+  const box = useRef(null);
+  const addRef = useRef(null);
+  const focusAfter = useRef(null);
+  useEffect(() => {
+    const at = focusAfter.current;
+    if (at === null) return;
+    focusAfter.current = null;
+    ((at >= 0 ? box.current?.querySelector(`#le-${fields[0][0]}-${at}`) : null) ?? addRef.current)?.focus();
+  }, [items.length, fields]);
+  const add = () => { focusAfter.current = items.length; onChange([...items, Object.fromEntries(fields.map(([k]) => [k, ""]))]); };
+  const remove = (i) => { focusAfter.current = Math.min(i, items.length - 2); onChange(items.filter((_, j) => j !== i)); };
   return (
-    <div className="tw:flex tw:flex-col tw:gap-3">
+    <div ref={box} className="tw:flex tw:flex-col tw:gap-3">
       {items.length === 0 && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{empty}</p>}
       {items.map((item, i) => (
         <div key={i} className="tw:flex tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:p-3">
@@ -69,12 +82,12 @@ function Rows({ items, onChange, fields, addLabel, empty, word }) {
                 : <Input id={`le-${key}-${i}`} value={item[key] ?? ""} onChange={(e) => set(i, key, e.target.value)} />}
             </Field>
           ))}
-          <Button type="button" variant="ghost" size="sm" className="tw:min-h-11 tw:self-end" onClick={() => onChange(items.filter((_, j) => j !== i))}>
+          <Button type="button" variant="ghost" size="sm" className="tw:min-h-11 tw:self-end" onClick={() => remove(i)}>
             <Icon name="delete" size="sm" /> Remove this {word}
           </Button>
         </div>
       ))}
-      <Button type="button" variant="outline" className="tw:min-h-11 tw:self-start" onClick={() => onChange([...items, Object.fromEntries(fields.map(([k]) => [k, ""]))])}>
+      <Button ref={addRef} type="button" variant="outline" className="tw:min-h-11 tw:self-start" onClick={add}>
         <Icon name="add" size="sm" /> {addLabel}
       </Button>
     </div>
@@ -226,6 +239,9 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, resave =
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
+  // a failed check or save puts focus on its message (CodeAnt on #857)
+  const problemRef = useRef(null);
+  useEffect(() => { if (problem) problemRef.current?.focus(); }, [problem]);
   const [attempt, setAttempt] = useState(0);
   const head = useRef(null);
 
@@ -321,7 +337,7 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, resave =
             <SectionFields section={section} draft={draft} set={set} term={term} config={loaded.config} />
           </fieldset>
         )}
-        {problem && <Alert variant="destructive" role="alert"><Icon name="error" size="sm" /><AlertTitle className="tw:line-clamp-none">{problem}</AlertTitle></Alert>}
+        {problem && <Alert ref={problemRef} tabIndex={-1} variant="destructive" role="alert"><Icon name="error" size="sm" /><AlertTitle className="tw:line-clamp-none">{problem}</AlertTitle></Alert>}
       </CardContent>
       <CardFooter className="tw:justify-end tw:gap-2 tw:border-t">
         <Button type="button" variant="outline" className="tw:min-h-11" onClick={leave} disabled={saving}>Cancel</Button>

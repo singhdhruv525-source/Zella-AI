@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { hoursProblem, operationsBody, receptionistBody, receptionistProblem } from "../src/wizard/stepSaves.js";
+import { extraDetailsFromSaved, hoursProblem, operationsBody, receptionistBody, receptionistProblem } from "../src/wizard/stepSaves.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const R = {
@@ -83,4 +83,17 @@ test("a service saved with only minutes shows them and keeps them on the next sa
   assert.equal(read[0].duration_minutes, 45);
   assert.deepEqual(servicesFromSaved(null), []);
   assert.match(src("wizard/setupData.js"), /services: servicesFromSaved\(kb\.services\),/);
+});
+
+// CodeAnt on #857 (PRODUCT.md:642): a saved detail the industry no longer asks (its key isn't in today's questions) is
+// sent back as saved, with its own label, so a save from setup or a live business's edit screen never drops it
+test("a saved detail the industry no longer asks goes back as saved", () => {
+  const config = { details: [{ key: "service_area", label: "Service area", type: "text" }], appointments: true };
+  const saved = [{ key: "service_area", label: "Service area", value: "Austin" }, { key: "fleet_size", label: "Fleet size", value: "4 vans" }];
+  const extra = extraDetailsFromSaved(saved, config);
+  assert.deepEqual(extra, [{ key: "fleet_size", label: "Fleet size", value: "4 vans" }]);
+  const body = operationsBody("b1", { hours: {}, about: "", services: [], details: { service_area: "Dallas", fleet_size: "4 vans" }, extraDetails: extra, booking: {} }, config);
+  assert.deepEqual(body.operations.details, [{ key: "service_area", label: "Service area", value: "Dallas" }, { key: "fleet_size", label: "Fleet size", value: "4 vans" }]);
+  assert.deepEqual(extraDetailsFromSaved(null, config), []);
+  assert.match(src("wizard/setupData.js"), /extraDetails: extraDetailsFromSaved\(saved\.details, cfg\),/);
 });

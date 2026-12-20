@@ -8,7 +8,7 @@ import { voiceSummary } from "../settings/voiceChoices";
 import { fallbackSaved } from "./fallback.js";
 import { DAYS, DEFAULT_AUTOMATIONS, SPAM_DEFAULTS, TERM_FALLBACKS, emptyHours } from "./options";
 import { dayFromRows } from "./hoursRanges.js";
-import { detailsFromSaved, servicesFromSaved } from "./stepSaves.js";
+import { detailsFromSaved, extraDetailsFromSaved, servicesFromSaved } from "./stepSaves.js";
 
 export function emptySetup() {
   return {
@@ -24,7 +24,7 @@ export function emptySetup() {
     terminology: { industry: {}, overrides: {} },
     modules: [],
     operations: {
-      hours: emptyHours(), about: "", services: [], details: {},
+      hours: emptyHours(), about: "", services: [], details: {}, extraDetails: [],
       booking: { defaultMinutes: 30, bufferMinutes: 0, minNoticeHours: 2, maxDaysAhead: 60, arrivalWindowMinutes: 0 },
     },
     team: [],
@@ -205,6 +205,8 @@ export function fromServer(data, industries = []) {
     services: servicesFromSaved(kb.services),
     // a select answer is saved as its words and read back to its choice (stepSaves.js detailsFromSaved)
     details: detailsFromSaved(saved.details, cfg),
+    // answers to questions the industry no longer asks, sent back as saved (stepSaves.js operationsBody)
+    extraDetails: extraDetailsFromSaved(saved.details, cfg),
     booking: {
       defaultMinutes: saved.booking?.default_minutes ?? cfg.defaultLength,
       bufferMinutes: saved.booking?.buffer_minutes ?? 0,

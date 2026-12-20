@@ -639,7 +639,9 @@ What each section shows and what an admin can do there:
   again keeps its times and its later opening after a break. Back on the tab focus goes to the saved line, or to the
   Edit button that opened the form. Back on the tab it says "<Section> saved. The next call uses
   it. Recorded in Activity.", or that the live receptionist hasn't confirmed it yet. Hours and services open only once
-  the business's industry is read, so its own details are never dropped. Before go live, Edit in setup opens the setup
+  the business's industry is read, so its own details are never dropped; an answer to a question the industry no longer asks is
+  sent back as saved too (setup does the same). Adding or removing a row moves focus to that row's place, and a failed check or
+  save moves focus to its message. Before go live, Edit in setup opens the setup
   step as before. Business information and the other tabs still edit through setup (next).
 <!-- coderabbit-ai-generated:v1 -->
 

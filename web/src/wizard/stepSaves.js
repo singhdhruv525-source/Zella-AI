@@ -35,6 +35,9 @@ export function operationsBody(businessId, o, config) {
       return { key: d.key, label: d.label, value: value === undefined || value === null ? "" : value };
     })
     .filter((d) => d.value !== "");
+  // a saved answer to a question the industry no longer asks goes back as saved (CodeAnt on #857: it was dropped)
+  const asked = new Set(config.details.map((d) => d.key));
+  for (const d of o.extraDetails ?? []) if (!asked.has(d.key)) details.push(d);
   return { businessId, operations: { hours: o.hours, about: o.about, services: o.services, details, booking: o.booking, appointments: config.appointments } };
 }
 
@@ -71,6 +74,13 @@ export function detailsFromSaved(saved, config) {
     const byWords = field.options.find(([, words]) => words === d.value);
     return [d.key, byKey ? byKey[0] : byWords ? byWords[0] : d.value];
   }));
+}
+
+// The saved answers to questions the industry no longer asks, with their own labels, so a save sends them back as saved
+export function extraDetailsFromSaved(saved, config) {
+  const asked = new Set((config?.details ?? []).map((d) => d.key));
+  return (Array.isArray(saved) ? saved : []).filter((d) => d && d.key && !asked.has(d.key) && d.label && d.value !== "" && d.value != null)
+    .map((d) => ({ key: d.key, label: d.label, value: d.value }));
 }
 
 // The industry's own question for the area it serves (plumbing: service_area, property: areas_covered), if it asks one
