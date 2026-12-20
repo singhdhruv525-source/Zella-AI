@@ -23,7 +23,7 @@ import { allPlans, planFacts, PRICE_RAIL, sectionFromHash } from "../priceList.j
 import {
   approvalReasonError, approverCount, approverRows, approversRefresher, decideRefusal, decideText, grantText, planCards, reasonNeeded, reasonPromptFor, waitingCards,
 } from "../plansHome.js";
-import { discountRules, reasonError } from "./plansKit.js";
+import { approvalsPageBack, discountRules, reasonError } from "./plansKit.js";
 import { Chips, H2, Stat } from "./parts.jsx";
 import { TAP, callOwnerFunction, maybe } from "./io.js";
 
@@ -305,6 +305,9 @@ export function ApprovalsTab({ isOwner, approvals, approvalsState, page, onPage,
   const [reasonFor, setReasonFor] = useState(null);
   const [reason, setReason] = useState("");
   const [reasonErr, setReasonErr] = useState("");
+  // a later page that came back empty (its last item was decided) goes back to the last page with items
+  const pageBack = approvalsState === "ready" ? approvalsPageBack(approvals, page) : null;
+  useEffect(() => { if (pageBack !== null) onPage(pageBack); }, [pageBack, onPage]);
   if (approvalsState !== "ready") return <StateView state={approvalsState} title={approvalsState === "empty" ? "Approvals aren't on this server yet" : undefined} onRetry={onDecided} />;
   const items = waitingCards(approvals, { isOwner });
   const size = Number.isSafeInteger(approvals.size) && approvals.size > 0 ? approvals.size : 25;
