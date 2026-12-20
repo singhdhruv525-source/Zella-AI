@@ -6,12 +6,13 @@
 //                     isn't installed yet reads { state: "not_installed" }; one that couldn't be read { state: "failed" },
 //                     never 0 (UX-1).
 //   provider_history  (audit.view) the latest changes for one service from audit_logs, by that service's own actions,
-//                     with who made each.
+//                     with who made each. No two services share a pattern; one with no actions of its own reads
+//                     { tracked: false }.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Json = Record<string, unknown>;
-export type Count = { state: "ok"; counts: Record<string, number> } | { state: "not_installed" } | { state: "failed" };
+export type Count = { state: "ok"; counts: Record<string, number> } | { state: "too_many"; limit: number } | { state: "not_installed" } | { state: "failed" };
 
 // PostgREST and Postgres codes for a table or column that doesn't exist yet
 const MISSING = new Set(["42P01", "42703", "PGRST205", "PGRST204"]);
@@ -21,8 +22,10 @@ async function tally(admin: SupabaseClient, table: string, columns: string, key:
   filter?: (q: any) => any): Promise<Count> {
   let q: any = admin.from(table).select(columns);
   if (filter) q = filter(q);
-  const { data, error } = await q.limit(ROWS);
+  // one row more than counted: when it comes back the table has more than ROWS, said as too many, never counted as all
+  const { data, error } = await q.limit(ROWS + 1);
   if (error) return MISSING.has(String((error as Json).code)) ? { state: "not_installed" } : { state: "failed" };
+  if ((data ?? []).length > ROWS) return { state: "too_many", limit: ROWS };
   const counts: Record<string, number> = {};
   for (const r of (data ?? []) as Json[]) {
     const k = key(r);
@@ -55,17 +58,19 @@ export const HISTORY_ACTIONS: Record<string, string[]> = {
   vapi: ["platform.vapi_%", "calls.%", "provider_deletion.%"],
   deepgram: [],
   anthropic: ["platform.ai_model_%", "ai.%"],
-  cartesia: ["platform.voice_%"],
-  elevenlabs: ["platform.voice_%"],
+  // no service has an action of its own below: a shared pattern (platform.voice_%, integrations.%) would show another
+  // service's changes as this one's, so they read as not tracked (CodeAnt on #862)
+  cartesia: [],
+  elevenlabs: [],
   stripe: ["billing.%"],
   resend: ["business_email.%"],
   n8n: ["automation.%", "automations.%"],
-  google: ["integrations.%"],
-  microsoft: ["integrations.%"],
-  "google-business": ["integrations.%"],
-  "google-ads": ["integrations.%"],
-  meta: ["integrations.%"],
-  shopify: ["integrations.%"],
+  google: [],
+  microsoft: [],
+  "google-business": [],
+  "google-ads": [],
+  meta: [],
+  shopify: [],
   persona: [],
 };
 export const HISTORY_PAGE = 15;

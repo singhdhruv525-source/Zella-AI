@@ -71,12 +71,12 @@ export default function NumbersView({ ctx }) {
                     {d.rows.map((r) => {
                       const s = numberStatus(r);
                       return (
-                        <button key={r.id} type="button" role="listitem" className={K.lrow} aria-current={r.id === picked ? "true" : undefined} onClick={() => setPicked(r.id)}>
+                        <div key={r.id} role="listitem"><button type="button" className={K.lrow} aria-current={r.id === picked ? "true" : undefined} onClick={() => setPicked(r.id)}>
                           <St tone={s.tone}>{s.word}</St>
                           <span className="r">{r.calls_30d} calls, 30 days</span>
                           <b>{formatPhone(r.e164)}</b>
                           <small>{r.business_name}. {s.sentence}</small>
-                        </button>
+                        </button></div>
                       );
                     })}
                   </div>

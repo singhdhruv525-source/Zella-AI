@@ -50,9 +50,9 @@ export const K = {
   field: "tw:flex tw:flex-col tw:gap-1 tw:text-sm tw:font-medium tw:[&_input:not([type=checkbox])]:min-h-[var(--zella-tap-min)] tw:[&_input:not([type=checkbox])]:rounded-[var(--zella-radius-control)] tw:[&_input:not([type=checkbox])]:border tw:[&_input:not([type=checkbox])]:border-input tw:[&_input:not([type=checkbox])]:px-3 tw:[&_select]:min-h-[var(--zella-tap-min)] tw:[&_select]:rounded-[var(--zella-radius-control)] tw:[&_select]:border tw:[&_select]:border-input tw:[&_select]:px-3",
   transcript: "tw:m-0 tw:max-h-80 tw:overflow-auto tw:whitespace-pre-wrap tw:rounded-[var(--zella-radius-control)] tw:bg-muted tw:p-3 tw:text-xs",
   bars: "tw:flex tw:flex-col tw:gap-2",
-  brow: "tw:grid tw:grid-cols-[minmax(0,10rem)_1fr_auto] tw:items-center tw:gap-2 tw:text-sm tw:[&_.trk]:h-2 tw:[&_.trk]:overflow-hidden tw:[&_.trk]:rounded-full tw:[&_.trk]:bg-muted tw:[&_.trk>i]:block tw:[&_.trk>i]:h-full tw:[&_.trk>i]:bg-[var(--zella-coral)]",
+  brow: "tw:grid tw:grid-cols-[minmax(0,10rem)_1fr_auto] tw:items-center tw:gap-2 tw:text-sm tw:[&_.trk]:h-2 tw:[&_.trk]:overflow-hidden tw:[&_.trk]:rounded-full tw:[&_.trk]:bg-muted tw:[&_.trk>i]:block tw:[&_.trk>i]:h-full tw:[&_.trk>i]:bg-[var(--zella-live)]",
   num: "tw:text-right",
-  steps: "tw:m-0 tw:flex tw:flex-wrap tw:gap-2 tw:p-0 tw:text-xs tw:[&>li]:list-none tw:[&>li]:rounded-full tw:[&>li]:border tw:[&>li]:border-border tw:[&>li]:px-2 tw:[&>li]:py-0.5 tw:[&>li.done]:bg-[var(--zella-success-bg)] tw:[&>li.now]:border-[var(--zella-coral)] tw:[&>li.now]:font-semibold",
+  steps: "tw:m-0 tw:flex tw:flex-wrap tw:gap-2 tw:p-0 tw:text-xs tw:[&>li]:list-none tw:[&>li]:rounded-full tw:[&>li]:border tw:[&>li]:border-border tw:[&>li]:px-2 tw:[&>li]:py-0.5 tw:[&>li.done]:bg-[var(--zella-success-bg)] tw:[&>li.now]:border-[var(--zella-live)] tw:[&>li.now]:font-semibold",
   kv: "tw:m-0 tw:grid tw:gap-2 tw:text-sm tw:sm:grid-cols-2 tw:[&_dt]:text-muted-foreground tw:[&_dd]:m-0",
 };
 

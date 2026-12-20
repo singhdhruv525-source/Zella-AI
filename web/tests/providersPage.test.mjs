@@ -332,3 +332,37 @@ test("cost series: one service's months, oldest first, in dollars", () => {
   assert.deepEqual(costSeries("stripe", h), [{ month: "Nov", dollars: 0 }, { month: "Dec", dollars: 0 }]);
   assert.deepEqual(costSeries("vapi", null), []);
 });
+
+// CodeAnt on #862 (4992329970, 4992330066): an alert belongs to the one service whose name its title starts with, as a
+// whole word, the longest name winning, so "Google-Business ..." or "Google Business Profile ..." is never Google's
+test("an alert counts for one service only: Google's alerts never take Google Business Profile's or Google Ads'", async () => {
+  const { providerAlerts } = await import("../src/admin/providers.js");
+  const one = (title) => ({ total: 1, rows: [{ id: "x", kind: "budget", title, status: "open" }] });
+  assert.equal(providerAlerts("google", one("Google-Business has used 80% of its monthly budget")).rows.length, 0);
+  assert.equal(providerAlerts("google", one("Google-Ads is over its monthly budget")).rows.length, 0);
+  assert.equal(providerAlerts("google", one("Google Business Profile is at 80% of its budget")).rows.length, 0);
+  assert.equal(providerAlerts("google-business", one("Google-Business has used 80% of its monthly budget")).rows.length, 1);
+  assert.equal(providerAlerts("google-ads", one("Google-Ads is over its monthly budget")).rows.length, 1);
+  assert.equal(providerAlerts("google", one("Google is over its monthly budget")).rows.length, 1);
+  assert.equal(providerAlerts("google", one("Googlex is down")).rows.length, 0, "a whole word only");
+});
+
+// CodeAnt on #862 (4992329976): Stripe's fees for this month come in data.stripe; they count in Stripe's chart, unless
+// an owner typed Stripe's bill for that month (then the bill is the month's cost, never both)
+test("Stripe's cost history includes this month's fees, and a typed bill is never added on top", async () => {
+  const { costSeries } = await import("../src/admin/providers.js");
+  const base = { months: [{ month: "2026-11-01", spend: [] }, { month: "2026-12-01", spend: [] }],
+    stripe: { month: "2026-12-01", fees: { USD: 1234 }, complete: true, available: true } };
+  assert.deepEqual(costSeries("stripe", base).map((s) => s.dollars), [0, 12.34]);
+  const billed = { ...base, months: [base.months[0], { month: "2026-12-01", spend: [{ provider: "stripe", currency: "USD", cents: 5000, from_bill: true }] }] };
+  assert.deepEqual(costSeries("stripe", billed).map((s) => s.dollars), [0, 50]);
+  assert.deepEqual(costSeries("stripe", { ...base, stripe: { ...base.stripe, available: false, fees: {} } }).map((s) => s.dollars), [0, 0]);
+  assert.deepEqual(costSeries("vapi", base).map((s) => s.dollars), [0, 0], "only Stripe's own chart");
+});
+
+// CodeAnt on #862 (4992329980): a table with more rows than the read counts is said, never shown as an exact count
+test("a count over the read's limit is said as more than it, never as an exact number", async () => {
+  const { usageFacts } = await import("../src/admin/providers.js");
+  const facts = Object.fromEntries(usageFacts("telnyx", { numbers: { state: "too_many", limit: 10000 } }));
+  assert.equal(facts["Phone numbers"], "More than 10,000");
+});

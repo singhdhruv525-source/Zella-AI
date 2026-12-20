@@ -1,3 +1,0 @@
-# Owner, 14 Dec 2026 (D-299): Create Business step 2 checks the owner's email and phone in the database. Deploy together
-# with owner-provision-business (it puts the two new refusals in words).
-sql: sql/zella_owner_save_rules.sql

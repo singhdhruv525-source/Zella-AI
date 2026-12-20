@@ -95,11 +95,11 @@ export default function ReceptionistsView({ ctx }) {
                     {page.map((a) => {
                       const s = receptionistStatus(a, available);
                       return (
-                        <button key={a.agentId} type="button" role="listitem" className={K.lrow} aria-current={a.agentId === picked ? "true" : undefined} onClick={() => setPicked(a.agentId)}>
+                        <div key={a.agentId} role="listitem"><button type="button" className={K.lrow} aria-current={a.agentId === picked ? "true" : undefined} onClick={() => setPicked(a.agentId)}>
                           <St tone={s.tone}>{s.word}</St><span className="r">{a.aiCallsLast30Days} AI calls, 30 days</span>
                           <b>{a.businessName}</b>
                           <small>{a.industry}. {a.checks?.knowledge ? "Has knowledge." : "Missing knowledge."}</small>
-                        </button>
+                        </button></div>
                       );
                     })}
                   </div>

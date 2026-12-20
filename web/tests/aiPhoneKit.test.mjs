@@ -58,3 +58,13 @@ test("the kit only: no old ap-, owner- or op- classes in the AI and phone views"
   assert.match(src("AiPhonePage.jsx"), /from "@\/components\/ui\/button"/);
   assert.match(src("parts.jsx"), /<StatusBadge tone=\{toneOf\(tone\)\}>/);
 });
+
+// CodeAnt on #869 (4992329207, 4992329209): a row that is a button stays a button for assistive technology; the list
+// item is the wrapper around it, never the button itself
+test("list rows that are buttons keep the button role: role=listitem is on a wrapper", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["NumbersView.jsx", "ReceptionistsView.jsx"]) {
+    const s = readFileSync(new URL(`../src/admin/aiphone/${f}`, import.meta.url), "utf8");
+    assert.doesNotMatch(s, /<button[^>]*role="listitem"/, f);
+  }
+});

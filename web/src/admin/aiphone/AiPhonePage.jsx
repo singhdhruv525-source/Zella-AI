@@ -62,7 +62,7 @@ export default function AiPhonePage({ me, sub, itemId, onOpenBusiness }) {
         {VIEWS.map(([key, label]) => (
           <a key={key} href={viewPath(key)} aria-current={view === key ? "page" : undefined}
             onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(key); }}
-            className={`tw:inline-flex ${K.tap} tw:items-center tw:gap-1.5 tw:whitespace-nowrap tw:border-b-2 tw:px-3 tw:text-sm tw:no-underline ${view === key ? "tw:border-[var(--zella-coral)] tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
+            className={`tw:inline-flex ${K.tap} tw:items-center tw:gap-1.5 tw:whitespace-nowrap tw:border-b-2 tw:px-3 tw:text-sm tw:no-underline ${view === key ? "tw:border-[var(--zella-live)] tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
             {label}{badges[key] ? <span aria-label={`${badges[key]} waiting for you`}><StatusBadge tone="warning">{String(badges[key])}</StatusBadge></span> : null}
           </a>
         ))}

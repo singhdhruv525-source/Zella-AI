@@ -3445,7 +3445,7 @@ Each item links to its source, and the timeline is filterable by type.
 | REQ-ADM-14 | Audit logs | every privileged action; filters (business, action, person, dates, record) with a (created_at, id) cursor; CSV export of at most 10,000 entries, itself audited (`audit.exported`) | `audit.view`; export also needs the owner or super admin role |
 | REQ-ADM-15 | Monitoring & incidents | alerts, status page incidents | ops |
 | REQ-ADM-16 | Platform settings & kill switches | live switches per channel, per business override, maintenance mode | Zella Voice owner |
-| REQ-ADM-17 | Industry configuration | presets, policies, safety lines, defaults | `ai.configure` |
+| REQ-ADM-17 | Industry configuration | presets, policies, safety lines, defaults. Since 20 Dec 2026 in the UI Kit (`web/src/admin/industries/`): every industry as a card, then its page with tabs; launch status (`zella_admin_industry_status_set`) and safety lines (`zella_admin_industry_safety_lines`, `_save`) are changed only by a Zella Voice owner with a reason, a regulated industry also needing a legal review tick (BIZ-8, REQ-IND-09), audited; other changes stay direct (REQ-IND-02 and REQ-IND-04 versions not built yet, owner 20 Dec 2026) | `businesses.view`; changes `platform.configure`; launch status and safety lines a Zella Voice owner |
 | REQ-ADM-18 | Growth (prospects, demos) | Zella Voice sales pipeline. **Later (owner, 16 Nov 2026): not before launch**; no page, menu item or permission until then | `growth.manage` (later) |
 
 Owner decisions of 16 Nov 2026 on platform admin pages (§23.1a):

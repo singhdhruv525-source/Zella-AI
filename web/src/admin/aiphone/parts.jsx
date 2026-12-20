@@ -17,7 +17,7 @@ export function Tile({ label, value, grey, lines = [], warn = false, need = fals
     <>
       <span>{label}</span>
       {value != null ? <b>{value}</b> : <b className="tw:!text-muted-foreground">{grey ?? "Not available"}</b>}
-      {bar != null && <div className="tw:h-2 tw:w-full tw:overflow-hidden tw:rounded-full tw:bg-muted" aria-hidden="true"><i className="tw:block tw:h-full tw:bg-[var(--zella-coral)]" style={{ width: `${Math.round(bar * 100)}%` }} /></div>}
+      {bar != null && <div className="tw:h-2 tw:w-full tw:overflow-hidden tw:rounded-full tw:bg-muted" aria-hidden="true"><i className="tw:block tw:h-full tw:bg-[var(--zella-live)]" style={{ width: `${Math.round(bar * 100)}%` }} /></div>}
       {lines.map((l, i) => <small key={i} className={warn && i === 1 ? "tw:!text-[var(--zella-warning)]" : ""}>{l}</small>)}
     </>
   );

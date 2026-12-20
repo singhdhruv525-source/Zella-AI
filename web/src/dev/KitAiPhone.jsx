@@ -38,7 +38,7 @@ function Frame({ tab, waiting = 0, children, action }) {
       <nav aria-label="AI and phone" className="tw:flex tw:gap-1 tw:overflow-x-auto tw:border-b tw:border-border">
         {TABS.map(([k, t]) => (
           <a key={k} href={`/dev/mockups/aiphone-${k}`} aria-current={tab === k ? "page" : undefined}
-            className={`tw:inline-flex ${TAP} tw:items-center tw:gap-1.5 tw:whitespace-nowrap tw:border-b-2 tw:px-3 tw:text-sm tw:no-underline ${tab === k ? "tw:border-[var(--zella-coral)] tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
+            className={`tw:inline-flex ${TAP} tw:items-center tw:gap-1.5 tw:whitespace-nowrap tw:border-b-2 tw:px-3 tw:text-sm tw:no-underline ${tab === k ? "tw:border-[var(--zella-live)] tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
             {t}{k === "today" && waiting > 0 && <StatusBadge tone="warning">{String(waiting)}</StatusBadge>}
           </a>
         ))}

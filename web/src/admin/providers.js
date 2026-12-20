@@ -216,13 +216,16 @@ const total = (counts) => Object.values(counts).reduce((a, b) => a + b, 0);
 const byStatus = (c) => {
   if (!c) return "Not available";
   if (c.state === "not_installed") return "Not installed yet";
+  if (c.state === "too_many") return tooMany(c);
   if (c.state !== "ok") return "Couldn't be read";
   const n = total(c.counts);
   if (!n) return "None yet";
   const parts = Object.entries(c.counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v} ${word(k)}`);
   return parts.length === 1 ? parts[0] : `${n}: ${parts.join(", ")}`;
 };
-const pick = (c, fn) => (!c ? "Not available" : c.state === "not_installed" ? "Not installed yet" : c.state !== "ok" ? "Couldn't be read" : fn(c.counts));
+// more rows than the read counts: said as more than its limit, never as an exact number (CodeAnt on #862)
+const tooMany = (c) => `More than ${Number(c.limit || 10000).toLocaleString("en-US")}`;
+const pick = (c, fn) => (!c ? "Not available" : c.state === "not_installed" ? "Not installed yet" : c.state === "too_many" ? tooMany(c) : c.state !== "ok" ? "Couldn't be read" : fn(c.counts));
 const WAITING = ["requested", "approved", "placing", "needs_check"];
 const calendarWords = (provider) => (counts) => {
   let on = 0, bad = 0;
@@ -297,13 +300,22 @@ export function historyWords(action) {
 }
 
 // ---------- open alerts (alerts_list, status open) ----------
+// An alert's service: the one whose name, health name or key starts its title as a whole word, the longest winning, so
+// "Google-Business has used 80%" and "Google Business Profile ..." are never Google's (CodeAnt on #862)
+const NAMES = PROVIDERS.flatMap((x) => [x.name, x.health, x.key].filter(Boolean).map((n) => [String(n).toLowerCase(), x.key]))
+  .sort((a, b) => b[0].length - a[0].length);
+function alertOwner(title) {
+  const t = String(title ?? "").toLowerCase();
+  const hit = NAMES.find(([n]) => t === n || (t.startsWith(n) && /^[\s:,.]/.test(t.slice(n.length))));
+  return hit ? hit[1] : null;
+}
 // The database names a service in an alert's title with initcap ("Telnyx is not responding", "Elevenlabs ..."), so a
 // title is matched on the service's name or its key, ignoring case. alerts_list gives 25 at most: more is said as partial.
 export function providerAlerts(key, data) {
   const p = PROVIDERS.find((x) => x.key === key);
   if (!data || !Array.isArray(data.rows)) return { state: "unavailable", rows: [], partial: false };
-  const names = [p?.name, p?.health, key].filter(Boolean).map((n) => String(n).toLowerCase());
-  const rows = data.rows.filter((a) => a.status === "open" && names.some((n) => String(a.title ?? "").toLowerCase().startsWith(n)))
+  if (!p) return { state: "ok", rows: [], partial: false };
+  const rows = data.rows.filter((a) => a.status === "open" && alertOwner(a.title) === key)
     .sort((a, b) => String(b.last_seen_at ?? "").localeCompare(String(a.last_seen_at ?? "")));
   return { state: "ok", rows, partial: Number(data.total) > data.rows.length };
 }
@@ -359,7 +371,13 @@ const MONTH = (iso) => new Date(`${String(iso).slice(0, 7)}-15T12:00:00Z`).toLoc
 export function costSeries(key, data) {
   const months = Array.isArray(data?.months) ? [...data.months] : [];
   return months.sort((a, b) => String(a.month).localeCompare(String(b.month))).map((m) => {
-    const c = (Array.isArray(m.spend) ? m.spend : []).filter((s) => s.provider === key && (s.currency ?? "USD") === "USD").reduce((a, s) => a + (Number(s.cents) || 0), 0);
+    const own = (Array.isArray(m.spend) ? m.spend : []).filter((s) => s.provider === key && (s.currency ?? "USD") === "USD");
+    let c = own.reduce((a, s) => a + (Number(s.cents) || 0), 0);
+    // Stripe's fees for this month come apart (data.stripe); they count unless an owner typed Stripe's bill for that
+    // month, which is then the month's cost, never both (CodeAnt on #862)
+    const st = data?.stripe;
+    if (key === "stripe" && st?.available && String(st.month).slice(0, 7) === String(m.month).slice(0, 7) && !own.some((s) => s.from_bill))
+      c += Number(st.fees?.USD) || 0;
     return { month: MONTH(m.month), dollars: Math.round(c) / 100 };
   });
 }
