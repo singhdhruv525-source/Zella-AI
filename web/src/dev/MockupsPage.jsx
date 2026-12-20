@@ -7,6 +7,8 @@
 //   /dev/mockups/businesses      Businesses: every business, with filters
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
+//   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
+//   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -30,6 +32,9 @@ import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
+import SecurityAbuse from "../SecurityAbuse.jsx";
+import AuditLogs from "../AuditLogs.jsx";
+import { KitAuditEmpty, KitAuditEntry, KitAuditError, KitAuditList, KitSecCoverage, KitSecIncident, KitSecIncidents, KitSecNotSetUp, KitSecOverview, KitSecReadOnly, KitSecRules } from "./KitSecurityAudit.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
@@ -340,7 +345,26 @@ function Settings() {
 // The built Industries pages in the admin shell, for screenshots next to the mock-up: ?i=<slug>&t=<tab>
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
+// The built Security and abuse and Audit logs pages in the admin shell, for screenshots with faked server answers:
+// ?perms=view shows an admin who may only view.
+const builtPerms = () => (new URLSearchParams(window.location.search).get("perms") === "view" ? ["security.view", "audit.view"] : ["security.view", "security.manage", "platform.configure", "audit.view"]);
+const SecurityBuilt = () => <SecurityAbuse permissions={builtPerms()} onOpenBusiness={() => {}} />;
+const AuditBuilt = () => <AuditLogs onOpenBusiness={() => {}} />;
+
 const PAGES = {
+  "sec-overview": { crumbs: ["Platform", "Security and abuse"], body: KitSecOverview, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-incidents": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncidents, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-incident": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncident, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-coverage": { crumbs: ["Platform", "Security and abuse"], body: KitSecCoverage, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-rules": { crumbs: ["Platform", "Security and abuse"], body: KitSecRules, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-readonly": { crumbs: ["Platform", "Security and abuse"], body: KitSecReadOnly, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-notsetup": { crumbs: ["Platform", "Security and abuse"], body: KitSecNotSetUp, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-list": { crumbs: ["Platform", "Audit logs"], body: KitAuditList, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-entry": { crumbs: ["Platform", "Audit logs"], body: KitAuditEntry, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-empty": { crumbs: ["Platform", "Audit logs"], body: KitAuditEmpty, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-error": { crumbs: ["Platform", "Audit logs"], body: KitAuditError, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-built": { crumbs: ["Platform", "Security and abuse"], body: SecurityBuilt, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-built": { crumbs: ["Platform", "Audit logs"], body: AuditBuilt, nav: menuToday, current: "Security", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "providers-built": { crumbs: ["Platform", "Providers"], body: ProvidersBuilt, nav: menuToday, current: "Providers", footer: <StatusFooter /> },

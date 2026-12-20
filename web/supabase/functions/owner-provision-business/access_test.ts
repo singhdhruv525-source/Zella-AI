@@ -221,6 +221,31 @@ Deno.test("audit filters: checked, a malformed one refused, the end date covers 
   }
 });
 
+Deno.test("system changes: hidden unless asked for, by the switch or by choosing that action (owner, 20 Dec 2026)", () => {
+  // the filter: true shows them, left out or false hides them, anything else is refused
+  assertEquals(auditFilters({ system: true }, InputError), { system: true });
+  assertEquals(auditFilters({ system: false }, InputError), {});
+  assertEquals(auditFilters({ system: null }, InputError), {});
+  for (const bad of [{ system: "true" }, { system: 1 }, { system: ["x"] }]) {
+    let threw = false;
+    try { auditFilters(bad, InputError); } catch (e) { threw = e instanceof InputError; }
+    assertEquals(threw, true, JSON.stringify(bad));
+  }
+  const query = (f: Record<string, unknown>) => {
+    const calls: unknown[][] = [];
+    const q: Record<string, (...a: unknown[]) => unknown> = {};
+    for (const m of ["order", "eq", "neq", "ilike", "gte", "lt", "or", "not"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+    applyAuditFilters(q, f, null, "zella_owner");
+    return calls.filter(([m]) => m === "not");
+  };
+  const hidden = [["not", "action", "in", "(privileged_insert,privileged_update,privileged_delete)"]];
+  assertEquals(query({}), hidden);
+  assertEquals(query({ search: "privileged" }), hidden);   // a search alone never brings them back
+  assertEquals(query({ system: true }), []);
+  assertEquals(query({ auditAction: "privileged_update" }), []);   // choosing that action shows it
+  assertEquals(query({ auditAction: "admin.updated" }), hidden);
+});
+
 Deno.test("the audit cursor keeps the exact time and id, and refuses anything else", () => {
   const row = { created_at: "2026-11-16T14:00:00.123456+00:00", id: U };
   assertEquals(auditCursor(nextAuditCursor(row)), { at: "2026-11-16T14:00:00.123456+00:00", id: U });
@@ -230,12 +255,14 @@ Deno.test("the audit cursor keeps the exact time and id, and refuses anything el
 Deno.test("filters and the cursor become the query: newest first, ties ordered by id", () => {
   const calls: unknown[] = [];
   const q: Record<string, (...a: unknown[]) => unknown> = {};
-  for (const m of ["order", "eq", "ilike", "gte", "lt", "or"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+  for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "not"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
   applyAuditFilters(q, { businessId: B, actorId: U, auditAction: "admin.updated", search: "ignored", from: "2026-11-01T00:00:00.000Z", to: "2026-11-17T00:00:00.000Z", entityType: "platform_admin", entityId: U },
     { at: "2026-11-16T14:00:00.123456+00:00", id: U }, "zella_owner");
   assertEquals(calls, [
     ["order", "created_at", { ascending: false }], ["order", "id", { ascending: false }],
-    ["eq", "business_id", B], ["eq", "user_id", U], ["eq", "action", "admin.updated"], ["eq", "entity_type", "platform_admin"], ["eq", "entity_id", U],
+    ["eq", "business_id", B], ["eq", "user_id", U], ["eq", "action", "admin.updated"],
+    ["not", "action", "in", "(privileged_insert,privileged_update,privileged_delete)"],
+    ["eq", "entity_type", "platform_admin"], ["eq", "entity_id", U],
     ["gte", "created_at", "2026-11-01T00:00:00.000Z"], ["lt", "created_at", "2026-11-17T00:00:00.000Z"],
     ["or", `created_at.lt."2026-11-16T14:00:00.123456+00:00",and(created_at.eq."2026-11-16T14:00:00.123456+00:00",id.lt.${U})`],
   ]);
@@ -253,8 +280,8 @@ Deno.test("CSV cells: formulas are defused, quotes and line breaks are quoted, o
 });
 
 // a fake audit_logs of n rows, newest first, served through the query builder the export uses
-function exportFake(n: number) {
-  const all = Array.from({ length: n }, (_, i) => ({ id: `00000000-0000-0000-0000-${String(n - i).padStart(12, "0")}`, action: i % 2 ? "admin.updated" : "=evil()",
+function exportFake(n: number, actionOf: (i: number) => string = (i) => (i % 2 ? "admin.updated" : "=evil()")) {
+  const all = Array.from({ length: n }, (_, i) => ({ id: `00000000-0000-0000-0000-${String(n - i).padStart(12, "0")}`, action: actionOf(i),
     business_id: null, user_id: null, entity_type: "x", entity_id: null, old_data: null, new_data: { n: i }, ip_address: "203.0.113.1", user_agent: "UA", created_at: "2026-11-16T10:00:00.000001+00:00" }));
   let reads = 0;
   const admin = {
@@ -266,6 +293,8 @@ function exportFake(n: number) {
       for (const m of ["select", "order", "ilike", "gte", "lt"]) q[m] = () => q;
       q.eq = (k: string, v: unknown) => { where.push([k, v]); return q; };   // filters really filter
       q.neq = (k: string, v: unknown) => { not.push([k, v]); return q; };
+      // "not in (a,b)": each value left out
+      q.not = (k: string, op: string, list: string) => { if (op === "in") for (const v of list.replace(/^\(|\)$/g, "").split(",")) not.push([k, v]); return q; };
       q.or = (s: string) => { after = /id\.lt\.([0-9a-f-]{36})/.exec(s)?.[1] ?? null; return q; };
       q.limit = (l: number) => { lim = l; return q; };
       q.then = (res: (v: unknown) => void) => {
@@ -309,6 +338,18 @@ Deno.test("audit export: every row once, defused, capped at 10,000 and said so, 
   const entry = accessHandlers(exportFake(1).admin, {}, "me", kit, "zella_owner").audited.audit_export(small as unknown as Record<string, unknown>);
   assertEquals(entry, { action: "audit.exported", entity_type: "audit_logs", new_data: { filters: { auditAction: "admin.updated" }, rows: 1250, truncated: false } });
   assertEquals(actionText("admin.updated"), "Changed platform admin access");
+});
+
+Deno.test("audit export: system changes follow the same switch as the list, and the audit row says which", async () => {
+  const fake = () => exportFake(6, (i) => (i % 3 === 0 ? "privileged_update" : "admin.updated")).admin;
+  const hidden = (await accessHandlers(fake(), {}, "me", kit, "zella_owner").handlers.audit_export()) as { rows: number; csv: string; filters: unknown };
+  assertEquals(hidden.rows, 4);
+  assertEquals(hidden.csv.includes("privileged_update"), false);
+  assertEquals(hidden.filters, {});
+  const shown = (await accessHandlers(fake(), { system: true }, "me", kit, "zella_owner").handlers.audit_export()) as { rows: number; filters: unknown };
+  assertEquals(shown.rows, 6);
+  const entry = accessHandlers(fake(), {}, "me", kit, "zella_owner").audited.audit_export(shown as unknown as Record<string, unknown>);
+  assertEquals((entry as { new_data: { filters: unknown } }).new_data.filters, { system: true });
 });
 
 import { businessHoursBetween, dayStart, SUPPORT_HOURS_DEFAULT, supportHours, ticketTiming } from "./access.ts";
@@ -385,7 +426,7 @@ Deno.test("audit rows: plan save rows are left out of the query for every role b
   const run = (role: string | null) => {
     const calls: unknown[][] = [];
     const q: Record<string, (...a: unknown[]) => unknown> = {};
-    for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+    for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq", "not"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
     applyAuditFilters(q, {}, null, role);
     return calls.filter((c) => c[0] === "neq");
   };
@@ -408,7 +449,7 @@ Deno.test("audit export: a super admin's file has no plan save row; the owner's 
         // deno-lint-ignore no-explicit-any
         const c: any = { select: () => c, then: (res: (v: unknown) => unknown) =>
           res({ data: rows.filter((r) => !f.some((x) => x[0] === "neq" && r[x[1] as string] === x[2])), error: null }) };
-        for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq", "limit", "in"]) c[m] = (...a: unknown[]) => (f.push([m, ...a]), c);
+        for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq", "limit", "in", "not"]) c[m] = (...a: unknown[]) => (f.push([m, ...a]), c);
         return c;
       },
       auth: { admin: { getUserById: () => Promise.resolve({ data: { user: null } }) } },
@@ -431,7 +472,7 @@ Deno.test("audit rows: either Zella Voice owner reads plan save rows; an owner r
   const neq = (role: string | null) => {
     const calls: unknown[][] = [];
     const q: Record<string, (...a: unknown[]) => unknown> = {};
-    for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+    for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq", "not"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
     applyAuditFilters(q, {}, null, role);
     return calls.filter((c) => c[0] === "neq");
   };

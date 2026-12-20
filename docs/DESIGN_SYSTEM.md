@@ -74,6 +74,7 @@ From the kit's dashboard shell (`components/zv/AppShell.jsx` on the shadcn sideb
 | Detail page | User profile, Project detail | A header card with the record's name and status, tabs for its sections |
 | Settings | Settings page | Category tabs in one row, the category's pages in a dropdown under the selected tab (D-222, D-225), cards of fields, a save bar |
 | Dialogs and sheets | Dialog, Sheet | One question, one primary action, Escape closes the top layer, focus returns to the opener |
+| Log and incident detail | Sheet | Security and abuse and Audit logs (20 Dec 2026): the list stays in place and one row opens a side panel on the right (full screen on a phone); shared parts in `web/src/admin/secaudit/parts.jsx` (heading, one row of tabs with the tab keyboard, number cards, fact rows, the empty value, a failed read in words with Try again) |
 
 **One primary action per screen** (`UX-7`): the midnight button. Everything else is outline or ghost.
 

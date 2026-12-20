@@ -9,7 +9,7 @@
 /* ---------- A22: corner and shadow steps ----------
    Panels 16, stat cards 12, notes and small boxes 8, items nested inside a panel or note take the outer radius minus
    its padding, never under 4 (every admin panel pads 12 or more, so nested items are 4). */
-.owner-app :is(.owner-panel, .zs-card, .ao-panel, .sa-panel) { border-radius: var(--zella-radius-panel); }
+.owner-app :is(.owner-panel, .zs-card, .ao-panel) { border-radius: var(--zella-radius-panel); }
 /* dialogs too, except on a phone, where they open as a sheet with only its top corners rounded */
 @media (min-width: 601px) {
   html:has(.owner-app) :is(.owner-modal, .bd-confirm, .zs-dialog, .sa-drawer) { border-radius: var(--zella-radius-panel); }
