@@ -139,7 +139,7 @@ Deno.test("costs: a failed or endless read says it isn't complete, never a small
 });
 
 Deno.test("bills: the month and amount are checked before the database; the database decides who and audits", async () => {
-  const { admin, calls } = db({ zella_provider_bill_set: (a) => ({ data: { provider: a.p_provider, amount_cents: a.p_amount_cents } }),
+  const { admin, calls } = db({ zella_provider_bill_set: (a: Record<string, unknown>) => ({ data: { provider: a.p_provider, amount_cents: a.p_amount_cents } }),
     zella_provider_bills: { month: "2026-12-01", rows: [] } });
   const h = (fields: Record<string, unknown>) => providerHealthHandlers(admin, fields, "u1", K, envOf({}), net([]).f, NOW);
   for (const bad of [{ provider: "acme", month: "2026-12", amountCents: 1 }, { provider: "n8n", month: "2026-13", amountCents: 1 },
