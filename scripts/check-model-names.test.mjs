@@ -507,3 +507,24 @@ test("a co-author name wrapped over three lines or on an indented line is still 
   // a complete line is still never joined to what follows
   assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-authored-by: Jane <j@example.com>\nClaude-Session: x" }]).errors.length, 0);
 });
+
+// CodeAnt on #279 (20 Dec, round 6): a version written straight after the family, an underscore before a version,
+// and a name wrapped over any number of continuation lines are all still found
+test("attached versions and underscores are found", () => {
+  const op = "Op" + "us";
+  assert.deepEqual(words(`${C} ${op}4 here`), [`${C} ${op}4`]);
+  assert.deepEqual(words(`${C} ${op}4.5 here`), [`${C} ${op}4.5`]);
+  assert.deepEqual(words("gp" + "t_4o here"), ["gp" + "t_4o"]);
+  assert.deepEqual(words(GM + "2.5 and " + "gem" + "ini_2.5"), [GM + "2.5", "gem" + "ini_2.5"]);
+  // ordinary words stay clean
+  assert.deepEqual(words("Ollama and llamas and Geminid and opuses"), []);
+});
+
+test("a co-author name wrapped over many lines is still refused", async () => {
+  const { checkCoAuthors } = await import("./check-model-names.mjs");
+  const base = { sha: "a".repeat(40), date: "2026-12-21T10:00:00Z" };
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-authored-by: C\nl\na\nu\nde <n@example.com>" }]).errors.length, 1);
+  // a new trailer or a blank line ends the co-author line
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-authored-by: Jane\n\nClaude-Session: x" }]).errors.length, 0);
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-authored-by: Jane\nClaude-Session: x" }]).errors.length, 0);
+});

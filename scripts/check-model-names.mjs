@@ -17,17 +17,18 @@ import { pathToFileURL } from "node:url";
 export const MODEL_NAME_PATTERNS = [
   // the Claude family names (Opus, Sonnet, Haiku, Fable) after "Claude", with an optional version between them,
   // written as words or as ids with hyphens and a version or date after them
-  { family: "Claude model", regex: /\bclaude[\s_-]+(?:\d+(?:[.-]\d+)*[\s_-]+)?(?:opus|sonnet|haiku|fable)\b(?:[-.][0-9a-z]+)*/gi },
+  { family: "Claude model", regex: /\bclaude[\s_-]+(?:\d+(?:[.-]\d+)*[\s_-]+)?(?:opus|sonnet|haiku|fable)(?:\d+(?:\.\d+)*)?(?![a-z])(?:[-.][0-9a-z]+)*/gi },
   // GPT names and ids of any major version, with an optional minor version, "o" and suffixes such as "mini" or
   // "turbo", and the chat product's name (CodeAnt on #279: every version, not only four and five). Up to two hyphens or
   // spaces before the version, a line break among them, so a name split over two added lines is found (round 3)
-  { family: "GPT model", regex: /\b(?:chat(?:g)pt\b|gpt[-\s]{0,2}\d+(?:\.\d+)?(?:o\b)?(?:-[0-9a-z]+)*)/gi },
+  { family: "GPT model", regex: /\b(?:chat(?:g)pt\b|gpt[-_\s]{0,2}\d+(?:\.\d+)?(?:o\b)?(?:-[0-9a-z]+)*)/gi },
   // the reasoning series ("o" and a digit) written as a model: with a suffix such as mini, pro or preview, or after the
   // company's name. A bare "o" and a digit is left alone: it is also a diagram node or a variable name (CodeAnt on #279)
   // One space or line break (CRLF included) may sit on either side of the suffix's hyphen, so a name split over two added lines is
   // found (CodeAnt Major on #279); the company's name already allows any spacing, a line break included
   { family: "OpenAI o model", regex: /\b(?:openai[\s_-]+o[1-9](?:-[0-9a-z]+)*|o[1-9](?:\r?\n|\s)?-(?:\r?\n|\s)?(?:mini|pro|preview|high|low)(?:-[0-9a-z]+)*)\b/gi },
-  { family: "Google model", regex: /\bgemini\b(?:-[0-9a-z.]+)*/gi },
+  // a version may follow straight after the name or after an underscore ("gemini2.5", "gemini_2.5"), but no letter may
+  { family: "Google model", regex: /\bgemini(?:[-_.]?\d+(?:\.\d+)*)?(?![a-z])(?:[-_][0-9a-z.]+)*/gi },
   // a version may follow straight after the name (the name, then "3" or "3.1"; CodeAnt on #279), but no letter may,
   // so "llamas" stays clean
   { family: "Meta model", regex: /\bllama(?:[-.]?\d+(?:\.\d+)*)?(?![a-z])(?:-[0-9a-z]+)*/gi },
@@ -213,11 +214,15 @@ export function checkCommits(commits, cutoff = COMMIT_CUTOFF) {
 // COAUTHOR_CUTOFF only a warning (pushed history can't be rewritten, REL-6); after it, a failure.
 export const COAUTHOR_CUTOFF = "2026-12-21T00:00:00Z";
 const COAUTHOR = /^\s*co-authored-by:.*\b(?:claude|anthropic)\b/im;
-// A co-author line with the lines that continue it (up to 3 more, each without its leading spaces) until its address
-// closes with ">", so a name wrapped over several lines reads whole (CodeAnt on #279)
+// A co-author line with the lines that continue it (each without its leading spaces) until its address closes with ">",
+// so a name wrapped over any number of lines reads whole (CodeAnt on #279)
 function coAuthorLine(lines, i) {
   let text = lines[i];
-  for (let j = i + 1; j <= i + 3 && j < lines.length && !/>\s*$/.test(text); j++) text += lines[j].replace(/^\s+/, "");
+  // no fixed limit: it stops at the closing ">", a blank line or the next trailer ("Name: value")
+  for (let j = i + 1; j < lines.length && !/>\s*$/.test(text); j++) {
+    if (!lines[j].trim() || /^\s*[A-Za-z][\w-]*:\s/.test(lines[j])) break;
+    text += lines[j].replace(/^\s+/, "");
+  }
   return text;
 }
 export function checkCoAuthors(commits, cutoff = COAUTHOR_CUTOFF) {
