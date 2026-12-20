@@ -3585,12 +3585,15 @@ and `zella_admin_agent_deliveries(uuid, integer)` (`businesses.view`), aggregate
 cards (`Metric`), filters and settings rows from the shared components in `web/src/admin/adminOps.jsx` and
 `web/src/settings/SettingsKit.jsx`, and every pop-up (side panel, dialog, phone sheet) from the one pop-up system in
 `web/src/ui/` (owner decision MA3, REQ-ADM-22), styled in `web/src/styles/components.css` with design tokens only (REQ-WEB-06). One
-tone map gives every status word the same badge colour on every page. The shared helpers say an empty value in words
-("Never", "Not set", "Not available", or the page's own words such as "No calls yet"), never blank or "None"; times,
-counts, lengths and phone numbers go through `web/src/lib/format.js`. A page adds only its own layout on top. The
-components and their rules are listed in `docs/DESIGN_SYSTEM.md`. Not yet everywhere: the Settings panels in
-`web/src/settings/AdminPanels.jsx` and the `Facts`, `when` and `money` helpers in `SettingsKit.jsx` still print "None"
-for some empty cells; they move to the shared helpers in their own change.
+tone map gives every status word the same badge colour on every page. The shared helpers show an empty or not set value as one small
+en dash, "–" (owner decision D-317, 20 Dec 2026: `EMPTY` and `orDash` in `web/src/lib/format.js`, `EmptyValue` in
+`web/src/admin/adminOps.jsx`, which gives it a spoken name such as "Not set", "Never" or "Not available"), never blank
+or "None"; a value that failed to load says so in words with Try again, never the dash (`UX-1`), and sentences keep
+their own words ("Never checked", "No calls yet"); times, counts, lengths and phone numbers go through
+`web/src/lib/format.js`. A page adds only its own layout on top. The
+components and their rules are listed in `docs/DESIGN_SYSTEM.md`. Not yet everywhere: many pages still write their own
+empty words ("Not set", "None", "Not recorded") in cells; they move to the shared helpers in their own changes, and
+`SettingsKit.jsx`'s `when` and `money` keep "None" because they are also used inside sentences.
 
 **REQ-ADM-22 One pop-up system (owner decision MA3, 2 Dec 2026):** every admin pop-up is `Popup` in
 `web/src/ui/Popup.jsx`: side panels (narrow 480 px, wide 940 px with a live preview column), dialogs (460 px, or 560 px

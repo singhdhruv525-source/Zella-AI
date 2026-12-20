@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { formatInstant, screenZone } from "../lib/time.js";
+import { EMPTY } from "../lib/format.js";
 import { useDialogFocus } from "../useDialogFocus";
 import { addLeaveGuard } from "../router";
 import { ZellaLoader } from "../ui/ZellaLoader";
@@ -30,11 +31,17 @@ export function Pill({ tone = "", children }) {
   return <span className={`zs-pill ${tone}`}>{children}</span>;
 }
 
+// An empty fact shows the small dash (owner decision D-317, 20 Dec 2026), read out as "Not set" (admin/adminOps.jsx
+// EmptyValue draws the same; it isn't imported here so this kit doesn't depend on the admin pages).
+function EmptyDash() {
+  return <span className="empty-value" title="Not set"><span aria-hidden="true">{EMPTY}</span><span className="zv-visually-hidden">Not set</span></span>;
+}
+
 export function Facts({ rows }) {
   return (
     <dl className="zs-facts">
       {rows.filter(Boolean).map(([label, value]) => (
-        <div key={label}><dt>{label}</dt><dd>{value === null || value === undefined || value === "" ? "None" : value}</dd></div>
+        <div key={label}><dt>{label}</dt><dd>{value === null || value === undefined || value === "" ? <EmptyDash /> : value}</dd></div>
       ))}
     </dl>
   );

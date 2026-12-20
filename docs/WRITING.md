@@ -7,15 +7,21 @@ rulebook's word rules (`BRD-1` to `BRD-5`, `UX-9`, `UX-10`) still bind; `npm run
 ## Writing (owner's rule, 14 Nov 2026)
 
 - **No dashes or hyphens anywhere people read text**: screens, emails, texts, notifications and what the AI
-  receptionist says. Not "—", not "–", not a hyphen between words.
+  receptionist says. Not "—", not "–", not a hyphen between words (the one exception is a lone "–" for an empty value,
+  below).
   - Exception (owner, 4 Dec 2026): these standard billing words keep their hyphen, and only these: "add-on" and
     "add-ons" (also "Add-ons"), "one-time", "6-digit" (only in "6-digit code"), "5-day" (only in "5-day trial") and
     "sign-in"; `check-dashes.mjs` allows those two only in those phrases. Every other hyphen in text
     people read stays banned (so "8-digit" or "7-day" are written "8 digit", "7 day"), and long dashes are never allowed.
   - A pause in a sentence becomes a full stop or a comma: "Minutes used up. New calls go to your fallback number."
   - A range uses "to": "9:00 to 17:00", "1 Nov to 30 Nov", "1 to 25 of 80".
-  - An empty value is never blank and never "—". It is one quiet word (`EmptyValue`), one word per kind of value:
-    "None" for lists and counts, "Not set" for configuration, "Never" for times.
+  - Empty values (owner decision D-317, 20 Dec 2026): an empty or not set value shown on its own (a table cell, a fact
+    row) is one small en dash, "–", never blank and never "—" (`EMPTY` and `orDash` in `web/src/lib/format.js`;
+    `EmptyValue` in `web/src/admin/adminOps.jsx` draws it with a spoken name: "Not set" for configuration, "Never" for
+    times, "Not available" for counts the server didn't send). This lone dash is the only one allowed: never inside a
+    sentence, a label or a message, and `check-dashes.mjs` allows it only as a whole string or as JSX text on its own.
+    A value that failed to load is not empty: it says so in words with Try again (`UX-1`), never a dash. A sentence
+    keeps its own words ("Never checked", "No calls yet"), and an empty list keeps its empty state sentence.
   - Times read "5 days ago" or "Yesterday" (never "5 d ago"), with the exact time on hover; dates and times in full read
     "Nov 16, 2026 at 2:49 PM". Time zones read "Eastern Time (New York)", not "America/New_York". Column heads say
     the period in words: "AI calls, last 30 days".
