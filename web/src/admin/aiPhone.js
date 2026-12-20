@@ -11,17 +11,21 @@ import { formatCount, formatMonthDay } from "../lib/format.js";
 
 // ---------- views and addresses ----------
 export const VIEWS = [["today", "Today"], ["numbers", "Numbers"], ["receptionists", "Receptionists"], ["calls", "Calls"],
-  ["quality", "Quality"], ["providers", "Providers"], ["switches", "Switches"]];
+  ["quality", "Quality"], ["switches", "Switches"]];
 const VIEW_KEYS = new Set(VIEWS.map(([k]) => k));
 export const viewOf = (sub) => (typeof sub === "string" && VIEW_KEYS.has(sub) ? sub : "today");
 export const viewPath = (view) => (view === "today" || !VIEW_KEYS.has(view) ? "/ai-phone" : `/ai-phone/${view}`);
 
 // The old AI receptionists and Voice and numbers addresses open the view that has them now (saved links keep working).
-const LEGACY_VOICE = { numbers: "numbers", calls: "calls", routing: "receptionists", providers: "providers" };
+const LEGACY_VOICE = { numbers: "numbers", calls: "calls", routing: "receptionists" };
+// the Providers view left AI and phone for the Providers page (owner, 16 Dec 2026); its voice parts are on Vapi's page
+const PROVIDERS_NOW = "/providers/vapi";
 export function legacyTarget(pathname) {
   const parts = String(pathname ?? "").split("/").filter(Boolean);
   if (parts[0] === "agents" && parts.length === 1) return viewPath("receptionists");
+  if (parts[0] === "ai-phone" && parts[1] === "providers" && parts.length === 2) return PROVIDERS_NOW;
   if (parts[0] !== "voice") return null;
+  if (parts[1] === "providers") return PROVIDERS_NOW;
   return viewPath(LEGACY_VOICE[parts[1]] ?? "today");
 }
 

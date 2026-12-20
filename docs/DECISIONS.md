@@ -282,6 +282,9 @@ Not found (no record anywhere).
 | [D-261](#d-261) | 8 Dec 2026 | Decided | Merges made before #728 get the same opt-out carry, through a one-time backfill applied only with the owner's approval | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open), `sql/zella_merge_opt_out_backfill.sql` (built, not applied) |
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
+| [D-265](#d-265) | 8 Dec 2026 | Decided (done: the files still pending got the lock in #875, 20 Dec 2026; the rest are applied) | Start building the lock sweep now, before the open pull requests close | #742 (closed 20 Dec 2026), #875 |
+| [D-266](#d-266) | 8 Dec 2026 | Decided (done: a plan only, nothing touched production) | One dedicated deploy agent plans the deploy of every pending file | the deploy plan of 8 Dec 2026 (cards P17, 0, 01 to 13, D1 to D6); not in the repository yet |
+| [D-267](#d-267) | 8 Dec 2026 | Decided (built on an open pull request, not live) | Google reviews: only the 200 most recently updated are imported at first connection | [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
 | [D-277](#d-277) | 9 Dec 2026 | Decided | Plan limits v1 against price list v11: keep v11, except no limit on minute packs on Nova and Apex, and the business owner raises their own spend cap with no maximum (supersedes D-106 for the spend cap) | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql`, `sql/zella_spend_cap_owner.sql` (built, not applied) |
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
@@ -300,6 +303,7 @@ Not found (no record anywhere).
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
 | [D-314](#d-314) | 16 Dec 2026 | Decided (built, not applied) | Two way AI texting, how the AI answers: any time, a new number saved as a lead, keyword replies held while the AI answers, and an undo that keeps every text | `sql/zella_ai_texting.sql`, PR #851 |
 | [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
+| [D-317](#d-317) | 20 Dec 2026 | Decided (built on a branch, not merged) | An empty or not set value shows one small en dash instead of words such as "Not set" or "Not available"; a value that failed to load still says so in words | `claude/empty-value-dash` (`web/src/lib/format.js` EMPTY, `admin/adminOps.jsx` EmptyValue, `check-dashes.mjs`) |
 
 ## Each decision
 
@@ -1377,6 +1381,20 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 Not decided: whether the admin team page moves into Settings (the owner skipped that question). Still pending: the owner's approval of the admin mock-ups. _(8 Dec 2026; Decided; rules: D-227, D-262, `NN-4`, `NN-8`; not built)_
 
+### D-265
+
+**Start building the lock sweep now.** The owner, on 8 Dec 2026: "start building" the lock sweep. The lock sweep adds the `zella_schema_change` lock to every pending file whose apply or rollback the release rehearsal flags (HANDOFF build list 1; 112 of the 157 pending files on 8 Dec 2026, by the deploy plan's count). It starts now instead of after the open pull requests close, so this one item no longer waits for the "close the open pull requests first" order of the 8 Dec build list (HANDOFF). The branch `claude/lock-sweep` is being built; not pushed yet (not on the remote, checked 8 Dec 2026). Changing a pending file this way is allowed because none of them is applied (`DB-7` covers applied files only); each still goes through the whole team and is applied only on its own deploy card (`NN-4`). Being built; not applied. _(8 Dec 2026; Decided (being built); rules: DB-3, DB-7, REL-5, NN-4; branch `claude/lock-sweep`)_
+
+Status (20 Dec 2026): #742 was closed by the owner, because most of its files are applied now and an applied file is never edited. The 4 files still pending without the lock got it in #875.
+
+### D-266
+
+**One dedicated deploy agent plans the deploy.** The owner, on 8 Dec 2026, asked for one dedicated deploy agent to plan the deploy of every merged, unapplied file. Done the same day, on isolated copies only; nothing touched production. Its result: 157 pending files, 16 READY (13 cards), 9 needing the owner's decision (cards D1 to D6) and 132 BLOCKED (112 of them by the lock sweep, D-265), with two checks before any card: the Postgres 17 check on an isolated copy (card P17; not run when the plan was written, for want of a Postgres 17 binary, then done later on 8 Dec 2026 before card 01: Postgres 17.12 gave the same results as 16 for every card file, `docs/admin/handoff/deploy-8dec/cards/P17-postgres17.md`) and a read-only look at production (card 0). Every card needs the owner's approval of that exact step (`NN-4`, `DEC-1`); no card turns a live switch on. The plan is held by the coordinator and is not in the repository yet. The problems it found are in `docs/admin/handoff/FOLLOWUPS.md` ("Deploy plan, 8 Dec 2026"). Extends the 7 Dec instruction to have one deploy agent (`docs/MEMORY.md` §1). _(8 Dec 2026; Decided (done, a plan only); rules: NN-4, DEC-1, DB-14; no pull request)_
+
+### D-267
+
+**Google reviews: only the 200 most recently updated at first connection.** The owner, on 8 Dec 2026 (relayed by the coordinator): when a business first connects its Google profile, Zella Voice imports only the 200 most recently updated reviews, and the others are never imported. As built on #270's branch `claude/google-profile-sign-in-worker` (open, not merged, not live; these files and `MAX_PAGES` are not on main yet): Google is asked for reviews ordered by `updateTime`, newest first (`orderBy=updateTime desc`, `pageSize=50`, in `n8n/src/review-fetch-plan.js`), with at most 4 pages of 50 (`n8n/src/review-fetch-read.js`, `MAX_PAGES = 4`), and each later fetch stops at reviews already read. So an old review edited recently can take one of the 200 places from a newer review that was never edited; the saved review date (`reviewed_at`) is still the review's `createTime` (CodeAnt on #741). How new reviews are picked up after that is D-268. Adds to D-87 and D-90. Reviews stay off (`reviews_live`). _(8 Dec 2026; Decided; rules: ARC-8, NN-3; [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open))_
+
 ### D-272
 
 **Cancel move, alert admin.** When a number move is completed and the business getting the number was canceled or paused (suspended) after the move was approved, the move is canceled instead and the number stays with the business it belongs to, unchanged. Both businesses get an audit row (`telephony.number_move_cancelled`; the losing business's row never says why, `TEN-8`), and an admin gets a platform alert (`number_move_destination_closed`) asking them to check with both businesses before preparing a new move. The admin page says "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is." (toast wording A, chosen by the coordinator on 9 Dec 2026 from approved phrases; admin only). The owner's words: "Cancel move, alert admin". Raised by a CodeAnt nitpick on #607 (the move guard accepted such a destination). _(9 Dec 2026; Decided; rules: TEN-5, TEN-8, TEN-11, NN-6, DB-3; [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql`)_
@@ -2010,6 +2028,19 @@ in the CRM (not the Zella Voice owner from the admin dashboard). Owner's words o
 4. **Moving down to Core (#774, D-78).** A Nova, Apex or Custom business that moves down to Core (app only) keeps the
    web CRM page it has open; the CRM closes at the next page load, so nothing is lost mid task.
 _(16 Dec 2026; Decided; rules: BIL-1, TEN-5, NN-8; 1 and 2 built in #758, not applied; 3 and 4 recorded on the pull requests)_
+
+### D-317
+
+**Empty values show a small dash (owner, 20 Dec 2026).** Owner's words: "rather than using not available at multiple
+place we can use - small dash"; asked where, the owner chose "Empty values only": a dash wherever a value is simply
+empty or not set, in tables and rows, on every admin page; when something failed to load, the page still says so in
+words with Try again, so a problem is never hidden behind a dash; sentences still use no dashes. Built: `EMPTY` ("–",
+U+2013) and `orDash` in `web/src/lib/format.js`; `EmptyValue` in `web/src/admin/adminOps.jsx` draws the dash with a
+spoken name for screen readers (admin `Facts` and stat cards use it; the settings kit, shared with the business
+app, keeps "None"); `check-dashes.mjs` allows only a lone dash (a whole
+string or JSX text on its own). Rules updated: `BRD-6`, `docs/WRITING.md`, `docs/DESIGN_SYSTEM.md`, ARCHITECTURE
+REQ-ADM-21. Pages that write their own empty words move over in their own changes.
+_(20 Dec 2026; Decided; rules: BRD-6, UX-1, UX-9; built on `claude/empty-value-dash`, not merged)_
 
 ## Needs a number or conflicts
 

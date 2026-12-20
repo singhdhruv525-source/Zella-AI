@@ -21,6 +21,8 @@ import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts"
 import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
 import { CLOSURE_PERMISSIONS, closureHandlers } from "./closures.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
+import { PROVIDER_HEALTH_PERMISSIONS, providerHealthHandlers } from "./provider_health.ts";
+import { PROVIDER_MORE_PERMISSIONS, providerMoreHandlers } from "./provider_more.ts";
 import { INDUSTRY_CONTROL_PERMISSIONS, industryControlHandlers, industryExtras } from "./industry_controls.ts";
 import {
   DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessDetail, detailHandlers, lifecycleOf,
@@ -957,7 +959,8 @@ export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
     PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action] ??
-    CLOSURE_PERMISSIONS[action] ?? INDUSTRY_CONTROL_PERMISSIONS[action];
+    CLOSURE_PERMISSIONS[action] ?? PROVIDER_HEALTH_PERMISSIONS[action] ?? PROVIDER_MORE_PERMISSIONS[action] ??
+    INDUSTRY_CONTROL_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -2114,16 +2117,27 @@ async function integrationsOverview(admin: SupabaseClient) {
 const TICKET_STATUSES = ["open", "in_progress", "resolved", "closed"] as const;
 const TICKET_PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 
+// tickets_list's filters, checked: status, one business, and one ticket (the business page's ticket panel reads only its
+// own ticket, never all of a business's; CodeAnt on #816)
+export function ticketListFilters(fields: Json): [string, string][] {
+  const out: [string, string][] = [];
+  const status = text(fields.status, 20);
+  if (status) out.push(["status", oneOf(status, TICKET_STATUSES, "open")]);
+  const businessId = text(fields.businessId, 64);
+  if (businessId) out.push(["business_id", requireId(businessId, "business")]);
+  const ticketId = text(fields.ticketId, 64);
+  if (ticketId) out.push(["id", requireId(ticketId, "ticket")]);
+  return out;
+}
+
 async function ticketsList(admin: SupabaseClient, fields: Json = {}) {
+  const filters = ticketListFilters(fields);
   // OPS-27: filtered on the server (status, business); OPS-25: first_response_at once sql/zella_support_replies.sql is
   // applied (before that the column is missing and the list reads as before).
   const cols = "id, business_id, subject, description, category, priority, status, assigned_to, created_by, metadata, created_at, updated_at, resolved_at";
   const listQuery = (withFirst: boolean) => {
     let q = admin.from("support_tickets").select(withFirst ? `${cols}, first_response_at` : cols).order("created_at", { ascending: false }).limit(500);
-    const status = text(fields.status, 20);
-    if (status) q = q.eq("status", oneOf(status, TICKET_STATUSES, "open"));
-    const businessId = text(fields.businessId, 64);
-    if (businessId) q = q.eq("business_id", requireId(businessId, "business"));
+    for (const [column, value] of filters) q = q.eq(column, value);
     return q;
   };
   let ticketsResult = await listQuery(true);
@@ -3408,6 +3422,8 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     }, callerClient);   // document_review decides as the admin themselves (zella_admin_document_decide, I8)
     const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole, callerClient);
     const ops = opsHandlers(adminClient, fields);
+    const providerHealth = providerHealthHandlers(adminClient, fields, user.id, { InputError });
+    const providerMore = providerMoreHandlers(adminClient, fields, user.id, { InputError });
     const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
@@ -3420,7 +3436,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, ownerRole,
       enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? industryControls.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? providerHealth.handlers[action] ?? providerMore.handlers[action] ?? industryControls.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
