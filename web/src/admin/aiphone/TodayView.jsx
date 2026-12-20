@@ -5,11 +5,13 @@ import { navigate } from "../../router";
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { rpc, since } from "../adminOps.jsx";
-import { ORDER_STATUS } from "../numberOrders.js";
 import { attentionRow, callResult, failureWords, heroTiles, waitingCard } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St, Tile } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
+import { resultText } from "./decideResult.js";
+import { withOrderNumber } from "./orderConfirm.js";
+import { confirmRows } from "../approvalPopup.js";
 import { addDays, viewerZone, zoneDay, zoneMidnight } from "../../lib/time";
 import { callerWord } from "../../lib/callerNumber.js";
 
@@ -93,6 +95,7 @@ function Outage({ health, go }) {
 function Waiting({ items, total, viewer, ctx }) {
   const [at, setAt] = useState(0);
   const [dialog, setDialog] = useState(null);
+  const [opening, setOpening] = useState(false);
   if (!items.length) return null;
   const i = Math.min(at, items.length - 1);
   const card = waitingCard(items[i], { me: viewer, now: Date.parse(ctx.today.data?.as_of) || 0 });
@@ -100,9 +103,15 @@ function Waiting({ items, total, viewer, ctx }) {
   const decide = async (c, approve, { reason, word }) => {
     const body = { id: c.id, approve, reason };
     if (c.decide === "live_switch_decide") body.confirm = word;
+    if (c.decide === "number_order_decide") body.confirm = c.e164;
     const r = await callOwnerFunction(c.decide, body);
     ctx.say(resultText(c, approve, r));
     ctx.refreshToday();
+  };
+  // a number order is approved with its full number, read from the number orders list before the confirm opens
+  const askApprove = async () => {
+    setOpening(true);
+    try { setDialog({ approve: true, card: await withOrderNumber(card, callOwnerFunction) }); } catch (e) { ctx.say(e.message, "error"); } finally { setOpening(false); }
   };
   return (
     <div className="ap-wait" data-waiting>
@@ -113,8 +122,8 @@ function Waiting({ items, total, viewer, ctx }) {
       </div>
       <div className="acts">
         {card.decide && card.canDecide && <>
-          <button type="button" className="ap-btn ghost" onClick={() => setDialog({ approve: false, card })}>Decline</button>
-          <button type="button" className="ap-btn" onClick={() => setDialog({ approve: true, card })}>Approve</button>
+          <button type="button" className="ap-btn ghost" disabled={opening} onClick={() => setDialog({ approve: false, card })}>Decline</button>
+          <button type="button" className="ap-btn" disabled={opening} onClick={askApprove}>{opening ? "Checking…" : "Approve"}</button>
         </>}
         {card.open && <button type="button" className={card.canDecide || items[i].can_decide ? "ap-btn" : "ap-btn ghost"} onClick={() => ctx.go(card.open)}>
           {card.open === "receptionists" ? "Open change" : card.open === "quality" ? "Open quality" : "Open switches"}</button>}
@@ -132,8 +141,7 @@ function Waiting({ items, total, viewer, ctx }) {
       {dialog && (
         <GuardConfirm tint="calm" icon={dialog.approve ? "task_alt" : "block"} title={dialog.approve ? `Approve: ${dialog.card.title}` : `Decline: ${dialog.card.title}`} tone={dialog.approve ? "" : "danger"}
           eyebrow={<span>AI and phone, Today</span>}
-          what={[["person", dialog.card.asked], dialog.approve && dialog.card.decide === "live_switch_decide" ? ["group", "Switching on needs the two Zella Voice owners. If the other owner hasn't approved yet, yours is recorded and it stays off until they do"] : null,
-            dialog.approve && dialog.card.decide === "number_move_decide" ? ["schedule", "After approval the move waits for the 24 hour hold before anyone can complete it"] : null]}
+          what={confirmRows(dialog.card, dialog.approve)}
           word={dialog.approve ? dialog.card.word : ""} reasonRequired={!dialog.approve || dialog.card.decide === "number_move_decide"}
           reasonLabel={dialog.approve ? "Note" : "Why not"}
           confirmLabel={dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)} onConfirm={(v) => decide(dialog.card, dialog.approve, v)}
@@ -143,18 +151,6 @@ function Waiting({ items, total, viewer, ctx }) {
   );
 }
 
-// What the server recorded, in words (UX-2): never more than its answer says.
-function resultText(card, approve, r) {
-  if (!approve) return "Declined. Nothing was changed.";
-  if (card.decide === "number_order_decide") {
-    const s = r?.order?.status;
-    return `Approved. The order is ${(ORDER_STATUS[s]?.[0] ?? "recorded").toLowerCase()}.`;
-  }
-  if (card.decide === "number_move_decide") return r?.hold_until ? `Approved. The move waits for its 24 hour hold, until ${new Date(r.hold_until).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : "Approved.";
-  if (r?.status === "applied") return "Approved and switched on.";
-  if (r?.waiting_for) return "Your approval is recorded. It stays off until the other Zella Voice owner approves.";
-  return "Approved.";
-}
 
 function Attention({ attention, go, health, asOf, now, empty }) {
   const items = attention?.items ?? [];
