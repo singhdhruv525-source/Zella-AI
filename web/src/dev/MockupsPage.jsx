@@ -8,7 +8,8 @@
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
-//   /dev/mockups/sua-*           self sign-up in the order of D-324 (20 Dec 2026), phone first, full page, and the app's home
+//   /dev/mockups/app-ios-*, app-android-*  the app's sign-up, modern iOS and Android (D-324); notes at sua-notes
+//   /dev/mockups/sua-1-account, sua-3-business, sua-5-plan, sua-7-payment  the website's sign-up at desktop width
 //   /dev/mockups/admin-signup*   the admin's New sign-ups list, the approval review and Ask for changes
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -31,8 +32,9 @@ import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
-import { SuAccount, SuBusiness, SuChecklist, SuConsent, SuDemo, SuHome, SuPayment, SuPhone, SuPhoneNumber, SuPhoneStatus, SuPlan, SuReceptionist, SuReview, SuWelcome } from "./KitSelfSignup.jsx";
+import { SuAccount, SuBusiness, SuPayment, SuPlan } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
+import { AppNotes, AppRoute } from "./KitAppSignup.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
@@ -340,12 +342,9 @@ function Settings() {
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
 // self sign-up: the customer's screens are full pages (no admin shell)
+// the website's sign-up at desktop width (the owner's UI Kit, D-325); the app's screens are app-ios-* and app-android-*
 const SIGNUP = {
-  "sua-0-welcome": SuDemo, "sua-1-account": SuAccount, "sua-1-code": () => <SuAccount code />, "sua-2-consent": SuConsent,
-  "sua-3-business": SuBusiness, "sua-4-receptionist": SuReceptionist, "sua-5-plan": SuPlan, "sua-6-review": SuReview,
-  "sua-7-payment": SuPayment, "sua-8-checklist": SuChecklist, "sua-8-id": () => <SuChecklist id />, "sua-8-phone": SuPhone,
-  "sua-8-phone-number": SuPhoneNumber, "sua-8-transfer": SuPhoneStatus, "sua-8-testcall": () => <SuChecklist call />,
-  "sua-9-welcome": SuWelcome, "sua-home": SuHome,
+  "sua-1-account": SuAccount, "sua-3-business": SuBusiness, "sua-5-plan": SuPlan, "sua-7-payment": SuPayment,
 };
 
 const PAGES = {
@@ -378,6 +377,8 @@ const PAGES = {
 
 export default function MockupsPage() {
   const key = window.location.pathname.split("/")[3] || "overview";
+  if (key.startsWith("app-")) return <AppRoute routeKey={key} />;
+  if (key === "sua-notes") return <AppNotes />;
   if (SIGNUP[key]) { const Screen = SIGNUP[key]; return <Screen />; }
   const p = PAGES[key] ?? PAGES.overview;
   const Body = p.body;

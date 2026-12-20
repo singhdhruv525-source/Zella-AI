@@ -33,3 +33,12 @@ trial, compliance badges, its carrier, passwords and other sign in providers. Th
 D-325: the app screens follow UXKIN references (1Password and Around sign up, Kin welcome, Google Gemini's voice picker,
 1Password's plan choice, Revolut's add a card, Andante's account setup, Mozi's phone number entry), cited with links
 in `web/src/dev/KitSelfSignup.jsx`; the desktop versions stay on the owner's shadcn UI Kit.
+
+**Update, same day:** the owner called the phone screens "old look designs" and asked for modern iOS and Android. The
+app's sign-up is redrawn in `web/src/dev/KitAppSignup.jsx` and `web/src/dev/signup/AppFrame.jsx`: one question or
+decision per screen (business split into name, industry, location and locations; the receptionist into name, tone
+and voice), iOS large titles, a back chevron and thin progress bar, a full width bottom button, bottom sheets for
+pickers, native toggles and segmented controls, a big keypad, Apple Pay or Google Pay first; an Android (Material 3)
+version of welcome, account, industry, voice, plan, payment, checklist and home. Routes `app-ios-*` and
+`app-android-*`; the notes for the owner moved to `sua-notes`. The older phone routes are gone; the website keeps its
+desktop routes.
