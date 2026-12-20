@@ -1,5 +1,0 @@
-# Backend check 13 Dec 2026 (item 2): app users stop reading businesses.inbound_email_token. The table-wide SELECT of
-# authenticated becomes a column list built when it runs, so it follows every pending file that adds a businesses
-# column (zella_industry_launch_gate adds industry_pilot); a column added after it needs its own grant.
-sql: sql/zella_hide_inbound_email_token.sql
-after: zella_industry_launch_gate

@@ -72,7 +72,7 @@ check_all() {
   chk "$1: nothing uploaded asks only for the photo ID" "$(ident "$NOID" upload_kinds)" '["owner_identity"]'
   # the registration really is rejected, or the zero tries below would prove nothing (a setup failure fails the suite,
   # before the file too: see SETUP below)
-  [ "$(q "update public.business_verification_documents set status = 'rejected', review_note = 'Test' where id = '$REG' returning status")" = "rejected" ] \
+  [ "$(q "update public.business_verification_documents set status = 'rejected', review_note = 'Test', reviewed_by = '$ADMIN' where id = '$REG' returning status")" = "rejected" ] \
     || bad "SETUP $1: the registration could not be rejected"
   chk "$1: a rejected registration doesn't use up a try" "$(attempts "$REJ")" "0"
   [ "$(q "update public.business_verification_documents set status = 'pending_review', review_note = null where id = '$REG' returning status;
@@ -93,7 +93,7 @@ if echo "$out" | grep -q '^FAIL SETUP'; then bad "a setup step failed before the
 RACE=$(biz "Example Race Plumbing") || exit 1; onb "$RACE"
 doc "$RACE" business_registration rejected > /dev/null; doc "$RACE" business_registration replaced > /dev/null; tries "$RACE" 2
 RPHOTO=$(doc "$RACE" owner_identity pending_review)
-( "${P[@]}" -d "$DB" -c "begin" -c "update public.business_verification_documents set status = 'rejected', review_note = 'Test' where id = '$RPHOTO'" \
+( "${P[@]}" -d "$DB" -c "begin" -c "update public.business_verification_documents set status = 'rejected', review_note = 'Test', reviewed_by = '$ADMIN' where id = '$RPHOTO'" \
     -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
 held=$!; sleep 0.7
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
@@ -105,7 +105,7 @@ check_all after
 chk "the check says no document is needed now" "$(as "$ADMIN" "(select c ->> 'detail' from jsonb_array_elements(public.zella_admin_setup_state('$NOID') #> '{goLive,checks}') c where c ->> 'key' = 'documents')")" \
   "No documents needed now: the owner verifies their photo ID after the invitation"
 chk "a business with no photo ID is still missing it" "$(missing_ids "$NOID")" "$NOID"
-[ "$(q "update public.business_verification_documents set status = 'rejected', review_note = 'Test' where id = '$PHOTO' returning status")" = "rejected" ] \
+[ "$(q "update public.business_verification_documents set status = 'rejected', review_note = 'Test', reviewed_by = '$ADMIN' where id = '$PHOTO' returning status")" = "rejected" ] \
   || bad "SETUP: the photo ID could not be rejected"
 chk "a rejected photo ID still uses up a try" "$(attempts "$REJ")" "1"
 chk "with no photo ID the owner is asked to try again" "$(ident "$REJ" status)" "try_again"
