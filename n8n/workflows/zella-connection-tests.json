@@ -56,7 +56,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Connection Tests: one claimed provider name in, a clean provider name out.\n// Only the three known providers pass; anything else is dropped so a bad row can never choose where a request goes.\nconst p = String($json.provider || '');\nif (!['telnyx', 'vapi', 'resend'].includes(p)) return { json: { provider: null } };\nreturn { json: { provider: p } };\n"
+        "jsCode": "// Zella Voice - Connection Tests: one claimed provider name in, a clean provider name out.\n// Only the four providers this workflow checks pass (Anthropic since 16 Dec 2026; Stripe, Cartesia and ElevenLabs are\n// checked by the server, owner-provision-business provider_check); anything else is dropped so a bad row can never choose where a request goes.\nconst p = String($json.provider || '');\nif (!['telnyx', 'vapi', 'resend', 'anthropic'].includes(p)) return { json: { provider: null } };\nreturn { json: { provider: p } };\n"
       },
       "id": "ae2f98a0-99fe-4855-8311-26233e9c1364",
       "name": "Plan",
@@ -243,6 +243,73 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "477d4eec-1a4d-445c-8a95-ba8fbfa70b8c",
+              "leftValue": "={{ $json.provider === 'anthropic' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "afc40fab-ccb2-4373-8aa3-d091bae65b37",
+      "name": "Is Anthropic",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.anthropic.com/v1/models?limit=1",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "71e9740f-3db7-460f-868c-24ff8b0a29c6",
+      "name": "Check Anthropic",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        460
+      ]
+    },
+    {
+      "parameters": {
         "mode": "runOnceForEachItem",
         "jsCode": "// Zella Voice - Connection Tests: turn the provider's answer into a short result. Only the status number is kept,\n// never the response text (it can contain account details).\nconst plan = $('Plan').item.json;\nif (!plan.provider) return { json: { record: null } };\nconst status = Number($json.statusCode);\nconst ok = status >= 200 && status < 300;\nconst detail = ok ? 'ok' : status === 401 || status === 403 ? 'key rejected (' + status + ')' : status ? 'HTTP ' + status : 'no answer';\nreturn { json: { record: { p_provider: plan.provider, p_ok: ok, p_detail: detail } } };\n"
       },
@@ -251,7 +318,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1680,
+        1920,
         200
       ]
     },
@@ -284,7 +351,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        1920,
+        2160,
         200
       ]
     },
@@ -313,7 +380,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2160,
+        2400,
         200
       ],
       "credentials": {
@@ -403,6 +470,24 @@
             "index": 0
           }
         ],
+        [
+          {
+            "node": "Is Anthropic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Anthropic": {
+      "main": [
+        [
+          {
+            "node": "Check Anthropic",
+            "type": "main",
+            "index": 0
+          }
+        ],
         []
       ]
     },
@@ -429,6 +514,17 @@
       ]
     },
     "Check Resend": {
+      "main": [
+        [
+          {
+            "node": "Read result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Anthropic": {
       "main": [
         [
           {

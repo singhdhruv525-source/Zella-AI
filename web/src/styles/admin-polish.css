@@ -26,7 +26,7 @@ html:has(.owner-app) :is(.owner-modal, .bd-confirm, .zs-dialog) :is(.owner-form-
   box-shadow: none;
 }
 
-.owner-app :is(.bac-row, .ao-alert, .ao-provider, .op-json-grid pre, .al-changes),
+.owner-app :is(.ao-alert, .ao-provider, .op-json-grid pre, .al-changes),
 .owner-app :is(.owner-panel, .zs-card) :is(.zs-empty-box, .ao-unavailable, .wiz-doc) {
   border-radius: var(--zella-radius-nested);
   box-shadow: none;
@@ -46,7 +46,7 @@ html:has(.owner-app) :is(.owner-modal, .bd-confirm, .zs-dialog) :is(.owner-form-
 .owner-app :is(.owner-brand-caption, .zv-brand-caption, .owner-profile-role, .owner-workspace-copy span,
   .owner-sidebar-bottom span, .owner-search kbd, .owner-stat-note, .owner-table th, .owner-table-secondary,
   .owner-status, .owner-field small, .owner-feature-row p, .owner-panel-footer, .owner-business-cell span, .op-pill,
-  .op-tag-list li, .op-json-grid h4, .op-json-grid pre, .op-detail-row p, .ic-list li span, .ic-module-side, .mo-sub,
+  .op-json-grid h4, .op-json-grid pre, .op-detail-row p, .ic-list li span, .ic-module-side, .mo-sub,
   .in-need, .st-notes h4, .st-notes li span, .ao-tab-count, .wiz-stepper button, .wiz-step-num, .wiz-hint, .wiz-badge,
   .wiz-choice span, .wiz-term-head, .wiz-term-row small, .wiz-preview-label, .wiz-module small, .wiz-chip,
   .wiz-done-grid span:first-child, .zs-pill, .zs-table th, .zs-table code) {
@@ -144,8 +144,7 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
 .owner-app .vq-stat strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 
 /* ---------- A12: danger actions on a row are quiet buttons with red text; full red only on the confirm button ---------- */
-.owner-app :is(.bd-danger-button, .wiz-link-danger.bd-inline):not(:is(.owner-modal, .bd-confirm, [role="dialog"]) *),
-.owner-app .bd-row-actions .wiz-link-danger {
+.owner-app :is(.bd-danger-button, .wiz-link-danger.bd-inline):not(:is(.owner-modal, .bd-confirm, [role="dialog"]) *) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -161,14 +160,12 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
   white-space: nowrap;
   cursor: pointer;
 }
-.owner-app :is(.bd-danger-button, .wiz-link-danger.bd-inline):not(:is(.owner-modal, .bd-confirm, [role="dialog"]) *):hover:not(:disabled),
-.owner-app .bd-row-actions .wiz-link-danger:hover:not(:disabled) {
+.owner-app :is(.bd-danger-button, .wiz-link-danger.bd-inline):not(:is(.owner-modal, .bd-confirm, [role="dialog"]) *):hover:not(:disabled) {
   border-color: var(--zella-danger-border);
   background: var(--zella-danger-bg);
   color: var(--zella-danger);
 }
-.owner-app .bd-row-actions { display: flex; align-items: center; gap: var(--zella-space-2); }
-html:root .owner-app :is(.wiz-link-danger.bd-inline, .bd-row-actions .wiz-link-danger) { border-radius: var(--zella-radius-control); }
+html:root .owner-app :is(.wiz-link-danger.bd-inline) { border-radius: var(--zella-radius-control); }
 
 /* ---------- A13: the confirm box for a dangerous action keeps its normal border; only its button is red ---------- */
 html:has(.owner-app) .bd-confirm.danger { border-color: var(--zella-border); }
@@ -208,12 +205,6 @@ html:has(.owner-app) .bd-confirm.danger { border-color: var(--zella-border); }
 /* the requests table fits its card: a long request wraps under its dot instead of sliding the table sideways */
 .owner-app .in-page .in-need { display: inline-block; padding-left: 16px; text-indent: -16px; white-space: normal; }
 .owner-app .in-needs { flex-direction: column; gap: 2px; }
-
-/* ---------- A35: switched on modules keep the normal border; the switch says on or off ---------- */
-.owner-app .bac-row.on { border-color: var(--zella-border); }
-
-/* ---------- A37: the fallback number is the Phone numbers card's last row ---------- */
-.owner-app .op-fallback-row strong { font-weight: 500; }
 
 /* ---------- A44: the offer form's Save and Cancel stay at the bottom of the window while it scrolls ---------- */
 html:has(.owner-app) .owner-modal.of-modal .owner-modal-footer {
