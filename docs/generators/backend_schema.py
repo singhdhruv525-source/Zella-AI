@@ -46,6 +46,8 @@ GROUPS = [
         "zella_text_archive": "Every stored text value the writing cleanup changed, with the original, kept for its exact rollback (server only).",
         "zella_mfa_policy_gap_prior": "Previous row security and anon and authenticated grants of production's backup tables (with each table's oid), kept so the two step sign in fix's rollback restores them exactly; dropped by that rollback (server only, no tenant data).",
         "rate_limits": "Counters that slow down repeated requests per key and window.",
+        "zella_db_small_fixes_record": "What the small database fixes migration changed (view settings and the like), kept for its exact rollback (server only, no tenant data).",
+        "zella_same_business_links": "The same business keys and parent indexes a migration added, kept so its rollback removes exactly those (server only, no tenant data).",
         "zella_migration_settings": "Platform settings a migration inserted, so its rollback removes only those (server only).",
         "oauth_states": "Calendar sign ins in progress: hash of a single use value per person, business and provider, 5 minutes (server only).",
         "platform_access_requests": "Requests that need a second person: the owner role and changes to the permission matrix (server only).",
@@ -189,6 +191,9 @@ GROUPS = [
     }),
     ("Messages and conversations", {
         "texting_registrations": "A business's texting registration (10DLC), a record only; no row means not started.",
+        "texting_registration_details": "Create Business step 3's texting registration details (business type, tax ID with who confirmed it as the business's EIN, uses, opt-in and sample text) and the second Zella Voice owner's decision to submit them (sql/zella_texting_details.sql; server only).",
+        "irs_ein_prefixes": "The EIN prefixes the IRS issues, the one list a new tax ID's first two digits are checked against (sql/zella_texting_details.sql; server only).",
+        "business_messaging_profiles": "Each business's own Telnyx messaging profile and the numbers put on it, made from the admin dashboard (sql/zella_messaging_profiles.sql; server only).",
         "sms_range_counters": "Live texts per number range per minute (sql/zella_texting_range_guard.sql): up to sms_range_burst_limit texts (default 20) to a range within sms_range_burst_minutes (default 10) go, and the next one holds the range; server only.",
         "sms_range_holds": "A number range held by the texting range guard, with its alert; lifted by an admin with comms.manage and a reason, the history kept; server only.",
         "business_texting_pauses": "A business's texting paused for a carrier spam flag (AA33); lifted only by the owner or the partner.",

@@ -38,10 +38,14 @@ const check = (name, ok, detail = "") => { if (!ok) fails++; console.log(`${ok ?
   await page.click('button[type="submit"]');
   await page.waitForTimeout(2500);
   await page.goto(APP + "/businesses/new");
-  await page.waitForSelector(".wiz-stepper");
-
-  const step = (label) => page.locator(".wiz-stepper button", { hasText: label });
-  check("before the draft exists, later steps can't be opened", await step("Owner & verification").isDisabled());
+  // the steps across the top (SetupStepper.jsx): one button per group, named "<group>: <what is done>"; a group's own
+  // steps show only while that group is open, so the journey opens groups and reads the open step's heading
+  const stepper = page.getByRole("navigation", { name: "Setup steps" });
+  await stepper.waitFor();
+  const step = (group) => stepper.locator(`button[aria-label^="${group}: "]`).first();
+  const done = async (group) => /: Done$/.test(await step(group).getAttribute("aria-label"));
+  const openStep = () => page.locator(".wiz-step-head h2").innerText();
+  check("before the draft exists, later steps can't be opened", await step("Owner").isDisabled());
 
   const run = Date.now();
   const name = `Wizard Test ${run}`;
@@ -55,10 +59,10 @@ const check = (name, ok, detail = "") => { if (!ok) fails++; console.log(`${ok ?
   const creates = actions.slice(before).filter((a) => a === "setup_save_business").length;
   check("a double click on Create draft saves once", creates === 1, `${creates} saves`);
   check("one business row created", sql(`select count(*) from businesses where name = '${name}'`) === "1");
-  check("the Owner step opens after the draft is saved", /Owner/.test(await page.locator(".wiz-progress small").innerText()));
-  check("Business step shows complete (name and industry saved)", (await step("Business").getAttribute("aria-label")).includes("saved and complete"));
-  check("Owner step not complete yet", !(await step("Owner & verification").getAttribute("aria-label")).includes("saved and complete"));
-  check("Hours step not complete just for being after the current one", !(await step("Hours & services").getAttribute("aria-label")).includes("saved and complete"));
+  check("the Owner step opens after the draft is saved", /Owner/.test(await openStep()));
+  check("Business step shows complete (name and industry saved)", await done("Business"));
+  check("Owner step not complete yet", !(await done("Owner")));
+  check("AI receptionist steps not complete just for being after the current one", !(await done("AI receptionist")));
 
   // unsaved change, then try to switch steps
   const ownerName = page.getByRole("textbox", { name: /^Owner full name/ });
@@ -82,22 +86,24 @@ const check = (name, ok, detail = "") => { if (!ok) fails++; console.log(`${ok ?
   await step("Business").click();
   await dlg.getByRole("button", { name: "Discard changes" }).click();
   await page.waitForTimeout(400);
-  check("Discard goes to the chosen step", /Business/.test(await page.locator(".wiz-progress small").innerText()));
-  await step("Owner & verification").click();
+  check("Discard goes to the chosen step", /Business/.test(await openStep()));
+  await step("Owner").click();
   await page.waitForTimeout(300);
   check("Discard really reverted the change", (await page.getByRole("textbox", { name: /^Owner full name/ }).inputValue()) === "");
 
   // save from the dialog
   await page.getByRole("textbox", { name: /^Owner full name/ }).fill("Pat Plumber");
   await page.getByRole("textbox", { name: /Owner email/ }).fill(ownerEmail);
-  await step("Hours & services").click();
+  await step("AI receptionist").click();
   await dlg.getByRole("button", { name: "Save changes" }).click();
   await page.waitForTimeout(2500);
-  if (process.env.DEBUG) console.log("after save:", await page.locator(".wiz-error, .wiz-unsaved").allInnerTexts(), await page.locator(".wiz-progress small").innerText());
+  if (process.env.DEBUG) console.log("after save:", await page.locator(".wiz-error, .wiz-unsaved").allInnerTexts(), await openStep());
   const saved = sql(`select i.email || '|' || i.role || '|' || i.status from business_invitations i join businesses b on b.id = i.business_id where b.name = '${name}'`);
   check("Save in the dialog saved the owner (owner role, pending)", saved === `${ownerEmail}|owner|pending`, saved);
-  check("and moved to the chosen step", /Hours/.test(await page.locator(".wiz-progress small").innerText()));
-  check("Owner step still not complete: verification documents missing", !(await step("Owner & verification").getAttribute("aria-label")).includes("saved and complete"));
+  check("and moved to the chosen step", /AI receptionist/.test(await openStep()));
+  // name and email saved; no verification document is needed to finish (D-296: the owner verifies their photo ID after
+  // the invitation), so the Owner step is complete (setupData.js reviewRows, wizardProgress.js stepProgress)
+  check("Owner step complete once name and email are saved: documents are optional", await done("Owner"));
 
   // reload with unsaved changes asks (beforeunload)
   await page.locator("textarea").first().fill("We fix pipes.").catch(() => {});

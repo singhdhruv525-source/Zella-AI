@@ -14,16 +14,15 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_live_tpl}
 DB=${ZTEST_DB:-zpb_check_renewals}
-# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
+# the base is production as it was just before this file (tests/lib/state_before.sh: applied 15 Dec 2026, deploy batch 2,
+# so sql/MANIFEST up to it, rebuilt; a pending file would get production now plus the pending files before it). It
+# builds the database itself, so no build before it (CodeAnt on #847)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 done_() { "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$DB' and pid <> pg_backend_pid()" > /dev/null
   psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1; echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
-for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "needs sql/$f.sql: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; done_; exit 1; }
-done
+"$REPO/tests/lib/state_before.sh" $DB zella_check_renewals_stripe || { bad "the state before sql/zella_check_renewals_stripe.sql"; done_; exit 1; }
 F="$REPO/sql/zella_check_renewals_stripe.sql"; RB="$REPO/sql/rollback/zella_check_renewals_stripe_rollback.sql"
 md() { q "select md5(pg_get_functiondef('public.zella_check_renewals()'::regprocedure)) || coalesce(array_to_string((select proacl from pg_proc where oid = 'public.zella_check_renewals()'::regprocedure), ','), '')"; }
 # a zone whose local hour is 08 now (the job acts for a business only in its own 08:00 hour), and one where it isn't
@@ -73,7 +72,9 @@ job
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_check_renewals()" 2>&1)" == *"permission denied"* ]] && ok "a signed in session can't run it (SEC-7)" || bad "auth"
 
 # ---- order and rollback
-[[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_business_clock_rollback.sql" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(md)" = "$M1" ] \
+# the refusal must name zella_check_renewals: the pending files applied after zella_business_clock could otherwise make
+# its rollback refuse for another function
+[[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_business_clock_rollback.sql" 2>&1)" == *"ROLLBACK_DRIFT: public.zella_check_renewals() has changed"* ]] && [ "$(md)" = "$M1" ] \
   && ok "zella_business_clock's rollback refuses while this file is applied (roll this back first)" || bad "clock rollback order"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md)" = "$M0" ] && ok "rollback restores zella_business_clock's version exactly (DB-4)" || bad "rollback $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md)" = "$M0" ] && ok "rollback again changes nothing" || bad "rollback twice"

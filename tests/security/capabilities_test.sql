@@ -6,6 +6,13 @@ insert into public.industries (name, slug) select s, s from unnest(array['automo
 select public.zella_seed_capability_defaults() as seeded;
 insert into auth.users (id, email, email_confirmed_at) values
  ('e3000000-0000-0000-0000-00000000000a', 'own@cap.test', now()), ('e3000000-0000-0000-0000-00000000000b', 'stf@cap.test', now()), ('e3000000-0000-0000-0000-00000000000c', 'out@cap.test', now());
+-- fixture: since sql/zella_industry_launch_gate.sql a business is created only in a launched industry (BIZ-10); the
+-- test's own industries are launched inside this test's transaction (production's launch states are not touched)
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then
+    execute 'update public.industries set launch_state = ''launched'' where launch_state is distinct from ''launched''';
+  end if;
+end $$;
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id) values
  ('e3000000-0000-0000-0000-0000000000b1', 'Shop Co', 'UTC', true, 'active', (select id from public.industries where slug = 'ecommerce')),
  ('e3000000-0000-0000-0000-0000000000b2', 'Plumb Co', 'UTC', true, 'active', (select id from public.industries where slug = 'plumbing')),

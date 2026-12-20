@@ -119,3 +119,31 @@ export function planCallEvent(message) {
   }
   return { ...none, record: { p_source: source, p_id: meta.zella_id, p_outcome: finalOutcome, p_provider_call_id: callId || null, p_notes: notes } };
 }
+
+// The call's cost from Vapi's end-of-call report, for each business's own costs (owner, 14 Dec 2026: Cartesia use and
+// cost per business; CST-1). Vapi reports USD as decimals (message.cost, message.costs[], call.costBreakdown or
+// message.costBreakdown); each is kept in whole millionths of a dollar (DB-11: integer money). A part Vapi didn't report
+// stays null, never 0. The voice provider is the one Vapi names on the voice cost (cartesia, 11labs, ...). Returns the
+// database call's arguments, or null when there is nothing to record. The database finds the business from the call.
+const micros = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 100000 ? Math.round(v * 1e6) : null);
+export function planCallCost(message) {
+  const m = o(message);
+  if (m.type !== 'end-of-call-report') return null;
+  const call = o(m.call);
+  const callId = typeof call.id === 'string' && call.id ? call.id.slice(0, 200) : '';
+  if (!callId) return null;
+  const b = isObj(call.costBreakdown) ? call.costBreakdown : o(m.costBreakdown);
+  const items = Array.isArray(m.costs) ? m.costs : Array.isArray(call.costs) ? call.costs : [];
+  const voice = o(items.find((x) => isObj(x) && x.type === 'voice'));
+  const provider = typeof o(voice.voice).provider === 'string' && /^[a-z0-9-]{1,30}$/i.test(voice.voice.provider) ? voice.voice.provider.toLowerCase() : null;
+  const chars = [voice.characters, b.ttsCharacters].find((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e9);
+  const out = {
+    p_provider_call_id: callId,
+    p_total_micros: micros(typeof m.cost === 'number' ? m.cost : typeof call.cost === 'number' ? call.cost : b.total),
+    p_transport_micros: micros(b.transport), p_stt_micros: micros(b.stt), p_llm_micros: micros(b.llm),
+    p_tts_micros: micros(b.tts), p_vapi_micros: micros(b.vapi),
+    p_voice_provider: provider, p_tts_characters: chars === undefined ? null : Math.round(chars),
+  };
+  const any = ['p_total_micros', 'p_transport_micros', 'p_stt_micros', 'p_llm_micros', 'p_tts_micros', 'p_vapi_micros'].some((k) => out[k] !== null);
+  return any ? out : null;
+}

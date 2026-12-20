@@ -10,12 +10,17 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zonbpack90_$$_${RANDOM}}; TPL=${ZPG_TEMPLATE:-zlive}
+[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZT_DB must be lowercase letters, digits and underscores (CodeAnt on #853)" >&2; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 [ "$DB" != "$TPL" ] || { echo "REFUSED: $DB is the template database; this test needs a database of its own" >&2; exit 1; }
 [ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \
   || { echo "REFUSED: $DB already exists; this test only uses a database it creates itself" >&2; exit 1; }
-# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
+# the base is production now (the owner-pay chain and the rollover cap are in sql/MANIFEST) plus the pending files before
+# sql/zella_pack_90_days.sql in the deploy order (tests/lib/pending_until.sh; deploy queue repair, 15 Dec 2026), so the
+# order guard below still meets the state before that file
+# applied since (batch 3, 16 Dec 2026): tests/lib/state_before.sh builds production as it was just before it
+"$REPO/tests/lib/state_before.sh" "$DB" zella_pack_90_days || { echo "FAIL the state before sql/zella_pack_90_days.sql"
+  psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 code() { "${P[@]}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1; }
@@ -26,13 +31,7 @@ F="$REPO/sql/zella_onboarding_pack_90_days.sql"; RB="$REPO/sql/rollback/zella_on
 OPRB="$REPO/sql/rollback/zella_stripe_owner_pay_rollback.sql"
 SIG="public.zella_billing_checkout_addons_grant(billing_checkouts,billing_periods)"
 
-# the billing chain before owner-pay (owner decisions, 4 Dec 2026; docs/admin/DEPLOY_ORDER.md): email_fixes on its prerequisites
-for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers zella_locations \
-         zella_location_reservations zella_location_pilot zella_location_lifecycle zella_location_go_live zella_location_book_anyway \
-         zella_location_time_zone zella_location_screens zella_location_close_choices zella_location_numbers zella_location_emails \
-         zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "prerequisite $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; finish; }
-done
+# the billing chain before owner-pay (email_fixes, embedded checkout, owner-pay) is in production now (sql/MANIFEST)
 # the grant's fingerprint: body, owner and privileges; and every public function, so nothing else changes
 fp() { q "select md5(pg_get_functiondef(p.oid)) || '|' || p.proowner::regrole::text || '|' || coalesce(p.proacl::text, '') from pg_proc p where p.oid = '$SIG'::regprocedure"; }
 fnsum() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid::regprocedure::text)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f'"; }
@@ -83,17 +82,12 @@ grant "$X"
 B=$(biz Other "{minutes_250,emails_10000}")
 grant "$B"; B_ROWS=$(rows "$B")
 
-# ---- sql/zella_pack_90_days.sql on top of owner-pay. Until the owner-pay / pack-90-days clash on
-# zella_stripe_on_payment_intent_succeeded is fixed (separate pull request, owner approved: owner-pay first), the real
-# file refuses here; then a stand-in is used: that file exactly, minus its change to that one function (the paid pack
-# path, which this test does not use). Once the fix is merged the real file applies and is used.
-"${P[@]}" -f "$REPO/sql/zella_rollover_minutes_cap.sql" > /dev/null 2>&1 || { bad "zella_rollover_minutes_cap: $("${P[@]}" -f "$REPO/sql/zella_rollover_minutes_cap.sql" 2>&1 | grep -m1 ERROR)"; finish; }
-if "${P[@]}" -f "$REPO/sql/zella_pack_90_days.sql" > /dev/null 2>&1; then echo "NOTE sql/zella_pack_90_days.sql applied as it is"
-else
-  sed '/zella_stripe_on_payment_intent_succeeded/{/perform/{N;d};d}' "$REPO/sql/zella_pack_90_days.sql" > "$TMP/pack_90_standin.sql"
-  "${P[@]}" -f "$TMP/pack_90_standin.sql" > /dev/null 2>&1 || { bad "pack 90 days stand-in: $("${P[@]}" -f "$TMP/pack_90_standin.sql" 2>&1 | grep -m1 ERROR)"; finish; }
-  echo "NOTE sql/zella_pack_90_days.sql refused on top of owner-pay (the known clash); its stand-in without the paid pack path is applied"
-fi
+# ---- sql/zella_pack_90_days.sql on top of owner-pay, and the pending files after it up to this one, in the deploy
+# order (the clash on zella_stripe_on_payment_intent_succeeded is fixed: the real file applies, no stand-in)
+# both are applied now (sql/MANIFEST): the files from sql/zella_pack_90_days.sql up to this one, in that order
+ZO_BETWEEN=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | awk '/^zella_pack_90_days$/ {on = 1} /^zella_onboarding_pack_90_days$/ {exit} on')
+[ -n "$ZO_BETWEEN" ] || { bad "sql/MANIFEST lists sql/zella_pack_90_days.sql before this file"; finish; }
+for f in $ZO_BETWEEN; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null || { bad "sql/$f.sql, before sql/zella_onboarding_pack_90_days.sql"; finish; }; done
 
 # ---- a wrong prior version is refused and nothing changes
 ORIG=$(q "select pg_get_functiondef('$SIG'::regprocedure)")
