@@ -3,6 +3,7 @@
 // approvals_page, custom_plan_decide, discount_decide, admins_list, approver_grant); the words come from
 // admin/plansHome.js, admin/plans.js and admin/priceList.js, which their own tests cover.
 import { useCallback, useEffect, useState } from "react";
+import { latestOnly } from "../../lib/latest";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
@@ -177,13 +178,16 @@ export function BusinessesTab({ onOpenBusiness, tick }) {
   const [page, setPage] = useState(0);
   const [answer, setAnswer] = useState(undefined);   // undefined loading, null not on this server
   const [error, setError] = useState("");
+  // only the latest read is kept: an earlier page, chip or search that answers late is dropped (CodeAnt on #865)
+  const [seq] = useState(latestOnly);
   const load = useCallback(async () => {
+    const t = seq.ticket();
     setError("");
     try {
       const a = await maybe("plans_page", { view: "business", search: query, page, size: PAGE, ...planChipFilter(chip) });
-      setAnswer(a ? readPlansPage(a) : null);
-    } catch (e) { setError(e?.message || "Plans didn't load."); }
-  }, [query, chip, page]);
+      if (seq.isLatest(t)) setAnswer(a ? readPlansPage(a) : null);
+    } catch (e) { if (seq.isLatest(t)) setError(e?.message || "Plans didn't load."); }
+  }, [query, chip, page, seq]);
   useEffect(() => { Promise.resolve().then(load); }, [load, tick]);
   const rows = answer ? planRows(answer) : [];
   const total = Number(answer?.total);

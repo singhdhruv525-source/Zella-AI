@@ -30,15 +30,20 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 
-do $$ begin
+do $$
+declare v_need text; v_save text;
+begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
-  if to_regprocedure('public.zella_offer_needs_approval(offers)') is null
-     or md5(pg_get_functiondef('public.zella_offer_needs_approval(offers)'::regprocedure)) not in ('a5e1e55d97759d42e13ebbfeed3da1d6', 'b32eae6d8d47ff490ab3cde8dfb8cf8d') then
-    raise exception 'VERSION_MISMATCH: zella_offer_needs_approval is missing or not the version this file was written against';
+  if to_regprocedure('public.zella_offer_needs_approval(offers)') is null or to_regprocedure('public.zella_offer_rule_save(text,boolean,jsonb)') is null then
+    raise exception 'VERSION_MISMATCH: an offer approval function is missing';
   end if;
-  if to_regprocedure('public.zella_offer_rule_save(text,boolean,jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_offer_rule_save(text,boolean,jsonb)'::regprocedure)) not in ('2f287bffcd6fd0ed38ee2aecd6ebc66b', '723462c2d54d2b2faeb339572f3a5d72') then
-    raise exception 'VERSION_MISMATCH: zella_offer_rule_save is missing or not the version this file was written against';
+  v_need := md5(pg_get_functiondef('public.zella_offer_needs_approval(offers)'::regprocedure));
+  v_save := md5(pg_get_functiondef('public.zella_offer_rule_save(text,boolean,jsonb)'::regprocedure));
+  -- both the versions before this file, or both this file's (a rerun): a mixed pair would leave only one original
+  -- archived and the rollback unable to restore (CodeAnt on #865)
+  if not ((v_need = 'a5e1e55d97759d42e13ebbfeed3da1d6' and v_save = '2f287bffcd6fd0ed38ee2aecd6ebc66b')
+       or (v_need = 'b32eae6d8d47ff490ab3cde8dfb8cf8d' and v_save = '723462c2d54d2b2faeb339572f3a5d72')) then
+    raise exception 'VERSION_MISMATCH: the offer approval functions are not both the versions this file was written against';
   end if;
 end $$;
 

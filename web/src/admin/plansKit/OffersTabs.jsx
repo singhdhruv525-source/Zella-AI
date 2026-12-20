@@ -65,7 +65,7 @@ export function OffersTab({ list, listState, stale = false, payments, isOwner, c
     return (
       <>
         {draft}
-        <OpenedOffer id={openId} listed={offers.find((o) => o.id === openId) ?? null} isOwner={isOwner} canManage={canManage} me={me} payments={payments}
+        <OpenedOffer id={openId} listed={offers.find((o) => o.id === openId) ?? null} caps={list?.capabilities ?? {}} isOwner={isOwner} canManage={canManage} me={me} payments={payments}
           said={said} onBack={() => { setSaid(""); backTo.current = openId; onOpen(null); }} onChanged={onReload} onOpenBusiness={onOpenBusiness}
           // Copy as new never replaces a new offer that is still open
           onCopy={(o) => (draft ? setSaid("Finish or cancel the new offer you started first. Nothing was changed.") : (setCopyFrom(copyStart(o)), onOpen(null), onNew(true)))} />
@@ -135,7 +135,7 @@ export function OffersTab({ list, listState, stale = false, payments, isOwner, c
 
 // An opened offer: its action and claims (OfferTop) and its full detail (OfferDetail), today's reviewed parts inside the
 // kit page; read by id when the list doesn't hold it.
-function OpenedOffer({ id, listed, isOwner, canManage, me, payments, said, onBack, onChanged, onOpenBusiness, onCopy }) {
+function OpenedOffer({ id, listed, caps = {}, isOwner, canManage, me, payments, said, onBack, onChanged, onOpenBusiness, onCopy }) {
   const [byId, setById] = useState(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -189,7 +189,7 @@ function OpenedOffer({ id, listed, isOwner, canManage, me, payments, said, onBac
         </CardContent></Card>
       )}
       {editing && isOwner && (
-        <OfferEditor offerId={id} caps={{}} lookups={lookups} onClose={() => setEditing(false)}
+        <OfferEditor offerId={id} caps={caps} lookups={lookups} onClose={() => setEditing(false)}
           onSaved={() => { setEditing(false); onChanged(); setDetailTick((n) => n + 1); setTick((n) => n + 1); }} />
       )}
     </div>
@@ -247,9 +247,10 @@ function NewOfferForm({ taken, start, onCancel, onDone }) {
       <CardContent className="tw:flex tw:flex-col tw:gap-4">
         {field("no-name", "Name", "name", { autoComplete: "off", maxLength: 120 })}
         <div className="tw:grid tw:gap-2">
-          <Label className={`${TAP} tw:flex tw:items-center tw:gap-2 tw:font-normal`}>
-            <Checkbox checked={f.coupon} onCheckedChange={(v) => set({ coupon: v === true })} /> Businesses enter a code to use this offer
-          </Label>
+          <div className={`${TAP} tw:flex tw:items-center tw:gap-2`}>
+            <Checkbox id="no-coupon" checked={f.coupon} onCheckedChange={(v) => set({ coupon: v === true })} />
+            <Label htmlFor="no-coupon" className="tw:font-normal">Businesses enter a code to use this offer</Label>
+          </div>
           {f.coupon && (
             <>
               <div className="tw:flex tw:flex-wrap tw:gap-2">
