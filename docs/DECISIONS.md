@@ -50,7 +50,7 @@ Not found (no record anywhere).
 | [D-29](#d-29) | 9 Nov 2026 | Open | Waitlist ranking and offers | open question (ARCHITECTURE §23.2) |
 | [D-30](#d-30) | 9 Nov 2026 | Open | Expiry of abandoned Create Business drafts | open question (ARCHITECTURE §23.2) |
 | [D-31](#d-31) | 9 Nov 2026 | Open | Monitoring and pager provider | open question (ARCHITECTURE §23.2) |
-| [D-32](#d-32) | 9 Nov 2026 | Open | AI replies per conversation per hour | open question (ARCHITECTURE §23.2) |
+| [D-32](#d-32) | 9 Nov 2026 | Decided (20 Dec 2026) | No hourly cap on AI text replies: the texts the business has are the only limit | ARCHITECTURE REQ-MSG-42, #851 |
 | [D-33](#d-33) | 9 Nov 2026 | Open | Default AI budget per business | open question (ARCHITECTURE §23.2) |
 | [D-34](#d-34) | 13 Nov 2026 | Decided | Payment provider: Stripe | main (merged), ARCHITECTURE §17, §19, §39 |
 | [D-35](#d-35) | 9 Nov 2026 | Open | Overriding a resource conflict | open question (ARCHITECTURE §23.2) |
@@ -303,6 +303,7 @@ Not found (no record anywhere).
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
 | [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
+| [D-314](#d-314) | 16 Dec 2026 | Decided (built, not applied) | Two way AI texting, how the AI answers: any time, a new number saved as a lead, keyword replies held while the AI answers, and an undo that keeps every text | `sql/zella_ai_texting.sql`, PR #851 |
 | [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
 | [D-316](#d-316) | 20 Dec 2026 | Decided (server block: not built, comes with the app's first pull request) | The web CRM is blocked for Core on the server when the Zella Voice app ships; until then, once the gate is applied, the server decides and the web client refuses | ARCHITECTURE REQ-MOB-01a, D-307, PR #774 |
 | [D-317](#d-317) | 20 Dec 2026 | Decided (built on a branch, not merged) | An empty or not set value shows one small en dash instead of words such as "Not set" or "Not available"; a value that failed to load still says so in words | `claude/empty-value-dash` (`web/src/lib/format.js` EMPTY, `admin/adminOps.jsx` EmptyValue, `check-dashes.mjs`) |
@@ -435,7 +436,7 @@ Not found (no record anywhere).
 
 ### D-32
 
-**AI replies per conversation per hour.** The cap on AI replies in one conversation per hour. _(9 Nov 2026; Open; rules: COM-12; open question (ARCHITECTURE §23.2))_
+**AI replies per conversation per hour.** No hourly cap (owner, 20 Dec 2026: "there is nothing like hourly limit it is depends on how many text business have"). The AI answers every text it may answer; the texts the business has (plan, packs, overage, checked by the message gate before every reply) are the only limit, and each inbound text gets at most one reply (REQ-MSG-42). The setup's "Most AI replies an hour" setting is removed (#851, #846). _(9 Nov 2026; Decided 20 Dec 2026; rules: COM-12, REQ-MSG-42)_
 
 ### D-33
 
@@ -1992,6 +1993,31 @@ record (`_shared/vapi-call-events.js` planCallCost); a call whose report was los
 in `sql/zella_call_costs.sql` (PR #824; built, not applied or deployed). _(14 Dec 2026; Decided; rules: CST-1, CST-3,
 TEN-1, TEN-3, TEN-5, DB-11; built, not applied)_
 
+### D-311
+
+**Create Business: the plan comes right after Business, and automations follow the plan (owner, 15 Dec 2026).** Owner's
+words: "automation should work according to plans?", "recording and transcripts should show here", "i guess plan step
+should come at very first bcz there are phone number locsation everything is according to the plan", "Follow the price
+list", "Own industry, every plan", "Show plan status", "yes build it". Read on production first (read only, 15 Dec 2026):
+price list v11 is published (`pricing_automation_packs`: Essentials on every plan; Follow-up Plus $19, Win-back and recall
+$29, Membership and package $19 a month on Core and included on Nova, Apex and Custom; industry packs for their own
+industry; AI call-back on Apex and Custom only; call recordings $19 a month on Core, included on Nova for 30 days, Apex
+90, Custom 365); the automations save stored any timing it was given and checked no plan; seven database functions write
+automations. Decided and built (not applied): Plan and pricing right after Business (it can't come first: the business
+must exist to hold its plan); one database rule for every writer of automations, refusing anything the plan doesn't
+include (`AUTOMATION_NOT_IN_PLAN`), with the business's own industry automations that the price list doesn't name on every
+plan (one it names follows its pack: Membership renewal reminder, for salons and spas, is in Membership and package), and Quote follow up,
+Waitlist offers and Team member unavailable hidden until priced; Win back quiet customers is in the Win-back and recall
+pack; the setup save uses the CRM's one timing and channel rule (`AUTOMATION_SETTING_INVALID`); the industry defaults add
+a pack the plan doesn't include switched off; call recordings and transcripts shown by plan, switched on only in the
+Recording policy panel, On or Off as the database says (`zella_recording_effective`). An automation already on stays on
+when the plan doesn't include it (the step shows it as still on, and the save keeps it); one switched on, or moved into
+another pack while on, is checked. With no plan the read still names each automation's pack. Left to sql/zella_call_attempts_cap.sql and the owner's D1: the 2 call attempts cap (that file
+replaces the same timing rule). Open: what a downgrade does to automations already on; single automations bought one by
+one on Core (the add-on doesn't name which automation); the price list's automations the app doesn't run yet (for example
+New inquiry, Patient recall).
+_(15 Dec 2026; Decided; rules: BIL-1, BIL-8, ARC-2, ARC-7, NN-6, DB-12, PRV-4, UX-1; built, not applied)_
+
 ### D-312
 
 **Messaging profiles, what comes next** (owner, 16 Dec 2026, yes to the four points put to them on #823). Today a bought
@@ -2020,6 +2046,25 @@ overage as every text (no allowance or overage changes). The texting rules (`sql
 `claude/two-way-texting`) read these rows from the current price list. Built in `sql/zella_pricing_v12.sql` (with D-277
 item 3; content md5 `bb5cbc99`). _(15 Dec 2026; Decided; rules: BIL-1, BIL-8, ARC-6, DB-3; built, not applied;
 [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open))_
+
+### D-314
+
+**Two way AI texting: how the AI answers (owner, 16 Dec 2026).** Owner's words: "two way texting buid it completely",
+"build two way texring first", and four answers relayed by the main session the same day. 1. Night texts: the AI replies
+any time, day or night (the customer texted first); when the business is closed it says so and offers to book or take a
+message. 2. A number that isn't a customer yet: the AI replies normally and the number is saved as a new lead (source
+text_message, lead stage new). 3. Keyword auto replies, "AI answers all": while the AI really answers a customer's texts,
+a keyword rule's own reply (CONFIRM, a new time, after hours) is not sent and the AI is told what the rule did (an
+appointment confirmed, the team told); its action still happens. STOP, START, HELP and the other carrier words stay
+with the carrier compliance path, before any AI, and the AI never texts a number that opted out. While the AI can't
+really answer (a switch off, the team owns the conversation, and so on) the rule replies as before. 4. Undo: the
+rollback turns AI replies off and removes the AI's parts; every text, conversation, lead and work record stays. Also
+built (the owner's standing rule, every automation event based, 15 Dec 2026): the reply worker is woken by the text,
+a once a minute job is only the safety net, customer replies have their own queue apart from bulk texting, and texts
+waiting more than 5 minutes raise an alert; a load test on the isolated copy (50 businesses, 200 texts at once) queued
+them in about 0.5 s and cleared them in about 2.4 s, the AI's own time left out. Built in `sql/zella_ai_texting.sql`
+and `n8n/workflows/zella-ai-text-replies.json` (branch `claude/two-way-texting`). _(16 Dec 2026; Decided; rules: NN-3,
+NN-6, NN-8, ARC-2, ARC-4, ARC-7, COM-1, COM-3, AI-1, AI-3, AI-6, DB-4; built, not applied)_
 
 ### D-315
 
