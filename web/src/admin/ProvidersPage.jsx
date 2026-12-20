@@ -397,5 +397,6 @@ export default function ProvidersPage({ sub, me }) {
       </section>
     );
   }
-  return <ProviderDetail p={p} me={me} />;
+  // keyed by the service, so its forms (budget, bill, note) start fresh on every service (CodeAnt on #862)
+  return <ProviderDetail key={p.key} p={p} me={me} />;
 }

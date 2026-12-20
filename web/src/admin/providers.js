@@ -286,6 +286,8 @@ export function workflowRows(key, n8n) {
     if (!w.active) return { name, state: "Off", tone: "neutral", at: w.lastExecution?.startedAt ?? null };
     const s = w.lastExecution?.status;
     if (s === "error" || s === "crashed") return { name, state: "On, last run failed", tone: "warning", at: w.lastExecution.startedAt ?? null };
+    // its run history couldn't be read just now (n8n.ts lastOf; CodeAnt on #862)
+    if (s === "unread") return { name, state: "On, last run not read", tone: "neutral", at: null };
     if (!s) return { name, state: "On, no runs yet", tone: "success", at: null };
     return { name, state: "On", tone: "success", at: w.lastExecution.startedAt ?? null };
   });
