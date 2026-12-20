@@ -48,3 +48,9 @@ export function tabFrom(hash) {
   const moved = MOVED_TABS[key] ?? key;
   return TABS.some(([k]) => k === moved) ? moved : "overview";
 }
+
+// What Block everywhere says when the server answers (spam_admin_incident_block; owner, 20 Dec 2026)
+export function blockedText(r) {
+  return r?.existing ? "This sender was already blocked for every business. Nothing was changed."
+    : "Blocked for every business. The rule is on the Rules tab, where it can be removed.";
+}

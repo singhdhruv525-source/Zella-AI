@@ -16,7 +16,8 @@ import { friendlyError } from "./admin/adminOps";
 import { formatInstant, viewerZone } from "./lib/time";
 import { navigate } from "./router";
 import { Empty, Facts, Field, Heading, LoadError, Notice, Stat, TAP, TabRow } from "./admin/secaudit/parts.jsx";
-import { POLICY, TABS, cardPolicy, rebaseForm, tabFrom } from "./admin/secaudit/security.js";
+import { POLICY, TABS, blockedText, cardPolicy, rebaseForm, tabFrom } from "./admin/secaudit/security.js";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 // Admin > Security and abuse, in the owner's UI Kit (owner approved mock-up, 20 Dec 2026; web/src/dev/KitSecurityAudit.jsx).
 // Spam and abuse across every business: totals, where it's coming from, which businesses have protection on, and one
@@ -132,7 +133,7 @@ export default function SecurityAbuse({ permissions, onOpenBusiness }) {
                 <Overview data={data} onOpenBusiness={onOpenBusiness} />
               </>
             )}
-            {tab === "incidents" && <Incidents days={days} onOpenBusiness={onOpenBusiness} onBlock={() => setTab("rules")} canManage={can("security.manage")} />}
+            {tab === "incidents" && <Incidents days={days} onOpenBusiness={onOpenBusiness} onBlocked={setNotice} canManage={can("security.manage")} />}
             {tab === "coverage" && <Coverage rows={data.coverage} onOpenBusiness={onOpenBusiness} />}
             {tab === "rules" && (
               <>
@@ -237,7 +238,7 @@ function Pick({ id, label, value, onChange, options }) {
   );
 }
 
-function Incidents({ days, onOpenBusiness, onBlock, canManage }) {
+function Incidents({ days, onOpenBusiness, onBlocked, canManage }) {
   const [filters, setFilters] = useState({ channel: "", status: "", risk_level: "", businessId: "" });
   const [page, setPage] = useState(0);
   const [res, setRes] = useState(null);
@@ -340,15 +341,16 @@ function Incidents({ days, onOpenBusiness, onBlock, canManage }) {
           )}
         </CardFooter>
       )}
-      {open && <IncidentPanel id={open} onClose={() => setOpen(null)} onOpenBusiness={onOpenBusiness} onBlock={canManage ? () => { setOpen(null); onBlock(); } : null} />}
+      {open && <IncidentPanel id={open} onClose={() => setOpen(null)} onOpenBusiness={onOpenBusiness} onBlocked={canManage ? (m) => { setOpen(null); onBlocked(m); } : null} />}
     </Card>
   );
 }
 
 const EVENT = { detected: "Detected", occurrence: "Contacted again", status: "Status changed", note: "Note added", assigned: "Assigned", listed: "Added to a list", unlisted: "Removed from a list", notified: "Team notified" };
 
-function IncidentPanel({ id, onClose, onOpenBusiness, onBlock }) {
+function IncidentPanel({ id, onClose, onOpenBusiness, onBlocked }) {
   const [res, setRes] = useState(null);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -402,7 +404,7 @@ function IncidentPanel({ id, onClose, onOpenBusiness, onBlock }) {
               <Alert>
                 <Icon name="storefront" size="sm" />
                 <AlertTitle>Reviewed by the business</AlertTitle>
-                <AlertDescription>The business marks it spam or not spam in its own app. To stop this sender everywhere, add a global block rule on the Rules tab.</AlertDescription>
+                <AlertDescription>The business marks it spam or not spam in its own app. Block everywhere adds a platform rule that blocks this sender for every business; the full sender stays on the server.</AlertDescription>
               </Alert>
             </>
           )}
@@ -410,10 +412,50 @@ function IncidentPanel({ id, onClose, onOpenBusiness, onBlock }) {
         <SheetFooter className="tw:flex-row tw:flex-wrap tw:justify-end">
           <Button type="button" variant="outline" className={TAP} onClick={onClose}>Close</Button>
           {inc && <Button type="button" variant="outline" className={TAP} onClick={() => { onClose(); onOpenBusiness(inc.business_id); }}><Icon name="storefront" size="sm" /> Open business</Button>}
-          {inc && onBlock && <Button type="button" className={TAP} onClick={onBlock}><Icon name="block" size="sm" /> Block everywhere</Button>}
+          {inc && onBlocked && <Button type="button" className={TAP} onClick={() => setAsking(true)}><Icon name="block" size="sm" /> Block everywhere</Button>}
         </SheetFooter>
       </SheetContent>
+      {asking && inc && <BlockConfirm inc={inc} onClose={() => setAsking(false)} onBlocked={(m) => { setAsking(false); onBlocked(m); }} />}
     </Sheet>
+  );
+}
+
+// Block everywhere (owner, 20 Dec 2026): asks first, with a reason for the audit log; the server reads the full sender
+// from the incident, so only the incident's id goes from here.
+function BlockConfirm({ inc, onClose, onBlocked }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function block() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await callOwnerFunction("spam_admin_incident_block", { incidentId: inc.id, reason: reason.trim() });
+      onBlocked(blockedText(r));
+    } catch (err) {
+      setError(friendlyError(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="tw:max-h-[90vh] tw:overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Block this sender for every business?</DialogTitle>
+          <DialogDescription>
+            {CHANNEL[inc.channel] ?? humanize(inc.channel)} from {inc.sender} is blocked for every Zella Voice business until the rule is removed on the Rules tab. A business can&apos;t override a platform rule. Your reason goes in the audit log.
+          </DialogDescription>
+        </DialogHeader>
+        <Field label="Why" hint="3 to 300 characters. Kept in the audit log." id="sa-block-r">
+          <Textarea id="sa-block-r" rows={3} value={reason} maxLength={300} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+        {error && <p className="tw:m-0 tw:text-sm tw:text-[var(--zella-danger)]" role="alert">Not blocked: {error}</p>}
+        <DialogFooter className="tw:gap-2">
+          <Button type="button" variant="outline" className={TAP} disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="destructive" className={TAP} disabled={busy || reason.trim().length < 3} onClick={block}><Icon name="block" size="sm" /> {busy ? "Blocking" : "Block everywhere"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -611,7 +653,7 @@ function Rules({ canManage, onChanged }) {
             {rules.map((r) => (
               <li key={r.id} className="tw:flex tw:flex-col tw:gap-1 tw:py-3">
                 <strong className="tw:font-medium tw:break-all">{r.value}</strong>
-                <span className="tw:text-sm tw:text-muted-foreground">{humanize(r.value_type)}, {r.channel === "all" ? "every channel" : (CHANNEL[r.channel] ?? humanize(r.channel)).toLowerCase()}. {r.expires_at ? `Ends ${when(r.expires_at)}` : "Until removed"}.</span>
+                <span className="tw:text-sm tw:text-muted-foreground">{humanize(r.value_type)}{r.from_incident ? ", from an incident" : ""}, {r.channel === "all" ? "every channel" : (CHANNEL[r.channel] ?? humanize(r.channel)).toLowerCase()}. {r.expires_at ? `Ends ${when(r.expires_at)}` : "Until removed"}.</span>
                 <span className="tw:text-sm">{r.reason}</span>
                 {when(r.created_at) && <span className="tw:text-xs tw:text-muted-foreground">Added {when(r.created_at)}</span>}
                 {canManage && <Button type="button" variant="outline" className={`${TAP} tw:self-start`} onClick={() => setRemoving(r)}>Remove</Button>}
@@ -624,7 +666,7 @@ function Rules({ canManage, onChanged }) {
             <TableBody>
               {rules.map((r) => (
                 <TableRow key={r.id}>
-                  <TableCell><strong className="tw:font-medium">{r.value}</strong><div className="tw:text-xs tw:text-muted-foreground">{humanize(r.value_type)}</div></TableCell>
+                  <TableCell><strong className="tw:font-medium">{r.value}</strong><div className="tw:text-xs tw:text-muted-foreground">{humanize(r.value_type)}{r.from_incident ? ", from an incident" : ""}</div></TableCell>
                   <TableCell>{r.channel === "all" ? "Every channel" : CHANNEL[r.channel] ?? humanize(r.channel)}</TableCell>
                   <TableCell className="tw:whitespace-normal">{r.reason}</TableCell>
                   <TableCell>{r.expires_at ? when(r.expires_at) : "Until removed"}</TableCell>

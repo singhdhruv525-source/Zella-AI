@@ -119,3 +119,18 @@ test("the system changes switch has its own name; block rules stack on a phone l
   assert.match(rules, /tw:md:hidden/);
   assert.match(rules, /tw:hidden tw:md:block/);
 });
+
+// Owner, 20 Dec 2026: Block everywhere really blocks. The server reads the full sender from the incident
+// (spam_admin_incident_block); the page sends only the incident's id and a reason, after a confirm.
+test("Block everywhere asks first, then blocks by incident id; the full sender never comes to the page", async () => {
+  const { blockedText } = await import("../src/admin/secaudit/security.js");
+  assert.equal(blockedText({ existing: false }), "Blocked for every business. The rule is on the Rules tab, where it can be removed.");
+  assert.equal(blockedText({ existing: true }), "This sender was already blocked for every business. Nothing was changed.");
+  const page = src("SecurityAbuse.jsx");
+  assert.match(page, /callOwnerFunction\("spam_admin_incident_block", \{ incidentId: inc\.id, reason: reason\.trim\(\) \}\)/);
+  assert.match(page, /<DialogTitle>Block this sender for every business\?<\/DialogTitle>/);
+  assert.match(page, /disabled=\{busy \|\| reason\.trim\(\)\.length < 3\} onClick=\{block\}/);
+  assert.doesNotMatch(page, /onBlock=\{\(\) => setTab\("rules"\)\}/);
+  // a rule made from an incident says so in the list
+  assert.match(page, /r\.from_incident \? ", from an incident" : ""/);
+});
