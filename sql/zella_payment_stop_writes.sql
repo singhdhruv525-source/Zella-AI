@@ -382,7 +382,14 @@ insert into zella_payment_stop_writes_rows (table_name, guarded, why) values
     ('business_ai_models', false, 'Zella Voice platform data'),
     --   call_recording_optouts (sql/zella_recording_per_plan.sql): callers who asked not to be recorded; an opt out is
     --   never refused
-    ('call_recording_optouts', false, 'opt-outs and consent (NN-8)')
+    ('call_recording_optouts', false, 'opt-outs and consent (NN-8)'),
+    -- the 2 tables with business_id of the 20 Dec 2026 deploy groups B and A (the owner approved each, 20 Dec 2026); no
+    -- member writes either directly (server only, no grants to signed in people), so neither is guarded:
+    --   call_costs (sql/zella_call_costs.sql): each call's cost as the voice provider reported it, a record the server writes
+    ('call_costs', false, 'written by the server, or a record of another write'),
+    --   plan_change_verifications (sql/zella_owner_plan_change.sql): the code an owner confirms when Zella Voice staff
+    --   change their plan; paying must keep working while the business is stopped
+    ('plan_change_verifications', false, 'paying and billing')
     -- (irs_ein_prefixes, also new, holds no business's rows: no business_id, so it is not listed)
     ;
 -- the ledger's row is listed only once its table exists: if sql/zella_merge_ledger.sql is applied after this file, run
@@ -400,6 +407,10 @@ delete from zella_payment_stop_writes_rows
 -- and the 4 of #746 (20 Dec 2026), each only once its table exists
 delete from zella_payment_stop_writes_rows
  where table_name in ('business_messaging_profiles', 'texting_registration_details', 'business_ai_models', 'call_recording_optouts')
+   and to_regclass('public.' || quote_ident(table_name)) is null;
+-- and the 2 of the 20 Dec 2026 deploy, each only once its table exists
+delete from zella_payment_stop_writes_rows
+ where table_name in ('call_costs', 'plan_change_verifications')
    and to_regclass('public.' || quote_ident(table_name)) is null;
 do $$
 declare v text;
