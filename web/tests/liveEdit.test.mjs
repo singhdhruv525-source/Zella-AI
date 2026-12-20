@@ -160,3 +160,20 @@ test("a step whose live update the server still has pending can be saved again u
   assert.match(form, /const pendingLive = Boolean\(loaded\?\.setup\?\.liveSyncPending\?\.\[part\.step\]\);/);
   assert.match(form, /disabled=\{!draft \|\| saving \|\| !\(changed \|\| resave \|\| pendingLive\)\}/);
 });
+
+// CodeAnt on #857: focus follows a row added or removed: into the new row's first field, or to the row that took the
+// removed one's place (else the one before it, else Add)
+test("adding or removing a row moves focus to the right place", () => {
+  const form = src("business/LiveSectionEdit.jsx");
+  assert.match(form, /const focusAfter = useRef\(null\);/);
+  assert.match(form, /focusAfter\.current = items\.length;/, "added: the new row");
+  assert.match(form, /focusAfter\.current = Math\.min\(i, items\.length - 2\);/, "removed: the row now in its place, or the one before");
+  assert.match(form, /\(at >= 0 \? box\.current\?\.querySelector\(`#le-\$\{fields\[0\]\[0\]\}-\$\{at\}`\) : null\) \?\? addRef\.current/);
+});
+
+// CodeAnt on #857: a failed check or save moves focus to its message, so a screen reader and the keyboard land on it
+test("a failed check or save puts focus on its message", () => {
+  const form = src("business/LiveSectionEdit.jsx");
+  assert.match(form, /useEffect\(\(\) => \{ if \(problem\) problemRef\.current\?\.focus\(\); \}, \[problem\]\);/);
+  assert.match(form, /<Alert ref=\{problemRef\} tabIndex=\{-1\} variant="destructive" role="alert"/);
+});
