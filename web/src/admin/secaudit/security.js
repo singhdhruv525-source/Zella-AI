@@ -26,7 +26,7 @@ export const POLICY = [
 export function cardPolicy(saved, fields, form) {
   const out = {};
   for (const [, , cardFields] of POLICY) for (const [k] of cardFields) if (saved?.[k] !== undefined && saved?.[k] !== null && saved?.[k] !== "") out[k] = Number(saved[k]);
-  for (const [k] of fields) if (form[k] !== undefined && form[k] !== "") out[k] = Number(form[k]);
+  for (const [k] of fields) if (form[k] !== undefined && form[k] !== null && form[k] !== "") out[k] = Number(form[k]);
   return out;
 }
 // After a reload (another card saved, or Refresh): a field edited here and not saved keeps its edit; an untouched one

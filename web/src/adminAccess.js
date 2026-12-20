@@ -69,6 +69,9 @@ export function recordTypeLabel(type) {
 // The automatic records the database's audit trigger writes (privileged_insert, _update, _delete): they name the
 // table and fields, never the values.
 export const isSystemRecord = (action) => /^privileged_(insert|update|delete)$/.test(String(action ?? ""));
+// Who made an audit entry, one rule for the whole entry panel: a person when the entry has one (a system record can,
+// from zella_request_actor), the database otherwise; and whether the database's audit trigger wrote it (a system record)
+export const entryWho = (log) => ({ person: Boolean(log?.user_id), recordedByDatabase: isSystemRecord(log?.action) });
 // How many filters are on, for the phone's Filters button (the system switch counts when it is on).
 export function filtersOn(f) {
   return Object.entries(f ?? {}).filter(([k, v]) => (k === "system" ? v === true : typeof v === "string" ? v.trim() : v)).length;

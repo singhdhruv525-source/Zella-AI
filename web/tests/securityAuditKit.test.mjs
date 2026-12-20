@@ -137,3 +137,23 @@ test("Block everywhere asks first, then blocks by incident id; the full sender n
   // a rule made from an incident says so in the list
   assert.match(page, /r\.from_incident \? ", from an incident" : ""/);
 });
+
+// CodeAnt on #893: a null in a card's form is no value, never 0 over the saved one
+test("a card's null field keeps the saved value instead of sending 0", () => {
+  const [, , risk] = POLICY[1];
+  const saved = { medium_score: 40, high_score: 70, auto_restrict_hours: 24 };
+  assert.deepEqual(cardPolicy(saved, risk, { medium_score: null, high_score: "75", auto_restrict_hours: null }), { medium_score: 40, high_score: 75, auto_restrict_hours: 24 });
+});
+
+// CodeAnt on #893: who made an entry follows the same rule in the whole panel. A system record (written by the
+// database's audit trigger) with a person behind it names the person and says the database recorded it.
+test("an entry's Who: a person when there is one, the database otherwise; a system record says the database wrote it", async () => {
+  const { entryWho } = await import("../src/adminAccess.js");
+  assert.deepEqual(entryWho({ user_id: null, action: "privileged_update" }), { person: false, recordedByDatabase: true });
+  assert.deepEqual(entryWho({ user_id: "u1", action: "privileged_update" }), { person: true, recordedByDatabase: true });
+  assert.deepEqual(entryWho({ user_id: "u1", action: "admin.updated" }), { person: true, recordedByDatabase: false });
+  assert.deepEqual(entryWho({ user_id: null, action: "admin.updated" }), { person: false, recordedByDatabase: false });
+  const page = src("AuditLogs.jsx");
+  assert.match(page, /const who = entryWho\(log\);/);
+  assert.doesNotMatch(page, /const system = !log\.user_id;/);
+});

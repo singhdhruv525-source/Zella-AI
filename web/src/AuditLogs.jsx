@@ -12,7 +12,7 @@ import { callOwnerFunction } from "./CreateBusinessWizard";
 import { actionLabel, formatDateTime } from "./ownerFormat";
 import { friendlyError } from "./admin/adminOps";
 import catalog from "../supabase/functions/_shared/catalog.json";
-import { RECORD_TYPES, auditActionOptions, auditQuery, filtersOn, isSystemRecord, recordTypeLabel } from "./adminAccess";
+import { RECORD_TYPES, auditActionOptions, auditQuery, entryWho, filtersOn, isSystemRecord, recordTypeLabel } from "./adminAccess";
 import { changeRows } from "./business/changes";
 import { formatInstant, viewerZone } from "./lib/time";
 import { Empty, Facts, Field, Heading, LoadError, Notice, TAP } from "./admin/secaudit/parts.jsx";
@@ -326,7 +326,7 @@ export default function AuditLogs({ onOpenBusiness }) {
 
 function EntryPanel({ log, onClose, onOpenBusiness, onRecord }) {
   const [raw, setRaw] = useState(false);
-  const system = !log.user_id;
+  const who = entryWho(log);
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right" className="tw:w-full tw:overflow-y-auto tw:sm:max-w-lg">
@@ -338,7 +338,8 @@ function EntryPanel({ log, onClose, onOpenBusiness, onRecord }) {
           <section>
             <h3 className="tw:m-0 tw:mb-1 tw:text-sm tw:font-semibold">Who and where</h3>
             <Facts rows={[
-              ["Who", system ? <>{SYSTEM}<div className="tw:text-xs tw:text-muted-foreground">A change made by the database or a deploy, not by a person.</div></> : log.actor ?? "Someone not shown here"],
+              ["Who", !who.person ? <>{SYSTEM}<div className="tw:text-xs tw:text-muted-foreground">A change made by the database or a deploy, not by a person.</div></>
+                : <>{log.actor ?? "Someone not shown here"}{who.recordedByDatabase && <div className="tw:text-xs tw:text-muted-foreground">Their change, recorded automatically by the database.</div>}</>],
               ["When", fullDateTime(log.created_at)],
               ["Business", log.business_id ? log.business_name ?? "Deleted business" : null],
               ["Record", log.entity_type ? recordTypeLabel(log.entity_type) : null],
@@ -364,7 +365,7 @@ function EntryPanel({ log, onClose, onOpenBusiness, onRecord }) {
               <p className="tw:m-0 tw:mt-2 tw:text-xs tw:text-muted-foreground">The raw record is exactly what was stored, for checking.</p>
             </section>
           )}
-          {isSystemRecord(log.action) && (
+          {who.recordedByDatabase && (
             <Alert>
               <Icon name="info" size="sm" />
               <AlertDescription>A system record. These are hidden from the list unless Show system changes is on.</AlertDescription>
