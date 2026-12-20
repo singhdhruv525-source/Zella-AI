@@ -462,3 +462,16 @@ test("a name split inside the word over two lines of a commit message or the PR 
   assert.equal(checkPrText({ body: `intro\nwe used ${GM}\nok` }).length, 1);
   assert.equal(checkCommits([{ sha: "f".repeat(40), date: "2026-12-20T00:00:00Z", message: `x\n${OPUS}\ny` }]).errors.length, 1);
 });
+
+// CodeAnt on #279 (20 Dec): a co-author name wrapped over two lines ("Clau" at the end of one, "de" at the start of
+// the next) is still refused
+test("a co-author line whose name is wrapped over two lines is still refused", async () => {
+  const { checkCoAuthors } = await import("./check-model-names.mjs");
+  const base = { sha: "a".repeat(40), date: "2026-12-21T10:00:00Z" };
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-Authored-By: Clau\nde <noreply@example.com>" }]).errors.length, 1);
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-Authored-By: Jane <j@anthro\npic.com>" }]).errors.length, 1);
+  // a co-author line for someone else, with any next line, stays clean
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-authored-by: Jane Doe <jane@example.com>\nSigned-off-by: Jane" }]).errors.length, 0);
+  // a complete co-author line (its address closed) is never joined to the session line after it
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-authored-by: Jane Doe <jane@example.com>\nClaude-Session: https://claude.ai/code/x" }]).errors.length, 0);
+});

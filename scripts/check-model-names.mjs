@@ -217,7 +217,11 @@ export function checkCoAuthors(commits, cutoff = COAUTHOR_CUTOFF) {
   const warnings = [];
   const cut = Date.parse(cutoff);
   for (const { sha, date, message } of commits) {
-    const m = String(message ?? "").match(COAUTHOR);
+    // each co-author line is read as written and, unless its address already closed it (">"), joined with the next
+    // line, so a name wrapped over two lines
+    // ("Clau" at the end of one, "de" at the start of the next: CodeAnt on #279) is still found
+    const lines = String(message ?? "").split(/\r?\n/);
+    const m = lines.map((l, i) => (/^\s*co-authored-by:/i.test(l) ? (/>\s*$/.test(l) ? l : l + (lines[i + 1] ?? "")).match(COAUTHOR) : null)).find(Boolean);
     if (!m) continue;
     const subject = String(message).split("\n")[0].slice(0, 72);
     const head = `commit ${String(sha).slice(0, 12)} ("${subject}"): has a co-author line naming Claude or Anthropic ("${m[0].trim()}").`;
