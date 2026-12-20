@@ -105,7 +105,7 @@ Deno.test("renewal_checkout_start: no consent, a bad tier or key: refused before
 });
 
 Deno.test("renewal_checkout_start: the database's refusals come back in plain words, nothing sent", async () => {
-  for (const code of ["CHECKOUT_CLOSED", "PAY_INVOICE", "PLAN_CHANGE_SEPARATE", "ADDONS_NOT_YET", "CHECKOUT_WAITING", "NOT_ALLOWED", "PAYMENTS_NOT_LIVE"]) {
+  for (const code of ["CHECKOUT_CLOSED", "PAY_INVOICE", "ADDON_NOT_OFFERED", "ADDON_INCLUDED", "ADDON_ACTIVE", "NOT_OFFERED", "CHECKOUT_WAITING", "NOT_ALLOWED", "PAYMENTS_NOT_LIVE"]) {
     w = fresh({ start: new Error(code) });
     const r = await post({ action: "renewal_checkout_start", business_id: BIZ, tier: "nova", interval: "monthly", idempotency_key: "renew-key-0004", consent: true, consent_hash: await hashFor(49900) });
     const out = await r.json();
@@ -155,4 +155,24 @@ Deno.test("renewal_checkout_status: the owner's status for one checkout; a bad i
   w = fresh({ status: new Error("NOT_FOUND") });
   r = await post({ action: "renewal_checkout_status", business_id: BIZ, checkout_id: CK });
   assertEquals((await r.json()).code, "NOT_FOUND");
+});
+
+Deno.test("renewal_checkout_start: another plan and add-ons go to the database by code only; the total it answers is what the words name", async () => {
+  resetApplyThrottle(); w = fresh({ start: { checkout_id: CK, status: "pending", amount_minor: 111400, plan_amount_minor: 109900 } });
+  const r = await post({ action: "renewal_checkout_start", business_id: BIZ, tier: "apex", interval: "monthly", addons: ["extra_phone_number"], idempotency_key: "renew-key-0009",
+    consent: true, consent_hash: await hashFor(111400) });
+  const start = w.calls.find((c) => c.fn === "zella_owner_renewal_checkout_start")!;
+  assertEquals([start.args.p_tier, JSON.stringify(start.args.p_addons)], ["apex", '[{"code":"extra_phone_number"}]']);
+  // the stand in's PaymentIntent and checkout row say 49900, not the 111400 the start answered: the words were checked
+  // against the start's total, and the form opens only for the amount our own record holds
+  const out = await r.json();
+  assertEquals([out.status, out.amount_minor], ["open", 49900]);
+});
+
+Deno.test("renewal_checkout_start: add-ons that aren't a list of codes, or the same one twice: refused before the database", async () => {
+  for (const addons of ["extra_user", [1], ["Extra User"], ["extra_user", "extra_user"]]) {
+    w = fresh();
+    const r = await post({ action: "renewal_checkout_start", business_id: BIZ, tier: "nova", interval: "monthly", addons, idempotency_key: "renew-key-0010", consent: true, consent_hash: "a".repeat(64) });
+    assertEquals([r.status, w.calls.filter((c) => c.fn === "zella_owner_renewal_checkout_start").length], [400, 0]);
+  }
 });

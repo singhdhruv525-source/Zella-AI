@@ -578,10 +578,38 @@ Stripe's payment is applied); the renewal link's pg_cron job `zella_renewal_link
 renewal invoice settled from the customer credit posts no cash twice: production's `zella_stripe_on_invoice_paid`
 (`2c91b24c…`) records a payment and posts cash only from `amount_paid`, which is 0 for an invoice paid from the
 customer's balance (read 20 Dec 2026; no change needed; not run end to end against Stripe).
-Still open: a plan or interval change and add-ons inside the checkout (needs the Stripe subscription's price changed
-at the renewal moment through the plan change path's subscription schedule, and each add-on's grant), checking in
-Stripe's test mode that a credit settled `send_invoice` invoice is marked paid at once, and the CRM screen (with the CRM
-rebuild).
+**Plan change and add-ons (D-319, 20 Dec 2026; built, not applied).** A renewal-specific path, not the plan change path:
+`zella_plan_change_begin` charges an upgrade at once with proration and accepts only owner, phone or admin requests for Core,
+Nova or Apex, while a renewal is prepaid for the next period. On the confirmed payment the new plan's `business_plans`
+version is written, in effect from the period paid for; its Stripe Price is made through the outbox (`renewal_price`) and
+linked to that version (`plan_price`, so Stripe's renewal invoice grants the new plan's allowances). Renewing early:
+`renewal_schedule` makes a subscription schedule from the subscription and `renewal_phases` sets the current phase (as
+Stripe gave it) then the new Price for one period, `proration_behavior: none`, then releases it. Stopped:
+`renewal_switch` sets the subscription's item to the new Price with `billing_cycle_anchor: now` and no proration, queued
+after the credit so its first invoice is settled from it. Each step has its own key, so a repeated event or send changes
+nothing; a refused step marks the checkout `change_status = failed` and raises one urgent alert for a person. The customer
+credit is the plan's part only; add-ons are granted from our own record (`business_addons`, the period paid for).
+
+**To check in Stripe's test mode before go-live:**
+1. A `send_invoice` renewal invoice is created at the renewal moment, is settled in full from the customer balance
+   credit, and is marked paid without being sent (amount due 0), so it never goes past due.
+2. `invoice.paid` for that invoice carries `amount_paid` 0 (no second cash posting) and still grants the period's
+   allowances (`zella_stripe_grant_subscription_cycle`) for the new plan's Price.
+3. A subscription schedule made with `from_subscription` on a `send_invoice` subscription answers its first phase's
+   `start_date`, `end_date` and price as this code reads them, accepts the phase update (current phase unchanged, then the
+   new Price for one iteration, `proration_behavior: none`, `end_behavior: release`), and moves to the new Price exactly
+   at the period end without an extra invoice.
+4. Changing the interval (monthly to yearly) through the schedule starts the yearly period at the renewal moment with one
+   invoice for the yearly price, settled from the credit.
+5. The stopped path: setting the item's Price with `billing_cycle_anchor: now` and `proration_behavior: none` on a
+   past due subscription creates one invoice for the new Price that the credit settles, and what Stripe does with the
+   earlier open past due invoice (it must be voided or settled so it is never collected; today that case is sent to the
+   invoice's own Pay now instead, so check no open invoice is left behind).
+6. `customer.subscription.updated` after each step records the new Price and period, and a late event never moves our
+   `current_period_end` back before the period paid for while that period is running (a short window after the renewal
+   moment can read as an unpaid renewal until Stripe's event arrives; decide whether the renewal stop should also read a
+   paid renewal checkout covering now).
+7. A declined renewal payment (`card_error`) leaves nothing half done: no credit, no Price, no schedule.
 
 ### 6.4 Packs and auto-reload, race-free (`REQ-BIL-23`)
 

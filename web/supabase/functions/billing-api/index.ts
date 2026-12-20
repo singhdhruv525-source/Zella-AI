@@ -35,7 +35,7 @@
 //        outbox with its stored body (§8.1). Our record of Auto pay changes only from customer.subscription.updated.
 //   POST { action: "renewal_checkout", business_id } -> { checkout }: whether the renewal checkout is open and what it offers
 //        (D-217, D-218; the database's zella_owner_renewal_checkout, owner only)
-//   POST { action: "renewal_checkout_start", business_id, tier, interval, idempotency_key, consent, consent_hash }
+//   POST { action: "renewal_checkout_start", business_id, tier, interval, addons?: [code], idempotency_key, consent, consent_hash }
 //        -> { status: "open", checkout_id, client_secret, publishable_key, amount_minor, ... } | { status: "processing" | "paid" }:
 //        the database prices the choice and queues one PaymentIntent; it is sent now and checked against our record
 //        (checkout, business, customer, amount, mode) before the browser gets its client secret
@@ -96,8 +96,9 @@ const WORDS: Record<string, string> = {
   // the renewal checkout (D-217, D-218; sql/zella_renewal_checkout.sql)
   CHECKOUT_CLOSED: "Renewing isn't open right now. It opens 7 days before your renewal date. You weren't charged.",
   PAY_INVOICE: "Pay your open bill to turn everything back on. You weren't charged here.",
-  PLAN_CHANGE_SEPARATE: "To change plan, use Change plan first. You weren't charged.",
-  ADDONS_NOT_YET: "Add ons can't be added while renewing yet. You weren't charged.",
+  ADDON_NOT_OFFERED: "That add on isn't available with this plan. You weren't charged.",
+  ADDON_INCLUDED: "That add on is already included in this plan. You weren't charged.",
+  ADDON_ACTIVE: "You already have that add on for this period. You weren't charged.",
   CHECKOUT_WAITING: "A renewal payment is already in progress. Wait a moment, then reload this page.",
   NOT_OFFERED: "That plan can't be renewed here. Contact Zella Voice. You weren't charged.",
 };
@@ -136,6 +137,7 @@ const ATTEMPT_KEY = /^[A-Za-z0-9_-]{8,100}$/;
 const RENEW_TIERS = new Set(["core", "nova", "apex", "custom"]);
 const RENEW_INTERVALS = new Set(["monthly", "yearly"]);
 const PI_ID = /^pi_[A-Za-z0-9_]{1,250}$/;
+const ADDON_CODE = /^[a-z0-9_]{3,60}$/;
 const consentGiven = (b: Record<string, unknown>) => b.consent === true && HEX64.test(String(b.consent_hash ?? ""));
 async function consentMatches(hash: string, figures: Record<string, unknown>): Promise<boolean> {
   const text = consentText(figures as Parameters<typeof consentText>[0]);
@@ -624,8 +626,13 @@ export async function handle(req: Request): Promise<Response> {
       if (!consentGiven(body)) return refuse("CONSENT_REQUIRED");
       const tier = String(body.tier ?? ""), interval = String(body.interval ?? ""), key = String(body.idempotency_key ?? "");
       if (!RENEW_TIERS.has(tier) || !RENEW_INTERVALS.has(interval) || !ATTEMPT_KEY.test(key)) return refuse("INVALID_INPUT");
+      // the add-ons chosen, by code only (the database prices each for the chosen plan and refuses any it doesn't sell)
+      const addons = body.addons ?? [];
+      if (!Array.isArray(addons) || addons.length > 30 || !addons.every((a) => typeof a === "string" && ADDON_CODE.test(a)) || new Set(addons).size !== addons.length) {
+        return refuse("INVALID_INPUT");
+      }
       const started = await asOwner(url, anon, jwt, "zella_owner_renewal_checkout_start", { p_business_id: business, p_tier: tier, p_interval: interval,
-        p_addons: [], p_idempotency_key: key, p_consent_hash: String(body.consent_hash) }) as Record<string, any>;
+        p_addons: (addons as string[]).map((code) => ({ code })), p_idempotency_key: key, p_consent_hash: String(body.consent_hash) }) as Record<string, any>;
       // the words again, from the figures the database answered: automatic payment is off, so nothing recurs
       if (!(await consentMatches(String(body.consent_hash), { kind: "plan", todayMinor: started?.amount_minor, autopay: false }))) return refuse("CONSENT_MISMATCH", 409);
       const publishable = await browserKey();   // after the owner check
