@@ -118,3 +118,67 @@ Deno.test("a dispatch step that can't be reached is reported as a failure, never
   assertEquals([res.status, (await res.json()).error], [200, "not_configured"]);
   assertEquals([res2.status, (await res2.json()).error], [502, "dispatch_failed"]);
 });
+
+// Assistants (D-276 spec §3.5): read first, and deleted only when the database confirms the assistant's own record
+// names that row's business (zella_provider_deletion_assistant_check); a wrong id never deletes another business's or
+// the platform's assistant.
+const BIZ = "7e000000-0000-4000-8000-00000000000a", OTHER = "7e000000-0000-4000-8000-00000000000b";
+const RA = (id: string, ext: string, claim = 5) => ({ id, provider: "vapi", kind: "assistant", external_id: ext, claim });
+function fakeA(rows: unknown[], vapi: Record<string, { status: number; business?: string | null } | Error>, check?: (a: Record<string, unknown>) => { ok: boolean; data: unknown }) {
+  const calls: string[] = [], results: Record<string, unknown>[] = [], deleted: string[] = [], read: string[] = [], checked: Record<string, unknown>[] = [];
+  const deps: Deps = {
+    rpc: async (fn, args) => {
+      calls.push(fn === "zella_provider_deletions_claim" ? fn : `${fn.replace("zella_provider_deletion_", "")}:${args.p_id}`);
+      if (fn === "zella_provider_deletions_claim") return { ok: true, data: rows };
+      if (fn === "zella_provider_deletion_dispatch") return { ok: true, data: "go" };
+      if (fn === "zella_provider_deletion_assistant_check") {
+        checked.push(args);
+        return check ? check(args) : { ok: true, data: args.p_meta_business === BIZ ? "ok" : "not_ours" };
+      }
+      results.push(args); return { ok: true, data: args.p_outcome };
+    },
+    vapiDelete: async (id, kind) => { deleted.push(`${kind}:${id}`); return 200; },
+    vapiAssistant: async (id) => { read.push(id); const v = vapi[id]; if (v instanceof Error) throw v; return { status: v.status, businessId: v.business ?? null }; },
+  };
+  return { deps, calls, results, deleted, read, checked };
+}
+Deno.test("an assistant is read, checked by the database, then deleted (DELETE /assistant/{id})", async () => {
+  const f = fakeA([RA("1", "asst-a")], { "asst-a": { status: 200, business: BIZ } });
+  assertEquals(await runOnce(f.deps, true), { done: 1, not_found: 0, failed: 0, unrecorded: 0, held: 0, dispatch_failed: 0 });
+  assertEquals(f.calls, ["zella_provider_deletions_claim", "dispatch:1", "assistant_check:1", "result:1"]);
+  assertEquals([f.read, f.deleted], [["asst-a"], ["assistant:asst-a"]]);
+  assertEquals(f.checked, [{ p_id: "1", p_claim: 5, p_meta_business: BIZ }]);
+  assertEquals(f.results, [{ p_id: "1", p_outcome: "done", p_error: null, p_claim: 5 }]);
+});
+Deno.test("metadata naming another business, or none: not_ours, nothing deleted, recorded as failed", async () => {
+  const f = fakeA([RA("1", "asst-b"), RA("2", "standby")], { "asst-b": { status: 200, business: OTHER }, standby: { status: 200, business: null } });
+  assertEquals(await runOnce(f.deps, true), { done: 0, not_found: 0, failed: 2, unrecorded: 0, held: 0, dispatch_failed: 0 });
+  assertEquals(f.deleted, []);
+  assertEquals(f.results.map((r) => [r.p_outcome, r.p_error]), [["failed", "not_ours"], ["failed", "not_ours"]]);
+  assertEquals(f.checked.map((c) => c.p_meta_business), [OTHER, null]);
+});
+Deno.test("an assistant already gone at Vapi (404 on the read) is done as not_found, without a delete", async () => {
+  const f = fakeA([RA("1", "gone")], { gone: { status: 404 } });
+  assertEquals((await runOnce(f.deps, true) as Record<string, number>).not_found, 1);
+  assertEquals([f.deleted, f.checked.length], [[], 0]);
+});
+Deno.test("a read that fails, or a network error, is a failure retried later; nothing is deleted", async () => {
+  const f = fakeA([RA("1", "a1"), RA("2", "a2")], { a1: { status: 500 }, a2: new TypeError("reset") });
+  assertEquals((await runOnce(f.deps, true) as Record<string, number>).failed, 2);
+  assertEquals([f.deleted, f.results.map((r) => r.p_error)], [[], ["vapi 500", "TypeError"]]);
+});
+Deno.test("the check can't be asked, or answers something unknown: nothing is deleted or recorded; the run answers 502", async () => {
+  for (const ans of [{ ok: false, data: null }, { ok: true, data: "maybe" }]) {
+    const f = fakeA([RA("1", "asst-a")], { "asst-a": { status: 200, business: BIZ } }, () => ans);
+    assertEquals((await runOnce(f.deps, true) as Record<string, number>).dispatch_failed, 1);
+    assertEquals([f.deleted, f.results], [[], []]);
+  }
+  const stale = fakeA([RA("1", "asst-a")], { "asst-a": { status: 200, business: BIZ } }, () => ({ ok: true, data: "not_sending" }));
+  assertEquals((await runOnce(stale.deps, true) as Record<string, number>).held, 1);   // the claim moved on: a skip, nothing recorded
+  assertEquals([stale.deleted, stale.results], [[], []]);
+});
+Deno.test("an odd assistant id is never read or sent; calls still go to /call", async () => {
+  const f = fakeA([RA("1", "../x"), R("2", "c2")], {});
+  await runOnce(f.deps, true);
+  assertEquals([f.read, f.deleted, f.results.map((r) => r.p_error)], [[], ["call:c2"], ["unsupported", null]]);
+});

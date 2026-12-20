@@ -15,11 +15,13 @@ function caller(answer: { data?: unknown; error?: { code?: string; message?: str
   return { client: client as unknown as SupabaseClient, calls };
 }
 
-Deno.test("each of the nine saves has its one database function", () => {
+// ten with step 3's texting registration (D-303)
+Deno.test("each of the ten saves has its one database function", () => {
   assertEquals(SAVE_FUNCTIONS, {
     setup_save_business: "zella_setup_save_business", setup_save_owner: "zella_setup_save_owner", setup_save_operations: "zella_setup_save_operations",
     setup_save_team: "zella_setup_save_team", setup_save_receptionist: "zella_setup_save_receptionist", setup_save_integrations: "zella_setup_save_integrations",
     setup_save_spam: "zella_setup_save_spam", setup_save_automations: "zella_setup_save_automations", setup_save_terminology: "zella_setup_save_terminology",
+    setup_save_texting: "zella_setup_save_texting",
   });
 });
 
@@ -37,12 +39,52 @@ Deno.test("the database's refusals are answered in words with their stable code;
     ["INVITE_EMAIL_LOCKED", 409, /already sent to a different email/], ["INVITE_ELSEWHERE", 409, /pending invitation for another business/],
     ["NO_RECEPTIONIST", 409, /no AI receptionist/], ["INVALID_INPUT", 400, /wasn't valid/],
     ["CREATION_KEY_USED", 409, /already used for a business that finished setup/],
+    ["COUNTRY_NOT_OFFERED", 400, /^Zella Voice is available in the United States only for now\. Choose United States\. Nothing was saved\.$/],
+    ["STATE_NOT_OFFERED", 400, /^Choose a US state\. Nothing was saved\.$/],
+    ["TIMEZONE_NOT_OFFERED", 400, /^Choose a US time zone\. Nothing was saved\.$/],
+    ["OWNER_EMAIL_INVALID", 400, /^Enter the owner's email address, like owner@example\.com\. Nothing was saved\.$/],
+    ["PHONE_CHOICE_INVALID", 400, /^Choose a new Zella Voice number or call forwarding, and when calls forward\. Nothing was saved\.$/],
+    ["AREA_CODE_INVALID", 400, /^Enter a 3 digit US area code, or leave it empty\. Nothing was saved\.$/],
+    ["FORWARD_NUMBER_REQUIRED", 400, /^Enter the business number that will forward to Zella Voice\. Nothing was saved\.$/],
+    ["FORWARD_NUMBER_NOT_US", 400, /^The number that forwards to Zella Voice must be a US number\. Nothing was saved\.$/],
+    ["FALLBACK_NOT_US", 400, /^Enter a US fallback number\. Nothing was saved\.$/],
+    ["FALLBACK_SAME_LINE", 400, /^The fallback number must be a different line from the number that forwards to Zella Voice, or calls would loop\. Nothing was saved\.$/],
+    ["TRANSFER_NOT_US", 400, /^Enter a US transfer number, or leave it empty\. Nothing was saved\.$/],
+    ["TRANSFER_NUMBER_NOT_ALLOWED", 400, /^The transfer number must be a US number\. International, Canadian, Caribbean and premium rate \(900 or 976\) numbers can't be used at launch\. Nothing was saved\.$/],
+    ["FALLBACK_NUMBER_NOT_ALLOWED", 400, /^The fallback number must be a US number\. International, Canadian, Caribbean and premium rate \(900 or 976\) numbers can't be used at launch\. Nothing was saved\.$/],
+    ["RECEPTIONIST_NAME_INVALID", 400, /^Give the AI receptionist a name of up to 80 characters\. Nothing was saved\.$/],
+    ["CAPABILITY_NOT_AVAILABLE", 400, /^Reply to text messages isn't available yet\. Untick it to save\. Nothing was saved\.$/],
+    ["OWNER_PHONE_NOT_US", 400, /^Enter a US phone number for the owner, or leave it empty\. Nothing was saved\.$/],
   ];
   for (const [code, status, words] of cases) {
     const c = caller({ error: { code: "P0001", message: code } });
     const err = await assertRejects(() => setupSave(c.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
     assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [status, code], code);
     assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+});
+
+// the team step's people (sql/zella_team_save_rules.sql, D-308): the words, and the person named from the detail
+Deno.test("a team member the staff rule refuses is said in words and named by their place", async () => {
+  const cases: [string, RegExp][] = [
+    ["STAFF_NAME_REQUIRED", /^Enter a name for this person\. Nothing was saved\.$/],
+    ["STAFF_NAME_TOO_LONG", /^Use a name of up to 120 characters for this person\. Nothing was saved\.$/],
+    ["STAFF_ROLE_TOO_LONG", /^Use a role of up to 80 characters for this person\. Nothing was saved\.$/],
+    ["STAFF_PHONE_NOT_US", /^Enter a US phone number with its area code for this person, or leave it empty\. Nothing was saved\.$/],
+    ["STAFF_EMAIL_INVALID", /^Enter an email address like name@business\.com for this person, or leave it empty\. Nothing was saved\.$/],
+  ];
+  for (const [code, words] of cases) {
+    const c = caller({ error: { code: "P0001", message: code, details: "2" } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_team", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    const e = err as unknown as { status: number; code: string; member?: number };
+    assertEquals([e.status, e.code, e.member], [400, code, 2], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+  // no detail, or one that isn't a place: the words without a person
+  for (const details of [undefined, "", "x", "-1"]) {
+    const c = caller({ error: { code: "P0001", message: "STAFF_PHONE_NOT_US", details } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_team", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    assertEquals("member" in err, false, String(details));
   }
 });
 
@@ -130,7 +172,8 @@ Deno.test("the Phone save carries its spam settings, cleaned like the spam save'
   const spam = cleanSpam({ repeat_call_limit: 999, call_screening: "screen", sms_flood_limit: "x", extra: "dropped" }, (v: unknown, d = false) => (typeof v === "boolean" ? v : d));
   assertEquals([spam.repeat_call_limit, spam.call_screening, spam.sms_flood_limit, "extra" in spam], [50, "screen", 10, false]);
   const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
-  assertEquals(/\.\.\.\(fields\.spam && typeof fields\.spam === "object" && !Array\.isArray\(fields\.spam\) \? \{ spam: cleanSpam\(obj\(fields\.spam\), bool\) \} : \{\}\),/.test(index), true);
+  // step 3 in parts (D-302): Connections (or a save with no part) carries them; the Phone number part never does
+  assertEquals(/\.\.\.\(part !== "phone" && fields\.spam && typeof fields\.spam === "object" && !Array\.isArray\(fields\.spam\) \? \{ spam: cleanSpam\(obj\(fields\.spam\), bool\) \} : \{\}\),/.test(index), true);
 });
 
 
@@ -150,4 +193,38 @@ Deno.test("a lost answer is 'could not be confirmed', never 'Nothing was saved';
   const refused = caller({ error: { code: "P0001", message: "some_unlisted_failure" } });
   const e3 = await assertRejects(() => setupSave(refused.client, "setup_save_owner", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR));
   assertEquals((e3 as Error).message, "The setup save failed. Nothing was saved.");
+});
+
+Deno.test("step 3's texting registration refusals are answered in words (D-303); nothing was saved", async () => {
+  const cases: [string, RegExp][] = [
+    ["TEXTING_DETAILS_INVALID", /^Something in the texting registration isn't one of the choices offered\. Nothing was saved\.$/],
+    // owner, 15 Dec 2026 (D-304): the tax ID is an EIN the IRS issues, confirmed as the business's, never a sole proprietor's
+    ["TAX_ID_INVALID", /^That isn't an EIN the IRS issues\. Check the number on the business's IRS letter\. Nothing was saved\.$/],
+    ["TAX_ID_CONFIRMATION_REQUIRED", /^Tick to confirm this is the business's EIN, not a personal Social Security number\. Nothing was saved\.$/],
+    ["TAX_ID_NOT_FOR_SOLE_PROPRIETOR", /^A sole proprietor registers without a tax ID\. Nothing was saved\.$/],
+    ["MARKETING_NOT_AVAILABLE", /^Offers and promotions can't be texted at launch\. Untick them to save\. Nothing was saved\.$/],
+    ["SAMPLE_TEXT_INVALID", /^The sample text must name the business and say how to stop, with the word STOP\. Nothing was saved\.$/],
+    ["TEXTING_DETAILS_INCOMPLETE", /^Fill in every detail before asking to submit: legal name, address, business type, tax ID \(unless a sole proprietor\), the texts it sends, how customers agree and a sample text\. Nothing was saved\.$/],
+    ["TEXTING_NOT_CHOSEN", /^This business is set not to text its customers\. Change that on the Phone number step to register\. Nothing was saved\.$/],
+    ["TEXTING_REQUEST_OPEN", /^This registration is waiting for a decision, so it can't be changed now\. Nothing was saved\.$/],
+  ];
+  for (const [code, words] of cases) {
+    const c = caller({ error: { code: "P0001", message: code } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_texting", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [400, code], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+});
+
+Deno.test("opening hours refusals are answered in words (D-306); nothing was saved", async () => {
+  const cases: [string, RegExp][] = [
+    ["HOURS_TOO_MANY", /^A day can have at most 3 opening times \(two breaks\)\. Nothing was saved\.$/],
+    ["HOURS_OVERLAP", /^Two opening times on the same day overlap\. Fix the times so one ends before the next begins\. Nothing was saved\.$/],
+  ];
+  for (const [code, words] of cases) {
+    const c = caller({ error: { code: "P0001", message: code } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_operations", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [400, code], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
 });

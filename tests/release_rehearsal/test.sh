@@ -105,6 +105,21 @@ else bad "clean pass: the declared keep was not shown or not honoured"; show cle
 has "NOT RUN security suite (ZRR_SECURITY=0)" && ok "clean pass: the security suite not running is said, not hidden" \
   || { bad "clean pass: the skipped security suite is not reported"; show clean; }
 cleaned "clean pass"
+# the order read from a folder (docs/admin/deploy-order.d's layout, scripts/deploy_order.mjs), as the rehearsal reads
+# the repository's: the same fixture, the same result
+ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER_DIR="$HERE/fixtures/clean/order.d" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" \
+  ZRR_BASE=empty ZRR_SECURITY=0 "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?; one_result "the clean folder case"
+if [ "$CODE" = 0 ] && has "SKIP zrrfx_gamma: needs a provider number that a fixture cannot have" && has "PASS zrrfx_beta: rollback exact" \
+   && has "KEPT" && has "RESULT: PASSED"; then ok "order folder: the assembled order rehearses as the order file did"
+else bad "order folder: the clean fixture as a folder did not pass (exit $CODE)"; show clean; fi
+cleaned "clean folder"
+# a folder whose after: lines make a cycle stops the order step before any database, naming the files
+cyc=$(mktemp -d); cp "$HERE"/fixtures/clean/order.d/*.txt "$cyc"/; printf 'after: zrrfx_beta\n' >> "$cyc/202612090001-zrrfx_alpha.txt"
+ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER_DIR="$cyc" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" \
+  ZRR_BASE=empty ZRR_SECURITY=0 "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?; rm -rf "$cyc"; one_result "the folder cycle case"
+if [ "$CODE" = 1 ] && has "FAIL order: deploy order: a cycle of after: lines among: zrrfx_alpha, zrrfx_beta" && ! has "PASS zrrfx_alpha: apply"; then
+  ok "order folder: a cycle of after: lines stops the rehearsal before any apply, naming the files"
+else bad "order folder: a cycle was not refused (exit $CODE)"; show clean; fi
 
 # 7. a rollback that needs an active owner admin (as sql/zella_partner_equal_owner.sql's does) on a copy with no data:
 # the rehearsal adds one fake owner admin to its own copy before the rollbacks, says so, and the rollback runs
@@ -506,6 +521,27 @@ if [ "$CODE" = 0 ] && has "KEPT zrrfx_kept_fk:" && has "PASS zrrfx_kept_fk: roll
   ok "keeps: a kept table's foreign key triggers and comments are kept with it, and the rollback is exact"
 else bad "keeps: a kept table's foreign key triggers or comments were reported (exit $CODE)"; show kept_fk; fi
 cleaned "kept foreign key"
+
+# a declared kept index (#729, the backend specialist's F6): "keeps: index <name>" on a file whose rollback leaves an
+# index on purpose (sql/zella_form_lead_match.sql's three, for a separate DROP INDEX CONCURRENTLY step). The index must
+# exist after the apply; the rollback comparison leaves out exactly its lines; the second apply runs. An undeclared
+# leftover index is still reported, and a declared index the apply never made fails
+rehearse kept_index
+if [ "$CODE" = 0 ] && has "KEPT zrrfx_ki_file: index zrrki_k_idx" && has "PASS zrrfx_ki_file: rollback exact" && has "PASS schema after the rollback matches" \
+   && has "PASS second apply (after the rollback) reproduces the first"; then
+  ok "keeps: a declared kept index is left out of the rollback comparison only, and the second apply runs"
+else bad "keeps: a declared kept index was reported, or the second apply did not run (exit $CODE)"; show kept_index; fi
+cleaned "kept index"
+rehearse kept_index_undeclared
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_ki_file: rollback not exact" && has "public.zrrki_k_idx" && has "NOT RUN second apply"; then
+  ok "keeps: an index a rollback leaves without a declaration is still reported"
+else bad "keeps: an undeclared leftover index passed (exit $CODE)"; show kept_index_undeclared; fi
+cleaned "undeclared kept index"
+rehearse kept_index_never
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_ki_file: declared kept index zrrki_never_idx was not made by the apply"; then
+  ok "keeps: a declared kept index the apply never made fails"
+else bad "keeps: a declared kept index the apply never made passed (exit $CODE)"; show kept_index_never; fi
+cleaned "kept index never made"
 # a kept table is kept exactly as the apply left it (the coordinator's ruling on #284; TEN-5, NN-6, NN-11): a rollback
 # that turns its foreign key checks off (on the kept child and its parent), leaves its user trigger disabled, turns row
 # security off, grants it to anon or loosens its policy is reported, even where the apply turns them on again on every

@@ -27,9 +27,14 @@ DB=${DB:-zr12_paycalls_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr12_paycalls_t
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
 zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds it; its OIDs are recorded at once
+# the base is production just before card 10 (sql/zella_calls_at_same_time.sql, applied since 8 Dec 2026, 03ee44c3 ->
+# c53f11fc), the state the main checks were written for; the card 10 section below applies it and checks the file on
+# production's own version (c53f11fc -> 86d2f66d) and its rollback back to c53f11fc
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_calls_at_same_time}
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
+# a build --until an applied file makes no template, so there is none to record
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_calls.sql"; RB="$REPO/sql/rollback/zella_payment_stop_calls_rollback.sql"
 # Lock proofs (AI-12; CodeAnt on #679): a session with a run-unique application name holds its locks in an open
 # transaction, fed through a FIFO so it stays open without any sleep; every wait reads pg_locks after
@@ -134,8 +139,9 @@ for x in "--migration $F" "--migration $VF" "--lock $F" "--lock $VF" "$RB" "$VRB
 done
 [ -z "$VSHAPE" ] && ! grep -qi 'validate constraint' "$F" \
   && ok "each file and each rollback is one transaction, the lock first (validate.py); this file never scans the check" || bad "shape:$VSHAPE; validate in the main file: $(grep -ci 'validate constraint' "$F")"
-NEXT=$(grep -v '^\s*#' "$REPO/docs/admin/deploy-order.txt" | awk 'NF {print $1}' | grep -A1 -x 'zella_payment_stop_calls' | tail -1)
-[ "$NEXT" = zella_payment_stop_calls_validate ] && ok "deploy order: the validate file comes right after this one" || bad "deploy order: after zella_payment_stop_calls comes '$NEXT'"
+# both are applied since 12 Dec 2026: the order they went in is sql/MANIFEST's (while pending it was docs/admin/deploy-order.d)
+NEXT=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$' | grep -A1 -x 'zella_payment_stop_calls' | tail -1)
+[ "$NEXT" = zella_payment_stop_calls_validate ] && ok "applied order: the validate file came right after this one (sql/MANIFEST)" || bad "applied order: after zella_payment_stop_calls comes '$NEXT'"
 CKF=$(CK)
 [[ "$CKF" == *" NOT VALID false" ]] && ok "after this file the check is added, NOT VALID (no scan under its lock)" || bad "after the file: $CKF"
 CKVAL="${CKF% NOT VALID false} true"

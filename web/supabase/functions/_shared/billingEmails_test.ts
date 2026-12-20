@@ -21,6 +21,9 @@ Deno.test("a notice with every fact is rendered once per owner into the platform
   assertEquals(q.map((c) => c.args.p_dedupe_key), ["email:D5:sub1:20261116:u1", "email:D5:sub1:20261116:u2"]);
   assert(String(q[0].args.p_subject).includes("paused"));
   assertEquals(q[0].args.p_mandatory, true);
+  // a billing intent names no role: the sender adds "owner" (its readers are the business's active owners), which the
+  // catalogue's strict render needs (MISSING_FIELD:role otherwise); tests/datetime's F3 render check relies on this
+  assert(String(q[0].args.p_text).includes("Sent to owner@example.test, the owner of Glow."));
   assertEquals(s.calls.at(-1)!.args, { p_id: "i1", p_status: "queued", p_error: null });
 });
 

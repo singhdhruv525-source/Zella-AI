@@ -144,3 +144,216 @@ zella_voice_samples
 zella_admin_mfa
 zella_billing_retry_escalation
 zella_message_gate_no_plan
+# 7 Dec 2026 (D-256: #678, then #725). Production's log has two entries for zella_message_caller_match:
+# zella_message_caller_match (20261207181242) and zella_message_caller_match_exact_fix (20261207182148). The second
+# has no file of its own: the apply tool had decoded the file's \u escapes, so it rewrote zella_message_customer to
+# this file's exact text (a5303149). Building from the file gives that result directly.
+zella_message_caller_match               # log 20261207181242, plus 20261207182148 (exact fix)
+zella_callback_customer                  # log 20261207183111; its one-time backfill was skipped (D-257, 0 callbacks)
+zella_contact_key                        # log 20261207185009 (#727 card 727-0b); vault secret zella_contact_hash_key added first (727-0a)
+zella_sms_stop_line                      # log 20261207185529 (#727 card 727-1; card 727-0c, the index prebuild, skipped)
+# 8 Dec 2026 (owner's approval per card; docs/admin/handoff/deploy-8dec/). Held, not applied: 02b (the n8n Event
+# Router) and 04c (zella_owner_invitation_acceptance). 05a was the provider-deletions edge function (v7), no SQL.
+zella_rollback_approvals                 # log 20261208180927 (card 01)
+zella_shared_number_stop                 # log 20261208181205 (card 02a)
+zella_callback_call_tenant_fk            # log 20261208181946 (card 03)
+zella_callback_scheduling_edit           # log 20261208182039 (card 04a)
+zella_inbound_email_sender               # log 20261208182105 (card 04b)
+zella_offer_code_attempts                # log 20261208182137 (card 04d)
+zella_legal_hold_deletions               # log 20261208184950 (card 05b, after the provider-deletions edge v7)
+zella_admin_member_role                  # log 20261208185125 (card 06)
+zella_tenant_mismatch_log                # log 20261208190956 (card 07)
+zella_dispatch_destination               # log 20261208191217 (card 08; production's grants differ, see SCHEMA_STATUS)
+zella_auto_reload_cap_max                # log 20261208191503 (card 09; production's grants differ, see SCHEMA_STATUS)
+zella_calls_at_same_time                 # log 20261208191640 (card 10)
+zella_preset_field_privacy               # log 20261208191859 (card 11)
+zella_checkout_never_sent                # log 20261208192223 (card 12)
+zella_merge_ledger                       # log 20261208192357 (card 13; 13a, the concurrent index prebuild, skipped)
+# 9 Dec 2026 (owner: "Apply step 1 now"; scratchpad deploy log). Industry themes step 1; the file as on main (md5 8cc3de6f),
+# applied with lock_timeout 2s set before its begin, no change to the file.
+zella_industry_identity                  # log 20261209051404 (28 industries, 28 seeded identities; functions 401eec69, f54b3c77, e6c5aaae, 68c3b977)
+# 9 Dec 2026 pm (owner approved card 0 and Batch 1; docs/admin/handoff/deploy-9dec-pm/), each the file as on main, unchanged.
+zella_service_role_default_grants        # log 20261209103311 (card A1; 3 functions {postgres=X}, table service_role=r; revoked set recorded)
+zella_plan_audit_member_reads            # log 20261209103428 (card A2; zella_security_log 7a694e75 -> ac7e2be9, two restrictive policies)
+zella_delivery_summary_outcomes          # log 20261209103654 (card A3; zella_admin_agent_deliveries_summary 39670a0a -> ad61819d, grants unchanged)
+# 9 Dec 2026 pm, the maximum safe deploy set (owner approved "Yes, all 5 batches"; docs/admin/handoff/deploy-9dec-max/):
+# 98 files, each the file as on main b53172dc (unchanged since), in this order. Files 1 to 29 through apply_migration
+# (migration log rows below); files 30 to 98 by the owner in the Supabase SQL editor, so they have no migration log row.
+# Each part set lock_timeout 5s once at its top; each file kept its own begin and commit. After file 98 production's
+# fingerprint is 256 groups / 6,530 items / 5020a1bb, the same as the isolated build of the baseline plus this list.
+zella_event_dispatch                     # max 1, B1, own send; log 20261209122354
+zella_business_email                     # max 2, b1_part1; log 20261209123929 zella_max_b1_part1
+zella_business_email_mailbox             # max 3, b1_part1; same send
+zella_call_routing_conflict              # max 4, b1_part1; same send
+zella_no_card_details                    # max 5, b1_part1; same send
+zella_business_email_caps                # max 6, b1_part1; same send
+zella_business_email_mailbox_link        # max 7, b1_part1; same send
+zella_business_email_pending_domains     # max 8, b1_part1; same send
+zella_business_staff_notes               # max 9, b1_part1; same send
+zella_go_live_payment_wording            # max 10, b1_part1; same send
+zella_admin_industry_reads               # max 11, b1_part2; log 20261209124427 zella_max_b1_part2
+zella_admin_businesses_page              # max 12, b1_part2; same send
+zella_admin_setup_state                  # max 13, b1_part2; same send
+zella_customer_timezone                  # max 14, b2_part1; log 20261209125535 zella_max_b2_part1
+zella_reminder_times                     # max 15, b2_part1; same send
+zella_greeting_brand                     # max 16, b2_part1; same send
+zella_usage_month                        # max 17, b2_part1; same send
+zella_cancellations_job                  # max 18, b2_part1; same send
+zella_admin_documents                    # max 19, b2_part1; same send
+zella_admin_plans_page                   # max 20, b2_part1; same send
+zella_pricing_v11                        # max 21, b2_part2; log 20261209130435 zella_max_b2_part2
+zella_offers_owner_only                  # max 22, b2_part2; same send
+zella_offer_payment_confirm              # max 23, b2_part2; same send
+zella_plan_discount_rule                 # max 24, b2_part2; same send
+zella_plan_catalog_lock                  # max 25, b2_part3; log 20261209131409 zella_max_b2_part3
+zella_plans_offers_reads                 # max 26, b2_part3; same send
+zella_discount_controls                  # max 27, b2_part3; same send
+zella_pricing_versions                   # max 28, b2_part3; same send
+zella_plan_step_guard                    # max 29, b2_part4; log 20261209132112 zella_max_b2_part4
+zella_texting_registration               # max 30, b3_part1; SQL editor, no log row
+zella_admin_access_safety                # max 31, b3_part1; SQL editor, no log row
+zella_live_switches                      # max 32, b3_part1; SQL editor, no log row
+zella_closures_local_day                 # max 33, b3_part1; SQL editor, no log row
+zella_transfer_numbers_us                # max 34, b3_part1; SQL editor, no log row
+zella_honest_numbers                     # max 35, b3_part1; SQL editor, no log row
+zella_platform_approvers                 # max 36, b3_part1; SQL editor, no log row
+zella_ai_model_gate                      # max 37, b3_part2; SQL editor, no log row
+zella_locations                          # max 38, b3_part2; SQL editor, no log row
+zella_location_reservations              # max 39, b3_part2; SQL editor, no log row
+zella_location_pilot                     # max 40, b3_part2; SQL editor, no log row
+zella_setup_test_calls                   # max 41, b3_part2; SQL editor, no log row
+zella_number_order_approvers             # max 42, b3_part2; SQL editor, no log row
+zella_number_moves                       # max 43, b3_part2; SQL editor, no log row
+zella_emergency_ack                      # max 44, b3_part2; SQL editor, no log row
+zella_location_lifecycle                 # max 45, b3_part3; SQL editor, no log row
+zella_call_samples                       # max 46, b3_part3; SQL editor, no log row
+zella_call_search                        # max 47, b3_part3; SQL editor, no log row
+zella_knowledge_gap_counts               # max 48, b3_part3; SQL editor, no log row
+zella_location_go_live                   # max 49, b3_part3; SQL editor, no log row
+zella_ai_rollouts                        # max 50, b3_part3; SQL editor, no log row
+zella_provider_rates                     # max 51, b3_part3; SQL editor, no log row
+zella_aiphone_today                      # max 52, b3_part3; SQL editor, no log row
+zella_location_book_anyway               # max 53, b3_part3; SQL editor, no log row
+zella_location_time_zone                 # max 54, b3_part3; SQL editor, no log row
+zella_location_screens                   # max 55, b3_part4; SQL editor, no log row
+zella_location_close_choices             # max 56, b3_part4; SQL editor, no log row
+zella_location_numbers                   # max 57, b3_part4; SQL editor, no log row
+zella_contact_window                     # max 58, b4_part1; SQL editor, no log row
+zella_location_emails                    # max 59, b4_part1; SQL editor, no log row
+zella_location_number_billing            # max 60, b4_part2; SQL editor, no log row
+zella_email_intents_one_queue            # max 61, b4_part2; SQL editor, no log row
+zella_billing_email_fixes                # max 62, b4_part2; SQL editor, no log row
+zella_email_must                         # max 63, b4_part3; SQL editor, no log row
+zella_email_documents                    # max 64, b4_part3; SQL editor, no log row
+zella_email_purge_notice                 # max 65, b4_part3; SQL editor, no log row
+zella_billing_admin_reads                # max 66, b4_part3; SQL editor, no log row
+zella_email_number_moves                 # max 67, b4_part3; SQL editor, no log row
+zella_email_texting_registration         # max 68, b4_part3; SQL editor, no log row
+zella_invite_email_gate                  # max 69, b4_part3; SQL editor, no log row
+zella_resend_lock_order                  # max 70, b4_part3; SQL editor, no log row
+zella_ownership_transfer                 # max 71, b4_part3; SQL editor, no log row
+zella_support_access                     # max 72, b4_part4; SQL editor, no log row
+zella_texting_pause                      # max 73, b4_part4; SQL editor, no log row
+zella_email_texting_pause                # max 74, b4_part4; SQL editor, no log row
+zella_rollover_minutes_cap               # max 75, b4_part4; SQL editor, no log row
+zella_business_addons                    # max 76, b4_part4; SQL editor, no log row
+zella_billing_tab_reads                  # max 77, b4_part5; SQL editor, no log row
+zella_setup_actor                        # max 78, b4_part5; SQL editor, no log row
+zella_setup_saves                        # max 79, b4_part5; SQL editor, no log row
+zella_email_switch_on_cutoff             # max 80, b4_part5; SQL editor, no log row
+zella_erase_customer_resolution_note     # max 81, b5_part1; SQL editor, no log row
+zella_payments_read_access               # max 82, b5_part1; SQL editor, no log row
+zella_customer_erasure_hold              # max 83, b5_part1; SQL editor, no log row
+zella_admin_mfa_enrollment               # max 84, b5_part1; SQL editor, no log row
+zella_message_code_mask                  # max 85, b5_part1; SQL editor, no log row
+zella_calendar_link_guard                # max 86, b5_part1; SQL editor, no log row
+zella_erased_notes_cleanup               # max 87, b5_part1; SQL editor, no log row
+zella_partner_equal_owner                # max 88, b5_part1; SQL editor, no log row
+zella_partner_equal_owner_pending        # max 89, b5_part1; SQL editor, no log row
+zella_erase_customer_qualification       # max 90, b5_part1; SQL editor, no log row
+zella_erase_customer_lost_reason         # max 91, b5_part1; SQL editor, no log row
+zella_payment_stop                       # max 92, b5_part1; SQL editor, no log row
+zella_brand_name_full                    # max 93, b5_part1; SQL editor, no log row
+zella_phone_routing_identity             # max 94, b5_part1; SQL editor, no log row
+zella_released_number_moves              # max 95, b5_part1; SQL editor, no log row
+zella_texting_registration_send_again    # max 96, b5_part2; SQL editor, no log row
+zella_admin_number_assign                # max 97, b5_part2; SQL editor, no log row
+zella_number_move_closed_destination     # max 98, b5_part2; SQL editor, no log row
+zella_admin_attention                    # held set 12 Dec, part 1 (1 of 16); SQL editor, no log row
+zella_mfa_policy_gap                     # held set 12 Dec, part 1 (2 of 16); SQL editor, no log row
+zella_texting_sender                     # held set 12 Dec, part 1 (3 of 16); SQL editor, no log row
+zella_texting_range_guard                # held set 12 Dec, part 1 (4 of 16); SQL editor, no log row
+zella_texting_inbound                    # held set 12 Dec, part 1 (5 of 16); SQL editor, no log row
+zella_stripe_embedded_checkout           # held set 12 Dec, part 1 (6 of 16); SQL editor, no log row
+zella_stripe_owner_pay                   # held set 12 Dec, part 2 (7 of 16); SQL editor, no log row
+zella_business_number_moves              # held set 12 Dec, part 2 (8 of 16); SQL editor, no log row
+zella_display_timezone                   # held set 12 Dec, part 2 (9 of 16); SQL editor, no log row
+zella_extra_line_money_rules             # held set 12 Dec, part 3 (10 of 16); SQL editor, no log row
+zella_billing_email_autopay              # held set 12 Dec, part 3 (11 of 16); SQL editor, no log row
+zella_record_suggestion_tenant           # held set 12 Dec, part 3 (12 of 16); SQL editor, no log row
+zella_payment_stop_calls                 # held set 12 Dec, part 3 (13 of 16); SQL editor, no log row
+zella_payment_stop_calls_validate        # held set 12 Dec, part 3 (14 of 16); SQL editor, no log row
+zella_owner_invitation_acceptance        # held set 12 Dec, part 3 (15 of 16); SQL editor, no log row
+zella_erase_customer_everything          # held set 12 Dec, part 4 (16 of 16); SQL editor, no log row
+zella_same_business_links                # 13 Dec 2026, migration log 20261213120139 (owner approved)
+zella_db_small_fixes                     # 13 Dec 2026, migration log 20261213133744 (owner approved)
+zella_business_email_send                # 13 Dec 2026, migration log 20261213140540 (owner approved)
+zella_email_action_buttons               # 13 Dec 2026, migration log 20261213140654 (owner approved)
+zella_plan_limits_closed                 # 15 Dec 2026, migration log 20261215150218 (owner approved)
+zella_industry_launch_gate               # 15 Dec 2026, migration log 20261215150415 (owner approved; header comment above begin; shortened)
+zella_document_second_person             # 15 Dec 2026, migration log 20261215150512 (owner approved; header comment above begin; shortened)
+zella_business_clock                     # 15 Dec 2026, migration log 20261215152054 (owner approved; one copying slip in zella_admin_scheduler_health, put back by zella_scheduler_health_fix)
+zella_tool_policy_shared                 # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved)
+zella_caller_lead_match_guard            # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved)
+zella_emergency_alert_email              # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved)
+zella_scheduler_health_fix               # 15 Dec 2026, migration log 20261215175119 (owner approved; header comment above begin; shortened)
+zella_check_renewals_stripe              # 15 Dec 2026, migration log 20261215190851 (owner approved, batch 2)
+zella_ai_dates                           # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, batch 2)
+zella_calendar_all_day                   # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, batch 2)
+zella_overnight_hours                    # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, batch 2)
+zella_email_emergency_ack                # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, batch 2)
+zella_owner_dates                        # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, batch 3)
+zella_date_cosmetics                     # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, batch 3)
+zella_american_dates                     # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, batch 3)
+zella_pack_90_days                       # 15 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, batch 3)
+zella_extra_number_capacity              # 15 Dec 2026, migration log 20261215201614 (owner approved, batch 3)
+zella_onboarding_pack_90_days            # 16 Dec 2026, migration log 20261216065931 (owner approved, batch 3)
+zella_form_lead_match                    # 16 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, batch 4)
+zella_platform_emails_sending_index      # 16 Dec 2026, migration log 20261216080055 (owner approved, batch 4)
+zella_crm_sorted_pages                   # 16 Dec 2026, migration log 20261216082914 (owner approved, batch 4)
+zella_lead_stage_unchanged               # 16 Dec 2026, migration log 20261216083037 (owner approved, batch 4)
+zella_hide_inbound_email_token           # 16 Dec 2026, migration log 20261216083853 (owner approved, batch 4)
+zella_owner_continue_plan_ended          # 16 Dec 2026, migration log 20261216083932 (owner approved, batch 4)
+zella_hours_ranges                       # 16 Dec 2026, migration log 20261216084032 (owner approved, batch 4)
+zella_one_callback_per_transfer          # 16 Dec 2026, migration log 20261216085958 (owner approved, callbacks)
+zella_emergency_callback_late_failure    # 16 Dec 2026, migration log 20261216091745 (owner approved, callbacks)
+zella_money_dates                        # 16 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, dates)
+zella_business_email_dates               # 16 Dec 2026, migration log 20261216111706 (owner approved, dates)
+zella_number_order_assign                # 16 Dec 2026, migration log 20261216170339 (owner approved, group D)
+zella_messaging_profiles                 # 16 Dec 2026, migration log 20261216171110 (owner approved, group D)
+zella_photo_id_only                      # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, group D)
+zella_setup_closures                     # 20 Dec 2026, migration log 20261220063928 (owner approved, group D)
+zella_us_places                          # 20 Dec 2026, migration log 20261220064202 (owner approved, group D)
+zella_owner_save_rules                   # 20 Dec 2026, migration log 20261220070603 (owner approved, group D)
+zella_phone_save_rules                   # 20 Dec 2026, migration log 20261220070850 (owner approved, group D)
+zella_receptionist_save_rules            # 20 Dec 2026, migration log 20261220071122 (owner approved, group D)
+zella_number_orders_per_business         # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, group D)
+zella_setup_parts                        # 20 Dec 2026, migration log 20261220071722 (owner approved, group D)
+zella_texting_details                    # 20 Dec 2026, migration log 20261220072016 (owner approved, group D)
+zella_team_save_rules                    # 20 Dec 2026, migration log 20261220074141 (owner approved, group D)
+zella_retention_30_days                  # 20 Dec 2026, migration log 20261220082637 (owner approved, group C)
+zella_recording_per_plan                 # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, group C)
+zella_business_ai_model                  # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, group C)
+zella_export_no_model                    # 20 Dec 2026, migration log 20261220091500 (owner approved, group E)
+zella_continue_plan_link                 # 20 Dec 2026, migration log 20261220091658 (owner approved, group E)
+zella_call_answered                      # 20 Dec 2026, migration log 20261220093917 (owner approved, group B)
+zella_call_answered_readers              # 20 Dec 2026, migration log 20261220094407 (owner approved, group B)
+zella_vapi_recording_30_days             # 20 Dec 2026, migration log 20261220094645 (owner approved, group B)
+zella_admin_no_caller_numbers            # 20 Dec 2026, migration log 20261220094858 (owner approved, group B)
+zella_call_costs                         # 20 Dec 2026, migration log 20261220100128 (owner approved, group B)
+zella_plan_change_on_effect              # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, group A)
+zella_owner_plan_change                  # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, group A)
+zella_plan_limits_upgrade_now            # 20 Dec 2026, migration log 20261220102927 (owner approved, group A)
+zella_call_attempts_cap                  # 20 Dec 2026, migration log 20261220103939 (owner approved, D1)
+zella_industry_owner_controls            # 20 Dec 2026, migration log 20261220114533 (owner approved)
+zella_staff_sms_dry_run                  # 20 Dec 2026, migration log 20261220142749 (owner approved, D6c)

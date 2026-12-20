@@ -1,10 +1,15 @@
+import { callerGreeting } from "./greeting.ts";
+import { integrationsPart, textsCustomers } from "./setup_parts.ts";
+import { cleanTexting, loadTexting, withTaxIdChoice } from "./texting.ts";
 import { latestOwnerInvitation, moveOwnerInvitation } from "./ownerInvitation.ts";
 import { APP_URL_MISSING, EMAIL_SWITCH_UNKNOWN, FinishError, appUrlUsable, askEmailGate, finishSetupWith } from "./owner_invite.ts";
 import { VOICE_REASONS, sameLine, toE164, voiceFitsLanguage, wizardVoice, voiceConfigOf } from "./setup_sync.ts";
 import { withCors } from "../_shared/cors.ts";
+import { errorTag } from "../_shared/error_tag.ts";
 import { readJsonLimited } from "../_shared/body.ts";
 import { clientIp } from "../_shared/client_ip.ts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { fetchWithTimeout } from "../_shared/timeout_fetch.ts";
 import { PERMISSIONS, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
 import { resolveUsers } from "./users.ts";
 import { codeEnteredAt, FRESH_CODE_MAX_AGE_SECONDS, freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
@@ -14,7 +19,9 @@ import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
 import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
 import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
 import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
+import { CLOSURE_PERMISSIONS, closureHandlers } from "./closures.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
+import { INDUSTRY_CONTROL_PERMISSIONS, industryControlHandlers, industryExtras } from "./industry_controls.ts";
 import {
   DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessDetail, detailHandlers, lifecycleOf,
   resendAllowedAt, withBefore,
@@ -289,7 +296,7 @@ async function sendOwnerEmail(admin: SupabaseClient, email: string, name: string
   const existing = await findUserByEmail(admin, email.toLowerCase());
   if (!existing) return { error: "This email has a Zella Voice account, but the account couldn't be looked up. Try again." };
   const publicClient = createClient(Deno.env.get("SUPABASE_URL") ?? "",
-    Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "", { auth: { persistSession: false } });
+    Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "", { auth: { persistSession: false }, global: { fetch: fetchWithTimeout() } });
   const { error: linkError } = await publicClient.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: ownerWelcomeUrl(appUrl) } });
   if (linkError) {
     console.error("Owner sign in link failed", linkError.name ?? "unknown", linkError.status ?? "");
@@ -467,6 +474,9 @@ async function loadSetup(admin: SupabaseClient, businessId: string) {
       voiceConfig: obj(config?.voice_config),
     },
     automations: automationsResult.data ?? [],
+    // the greeting callers hear now, built by the call path itself (greeting.ts); null when it can't be read
+    callerGreeting: await callerGreeting(admin, businessId, typeof config?.voice_config?.greeting === "string" ? config.voice_config.greeting : ""),
+    texting: await loadTexting(admin, businessId),
     dailyReport,
     industryRules: await industryRuleList(admin, businessId),
     ...(await loadOnboarding(admin, businessId, obj(business.setup_data))),
@@ -666,7 +676,9 @@ async function saveReceptionist(admin: SupabaseClient, fields: Json, save: Save)
     if (choice && !voiceFitsLanguage(choice, wizardLanguage)) throw new InputError(VOICE_REASONS.VOICE_LANGUAGE);
   }
   const saveInput = {
-    agent_name: text(input.name, 80) || "AI Receptionist",
+    // passed whole (capped far above the rule) so the database refuses a name over 80 instead of it being cut short
+    // (RECEPTIONIST_NAME_INVALID; CodeAnt on #837)
+    agent_name: text(input.name, 500) || "AI Receptionist",
     personality,
     tone: text(input.instructions, 2000),
     capabilities,
@@ -750,6 +762,7 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
       if (v && sameLine(v, forwardFrom)) throw new InputError("The fallback number must be a different line from the business number that forwards to Zella Voice, or calls would loop");
       return v ? toE164(v)! : "";
     })(),
+    ...textsCustomers(input, (m) => new InputError(m)),
     calendar: oneOf(input.calendar, ["google", "outlook", "none"] as const, "none"),
     email: oneOf(input.email, ["gmail", "outlook", "none"] as const, "none"),
     lead_sources: {
@@ -759,10 +772,13 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
     },
   };
 
+  // which part of the step this is (D-302): the Phone number part sends no spam settings; Connections sends them
+  const part = integrationsPart(fields, (m) => new InputError(m));
   const result = await save("setup_save_integrations", { p_business_id: businessId, p_input: {
     choices,
-    // its spam settings in the same transaction: the Phone step is marked saved only with them (owner decision, 4 Dec 2026)
-    ...(fields.spam && typeof fields.spam === "object" && !Array.isArray(fields.spam) ? { spam: cleanSpam(obj(fields.spam), bool) } : {}),
+    ...(part ? { part } : {}),
+    // its spam settings in the same transaction (Connections, or a save with no part: owner decision, 4 Dec 2026)
+    ...(part !== "phone" && fields.spam && typeof fields.spam === "object" && !Array.isArray(fields.spam) ? { spam: cleanSpam(obj(fields.spam), bool) } : {}),
     audit: { phone_mode: text(phone.mode, 40), calendar: text(input.calendar, 20), email: text(input.email, 20), lead_sources: leads },
   } });
   // after the save committed: its transfer and fallback numbers reach the receptionist; a problem is the step's warning
@@ -939,7 +955,8 @@ type AuditContext = { userId: string; ip: string | null; userAgent: string | nul
 export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
-    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action];
+    PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action] ??
+    CLOSURE_PERMISSIONS[action] ?? INDUSTRY_CONTROL_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -955,13 +972,13 @@ export async function writeAudit(admin: SupabaseClient, ctx: AuditContext, entry
     user_agent: ctx.userAgent,
   });
   if (!error) return true;
-  console.error("Audit log write failed", error);
+  console.error("Audit log write failed", errorTag(error));
   const { error: alertError } = await admin.rpc("zella_platform_alert", {
     p_kind: "audit_write_failed", p_title: "An admin action was not recorded in the audit log",
     p_detail: `${entry.action} by admin ${ctx.userId}`, p_severity: "urgent", p_business_id: entry.business_id ?? null,
     p_dedupe_key: entry.action, p_meta: { audit_action: entry.action, entity_type: entry.entity_type ?? null },
   });
-  if (alertError) console.error("Audit failure alert failed", alertError);
+  if (alertError) console.error("Audit failure alert failed", errorTag(alertError));
   return false;
 }
 
@@ -1411,6 +1428,8 @@ async function industriesList(admin: SupabaseClient) {
   const industryData = !missingColumn(dataResult.error) && !missingColumn(defaultsResult.error);
   if (industryData && (dataResult.error ?? defaultsResult.error)) throw dataResult.error ?? defaultsResult.error;
   const dataById = new Map(industryData ? (dataResult.data ?? []).map((d: Json) => [d.id, d]) : []);
+  // launch status, regulated and safety lines (owner, 20 Dec 2026: the Industries page; industry_controls.ts)
+  const extras = await industryExtras(admin);
   const defaultsById = new Map(industryData ? (defaultsResult.data ?? []).map((d: Json) => [d.industry_id, d.automation_defaults]) : []);
 
   return {
@@ -1425,6 +1444,9 @@ async function industriesList(admin: SupabaseClient) {
       configUpdatedAt: configByIndustry.get(industry.id)?.updated_at ?? null,
       modules: modules.filter((m) => m.industry_id === industry.id),
       businessCount: counts.get(industry.id) ?? 0,
+      launchState: extras.get(industry.id)?.launchState ?? null,
+      regulated: extras.get(industry.id)?.regulated ?? null,
+      safetyLineCount: extras.get(industry.id)?.safetyLineCount ?? 0,
     })),
   };
 }
@@ -2692,17 +2714,30 @@ async function continuePlanUrl(businessId: string, cancelAt: string) {
 
 // Sends an event to n8n, which sends the emails. Never throws: a failed email
 // must not undo the admin's action, but the result is reported back.
-async function sendToN8n(event: string, payload: Json) {
+// The payload holds the owner's email, so it is only sent with the shared secret: without N8N_WEBHOOK_SECRET nothing
+// is sent (fails closed) and the event is reported as not sent.
+export async function sendToN8n(event: string, payload: Json) {
   const url = Deno.env.get("N8N_WEBHOOK_URL");
   if (!url) return { sent: false, reason: "Email sending isn't switched on yet." };
 
   const secret = Deno.env.get("N8N_WEBHOOK_SECRET");
+  if (!secret) {
+    console.warn("n8n event not sent: N8N_WEBHOOK_SECRET is not set");
+    return { sent: false, reason: "Email sending isn't fully set up yet." };
+  }
+  // the secret travels in a header, so only over https (an http address would send it unencrypted)
+  let https = false;
+  try { https = new URL(url).protocol === "https:"; } catch { /* not a URL */ }
+  if (!https) {
+    console.warn("n8n event not sent: N8N_WEBHOOK_URL is not an https address");
+    return { sent: false, reason: "Email sending isn't fully set up yet." };
+  }
   try {
     const response = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+        Authorization: `Bearer ${secret}`,
       },
       body: JSON.stringify({ event, sent_at: new Date().toISOString(), ...payload }),
       signal: AbortSignal.timeout(8000),
@@ -2711,7 +2746,7 @@ async function sendToN8n(event: string, payload: Json) {
       ? { sent: true, reason: null }
       : { sent: false, reason: "The email service didn't accept it." };
   } catch (error) {
-    console.error("n8n event failed", event, error);
+    console.error("n8n event failed", event, errorTag(error));   // the event name is a fixed string; never the payload
     return { sent: false, reason: "The email service couldn't be reached." };
   }
 }
@@ -2939,7 +2974,7 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
     });
     if (memberError) {
       // BIZ-02: the email went out but the owner has no seat to accept, so say so and keep it on the invitation
-      console.error("Owner membership insert failed", memberError);
+      console.error("Owner membership insert failed", errorTag(memberError));
       await admin.from("business_invitations").update({ last_error: "The owner's seat couldn't be created." }).eq("id", invitation.id);
       return withBefore({ businessId, email: invitation.email, invitationStatus: "sent", warning: "The invitation was sent, but the owner's seat could not be created. Check the invitation before they sign in.",
         ...(sent.existingAccount ? { existingAccount: true } : {}) }, { status: invitation.status });
@@ -3098,6 +3133,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       {
         global: {
           headers: { Authorization: authorization },
+          fetch: fetchWithTimeout(),
         },
         auth: {
           persistSession: false,
@@ -3118,13 +3154,14 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     // Server-side client, used only after the caller's role is known.
     const adminClient = createClient(supabaseUrl, serverSecretKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: fetchWithTimeout() },
     });
 
     // The caller's platform role (any of the seven), read with the server key: the caller's own database session can't
     // be used for this, because an admin who hasn't finished two step sign in is refused by the database (ACC-34).
     let role: string | null = null;
     try { role = await callerRole(adminClient, user.id); }
-    catch (e) { console.error("Platform admin verification failed", e); return respond({ error: "Could not verify platform admin access" }, 500); }
+    catch (e) { console.error("Platform admin verification failed", errorTag(e)); return respond({ error: "Could not verify platform admin access" }, 500); }
     if (!role) {
       await recordRefusal(adminClient, requestContext(req, user.id), { code: "NOT_ADMIN" });   // ACC-15
       return respond({ error: "Platform admin access required" }, 403);
@@ -3236,7 +3273,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         subscriptionsResult.error;
 
       if (queryError) {
-        console.error("Dashboard data query failed", queryError);
+        console.error("Dashboard data query failed", errorTag(queryError));
         return respond(
           { error: "The businesses didn't load. Try again." },
           500,
@@ -3301,6 +3338,15 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       setup_save_business: () => saveBusiness(fields, save),
       setup_save_owner: () => saveOwner(adminClient, fields, save),
       setup_save_terminology: () => saveTerminology(fields, save),
+      // step 3's texting registration (D-303): its details, checked and saved by the database
+      setup_save_texting: async () => {
+        const businessId = requireId(fields.businessId);
+        // the reads show the tax ID only masked, so a save without a new one keeps the saved one (texting.ts)
+        const r = await save("setup_save_texting", { p_business_id: businessId, p_input: withTaxIdChoice(cleanTexting(obj(fields.texting))) });
+        // who asked is the admin this save ran for (p_actor, which the database records as requested_by), so the screen
+        // never takes it from its own lookup (CodeAnt nitpick on #837)
+        return r?.requestStatus === "waiting_approval" ? { ...r, requestedBy: user.id } : r;
+      },
       setup_save_modules: () => saveModules(adminClient, fields),
       setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),
       setup_save_integrations: () => saveIntegrations(adminClient, fields, save),
@@ -3359,13 +3405,15 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const closures = closureHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const industryControls = industryControlHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, ownerRole);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const enrollmentProof = action === "me_mfa_authorize_add" ? codeEnteredAt(authorization) : null;
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, ownerRole,
       enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? industryControls.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
@@ -3407,13 +3455,15 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         const code = (error as { code?: unknown }).code;
         // a refused add-on is named too (platform.ts ADDON_ERRORS), so the screen can point at it
         const addon = (error as { addon?: unknown }).addon;
-        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}) } : { error: error.message }, error.status);
+        // a refused team member is named by their place in the screen's list (onboarding.ts saveTeam)
+        const member = (error as { member?: unknown }).member;
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}) } : { error: error.message }, error.status);
       }
-      console.error(`Setup action ${action} failed`, error);
+      console.error(`Setup action ${action} failed`, errorTag(error));
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);
     }
   } catch (error) {
-    console.error("Platform dashboard function failed", error);
+    console.error("Platform dashboard function failed", errorTag(error));
     return respond({ error: "That didn't work, and it isn't clear whether anything was saved. Reload the page to check, then try again." }, 500);
   }
 }));

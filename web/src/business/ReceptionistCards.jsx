@@ -6,7 +6,8 @@ import { formatDateTime } from "../ownerFormat";
 import { humanize } from "../copy/labels";
 import { Card, Empty, Facts } from "./shared";
 
-const yesNo = (v) => (v ? "Yes" : "No");
+// a value that couldn't be read (null) is "Not available", never "No" (UX-1)
+const yesNo = (v) => (v === null || v === undefined ? "Not available" : v ? "Yes" : "No");
 
 export function RoutingCard({ routing }) {
   if (!routing) return null;

@@ -31,7 +31,11 @@ err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }; }
+# the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists
+# #678, #725, the key helper and this file as applied (7 Dec 2026): this suite applies the helper and this file itself,
+# and its chains with the contact window and texting sender files, which refuse on top of #678 and #725 until their
+# rebuilds land (D-258). The check on today's production (the full manifest) is at the end
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" --until zella_message_caller_match > /dev/null || { bad "build $1"; return 1; }; }
 chain() { local d=$1; shift; for f in "$@"; do e=$(err "$d" "$f"); [ -z "$e" ] || { echo "$(basename "$f"):$e"; return; }; done; }
 FNS="'public.zella_save_template(uuid,text,text,text,text,text)'::regprocedure, 'public.zella_admin_template_save(uuid,text,text,text)'::regprocedure,
      'public.zella_admin_template_create(text,text,uuid,text,text,text,text)'::regprocedure, 'public.zella_inbox_reply(uuid,text,text)'::regprocedure,
@@ -302,5 +306,12 @@ for st in "contact window|cw|$MSO|b2189a1192db5b1148e99993408e9c6f|57a87a76d5518
   fi
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
+
+# today's production (the full sql/MANIFEST: the key helper and this file applied on 7 Dec 2026): the behavior passes
+V="${DB}_now"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
+if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; then
+  [ "$(behavior "$V")" = "ALL PASSED" ] && ok "on today's production (the full manifest) the behavior passes" || bad "on today's production: $(behavior "$V")"
+else bad "build of today's production"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

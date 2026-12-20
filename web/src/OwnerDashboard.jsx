@@ -12,7 +12,7 @@ import { setupPath, wizardStepFromPath } from "./wizardProgress";
 import { SECTION_GROUPS, sectionLinks, sectionOf, visibleSections } from "./navigation/adminSections";
 import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
-import IndustryConfiguration from "./IndustryConfiguration";
+import IndustriesPage from "./admin/industries/IndustriesPage";
 import UsersAccess from "./UsersAccess";
 import IntegrationsPage from "./IntegrationsPage";
 import SupportTickets from "./SupportTickets";
@@ -23,7 +23,7 @@ import AiPhonePage from "./admin/aiphone/AiPhonePage";
 import { legacyTarget } from "./admin/aiPhone.js";
 import MessagingPage from "./admin/MessagingPage";
 import AutomationsPage from "./admin/AutomationsPage";
-import ModulesPage from "./ModulesPage";
+import ModulesKit from "./admin/industries/ModulesKit";
 import OffersPage from "./OffersPage";
 import VerificationDesk from "./admin/VerificationDesk.jsx";
 import SecurityAbuse from "./SecurityAbuse";
@@ -106,6 +106,10 @@ function readRoute(path) {
   } else if (item.label === "Settings" && second) {
     route.section = second;
     route.sub = third ?? null;
+  } else if (item.label === "Industry configuration" && second && !fourth) {
+    // /industries/<slug> and /industries/<slug>/<tab> (admin/industries/industries.js); an unknown tab opens Overview
+    route.sub = second;
+    route.itemId = third ?? null;
   } else if (item.label === "AI and phone" && second && (!third || UUID_RE.test(third)) && !fourth) {
     route.sub = second;
     route.itemId = third ?? null;
@@ -385,7 +389,7 @@ export default function OwnerDashboard({ onSignOut }) {
       />
     ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
       : label === "Platform operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
-        : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
+        : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
   );
   const sheetRow = bizSheet ? businessList.list?.rows?.find((r) => r.id === bizSheet) : null;
@@ -479,7 +483,12 @@ export default function OwnerDashboard({ onSignOut }) {
           <div className="owner-breadcrumb">
             <span>Platform</span>
             <span>/</span>
-            <strong>{activePage ? (currentItem?.title ?? activePage) : "Page not found"}</strong>
+            {/* a new business being made (approved mock-up): Platform / Businesses / Create a business */}
+            {wizard && !wizard.businessId ? <>
+              <span>Businesses</span>
+              <span>/</span>
+              <strong>Create a business</strong>
+            </> : <strong>{activePage ? (currentItem?.title ?? activePage) : "Page not found"}</strong>}
           </div>
 
           <div className="owner-top-actions">
@@ -595,15 +604,16 @@ export default function OwnerDashboard({ onSignOut }) {
               links={overviewLinks}
             />
           ) : activePage === "Verification" ? (
-            <VerificationDesk onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
+            <VerificationDesk onOpenBusiness={setDetailId} />
           ) : activePage === "Security & abuse" ? (
             <SecurityAbuse permissions={me?.permissions ?? []} onOpenBusiness={setDetailId} />
           ) : activePage === "Audit logs" ? (
             <AuditLogs onOpenBusiness={setDetailId} />
           ) : activePage === "Industry configuration" ? (
-            <IndustryConfiguration />
+            <IndustriesPage sub={sub} itemId={itemId}
+              onOpenIndustryBusinesses={allowed(navItem("Businesses")) ? (id) => openList({ industryId: id }) : null} />
           ) : activePage === "Modules & features" ? (
-            <ModulesPage onNavigate={goTo} />
+            <ModulesKit />
           ) : activePage === "Users & access" ? (
             <UsersAccess />
           ) : activePage === "Integrations" ? (

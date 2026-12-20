@@ -71,6 +71,11 @@
   padding: 6px 11px;
   font-size: 12px;
 }
+/* on a touch screen a small button is still the touch size (UX-19), as the kit's buttons are. The class is doubled so
+   this outweighs any one class rule that comes later, such as .owner-secondary-button's 39px (CodeAnt on #823). */
+@media (pointer: coarse) {
+  .op-small.op-small { min-height: var(--zella-tap-min); }
+}
 
 /* Pills */
 .op-pill {
@@ -980,8 +985,8 @@
 
 /* Verification queue */
 .vq-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
-.vq-stat { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-surface); text-align: left; font: inherit; cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-.vq-stat:hover, .vq-stat.active { border-color: var(--color-primary); box-shadow: 0 6px 18px rgba(60, 40, 20, 0.07); }
+/* plain figures (Security and abuse): no pointer or hover, nothing here is clickable (CodeAnt on #807) */
+.vq-stat { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-surface); text-align: left; font: inherit; }
 .vq-stat > span:last-child { display: flex; flex-direction: column; }
 .vq-stat strong { font-size: 22px; line-height: 1.1; }
 .vq-stat small { color: var(--text-secondary); font-size: 12px; }
@@ -989,10 +994,8 @@
 .vq-stat-icon.warning { background: var(--status-warning-bg); color: var(--status-warning); }
 .vq-stat-icon.success { background: var(--status-success-bg); color: var(--status-success); }
 .vq-stat-icon.danger { background: var(--status-danger-bg); color: var(--status-danger); }
-.vq-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .vq-link { padding: 0; border: 0; background: none; color: var(--text-primary); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
 .vq-link:hover { color: var(--color-primary); text-decoration: underline; }
-.vq-note { margin-top: 4px; font-size: 12px; }
 .vq-notice { padding: 10px 14px; border: 1px solid var(--status-success); border-radius: var(--radius-md); background: var(--status-success-bg); color: var(--text-primary); font-size: 13px; }
 
 /* Industry records editor */
@@ -1182,12 +1185,9 @@
 .ao-panel > .owner-table-wrap + * { margin-top: 12px; }
 @media (max-width: 860px) { .ao-panel > :not(.owner-panel-heading):not(.owner-table-wrap) { margin-left: 14px; margin-right: 14px; } }
 
-/* Batch 2: last-updated time, stale-data warning, verify confirmation */
+/* Batch 2: last-updated time and stale-data warning (the old Verification screen's confirm list went with it) */
 .op-updated { font-size: 12px; align-self: center; white-space: nowrap; }
 .op-stale > span { font-weight: 600; }
-.vq-confirm-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 4px 0 12px; font-size: 13px; }
-.vq-confirm-facts dt { color: var(--text-muted); }
-.vq-confirm-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 
 /* Admin > Messaging > Emails to businesses: list of emails and a preview */
 .be-layout { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 18px; align-items: start; }
@@ -1286,20 +1286,8 @@
   background: var(--zella-primary); color: var(--zella-on-primary);
   font-size: 20px; font-weight: 600; letter-spacing: 0.02em;
 }
-.bd-vitals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 0; }
-.bd-vital { margin: 0; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface-alt); min-width: 0; }
-.bd-vital dt { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 6px; }
-.bd-vital dd { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.bd-vital strong { font-size: 18px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bd-vital-note { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
-.bd-vital--warning { border-color: var(--status-warning-bg); }
-.bd-vital--warning dt::after { content: ", needs action"; color: var(--status-warning); }
-.bd-vital-bar { display: block; height: 6px; border-radius: 999px; background: var(--border-subtle); overflow: hidden; }
-.bd-vital-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--status-success); }
-@media (max-width: 1200px) { .bd-vitals { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
   .bd-hero { padding: 16px; }
-  .bd-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bd-badge { width: 44px; height: 44px; font-size: 16px; border-radius: 12px; }
 }
 

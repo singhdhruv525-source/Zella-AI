@@ -65,6 +65,13 @@ export function readList(data) {
   };
 }
 
+// The Industry filter's choices: every industry with businesses (canceled ones counted, the count the filter returns)
+// and the chosen one always. The fallback reads (businesses_list, which sends the active industries and those in use, and
+// the older dashboard_data) send no count, so an industry without one always stays.
+export function filterIndustries(industries, chosen) {
+  return (industries ?? []).filter((i) => i.id === chosen || !Number.isInteger(i.businesses) || i.businesses > 0);
+}
+
 // The fallback: dashboard_data's unpaged list, shaped like businesses_list rows and filtered, sorted and paged here.
 // Plans, problems and last calls are unknown (undefined), so they read "Not available", never "none".
 export function legacyList(data, search, f, page) {
@@ -214,6 +221,11 @@ export function planCell(plan, subscription) {
   return { label: planLabel(plan), note: interval, sub };
 }
 
+// The line under the plan: its billing interval and the subscription's state, in words ("Monthly, Active"), or "".
+export function planDetail(cell) {
+  return [cell?.note, cell?.sub].filter(Boolean).join(", ");
+}
+
 export const lastCallTitle = (at) => (at ? formatDateTime(at) : undefined);
 
 // Problems: a count with the first one's title. null or undefined means they couldn't be looked up.
@@ -240,7 +252,9 @@ export function ownerCell(owner) {
 // for a draft. Setup buttons need businesses.manage (the server checks again); a canceled business has none.
 export function rowActions(row, canManage) {
   const finished = row.setupDone ?? setupDone(row.onboarding_status);
-  const setup = canManage && row.stage !== "cancelled" ? (finished ? "Edit setup" : "Continue setup") : null;
+  // a suspended business's setup can't be finished (the server refuses it), so it offers no Continue setup
+  const blocked = row.stage === "cancelled" || (row.stage === "suspended" && !finished);
+  const setup = canManage && !blocked ? (finished ? "Edit setup" : "Continue setup") : null;
   return { main: setup && !finished ? "setup" : "view", setup };
 }
 

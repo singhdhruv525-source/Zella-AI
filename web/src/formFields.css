@@ -121,3 +121,7 @@
 
 @media (prefers-reduced-motion: reduce) { .ff-rules li { transition: none; } }
 @media (max-width: 480px) { .ff-country { min-width: 96px; } }
+/* one country only (usOnly): the code is shown, not picked, so no arrow */
+.ff-country.is-fixed { min-width: 0; background: var(--ff-surface-muted, var(--ff-surface)); }
+.ff-country.is-fixed .ff-country-shown { padding-right: 12px; }
+.ff-country.is-fixed .ff-country-shown::after { display: none; }
