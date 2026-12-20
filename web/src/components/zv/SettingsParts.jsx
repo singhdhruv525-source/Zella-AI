@@ -22,8 +22,10 @@ export function PanelCard({ id, title, sub, children }) {
 
 // The load's states (useAsync): loading, and a failed read as an error with Try again that never shows the server's own
 // text (UX-10, SEC-14); then the panel itself.
+// A reread that fails after the panel loaded keeps the editor, and its unsaved changes, on screen with a stale notice;
+// the editor keeps one place in the tree, so it is never remounted (CodeAnt on pull request 816)
 export function PanelLoad({ state, title, what, children }) {
-  if (state.error) {
+  if (state.error && !state.data) {
     return (
       <PanelCard title={title}>
         <StateView state="error" title={`${what} didn't load`} detail="Nothing was changed. Try again." onRetry={state.reload} retrying={state.loading} />
@@ -31,7 +33,7 @@ export function PanelLoad({ state, title, what, children }) {
     );
   }
   if (state.loading && !state.data) return <PanelCard title={title}><StateView state="loading" rows={2} /></PanelCard>;
-  return children(state.data);
+  return <>{state.error ? <StateView state="stale" detail={`${what} didn't refresh. What you see is from before; nothing was changed.`} onRetry={state.reload} retrying={state.loading} /> : null}{children(state.data)}</>;
 }
 
 const NOTE = {

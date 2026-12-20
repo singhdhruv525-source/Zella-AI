@@ -94,7 +94,7 @@ test("the pager says what is shown; a list that shrank under a later page keeps 
 
 // ---------------------------------------------------------------- tab counts
 test("tab counts only from what business_detail sent: calls, members and open tickets of a complete list", () => {
-  assert.deepEqual(tabCounts({ callCount: 128, members: [{}, {}, {}], tickets: [{ status: "open" }, { status: "closed" }] }), { calls: 128, people: 3, support: 1 });
+  assert.deepEqual(tabCounts({ callCount: 128, members: [{}, {}, {}], tickets: [{ status: "open" }, { status: "closed" }] }), { calls: 128, people: 3, activity: 1 });
   assert.deepEqual(tabCounts({ callCount: 0, members: [], tickets: [] }), { calls: 0 });
   // the newest 10 tickets may not be all: no count; a count that wasn't sent: left out
   assert.deepEqual(tabCounts({ tickets: Array.from({ length: 10 }, () => ({ status: "open" })) }), {});
@@ -102,15 +102,16 @@ test("tab counts only from what business_detail sent: calls, members and open ti
   assert.deepEqual(tabCounts({ callCount: "12" }), {});
   assert.equal(countWords("calls", 1280), "1,280 in all");
   assert.equal(countWords("people", 1), "1 member");
-  assert.equal(countWords("support", 2), "2 open");
+  assert.equal(countWords("activity", 2), "2 open tickets");
+  assert.equal(countWords("activity", 1), "1 open ticket");
 });
 
 test("the tab row carries a count only where one was sent, in the tab's accessible name too", () => {
   const tabs = DETAIL_TABS.filter((t) => t.slug !== "locations");
-  const row = tabRow(tabs, { people: "No owner" }, {}, { calls: 128, people: 3, support: 1 });
+  const row = tabRow(tabs, { people: "No owner" }, {}, { calls: 128, people: 3, activity: 1 });
   assert.deepEqual(row.find((t) => t.slug === "calls"), { slug: "calls", label: "Calls", hint: undefined, name: "Calls, 128 in all", dot: null, count: "128" });
   assert.deepEqual(row.find((t) => t.slug === "people"), { slug: "people", label: "People", hint: "No owner", name: "People, 3 members, No owner", dot: "warning", count: "3" });
-  assert.equal(row.find((t) => t.slug === "support").name, "Support, 1 open");
+  assert.equal(row.find((t) => t.slug === "activity").name, "Activity and support, 1 open ticket");
   assert.ok(!("count" in row.find((t) => t.slug === "billing")));
   // the page passes the counts from business_detail, and the header draws them as a plain small number (the
   // owner-approved mock-up; compare/differences.md 13 Dec 2026)
@@ -279,7 +280,7 @@ test("AI receptionist tab: the kit's Settings layout, Edit in setup on each card
   assert.match(tab, /<StatusBadge key="status" tone=\{r\.status === "active" \? "success" : "neutral"\}>\{r\.status === "active" \? "Live" : r\.status === "missing" \? "Not set up" : "Off, not connected"\}<\/StatusBadge>/);
   // the language and voice panels stay the Settings panels they are (shared with the business's Settings)
   assert.match(tab, /<LanguagesCard businessId=\{businessId\} onSaved=\{\(\) => setLanguagesSaved\(\(n\) => n \+ 1\)\} \/>/);
-  assert.match(tab, /<VoicePanel key=\{languagesSaved\} businessId=\{businessId\} \/>/);
+  assert.match(tab, /<VoicePanel reload=\{languagesSaved\} businessId=\{businessId\} \/>/);
   const cards = src("business/ReceptionistCards.jsx");
   assert.match(cards, /<Section id="bd-rc-routing"/);
   assert.match(cards, /<Section id="bd-rc-callers"/);
@@ -393,10 +394,10 @@ test("Billing tab: every section and read kept, in kit cards; Needs attention, t
   assert.match(tab, /const q = "\(max-width: 640px\)";/);
   assert.match(tab, /collapsible && narrow/);   // the Part fold stays for phones
   assert.match(tab, /<details /);
-  // plan names from the one list, never written here; Change plan opens the setup step as before
+  // plan names from the one list, never written here; no admin plan change here (owner, 20 Dec 2026, D-290)
   assert.match(tab, /tierLabel\(plan\.tier\)/);
   assert.doesNotMatch(tab, /charAt\(0\)\.toUpperCase\(\)/);
-  assert.match(tab, /edit\("plan", hasPlan \? "Change plan" : "Choose a plan", true\)/);
+  assert.match(tab, /\{hasPlan \? "Chosen in setup\." : "Chosen in setup, before go live\."\} Once the owner pays, only the owner changes it, in their CRM or by phone\./);
   // before live: the band says nothing is charged yet (no second strip)
   assert.match(tab, /Nothing is charged until the business goes live and payments are switched on\./);
   // a failed part says what failed, that nothing changed, with Try again; never the server's text
@@ -650,7 +651,7 @@ test("Calls and Support rows open a kit Sheet with focus trap, Escape, loading, 
   const sup = src("business/SupportTab.jsx");
   assert.match(sup, /<Sheet open=\{Boolean\(picked\)\} onOpenChange=\{\(o\) => \{ if \(!o\) close\(\); \}\}>/);
   assert.match(sup, /requestAnimationFrame\(\(\) => el\?\.isConnected && el\.focus\(\)\)/);
-  assert.match(sup, /callOwnerFunction\("tickets_list", \{ businessId \}\)/);
+  assert.match(sup, /callOwnerFunction\("tickets_list", \{ businessId, ticketId \}\)/);
   assert.match(sup, /can\?\.\("support\.manage"\)/);
   assert.match(sup, /<BodyState state="error" title="The conversation didn't load"/);
   assert.match(sup, /No replies yet\./);
@@ -835,9 +836,9 @@ test("Billing density: one band, three number cards, attention only when needed,
   assert.doesNotMatch(tab, /<ToDo /);
   assert.doesNotMatch(tab, /<Notice tone="info" icon="power_settings_new">/);
   assert.match(tab, /Payments are off, so approvals are recorded as dry runs\./);
-  // no plan yet: the band says so, with Choose a plan, which opens the setup's plan step
+  // no plan yet: the band says so; the plan is chosen in setup, never from this tab (owner, 20 Dec 2026, D-290)
   assert.match(tab, /hasPlan \? s\.word : "No plan yet"/);
-  assert.match(tab, /onOpenSetup\?\.\(businessId, "plan"\)/);
+  assert.doesNotMatch(tab, /onOpenSetup/);
   // the number cards: Next bill, AI minutes and Texts; Owed now only when something is owed
   assert.match(tab, /<StatCard label="AI minutes this period"/);
   assert.match(tab, /<StatCard label="Texts this period"/);
@@ -1141,7 +1142,8 @@ test("Latest activity: the system records note speaks of the latest records only
 
 test("Billing and Overview: no setup shortcut for a suspended business that isn't set up (CodeAnt on #816)", () => {
   const bill = src("business/BillingTab.jsx"), ov = src("business/OverviewTab.jsx");
-  assert.match(bill, /choosePlan=\{canManage && !isCancelled && !\(b \?\? data\?\.business\)\?\.suspended_at && !setupDone \?/);
+  // Billing has no setup shortcut at all since 20 Dec 2026 (D-290), so none for a suspended business either
+  assert.doesNotMatch(bill, /choosePlan|onOpenSetup/);
   assert.match(ov, /\?\? \(canManage && !isCancelled && !b\?\.suspended_at && !isSetupDone\(b\.onboarding_status\)\n/);
 });
 
@@ -1340,4 +1342,53 @@ test("CodeAnt on #816: the two reason fields on the add ons card have their own 
   assert.match(c, /id="po-bao-replace-reason"/);
   assert.match(c, /<label htmlFor="po-bao-confirm-reason"[^>]*>[^<]*<span[^>]*>What the business asked for<\/span>/);
   assert.match(c, /id="po-bao-confirm-reason"/);
+});
+
+test("CodeAnt on #816: a language save reloads the voice list without remounting it, so an unsaved voice choice stays", () => {
+  const tab = src("business/ReceptionistTab.jsx");
+  assert.doesNotMatch(tab, /<VoicePanel key=/);
+  assert.match(tab, /<VoicePanel reload=\{languagesSaved\} businessId=\{businessId\} \/>/);
+  const v = src("settings/VoicePanel.jsx");
+  assert.match(v, /export function VoicePanel\(\{ businessId, reload = 0 \}\)/);
+  // the list is read again in place (useAsync keeps the data while loading, so the editor stays mounted)
+  assert.match(v, /useEffect\(\(\) => \{ if \(asked\.current !== reload\) \{ asked\.current = reload; refetch\(\); \} \}, \[reload, refetch\]\);/);
+  assert.doesNotMatch(v, /<Editor key=/);
+  // a saved voice the server changed (a language save can clear an unfit one) becomes the baseline; a choice not yet
+  // saved stays, still unsaved, so the leave warning still guards it (UX-5)
+  assert.match(v, /form\.rebase\(\{ voice: savedVoice \}\);\s*if \(typed !== savedVoice\) form\.setValues\(\{ voice: typed \}\);/);
+});
+
+test("CodeAnt on #816: Close a location clears the shared reason once Make it main or a team save succeeds", () => {
+  const c = src("business/LocationClose.jsx");
+  assert.match(c, /async function act\(fn, text, after\) \{/);
+  assert.match(c, /const r = await fn\(\); after\?\.\(\);/);
+  assert.match(c, /api\.makeMain\(newMain, reason\.trim\(\)\), `[^`]*is now the main location\.`, \(\) => setReason\(""\)\)/);
+  assert.match(c, /saved\+\+; \}\s*setReason\(""\); setSaid\("Their locations are changed\."\);/);
+});
+
+// CodeAnt on #816 (4906486826): the Activity summary never shows contact details. The owner's rule: no customer phone
+// numbers on the admin dashboard. A contact field says only that it changed, and a value that looks like a phone number
+// or an email is never printed, whatever its field
+test("activity lines never print a phone number or an email", () => {
+  const lines = activityLines({ phone: "+15125550100", email: "a@b.test", name: "Old" },
+    { phone: "+15125550199", email: "c@d.test", name: "New" });
+  const text = lines.join(" | ");
+  assert.doesNotMatch(text, /555|@/);
+  assert.ok(lines.includes("Phone: changed"), text);
+  assert.ok(lines.includes("Email: changed"), text);
+  assert.ok(lines.includes("Name: Old → New"), text);
+  const other = activityLines(null, { note: "call me on (512) 555-0100", forward_to: "+1 512 555 0100" }).join(" | ");
+  assert.doesNotMatch(other, /555/);
+});
+test("activity lines still show dates and plain numbers: only phone-like values are hidden", () => {
+  const lines = activityLines({ starts_on: "2026-12-01", seats: "12" }, { starts_on: "2026-12-16T09:00:00Z", seats: "15" });
+  assert.ok(lines.some((l) => l.startsWith("Starts on:") && l.includes("2026-12-16")), lines.join(" | "));
+  assert.ok(lines.includes("Seats: 12 → 15"), lines.join(" | "));
+});
+
+// CodeAnt on #816 (4906374085): opening a ticket reads that ticket only (tickets_list with ticketId), never up to 500
+test("the ticket panel reads its own ticket only", () => {
+  const tab = src("business/SupportTab.jsx");
+  assert.match(tab, /callOwnerFunction\("tickets_list", \{ businessId, ticketId \}\)/);
+  assert.match(tab, /\[businessId, ticketId\]\)/);
 });

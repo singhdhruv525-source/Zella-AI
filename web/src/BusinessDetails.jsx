@@ -24,7 +24,6 @@ import AutomationsTab from "./business/AutomationsTab";
 import CallsTab from "./business/CallsTab";
 import ActivityTab from "./business/ActivityTab";
 import BillingTab from "./business/BillingTab";
-import SupportTab from "./business/SupportTab";
 import LocationsTab from "./business/LocationsTab";
 import LocationClose from "./business/LocationClose";
 import { useLocations } from "./business/locationsApi";
@@ -35,7 +34,7 @@ import { Alert, BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
 import { inviteEmailsLive as switchOf, ownerResendBody, ownerResendNext } from "./copy/inviteOutcome";
 
 const TAB_COMPONENTS = {
-  overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
+  overview: OverviewTab, billing: BillingTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
   phone: PhoneTab, automations: AutomationsTab, calls: CallsTab, activity: ActivityTab, locations: LocationsTab,
 };
 
@@ -251,8 +250,10 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   // open on Locations while it is not known whether it applies (loading, or a first read that failed: shown with Try
   // again); only a read that answers removes it
   const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && ["loading", "error"].includes(locs.status));
-  const tabs = DETAIL_TABS.filter((t) => (t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true))
-    && (t.slug !== "locations" || locationsShown));
+  const activityAllowed = can("audit.view") && data.activityAllowed === true;
+  // Activity and support always shows: its support tickets are for every admin who can open the business, its changes
+  // and support access only with audit.view (owner, 20 Dec 2026)
+  const tabs = DETAIL_TABS.filter((t) => t.slug !== "locations" || locationsShown);
   // what each section is missing (shown beside its tab)
   const hints = sectionHints(data);
   const locHint = railHint(locs.allowance, locs.list?.items);
@@ -299,7 +300,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     locNotice, setLocNotice, inviteEmailsLive, switchOwner: switchRead.data?.approver === true,
     emailsOffOpen, setEmailsOffOpen, checks, phase: view.phase,
     // Latest activity on the Overview shows exactly when the Activity tab does (BIZ-04)
-    activityShown: tabs.some((t) => t.slug === "activity"),
+    activityShown: activityAllowed,
   };
   const refresh = () => { load(); locs.reload(); billRead.reload(); switchRead.reload?.(); };
   // the header's "more" menu: Refresh, then the Manage items (businesses.lifecycle), each through its confirm dialog

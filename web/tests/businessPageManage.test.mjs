@@ -8,10 +8,16 @@ import { WIZARD_STEPS, setupPath, wizardStepFromPath } from "../src/wizardProgre
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
-test("Billing and Support are tabs, right after Overview", () => {
-  assert.deepEqual(DETAIL_TABS.slice(0, 3).map((t) => t.slug), ["overview", "billing", "support"]);
+test("Billing is a tab right after Overview; Support tickets are inside Activity and support (owner, 20 Dec 2026)", () => {
+  assert.deepEqual(DETAIL_TABS.slice(0, 2).map((t) => t.slug), ["overview", "billing"]);
+  assert.ok(!DETAIL_TABS.some((t) => t.slug === "support"));
+  assert.equal(DETAIL_TABS.find((t) => t.slug === "activity").label, "Activity and support");
   const page = src("BusinessDetails.jsx");
-  assert.match(page, /billing: BillingTab, support: SupportTab/);
+  assert.match(page, /billing: BillingTab, configuration:/);
+  assert.doesNotMatch(page, /SupportTab/);
+  // the tickets render inside Activity and support for every admin who can open the business
+  const act = src("business/ActivityTab.jsx");
+  assert.match(act, /\{activityShown && <ActivityPart data=\{props\.data\} \/>\}\s*<SupportTab \{\.\.\.props\} \/>/);
 });
 
 test("a setup address can name a step; anything else opens where setup resumes", () => {
@@ -46,14 +52,14 @@ test("Edit buttons: only with businesses.manage, once setup is finished, never o
   assert.match(page, /onOpenSetup\(b\.id, setupStep\)/);   // the live confirm keeps the step
   // every step an Edit button names is a real wizard step
   const keys = new Set(WIZARD_STEPS.map((s) => s.key));
-  for (const f of ["business/OverviewTab.jsx", "business/BillingTab.jsx", "business/ReceptionistTab.jsx", "business/PhoneTab.jsx", "business/ConfigurationTab.jsx"]) {
+  for (const f of ["business/OverviewTab.jsx", "business/ReceptionistTab.jsx", "business/PhoneTab.jsx", "business/ConfigurationTab.jsx"]) {
     // the AI receptionist tab names its step as editButton's second argument (a live business edits there instead)
     const steps = [...src(f).matchAll(/edit\("([a-z]+)"/g), ...src(f).matchAll(/editButton\("[a-z]+", "([a-z]+)"\)/g)].map((m) => m[1]);
     assert.ok(steps.length > 0, f);
     for (const s of steps) assert.ok(keys.has(s), `${f}: ${s}`);
   }
-  // the kit's outline button (owner-approved mock-up, 13 Dec 2026); "Choose a plan" while none is saved, the same step
-  assert.match(src("business/BillingTab.jsx"), /edit\("plan", hasPlan \? "Change plan" : "Choose a plan", true\)/);
+  // owner, 20 Dec 2026 (D-290): Billing offers no admin plan change; the plan is chosen in setup
+  assert.doesNotMatch(src("business/BillingTab.jsx"), /"Change plan"|"Choose a plan"|edit\("plan"/);
 });
 
 test("Manage menu: lifecycle actions in the header, only with businesses.lifecycle, through the same confirm dialogs", () => {

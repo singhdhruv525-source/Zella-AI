@@ -2,7 +2,8 @@
 // and KitBusinessSetupTabs.jsx): a section menu on the left, then what the AI receptionist says and does, read here and
 // changed in setup (Edit in setup opens the step; a live business confirms first). Before live a strip says what the
 // server's go live checks still want here, and a missing value is a "Not set" badge. Languages are set here by the
-// Zella Voice team (LanguagesCard); the voice list follows them, so it reloads after a language save. The page shell
+// Zella Voice team (LanguagesCard); the voice list follows them, so it is read again after a language save, in place:
+// a voice chosen but not saved yet stays, with its leave warning. The page shell
 // passes what it worked out from business_detail. The AI model card (ModelCard) is the business's own model, chosen by a
 // Zella Voice owner (owner, 14 Dec 2026, D-295); it sits in Details with the languages and voice.
 import { useEffect, useRef, useState } from "react";
@@ -154,7 +155,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
             <RoutingCard routing={data?.routing} />
             <CallersGetCard deliveries={data?.deliveries} />
             <div id="bd-rc-languages" className="tw:min-w-0"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>
-            <div id="bd-rc-voice" className="tw:min-w-0"><VoicePanel key={languagesSaved} businessId={businessId} /></div>
+            <div id="bd-rc-voice" className="tw:min-w-0"><VoicePanel reload={languagesSaved} businessId={businessId} /></div>
             {/* the AI model card keeps the settings look it shares with Create a business, step 4 (zs) */}
             <div id="bd-rc-model" className="zs ao-embed tw:min-w-0"><ModelCard businessId={businessId} /></div>
           </Details>

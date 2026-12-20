@@ -102,9 +102,10 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   }
   const word = l.name;
   // text: words for the toast, or a function of what the server answered
-  async function act(fn, text) {
+  // after: what to do once it went through (Make it main clears the shared reason, so it never pre-fills the Close reason)
+  async function act(fn, text, after) {
     setBusy(true); setErr("");
-    try { const r = await fn(); setSaid(typeof text === "function" ? text(r) : text); await locs.reload(); }
+    try { const r = await fn(); after?.(); setSaid(typeof text === "function" ? text(r) : text); await locs.reload(); }
     // clashes that changed since the preview: nothing moved, and the preview is read again (its choice starts unticked)
     // a lost reply (PR #184): it may have gone through, so the list and the preview are read again
     catch (e) { setErr(errorWords(e.code, terms)); if (e.code === "CLASHES_CHANGED") setPvTry((t) => t + 1); if (outcomeUnknown(e.code)) { setPvTry((t) => t + 1); locs.reload(); } }
@@ -146,7 +147,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
     let saved = 0;
     try {
       for (const m of onlyHere) { const dest = moveTo[m.member_id] ?? others[0]?.id; await api.memberSet(m.member_id, dest === "all" ? [] : [dest], reason.trim()); saved++; }
-      setSaid("Their locations are changed."); await locs.reload();
+      setReason(""); setSaid("Their locations are changed."); await locs.reload();
     } catch (e) {
       const why = errorWords(e.code, terms);
       setErr(saved ? `Saved for ${saved} of ${onlyHere.length} team members, then this stopped: ${why.replace(/ Nothing was changed\.$/, " The rest weren't saved.")} The list below shows what is saved now.` : why);
@@ -171,7 +172,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
           {others.filter((o) => stateOf(o) === "live").map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Pick>
       {newMain && <><Reason value={reason} onChange={setReason} />
         <div><Button type="button" variant="outline" disabled={busy || !canManage || reason.trim().length < 3}
-          onClick={() => act(() => api.makeMain(newMain, reason.trim()), `${others.find((o) => o.id === newMain)?.name} is now the main location.`)}>Make it main</Button></div></>}
+          onClick={() => act(() => api.makeMain(newMain, reason.trim()), `${others.find((o) => o.id === newMain)?.name} is now the main location.`, () => setReason(""))}>Make it main</Button></div></>}
     </>}
     {open.length === 1 && <Notice tone="danger" icon="block">A business always has one location. To stop the business, use Manage on the business.</Notice>}
   </>;

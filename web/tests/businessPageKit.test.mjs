@@ -138,14 +138,16 @@ test("Edit setup: the primary button only while setting up, outline once live; t
 test("the tab row: one row in the sections' order, the hint in the name, a dot in the hint's tone", () => {
   const tabs = DETAIL_TABS.filter((t) => t.slug !== "locations");
   const row = tabRow(tabs, { people: "No owner", phone: "No number", billing: "Not available" }, { billing: "quiet" });
-  assert.deepEqual(row.map((t) => t.slug), ["overview", "calls", "automations", "activity", "receptionist", "phone", "people", "configuration", "billing", "support"]);
+  assert.deepEqual(row.map((t) => t.slug), ["overview", "calls", "automations", "activity", "receptionist", "phone", "people", "configuration", "billing"]);
   const people = row.find((t) => t.slug === "people");
   assert.deepEqual(people, { slug: "people", label: "People", hint: "No owner", name: "People, No owner", dot: "warning" });
   assert.equal(row.find((t) => t.slug === "billing").dot, "quiet");
   assert.deepEqual(row.find((t) => t.slug === "calls"), { slug: "calls", label: "Calls", hint: undefined, name: undefined, dot: null });
   assert.equal(tabRow(tabs, { billing: "Payment failed" }, { billing: "danger" }).find((t) => t.slug === "billing").dot, "danger");
-  // no group names any more
+  // no group names any more; a divider before the first tab of Set up and of Money (owner-approved mock-up, 20 Dec 2026)
   assert.ok(row.every((t) => !("group" in t)));
+  assert.deepEqual(row.filter((t) => t.divider).map((t) => t.slug), ["receptionist", "billing"]);
+  assert.match(src("business/BusinessHeader.jsx"), /\{t\.divider && <span aria-hidden="true" className="[^"]*tw:w-px[^"]*" \/>\}/);
 });
 
 // ---------------------------------------------------------------- Ready to go live
@@ -264,7 +266,9 @@ test("the Overview: the setup layout leads with Ready to go live, the live one w
   assert.match(ov, /\{live \? <><HealthCard data=\{data\} phase=\{phase\} \/><PlanUsageCard data=\{data\} onBilling=\{\(\) => setTab\("billing"\)\} \/><\/> : <ReadyCard data=\{data\} checks=\{checks\} \/>\}/);
   assert.match(ov, /\{live && <RecentCallsCard businessId=\{businessId\} reloadWith=\{data\} onAll=\{\(\) => setTab\("calls"\)\} \/>\}/);
   assert.match(ov, /\{activityShown && <ActivityCard rows=\{data\.activity\} onAll=\{\(\) => setTab\("activity"\)\} \/>\}/);
-  assert.match(src("BusinessDetails.jsx"), /activityShown: tabs\.some\(\(t\) => t\.slug === "activity"\),/);
+  // the Overview's latest activity shows exactly when the activity part of Activity and support does (BIZ-04)
+  assert.match(src("BusinessDetails.jsx"), /const activityAllowed = can\("audit\.view"\) && data\.activityAllowed === true;/);
+  assert.match(src("BusinessDetails.jsx"), /activityShown: activityAllowed,/);
   assert.match(ov, /tw:lg:grid-cols-\[minmax\(0,1fr\)_minmax\(0,2fr\)\]/);
 });
 

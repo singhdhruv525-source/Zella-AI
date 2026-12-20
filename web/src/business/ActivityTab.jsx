@@ -1,4 +1,6 @@
-// One business's page, Activity tab, in the kit's layout (owner-approved mock-ups KitBusinessTabs.jsx and
+// One business's page, Activity and support tab (owner, 20 Dec 2026: Support tickets joined Activity). The support
+// tickets (SupportTab.jsx, its table and ticket panel) show to every admin who can open the business; the changes and
+// Support access only to admins with audit.view, as before. Activity part, in the kit's layout (owner-approved mock-ups KitBusinessTabs.jsx and
 // KitBusinessSetupTabs.jsx): admin and system changes as a timeline, each with what changed in plain words (BIZ-17), the
 // total (BIZ-30), and, beside it, who opened the business or revealed its contacts (Support access, BIZ-22). The
 // server sends this only to admins with audit.view; the tab is hidden for anyone else. Density (compare/differences.md,
@@ -11,6 +13,7 @@ import { formatDateTime, timeAgo } from "../ownerFormat";
 import { Button } from "@/components/ui/button";
 import { BodyState, EmptyBlock, Section, Timeline } from "./kit";
 import { activityLines, isSystemRecord } from "./sectionKit.js";
+import SupportTab from "./SupportTab";
 
 const SHOWN = 4;
 
@@ -23,7 +26,18 @@ const item = (log) => ({
   lines: activityLines(log.old_data, log.new_data),
 });
 
-export default function ActivityTab({ data }) {
+// activityShown: this admin has audit.view and the server sent the activity (BusinessDetails.jsx, fails closed)
+export default function ActivityTab(props) {
+  const { activityShown } = props;
+  return (
+    <div className="tw:flex tw:flex-col tw:gap-4">
+      {activityShown && <ActivityPart data={props.data} />}
+      <SupportTab {...props} />
+    </div>
+  );
+}
+
+function ActivityPart({ data }) {
   const [all, setAll] = useState(false);
   const [system, setSystem] = useState(false);
   const total = typeof data.activityCount === "number" ? data.activityCount : null;

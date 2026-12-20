@@ -3,11 +3,11 @@
 // Answering, assigning and notes happen on the Support page. Before and after go live it is the same list; with no
 // tickets it says what will appear here (UX-11). A row opens the ticket in a side panel (the kit's Sheet; owner, 13 Dec
 // 2026): its facts from business_detail, and the conversation the business sees from the Support page's own read
-// (tickets_list for this business; support.manage, as the Support page), with Go to Support to reply there.
+// (tickets_list for this one ticket; support.manage, as the Support page), with Go to Support to reply there.
 
 // The conversation of one ticket, from the Support page's read, only for admins who can manage support
 function Conversation({ businessId, ticketId }) {
-  const r = useLoad(async () => readTickets(await callOwnerFunction("tickets_list", { businessId })), [businessId]);
+  const r = useLoad(async () => readTickets(await callOwnerFunction("tickets_list", { businessId, ticketId })), [businessId, ticketId]);
   if (r.loading && !r.data) return <BodyState state="loading" rows={3} />;
   if (r.error || !r.data) return <BodyState state="error" title="The conversation didn't load" detail="Nothing was changed. Try again, or open it in Support." onRetry={r.reload} retrying={r.loading} />;
   if (r.data.conversations !== true) return <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Conversations with businesses aren't switched on yet. Ask the Zella Voice team.</p>;

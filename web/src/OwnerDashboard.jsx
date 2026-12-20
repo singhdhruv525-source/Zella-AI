@@ -7,12 +7,12 @@ import "./OwnerDashboard.css";
 import CreateBusinessWizard, { callOwnerFunction } from "./CreateBusinessWizard";
 import OwnerOverview from "./OwnerOverview";
 import BusinessDetails from "./BusinessDetails";
-import { DEFAULT_TAB, isDetailTab } from "./business/tabs";
+import { DEFAULT_TAB, detailTabOf, movedTabPath } from "./business/tabs";
 import { setupPath, wizardStepFromPath } from "./wizardProgress";
 import { SECTION_GROUPS, sectionLinks, sectionOf, visibleSections } from "./navigation/adminSections";
 import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
-import IndustryConfiguration from "./IndustryConfiguration";
+import IndustriesPage from "./admin/industries/IndustriesPage";
 import UsersAccess from "./UsersAccess";
 import IntegrationsPage from "./IntegrationsPage";
 import SupportTickets from "./SupportTickets";
@@ -23,7 +23,7 @@ import AiPhonePage from "./admin/aiphone/AiPhonePage";
 import { legacyTarget } from "./admin/aiPhone.js";
 import MessagingPage from "./admin/MessagingPage";
 import AutomationsPage from "./admin/AutomationsPage";
-import ModulesPage from "./ModulesPage";
+import ModulesKit from "./admin/industries/ModulesKit";
 import OffersPage from "./OffersPage";
 import VerificationDesk from "./admin/VerificationDesk.jsx";
 import SecurityAbuse from "./SecurityAbuse";
@@ -97,7 +97,7 @@ function readRoute(path) {
     else if (UUID_RE.test(second) && third !== "setup") {
       // /businesses/<id>/<tab> (business/tabs.js); an unknown tab shows Overview (BIZ-30)
       route.detailId = second;
-      route.detailTab = isDetailTab(third) ? third : DEFAULT_TAB;
+      route.detailTab = detailTabOf(third);   // an old tab address (support) opens the tab that has it now
       // /businesses/<id>/locations/<locationId>[/close]: one location, or its close flow (business/LocationsTab.jsx)
       if (third === "locations" && UUID_RE.test(fourth ?? "")) { route.detailSub = fourth; route.detailSubAction = fifth === "close" ? "close" : null; }
     }
@@ -106,6 +106,10 @@ function readRoute(path) {
   } else if (item.label === "Settings" && second) {
     route.section = second;
     route.sub = third ?? null;
+  } else if (item.label === "Industry configuration" && second && !fourth) {
+    // /industries/<slug> and /industries/<slug>/<tab> (admin/industries/industries.js); an unknown tab opens Overview
+    route.sub = second;
+    route.itemId = third ?? null;
   } else if (item.label === "AI and phone" && second && (!third || UUID_RE.test(third)) && !fourth) {
     route.sub = second;
     route.itemId = third ?? null;
@@ -130,7 +134,7 @@ export default function OwnerDashboard({ onSignOut }) {
   const notice = maintenanceText(usePlatformInfo());
   const { activePage, wizard, detailId, detailTab, detailSub, detailSubAction, section, sub, itemId } = readRoute(path);
   // the old AI receptionists and Voice and numbers addresses open the AI and phone view that has them now (AP1)
-  useEffect(() => { const to = legacyTarget(path); if (to) navigate(to + window.location.search, { replace: true, force: true }); }, [path]);
+  useEffect(() => { const to = legacyTarget(path) ?? movedTabPath(path); if (to) navigate(to + window.location.search, { replace: true, force: true }); }, [path]);
   const setActivePage = (label) => navigate(pathFor(label));
   const setDetailId = (id) => navigate(id ? `/businesses/${id}` : "/businesses");
   const setWizard = (next) => navigate(next
@@ -606,9 +610,10 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Audit logs" ? (
             <AuditLogs onOpenBusiness={setDetailId} />
           ) : activePage === "Industry configuration" ? (
-            <IndustryConfiguration />
+            <IndustriesPage sub={sub} itemId={itemId}
+              onOpenIndustryBusinesses={allowed(navItem("Businesses")) ? (id) => openList({ industryId: id }) : null} />
           ) : activePage === "Modules & features" ? (
-            <ModulesPage onNavigate={goTo} />
+            <ModulesKit />
           ) : activePage === "Users & access" ? (
             <UsersAccess />
           ) : activePage === "Integrations" ? (
