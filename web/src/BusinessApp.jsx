@@ -439,7 +439,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         </div>
 
         <div className="ba-sidebar-foot">
-          <ReceptionistCard workspace={workspace} agent={agent} term={term} onTest={() => setModal("test-voice")} />
+          <ReceptionistCard workspace={workspace} agent={agent} term={term} stopped={stopped} onTest={() => setModal("test-voice")} />
         </div>
       </aside>}
 
@@ -450,7 +450,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           {nav.status === "ready"
             ? <SidebarNav groups={groups} isActive={isActive} onOpen={(item) => { setNavOpenAt(null); openItem(item); }} badges={{ attention }} />
             : <SidebarState status={nav.status} error={nav.error} onRetry={nav.retry} />}
-          <ReceptionistCard workspace={workspace} agent={agent} term={term} onTest={() => { setNavOpenAt(null); setModal("test-voice"); }} />
+          <ReceptionistCard workspace={workspace} agent={agent} term={term} stopped={stopped} onTest={() => { setNavOpenAt(null); setModal("test-voice"); }} />
           <PanelAccount name={myName || email} detail={workspace.role} initials={(myName || email || "?").split(/[\s@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("")}
             rows={[
               { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate(`${base}/settings/me/profile`); } },
@@ -632,7 +632,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {modal === "lead" && <AddLeadModal workspace={workspace} term={term} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "live-notice" && <LiveNoticeModal workspace={workspace} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); setNotice(m); setRefreshKey((k) => k + 1); }} />}
       {modal === "book" && <BookAppointmentModal workspace={workspace} term={term} initial={bookInitial} onClose={() => setModal(null)} onSaved={saved} />}
-      {modal === "test-voice" && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
+      {modal === "test-voice" && !stopped && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
       {modal === "task" && <NewTaskModal workspace={workspace} onClose={() => setModal(null)} onSaved={saved} />}
 
       {phone && (

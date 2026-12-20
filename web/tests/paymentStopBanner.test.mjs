@@ -63,6 +63,11 @@ test("the read: an answer replaces the last; a failure keeps it; not installed y
   assert.deepEqual(nextPaymentStop({ ...on, stale: true }, { data: on, error: null }), on, "an answer clears the mark");
   assert.deepEqual(nextPaymentStop(on, { data: null, error: { code: "PGRST202" } }), { paused: false, since: null }, "the function isn't there");
   assert.deepEqual(nextPaymentStop(null, { data: null, error: { code: "42883" } }), { paused: false, since: null });
+  // CodeAnt on #888 (paymentStop.js:96): an answer with no data is no answer, as loadPaymentStop treats it: the last
+  // answer is kept, out of date, or unknown; never a confirmed "not paused" that clears the banner
+  assert.deepEqual(nextPaymentStop(on, { data: null, error: null }), { ...on, stale: true }, "no data keeps the banner");
+  assert.deepEqual(nextPaymentStop(null, { data: null, error: null }), { paused: false, since: null, unknown: true }, "no data, never known: unknown");
+  assert.deepEqual(nextPaymentStop(on, {}), { ...on, stale: true }, "nothing at all");
 });
 
 test("a failed read never looks like not paused (CodeAnt on #683, coordinator's words)", () => {

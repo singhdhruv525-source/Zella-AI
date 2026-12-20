@@ -4,9 +4,9 @@
 -- replace a function someone changed). While this file's version is installed, its archived copy must be whole (its
 -- stored md5 and the md5 of its definition both the live version's): a changed copy is ROLLBACK_DRIFT, and a missing
 -- copy, or zella_function_archive itself missing, is ROLLBACK_ARCHIVE_MISSING (backend review of #682), checked before
--- anything runs. No row is changed: replies already cancelled or skipped with the reason
--- payment_stopped stay as recorded. Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it
--- on waits (ROLLBACK_REQUEST_WAITING), under the switch's own lock, so the switch never reports enforcement this part no
+-- anything runs; an archive row of this migration under any other signature is ROLLBACK_DRIFT (CodeAnt on #887).
+-- No row is changed: replies already cancelled or skipped with the reason payment_stopped stay as recorded. Refuses
+-- while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits (ROLLBACK_REQUEST_WAITING), under the switch's own lock, so the switch never reports enforcement this part no
 -- longer gives; its row is read FOR SHARE and a request's expiry judged by clock_timestamp(). Gives up after a 2 second
 -- lock wait (lock_timeout, AI-12), changing nothing. Read committed only, under the zella_schema_change lock. Safe to
 -- run twice.
@@ -52,6 +52,15 @@ declare s text; d text; a_md5 text; a_txt text;
   }';
 begin
   -- every check first, then every restore: a refusal changes nothing
+  -- every archive row of this migration must be one this file made (one of its three signatures): the delete below
+  -- never discards an unexpected archived definition unchecked (CodeAnt on #887, as the automations rollback)
+  -- (nested: a statement naming the table is planned only when the table exists)
+  if to_regclass('public.zella_function_archive') is not null then
+    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_payment_stop_sends' and not known ? a.signature) then
+      raise exception 'ROLLBACK_DRIFT: zella_function_archive holds a row of zella_payment_stop_sends this file did not archive (%); nothing was changed',
+        (select string_agg(a.signature, ', ') from public.zella_function_archive a where a.migration = 'zella_payment_stop_sends' and not known ? a.signature);
+    end if;
+  end if;
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
     d := md5(pg_get_functiondef(s::regprocedure));
