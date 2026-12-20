@@ -79,8 +79,9 @@ history.
   request, and "is MEMORY.md current?" is part of the check before anything goes to the owner (owner, 8 Dec 2026,
   after it lapsed on 7 and 8 Dec).
 - **Test databases:** run-unique names only; never a suite's shared default name; drop only what you made.
-- **Handoff:** the state of open work, the owner's open questions and the follow-up log are in
-  `docs/admin/handoff/` (`HANDOFF.md`, `FOLLOWUPS.md`, and the 7 Dec deploy cards and evidence in `deploy-7dec/`).
+- **Handoff:** where the last session left off (open work, the owner's open questions, what to do next) is
+  `docs/HANDOFF.md`, kept current. The older handoff notes (7 to 9 Dec 2026: `HANDOFF.md`, `FOLLOWUPS.md` and the
+  deploy cards and evidence) are archived in `docs/archive/admin/handoff/` and not kept up to date.
 
 ## 2. Accounts and environment
 
@@ -101,7 +102,7 @@ history.
 **Not launched yet (owner, 15 Nov 2026):** Zella Voice is still being built. The live project holds 4 demo businesses and
 no real customers; tests on it use those demo businesses. Every apply, deploy and live switch still needs the owner's approval.
 
-**8 Dec 2026 production deploy (owner's approval per card; `docs/admin/handoff/deploy-8dec/`):** 15 migrations, each
+**8 Dec 2026 production deploy (owner's approval per card; `docs/archive/admin/handoff/deploy-8dec/`):** 15 migrations, each
 checked read only afterwards and now in `sql/MANIFEST`: `zella_rollback_approvals` (card 01), `zella_shared_number_stop`
 (02a), `zella_callback_call_tenant_fk` (03), `zella_callback_scheduling_edit` (04a), `zella_inbound_email_sender` (04b),
 `zella_offer_code_attempts` (04d), `zella_legal_hold_deletions` (05b), `zella_admin_member_role` (06),
@@ -122,7 +123,7 @@ its four functions as the file pins them (`401eec69`, `f54b3c77`, `e6c5aaae`, `6
 2 (`sql/zella_workspace_identity.sql`, #749, so the CRM's workspace carries `industry_identity`) is built, not applied.
 The 9 Dec morning capture after this apply was 256 groups, 5,071 items.
 
-**9 Dec 2026 pm production apply (owner approved card 0 and Batch 1; `docs/admin/handoff/deploy-9dec-pm/`):** cards
+**9 Dec 2026 pm production apply (owner approved card 0 and Batch 1; `docs/archive/admin/handoff/deploy-9dec-pm/`):** cards
 A1 `sql/zella_service_role_default_grants.sql` (#744, migration 20261209103311: the card 08 and 09 grant difference is
 closed; service_role keeps only select on `auto_reload_cap_overrides`), A2 `sql/zella_plan_audit_member_reads.sql` (#257,
 20261209103428: inside a business, staff and viewers no longer read billing audit rows and nobody reads plan save rows;
@@ -134,7 +135,7 @@ is the capture after A3 (256 groups, 5,073 items, aggregate `4490c766`), equal t
 (`zella_phone_routing_identity`, `zella_released_number_moves`, #263) went in with the maximum safe deploy set below.
 
 **9 Dec 2026 pm, later: the maximum safe deploy set, 98 files (owner approved "Yes, all 5 batches";
-`docs/admin/handoff/deploy-9dec-max/`):** every pending file that applies cleanly on production without an open owner
+`docs/archive/admin/handoff/deploy-9dec-max/`):** every pending file that applies cleanly on production without an open owner
 decision, in deploy order: messaging plumbing and admin reads, time zones, greetings, the price list v11 and offers,
 admin safety and live switches, AI and phone, locations, the contact window, emails, billing reads, privacy fixes, the
 two owners, the payment stop's switch and dry run (R12a), and the phone number rules. Files 1 to 29 through the
@@ -342,10 +343,11 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 ## 4. Open problems
 
 - **The build list (owner, 8 Dec 2026):** close the open pull requests first (#728, #288, #729; #731 merged on 8 Dec; #739 was superseded by #288 and #729 and closed without merging; their
-  state and merge order are in `docs/admin/handoff/HANDOFF.md`). Then, grouped in HANDOFF's "Build list": 1. deploy
+  state and merge order on 8 Dec are in the archived `docs/archive/admin/handoff/HANDOFF.md`, not kept up to date; the
+  current state is `docs/HANDOFF.md`). Then, grouped in that 8 Dec HANDOFF's "Build list": 1. deploy
   blockers, 2. held features, 3. screen work (mock-up first, D-227), 4. small fix pull requests, 5. owner questions,
-  6. about 55 older open pull requests to triage (61 open on 8 Dec). `docs/admin/handoff/FOLLOWUPS.md` is the
-  detailed log behind every item; HANDOFF only groups it. Decided on 8 Dec: D-259 (a merged-away customer read only;
+  6. about 55 older open pull requests to triage (61 open on 8 Dec). The archived `docs/archive/admin/handoff/FOLLOWUPS.md` was
+  the detailed log behind every item on 8 Dec (not kept up to date). Decided on 8 Dec: D-259 (a merged-away customer read only;
   mock-up shown on 8 Dec, owner approval pending, built after the pull requests close), D-260 (card details in the caller's language; the wording lands in #288, CodeAnt on #288; #739 closed) and
   D-261 (the one-time backfill for merges made before #728, in #728), and D-262 (screen work: the admin dashboard
   settings first, reviewed now, read only, by a settings specialist with mock-ups for approval; then, after every open
@@ -364,7 +366,7 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   text; manual grace only on the business's request with the admin's reason, both owners alerted when a non-owner gave
   it; changing Zella Voice's own sender number or email needs both owners; not decided: whether the admin team page
   moves into Settings; pending: the owner's approval of the admin mock-ups).
-- **After the 8 Dec 2026 deploy (`docs/admin/handoff/deploy-8dec/`):** (1) card 02b, the n8n Event Router update for
+- **After the 8 Dec 2026 deploy (`docs/archive/admin/handoff/deploy-8dec/`):** (1) card 02b, the n8n Event Router update for
   the shared-number STOP, waits for the owner (production's router is inactive); (2) card 04c,
   `sql/zella_owner_invitation_acceptance.sql`, needs a reviewed pull request that rebuilds its guard on production's
   `zella_accept_my_invitations` (`13e7b4a7`); (3) done 9 Dec 2026 pm: `sql/zella_service_role_default_grants.sql` (#744, card A1)
@@ -614,10 +616,10 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 | **Only Zella Voice admins change languages (owner's rule, 24 Nov 2026; replaced by D-251 on 7 Dec 2026, language follows the customer, to retire (D-253) in a follow-up pull request; applied, so that needs a new migration with a tested rollback and the owner's approval, `DB-5`, `DB-7`, `NN-4`):** `sql/zella_admin_languages.sql`. Owners could change their receptionist's languages in Settings > Languages; now `zella_business_language_save` refuses everyone but a platform admin with `businesses.manage` (or the zella_owner and super_admin roles) with LANGUAGES_ADMIN_ONLY, audits each change (`receptionist.languages_changed`), and checks the plan (1 language: English only; 2: English and Spanish; no plan and no subscription: no limit, shown as such). The wizard's `zella_setup_language_apply` follows the same plan check and is audited. Voices follow the languages: `zella_business_voice_get` lists, and `_save` and `zella_setup_voice_apply` accept (VOICE_LANGUAGE otherwise), only voices that speak them; `zella_assistant_config` falls back to the default voice for a saved voice that no longer fits and says so in its **notes** (not problems: a problem stops calls). Settings > Languages is read only; the admin business page's AI receptionist tab has a Languages card. Tested on the isolated copy only (`tests/admin_languages/run.sh`) | Applied (Supabase's migration log, checked read only 28 Nov 2026) | 1. Done: applied, and `owner-provision-business` was redeployed on 25 Nov 2026. 2. The web app isn't hosted yet; until it is, owners using an older copy of the app see the old editor and the server refuses their saves. |
 | **Voice samples (owner, 24 Nov 2026):** the voice picker is now a carousel of cards with a play button on Cartesia and ElevenLabs voices. The button asks the new edge function `voice-sample` (signed in members of a business and active Zella Voice admins; only voices on the approved list; rate limited per person and per person and voice) for a short sample of the owner's line ("Hi, thanks for calling. I'm your Zella Voice receptionist. How can I help you today?", in Spanish for Spanish voices). It makes each sample once with the provider's text to speech, keeps it in the private bucket `voice-samples` (`sql/zella_voice_samples.sql`) as `<provider>/<voice id>-<hash of the line>.mp3`, and answers a 5 minute signed link. Vapi voices have none, and neither have the preset ElevenLabs names Vapi uses (burt, marissa, ...): ElevenLabs' API takes only its own voice ids, so only entries with one get a sample. Tested with every provider and storage call mocked (`voice-sample/*_test.ts`) and the bucket on the isolated copy (`tests/voice_samples/run.sh`); never called against Cartesia or ElevenLabs | Applied and deployed 28 Nov 2026 (owner's approval): the bucket and `voice_samples_live` (off) are in production, checked after; `voice-sample` version 1 is deployed and its code equals main. The keys and the switch are still to do | 1. The owner adds `CARTESIA_API_KEY` and `ELEVENLABS_API_KEY` as Supabase edge function secrets in the dashboard (Edge Functions, Secrets), never in chat or code. Until then each card says "Sample not available yet". 2. Done 28 Nov 2026: `sql/zella_voice_samples.sql` applied (rollback `sql/rollback/zella_voice_samples_rollback.sql`; `voice_samples_live` is off). 3. Done 28 Nov 2026: `voice-sample` deployed; the web app is not hosted yet (it runs from the codespace). 4. Only with the owner's explicit approval for that specific action, switch `voice_samples_live` on (a live switch): from then the first press of each voice makes one small paid request to that provider, and later presses reuse the stored sample. While it is off nothing is ever sent to a provider. Cartesia samples need `sql/zella_cartesia_voices.sql` (the voices and `voice_cartesia_model`). The provider request formats were read from their SDKs (Cartesia `@cartesia/cartesia-js` 5.2.0, ElevenLabs `@elevenlabs/elevenlabs-js` 2.80.0), not tried against the real services: check the first sample of each provider by ear. |
 | **Silent callers (owner, 25 Nov 2026: REQ-VOX-13, `AI-24`):** `sql/zella_silence_timeout.sql` gives the assistant two Vapi `customer.speech.timeout` hooks: "Are you still there?" after 30 s of silence, then at 60 s the goodbye with the business's name (English, or Spanish for a Spanish speaking business) spoken before an endCall. New setting `voice_silence_timeout_seconds` = 60 (clamped 60..1000). Vapi's 3.0.0 types have no `silenceTimeoutSeconds` or idle messages on an assistant (only on the transfer assistant), so hooks are the way (`docs/VOICE_RELIABILITY.md`, Silent callers). Accepts production's `zella_assistant_config` or the one `sql/zella_admin_languages.sql` leaves; that file must also accept this one's version before it can run after it. Tested on the isolated copy only (`tests/silence_timeout/run.sh`) | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:c9baf93092fbaa651afd916f506abbf928be3f18f703ea0e986b58cf77e462d6 --> Recorded as applied in production ([Supabase migration log check, 28 Nov 2026](SCHEMA_STATUS.md)); live Vapi timing unverified <!-- /coderabbit-ai-generated:v1 --> | Calls get it on their next `assistant-request` with no sync (numbers still on a stored assistant, and the standby assistant, don't). With approval, a test call: stay silent and time the check and the goodbye; confirm the goodbye is heard in full, the ended reason, and that the check doesn't push the goodbye to about 90 s. |
-| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:9123bd8d8797eb6c820594101faae82df3c1e7e1894bae6c11114bfbf409fc5f --> **Owner invitations without the app address** (`docs/ADMIN_AUDIT_2026-11-16.md` BIZ-01). Current invitationResend and the setup-finish send plan reject an unusable ZELLA_APP_URL with 503 before changing state or sending an invitation. <!-- /coderabbit-ai-generated:v1 --> | Open | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:7c407862abe286bb2872c7e7bf19ce759aff5483cd9bb2bd5a75d6dd5933192c --> Verify production deployment and live ZELLA_APP_URL configuration, then confirm the deployed revision refuses before changing state or sending. These remain unresolved. <!-- /coderabbit-ai-generated:v1 --> |
-| **Admin panel audit** (16 Nov 2026): 210 items across every admin page, 16 of them P1, with a page by page section and a build checklist, in `docs/ADMIN_AUDIT_2026-11-16.md`. Evidence: code review, a local browser crawl and visual pass on the isolated database, and read only production checks. | Open | Owner picks the order; the audit suggests one (permissions first, then sign in, invitations and lifecycle). |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:9123bd8d8797eb6c820594101faae82df3c1e7e1894bae6c11114bfbf409fc5f --> **Owner invitations without the app address** (`docs/archive/ADMIN_AUDIT_2026-11-16.md` BIZ-01). Current invitationResend and the setup-finish send plan reject an unusable ZELLA_APP_URL with 503 before changing state or sending an invitation. <!-- /coderabbit-ai-generated:v1 --> | Open | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:7c407862abe286bb2872c7e7bf19ce759aff5483cd9bb2bd5a75d6dd5933192c --> Verify production deployment and live ZELLA_APP_URL configuration, then confirm the deployed revision refuses before changing state or sending. These remain unresolved. <!-- /coderabbit-ai-generated:v1 --> |
+| **Admin panel audit** (16 Nov 2026): 210 items across every admin page, 16 of them P1, with a page by page section and a build checklist, in `docs/archive/ADMIN_AUDIT_2026-11-16.md`. Evidence: code review, a local browser crawl and visual pass on the isolated database, and read only production checks. | Open | Owner picks the order; the audit suggests one (permissions first, then sign in, invitations and lifecycle). |
 | **Scheduled cancellations** (BIZ-03, 16 Nov 2026): the daily job only marked a business cancelled and left its AI receptionist on and its subscription active; the full cancellation ran only when an admin opened Overview or Businesses. `sql/zella_cancellations_scheduled.sql` makes the scheduled path do the full cancellation, hourly. | Applied (Supabase's migration log, checked read only 28 Nov 2026) | It acts only once `zella_jobs_hourly` or `zella_jobs_daily` is switched on (the owner's switches). Then remove the page open fallback from owner-provision-business. |
-| **Owner onboarding journey** (owner, 16 Nov 2026): after the admin dashboard work, an owner opens the invitation link, sets a password and two step sign in, checks the details the admin entered step by step, verifies their identity (provider to decide; Persona recommended), sees their plan, pays (Stripe), then goes live. Screens and checklist in `docs/ADMIN_AUDIT_2026-11-16.md`, add on task. | Applied (Supabase's migration log, checked read only 28 Nov 2026); `owner-onboarding` and `identity-webhook` deployed (24 Nov 2026) | The four defaults below stand unless the owner changes one (a one line change in `zella_onboarding_rules()`). Stripe Checkout and the payment gate are applied too (`docs/SCHEMA_STATUS.md`); the Persona connection is still to build. <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:385bca46d7fb1ec85b94d2963985092210b81ce91877d747144697df07d7f3f4 --> A business that is not live still needs verified identity. With payments off, no payment is required. With payments on, the payment gate accepts a bound Stripe payment or a completed step 6. Owners who passed step 6 while payments were off keep that pass and are flagged for owner review (`onboarding_unpaid_before_live`). This is the implemented default pending the owner’s decision before go live. <!-- /coderabbit-ai-generated:v1 --> |
+| **Owner onboarding journey** (owner, 16 Nov 2026): after the admin dashboard work, an owner opens the invitation link, sets a password and two step sign in, checks the details the admin entered step by step, verifies their identity (provider to decide; Persona recommended), sees their plan, pays (Stripe), then goes live. Screens and checklist in `docs/archive/ADMIN_AUDIT_2026-11-16.md`, add on task. | Applied (Supabase's migration log, checked read only 28 Nov 2026); `owner-onboarding` and `identity-webhook` deployed (24 Nov 2026) | The four defaults below stand unless the owner changes one (a one line change in `zella_onboarding_rules()`). Stripe Checkout and the payment gate are applied too (`docs/SCHEMA_STATUS.md`); the Persona connection is still to build. <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:385bca46d7fb1ec85b94d2963985092210b81ce91877d747144697df07d7f3f4 --> A business that is not live still needs verified identity. With payments off, no payment is required. With payments on, the payment gate accepts a bound Stripe payment or a completed step 6. Owners who passed step 6 while payments were off keep that pass and are flagged for owner review (`onboarding_unpaid_before_live`). This is the implemented default pending the owner’s decision before go live. <!-- /coderabbit-ai-generated:v1 --> |
 | **Repo build vs production drift.** The isolated build from the repo differs from production in a few places: production is stricter on execute grants for `zella_arrival_window`, `zella_booking_choices` and `zella_capability_on` (server only) and `zella_cross_sell_ideas` (signed in, not anon); `zella_session_proved_email` is security definer in production; production has `zella_audit_privileged_trg` on `platform_admins`; and the repo build keeps an old `zella_calendar_connect(uuid,text,text,text)` that production dropped. | Open | Bring the repo build in line with production (a test-only change to the builder, or a new migration if the repo is right). |
 | Database test scripts outside the isolated test server: most are guarded through `build_full.sh` or `sql/baseline/restore.sh` (checked 13 Nov 2026); `tests/features/run.sh` and the three in `tests/voice-reliability/` now use `tests/lib/zpsql.sh` and the guard (G-10) | Fixed in PR #60 | — |
 | `tests/voice-reliability/run_all.sh` (and `tests/features/run.sh`, which needs its database) is out of date: it checks its build against production's function bodies of 28 Oct, and five have changed since, so it fails on `main` before any test runs | Open | Refresh the snapshot from production (read-only) and the build scripts, or retire the suite in favour of `tests/deploy/run_all.sh` and `tests/calls/run.sh`. |
@@ -678,6 +680,18 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 <!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
+
+- **Docs cleanup (owner approved, 9 Dec 2026):** the dated and one-off audits (`docs/*AUDIT*.md`,
+  `docs/admin/TIMEZONE_AUDIT.md`), `docs/admin/handoff/`, `docs/review/` and `docs/plans/` moved to `docs/archive/`
+  (same paths under it; `docs/archive/README.md`), every link outside SQL updated. SQL files keep the old paths in
+  their comments (applied migrations are never edited; the two pending ones are held). The old screenshots
+  (`docs/screenshots/`, `docs/industry-screens/` and what was in `docs/admin/screenshots/` on 9 Dec, about 170 MB) were
+  removed; they are in git history. `docs/admin/screenshots/` itself stays (owner, 20 Dec 2026): the browser tests save
+  their admin page screenshots there, and the newer ones are kept.
+  Deploy records made after this go in `docs/archive/admin/handoff/` too, or the record PR moves its folder there.
+  The 8 Dec and 9 Dec deploy folders (`deploy-8dec/`, `deploy-9dec-pm/`, `deploy-9dec-max/`), which reached main
+  before this cleanup merged, were moved into `docs/archive/admin/handoff/` in the same pull request (20 Dec 2026), with
+  their links. Not moved: `docs/handoff/2026-12-10/`, which `docs/HANDOFF.md` still points to.
 
 ## 5. Decisions
 
@@ -1759,7 +1773,7 @@ most often needed:
   permission or data change. Every old and new line is in `docs/ZELLA_COPY_CHANGELOG.md`; architecture §23.1d,
   `AGT-9`.
 
-- **Owner rules found in chat (audit of 24 Nov 2026, `docs/OWNER_DECISIONS_AUDIT.md`):** every rule the owner gave in
+- **Owner rules found in chat (audit of 24 Nov 2026, `docs/archive/OWNER_DECISIONS_AUDIT.md`):** every rule the owner gave in
   chat from 28 Oct to 24 Nov 2026 was checked against these documents. Rules missing or contradicted were written in:
   - **No notification preferences page (28 Oct 2026):** pop ups, desktop notifications and urgent texts are on by
     default; the only personal switch is Notification sound (Settings, Appearance); urgent texts are always on for
@@ -2404,7 +2418,7 @@ applied or deployed.
 
 - **Rules the owner gave in chat were never written down (24 Nov 2026).** The owner said only Zella Voice admins
   change a business's languages, the docs said owners could, and the app was built that way, against the owner's rule. An audit of
-  the whole chat found more rules missing (`docs/OWNER_DECISIONS_AUDIT.md`). Write every decision into the docs when it
+  the whole chat found more rules missing (`docs/archive/OWNER_DECISIONS_AUDIT.md`). Write every decision into the docs when it
   is made (`AGT-9`).
 - **An empty answer is not "no such database" (8 Dec 2026, CodeAnt on #740).** A test read a failed `psql` lookup's
   empty output as "the database doesn't exist", and `build_live.sh` then dropped and rebuilt a database that did. Check
@@ -2450,13 +2464,14 @@ applied or deployed.
 | Need | Document |
 |---|---|
 | What the product does | `docs/PRODUCT.md` |
-| Every rule the owner gave in chat, and where it is written | `docs/OWNER_DECISIONS_AUDIT.md` |
+| Every rule the owner gave in chat, and where it is written | `docs/archive/OWNER_DECISIONS_AUDIT.md` |
 | Rules for every change | `ZELLA_VOICE_RULES.md` |
 | How it is designed | `docs/ARCHITECTURE.md` |
 | Payments, idempotency and scale (draft for the owner's review) | `docs/PAYMENTS_ARCHITECTURE.md`, `docs/ARCHITECTURE.md` §17 and §21.1 |
 | Billing emails (every invoice, receipt, renewal notice; auto-debit on/off; SMS for urgent ones) | `docs/BILLING_EMAILS.md`, `docs/PAYMENTS_ARCHITECTURE.md` §6.11 |
 | Look and feel | `docs/DESIGN_SYSTEM.md`, `docs/ZELLA_PRODUCT_VOICE.md`, `docs/ZELLA_STATUS_LANGUAGE_GUIDE.md` |
 | Database reference | `docs/BACKEND_SCHEMA.md` (generated) and `docs/SCHEMA_STATUS.md` (what is applied) |
+| Dated audits, handoff notes, PR review findings, old plans (archived 9 Dec 2026, not kept up to date) | `docs/archive/` (its `README.md` lists them); old screenshots removed the same day, in git history; `docs/admin/screenshots/` stays for the browser tests' screenshots |
 | Going live | `docs/GO_LIVE.md`, `n8n/GO-LIVE.md` |
 | Undoing a migration | `sql/rollback/README.md` |
 | Running tests | each `tests/*/README.md` |
