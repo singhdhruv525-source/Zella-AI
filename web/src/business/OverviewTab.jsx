@@ -4,7 +4,7 @@
 // The right column has four stat cards, Recent calls (live only), Latest activity, Open alerts and Staff notes, then
 // Phone numbers and Business size. Every fact is one business_detail already sent (the page shell passes it) or the
 // Calls tab's own read (zella_admin_calls); nothing is made up, and a read that failed says so (UX-1).
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { friendlyError, rpc, useLoad } from "../admin/adminOps";
 import { navigate } from "../router";
@@ -19,10 +19,11 @@ import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { cn } from "@/lib/utils";
-import { Card } from "./shared";
-import { AlertsCard, GoLiveReadinessCard, H2, NumbersCard } from "./OverviewCards";
+import { formatPhone } from "../lib/format.js";
+import { AlertsCard, GoLiveReadinessCard } from "./OverviewCards";
+import { Details, H2, Section } from "./kit";
 import NotesCard from "./NotesCard";
-import { firstChecks } from "./journey.js";
+import { isSystemRecord, readyChecks } from "./sectionKit.js";
 import { HEALTH_TONES, healthRows, planUsageView } from "./health.js";
 import { recentCallRows, recentCallsArgs, recentCallsState } from "./recentCalls.js";
 import { liveTiles, setupTiles } from "./vitals.js";
@@ -31,6 +32,7 @@ import { liveTiles, setupTiles } from "./vitals.js";
 // Small, Medium or Large: set by a Zella Voice admin, never guessed from the industry. Offers can target it.
 // Saved through the admin function (business_size_save: businesses.manage, two step checked, audited; BIZ-08, UI-05).
 function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
+  const fieldId = useId();
   const [value, setValue] = useState(size ?? "");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -52,31 +54,40 @@ function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
     }
   }
   return (
-    <Card title="Business size" description="Used to decide which offers this business can get.">
-      <label className="owner-field">
-        <span>Size</span>
-        <select value={value} onChange={(e) => setValue(e.target.value)} disabled={!canEdit || busy}>
-          <option value="">Not set</option>
-          <option value="small">Small</option>
-          <option value="medium">Medium</option>
-          <option value="large">Large</option>
-        </select>
-      </label>
-      {canEdit && (
-        <div className="ic-actions">
-          {/* secondary: the page's one primary action is in the header (UX-7) */}
-          <button type="button" className="owner-secondary-button" onClick={save} disabled={busy || value === (size ?? "")}>
-            {busy ? "Saving…" : "Save size"}
-          </button>
+    <Section title="Business size" description="Used to decide which offers this business can get.">
+      <div className="tw:flex tw:flex-wrap tw:items-end tw:gap-3">
+        <div className="tw:flex tw:min-w-0 tw:flex-[1_1_180px] tw:flex-col tw:gap-2">
+          <label htmlFor={fieldId} className="tw:text-sm tw:font-medium">Size</label>
+          <select id={fieldId} value={value} onChange={(e) => setValue(e.target.value)} disabled={!canEdit || busy}
+            className="tw:h-[var(--zella-tap-min)] tw:w-full tw:rounded-[var(--zella-radius-control)] tw:border tw:border-input tw:bg-background tw:px-3 tw:text-sm tw:text-foreground tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:disabled:opacity-50">
+            <option value="">Not set</option>
+            <option value="small">Small</option>
+            <option value="medium">Medium</option>
+            <option value="large">Large</option>
+          </select>
         </div>
-      )}
-      {notice && <div className="ic-notice op-gap-top" role="status">{notice}</div>}
-      {error && <div className="owner-form-error op-gap-top" role="alert">{error}</div>}
-    </Card>
+        {canEdit && (
+          // outline: the page's one primary action is in the header (UX-7)
+          <Button type="button" variant="outline" onClick={save} disabled={busy || value === (size ?? "")}>
+            {busy ? "Saving…" : "Save size"}
+          </Button>
+        )}
+      </div>
+      {notice && <p role="status" className="tw:m-0 tw:mt-3 tw:text-sm tw:text-[var(--zella-success)]">{notice}</p>}
+      {error && <p role="alert" className="tw:m-0 tw:mt-3 tw:text-sm tw:text-[var(--zella-danger)]">{error}</p>}
+    </Section>
   );
 }
 
 // ---------------------------------------------------------------- left column
+
+// the Ready list (owner-approved mock-up): the checks led by what a person does first, each worded as its step
+// (sectionKit.js readyChecks), from the last done one before the first open check, six at most
+function readyFirst(rows, max = 6) {
+  const ordered = readyChecks(rows);
+  const first = ordered.findIndex((r) => !r.ok);
+  return ordered.slice(first === -1 ? 0 : Math.max(0, first - 1)).slice(0, max);
+}
 
 // Before live: what is left, from the server's go live checks (checksOf, the same reports as GoLiveReadinessCard).
 // See all opens the full list in a dialog.
@@ -107,7 +118,7 @@ function ReadyCard({ data, checks }) {
         {!partial && <Progress value={pct} aria-labelledby="bd-ready-title" aria-valuetext={`${done} of ${rows.length} checks done`} />}
         {partial && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Some go live checks aren't shown to you, so this isn't the full list.</p>}
         <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0 tw:text-sm">
-          {firstChecks(rows).map((c) => (
+          {readyFirst(rows).map((c) => (
             <li key={c.key} className="tw:flex tw:items-start tw:gap-2">
               <Icon name={c.ok ? "check_circle" : "radio_button_unchecked"} size="sm" className={cn("tw:mt-0.5", c.ok ? "tw:text-[var(--zella-success)]" : "tw:text-muted-foreground")} />
               <span className={c.ok ? "tw:text-muted-foreground tw:line-through" : "tw:text-foreground"}>
@@ -150,7 +161,7 @@ function HealthCard({ data, phase }) {
     <KitCard>
       <CardHeader>
         <H2>{stopped ? "How it was running" : "How it's running"}</H2>
-        <CardDescription>{data.readAt ? `Read ${formatDateTime(data.readAt)}` : "From this page's last load"}</CardDescription>
+        <CardDescription>{data.readAt ? <>Checked <time dateTime={new Date(data.readAt).toISOString()} title={formatDateTime(data.readAt)}>{timeAgo(data.readAt).toLowerCase()}</time></> : "From this page's last load"}</CardDescription>
       </CardHeader>
       <CardContent>
         {stopped && <p className="tw:m-0 tw:mb-3 tw:text-sm tw:text-foreground" role="note">{stopped}</p>}
@@ -192,12 +203,14 @@ function PlanUsageCard({ data, onBilling }) {
   );
 }
 
-function BusinessInfoCard({ data, b, address, edit }) {
+function BusinessInfoCard({ data, b, address, edit, canManage, isCancelled, onOpenSetup }) {
   const items = [
     ["Legal name", b.legal_name], ["Industry", data.industryName], ["Time zone", formatTimeZone(b.timezone)], ["Business email", b.email],
-    ["Business phone", b.phone], ["Website", b.website], ["Address", address],
+    ["Business phone", b.phone ? formatPhone(b.phone) || b.phone : ""], ["Website", b.website], ["Address", address],
   ];
-  const action = edit("business", "Edit", true);
+  // once setup is finished, the page's Edit (a live business confirms first); before, the business step itself
+  const action = edit("business", "Edit", true) ?? (canManage && !isCancelled && !b?.suspended_at && !isSetupDone(b.onboarding_status)
+    ? <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(b.id, "business")}>Edit</Button> : null);
   return (
     <KitCard>
       <CardHeader>
@@ -209,7 +222,7 @@ function BusinessInfoCard({ data, b, address, edit }) {
           {items.map(([k, v]) => (
             <div key={k} className="tw:contents">
               <dt className="tw:text-muted-foreground">{k}</dt>
-              <dd className={cn("tw:m-0 tw:break-words", !v && "tw:text-muted-foreground")}>{v || "Not set"}</dd>
+              <dd className={cn("tw:m-0 tw:min-w-0 tw:[overflow-wrap:anywhere]", !v && "tw:text-muted-foreground")}>{v || "Not set"}</dd>
             </div>
           ))}
         </dl>
@@ -220,7 +233,7 @@ function BusinessInfoCard({ data, b, address, edit }) {
 
 const DOCS = [["business_registration", "Business registration"], ["owner_identity", "Owner's photo ID"]];
 function docState(doc) {
-  if (!doc) return ["warning", "Not uploaded"];
+  if (!doc) return ["danger", "Not uploaded"];
   if (doc.status === "verified") return ["success", "Verified"];
   if (doc.status === "rejected") return ["danger", `Rejected: ${doc.review_note ?? "no reason given"}`];
   return ["info", "Waiting for review"];
@@ -237,8 +250,9 @@ function VerificationCard({ data, b, businessId, canManage, isCancelled, onOpenS
         {canManage && !isCancelled && data.documentsAvailable !== false && (
           <CardAction>
             {data.documents?.length
-              // BIZ-31: Review opens the verification queue for this business; Upload keeps the wizard's step
-              ? <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/verification?business=${businessId}`)}>Review</Button>
+              // BIZ-31: Review opens the verification queue for this business, while something is left to review;
+              // Upload keeps the wizard's step
+              ? (data.documents.every((d) => d.status === "verified") && data.documents.length >= DOCS.length ? null : <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/verification?business=${businessId}`)}>Review</Button>)
               : blocked ? null : <Button type="button" variant="outline" size="sm" onClick={() => onOpenSetup(businessId, "owner")}>Upload</Button>}
           </CardAction>
         )}
@@ -270,9 +284,9 @@ function StatCards({ tiles }) {
           <span className="tw:text-sm tw:text-muted-foreground">{t.label}</span>
           <strong className="tw:truncate tw:text-lg tw:font-semibold tw:tabular-nums tw:text-foreground" title={t.value}>{t.value}</strong>
           {t.note && (
-            <span className={cn("tw:inline-flex tw:items-start tw:gap-1 tw:text-xs", t.tone === "warning" ? "tw:text-[var(--zella-warning)]" : "tw:text-muted-foreground")}>
-              {t.tone === "warning" && <Icon name="warning" size="sm" />}
-              <span>{t.tone === "warning" && <span className="tw:sr-only">Needs action: </span>}{t.note}</span>
+            // a plain grey line, as the mock-up; a note that needs action still says so to screen readers
+            <span className="tw:text-xs tw:text-muted-foreground">
+              {t.tone === "warning" && <span className="tw:sr-only">Needs action: </span>}{t.note}
             </span>
           )}
         </li>
@@ -287,7 +301,8 @@ function RecentCallsCard({ businessId, onAll, reloadWith }) {
   // reloadWith: the page's business_detail answer; each reload of the page (Refresh included) reads the calls again
   const read = useLoad(() => rpc("zella_admin_calls", recentCallsArgs(businessId)), [businessId, reloadWith]);
   const state = recentCallsState(read);
-  const rows = state === "ready" ? recentCallRows(read.data.rows) : [];
+  const tz = reloadWith?.business?.timezone ?? "America/New_York";
+  const rows = state === "ready" ? recentCallRows(read.data.rows, tz) : [];
   return (
     <KitCard className="tw:gap-0 tw:pb-0">
       <CardHeader className="tw:pb-4">
@@ -323,10 +338,12 @@ function RecentCallsCard({ businessId, onAll, reloadWith }) {
   );
 }
 
-const LATEST = 4;
-// the newest few rows of what the Activity tab lists (audit.view only; the server leaves the list empty otherwise)
+const LATEST = 3;
+// the newest few rows of what the Activity tab lists (audit.view only; the server leaves the list empty otherwise). The
+// database's own "(system record)" rows repeat a person's change beside them, so they wait on the Activity tab.
 function ActivityCard({ rows, onAll }) {
-  const list = (Array.isArray(rows) ? rows : []).slice(0, LATEST);
+  const all = Array.isArray(rows) ? rows : [];
+  const list = all.filter((log) => !isSystemRecord(log)).slice(0, LATEST);
   return (
     <KitCard>
       <CardHeader>
@@ -340,15 +357,14 @@ function ActivityCard({ rows, onAll }) {
               <li key={log.id} className="tw:relative">
                 <span className="tw:absolute tw:-start-[25px] tw:top-1.5 tw:size-2.5 tw:rounded-full tw:border-2 tw:border-card tw:bg-[var(--zella-border-strong)]" aria-hidden="true" />
                 <div className="tw:font-medium tw:text-foreground">{actionLabel(log.action, log.entity_type)}</div>
-                <div className="tw:text-sm tw:text-muted-foreground">{log.actor ?? (log.user_id ? "Someone not shown here" : "Zella Voice system")}</div>
-                <div className="tw:mt-1 tw:inline-flex tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground">
-                  <Icon name="schedule" size="sm" />
-                  <time dateTime={log.created_at} title={formatDateTime(log.created_at)}>{timeAgo(log.created_at)}</time>
+                <div className="tw:text-sm tw:break-words tw:text-muted-foreground">
+                  {log.actor ?? (log.user_id ? "Someone not shown here" : "Zella Voice system")},{" "}
+                  <time dateTime={log.created_at} title={formatDateTime(log.created_at)}>{timeAgo(log.created_at).toLowerCase()}</time>
                 </div>
               </li>
             ))}
           </ol>
-        ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No activity recorded yet.</p>}
+        ) : <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{all.length ? "The latest records are all automatic system records. All activity lists them." : "No activity recorded yet."}</p>}
       </CardContent>
     </KitCard>
   );
@@ -357,23 +373,30 @@ function ActivityCard({ rows, onAll }) {
 export default function OverviewTab({ data, b, isCancelled, onOpenSetup, businessId, load, address, canManage, edit, setTab, checks, phase, activityShown }) {
   // after live (marked live by the server, also while suspended or canceled): how it runs; before: what is left
   const live = b.onboarding_status === "active";
+  // the stat cards' last 30 days: calls and how many the AI answered, from the calls themselves (up to 100 rows; more
+  // than that says Not available, vitals.js). Only after live; each reload of the page reads them again.
+  const calls30 = useLoad(() => (live ? rpc("zella_admin_calls", { p_from: new Date(Date.now() - 30 * 864e5).toISOString(), p_to: null, p_business: businessId,
+    p_direction: null, p_status: null, p_outcome: null, p_failed_only: false, p_q: null, p_limit: 100, p_offset: 0 }) : Promise.resolve(null)), [businessId, live, data]);
   return (
     <div className="bd-overview tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" data-layout={live ? "live" : "setup"} data-phase={phase}>
       <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
         {live ? <><HealthCard data={data} phase={phase} /><PlanUsageCard data={data} onBilling={() => setTab("billing")} /></> : <ReadyCard data={data} checks={checks} />}
-        <BusinessInfoCard data={data} b={b} address={address} edit={edit} />
+        <BusinessInfoCard data={data} b={b} address={address} edit={edit} canManage={canManage} isCancelled={isCancelled} onOpenSetup={onOpenSetup} />
         <VerificationCard data={data} b={b} businessId={businessId} canManage={canManage} isCancelled={isCancelled} onOpenSetup={onOpenSetup} />
       </div>
       <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
-        <StatCards tiles={live ? liveTiles(data) : setupTiles(data)} />
+        <StatCards tiles={live ? liveTiles(data, calls30) : setupTiles(data)} />
         {live && <RecentCallsCard businessId={businessId} reloadWith={data} onAll={() => setTab("calls")} />}
         {activityShown && <ActivityCard rows={data.activity} onAll={() => setTab("activity")} />}
         <div className="tw:grid tw:items-start tw:gap-4 tw:xl:grid-cols-2 tw:[&>*]:min-w-0">
           <AlertsCard alerts={data.alerts} />
           <NotesCard businessId={businessId} reloadWith={data} />
         </div>
-        <NumbersCard numbers={data.numbers} />
-        <BusinessSizeCard businessId={businessId} size={b.business_size} onSaved={load} canEdit={canManage} />
+        {/* the business's numbers are in the header and on Phone and integrations; its size is an admin setting, kept in
+            Details (owner-approved density, compare/differences.md 13 Dec 2026) */}
+        <Details title="Details" note="Business size">
+          <BusinessSizeCard businessId={businessId} size={b.business_size} onSaved={load} canEdit={canManage} />
+        </Details>
       </div>
     </div>
   );
