@@ -50,8 +50,8 @@ const FIX_COMMIT = "If the commit is not pushed yet, fix it with git commit --am
 
 // claude.ai and claude.com URLs are allowed: blank them out (keeping columns) before matching. Anchored on a host
 // boundary (nothing of a host name just before it), so a host that only ends in those letters, such as notclaude.com,
-// is not masked (CodeAnt round 3 on #279).
-const CLAUDE_URL = /(?<![a-z0-9.-])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*claude\.(?:ai|com)(?=$|[/:?#\s)>\]"'`])[^\s)>\]"'`]*/gi;
+// is not masked (CodeAnt round 3 on #279), nor one inside another host's path, after a "/" (CodeAnt on #279, 20 Dec).
+const CLAUDE_URL = /(?<![a-z0-9./-])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*claude\.(?:ai|com)(?=$|[/:?#\s)>\]"'`])[^\s)>\]"'`]*/gi;
 const IS_ID = /^[a-z0-9]+(?:[-._][a-z0-9]+)+$/;
 
 // Every model name in one piece of text: [{ word, column, family, isId }], in order.

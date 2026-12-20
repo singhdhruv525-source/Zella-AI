@@ -475,3 +475,13 @@ test("a co-author line whose name is wrapped over two lines is still refused", a
   // a complete co-author line (its address closed) is never joined to the session line after it
   assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-authored-by: Jane Doe <jane@example.com>\nClaude-Session: https://claude.ai/code/x" }]).errors.length, 0);
 });
+
+// CodeAnt on #279 (20 Dec): claude.ai or claude.com inside another host's path is not that host, so the mask never
+// starts there and a model name after it is still found
+test("claude.ai in another host's path doesn't hide a model name", () => {
+  assert.deepEqual(words("see example.com/claude.ai/" + SONNET_ID), [SONNET_ID]);
+  assert.deepEqual(words("see https://example.com/claude.com/" + SONNET_ID + " ok"), [SONNET_ID]);
+  // the real hosts stay masked, with or without a scheme
+  assert.deepEqual(words("see https://claude.ai/x/" + SONNET_ID), []);
+  assert.deepEqual(words("(claude.ai/x/" + SONNET_ID + ")"), []);
+});
