@@ -369,7 +369,21 @@ insert into zella_payment_stop_writes_rows (table_name, guarded, why) values
     ('staff_locations', true, 'business data'),
     ('support_access_grants', false, 'legal duties, support and leaving (PRV-5, SUP-5)'),
     ('texting_registrations', true, 'business data'),
-    ('zella_call_attempts_cap_backup', false, 'written by the server, or a record of another write')
+    ('zella_call_attempts_cap_backup', false, 'written by the server, or a record of another write'),
+    -- the 4 tables with business_id made after the 15 Dec repair (#746; the owner approved each one, 20 Dec 2026, "builder
+    -- proposes"); no member writes any of them directly (server only, no grants to signed in people), so none is guarded:
+    --   business_messaging_profiles (sql/zella_messaging_profiles.sql): the business's own texting profile at the phone
+    --   carrier, made and kept by the server
+    ('business_messaging_profiles', false, 'written by the server, or a record of another write'),
+    --   texting_registration_details (sql/zella_texting_details.sql): the carrier registration's details, a legal step;
+    --   texts stay off while the business is stopped, so letting it continue harms nothing and helps it restart
+    ('texting_registration_details', false, 'legal duties, support and leaving (PRV-5, SUP-5)'),
+    --   business_ai_models (sql/zella_business_ai_model.sql): the AI model a Zella Voice owner chose for the business
+    ('business_ai_models', false, 'Zella Voice platform data'),
+    --   call_recording_optouts (sql/zella_recording_per_plan.sql): callers who asked not to be recorded; an opt out is
+    --   never refused
+    ('call_recording_optouts', false, 'opt-outs and consent (NN-8)')
+    -- (irs_ein_prefixes, also new, holds no business's rows: no business_id, so it is not listed)
     ;
 -- the ledger's row is listed only once its table exists: if sql/zella_merge_ledger.sql is applied after this file, run
 -- this file again (safe twice) and it adds the row, recorded as its own; if the ledger is rolled back later, running
@@ -382,6 +396,10 @@ delete from zella_payment_stop_writes_rows
 -- and the 45 of 15 Dec 2026, each only once its table exists (an isolated copy from before them still applies)
 delete from zella_payment_stop_writes_rows
  where table_name in ('backup_20261104_records','backup_20261104_types','billing_checkout_addons','billing_extra_lines','billing_next_bill_previews','billing_owner_requests','billing_payment_consents','book_anyway_uses','business_addon_notices','business_addon_requests','business_addons','business_book_anyway','business_document_links','business_documents','business_email_domain_removals','business_email_mailbox_links','business_email_senders','business_plan_discount_receipts','business_plan_discounts','business_staff_notes','business_texting_pauses','call_samples','custom_plan_requests','discount_approvals','emergency_ack_alerts','location_close_moves','location_extra_periods','location_go_live_checks','location_number_choices','location_number_holds','location_requests','location_settings','location_test_calls','locations','member_locations','ownership_transfers','price_change_notices','released_phone_ids','released_phone_numbers','resource_reservations','setup_test_calls','staff_locations','support_access_grants','texting_registrations','zella_call_attempts_cap_backup')
+   and to_regclass('public.' || quote_ident(table_name)) is null;
+-- and the 4 of #746 (20 Dec 2026), each only once its table exists
+delete from zella_payment_stop_writes_rows
+ where table_name in ('business_messaging_profiles', 'texting_registration_details', 'business_ai_models', 'call_recording_optouts')
    and to_regclass('public.' || quote_ident(table_name)) is null;
 do $$
 declare v text;
