@@ -20,6 +20,8 @@ export function addLeaveGuard(isDirty) {
 
 const hasUnsaved = () => [...guards].some((g) => g());
 const mayLeave = () => !hasUnsaved() || window.confirm(LEAVE_MESSAGE);
+// the same question for a change of view that isn't a navigation (a business page tab without an address): true to go on
+export const confirmLeave = () => mayLeave();
 
 export function navigate(to, { replace = false, force = false } = {}) {
   if (to === window.location.pathname + window.location.search) return;

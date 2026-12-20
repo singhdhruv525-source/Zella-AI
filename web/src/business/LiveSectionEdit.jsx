@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Icon } from "@/Icon";
 import { friendlyError } from "../admin/adminOps";
 import { onboardingFor } from "../onboardingConfig";
+import { addLeaveGuard } from "../router";
 import { callOwnerFunction } from "../wizard/api";
 import { refusedAnswer, saveProblem } from "../wizard/groups";
 import { timeLabel } from "../wizard/hoursRanges.js";
@@ -254,6 +255,11 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, resave =
   const savingRef = useRef(false);
   const set = (patch) => { if (savingRef.current) return; setDraft((d) => ({ ...d, ...patch })); setProblem(""); };
   const changed = loaded && draft ? sectionChanged(section, loaded.setup[part.step], draft) : false;
+  // the page's one leave question (router.js): switching tabs, Back to Businesses, opening setup or closing the page asks
+  // first while this form has unsaved changes, as the voice and AI model editors do
+  const changedRef = useRef(false);
+  useEffect(() => { changedRef.current = changed; }, [changed]);
+  useEffect(() => addLeaveGuard(() => changedRef.current), []);
   // the server's own record that this step's live update isn't confirmed yet: saving again sends it again, so Save is on
   // even without a change, after leaving the tab or a reload too (CodeAnt on #857)
   const pendingLive = Boolean(loaded?.setup?.liveSyncPending?.[part.step]);
