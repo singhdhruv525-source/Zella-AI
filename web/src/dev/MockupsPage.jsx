@@ -28,6 +28,7 @@ import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
 import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
+import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
@@ -229,12 +230,12 @@ function Overview() {
 }
 
 const ROWS = [
-  { id: 1, name: "Example Dental Studio", owner: "Jordan Lee", industry: "Dental", plan: "Pro", status: "Live", tone: "success", calls: 214, updated: "Dec 12" },
-  { id: 2, name: "Example Plumbing Co", owner: "Sam Patel", industry: "Plumbing", plan: "Starter", status: "Setting up", tone: "info", calls: 0, updated: "Dec 12" },
-  { id: 3, name: "Example Salon", owner: "Riley Chen", industry: "Beauty & Salon", plan: "Pro", status: "Payment overdue", tone: "warning", calls: 87, updated: "Dec 11" },
-  { id: 4, name: "Example Bistro", owner: "Morgan Diaz", industry: "Restaurant", plan: "Starter", status: "Suspended", tone: "danger", calls: 12, updated: "Dec 10" },
-  { id: 5, name: "Example HVAC Pros", owner: "Casey Kim", industry: "HVAC", plan: "Pro", status: "Live", tone: "success", calls: 133, updated: "Dec 9" },
-  { id: 6, name: "Example Fitness Club", owner: "Avery Brooks", industry: "Fitness", plan: "Starter", status: "Live", tone: "success", calls: 58, updated: "Dec 9" },
+  { id: 1, name: "Example Dental Studio", owner: "Jordan Lee", industry: "Dental", plan: "Apex", status: "Live", tone: "success", calls: 214, updated: "Dec 12" },
+  { id: 2, name: "Example Plumbing Co", owner: "Sam Patel", industry: "Plumbing", plan: "Core", status: "Setting up", tone: "info", calls: 0, updated: "Dec 12" },
+  { id: 3, name: "Example Salon", owner: "Riley Chen", industry: "Beauty & Salon", plan: "Apex", status: "Payment overdue", tone: "warning", calls: 87, updated: "Dec 11" },
+  { id: 4, name: "Example Bistro", owner: "Morgan Diaz", industry: "Restaurant", plan: "Core", status: "Suspended", tone: "danger", calls: 12, updated: "Dec 10" },
+  { id: 5, name: "Example HVAC Pros", owner: "Casey Kim", industry: "HVAC", plan: "Apex", status: "Live", tone: "success", calls: 133, updated: "Dec 9" },
+  { id: 6, name: "Example Fitness Club", owner: "Avery Brooks", industry: "Fitness", plan: "Core", status: "Live", tone: "success", calls: 58, updated: "Dec 9" },
 ];
 
 function Businesses() {
@@ -357,6 +358,11 @@ const PAGES = {
   "create-team": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitTeamStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  // the built page with fake server answers, for screenshots (BuiltBusinessPage.jsx)
+  ...Object.fromEntries(["overview", "calls", "automations", "activity", "locations", "receptionist", "phone", "people", "configuration", "billing"].map((t) => [`bizb-${t}`,
+    { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage(t), nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
+  "bizb-people-readonly": { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage("people", true), nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "bizb-activity-readonly": { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage("activity", true), nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "businesses-kit": { crumbs: ["Platform", "Businesses"], body: KitBusinesses, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "overview-kit": { crumbs: ["Platform", "Overview"], body: () => <KitOverview Spaces={Industries} />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   overview: { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
