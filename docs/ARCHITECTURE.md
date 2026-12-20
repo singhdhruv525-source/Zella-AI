@@ -3480,6 +3480,20 @@ member's last sign in and two step status (with `businesses.manage`), the activi
 shared connection state (`zella_business_connections`, lane C's one definition of connected and live). Each
 part reports `available: false` on its own when its table or function is missing, so one card never fails the page.
 
+**REQ-ADM-02 one business's page in the UI Kit (owner, 20 Dec 2026):** from the Businesses list an admin opens one
+business: its header card (back to Businesses, the industry's picture and icon in the Zella Voice palette, D-283, name,
+honest status, facts, Continue setup or Edit setup and the more menu) and, along its bottom edge, one row of tabs in
+the groups' order (Run it, Set up, Money; a thin line between groups, a hint word beside a tab): Overview, Calls,
+Automations, Activity and support, Locations (when allowed), AI receptionist, Phone and integrations, People,
+Configuration, Billing. Support tickets joined Activity (`/businesses/<id>/support` opens Activity and support,
+`web/src/business/tabs.js` `TAB_ALIASES`); without `audit.view` that tab shows the tickets only. Restyle only: every
+read, action, permission, reason, identity check and audit is unchanged, with two owner decisions: **one active owner
+per business**, refused in the database on every path (`sql/zella_one_active_owner.sql`: two deferred constraint
+triggers on `business_members`, checked at commit so an ownership transfer's two updates pass; `ONE_OWNER_ONLY`; built,
+not applied), and **no admin plan change from the Billing tab** (D-290: only the business owner changes the plan, in
+their CRM or by phone; the phone path stays, and the server already refuses an admin plan save once a Stripe
+subscription exists, `STRIPE_PLAN_MANAGED`).
+
 **REQ-ADM-02 audit rows (BIZ-17):** every setup and lifecycle action on a business records the state before
 (`old_data`) and after (`new_data`). A business's contact fields are recorded by name only (`contact_fields_changed`)
 and people's emails masked. Receptionist edits record `config_hash` before and after (what calls got; edits apply to
@@ -3617,7 +3631,9 @@ Drawer, the Verification desk's RejectDialog and the wizard's UnsavedDialog were
 styles `web/src/ui/topTabs.css`) puts a header band in the context's tint and one pinned row of grouped pill tabs, or the
 setup stepper, above content at the full width; it compacts after 48 px of scroll and returns under 8 px, folds Edit
 setup and Refresh into Manage when compact or on a phone, and uses the WAI-ARIA tabs keyboard (`tabKeyTarget`, always
-horizontal). Used by one business's page (`BusinessDetails.jsx`; `business/sections.js` keeps the groups and hints), the
+horizontal). Used by the setup wizard and the pages below; one business's page moved to the UI Kit's header card
+with its own tab row (`business/BusinessHeader.jsx`; `business/sections.js` keeps the groups and hints, 13 and 20 Dec
+2026). Also the
 setup wizard (`CreateBusinessWizard.jsx`, steps from `wizard/groups.js` railGroups), the price list
 (`admin/PriceList.jsx`), plan detail (`admin/PlansHome.jsx`), the admin's Settings (`SettingsWorkspace` with
 `layout="tabs"`; the business CRM keeps its tree) and Industry configuration (an industry picker). `PillTabs` and

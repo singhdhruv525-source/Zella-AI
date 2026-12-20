@@ -8,10 +8,13 @@ import { WIZARD_STEPS, setupPath, wizardStepFromPath } from "../src/wizardProgre
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
-test("Billing and Support are tabs, right after Overview", () => {
-  assert.deepEqual(DETAIL_TABS.slice(0, 3).map((t) => t.slug), ["overview", "billing", "support"]);
+test("Billing is a tab right after Overview; support tickets are in Activity and support (owner, 20 Dec 2026)", () => {
+  assert.deepEqual(DETAIL_TABS.slice(0, 2).map((t) => t.slug), ["overview", "billing"]);
+  assert.equal(DETAIL_TABS.find((t) => t.slug === "activity").label, "Activity and support");
+  assert.ok(!DETAIL_TABS.some((t) => t.slug === "support"));
   const page = src("BusinessDetails.jsx");
-  assert.match(page, /billing: BillingTab, support: SupportTab/);
+  assert.match(page, /overview: OverviewTab, billing: BillingTab, configuration: ConfigurationTab/);
+  assert.match(src("business/ActivityTab.jsx"), /const tickets = <SupportTab data=\{data\} can=\{can\} \/>;/);
 });
 
 test("a setup address can name a step; anything else opens where setup resumes", () => {
@@ -46,12 +49,14 @@ test("Edit buttons: only with businesses.manage, once setup is finished, never o
   assert.match(page, /onOpenSetup\(b\.id, setupStep\)/);   // the live confirm keeps the step
   // every step an Edit button names is a real wizard step
   const keys = new Set(WIZARD_STEPS.map((s) => s.key));
-  for (const f of ["business/OverviewTab.jsx", "business/BillingTab.jsx", "business/ReceptionistTab.jsx", "business/PhoneTab.jsx", "business/ConfigurationTab.jsx"]) {
+  for (const f of ["business/OverviewTab.jsx", "business/ReceptionistTab.jsx", "business/PhoneTab.jsx", "business/ConfigurationTab.jsx"]) {
     const steps = [...src(f).matchAll(/edit\("([a-z]+)"/g)].map((m) => m[1]);
     assert.ok(steps.length > 0, f);
     for (const s of steps) assert.ok(keys.has(s), `${f}: ${s}`);
   }
-  assert.match(src("business/BillingTab.jsx"), /edit\("plan", "Change plan"\)/);
+  // owner, 20 Dec 2026 (D-290): no admin plan change from the Billing tab; the phone path (the owner calls) stays
+  assert.doesNotMatch(src("business/BillingTab.jsx"), /edit\("plan"/);
+  assert.match(src("business/BillingTab.jsx"), /if \(view\.kind === "stripe"\) return <PlanChangeAction /);
 });
 
 test("Manage menu: lifecycle actions in the header, only with businesses.lifecycle, through the same confirm dialogs", () => {
@@ -89,7 +94,7 @@ test("Support tab: the newest tickets with the Support page's own words", () => 
   const tab = src("business/SupportTab.jsx");
   assert.match(tab, /from "\.\.\/supportLabels"/);
   assert.match(src("SupportTickets.jsx"), /from "\.\/supportLabels"/);
-  assert.match(tab, /can\?\.\("support\.manage"\) && <button/);
+  assert.match(tab, /can\?\.\("support\.manage"\) && <Btn/);
 });
 
 test("Manage menu: Shift+Tab back to Manage closes it; a click on Manage closes it once (CodeRabbit, PR #155)", () => {

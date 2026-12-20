@@ -3,7 +3,6 @@
 export const DETAIL_TABS = [
   { slug: "overview", label: "Overview" },
   { slug: "billing", label: "Billing" },
-  { slug: "support", label: "Support" },
   { slug: "configuration", label: "Configuration" },
   { slug: "people", label: "People" },
   { slug: "locations", label: "Locations" },
@@ -11,10 +10,14 @@ export const DETAIL_TABS = [
   { slug: "phone", label: "Phone and integrations" },
   { slug: "automations", label: "Automations" },
   { slug: "calls", label: "Calls" },
-  { slug: "activity", label: "Activity" },
+  // support tickets joined Activity (owner, 20 Dec 2026): one "Activity and support" tab
+  { slug: "activity", label: "Activity and support" },
 ];
 export const DEFAULT_TAB = "overview";
-export const isDetailTab = (slug) => DETAIL_TABS.some((t) => t.slug === slug);
+// old addresses that open another tab now: /businesses/<id>/support opens Activity and support (owner, 20 Dec 2026)
+export const TAB_ALIASES = Object.freeze({ support: "activity" });
+export const tabOf = (slug) => (Object.hasOwn(TAB_ALIASES, slug ?? "") ? TAB_ALIASES[slug] : slug);
+export const isDetailTab = (slug) => DETAIL_TABS.some((t) => t.slug === tabOf(slug));
 
 // Where focus goes from tab `index` of `count` for a key (roving tabindex, WAI-ARIA tabs), or null for other keys.
 // orientation: "horizontal" when the tabs run across (a narrow screen): Up and Down are then left alone, so the page

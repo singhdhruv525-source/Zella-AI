@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { callOwnerFunction } from "./CreateBusinessWizard";
-import { Pill } from "./OwnerOverview";
+import { Pill } from "./business/shared";
+import { Button } from "@/components/ui/button";
+import { Switch as KitSwitch } from "@/components/ui/switch";
 import { Icon } from "./BusinessUI";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
@@ -13,12 +15,16 @@ import { friendlyError } from "./admin/adminOps";
 const NEEDS = { "ai-receptionist": ["calls"], "ai-appointments": ["calendar"], "ai-follow-up": ["automations"], "ai-sales": ["calls"], "ai-support": ["calls"] };
 
 function Switch({ on, label, disabled, onChange }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className={`bac-switch ${on ? "on" : ""}`} onClick={() => onChange(!on)}>
-      <span />
-    </button>
-  );
+  return <KitSwitch checked={on} aria-label={label} disabled={disabled} onCheckedChange={onChange} />;
 }
+
+const LIST = "tw:m-0 tw:flex tw:flex-col tw:divide-y tw:divide-border";
+const ROW = "tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:py-2";
+const EMPTY = "tw:rounded-[var(--zella-radius-control)] tw:border tw:border-dashed tw:border-border tw:px-4 tw:py-6 tw:text-center tw:text-sm tw:text-muted-foreground";
+const ERROR = "tw:mt-3 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)] tw:px-3 tw:py-2 tw:text-sm";
+const NOTICE = "tw:mt-3 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-[var(--zella-success-border)] tw:bg-[var(--zella-success-bg)] tw:px-3 tw:py-2 tw:text-sm";
+const ACTIONS = "tw:mt-3 tw:flex tw:justify-end tw:gap-2";
+const TAP = "tw:pointer-coarse:min-h-[var(--zella-tap-min)]";
 
 // canEdit: the admin has businesses.manage. Without it the switches are read only and there is nothing to save (the
 // server refuses the save anyway).
@@ -61,17 +67,17 @@ export function BusinessModulesCard({ businessId, modules, onSaved, canEdit = fa
   }
 
   return (
-    <div className="bac">
-      {!modules.length && <div className="op-empty">No modules are offered for this industry. Add them in Industry configuration.</div>}
-      <div className="bac-list">
+    <div className="zv">
+      {!modules.length && <div className={EMPTY}>No modules are offered for this industry. Add them in Industry configuration.</div>}
+      <div className={LIST}>
         {modules.map((m) => {
           const needed = neededBy(m);
           const lacking = missing(m);
           return (
-            <div key={m.id} className={`bac-row ${draft[m.id] ? "on" : ""}`}>
-              <div>
-                <strong>{m.name}</strong>
-                <small>{needed.length && draft[m.id] ? `Needed by ${needed.map((n) => n.name).join(", ")}`
+            <div key={m.id} className={ROW}>
+              <div className="tw:min-w-0 tw:flex-1">
+                <strong className="tw:block tw:font-medium">{m.name}</strong>
+                <small className="tw:text-sm tw:text-muted-foreground">{needed.length && draft[m.id] ? `Needed by ${needed.map((n) => n.name).join(", ")}`
                   : lacking.length && !draft[m.id] ? `Needs ${lacking.map(nameOf).join(" and ")}, which this industry doesn't offer`
                   : m.description || m.slug}</small>
               </div>
@@ -80,12 +86,12 @@ export function BusinessModulesCard({ businessId, modules, onSaved, canEdit = fa
           );
         })}
       </div>
-      {error && <div className="owner-form-error op-gap-top" role="alert">{error}</div>}
-      {notice && <div className="vq-notice op-gap-top" role="status">{notice}</div>}
+      {error && <div className={ERROR} role="alert">{error}</div>}
+      {notice && <div className={NOTICE} role="status">{notice}</div>}
       {canEdit && modules.length > 0 && (
-        <div className="bac-actions">
-          <button type="button" className="owner-secondary-button" disabled={!dirty || saving} onClick={() => setDraft(Object.fromEntries(modules.map((m) => [m.id, m.enabled])))}>Discard</button>
-          <button type="button" className="owner-primary-button" disabled={!dirty || saving} onClick={save}>{saving ? "Saving…" : "Save modules"}</button>
+        <div className={ACTIONS}>
+          <Button type="button" variant="ghost" className={TAP} disabled={!dirty || saving} onClick={() => setDraft(Object.fromEntries(modules.map((m) => [m.id, m.enabled])))}>Discard</Button>
+          <Button type="button" className={TAP} disabled={!dirty || saving} onClick={save}>{saving ? "Saving…" : "Save modules"}</Button>
         </div>
       )}
     </div>
@@ -148,40 +154,40 @@ export function BusinessRecordsCard({ businessId, canEdit = false }) {
     }
   }
 
-  if (loading && !data) return <div className="op-empty">Loading record types…</div>;
+  if (loading && !data) return <div className={EMPTY}>Loading record types…</div>;
   return (
-    <div className="bac">
-      {error && <div className="owner-form-error" role="alert">{error}</div>}
+    <div className="zv">
+      {error && <div className={ERROR} role="alert">{error}</div>}
       {data && !data.types.length && (
-        <div className="op-empty">
+        <div className={EMPTY}>
           {data.presetPending
             ? canEdit
               ? <>Record types haven't been added yet. They're added when the business first opens its CRM, or now:{" "}
-                <button type="button" className="owner-secondary-button op-small" disabled={saving} onClick={applyPreset}>{saving ? "Adding…" : "Add the industry's record types"}</button></>
+                <Button type="button" variant="outline" size="sm" className={TAP} disabled={saving} onClick={applyPreset}>{saving ? "Adding…" : "Add the industry's record types"}</Button></>
               : "Record types haven't been added yet. They're added when the business first opens its CRM."
             : ["testing", "ready", "active", "paused"].includes(data.status)
               ? "This business's industry has no record types."
               : "Record types are added when setup is finished."}
         </div>
       )}
-      <div className="bac-list">
+      <div className={LIST}>
         {(data?.types ?? []).map((t) => (
-          <div key={t.key} className={`bac-row ${draft[t.key] ? "on" : ""}`}>
-            <span className="ir-icon"><Icon name={t.icon || "folder"} /></span>
-            <div>
-              <strong>{t.plural}</strong>
-              <small>{t.records} record{t.records === 1 ? "" : "s"}{!draft[t.key] && t.records ? ", kept while hidden" : ""}</small>
+          <div key={t.key} className={ROW}>
+            <span className="tw:text-muted-foreground"><Icon name={t.icon || "folder"} /></span>
+            <div className="tw:min-w-0 tw:flex-1">
+              <strong className="tw:block tw:font-medium">{t.plural}</strong>
+              <small className="tw:text-sm tw:text-muted-foreground">{t.records} record{t.records === 1 ? "" : "s"}{!draft[t.key] && t.records ? ", kept while hidden" : ""}</small>
             </div>
             {t.preset_key && <Pill>{humanize(t.preset_key)}</Pill>}
             <Switch on={Boolean(draft[t.key])} label={t.plural} disabled={!canEdit || saving} onChange={(on) => setDraft({ ...draft, [t.key]: on })} />
           </div>
         ))}
       </div>
-      {notice && <div className="vq-notice op-gap-top" role="status">{notice}</div>}
+      {notice && <div className={NOTICE} role="status">{notice}</div>}
       {canEdit && data?.types.length > 0 && (
-        <div className="bac-actions">
-          <button type="button" className="owner-secondary-button" disabled={!dirty || saving} onClick={() => setDraft(Object.fromEntries(data.types.map((t) => [t.key, t.enabled])))}>Discard</button>
-          <button type="button" className="owner-primary-button" disabled={!dirty || saving} onClick={save}>{saving ? "Saving…" : "Save record types"}</button>
+        <div className={ACTIONS}>
+          <Button type="button" variant="ghost" className={TAP} disabled={!dirty || saving} onClick={() => setDraft(Object.fromEntries(data.types.map((t) => [t.key, t.enabled])))}>Discard</Button>
+          <Button type="button" className={TAP} disabled={!dirty || saving} onClick={save}>{saving ? "Saving…" : "Save record types"}</Button>
         </div>
       )}
     </div>

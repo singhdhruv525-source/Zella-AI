@@ -247,13 +247,16 @@ export function costRows(c, zone) {
 }
 
 // ---------- the plan box in the band (review of #188) ----------
-// a plan read that failed is said, with a retry; an unknown permission shows nothing (fail closed)
+// a plan read that failed is said, with a retry; an unknown permission shows nothing (fail closed). The plan is changed
+// only by the business owner, in their CRM or by phone (owner, 20 Dec 2026, D-290): with a Stripe subscription the
+// admin's one way is the phone path (the owner calls, is verified, and pays on their own page); before it, the plan is
+// part of setup ("setup": a note, no Change plan button on this tab).
 export function planInfoView(info) {
   if (!info) return { kind: "loading" };
   if (info.unavailable) return { kind: "unavailable" };
   if (info.denied) return { kind: "hidden" };
   if (info.stripe_managed === true) return { kind: "stripe" };
-  if (info.stripe_managed === false && info.can_edit === true) return { kind: "edit" };
+  if (info.stripe_managed === false && info.can_edit === true) return { kind: "setup" };
   return { kind: "hidden" };
 }
 

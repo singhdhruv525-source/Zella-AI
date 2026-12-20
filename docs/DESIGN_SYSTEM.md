@@ -89,6 +89,7 @@ one of those two apps (or a `/dev/` page).
 | --- | --- |
 | `PageHeader` | Title, a one line summary, at most one primary action |
 | `StatusBadge` | Always a word; colour only supports it (`UX-14`) |
+| One business's page parts (`web/src/business/shared.jsx`, 20 Dec 2026) | `Card` (kit card: heading, one line, an action), `Facts` (label left, value right, divided rows; an empty value says "Not set"), `Pill` (a `StatusBadge` from the admin tones), `Btn` (small outline button, 44px on touch), `KitTable`, `Check`/`Checks`, `Note`, `Stack`/`Grid`. The header's tab row: a thin line between groups, a hint as a small word beside the tab in its tone, a coral (`--zella-live`) line under the open tab |
 | Count badge (a tab's number) | Midnight behind white text (`--zella-primary`, `--zella-on-primary`), never coral (D-285) |
 | `StateView` | Loading (skeletons in the real layout), empty (what will appear and how), error (what happened, was anything saved, Try again), stale, denied. An unknown state is an error, never empty (`UX-1`) |
 | `DataTable` | Paged on the server, sortable, scrolls inside itself, shows a state instead of rows until loaded |

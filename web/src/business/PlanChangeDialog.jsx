@@ -231,7 +231,7 @@ export function PlanChangeAction({ businessId, businessName = "", zone = null })
   return (
     <>
       <PlanChangeWaiting businessId={businessId} zone={zone} canManage refreshKey={key} />
-      <button type="button" className="bt-btn ghost sm" onClick={() => setOpen(true)}>Change plan</button>
+      <button type="button" className="bt-btn ghost sm" onClick={() => setOpen(true)} title="Only when the owner calls Zella Voice and asks for it">Change plan by phone</button>
       {open && <PlanChangeDialog businessId={businessId} businessName={businessName} onClose={() => { setOpen(false); setKey((n) => n + 1); }} onDone={() => setKey((n) => n + 1)} />}
     </>
   );

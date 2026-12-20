@@ -10,7 +10,7 @@ import { DETAIL_TABS, tabKeyTarget } from "../src/business/tabs.js";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
 test("three groups hold every section exactly once", () => {
-  assert.deepEqual(SECTION_GROUPS.map((g) => g.label), ["Run it", "Set up", "Money and support"]);
+  assert.deepEqual(SECTION_GROUPS.map((g) => g.label), ["Run it", "Set up", "Money"]);
   const all = SECTION_GROUPS.flatMap((g) => g.tabs);
   assert.deepEqual([...all].sort(), DETAIL_TABS.map((t) => t.slug).sort());
 });
@@ -19,7 +19,7 @@ test("groupedTabs keeps only the sections this admin may open, and drops empty g
   const tabs = DETAIL_TABS.filter((t) => t.slug !== "activity");
   const g = groupedTabs(tabs);
   assert.deepEqual(g[0].tabs.map((t) => t.slug), ["overview", "calls", "automations"]);
-  assert.deepEqual(groupedTabs(DETAIL_TABS.filter((t) => ["billing", "support"].includes(t.slug))).map((x) => x.label), ["Money and support"]);
+  assert.deepEqual(groupedTabs(DETAIL_TABS.filter((t) => ["billing", "activity"].includes(t.slug))).map((x) => x.label), ["Run it", "Money"]);
 });
 
 test("sectionHints: what's missing, only from what the server sent", () => {
@@ -61,7 +61,9 @@ test("the page: a header card and one row of the sections in their order, the Ov
   assert.doesNotMatch(d, /sp-bpage-title/);
   assert.match(d, /<BusinessHeader name=\{b\.name\} view=\{view\}/);
   assert.match(d, /tabRow\(tabs, hints, \{ locations: locHint\?\.tone, billing: billHint\?\.tone \}\)/);
-  assert.match(src("business/header.js"), /groupedTabs\(tabs\)\.flatMap\(\(g\) => g\.tabs\)/);
+  // one row in the groups' order, a line where a group starts (no group names; mock-up, 20 Dec 2026)
+  assert.match(src("business/header.js"), /groupedTabs\(tabs\)\.flatMap\(\(g, gi\) => g\.tabs\.map\(/);
+  assert.match(src("business/header.js"), /divider: gi > 0 && i === 0/);
   assert.match(d, /sectionHints\(data\)/);
   // the stat cards, the go live list and the rest of the summary are the Overview tab's own
   assert.match(src("business/OverviewTab.jsx"), /<StatCards tiles=\{live \? liveTiles\(data\) : setupTiles\(data\)\} \/>/);
@@ -119,14 +121,14 @@ test("an AI receptionist that doesn't exist is 'Not set up', not 'Off'", () => {
   assert.equal(sectionHints({ receptionist: { status: "paused" } }).receptionist, "Off");
 });
 
-test("the status badges sit on the card's surface under the cover band, each a word; a hint is a warning dot", () => {
+test("the status badges sit on the card's surface under the cover band, each a word; a hint is a word in the warning tone", () => {
   const h = src("business/BusinessHeader.jsx");
   // the statuses are StatusBadges (a word, its tint) on the white card, below the quiet cover band, never on a tint
   assert.match(h, /\{view\.badges\.map\(\(x\) => <StatusBadge key=\{x\.label\} tone=\{x\.tone\}>\{x\.label\}<\/StatusBadge>\)\}/);
-  assert.match(h, /<div className="tw:h-24 tw:bg-\[var\(--zella-subtle\)\] tw:md:h-32" aria-hidden="true" \/>/);
-  // the header no longer pins (the owner's mock-up scrolls with the page); the hint's dot is the warning token, and
-  // its words are in the tab's name
-  assert.match(h, /warning: "tw:bg-\[var\(--zella-warning\)\]"/);
+  assert.match(h, /<div className="tw:flex tw:h-24 tw:justify-end tw:bg-\[var\(--zella-subtle\)\] tw:md:h-32" aria-hidden="true">/);
+  // the header no longer pins (the owner's mock-up scrolls with the page); the hint is a small word in the warning
+  // tokens beside the tab (mock-up, 20 Dec 2026), and its words are in the tab's name too
+  assert.match(h, /warning: "tw:bg-\[var\(--zella-warning-bg\)\] tw:text-\[var\(--zella-warning\)\]"/);
   assert.match(h, /aria-label=\{t\.name\}/);
 });
 

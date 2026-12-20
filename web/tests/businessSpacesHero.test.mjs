@@ -10,7 +10,10 @@ const fn = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-bu
 test("the header shows the industry's icon in the shared palette (D-283), and Live only when honestly live", () => {
   const d = src("BusinessDetails.jsx");
   // the kit mock-up's circle holds the industry's own Material Symbol, drawn in the palette (displayIdentity)
-  assert.match(d, /icon=\{industryIcon\(displayIdentity\(\{ identity: data\.industryIdentity \}\)\.art\)\}/);
+  assert.match(d, /const identity = displayIdentity\(\{ identity: data\.industryIdentity \}\);/);
+  // and the cover band shows the industry's picture in the same palette (owner-approved mock-up, 20 Dec 2026)
+  assert.match(d, /icon=\{industryIcon\(identity\.art\)\} identity=\{identity\}/);
+  assert.match(src("business/BusinessHeader.jsx"), /\{identity && <IndustryArt identity=\{identity\}/);
   // Live (the success badge) only for an honest Live (statusOf: every check done and the AI receptionist answering)
   assert.match(src("business/header.js"), /const TONE = \{ live: "success"/);
   // the vital tiles became the Overview's stat cards, and Manage sits in the header's more menu

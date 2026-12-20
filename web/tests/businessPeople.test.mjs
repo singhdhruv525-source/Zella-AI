@@ -100,9 +100,10 @@ test("role changed notice names the person and never shows a blank role", async 
 
 test("Members rows: one small button plus the more_horiz menu, everyday action first, and no Deactivate for the only owner", () => {
   const t = src("business/PeopleTab.jsx");
-  assert.match(t, /<td className="col-actions">/);
-  assert.doesNotMatch(t, /<td className="bd-row-actions">/);
-  assert.match(t, /className="owner-secondary-button sm" onClick=\{\(\) => openRole\(m\)\}>Change role<\/button>/);
+  // the kit table (owner-approved mock-up, 20 Dec 2026): the actions cell, one small outline button
+  assert.match(t, /<TableCell className="col-actions tw:text-right">/);
+  assert.doesNotMatch(t, /className="bd-row-actions"/);
+  assert.match(t, /\{roleChoices\(m\)\.length > 0 && <Btn onClick=\{\(\) => openRole\(m\)\}>Change role<\/Btn>\}/);
   assert.match(t, /<ManageMenu icon /);
   assert.match(t, /Only owner/);
   const menu = src("business/ManageMenu.jsx");
@@ -119,13 +120,13 @@ test("onlyOwner: the only active owner can't be deactivated, so its row doesn't 
 
 test("Members states are DotText (a dot and a word), never coloured pills (DESIGN_SYSTEM A9)", () => {
   const t = src("business/PeopleTab.jsx");
-  assert.match(t, /<td data-label="Status"><DotText tone=\{m\.status === "active" \? "success" : "neutral"\}>\{humanize\(m\.status\)\}<\/DotText><\/td>/);
-  assert.match(t, /m\.two_step === true \? <DotText tone="success">On<\/DotText> : m\.two_step === false \? <DotText tone="neutral">Off<\/DotText> : <span className="op-muted">Not known<\/span>/);
+  assert.match(t, /<TableCell data-label="Status"><DotText tone=\{m\.status === "active" \? "success" : "neutral"\}>\{humanize\(m\.status\)\}<\/DotText><\/TableCell>/);
+  assert.match(t, /m\.two_step === true \? <DotText tone="success">On<\/DotText> : m\.two_step === false \? <DotText tone="neutral">Off<\/DotText> : muted\("Not known"\)/);
   assert.doesNotMatch(t, /<Pill tone=\{m\.status/);
 });
 
 test("an Admin row has no Change role and says why (only the business owner changes an Admin)", () => {
   const t = src("business/PeopleTab.jsx");
-  assert.match(t, /m\.role === "admin" && <span className="op-muted" title="Only the business owner can change an Admin's role\.">Set by the owner<\/span>/);
+  assert.match(t, /m\.role === "admin" && muted\("Set by the owner", "Only the business owner can change an Admin's role\."\)/);
   assert.match(t, /Only the business owner can make someone an Admin or change an Admin's role\./);
 });

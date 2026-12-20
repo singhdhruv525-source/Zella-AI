@@ -13,7 +13,7 @@ import BusinessHeader from "./business/BusinessHeader.jsx";
 import { formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError, rpc, useLoad } from "./admin/adminOps";
 import { DAYS } from "./business/shared";
-import { DEFAULT_TAB, DETAIL_TABS } from "./business/tabs";
+import { DEFAULT_TAB, DETAIL_TABS, tabOf } from "./business/tabs";
 import OverviewTab from "./business/OverviewTab";
 import ConfigurationTab from "./business/ConfigurationTab";
 import PeopleTab from "./business/PeopleTab";
@@ -23,7 +23,6 @@ import AutomationsTab from "./business/AutomationsTab";
 import CallsTab from "./business/CallsTab";
 import ActivityTab from "./business/ActivityTab";
 import BillingTab from "./business/BillingTab";
-import SupportTab from "./business/SupportTab";
 import LocationsTab from "./business/LocationsTab";
 import LocationClose from "./business/LocationClose";
 import { useLocations } from "./business/locationsApi";
@@ -34,7 +33,7 @@ import { Alert, BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
 import { inviteEmailsLive as switchOf, ownerResendBody, ownerResendNext } from "./copy/inviteOutcome";
 
 const TAB_COMPONENTS = {
-  overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
+  overview: OverviewTab, billing: BillingTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
   phone: PhoneTab, automations: AutomationsTab, calls: CallsTab, activity: ActivityTab, locations: LocationsTab,
 };
 
@@ -72,8 +71,11 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [ownTab, setOwnTab] = useState(DEFAULT_TAB);
-  const tab = routeTab ?? ownTab;
+  // an old address (/businesses/<id>/support) opens the tab that has it now (Activity and support, owner, 20 Dec 2026)
+  const tab = tabOf(routeTab ?? ownTab);
   const setTab = onTab ?? setOwnTab;
+  // the old address is put right too, so a copied link shows where the tab is now
+  useEffect(() => { if (routeTab && onTab && tabOf(routeTab) !== routeTab) onTab(tabOf(routeTab)); }, [routeTab, onTab]);
   const [pending, setPending] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -250,8 +252,10 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   // open on Locations while it is not known whether it applies (loading, or a first read that failed: shown with Try
   // again); only a read that answers removes it
   const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && ["loading", "error"].includes(locs.status));
-  const tabs = DETAIL_TABS.filter((t) => (t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true))
-    && (t.slug !== "locations" || locationsShown));
+  // Activity and support shows for every admin: its support tickets are for anyone who may see the business; its
+  // changes and support access only when activityAllowed (below)
+  const tabs = DETAIL_TABS.filter((t) => t.slug !== "locations" || locationsShown);
+  const activityAllowed = can("audit.view") && data.activityAllowed === true;
   // what each section is missing (shown beside its tab)
   const hints = sectionHints(data);
   const locHint = railHint(locs.allowance, locs.list?.items);
@@ -265,6 +269,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   // facts and Edit setup (business/header.js)
   const checks = checksOf(data);
   const view = headerView(data, { canManage, canLifecycle });
+  // the industry's picture and icon, in the Zella Voice palette (D-283)
+  const identity = displayIdentity({ identity: data.industryIdentity });
   // the section tabs in one row; a hint is in the tab's name ("People, No owner") and shows as a dot
   const tabItems = tabRow(tabs, hints, { locations: locHint?.tone, billing: billHint?.tone });
   // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
@@ -296,8 +302,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     locations: locs, locationId: locId, onLocation: (id) => goLocation(id), setTab, onCloseFlow: (id) => goLocation(id, "close"),
     locNotice, setLocNotice, inviteEmailsLive, switchOwner: switchRead.data?.approver === true,
     emailsOffOpen, setEmailsOffOpen, checks, phase: view.phase,
-    // Latest activity on the Overview shows exactly when the Activity tab does (BIZ-04)
-    activityShown: tabs.some((t) => t.slug === "activity"),
+    // Latest activity on the Overview, and the changes and support access on Activity and support, show only with
+    // audit.view and when the server said so for this response (BIZ-04; fails closed)
+    activityShown: activityAllowed, activityAllowed,
   };
   const refresh = () => { load(); locs.reload(); billRead.reload(); switchRead.reload?.(); };
   // the header's "more" menu: Refresh, then the Manage items (businesses.lifecycle), each through its confirm dialog
@@ -315,7 +322,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       {/* The business page (owner-approved mock-up, the kit's User Profile page): a header card with the business, its
           honest status, its facts and actions, and the row of section tabs along its bottom edge; then the page's
           notices; then the open section. */}
-      <BusinessHeader name={b.name} view={view} icon={industryIcon(displayIdentity({ identity: data.industryIdentity }).art)}
+      <BusinessHeader name={b.name} view={view} icon={industryIcon(identity.art)} identity={identity}
         onBack={onBack} onEdit={() => openSetup()} menu={menu} busy={busy}
         tabs={tabItems} current={shown} onSelect={(slug) => setTab(slug)} />
 

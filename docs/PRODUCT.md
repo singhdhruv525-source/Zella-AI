@@ -573,9 +573,10 @@ most 5 times per person and reason in 10 minutes, and listed on Users & access f
 ### 9.1 One business's page (`/businesses/<id>`)
 
 Opened from Businesses. It is where the Zella Voice team runs one business after creating it (admin review, 29 Nov
-2026). Each tab has its own address (`/businesses/<id>/billing`, `/support`, `/people`, `/receptionist`, `/phone`,
+2026). Each tab has its own address (`/businesses/<id>/billing`, `/people`, `/receptionist`, `/phone`,
 `/automations`, `/calls`, `/activity`, `/configuration`; Overview is the plain address), so a reload or a link keeps
-it. The tabs work with the keyboard (arrow keys, Home, End; one tab stop) and their edges fade on a phone when the row
+it. The old `/support` address opens Activity and support and is put right (owner, 20 Dec 2026: support tickets joined
+Activity). The tabs work with the keyboard (arrow keys, Home, End; one tab stop) and their edges fade on a phone when the row
 scrolls (BIZ-30, UI-34).
 
 The page is laid out as the shadcn UI Kit's User Profile page (owner-approved mock-up, 13 Dec 2026,
@@ -589,10 +590,13 @@ receptionist off", "Marked live, checks not shown" when no checks are shown, or 
 number, place, time zone, the date it was added; there is no go live date in the data, so no "Live since"), Continue
 setup or Edit setup (only with `businesses.manage`; the page's one primary button while setting up, outline once live, and an outline Continue setup
 that is off while a suspended business's setup isn't finished) and a more menu (Refresh, then
-Manage); a back link to Businesses sits just above the card. The tabs run in one row along the card's bottom edge, in the order Overview, Calls,
-Automations, Activity, Locations (when the business can have more than one), AI receptionist, Phone and integrations,
-People, Configuration, Billing, Support; the row scrolls sideways on a phone. A section missing something the business
-needs shows a dot beside its name and says the hint in the tab's accessible name ("People, No owner"), only from what
+Manage); a back link to Businesses sits just above the card. Since 20 Dec 2026 (owner-approved mock-up of the whole page
+in the UI Kit, `web/src/dev/KitBusinessPage.jsx`) the cover band also shows the industry's picture in the Zella Voice
+palette (D-283), and every tab is in the UI Kit (kit cards, tables, status words and outline buttons of touch size). The tabs run in one row along the card's bottom edge, in the order Overview, Calls,
+Automations, Activity and support, Locations (when the business can have more than one), AI receptionist, Phone and integrations,
+People, Configuration, Billing, with a thin line between the three groups of tabs and a coral line under the open
+tab; the row scrolls sideways on a phone and brings the open tab into view. A section missing something the business
+needs shows its hint as a small word beside its name and says it in the tab's accessible name ("People, No owner"), only from what
 the page already loaded: "No owner", "Invitation failed" or "Invitation expired" on People, "No number" on Phone,
 "Not set up" or "Off" on AI receptionist. Billing's hint is the Billing tab's own standing from the same read
 (zella_admin_business_billing): "Payment failed", "Read only", "Paused" or "Suspended", "Not available" when that read
@@ -621,15 +625,20 @@ What each section shows and what an admin can do there:
 - **Edit buttons:** once setup is finished, a card's Edit button opens the setup wizard at that card's step
   (`/businesses/<id>/setup/<step>`; an unknown step opens where setup resumes): Business information (Business), About
   & hours and services (Hours and services), Identity & voice, FAQs and Policies (AI receptionist), Setup choices (Phone &
-  integrations), Terminology (CRM setup), Plan (Plan and pricing, "Change plan"), and an automation's Set up
-  (Automations). Only with `businesses.manage`, never on a canceled business; a live business confirms first.
+  integrations), Terminology (CRM setup), and an automation's Set up (Automations). The Billing tab has no "Change
+  plan" Edit button any more (owner, 20 Dec 2026, D-290: only the business owner changes the plan, in their CRM or by
+  phone); before a subscription the plan is chosen in setup (Edit setup), and with one the tab offers "Change plan by
+  phone", the phone path where the owner calls Zella Voice and is verified. Only with `businesses.manage`, never on a canceled business; a live business confirms first.
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:dfd15a8f99fdc04c48572987a7fd7fb08db724ff1e6397707fe351904602f3d0 -->
 
 - **Billing:** the business's plan, usage this period with Grant a pack (`billing.manage`), and its invoices
-  (`billing.view`). Change plan needs both `billing.manage` and `businesses.manage` (it opens the setup wizard's Plan and pricing step). The proposed Stripe plan guard allows it only once the server confirms
-  the business has no current Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
+  (`billing.view`). Since 20 Dec 2026 (owner, D-290) the tab offers no admin plan change: before a Stripe subscription
+  it says the plan is chosen in setup and that, once the owner pays, only the owner changes it (in their CRM or by
+  phone); with a subscription it offers Change plan by phone (the owner calls, `billing.manage`, verified by a code;
+  §17.1b). The server already refuses an admin plan save once the business has a Stripe subscription
+  (`STRIPE_PLAN_MANAGED`, `sql/zella_plan_step_guard.sql`). Payments, refunds and disputes stay on Plans & subscriptions.
   **The Billing tab redesign (mock-up MA5)** has its server reads built, not applied (`sql/zella_billing_tab_reads.sql`);
   the screen itself is not built yet. For billing admins with a two step sign in, the two owners (never
   support or a business member) it will show: the standing (Paid up, Payment failed with days unpaid and when service
@@ -650,10 +659,11 @@ What each section shows and what an admin can do there:
   team keeps about the business, newest first, with who wrote each and when. Any admin who can view the business reads
   them; with `businesses.manage` an admin adds one (up to 2,000 characters) and removes their own, a Zella Voice owner
   or super admin removes any, always with a reason. Staff notes stay out of the business's audit history and exports.
-- **Support:** the business's newest 10 support tickets with their priority and status, in the Support page's words,
+- **Activity and support** (owner, 20 Dec 2026: support tickets joined Activity, one tab): **Support:** the business's newest 10 support tickets with their priority and status, in the Support page's words,
   and Open Support (`support.manage`), where tickets are answered.
-- **Activity:** each row shows what changed, before and after; the tab is hidden without `audit.view`; a separate
-  Support access list shows who opened the business or revealed contacts.
+- **Activity:** each row shows what changed, before and after; without `audit.view` the Activity and support tab shows
+  the support tickets only (it used to be hidden); a separate Support access list shows who opened the business or
+  revealed contacts.
 - **Activity (labels):** admin and system changes to this business, each with a readable label from the shared catalog
   (`web/supabase/functions/_shared/catalog.json`, read by `web/src/copy/auditActions.js`, BIZ-25). Changes the
   database records on its own name the table, for example "Changed business (system record)".
@@ -661,7 +671,7 @@ What each section shows and what an admin can do there:
   (BIZ-04).
 - **Overview cards:** what needs attention first: open alerts (with a link to Platform operations), the server's
   readiness ladder and the go live checklist (read only, `businesses.manage`); then verification, business information,
-  phone numbers and business size (BIZ-11, BIZ-12 phase 1). Plan (price with `billing.view`) and usage are on Billing. **People:** last sign in and two step columns with `businesses.manage` (UI-06); **Change role** (`businesses.manage`, a reason, the one pop-up): manager, staff or viewer (never Admin, and an Admin's row offers no Change role, "Set by the owner": only the business owner makes an Admin or changes an Admin's role, REQ-LC-06, D-173; never an owner, D-115: owners change only by ownership transfer); the business's owners get an in-app notice for every change; chosen from radio rows that say what each role can do (the one role list, `copy/labels.js` `MEMBER_ROLES`, also used by the CRM's Invite someone); raising a role also needs the check box "I checked the business owner asked for this." and the edge function refuses a raise without it (`SEC-18`); saved only from the role the page showed and audited (#169 rebuild R7: its database part `sql/zella_admin_member_role.sql` applied 8 Dec 2026; the edge function and page change not deployed). Each member row has one small button (Change role) and a more menu (Reset two step sign in, then Deactivate or Reactivate); the only active owner's row says "Only owner" and offers no Deactivate. The business role name is **Viewer** ("Read only, no amounts") in both apps.
+  phone numbers and business size (BIZ-11, BIZ-12 phase 1). Plan (price with `billing.view`) and usage are on Billing. **People:** last sign in and two step columns with `businesses.manage` (UI-06); **Change role** (`businesses.manage`, a reason, the one pop-up): manager, staff or viewer (never Admin, and an Admin's row offers no Change role, "Set by the owner": only the business owner makes an Admin or changes an Admin's role, REQ-LC-06, D-173; never an owner, D-115: owners change only by ownership transfer); the business's owners get an in-app notice for every change; chosen from radio rows that say what each role can do (the one role list, `copy/labels.js` `MEMBER_ROLES`, also used by the CRM's Invite someone); raising a role also needs the check box "I checked the business owner asked for this." and the edge function refuses a raise without it (`SEC-18`); saved only from the role the page showed and audited (#169 rebuild R7: its database part `sql/zella_admin_member_role.sql` applied 8 Dec 2026; the edge function and page change not deployed). Each member row has one small button (Change role) and a more menu (Reset two step sign in, then Deactivate or Reactivate); the only active owner's row says "Only owner" and offers no Deactivate. **One active owner per business** (owner, 20 Dec 2026, "Only one owner"): the database refuses a second active owner on every path when the change is saved (`ONE_OWNER_ONLY`, `sql/zella_one_active_owner.sql`, built, not applied); ownership moves only by an ownership transfer. One test business on production has two active owners today; the file keeps them as they are, and fixing it needs the owner's approval through the deploy session. The business role name is **Viewer** ("Read only, no amounts") in both apps.
   **AI receptionist:** call routing as the Voice page shows it, and what callers get: the settings the last call got
   against the next call's (UI-07, COM-03), and a **Languages** card (built before D-251, to retire (D-253): language now follows the customer): the business's plan and what it allows ("This plan
   includes 1 language. Move the business to a plan with Spanish first."), and with `businesses.manage` the main

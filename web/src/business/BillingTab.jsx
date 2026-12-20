@@ -44,8 +44,11 @@ function PlanAction({ businessId, edit, zone }) {
   if (view.kind === "unavailable") {
     return <span className="bt-muted">Plan details didn&apos;t load. <button type="button" className="bt-link" onClick={() => { setInfo(null); setAttempt((n) => n + 1); }}>Try again</button></span>;
   }
+  // D-290 (owner, 20 Dec 2026): only the business owner changes the plan, in their CRM or by phone. The phone path is
+  // the owner calling Zella Voice: verified by a code, they pay on their own page. Before a subscription, the plan is
+  // chosen in setup (Edit setup in the header); this tab offers no admin plan change.
   if (view.kind === "stripe") return <PlanChangeAction businessId={businessId} zone={zone} />;
-  return view.kind === "edit" ? edit("plan", "Change plan") : null;
+  return view.kind === "setup" ? <span className="bt-muted">Chosen in setup. Once the owner pays, only the owner changes it, in their CRM or by phone.</span> : null;
 }
 
 // phones: the sections below the band and Needs attention are collapsible (MA5)

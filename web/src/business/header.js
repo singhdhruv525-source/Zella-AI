@@ -75,11 +75,14 @@ export function headerView(data, can = {}) {
 
 // The section tabs as one row, in the sections' order (sections.js groupedTabs, without the group names). hints:
 // { [slug]: words } from sectionHints, railHint and billingHint; tones: { [slug]: "quiet" | "danger" } for the hints
-// that have one. A hint is said in the tab's accessible name ("People, No owner") and shown as a dot.
+// that have one. A hint is said in the tab's accessible name ("People, No owner") and shown beside the tab as a small
+// word in the hint's tone (owner-approved mock-up, 20 Dec 2026; dot is that tone). divider: the first tab of a group
+// after the first, where the row draws a thin line between the groups.
 export function tabRow(tabs, hints = {}, tones = {}) {
-  return groupedTabs(tabs).flatMap((g) => g.tabs).map((t) => {
+  return groupedTabs(tabs).flatMap((g, gi) => g.tabs.map((t, i) => {
     const hint = hints[t.slug] || undefined;
     const tone = tones[t.slug];
-    return { slug: t.slug, label: t.label, hint, name: tabName(t.label, hint), dot: hint ? (tone === "quiet" || tone === "danger" ? tone : "warning") : null };
-  });
+    return { slug: t.slug, label: t.label, hint, name: tabName(t.label, hint), dot: hint ? (tone === "quiet" || tone === "danger" ? tone : "warning") : null,
+      divider: gi > 0 && i === 0 };
+  }));
 }

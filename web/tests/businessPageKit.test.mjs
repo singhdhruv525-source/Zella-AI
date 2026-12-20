@@ -135,14 +135,16 @@ test("Edit setup: the primary button only while setting up, outline once live; t
 });
 
 // ---------------------------------------------------------------- the tab row
-test("the tab row: one row in the sections' order, the hint in the name, a dot in the hint's tone", () => {
+test("the tab row: one row in the sections' order, the hint in the name and beside the tab in its tone, a line between groups", () => {
   const tabs = DETAIL_TABS.filter((t) => t.slug !== "locations");
   const row = tabRow(tabs, { people: "No owner", phone: "No number", billing: "Not available" }, { billing: "quiet" });
-  assert.deepEqual(row.map((t) => t.slug), ["overview", "calls", "automations", "activity", "receptionist", "phone", "people", "configuration", "billing", "support"]);
+  assert.deepEqual(row.map((t) => t.slug), ["overview", "calls", "automations", "activity", "receptionist", "phone", "people", "configuration", "billing"]);
   const people = row.find((t) => t.slug === "people");
-  assert.deepEqual(people, { slug: "people", label: "People", hint: "No owner", name: "People, No owner", dot: "warning" });
+  assert.deepEqual(people, { slug: "people", label: "People", hint: "No owner", name: "People, No owner", dot: "warning", divider: false });
+  // the first tab of Set up (Locations hidden here, so AI receptionist) and of Money starts after a line
+  assert.deepEqual(row.filter((t) => t.divider).map((t) => t.slug), ["receptionist", "billing"]);
   assert.equal(row.find((t) => t.slug === "billing").dot, "quiet");
-  assert.deepEqual(row.find((t) => t.slug === "calls"), { slug: "calls", label: "Calls", hint: undefined, name: undefined, dot: null });
+  assert.deepEqual(row.find((t) => t.slug === "calls"), { slug: "calls", label: "Calls", hint: undefined, name: undefined, dot: null, divider: false });
   assert.equal(tabRow(tabs, { billing: "Payment failed" }, { billing: "danger" }).find((t) => t.slug === "billing").dot, "danger");
   // no group names any more
   assert.ok(row.every((t) => !("group" in t)));
@@ -239,11 +241,13 @@ test("the header card: badges and Edit setup from headerView, Manage only with b
   assert.match(d, /if \(isLive\) setPending\("editLive"\); else onOpenSetup\(id, step\)/);
 });
 
-test("the tab row: WAI-ARIA ids, the hint in the name, a dot that is hidden from screen readers", () => {
+test("the tab row: WAI-ARIA ids, the hint in the name, its word beside the tab hidden from screen readers (the name says it)", () => {
   const h = src("business/BusinessHeader.jsx");
   assert.match(h, /role="tab" id=\{`bd-tab-\$\{t\.slug\}`\}/);
   assert.match(h, /aria-selected=\{on\} aria-controls=\{`bd-panel-\$\{t\.slug\}`\} aria-label=\{t\.name\} tabIndex=\{on \? 0 : -1\}/);
-  assert.match(h, /\{t\.dot && <span className=\{cn\("tw:size-1\.5 tw:shrink-0 tw:rounded-full", DOT\[t\.dot\]\)\} aria-hidden="true" \/>\}/);
+  assert.match(h, /\{t\.hint && <span className=\{cn\("tw:rounded-full tw:px-1\.5 tw:text-xs tw:font-medium", HINT\[t\.dot\] \?\? HINT\.warning\)\} aria-hidden="true">\{t\.hint\}<\/span>\}/);
+  // a thin line between the groups, never read out
+  assert.match(h, /\{t\.divider && <span className="tw:mx-1 tw:my-3 tw:w-px tw:shrink-0 tw:bg-border" aria-hidden="true" \/>\}/);
   assert.match(src("BusinessDetails.jsx"), /role="tabpanel" id=\{`bd-panel-\$\{t\.slug\}`\} aria-labelledby=\{`bd-tab-\$\{t\.slug\}`\}/);
   // the row scrolls inside the card, never the page (UX-21)
   assert.match(h, /<div ref=\{row\} className="tw:overflow-x-auto /);
@@ -256,7 +260,7 @@ test("the Overview: the setup layout leads with Ready to go live, the live one w
   assert.match(ov, /\{live \? <><HealthCard data=\{data\} phase=\{phase\} \/><PlanUsageCard data=\{data\} onBilling=\{\(\) => setTab\("billing"\)\} \/><\/> : <ReadyCard data=\{data\} checks=\{checks\} \/>\}/);
   assert.match(ov, /\{live && <RecentCallsCard businessId=\{businessId\} reloadWith=\{data\} onAll=\{\(\) => setTab\("calls"\)\} \/>\}/);
   assert.match(ov, /\{activityShown && <ActivityCard rows=\{data\.activity\} onAll=\{\(\) => setTab\("activity"\)\} \/>\}/);
-  assert.match(src("BusinessDetails.jsx"), /activityShown: tabs\.some\(\(t\) => t\.slug === "activity"\),/);
+  assert.match(src("BusinessDetails.jsx"), /activityShown: activityAllowed, activityAllowed,/);
   assert.match(ov, /tw:lg:grid-cols-\[minmax\(0,1fr\)_minmax\(0,2fr\)\]/);
 });
 

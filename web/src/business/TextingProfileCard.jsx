@@ -2,8 +2,7 @@
 // telephony.manage; the server checks the permission, the Telnyx key and the number orders switch again (UX-3).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "../wizard/api";
-import { Pill } from "../OwnerOverview";
-import { Card } from "./shared";
+import { Btn, Card, Pill } from "./shared";
 import { actThenRead, doneText, failedText, textingProfileView } from "./textingProfile.js";
 
 export default function TextingProfileCard({ businessId, manage, business }) {
@@ -23,7 +22,7 @@ export default function TextingProfileCard({ businessId, manage, business }) {
   }, [businessId]);
   useEffect(() => { current.current = businessId; return () => { current.current = null; }; }, [businessId]);
   useEffect(() => { read(); }, [read, tick]);
-  if (p === undefined) return <Card title="Texting"><p className="op-muted" role="status">Checking the texting profile…</p></Card>;
+  if (p === undefined) return <Card title="Texting"><p className="tw:m-0 tw:text-sm tw:text-muted-foreground" role="status">Checking the texting profile…</p></Card>;
   const v = textingProfileView(p, { manage, now: readAt, business });
   async function make() {
     setSaid("");
@@ -35,14 +34,14 @@ export default function TextingProfileCard({ businessId, manage, business }) {
   }
   return (
     <Card title="Texting" description="This business's own messaging profile at Telnyx."
-      action={v.action && <button type="button" className="owner-secondary-button op-small" onClick={make} disabled={busy}>{busy ? (busy === "attach" ? "Putting numbers on…" : "Making…") : v.action}</button>}>
-      <p><Pill tone={v.tone}>{v.word}</Pill></p>
-      <p className="op-muted">{v.detail}</p>
-      {v.numbers && <p>{v.numbers}</p>}
-      {v.blocked && <p className="op-muted">{v.blocked}</p>}
-      {v.refresh && <button type="button" className="owner-secondary-button op-small" onClick={() => { setP(undefined); setTick((t) => t + 1); }}>Check again</button>}
-      {v.retry && <button type="button" className="owner-secondary-button op-small" onClick={() => { setP(undefined); setTick((t) => t + 1); }}>Try again</button>}
-      {said && <p className="op-muted" role="status">{said}</p>}
+      action={v.action && <Btn onClick={make} disabled={busy}>{busy ? (busy === "attach" ? "Putting numbers on…" : "Making…") : v.action}</Btn>}>
+      <p className="tw:m-0"><Pill tone={v.tone}>{v.word}</Pill></p>
+      <p className="tw:m-0 tw:mt-2 tw:text-sm tw:text-muted-foreground">{v.detail}</p>
+      {v.numbers && <p className="tw:m-0 tw:mt-2 tw:text-sm">{v.numbers}</p>}
+      {v.blocked && <p className="tw:m-0 tw:mt-2 tw:text-sm tw:text-muted-foreground">{v.blocked}</p>}
+      {v.refresh && <Btn className="tw:mt-2" onClick={() => { setP(undefined); setTick((t) => t + 1); }}>Check again</Btn>}
+      {v.retry && <Btn className="tw:mt-2" onClick={() => { setP(undefined); setTick((t) => t + 1); }}>Try again</Btn>}
+      {said && <p className="tw:m-0 tw:mt-2 tw:text-sm tw:text-muted-foreground" role="status">{said}</p>}
     </Card>
   );
 }

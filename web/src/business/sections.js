@@ -7,10 +7,12 @@
 
 import { standingView } from "./billingTab.js";
 
+// Support tickets joined Activity (owner, 20 Dec 2026: one "Activity and support" tab), so the last group is Money.
+// The groups show in the tab row as thin dividers, in this order (owner-approved mock-up, 20 Dec 2026).
 export const SECTION_GROUPS = Object.freeze([
   { key: "run", label: "Run it", tabs: ["overview", "calls", "automations", "activity"] },
   { key: "setup", label: "Set up", tabs: ["locations", "receptionist", "phone", "people", "configuration"] },
-  { key: "money", label: "Money and support", tabs: ["billing", "support"] },
+  { key: "money", label: "Money", tabs: ["billing"] },
 ]);
 
 // tabs: the sections this admin may open (DETAIL_TABS, filtered by the page). Groups keep their order; an empty one goes.

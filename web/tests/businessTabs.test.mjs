@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DEFAULT_TAB, DETAIL_TABS, isDetailTab, tabKeyTarget } from "../src/business/tabs.js";
+import { DEFAULT_TAB, DETAIL_TABS, isDetailTab, tabKeyTarget, tabOf } from "../src/business/tabs.js";
 
 test("every tab has a one word slug, never the wizard's", () => {
   for (const t of DETAIL_TABS) assert.match(t.slug, /^[a-z]+$/, t.slug);
@@ -31,4 +31,16 @@ test("the address keeps the tab: /businesses/<id>/<tab>, setup still opens the w
   // controlling its panel
   const shell = readFileSync(new URL("../src/business/BusinessHeader.jsx", import.meta.url), "utf8");
   for (const attr of ['role="tablist"', 'role="tab"', "aria-controls={`bd-panel-${t.slug}`}", "tabIndex={on ? 0 : -1}", "id={`bd-tab-${t.slug}`}"]) assert.ok(shell.includes(attr), attr);
+});
+
+test("support tickets joined Activity and support (owner, 20 Dec 2026): the old Support address opens it and is put right", () => {
+  assert.equal(DETAIL_TABS.length, 10);
+  assert.equal(tabOf("support"), "activity");
+  assert.equal(tabOf("people"), "people");
+  assert.equal(tabOf(undefined), undefined);
+  assert.equal(tabOf("constructor"), "constructor");
+  assert.equal(isDetailTab("support"), true);
+  const page = readFileSync(new URL("../src/BusinessDetails.jsx", import.meta.url), "utf8");
+  assert.match(page, /const tab = tabOf\(routeTab \?\? ownTab\);/);
+  assert.match(page, /if \(routeTab && onTab && tabOf\(routeTab\) !== routeTab\) onTab\(tabOf\(routeTab\)\);/);
 });
