@@ -50,8 +50,9 @@ const FIX_COMMIT = "If the commit is not pushed yet, fix it with git commit --am
 
 // claude.ai and claude.com URLs are allowed: blank them out (keeping columns) before matching. Anchored on a host
 // boundary (nothing of a host name just before it), so a host that only ends in those letters, such as notclaude.com,
-// is not masked (CodeAnt round 3 on #279), nor one inside another host's path, after a "/" (CodeAnt on #279, 20 Dec).
-const CLAUDE_URL = /(?<![a-z0-9./-])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*claude\.(?:ai|com)(?=$|[/:?#\s)>\]"'`])[^\s)>\]"'`]*/gi;
+// is not masked (CodeAnt round 3 on #279). Only a URL that starts the text or follows a space, an opening bracket or
+// quote, or a list mark is masked: one inside another URL (after "/", "=", "#" and so on) is not (CodeAnt on #279, 20 Dec).
+const CLAUDE_URL = /(?<=^|[\s(\[<{"'`,;|*])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*claude\.(?:ai|com)(?=$|[/:?#\s)>\]"'`])[^\s)>\]"'`]*/gi;
 const IS_ID = /^[a-z0-9]+(?:[-._][a-z0-9]+)+$/;
 
 // Every model name in one piece of text: [{ word, column, family, isId }], in order.
@@ -212,16 +213,22 @@ export function checkCommits(commits, cutoff = COMMIT_CUTOFF) {
 // COAUTHOR_CUTOFF only a warning (pushed history can't be rewritten, REL-6); after it, a failure.
 export const COAUTHOR_CUTOFF = "2026-12-21T00:00:00Z";
 const COAUTHOR = /^\s*co-authored-by:.*\b(?:claude|anthropic)\b/im;
+// A co-author line with the lines that continue it (up to 3 more, each without its leading spaces) until its address
+// closes with ">", so a name wrapped over several lines reads whole (CodeAnt on #279)
+function coAuthorLine(lines, i) {
+  let text = lines[i];
+  for (let j = i + 1; j <= i + 3 && j < lines.length && !/>\s*$/.test(text); j++) text += lines[j].replace(/^\s+/, "");
+  return text;
+}
 export function checkCoAuthors(commits, cutoff = COAUTHOR_CUTOFF) {
   const errors = [];
   const warnings = [];
   const cut = Date.parse(cutoff);
   for (const { sha, date, message } of commits) {
-    // each co-author line is read as written and, unless its address already closed it (">"), joined with the next
-    // line, so a name wrapped over two lines
+    // each co-author line is read with the lines that continue it (coAuthorLine), so a name wrapped over lines
     // ("Clau" at the end of one, "de" at the start of the next: CodeAnt on #279) is still found
     const lines = String(message ?? "").split(/\r?\n/);
-    const m = lines.map((l, i) => (/^\s*co-authored-by:/i.test(l) ? (/>\s*$/.test(l) ? l : l + (lines[i + 1] ?? "")).match(COAUTHOR) : null)).find(Boolean);
+    const m = lines.map((l, i) => (/^\s*co-authored-by:/i.test(l) ? coAuthorLine(lines, i).match(COAUTHOR) : null)).find(Boolean);
     if (!m) continue;
     const subject = String(message).split("\n")[0].slice(0, 72);
     const head = `commit ${String(sha).slice(0, 12)} ("${subject}"): has a co-author line naming Claude or Anthropic ("${m[0].trim()}").`;

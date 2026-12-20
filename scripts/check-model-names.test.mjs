@@ -485,3 +485,25 @@ test("claude.ai in another host's path doesn't hide a model name", () => {
   assert.deepEqual(words("see https://claude.ai/x/" + SONNET_ID), []);
   assert.deepEqual(words("(claude.ai/x/" + SONNET_ID + ")"), []);
 });
+
+// CodeAnt on #279 (20 Dec, round 5): claude.ai as a query value or after any other character of another URL is not
+// that host either; only a URL that starts the text, or follows a space or an opening bracket or quote, is masked
+test("claude.ai as another URL's query value doesn't hide a model name", () => {
+  assert.deepEqual(words("see example.com/?u=claude.ai/" + G4O), [G4O]);
+  assert.deepEqual(words("see example.com/a#claude.com/" + G4O), [G4O]);
+  assert.deepEqual(words("[x](https://claude.ai/" + G4O + ")"), []);
+  assert.deepEqual(words('"claude.ai/' + G4O + '"'), []);
+  assert.deepEqual(words("claude.ai/" + G4O), []);
+});
+
+// CodeAnt on #279 (20 Dec, round 5): a co-author name wrapped over three lines, or continued on a line that starts
+// with a space, is still refused
+test("a co-author name wrapped over three lines or on an indented line is still refused", async () => {
+  const { checkCoAuthors } = await import("./check-model-names.mjs");
+  const base = { sha: "a".repeat(40), date: "2026-12-21T10:00:00Z" };
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-Authored-By: Cl\nau\nde <n@example.com>" }]).errors.length, 1);
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-Authored-By: Clau\n de <n@example.com>" }]).errors.length, 1);
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-Authored-By: Jane <j@anth\n ro\n pic.com>" }]).errors.length, 1);
+  // a complete line is still never joined to what follows
+  assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-authored-by: Jane <j@example.com>\nClaude-Session: x" }]).errors.length, 0);
+});
