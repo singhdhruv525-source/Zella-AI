@@ -26,7 +26,7 @@ q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@budgets
      ('${U}5','read_only_admin',true), ('${U}7','billing_admin',true)" > /dev/null || { echo "FAIL fixtures"; exit 1; }
 [ "$(srv "select public.zella_platform_partner_set('${U}1', '${U}2', 'Test partner')" | grep -c -E '^[A-Z_]+$')" = 0 ] || { echo "FAIL partner"; exit 1; }
 # a Vapi price and one 10 minute AI call this month: a $1.00 voice estimate (made up business)
-B=$(q "insert into public.businesses (name, industry_id, onboarding_status) values ('Example Budget Plumbing', (select id from public.industries order by id limit 1), 'active') returning id" | head -1)
+B=$(q "insert into public.businesses (name, industry_id, onboarding_status) values ('Example Budget Plumbing', (select id from public.industries where launch_state = 'launched' order by id limit 1), 'active') returning id" | head -1)
 q "insert into public.voice_pricing (provider, unit_cost, currency, billing_increment_seconds, effective_from) values ('vapi', 0.10, 'USD', 60, now() - interval '400 days');
    insert into public.calls (business_id, direction, status, started_at, duration_seconds, ai_handled)
    values ('$B', 'inbound', 'completed', date_trunc('month', now()) + interval '1 minute', 600, true)" > /dev/null || { echo "FAIL call fixture"; exit 1; }

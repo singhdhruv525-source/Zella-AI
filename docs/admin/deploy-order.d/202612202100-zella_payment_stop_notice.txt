@@ -1,0 +1,4 @@
+# Failed payment stop R12e, rebuilt from #683 on production's state (20 Dec 2026): the notification once per stop and
+# its job, created switched off. Needs zella_payment_stop (R12a, applied) and the R12d state read for the banner.
+sql: sql/zella_payment_stop_notice.sql
+after: zella_payment_stop_automations

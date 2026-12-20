@@ -128,3 +128,12 @@ test("an empty automations map unlocks only Essentials", () => {
   assert.equal(allowed({ automations: {} }, "lead_reactivation"), false);
   assert.equal(allowed({ automations: {} , packs: [] }, "waitlist_offer"), false);
 });
+
+// CodeAnt on #846 (AutomationsStep.jsx:165): the recording policy opens through the app's own navigation, so the
+// wizard's unsaved changes question (addLeaveGuard) asks first; a full page link reloaded and lost the step's edits
+test("Open recording policy goes through the app's navigation, never a full page link", () => {
+  const s = src("wizard/AutomationsStep.jsx");
+  assert.doesNotMatch(s, /href="\/settings\/legal\/policy"/);
+  assert.match(s, /import \{ navigate \} from "\.\.\/router";/);
+  assert.match(s, /onClick=\{\(\) => navigate\("\/settings\/legal\/policy"\)\}>Open recording policy<\/Button>/);
+});

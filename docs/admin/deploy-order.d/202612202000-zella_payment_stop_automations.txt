@@ -1,0 +1,3 @@
+# Failed payment stop R12d, rebuilt from #682 on production's state (20 Dec 2026): needs zella_payment_stop (R12a),
+# zella_live_switches and zella_platform_approvers, all applied (sql/MANIFEST); nothing pending before it
+sql: sql/zella_payment_stop_automations.sql
