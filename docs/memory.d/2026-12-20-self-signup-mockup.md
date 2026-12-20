@@ -42,3 +42,18 @@ pickers, native toggles and segmented controls, a big keypad, Apple Pay or Googl
 version of welcome, account, industry, voice, plan, payment, checklist and home. Routes `app-ios-*` and
 `app-android-*`; the notes for the owner moved to `sua-notes`. The older phone routes are gone; the website keeps its
 desktop routes.
+
+Update, 20 Dec 2026 (owner: "make it more modern", then the React Native App Design plugin by UXKIN): the phone
+screens were redone in a 2026 look (`web/src/dev/KitAppModern.jsx`): iOS Liquid Glass (frosted bars and sheets,
+capsule buttons, big titles) and Android Material 3 Expressive, in two colour directions for decision 58: A, Zella
+Voice midnight and coral pushed further (dark by design), and B, the Stitch palette (navy, yellow, teal, ivory, Plus
+Jakarta Sans and Inter from Google Fonts on the dev page only). Routes `modA-*`, `modB-*`, `modA-android-*`. The
+plugin's method is applied: value before asks (the welcome shows a short demo of Ava answering a call), one decision
+per screen, optional steps skippable (website import, custom instructions), the plan following Structured's
+"Subscribing" journey on UXKIN (a How it works timeline, then a Choose a plan sheet with Core, Nova, Apex, Monthly or
+Yearly and Enterprise "Contact Zella Voice", Terms and Privacy under the button, no trial wording), alerts asked in the
+checklist after a why screen and usable when denied, a celebration with toggles after approval, every state shown
+(website loading, wrong code, card declined, ID unreadable, empty home) and Settings with Delete account. Checked at
+390x844, 375x667 and 430x932 (local Playwright screenshots, not a device). Open for the owner on `sua-notes`: whether
+Apple's in app purchase rule applies (Zella Voice is used outside the app, which may be exempt; if not, the payment
+step opens the website) and what account deletion removes.

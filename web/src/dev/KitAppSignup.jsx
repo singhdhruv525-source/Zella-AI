@@ -452,6 +452,10 @@ const NOTES = [
   ["Payment", "Apple Pay on iOS and Google Pay on Android come first, then a card, through Stripe, the payment service. No free trial."],
   ["Test call", "One call of up to 2 minutes, after payment (decision 323)."],
   ["Approval", "Every signup waits for a Zella Voice owner's approval (decision 320); declining refunds everything, the setup fee included, and sends the reason (decision 323)."],
+  ["Modern look", "Routes modA (Zella Voice midnight and coral), modB (the Stitch palette) and modA android. Direction A is dark by design; B is light. Method from the React Native App Design plugin: value before asks, one decision per screen, permissions only when needed, every state shown."],
+  ["Owner question: Apple sign in", "Apple requires Sign in with Apple because Google sign in is offered. It is on the account screen."],
+  ["Owner question: deletion", "Apple requires account deletion inside the app. Mocked in Settings, Delete account (modA settings and delete account). What is deleted and when, and what happens to a transferred number, needs your decision."],
+  ["Owner question: payment", "Apple may require in app purchase for digital subscriptions. Zella Voice answers phone calls outside the app, which may be exempt. Needs checking before launch; if it is not exempt, the app's payment step opens the website instead."],
   ["References", "iOS: Google Gemini onboarding and voice picker, 1Password and Around sign up, Mozi phone verification, Kin welcome, DailyArt onboarding, 1Password plans, Revolut add a card, Andante account setup (links in KitAppSignup.jsx). Android: Material 3."],
 ];
 
