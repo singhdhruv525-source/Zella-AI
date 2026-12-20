@@ -158,6 +158,7 @@ export const ERROR_WORDS = {
   SECTIONS_NOT_CONFIRMED: "Check every section first.",
   IDENTITY_NOT_VERIFIED: "We're still checking your identity.",
   UPLOAD_NOT_ALLOWED: "We already have your documents.",
+  WEB_CRM_NOT_IN_PLAN: "Your plan includes the Zella Voice app, not the web CRM. Use the Zella Voice app on your phone.",
   PLAN_MISSING: "Your plan isn't ready yet. Zella Voice will be in touch.",
   PLAN_CHANGED: "Your plan was just updated. Please review it again.",
   DETAILS_CHANGED: "These details were just updated. Please check them again.",

@@ -6,9 +6,11 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zleadstage}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zlive_leadstage}
+[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: DB must be lowercase letters, digits and underscores" >&2; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1"
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+# applied since (batch 4, 16 Dec 2026): tests/lib/state_before.sh builds production as it was just before it
+"$REPO/tests/lib/state_before.sh" "$DB" zella_lead_stage_unchanged || { echo "FAIL build of the state before sql/zella_lead_stage_unchanged.sql"; exit 1; }
 fails=0
 q="select md5(prosrc) from pg_proc where oid = 'public.zella_set_lead_stage(uuid,text,text,integer)'::regprocedure"
 before=$($P -d "$DB" -c "$q")

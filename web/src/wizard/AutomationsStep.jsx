@@ -22,10 +22,11 @@ import { Icon } from "@/Icon";
 import { NOTIFY_OPTIONS } from "../automationCatalog";
 import { AUTOMATION_OPTIONS, MAX_REMINDER_TIMES, hoursList, reminderChip, toggleReminderTime } from "../automationOptions";
 import { wallClock } from "../lib/time.js";
+import { navigate } from "../router";
 import { callOwnerFunction } from "./api";
 import { REPORT_ROLES } from "./options";
 import { termFor } from "./setupData";
-import { allowed, dollars, keptOn, packOf, packWords, recordingState, recordingTag, summary } from "./automationPlan.js";
+import { allowed, dollars, keptOn, packOf, packWords, recordingState, recordingTag, recordingWords, summary } from "./automationPlan.js";
 
 const ICONS = {
   appointment_reminder: "notifications_active", appointment_confirmation: "event_available", no_show_follow_up: "event_busy",
@@ -160,11 +161,10 @@ function Recordings({ rec, planName }) {
       <ItemMedia className={tile}><Icon name="graphic_eq" /></ItemMedia>
       <ItemContent className="tw:min-w-0 tw:gap-0.5">
         <ItemTitle className="tw:flex-wrap">Call recordings and transcripts<StatusBadge tone={tag.tone}>{tag.text}</StatusBadge><StatusBadge tone={state.tone}>{state.text}</StatusBadge></ItemTitle>
-        <ItemDescription className="tw:line-clamp-none">{rec?.on === true
-          ? "Calls to this business are recorded now. A Zella Voice owner changes it in Settings, Legal, Policy configuration."
-          : "Recording stays off until counsel approves the wording callers hear and deletion at the voice provider is switched on. A Zella Voice owner switches it on for each business in Settings, Legal, Policy configuration."}</ItemDescription>
+        <ItemDescription className="tw:line-clamp-none">{recordingWords(rec)}</ItemDescription>
       </ItemContent>
-      <ItemActions><Button variant="outline" size="sm" asChild><a href="/settings/legal/policy">Open recording policy</a></Button></ItemActions>
+      {/* the app's own navigation, so the wizard's unsaved changes question asks first (CodeAnt on #846) */}
+      <ItemActions><Button type="button" variant="outline" size="sm" onClick={() => navigate("/settings/legal/policy")}>Open recording policy</Button></ItemActions>
     </Item>
   );
 }

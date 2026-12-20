@@ -105,8 +105,10 @@ fresh() { local rc; "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/nul
     || { echo "REFUSED: $1 could not be made (it may exist now); this suite uses only databases it creates" >&2; exit 1; }
   mark "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; rc=$?
   mark "$DB"; zclaim_record; [ $rc = 0 ] || { bad "build $1"; finish; }
-  # a template this run made must be recorded, or a passing run would leave it behind (#740)
-  [ "$TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { bad "the template $ZPG_TEMPLATE was made but not recorded; drop it by this exact name"; finish; }; }
+  # a template this run made must be recorded, or a passing run would leave it behind (#740). A past state
+  # (build_live.sh --until) makes no template, so the check is for one that exists by this run's name: a failed lookup
+  # still fails it (16 Dec 2026, deploy batch 4: the check expected a template --until never makes)
+  [ "$TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { bad "the template $ZPG_TEMPLATE was made but not recorded; drop it by this exact name"; finish; }; }
 CW="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window"
 
 # contact window's function first (its #235 version's text is the "other accepted original" in the re-run check below)

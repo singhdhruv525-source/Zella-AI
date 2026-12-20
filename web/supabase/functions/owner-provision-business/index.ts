@@ -22,6 +22,9 @@ import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
 import { CLOSURE_PERMISSIONS, closureHandlers } from "./closures.ts";
 import { AUTOMATION_PLAN_PERMISSIONS, automationPlanHandlers } from "./automation_plan.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
+import { PROVIDER_HEALTH_PERMISSIONS, providerHealthHandlers } from "./provider_health.ts";
+import { PROVIDER_MORE_PERMISSIONS, providerMoreHandlers } from "./provider_more.ts";
+import { INDUSTRY_CONTROL_PERMISSIONS, industryControlHandlers, industryExtras } from "./industry_controls.ts";
 import {
   DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessDetail, detailHandlers, lifecycleOf,
   resendAllowedAt, withBefore,
@@ -967,7 +970,8 @@ export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
     PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action] ??
-    CLOSURE_PERMISSIONS[action] ?? AUTOMATION_PLAN_PERMISSIONS[action];
+    CLOSURE_PERMISSIONS[action] ?? AUTOMATION_PLAN_PERMISSIONS[action] ?? PROVIDER_HEALTH_PERMISSIONS[action] ?? PROVIDER_MORE_PERMISSIONS[action] ??
+    INDUSTRY_CONTROL_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -1002,7 +1006,8 @@ function requestContext(req: Request, userId: string): AuditContext {
 // summarised as counts so the log stays readable.
 // deno-lint-ignore no-explicit-any
 export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> = {
-  platform_setting_save: (_fields, r) => ({
+  // a sender setting is recorded by the database itself, with the reason (senderSettingSave): no second row
+  platform_setting_save: (_fields, r) => (r?.audited === true ? (null as unknown as AuditEntry) : {
     action: "platform.setting_updated",
     entity_type: "platform_setting",
     old_data: { key: r.key, value: r.previous },
@@ -1439,6 +1444,8 @@ async function industriesList(admin: SupabaseClient) {
   const industryData = !missingColumn(dataResult.error) && !missingColumn(defaultsResult.error);
   if (industryData && (dataResult.error ?? defaultsResult.error)) throw dataResult.error ?? defaultsResult.error;
   const dataById = new Map(industryData ? (dataResult.data ?? []).map((d: Json) => [d.id, d]) : []);
+  // launch status, regulated and safety lines (owner, 20 Dec 2026: the Industries page; industry_controls.ts)
+  const extras = await industryExtras(admin);
   const defaultsById = new Map(industryData ? (defaultsResult.data ?? []).map((d: Json) => [d.industry_id, d.automation_defaults]) : []);
 
   return {
@@ -1453,6 +1460,9 @@ async function industriesList(admin: SupabaseClient) {
       configUpdatedAt: configByIndustry.get(industry.id)?.updated_at ?? null,
       modules: modules.filter((m) => m.industry_id === industry.id),
       businessCount: counts.get(industry.id) ?? 0,
+      launchState: extras.get(industry.id)?.launchState ?? null,
+      regulated: extras.get(industry.id)?.regulated ?? null,
+      safetyLineCount: extras.get(industry.id)?.safetyLineCount ?? 0,
     })),
   };
 }
@@ -2119,16 +2129,27 @@ async function integrationsOverview(admin: SupabaseClient) {
 const TICKET_STATUSES = ["open", "in_progress", "resolved", "closed"] as const;
 const TICKET_PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 
+// tickets_list's filters, checked: status, one business, and one ticket (the business page's ticket panel reads only its
+// own ticket, never all of a business's; CodeAnt on #816)
+export function ticketListFilters(fields: Json): [string, string][] {
+  const out: [string, string][] = [];
+  const status = text(fields.status, 20);
+  if (status) out.push(["status", oneOf(status, TICKET_STATUSES, "open")]);
+  const businessId = text(fields.businessId, 64);
+  if (businessId) out.push(["business_id", requireId(businessId, "business")]);
+  const ticketId = text(fields.ticketId, 64);
+  if (ticketId) out.push(["id", requireId(ticketId, "ticket")]);
+  return out;
+}
+
 async function ticketsList(admin: SupabaseClient, fields: Json = {}) {
+  const filters = ticketListFilters(fields);
   // OPS-27: filtered on the server (status, business); OPS-25: first_response_at once sql/zella_support_replies.sql is
   // applied (before that the column is missing and the list reads as before).
   const cols = "id, business_id, subject, description, category, priority, status, assigned_to, created_by, metadata, created_at, updated_at, resolved_at";
   const listQuery = (withFirst: boolean) => {
     let q = admin.from("support_tickets").select(withFirst ? `${cols}, first_response_at` : cols).order("created_at", { ascending: false }).limit(500);
-    const status = text(fields.status, 20);
-    if (status) q = q.eq("status", oneOf(status, TICKET_STATUSES, "open"));
-    const businessId = text(fields.businessId, 64);
-    if (businessId) q = q.eq("business_id", requireId(businessId, "business"));
+    for (const [column, value] of filters) q = q.eq(column, value);
     return q;
   };
   let ticketsResult = await listQuery(true);
@@ -3081,11 +3102,40 @@ async function platformSettingSave(admin: SupabaseClient, fields: Json, userId: 
   const rule = EDITABLE_SETTINGS[key];
   if (!rule) throw new InputError("This setting can't be changed here", 400);
   const value = rule.check(fields.value);
+  // the sender number and address: only through the database's own save, with a reason, recorded there with before
+  // and after (owner, 20 Dec 2026; sql/zella_sender_setting_rules.sql); the database refuses any other write of them
+  if (SENDER_SETTING_KEYS.has(key)) return await senderSettingSave(admin, key, String(value ?? ""), fields.reason, userId);
   const { data: before } = await admin.from("platform_settings").select("value").eq("key", key).maybeSingle();
   const { error } = await admin.from("platform_settings")
     .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw error;
   return { key, value, previous: before?.value ?? null };
+}
+
+export const SENDER_SETTING_KEYS = new Set(["sms_from_number", "email_from_address"]);
+export const SENDER_SETTING_WORDS: Record<string, [string, number]> = {
+  OWNER_REQUIRED: ["Only a Zella Voice owner can change the sender number or address. Nothing was changed.", 403],
+  REASON_REQUIRED: ["Write a reason of 10 to 500 characters. It is kept in the activity log. Nothing was changed.", 400],
+  INVALID_SENDER_NUMBER: ["Enter the number with its country code, like +15551234567. Nothing was changed.", 400],
+  INVALID_SENDER_ADDRESS: ["Enter a valid email address. Nothing was changed.", 400],
+  INVALID_SETTING: ["This setting can't be changed here. Nothing was changed.", 400],
+};
+export const SENDER_SETTING_NOT_INSTALLED = "Changing the sender needs the latest Zella Voice database update. Nothing was changed.";
+
+// The database's save of a sender setting (it checks the owner, the reason and the value again, and writes the audit
+// row with before, after and the reason, so the edge's own audit row is left out for it: AUDITED below)
+export async function senderSettingSave(admin: SupabaseClient, key: string, value: string, reason: unknown, userId: string) {
+  const { data, error } = await admin.rpc("zella_admin_sender_setting_save", {
+    p_actor: userId, p_key: key, p_value: value, p_reason: typeof reason === "string" ? reason : "",
+  });
+  if (error) {
+    if (error.code === "PGRST202") throw new InputError(SENDER_SETTING_NOT_INSTALLED, 503);
+    const code = Object.keys(SENDER_SETTING_WORDS).find((k) => String(error.message ?? "").startsWith(k));
+    if (code) throw Object.assign(new InputError(SENDER_SETTING_WORDS[code][0], SENDER_SETTING_WORDS[code][1]), { code });
+    throw error;
+  }
+  const r = (data ?? {}) as Json;
+  return { key, value: r.value ?? value, previous: r.previous ?? null, changed: r.changed === true, audited: true };
 }
 
 // Events that failed for good, newest first. The payload is left out (it can hold customer details).
@@ -3407,19 +3457,22 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     }, callerClient);   // document_review decides as the admin themselves (zella_admin_document_decide, I8)
     const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole, callerClient);
     const ops = opsHandlers(adminClient, fields);
+    const providerHealth = providerHealthHandlers(adminClient, fields, user.id, { InputError });
+    const providerMore = providerMoreHandlers(adminClient, fields, user.id, { InputError });
     const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const closures = closureHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const automationPlan = automationPlanHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const industryControls = industryControlHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, ownerRole);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const enrollmentProof = action === "me_mfa_authorize_add" ? codeEnteredAt(authorization) : null;
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, ownerRole,
       enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? automationPlan.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? automationPlan.handlers[action] ?? providerHealth.handlers[action] ?? providerMore.handlers[action] ?? industryControls.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {

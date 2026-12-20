@@ -59,6 +59,16 @@ chk "Core: an extra number is \$15, up to 2 more; Custom's has no stated most" \
 chk "Custom: recordings kept 365 days" "$(j '{plans,custom,recordings,retention_days}')" "365"
 chk "an industry pack on Nova is for the business's own industry, \$19 otherwise" \
   "$(as 1 "select (p ->> 'inclusion') || ':' || (p ->> 'price_cents') from jsonb_array_elements(($R) #> '{plans,nova,packs}') p where p ->> 'code' = 'industry_events'")" "if_own_industry:1900"
+# CodeAnt on #848 (4992280390): a pack with no row for a plan is still listed, with no inclusion, so the page never
+# counts "every industry pack" from the packs that happen to have rows
+q "set session_replication_role = replica; create table zt_pack_row as select * from public.pricing_automation_pack_plans kp
+     where kp.catalog_version = 'v11' and kp.plan_code = 'plan_apex' and kp.pack_code = 'industry_events';
+   delete from public.pricing_automation_pack_plans kp using zt_pack_row z
+    where kp.catalog_version = z.catalog_version and kp.plan_code = z.plan_code and kp.pack_code = z.pack_code" > /dev/null || bad "pack row out"
+chk "the pack's row is out for the check" "$(q "select count(*) from public.pricing_automation_pack_plans where catalog_version = 'v11' and plan_code = 'plan_apex' and pack_code = 'industry_events'")" "0"
+chk "a pack with no row for the plan is listed with no inclusion" \
+  "$(as 1 "select coalesce(p ->> 'inclusion', 'none') from jsonb_array_elements(($R) #> '{plans,apex,packs}') p where p ->> 'code' = 'industry_events'")" "none"
+q "set session_replication_role = replica; insert into public.pricing_automation_pack_plans select * from zt_pack_row; drop table zt_pack_row" > /dev/null || bad "pack row back"
 chk "an admin without billing.view: NOT_ALLOWED" "$(as 2 "$R")" "NOT_ALLOWED"
 chk "signed out: refused (no execute right)" "$(as "" "$R")" "permission"
 q "set session_replication_role = replica; update public.pricing_plan_limits set value = 7 where catalog_version = 'v11' and plan_code = 'plan_core' and limit_key = 'ai_voices'" > /dev/null
@@ -66,6 +76,11 @@ chk "a price list change shows at once" "$(j '{plans,core,ai_voices}')" "7"
 q "set session_replication_role = replica; update public.pricing_plan_limits set value = 2 where catalog_version = 'v11' and plan_code = 'plan_core' and limit_key = 'ai_voices'" > /dev/null
 # CodeAnt on #848 (sql:70): a plan whose automation runs are unlimited says so, never a missing allowance
 chk "limited automation runs aren't unlimited" "$(j '{plans,core,automation_runs_unlimited}')" "false"
+# CodeAnt on #848 (nextSteps.js:32): unlimited users say so; a plan with no users limit row is unstated, never unlimited
+chk "Apex's users are unlimited, Core's aren't" "$(j '{plans,apex,users_unlimited}') $(j '{plans,core,users_unlimited}')" "true false"
+q "set session_replication_role = replica; delete from public.pricing_plan_limits where catalog_version = 'v11' and plan_code = 'plan_nova' and limit_key = 'users'" > /dev/null
+chk "no users limit row: users null and not unlimited" "$(as 1 "select coalesce(($R) #>> '{plans,nova,users}', 'null')") $(j '{plans,nova,users_unlimited}')" "null false"
+q "set session_replication_role = replica; insert into public.pricing_plan_limits (catalog_version, plan_code, limit_key, value, unlimited) values ('v11', 'plan_nova', 'users', 5, false)" > /dev/null
 q "set session_replication_role = replica; update public.pricing_plan_limits set value = null, unlimited = true where catalog_version = 'v11' and plan_code = 'plan_apex' and limit_key = 'automation_runs'" > /dev/null
 chk "unlimited automation runs say so" "$(as 1 "select coalesce(($R) #>> '{plans,apex,automation_runs}', 'null')") $(j '{plans,apex,automation_runs_unlimited}')" "null true"
 q "set session_replication_role = replica; update public.pricing_plan_limits set value = 6000, unlimited = false where catalog_version = 'v11' and plan_code = 'plan_apex' and limit_key = 'automation_runs'" > /dev/null

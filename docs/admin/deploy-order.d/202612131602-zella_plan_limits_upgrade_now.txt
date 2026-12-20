@@ -1,5 +1,0 @@
-# 13 Dec 2026, owner decision on CodeAnt thread 4905926826 (D-290): a paid upgrade raises seat, number and location
-# limits at once. Replaces production's zella_plan_limits (no pending file replaces it; sql/zella_plan_limits_closed.sql
-# only calls it); needs the plan change file's table
-sql: sql/zella_plan_limits_upgrade_now.sql
-after: zella_plan_change_on_effect
