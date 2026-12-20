@@ -648,7 +648,7 @@ test("Calls and Support rows open a kit Sheet with focus trap, Escape, loading, 
   const sup = src("business/SupportTab.jsx");
   assert.match(sup, /<Sheet open=\{Boolean\(picked\)\} onOpenChange=\{\(o\) => \{ if \(!o\) close\(\); \}\}>/);
   assert.match(sup, /requestAnimationFrame\(\(\) => el\?\.isConnected && el\.focus\(\)\)/);
-  assert.match(sup, /callOwnerFunction\("tickets_list", \{ businessId \}\)/);
+  assert.match(sup, /callOwnerFunction\("tickets_list", \{ businessId, ticketId \}\)/);
   assert.match(sup, /can\?\.\("support\.manage"\)/);
   assert.match(sup, /<BodyState state="error" title="The conversation didn't load"/);
   assert.match(sup, /No replies yet\./);
@@ -1359,4 +1359,31 @@ test("CodeAnt on #816: Close a location clears the shared reason once Make it ma
   assert.match(c, /const r = await fn\(\); after\?\.\(\);/);
   assert.match(c, /api\.makeMain\(newMain, reason\.trim\(\)\), `[^`]*is now the main location\.`, \(\) => setReason\(""\)\)/);
   assert.match(c, /saved\+\+; \}\s*setReason\(""\); setSaid\("Their locations are changed\."\);/);
+});
+
+// CodeAnt on #816 (4906486826): the Activity summary never shows contact details. The owner's rule: no customer phone
+// numbers on the admin dashboard. A contact field says only that it changed, and a value that looks like a phone number
+// or an email is never printed, whatever its field
+test("activity lines never print a phone number or an email", () => {
+  const lines = activityLines({ phone: "+15125550100", email: "a@b.test", name: "Old" },
+    { phone: "+15125550199", email: "c@d.test", name: "New" });
+  const text = lines.join(" | ");
+  assert.doesNotMatch(text, /555|@/);
+  assert.ok(lines.includes("Phone: changed"), text);
+  assert.ok(lines.includes("Email: changed"), text);
+  assert.ok(lines.includes("Name: Old → New"), text);
+  const other = activityLines(null, { note: "call me on (512) 555-0100", forward_to: "+1 512 555 0100" }).join(" | ");
+  assert.doesNotMatch(other, /555/);
+});
+test("activity lines still show dates and plain numbers: only phone-like values are hidden", () => {
+  const lines = activityLines({ starts_on: "2026-12-01", seats: "12" }, { starts_on: "2026-12-16T09:00:00Z", seats: "15" });
+  assert.ok(lines.some((l) => l.startsWith("Starts on:") && l.includes("2026-12-16")), lines.join(" | "));
+  assert.ok(lines.includes("Seats: 12 → 15"), lines.join(" | "));
+});
+
+// CodeAnt on #816 (4906374085): opening a ticket reads that ticket only (tickets_list with ticketId), never up to 500
+test("the ticket panel reads its own ticket only", () => {
+  const tab = src("business/SupportTab.jsx");
+  assert.match(tab, /callOwnerFunction\("tickets_list", \{ businessId, ticketId \}\)/);
+  assert.match(tab, /\[businessId, ticketId\]\)/);
 });

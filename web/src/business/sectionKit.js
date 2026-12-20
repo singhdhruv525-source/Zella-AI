@@ -342,6 +342,14 @@ const said = (k, v) => {
   const t = String(v);
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
 };
+// contact details never show here (the owner's rule: no customer phone numbers on the admin dashboard; CodeAnt on #816):
+// a contact field says only that it changed, and a value that looks like a phone number or an email is never printed
+const CONTACT_KEY = /(^|_)(phone|phones|e164|email|emails|mobile|cell|contact|caller|forward_to|transfer_to|from_number|to_number)(_|$)/;
+const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+const ISO_DATE = /\d{4}-\d{2}-\d{2}/;
+// a phone number: a run of digits, spaces and ( ) . - with 10 to 15 digits in it, never a date
+const phoneLike = (t) => !ISO_DATE.test(t) && (t.match(/\+?\d[\d\s().-]{8,}\d/g) ?? []).some((m) => { const n = m.replace(/\D/g, "").length; return n >= 10 && n <= 15; });
+const hidesContact = (k, ...vals) => CONTACT_KEY.test(k) || vals.some((v) => typeof v === "string" && (EMAIL.test(v) || phoneLike(v)));
 export function activityLines(oldData, newData) {
   const before = oldData && typeof oldData === "object" && !Array.isArray(oldData) ? oldData : null;
   const after = newData && typeof newData === "object" && !Array.isArray(newData) ? newData : {};
@@ -353,6 +361,7 @@ export function activityLines(oldData, newData) {
     if ([a, b].some((v) => (v && typeof v === "object") || (typeof v === "string" && (UUIDISH.test(v) || /^[[{]/.test(v.trim()))))) continue;
     if (before && JSON.stringify(a ?? null) === JSON.stringify(b ?? null)) continue;
     const label = humanize(k.replace(/_(cents|minor)$/, ""));
+    if (hidesContact(k, a, b)) { out.push(`${label}: changed`); continue; }
     out.push(before && Object.hasOwn(before, k) && b !== null && b !== undefined && b !== "" ? `${label}: ${said(k, b)} → ${said(k, a)}` : `${label}: ${said(k, a)}`);
   }
   return out.slice(0, 4);
