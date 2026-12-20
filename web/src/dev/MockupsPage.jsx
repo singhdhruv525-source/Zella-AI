@@ -32,6 +32,9 @@ import { KitTeamStep } from "./KitTeamStep.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import { KitAiToday, KitAiNumbers, KitAiReceptionists, KitAiCalls, KitAiQuality, KitAiSwitches } from "./KitAiPhone.jsx";
 import ProvidersPage from "../admin/ProvidersPage.jsx";
+import AiPhonePage from "../admin/aiphone/AiPhonePage.jsx";
+// the built AI and phone page for screenshots next to the mock-up: ?v=<view> opens one view
+const AiPhoneBuilt = () => <AiPhonePage me={{ permissions: ["businesses.view", "telephony.manage"] }} sub={new URLSearchParams(window.location.search).get("v")} onOpenBusiness={() => {}} />;
 
 // The built Providers page in the admin shell, for screenshots next to the mock-up: ?p=<service> opens one service.
 const ProvidersBuilt = () => <ProvidersPage sub={new URLSearchParams(window.location.search).get("p") || null} />;
@@ -335,6 +338,7 @@ function Settings() {
 }
 
 const PAGES = {
+  "aiphone-built": { crumbs: ["Platform", "AI and phone"], body: AiPhoneBuilt, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
   "aiphone-today": { crumbs: ["Platform", "AI and phone"], body: KitAiToday, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
   "aiphone-numbers": { crumbs: ["Platform", "AI and phone"], body: KitAiNumbers, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
   "aiphone-receptionists": { crumbs: ["Platform", "AI and phone"], body: KitAiReceptionists, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },

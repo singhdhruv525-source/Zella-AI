@@ -3435,8 +3435,8 @@ Each item links to its source, and the timeline is filterable by type.
 | REQ-ADM-04 | Users & platform roles | manage platform staff | Zella Voice owner |
 | REQ-ADM-05 | Plans & offers | define plans and promotions | `plans.manage` |
 | REQ-ADM-06 | Billing | subscriptions, failed payments, credits | `billing.*` |
-| REQ-ADM-07 | **AI and phone** (one area, owner decisions AP1 and AA16, 2 Dec 2026; §18.5b) | Today, Numbers, Receptionists, Calls, Quality, Providers and Switches in one sidebar item: buy, assign, move and release numbers, caller-ID and texting registration status, assistants, calls and the per-call explainer, call samples, emergencies, provider health and (owner and partner only) rates, live switches | `businesses.view` to read; each action's own rule in the database |
-| REQ-ADM-08 | Provider keys (Settings) | the provider keys only, as "Added" or "Not added" (never the values); provider health and test results moved into AI and phone (AP1). Since 16 Dec 2026 also the **Providers** page, its own menu item (owner, 14 Dec 2026): every outside service Zella Voice reads a key for, its keys as Added or Not added, health while checks are on, its switches, the owners' voice cost estimate, and links to where each is changed; read only, `businesses.view` (`web/src/admin/ProvidersPage.jsx`, `web/src/admin/providers.js`) | `integrations.manage` |
+| REQ-ADM-07 | **AI and phone** (one area, owner decisions AP1 and AA16, 2 Dec 2026; §18.5b; in the UI Kit with six tabs since 20 Dec 2026) | Today, Numbers, Receptionists, Calls, Quality and Switches in one sidebar item (provider health, rates and errors on the Providers page, REQ-ADM-08; Today keeps a Providers status card): buy, assign, move and release numbers, caller-ID and texting registration status, assistants, calls and the per-call explainer, call samples, emergencies, provider health and (owner and partner only) rates, live switches | `businesses.view` to read; each action's own rule in the database |
+| REQ-ADM-08 | Provider keys (Settings) | the provider keys only, as "Added" or "Not added" (never the values); provider health and test results moved into AI and phone (AP1), then to the Providers page (16 Dec 2026; AI and phone keeps a status card on Today). Since 16 Dec 2026 also the **Providers** page, its own menu item (owner, 14 Dec 2026): every outside service Zella Voice reads a key for, its keys as Added or Not added, health while checks are on, its switches, the owners' voice cost estimate, and links to where each is changed; read only, `businesses.view` (`web/src/admin/ProvidersPage.jsx`, `web/src/admin/providers.js`) | `integrations.manage` |
 | REQ-ADM-09 | Automation queues | queue depth, oldest due, stuck queues, dispatcher state, dead letters, retry | ops |
 | REQ-ADM-10 | Outgoing call attempts (cross-business) | spot carrier rejections and anomalies | ops |
 | REQ-ADM-11 | Failed messages | cross-business failures | `comms.manage` |
@@ -3794,8 +3794,8 @@ isolated copies, **not applied** (`docs/SCHEMA_STATUS.md`); deploy order in `doc
 
 ### 18.5b AI and phone (owner decisions AP1 to AP12, AA4 to AA9, AA14 to AA16, 2 Dec 2026)
 
-One admin area, **AI and phone** (REQ-ADM-07), replaces Voice and numbers, AI receptionists, Providers and the AI and
-switch panels (AP1, AA16); Settings keeps only the provider keys. Built and tested on isolated copies, **not applied**
+One admin area, **AI and phone** (REQ-ADM-07), replaces Voice and numbers, AI receptionists and the AI and
+switch panels (AP1, AA16; its Providers view moved to the Providers page, and its six views are in the UI Kit since 20 Dec 2026); Settings keeps only the provider keys. Built and tested on isolated copies, **not applied**
 (`docs/SCHEMA_STATUS.md`). Every read and action is one database function called by `owner-provision-business`
 (`aiphone.ts`, `safety.ts`, `providers.ts`, `settings.ts`) with the signed in admin as the actor; the database decides
 (NN-6). "An owner (either of the two owners)" is `zella_platform_is_approver` (§18.5a).
@@ -3820,7 +3820,7 @@ switch panels (AP1, AA16); Settings keeps only the provider keys. Built and test
 
 Every timed job above is created switched off; each needs the owner's approval to switch on (ARC-5, NN-3).
 
-**Screens** (`web/src/admin/aiphone/`, the approved mock-up MA1; pure rules in `web/src/admin/aiPhone.js`, tested in
+**Screens** (`web/src/admin/aiphone/`, the approved mock-up MA1, in the UI Kit since 20 Dec 2026 from the mock-up `KitAiPhone.jsx`; pure rules in `web/src/admin/aiPhone.js`, tested in
 `web/tests/aiPhone.test.mjs`). One sidebar item at `/ai-phone/<view>`, with `/ai-phone/numbers/<id>` and
 `/ai-phone/calls/<id>` for one item; `/agents` and `/voice/*` forward there, and Settings keeps only **Provider keys**
 (`/settings/ai/keys`; the old AI and Voice and numbers Settings pages forward, `settings/moved.js`).
@@ -3832,7 +3832,7 @@ Every timed job above is created switched off; each needs the owner's approval t
 | Receptionists | `ai_models`, `ai_rollouts`, `agents_list`, `zella_admin_routing_get`, `agent_deliveries` | propose, approve, reject, pilot, widen and cancel a platform AI change; save call routing |
 | Calls | `zella_admin_voice_overview`, `zella_admin_calls`, `zella_admin_call_detail` (transcript audited, `telephony.manage`) | nothing. The step by step call explainer: **planned**, not shown (no server read yet) |
 | Quality | `call_samples_summary` (owner and partner) or `call_samples` (`calls.content`), `emergencies_list`, `knowledge_gaps_overview`, `zella_admin_eval_overview` | open a sample with a reason, record a verdict, run a business's knowledge tests |
-| Providers | `zella_admin_voice_overview`, `provider_overview`, `usage_summary`, `voice_pricing_list` (owner and partner), `provider_errors` | add a price (owner and partner, US dollars) |
+| Providers | moved to the Providers page (`/providers/vapi`, 16 Dec 2026, REQ-ADM-08); Today shows a Providers card from `zella_admin_voice_overview` with Open Providers | nothing here |
 | Switches | `live_switches`, `zella_admin_scheduler_health` | turn off (either owner, OFF and a reason), ask to stop (other admins), ask to turn on, decide, cancel, dismiss an ask, message only |
 
 Not built yet, shown in words and never as a number: daily answer rate, failures by reason, tool latency per tool,

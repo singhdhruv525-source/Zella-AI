@@ -14,8 +14,12 @@ test("a checkbox or radio inside an owner field keeps its own size", () => {
 });
 
 test("the owner field checkboxes on the Numbers and receptionist screens use it", () => {
-  for (const f of ["../src/admin/ProviderOrders.jsx", "../src/admin/aiphone/ReceptionistsView.jsx"]) {
-    const src = readFileSync(new URL(f, import.meta.url), "utf8");
-    assert.match(src, /<label className="owner-field"><span><input type="checkbox"/);
-  }
+  const src = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(src, /<label className="owner-field"><span><input type="checkbox"/);
+  // the receptionist screen is in the UI Kit (20 Dec 2026): its field style sizes text inputs only, never a checkbox
+  const rv = readFileSync(new URL("../src/admin/aiphone/ReceptionistsView.jsx", import.meta.url), "utf8");
+  assert.match(rv, /<label className=\{K\.field\}><span><input type="checkbox"/);
+  const kit = readFileSync(new URL("../src/admin/aiphone/kit.js", import.meta.url), "utf8");
+  assert.match(kit, /field: "[^"]*tw:\[&_input:not\(\[type=checkbox\]\)\]:min-h-/);
+  assert.doesNotMatch(kit.match(/field: "([^"]*)"/)[1], /\[&_input\]:/);
 });

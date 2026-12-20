@@ -20,6 +20,7 @@ import { Popup } from "../../ui/Popup";
 import { Alert, Box, Fill, IconRow, IconRows, Mini, Minis, Tag } from "../../ui/PopupParts";
 import { isDirty, tagTone } from "../../ui/popupLogic.js";
 import { viewerZone } from "../../lib/time";
+import { K } from "./kit.js";
 
 const PAGE = 25;
 const STATUS_WORD = { proposed: "Waiting for the evaluation and approval", approved_for_pilot: "Approved, choose one pilot business", pilot: "In its pilot", canary: "On 5% for 48 h",
@@ -48,20 +49,20 @@ export default function ReceptionistsView({ ctx }) {
 
   return (
     <>
-      <div className="ap-vhead">
-        <div><h1 tabIndex={-1}>Receptionists</h1><p>{agents.data ? `${list.length.toLocaleString("en-US")} receptionists, ${live.toLocaleString("en-US")} live.` : "Every business's AI receptionist and the platform receptionist."}</p></div>
-        {rollouts.data?.can_propose && <button type="button" className="ap-btn" onClick={() => setDialog({ kind: "propose" })}>Propose a change</button>}
+      <div className={K.vhead}>
+        <div><h2 tabIndex={-1}>Receptionists</h2><p>{agents.data ? `${list.length.toLocaleString("en-US")} receptionists, ${live.toLocaleString("en-US")} live.` : "Every business's AI receptionist and the platform receptionist."}</p></div>
+        {rollouts.data?.can_propose && <button type="button" className={K.btn} onClick={() => setDialog({ kind: "propose" })}>Propose a change</button>}
       </div>
-      <div className="ap-tint ap-nova" data-platform>
+      <div className={K.tint} data-platform>
         <ReadState r={models} what="the platform receptionist" skeleton={<Skel h={90} label="Loading the platform receptionist" />}>
           {(m) => (
             <>
               <h3>Platform receptionist</h3>
               {/* a settings list the server didn't send is unavailable, never an empty row (UX-1) */}
-              {listOrNull(m, "settings") ? <div className="ap-acts">{m.settings.filter((s) => /^voice_llm_/.test(s.key)).map((s) => (
+              {listOrNull(m, "settings") ? <div className={K.acts}>{m.settings.filter((s) => /^voice_llm_/.test(s.key)).map((s) => (
                 <span key={s.key}>{settingLabel(s.key)}: <b>{s.value == null ? "Not set" : String(s.value)}</b></span>
-              ))}</div> : <span data-state="error"><St tone="red">Unavailable</St> The model settings couldn&apos;t be read. <button type="button" className="ap-link" onClick={models.reload}>Try again</button></span>}
-              <span className="ap-muted">Values come from settings; nothing here is typed in.</span>
+              ))}</div> : <span data-state="error"><St tone="red">Unavailable</St> The model settings couldn&apos;t be read. <button type="button" className={K.link} onClick={models.reload}>Try again</button></span>}
+              <span className={K.muted}>Values come from settings; nothing here is typed in.</span>
             </>
           )}
         </ReadState>
@@ -71,9 +72,9 @@ export default function ReceptionistsView({ ctx }) {
             return (
               <>
                 {!d.evaluation_runner && <span><St tone="grey">Not built yet</St> No evaluation runner yet, so nothing can pass and no change can be approved.</span>}
-                {!open && <span data-state="error"><St tone="red">Unavailable</St> The platform AI changes couldn&apos;t be read, so none are shown. <button type="button" className="ap-link" onClick={rollouts.reload}>Try again</button></span>}
+                {!open && <span data-state="error"><St tone="red">Unavailable</St> The platform AI changes couldn&apos;t be read, so none are shown. <button type="button" className={K.link} onClick={rollouts.reload}>Try again</button></span>}
                 {(open ?? []).map((r) => <Rollout key={r.id} r={r} runner={d.evaluation_runner} onAct={setDialog} who={{ approver: Boolean(ctx.viewer), email: ctx.me?.email ?? "" }} />)}
-                {open && !open.length && <span className="ap-muted">No platform AI change is open.</span>}
+                {open && !open.length && <span className={K.muted}>No platform AI change is open.</span>}
               </>
             );
           }}
@@ -84,17 +85,17 @@ export default function ReceptionistsView({ ctx }) {
           <>
             <Chips label="Show receptionists" items={receptionistChips(list).filter((c) => available || c.key === "all" || c.key === "missing")} value={chip}
               onChange={(k) => { setChip(k); setOffset(0); setPicked(null); }} />
-            {!available && <p className="ap-muted">Live and answering can&apos;t be checked right now, so those filters are hidden rather than guessed.</p>}
-            <div className={`ap-ld ap-nova${agent ? " open" : ""}`}>
-              <div className="ap-lcol">
-                <label className="ap-inp"><span className="ap-sr">Search receptionists</span>
+            {!available && <p className={K.muted}>Live and answering can&apos;t be checked right now, so those filters are hidden rather than guessed.</p>}
+            <div className={K.ld}>
+              <div className={K.lcol}>
+                <label className={K.inp}><span className={K.sr}>Search receptionists</span>
                   <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} placeholder="Business, industry or receptionist" maxLength={60} /></label>
                 {page.length ? (
                   <div role="list">
                     {page.map((a) => {
                       const s = receptionistStatus(a, available);
                       return (
-                        <button key={a.agentId} type="button" role="listitem" className="ap-lrow" aria-current={a.agentId === picked ? "true" : undefined} onClick={() => setPicked(a.agentId)}>
+                        <button key={a.agentId} type="button" role="listitem" className={K.lrow} aria-current={a.agentId === picked ? "true" : undefined} onClick={() => setPicked(a.agentId)}>
                           <St tone={s.tone}>{s.word}</St><span className="r">{a.aiCallsLast30Days} AI calls, 30 days</span>
                           <b>{a.businessName}</b>
                           <small>{a.industry}. {a.checks?.knowledge ? "Has knowledge." : "Missing knowledge."}</small>
@@ -102,12 +103,12 @@ export default function ReceptionistsView({ ctx }) {
                       );
                     })}
                   </div>
-                ) : <div className="ap-nb" data-state="empty"><b>{list.length ? "No receptionists match." : "No receptionists yet."}</b><span className="ap-muted">{list.length ? "Try another search or filter." : "Each business gets one when it is set up."}</span></div>}
-                <div className="ap-lfoot">
+                ) : <div className={K.nb} data-state="empty"><b>{list.length ? "No receptionists match." : "No receptionists yet."}</b><span className={K.muted}>{list.length ? "Try another search or filter." : "Each business gets one when it is set up."}</span></div>}
+                <div className={K.lfoot}>
                   <span>Showing {shown.length ? offset + 1 : 0} to {Math.min(offset + PAGE, shown.length)} of {shown.length.toLocaleString("en-US")}</span>
-                  <span className="ap-acts">
-                    <button type="button" className="ap-link" disabled={offset === 0} onClick={() => setOffset(offset - PAGE)}>Previous</button>
-                    <button type="button" className="ap-link" disabled={offset + PAGE >= shown.length} onClick={() => setOffset(offset + PAGE)}>Next</button>
+                  <span className={K.acts}>
+                    <button type="button" className={K.link} disabled={offset === 0} onClick={() => setOffset(offset - PAGE)}>Previous</button>
+                    <button type="button" className={K.link} disabled={offset + PAGE >= shown.length} onClick={() => setOffset(offset + PAGE)}>Next</button>
                   </span>
                 </div>
               </div>
@@ -131,29 +132,29 @@ function MissingRouting({ ctx }) {
   useRegister(ctx.register, list.reload);
   return (
     <section aria-label="Missing routing" data-missing-routing={list.data?.total ?? ""}>
-      <div className="ap-sect"><h3>Missing routing</h3><span className="ap-muted">Businesses with an AI receptionist and no number to put callers through to, or no fallback number. Canceled businesses aren&apos;t listed.</span></div>
+      <div className={K.sect}><h3>Missing routing</h3><span className={K.muted}>Businesses with an AI receptionist and no number to put callers through to, or no fallback number. Canceled businesses aren&apos;t listed.</span></div>
       <ReadState r={list} what="missing routing">
         {(d) => {
           const total = Number(d?.total);
           const rows = Array.isArray(d?.rows) ? d.rows : null;
-          if (!rows || !Number.isFinite(total)) return <div className="ap-nb" data-state="error"><St tone="red">Unavailable</St><span className="ap-muted">Couldn&apos;t read Missing routing.</span></div>;
-          if (!rows.length) return <div className="ap-nb" data-state="empty"><span className="ap-muted">{total > 0 ? "Nothing on this page. Go back a page to see the businesses still missing a number." : routingEmptyWords(d)}</span></div>;
+          if (!rows || !Number.isFinite(total)) return <div className={K.nb} data-state="error"><St tone="red">Unavailable</St><span className={K.muted}>Couldn&apos;t read Missing routing.</span></div>;
+          if (!rows.length) return <div className={K.nb} data-state="empty"><span className={K.muted}>{total > 0 ? "Nothing on this page. Go back a page to see the businesses still missing a number." : routingEmptyWords(d)}</span></div>;
           return (
             <>
               <div role="list">
                 {rows.map((r) => (
-                  <div key={r.business_id} role="listitem" className="ap-lrow">
+                  <div key={r.business_id} role="listitem" className={K.lrow}>
                     <St tone="amb">{[r.missing_transfer && "Transfer number", r.missing_fallback && "Fallback number"].filter(Boolean).join(" and ")} missing</St>
                     <span className="r">{r.suspended ? "Suspended" : "Open"}</span>
                     <b>{r.name}</b>
                   </div>
                 ))}
               </div>
-              <div className="ap-lfoot">
+              <div className={K.lfoot}>
                 <span>Showing {offset + 1} to {Math.min(offset + rows.length, total)} of {total.toLocaleString("en-US")}</span>
-                <span className="ap-acts">
-                  <button type="button" className="ap-link" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
-                  <button type="button" className="ap-link" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>Next</button>
+                <span className={K.acts}>
+                  <button type="button" className={K.link} disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
+                  <button type="button" className={K.link} disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>Next</button>
                 </span>
               </div>
             </>
@@ -167,21 +168,21 @@ function MissingRouting({ ctx }) {
 function Rollout({ r, runner, onAct, who }) {
   const ap = rolloutApproval(r, runner);
   return (
-    <div className="ap-card" data-rollout={r.id}>
-      <div className="ap-sect"><h3>{settingLabel(r.key)}: {r.value}</h3><span className="ap-tag">{STATUS_WORD[r.status] ?? "Unknown"}</span></div>
-      <p className="ap-muted">Proposed by {r.proposed_by_email ?? "a former admin"} on {new Date(r.created_at).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric" })}: {r.reason}</p>
+    <div className={K.card} data-rollout={r.id}>
+      <div className={K.sect}><h3>{settingLabel(r.key)}: {r.value}</h3><span className={K.tag}>{STATUS_WORD[r.status] ?? "Unknown"}</span></div>
+      <p className={K.muted}>Proposed by {r.proposed_by_email ?? "a former admin"} on {new Date(r.created_at).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric" })}: {r.reason}</p>
       <Steps steps={rolloutSteps(r)} label="Rollout steps" />
-      <p className="ap-muted">Evaluation: {r.evaluation ? `${r.evaluation.passed ? "passed" : "failed"}, ${r.evaluation.failed} of ${r.evaluation.cases} cases failed` : "none recorded"}. The 5% step holds by itself on a regression. Going back needs the evaluation again.</p>
-      {r.pilot_business_name && <p className="ap-muted">Pilot: {r.pilot_business_name}.</p>}
-      {r.hold_reason && <p className="ap-muted"><St tone="red">Held</St> {r.hold_reason}</p>}
-      <div className="ap-acts">
-        {ap.show && <button type="button" className="ap-btn" disabled={!ap.enabled} aria-disabled={!ap.enabled} onClick={() => onAct({ kind: "approve", r })}>Approve</button>}
-        {r.can_approve && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "reject", r })}>Reject</button>}
-        {r.can_choose_pilot && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "pilot", r })}>Choose the pilot business</button>}
-        {r.can_widen && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "widen", r })}>Move to 5% for 48 h</button>}
-        {rolloutCanCancel(r, who) && <button type="button" className="ap-btn ghost" onClick={() => onAct({ kind: "cancel", r })}>Cancel</button>}
+      <p className={K.muted}>Evaluation: {r.evaluation ? `${r.evaluation.passed ? "passed" : "failed"}, ${r.evaluation.failed} of ${r.evaluation.cases} cases failed` : "none recorded"}. The 5% step holds by itself on a regression. Going back needs the evaluation again.</p>
+      {r.pilot_business_name && <p className={K.muted}>Pilot: {r.pilot_business_name}.</p>}
+      {r.hold_reason && <p className={K.muted}><St tone="red">Held</St> {r.hold_reason}</p>}
+      <div className={K.acts}>
+        {ap.show && <button type="button" className={K.btn} disabled={!ap.enabled} aria-disabled={!ap.enabled} onClick={() => onAct({ kind: "approve", r })}>Approve</button>}
+        {r.can_approve && <button type="button" className={K.ghost} onClick={() => onAct({ kind: "reject", r })}>Reject</button>}
+        {r.can_choose_pilot && <button type="button" className={K.ghost} onClick={() => onAct({ kind: "pilot", r })}>Choose the pilot business</button>}
+        {r.can_widen && <button type="button" className={K.ghost} onClick={() => onAct({ kind: "widen", r })}>Move to 5% for 48 h</button>}
+        {rolloutCanCancel(r, who) && <button type="button" className={K.ghost} onClick={() => onAct({ kind: "cancel", r })}>Cancel</button>}
       </div>
-      {ap.why && <p className="ap-muted">{ap.why}</p>}
+      {ap.why && <p className={K.muted}>{ap.why}</p>}
     </div>
   );
 }
@@ -203,11 +204,11 @@ function RolloutDialog({ dialog, models, onClose, done }) {
           done("Proposed. It needs a passing evaluation, then either Zella Voice owner, before it reaches one pilot business.");
         }}>
         {settings.length ? (
-          <div className="ap-dlg-fields">
-            <label className="owner-field"><span>Setting</span><select value={key} onChange={(e) => { setKey(e.target.value); setValue(""); }}>{settings.map((s) => <option key={s.key} value={s.key}>{settingLabel(s.key)}</option>)}</select></label>
-            <label className="owner-field"><span>New value</span><select value={value} onChange={(e) => setValue(e.target.value)}><option value="">Choose…</option>{choices.map((c) => <option key={c.value} value={c.value}>{c.value}</option>)}</select></label>
+          <div className={K.dlgFields}>
+            <label className={K.field}><span>Setting</span><select value={key} onChange={(e) => { setKey(e.target.value); setValue(""); }}>{settings.map((s) => <option key={s.key} value={s.key}>{settingLabel(s.key)}</option>)}</select></label>
+            <label className={K.field}><span>New value</span><select value={value} onChange={(e) => setValue(e.target.value)}><option value="">Choose…</option>{choices.map((c) => <option key={c.value} value={c.value}>{c.value}</option>)}</select></label>
           </div>
-        ) : <p className="ap-muted">The allowed list is empty, so there is nothing to propose yet.</p>}
+        ) : <p className={K.muted}>The allowed list is empty, so there is nothing to propose yet.</p>}
       </GuardConfirm>
     );
   }
@@ -218,7 +219,7 @@ function RolloutDialog({ dialog, models, onClose, done }) {
       <GuardConfirm tint="nova" icon="flag" title={`Choose one pilot business for ${what}`} dirty={isDirty(start, { key, value, biz })}
         what={[["storefront", "A live business outside regulated industries"], ["gpp_bad", "The server refuses any other"]]} reasonRequired={false} confirmLabel="Start the pilot" onClose={onClose}
         onConfirm={async () => { if (!biz) throw new Error("Choose a business."); await callOwnerFunction("ai_rollout_pilot", { id: r.id, businessId: biz }); done("The pilot is recorded for that business."); }}>
-        <div className="ap-dlg-fields"><BusinessPicker value={biz} onChange={setBiz} /></div>
+        <div className={K.dlgFields}><BusinessPicker value={biz} onChange={setBiz} /></div>
       </GuardConfirm>
     );
   }
@@ -298,12 +299,12 @@ function RoutingDialog({ rt, businessId, onClose, done }) {
   return (
     <GuardConfirm tint="nova" icon="phone_forwarded" title="Edit transfers" confirmLabel="Save" onClose={onClose} dirty={isDirty(start, f)}
       onConfirm={async ({ reason }) => { await rpc("zella_admin_routing_save", { p_business_id: businessId, p_rules: f, p_reason: reason }); done("Transfers saved."); }}>
-      <div className="ap-dlg-fields">
-        <label className="owner-field"><span><input type="checkbox" checked={f.transfer_enabled} onChange={(e) => set("transfer_enabled", e.target.checked)} /> Put callers through to a person</span></label>
-        <label className="owner-field"><span>Transfer number</span><input value={f.transfer_number} onChange={(e) => set("transfer_number", e.target.value)} placeholder="+15555550100" /></label>
-        <label className="owner-field"><span>Fallback number</span><input value={f.fallback_number} onChange={(e) => set("fallback_number", e.target.value)} placeholder="+15555550101" /></label>
-        <label className="owner-field"><span>Send transfers to</span><select value={f.transfer_route} onChange={(e) => set("transfer_route", e.target.value)}><option value="primary">The transfer number</option><option value="fallback">The fallback number</option></select></label>
-        <label className="owner-field"><span><input type="checkbox" checked={f.transfer_open_hours_only} onChange={(e) => set("transfer_open_hours_only", e.target.checked)} /> Only during opening hours</span></label>
+      <div className={K.dlgFields}>
+        <label className={K.field}><span><input type="checkbox" checked={f.transfer_enabled} onChange={(e) => set("transfer_enabled", e.target.checked)} /> Put callers through to a person</span></label>
+        <label className={K.field}><span>Transfer number</span><input value={f.transfer_number} onChange={(e) => set("transfer_number", e.target.value)} placeholder="+15555550100" /></label>
+        <label className={K.field}><span>Fallback number</span><input value={f.fallback_number} onChange={(e) => set("fallback_number", e.target.value)} placeholder="+15555550101" /></label>
+        <label className={K.field}><span>Send transfers to</span><select value={f.transfer_route} onChange={(e) => set("transfer_route", e.target.value)}><option value="primary">The transfer number</option><option value="fallback">The fallback number</option></select></label>
+        <label className={K.field}><span><input type="checkbox" checked={f.transfer_open_hours_only} onChange={(e) => set("transfer_open_hours_only", e.target.checked)} /> Only during opening hours</span></label>
       </div>
     </GuardConfirm>
   );
