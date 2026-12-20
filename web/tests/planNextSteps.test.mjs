@@ -10,7 +10,7 @@ const CORE = { phone_numbers: 1, locations: 1, users: 2, ai_voices: 2, concurren
   extra_user: { availability: "price", price_cents: 1500 }, recordings: { availability: "price", price_cents: 1900, retention_days: null },
   packs: [{ code: "essentials", name: "Essentials", inclusion: "included" }, { code: "follow_up_plus", name: "Follow-up Plus", inclusion: "add_on", price_cents: 1900 },
     { code: "industry_events", name: "Industry pack: Events", inclusion: "if_own_industry", price_cents: 1900 }, { code: "ai_call_back", name: "AI call-back", inclusion: "not_available" }] };
-const APEX = { ...CORE, automation_runs: 6000, phone_numbers: 3, locations: 3, users: null, ai_voices: 12, extra_user: { availability: "included" },
+const APEX = { ...CORE, automation_runs: 6000, phone_numbers: 3, locations: 3, users: null, users_unlimited: true, ai_voices: 12, extra_user: { availability: "included" },
   extra_location: { availability: "price", price_cents: 3900 }, recordings: { availability: "included", retention_days: 90 },
   packs: [{ code: "essentials", name: "Essentials", inclusion: "included" }, { code: "industry_events", name: "Industry pack: Events", inclusion: "included" }, { code: "ai_call_back", name: "AI call-back", inclusion: "included" }] };
 const rows = (p) => Object.fromEntries(nextStepRows(p).map(([, k, v]) => [k, v]));
@@ -102,4 +102,13 @@ test("industry packs: every one only when all are included, else the included on
   assert.equal(rows(all).Automations, "Every industry pack.");
   const own = { packs: [ind("industry_events", "Industry pack: Events", "included"), ind("industry_restaurants_walk_ins", "Industry pack: Restaurants", "if_own_industry")] };
   assert.equal(rows(own).Automations, "Included: Industry pack: Events. The business's own industry pack.");
+});
+
+// CodeAnt on #848 (nextSteps.js:32): users is null both when unlimited and when the price list has no users limit; only
+// the database's users_unlimited says unlimited, and an unstated limit leaves the Team row out
+test("users: unlimited only when the database says so; no limit stated leaves the Team row out", () => {
+  const rows = (p) => Object.fromEntries(nextStepRows(p).map(([, k, v]) => [k, v]));
+  assert.equal(rows({ ...CORE, users: null, users_unlimited: true }).Team, "Unlimited users.");
+  assert.equal(rows({ ...CORE, users: null }).Team, undefined);
+  assert.equal(rows({ ...CORE, users: null, users_unlimited: false }).Team, undefined);
 });
