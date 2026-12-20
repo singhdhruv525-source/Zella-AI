@@ -106,8 +106,9 @@ test("a failed number search is worded by the product, never the provider", asyn
 // tab's numbers when they were read, and otherwise reads them itself (checking, or the read failed with Try again)
 test("the Phone tab always shows the number panel, and lets it read the numbers when the tab has none", () => {
   const tab = readFileSync(new URL("../src/business/PhoneTab.jsx", import.meta.url), "utf8");
-  assert.doesNotMatch(tab, /\{data\.numbers\?\.available && \(\s*<Card title="Zella Voice number"/);
-  assert.match(tab, /<Card title="Zella Voice number"/);
+  // the kit layout (#816) draws it as a Section, not a Card
+  assert.doesNotMatch(tab, /\{data\.numbers\?\.available && \(\s*<(Card|Section) title="Zella Voice number"/);
+  assert.match(tab, /<Section title="Zella Voice number"/);
   assert.match(tab, /numbers=\{data\.numbers\?\.available && Array\.isArray\(data\.numbers\.rows\) \? data\.numbers\.rows : undefined\}/);
   // the panel reads them itself only when none are given
   assert.match(src, /if \(!businessId \|\| numbers !== undefined\) return undefined;/);

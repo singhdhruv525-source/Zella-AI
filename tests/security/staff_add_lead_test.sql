@@ -7,6 +7,10 @@ insert into public.businesses (id, name, timezone, is_active, onboarding_status)
 insert into public.business_members (business_id, user_id, role, status) values
   ('d1000000-0000-0000-0000-0000000000b1', 'd1000000-0000-0000-0000-00000000000a', 'viewer', 'active'),
   ('d1000000-0000-0000-0000-0000000000b1', 'd1000000-0000-0000-0000-00000000000b', 'staff', 'active');
+-- an Apex plan: the new-lead callback is AI call-back, which only Apex and Custom include (D-311,
+-- sql/zella_automation_plan_rules.sql refuses it on a business without such a plan)
+insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash, catalog_version)
+  values ('d1000000-0000-0000-0000-0000000000b1', 1, 'apex', 'monthly', 109900, 0, 1750, 1750, 5000, 10, 3, 3, array['en'], 'staff-add-lead-test', 'x', 'v11');
 insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions, conditions)
   values ('d1000000-0000-0000-0000-0000000000b1', 'New-lead callback', 'new_lead_callback', 'active', '{"contact_within_minutes": 30}', '[]', '{}');
 set local role authenticated;

@@ -147,7 +147,8 @@ test("CodeAnt on #801: the moodboard's smallest text is the design system's 12px
 
 test("CodeAnt on #801: row danger links take the control corner in the kit look, not the old 999px pill", () => {
   const polish = readFileSync(new URL("../src/styles/admin-polish.css", import.meta.url), "utf8");
-  const rule = polish.match(/html:root \.owner-app :is\(\.wiz-link-danger\.bd-inline, \.bd-row-actions \.wiz-link-danger\) \{ border-radius: ([^;]+); \}/);
+  // .bd-row-actions left the selector when nothing used it any more (the People tab's kit row menu, 13 Dec 2026)
+  const rule = polish.match(/html:root \.owner-app :is\(\.wiz-link-danger\.bd-inline\) \{ border-radius: ([^;]+); \}/);
   assert.ok(rule, "the kit look's rule for row danger links");
   assert.equal(rule[1], "var(--zella-radius-control)");
 });
