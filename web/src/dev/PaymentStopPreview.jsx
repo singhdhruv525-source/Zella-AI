@@ -19,7 +19,7 @@ export default function PaymentStopPreview() {
   return (
     <div className="ba-root tw:min-h-screen">
       <aside className="ba-sidebar" aria-label="Main navigation" style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
-        <ReceptionistCard workspace={workspace} agent={receptionistState(workspace, stop.paused ? stop : null)} term={term} onTest={() => {}} />
+        <ReceptionistCard workspace={workspace} agent={receptionistState(workspace, stop.paused ? stop : null)} term={term} stopped={Boolean(stop.paused)} onTest={() => {}} />
       </aside>
       <main className="ba-content">
         <PaymentStopBanner role={role} stop={stop} onGo={() => {}} onRetry={() => {}} />

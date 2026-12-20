@@ -1,3 +1,0 @@
-# Dedicated receptionist (D-276), step 8 of docs/admin/deploy-steps/202612091200-dedicated-receptionist.md.
-sql: sql/zella_assistant_sync_worker.sql
-after: zella_assistant_sync_queue

@@ -41,6 +41,7 @@ import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import "./CrmMotion.css";
 import { warm } from "./zellaVoice";
 import { latestOnly, workspaceList, workspaceScreen } from "./crm/workspaceScreen";
+import { APP_ONLY_WORDS, readWebCrm } from "./lib/webCrm";
 import BusinessToday from "./BusinessToday";
 import { MoneyPage } from "./BusinessMoney";
 import { AddLeadModal, BookAppointmentModal } from "./BusinessForms";
@@ -116,6 +117,51 @@ function Blocked({ workspace, onSignOut, signOutError }) {
             ? "Your Zella Voice plan has ended, so your workspace and AI receptionist are off. Your information is kept. Contact the Zella Voice team to start again."
             : "Your workspace and AI receptionist are paused for now. Please contact the Zella Voice team to get it running again."}
         </p>
+        <button type="button" className="ba-btn block" onClick={onSignOut}>Sign out</button>
+        {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
+      </section>
+    </main>
+  );
+}
+
+// The web CRM by plan (REQ-MOB-01a, D-307): asks the server (zella_web_crm) before the workspace opens. A plan without
+// the web CRM (Core) gets the app words instead; another business this person belongs to can still be opened. Decided
+// by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app.
+function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, children }) {
+  const [answer, setAnswer] = useState({ id: null, access: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    readWebCrm(supabase, workspace.id).then((access) => { if (live) setAnswer({ id: workspace.id, access }); });
+    return () => { live = false; };
+  }, [workspace.id, attempt]);
+  const access = answer.id === workspace.id ? answer.access : "loading";
+  // the refusal replaces the workspace (or the loading words): its heading takes focus so it is read out
+  const heading = useRef(null);
+  useEffect(() => { if (access !== "loading") heading.current?.focus(); }, [access]);
+  if (access === "loading") return <Loading text="Opening your workspace…" />;
+  if (access === "open" || access === "not_built") return children;
+  const others = workspaces.filter((w) => w.id !== workspace.id);
+  const appOnly = access === "app_only";
+  return (
+    <main className="ba-auth">
+      <section className="ba-auth-card">
+        <div className="ba-brand">
+          <div className="ba-logo">Z</div>
+          <div className="ba-brand-name">Zella Voice</div>
+        </div>
+        <div className="ba-eyebrow">{workspace.name}</div>
+        <h1 ref={heading} tabIndex={-1}>{appOnly ? APP_ONLY_WORDS.title : "We couldn't open your workspace"}</h1>
+        {appOnly ? (
+          <>
+            <p className="ba-auth-description">{APP_ONLY_WORDS.refusal} {APP_ONLY_WORDS.download}</p>
+            <p className="ba-auth-description">{APP_ONLY_WORDS.upgrade}</p>
+          </>
+        ) : (
+          <p className="ba-auth-description">We couldn't check which plan this business is on. Check your connection and try again.</p>
+        )}
+        {!appOnly && <button type="button" className="ba-btn primary block" onClick={() => { setAnswer({ id: null, access: "loading" }); setAttempt((n) => n + 1); }}>Try again</button>}
+        {others.map((w) => <button key={w.id} type="button" className="ba-btn block" onClick={() => onSwitch(w.id)}>Open {w.name}</button>)}
         <button type="button" className="ba-btn block" onClick={onSignOut}>Sign out</button>
         {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
       </section>
@@ -439,7 +485,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         </div>
 
         <div className="ba-sidebar-foot">
-          <ReceptionistCard workspace={workspace} agent={agent} term={term} onTest={() => setModal("test-voice")} />
+          <ReceptionistCard workspace={workspace} agent={agent} term={term} stopped={stopped} onTest={() => setModal("test-voice")} />
         </div>
       </aside>}
 
@@ -450,7 +496,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           {nav.status === "ready"
             ? <SidebarNav groups={groups} isActive={isActive} onOpen={(item) => { setNavOpenAt(null); openItem(item); }} badges={{ attention }} />
             : <SidebarState status={nav.status} error={nav.error} onRetry={nav.retry} />}
-          <ReceptionistCard workspace={workspace} agent={agent} term={term} onTest={() => { setNavOpenAt(null); setModal("test-voice"); }} />
+          <ReceptionistCard workspace={workspace} agent={agent} term={term} stopped={stopped} onTest={() => { setNavOpenAt(null); setModal("test-voice"); }} />
           <PanelAccount name={myName || email} detail={workspace.role} initials={(myName || email || "?").split(/[\s@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("")}
             rows={[
               { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate(`${base}/settings/me/profile`); } },
@@ -632,7 +678,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {modal === "lead" && <AddLeadModal workspace={workspace} term={term} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "live-notice" && <LiveNoticeModal workspace={workspace} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); setNotice(m); setRefreshKey((k) => k + 1); }} />}
       {modal === "book" && <BookAppointmentModal workspace={workspace} term={term} initial={bookInitial} onClose={() => setModal(null)} onSaved={saved} />}
-      {modal === "test-voice" && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
+      {modal === "test-voice" && !stopped && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
       {modal === "task" && <NewTaskModal workspace={workspace} onClose={() => setModal(null)} onSaved={saved} />}
 
       {phone && (
@@ -891,6 +937,7 @@ function BusinessHome() {
   if (workspace.cancelled_at || workspace.suspended_at) return <Blocked workspace={workspace} onSignOut={signOut} signOutError={signOutError} />;
 
   return (
+    <WebCrmGate workspace={workspace} workspaces={workspaces} onSwitch={setSelectedId} onSignOut={signOut} signOutError={signOutError}>
     <Workspace
       key={workspace.id}
       workspace={workspace}
@@ -904,6 +951,7 @@ function BusinessHome() {
       onReload={loadWorkspaces}
       invites={invites}
     />
+    </WebCrmGate>
   );
 }
 

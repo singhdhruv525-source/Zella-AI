@@ -6,7 +6,9 @@ export const PAYMENT_PAUSED = "Paused: plan payment needed";
 
 export function pausedForPayment(item, stop) {
   if (item?.outcome !== "message_only" || !stop?.paused || !stop.since) return false;
-  const at = item.completed_at ?? item.updated_at;
+  // a callback skipped by the stop has no completed_at: its last change stands for the skip time only while it still
+  // needs a person (CodeAnt on #887); once staff pick it up, assign or reschedule it, updated_at is their change
+  const at = item.completed_at ?? (item.status === "needs_review" ? item.updated_at : null);
   return Boolean(at) && new Date(at).getTime() >= new Date(stop.since).getTime();
 }
 
@@ -88,10 +90,9 @@ export function paymentStopBanner(role, stop) {
 // marked out of date (never "all good" on a failure, UX-1); never known is unknown. The function not installed yet means
 // no stop can be enforced.
 export function nextPaymentStop(prev, { data, error } = {}) {
-  if (error) {
-    if (PAYMENT_STOP_NOT_INSTALLED.has(error.code)) return { paused: false, since: null };
-    // the last answer, marked out of date; with none, unknown (CodeAnt on #683)
-    return prev ? { ...prev, stale: true } : { paused: false, since: null, unknown: true };
-  }
-  return data ?? { paused: false, since: null };
+  if (error && PAYMENT_STOP_NOT_INSTALLED.has(error.code)) return { paused: false, since: null };
+  // a failure, or an answer with no data (no answer, as loadPaymentStop treats it; CodeAnt on #888): the last answer,
+  // marked out of date; with none, unknown (CodeAnt on #683)
+  if (error || data == null) return prev ? { ...prev, stale: true } : { paused: false, since: null, unknown: true };
+  return data;
 }

@@ -14,6 +14,8 @@ const CHANNEL = {
 
 export function followLabel(f, stop) {
   if (pausedForPayment(f, stop)) return PAYMENT_PAUSED;
+  // the state couldn't be read: a message_only skip is "Not sent", as followStatus says (CodeAnt on #887)
+  if (stop?.unknown && f?.outcome === "message_only") return NOT_SENT;
   const [will, doing, noun, Noun] = CHANNEL[f.channel] ?? CHANNEL.call;
   const tries = `${f.attempts ?? 0} of ${f.max_attempts ?? 2} tries`;
   if (f.status === "pending") return `Zella Voice will ${will} to offer a new time`;

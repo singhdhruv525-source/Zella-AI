@@ -80,3 +80,12 @@ test("the profile uses them in the timeline and the Follow ups list", () => {
   assert.match(profile, /followStatus\(/);
   assert.doesNotMatch(profile, /f\.completed_at \?\? f\.due_at\)/, "the list places a follow up as the timeline does");
 });
+
+// CodeAnt design review on #887 (followUps.js:24): with the stop's state unknown, a message_only skip reads "Not sent"
+// in the label too, as followStatus and paymentStopStatus do, never the finished wording
+test("with the state unknown a skipped follow up's label reads Not sent", () => {
+  const f = { status: "skipped", outcome: "message_only", channel: "call", completed_at: "2026-12-05T11:00:00Z" };
+  assert.equal(followLabel(f, { unknown: true }), "Not sent");
+  assert.equal(followLabel(f, { paused: false }), "Follow up finished", "known not paused: today's words");
+  assert.equal(followLabel({ status: "skipped", outcome: "no_answer", channel: "call" }, { unknown: true }), "No answer after 0 of 2 tries", "another outcome: today's words");
+});
