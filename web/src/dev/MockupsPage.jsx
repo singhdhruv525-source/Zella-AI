@@ -8,7 +8,7 @@
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
-//   /dev/mockups/su-*            self sign-up, steps 0 to 9 and the welcome screen (owner's flow, 20 Dec 2026), full page
+//   /dev/mockups/sua-*           self sign-up in the order of D-324 (20 Dec 2026), phone first, full page, and the app's home
 //   /dev/mockups/admin-signup*   the admin's New sign-ups list, the approval review and Ask for changes
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,7 @@ import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
-import { SuAccount, SuBusiness, SuChecklist, SuDemo, SuMessaging, SuPayment, SuPhone, SuPhoneStatus, SuPlan, SuReceptionist, SuReview, SuVoice, SuWelcome } from "./KitSelfSignup.jsx";
+import { SuAccount, SuBusiness, SuChecklist, SuConsent, SuDemo, SuHome, SuPayment, SuPhone, SuPhoneNumber, SuPhoneStatus, SuPlan, SuReceptionist, SuReview, SuWelcome } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
@@ -341,10 +341,11 @@ const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.se
 
 // self sign-up: the customer's screens are full pages (no admin shell)
 const SIGNUP = {
-  "su-0-demo": SuDemo, "su-1-account": SuAccount, "su-2-business": SuBusiness, "su-3-receptionist": SuReceptionist, "su-3-voice": SuVoice,
-  "su-4-phone": SuPhone, "su-4-status": SuPhoneStatus, "su-5-messaging": SuMessaging, "su-6-plan": SuPlan, "su-7-review": SuReview,
-  "su-8-payment": SuPayment, "su-9-checklist": SuChecklist, "su-9-id": () => <SuChecklist id />, "su-9-testcall": () => <SuChecklist call />,
-  "su-welcome": SuWelcome,
+  "sua-0-welcome": SuDemo, "sua-1-account": SuAccount, "sua-1-code": () => <SuAccount code />, "sua-2-consent": SuConsent,
+  "sua-3-business": SuBusiness, "sua-4-receptionist": SuReceptionist, "sua-5-plan": SuPlan, "sua-6-review": SuReview,
+  "sua-7-payment": SuPayment, "sua-8-checklist": SuChecklist, "sua-8-id": () => <SuChecklist id />, "sua-8-phone": SuPhone,
+  "sua-8-phone-number": SuPhoneNumber, "sua-8-transfer": SuPhoneStatus, "sua-8-testcall": () => <SuChecklist call />,
+  "sua-9-welcome": SuWelcome, "sua-home": SuHome,
 };
 
 const PAGES = {

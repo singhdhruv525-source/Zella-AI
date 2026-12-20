@@ -71,12 +71,12 @@ export function AdminSignups() {
 }
 
 const SECTIONS = [
-  ["Business", [["Name", "Example Pipe Pros"], ["Industry", "Plumbing"], ["Location", "Austin, Texas, Central Time"], ["Website", "examplepipepros.com"], ["Locations", "One"]]],
-  ["Owner", [["Name", "Alex Rivera"], ["Email", "a•••@example.com, confirmed"], ["Photo ID", "Driver's license, uploaded Today, 2:40 PM"], ["Name on ID", "Matches the account"]]],
-  ["AI receptionist", [["Name and voice", "Ava, Marissa's voice"], ["Hours", "Mon to Fri 8 AM to 6 PM, Sat 9 AM to 1 PM"], ["Services", "3, prices not shared"], ["Common questions", "1"], ["Urgent calls", "To the person on call, then a text"]]],
-  ["Phone", [["Option", "Keep my number and forward calls"], ["Their number", "Partly hidden: •••0142"], ["Zella Voice number", "Bought only after approval"]]],
-  ["Messaging", [["Callbacks", "On"], ["Two way AI texting", "On, $19 a month add on"], ["Text registration", "Ready to file after approval"], ["Integrations", EMPTY]]],
-  ["Plan and payment", [["Plan", "Nova, monthly, $499"], ["Setup fee", "$349"], ["Add ons", "Two way AI texting, Call recordings and transcripts"], ["Paid", "$886 today, card ending 4242"], ["Test call", "1 call, 1:12, Today, 2:29 PM"]]],
+  ["Business", [["Name", "Example Pipe Pros"], ["Industry", "Plumbing"], ["Location", "Austin, Texas, Central Time (from the device)"], ["Website", "examplepipepros.com"], ["Locations", "One"]]],
+  ["Owner", [["Name", "Alex Rivera"], ["Email", "a•••@example.com, confirmed with a code"], ["Calls and recording", "Agreed Today, 2:12 PM"], ["Photo ID", "Driver's license, uploaded Today, 2:40 PM"], ["Name on ID", "Matches the account"]]],
+  ["AI receptionist", [["Name and voice", "Ava, Marissa's voice"], ["Hours", "Suggested for plumbing: Mon to Fri 8 AM to 6 PM, Sat 9 AM to 1 PM"], ["Services", "5, from their website"], ["Urgent calls", "To the person on call"]]],
+  ["Phone, from the setup checklist", [["Option", "Keep my number and forward calls"], ["Their number", "Partly hidden: •••0142"], ["Set up", "Today, 2:44 PM, after payment and the ID"], ["Zella Voice number", "Bought only after approval"]]],
+  ["Plan and payment", [["Plan", "Nova, monthly, $499"], ["Setup fee", "$349"], ["Add ons", "Two way AI texting, Call recordings and transcripts"], ["Paid", "$886 today, card ending 4242"], ["Test call", "1 call, 1:12, Today, 2:47 PM, after payment"]]],
+  ["After go live", [["Messaging", "Defaults: callbacks on, summary texts to the owner"], ["Integrations", EMPTY], ["Common questions and service area", "5 suggested answers; finished in their app"]]],
 ];
 
 export function AdminSignupReview({ changes = false, decline = false }) {
@@ -86,7 +86,7 @@ export function AdminSignupReview({ changes = false, decline = false }) {
         <div>
           <Button variant="ghost" className={`tw:-ml-3 ${TAP}`}><Icon name="arrow_back" size="sm" />New signups</Button>
           <h1 className="tw:mt-1 tw:text-[length:var(--zella-text-page)] tw:font-semibold">Example Pipe Pros</h1>
-          <p className="tw:mt-1 tw:text-muted-foreground">Signed up today at 2:31 PM, Central Time. Paid, ID uploaded.</p>
+          <p className="tw:mt-1 tw:text-muted-foreground">Signed up today at 2:31 PM, Central Time. Paid, ID uploaded, phone set up, test call made.</p>
         </div>
         <StatusBadge tone="info">Waiting for review</StatusBadge>
       </div>

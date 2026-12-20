@@ -303,7 +303,9 @@ Not found (no record anywhere).
 | [D-320](#d-320) | 20 Dec 2026 | Decided (mock-up only, not built) | Every self sign-up waits for a Zella Voice owner's approval on the admin dashboard; no number is bought and nothing goes live until it is approved; replaces the first number bought at once after payment and the ID check (REQ-LC-03, REQ-LC-10) | the self sign-up mock-up |
 | [D-321](#d-321) | 20 Dec 2026 | Decided (mock-up only, not built) | The photo ID check comes right after payment, on the setup checklist screen, before the owner's approval | the self sign-up mock-up |
 | [D-322](#d-322) | 20 Dec 2026 | Decided (mock-up only, not built) | "Transfer my current number" is offered at launch; the team does each transfer by hand, and the request shows as under review | the self sign-up mock-up |
-| [D-323](#d-323) | 20 Dec 2026 | Decided (mock-up only, not built) | Self sign-up: no call costs money before payment (review, payment, then the checklist: photo ID, one test call of up to 2 minutes, the Zella Voice review); features a plan lacks show with a plan label, never hidden; declining a paid sign-up refunds everything, setup fee included, and sends the reason | the self sign-up mock-up |
+| [D-323](#d-323) | 20 Dec 2026 | Decided (order updated by D-324; mock-up only, not built) | Self sign-up: no call costs money before payment (review, payment, then the checklist: photo ID, one test call of up to 2 minutes, the Zella Voice review); features a plan lacks show with a plan label, never hidden; declining a paid sign-up refunds everything, setup fee included, and sends the reason | the self sign-up mock-up |
+| [D-324](#d-324) | 20 Dec 2026 | Decided (mock-up only, not built) | The sign-up order, the same on the app and the website: welcome (see how it works), account (Apple, Google or an emailed code, no password), a consent screen about calls, business, a quick AI receptionist, plan, review, payment, then the checklist (ID, phone setup, one test call, the review); messaging, integrations and common questions become "Finish setting up" cards after go live; updates D-323 | the self sign-up mock-up |
+| [D-325](#d-325) | 20 Dec 2026 | Decided | Design sources: the web app's screens come from the owner's shadcn UI Kit; the Zella Voice app's screens are designed from UXKIN references, with the owner's Stitch file as their own reference | every screen from now on |
 
 ## Each decision
 
@@ -2039,6 +2041,32 @@ the plan is chosen, so features a plan lacks (two way texting, recordings, more 
 plan label ("Included in Apex", "Nova and up"), never hidden (owner confirmed). Two way texting follows D-313. Declining
 a paid sign-up refunds everything, the setup fee included, and the reason is sent to the business (owner confirmed).
 _(20 Dec 2026; Decided; mock-up only, not built)_
+
+### D-324
+
+**The sign-up order, phone first (owner, 20 Dec 2026).** Approved for the Zella Voice app and the website alike (D-319
+stays: the same steps): 0 welcome, "See how it works" (the demo and its guided tour); 1 create account with Apple, with
+Google, or with an email and a one time code (no password on the first screen); 2 one consent screen, "What Zella Voice
+does with your calls" (what is recorded and kept and for how long, that callers hear the recording notice, Terms and
+Privacy), with "Agree and continue" and "Not now", replacing the tick box; 3 the business (location and time zone from
+the device, no phone number here); 4 the AI receptionist, quick (name, voice after listening, hours and services filled
+in from the industry and the website); 5 plan; 6 review; 7 payment with add ons; 8 the setup checklist: verify ID
+(D-321), phone setup (the four options and forwarding versus transferring, one question per screen, a big keypad for
+the number, the transfer tracker; D-322), one test call of up to 2 minutes, and the Zella Voice review (D-320); then
+the welcome after approval. Messaging, integrations, common questions and the service area move after go live, as
+"Finish setting up" cards on the app's home screen with sensible defaults. Updates D-323 (its plan labels and full
+refund on decline stay). Layout ideas come from the owner's Stitch file, used only as a reference: industry tiles with a live
+greeting preview, Import from your website, five tones with a live sample, the phone setup cards, a sticky bottom
+button, "Step X of N" with a thin bar; in the Zella Voice palette and Geist. The app's own look (D-58) is still open. _(20 Dec 2026; Decided; mock-up only, not built)_
+
+### D-325
+
+**Where screen designs come from (owner, 20 Dec 2026).** The web app (the admin dashboard, the CRM on the web, and the
+website's sign-up) is designed from the owner's shadcn UI Kit (shadcnuikit.com). The Zella Voice app's screens are
+designed from UXKIN references (real iOS screens and journeys), following the closest real pattern for each step and
+citing the references used; the owner's Stitch file is their own reference for layout and flow, never for the name,
+colours, fonts, trials, badges or providers it shows. Both use the Zella Voice palette, tokens and Geist; the app's own
+look (D-58) is still to be decided. _(20 Dec 2026; Decided)_
 
 ## Needs a number or conflicts
 

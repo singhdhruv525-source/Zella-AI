@@ -3,17 +3,17 @@
 // pricing_addons at price list v11, industries, platform_settings voice_tts_choices). Everything about the example
 // business and the demo CRM is made up: no customer data, and none of it ever goes into production (BIZ-9).
 
-// The customer's steps, in the owner's order (handwritten notes, 20 Dec 2026). Step 0 (Get ready) has no number.
+// The customer's steps, in the order the owner approved on 20 Dec 2026 (D-324), the same on the app and the website.
+// Step 0 (Welcome, see how it works) and the welcome after approval have no number.
 export const STEPS = [
   { n: 1, key: "account", label: "Account" },
-  { n: 2, key: "business", label: "Your business" },
-  { n: 3, key: "receptionist", label: "AI receptionist" },
-  { n: 4, key: "phone", label: "Phone" },
-  { n: 5, key: "messaging", label: "Messaging" },
-  { n: 6, key: "plan", label: "Plan" },
-  { n: 7, key: "review", label: "Review" },
-  { n: 8, key: "payment", label: "Payment" },
-  { n: 9, key: "setup", label: "Setup" },
+  { n: 2, key: "consent", label: "Your calls" },
+  { n: 3, key: "business", label: "Your business" },
+  { n: 4, key: "receptionist", label: "AI receptionist" },
+  { n: 5, key: "plan", label: "Plan" },
+  { n: 6, key: "review", label: "Review" },
+  { n: 7, key: "payment", label: "Payment" },
+  { n: 8, key: "setup", label: "Setup" },
 ];
 
 // Production's 28 industries; the six regulated ones are closed to self sign-up until their legal review (BIZ-8).

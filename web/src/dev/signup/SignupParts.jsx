@@ -1,4 +1,4 @@
-// Development only: the frame every self sign-up screen sits in (/dev/mockups/su-*). The owner's shadcn UI Kit: an
+// Development only (layout and flow ideas from the owner's Stitch reference, in the Zella Voice palette and Geist): the frame every self sign-up screen sits in (/dev/mockups/su-*). The owner's shadcn UI Kit: an
 // auth style top bar with the Zella Voice logo, a step tracker, one main card, and the kit's footer of Back and the
 // next action. The same frame on the website and in the app (owner answer a, 20 Dec 2026). Phone: the tracker folds to
 // "Step 3 of 9" with a bar, and the actions stick to the bottom.
@@ -19,6 +19,11 @@ export function PlanLabel({ children }) {
 }
 
 // A note on the mock-up itself for the owner: a decision or a question. Not part of the screen that ships.
+// a small uppercase section label (the Stitch reference's section headings)
+export function SectionLabel({ children }) {
+  return <div className="tw:mb-2 tw:text-xs tw:font-semibold tw:uppercase tw:tracking-wider tw:text-muted-foreground">{children}</div>;
+}
+
 export function OwnerNote({ children, title = "Note for the owner" }) {
   return (
     <aside className="tw:mt-6 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-info-border)] tw:bg-[var(--zella-info-bg)] tw:p-4 tw:text-sm tw:text-[var(--zella-info)]">
@@ -48,8 +53,8 @@ function Tracker({ step }) {
         })}
       </ol>
       <div className="tw:flex tw:w-full tw:flex-col tw:gap-1 tw:lg:hidden">
-        <span className="tw:text-sm tw:text-muted-foreground">Step {n} of {STEPS.length}: <span className="tw:font-semibold tw:text-foreground">{STEPS[n - 1].label}</span></span>
-        <Progress value={(n / STEPS.length) * 100} aria-label={`Step ${n} of ${STEPS.length}`} />
+        <span className="tw:flex tw:justify-between tw:text-xs tw:font-semibold tw:uppercase tw:tracking-wider tw:text-muted-foreground"><span>{STEPS[n - 1].label}</span><span>Step {n} of {STEPS.length}</span></span>
+        <Progress value={(n / STEPS.length) * 100} aria-label={`Step ${n} of ${STEPS.length}`} className="tw:h-1" />
       </div>
     </>
   );
@@ -82,10 +87,9 @@ export function SignupFrame({ step, title, lead, children, back = true, next = [
         {back || next ? (
           <div className="tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-10 tw:border-t tw:border-border tw:bg-card tw:p-3 tw:lg:static tw:lg:mt-8 tw:lg:border-0 tw:lg:bg-transparent tw:lg:p-0">
             {footer ?? (
-              <div className="tw:mx-auto tw:flex tw:max-w-[880px] tw:items-center tw:justify-between tw:gap-3 tw:lg:max-w-none">
-                {back ? <Button variant="outline" className={TAP}><Icon name="arrow_back" size="sm" />Back</Button> : <span />}
-                <span className="tw:hidden tw:text-sm tw:text-muted-foreground tw:sm:inline">Saved as you go</span>
-                {next ? <Button className={TAP}>{next[0]}{next[1] ? <Icon name={next[1]} size="sm" /> : null}</Button> : null}
+              <div className="tw:mx-auto tw:flex tw:max-w-[880px] tw:items-center tw:gap-3 tw:lg:max-w-none">
+                {back ? <Button variant="outline" aria-label="Back" className="tw:size-12 tw:shrink-0 tw:p-0"><Icon name="arrow_back" size="sm" /></Button> : null}
+                {next ? <Button className="tw:h-12 tw:flex-1 tw:text-base">{next[0]}{next[1] ? <Icon name={next[1]} size="sm" /> : null}</Button> : null}
               </div>
             )}
           </div>
