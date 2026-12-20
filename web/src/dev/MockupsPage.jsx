@@ -30,6 +30,7 @@ import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
+import { KitMsgOverview, KitMsgDelivery, KitMsgTemplates, KitMsgBusinessEmails, KitMsgConsent, KitMsgSender } from "./KitMessaging.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -330,6 +331,12 @@ function Settings() {
 }
 
 const PAGES = {
+  "messaging-overview": { crumbs: ["Platform", "Messaging"], body: KitMsgOverview, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "messaging-delivery": { crumbs: ["Platform", "Messaging"], body: KitMsgDelivery, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "messaging-templates": { crumbs: ["Platform", "Messaging"], body: KitMsgTemplates, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "messaging-business-emails": { crumbs: ["Platform", "Messaging"], body: KitMsgBusinessEmails, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "messaging-consent": { crumbs: ["Platform", "Messaging"], body: KitMsgConsent, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "messaging-sender": { crumbs: ["Platform", "Providers"], body: KitMsgSender, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
