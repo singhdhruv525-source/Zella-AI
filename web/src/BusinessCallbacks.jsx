@@ -6,6 +6,7 @@ import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad
 import { ATTEMPT_LABEL, CB_CLOSED, CB_REASON, CB_STATUS, NewCallbackModal, PRIORITY_TONE, when } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { usePhoneUi } from "./navigation/phoneContext";
+import { loadPaymentStop, paymentStopStatus } from "./paymentStop";
 import { Skeleton, SwipeRow } from "./navigation/PhoneNav";
 
 /* The callback work queue: what is due now, what is coming, what slipped, and
@@ -41,7 +42,7 @@ function optedOut(person) {
   return Boolean(person?.do_not_contact || person?.do_not_call);
 }
 
-function CallbackDetail({ cb, person, last, roster, workspace, startFinishing, onClose, onChanged, onNotice, onOpenPerson }) {
+function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinishing, onClose, onChanged, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
   const closed = CB_CLOSED.includes(cb.status);
   const blocked = optedOut(person);
@@ -107,7 +108,7 @@ function CallbackDetail({ cb, person, last, roster, workspace, startFinishing, o
     onClose();
   }
 
-  const [label, tone] = CB_STATUS[cb.status] ?? [cb.status, ""];
+  const [label, tone] = paymentStopStatus(cb, stop) ?? CB_STATUS[cb.status] ?? [cb.status, ""];
   return (
     <Modal wide title={personName(person) ?? cb.contact_number ?? "Callback"} onClose={onClose} busy={busy}
       description={`${CB_REASON[cb.reason] ?? "Call back"}, ${closed ? `closed ${timeAgo(cb.completed_at ?? cb.updated_at)}` : `due ${when(cb.due_at, tz)}`}`}>
@@ -207,7 +208,8 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
     const tries = rows.length ? await supabase.from("callback_attempts").select("callback_id, outcome, attempted_at, attempt_no").in("callback_id", rows.map((r) => r.id)).order("attempted_at", { ascending: false }).limit(1000) : { data: [] };
     const last = {};
     (tries.data ?? []).forEach((a) => { if (!last[a.callback_id]) last[a.callback_id] = a; });
-    return { rows, people, last };
+    const stop = await loadPaymentStop(supabase, workspace.id);   // zella_payment_stop_state (R12d)
+    return { rows, people, last, stop };
   }, [workspace.id, refreshKey]);
 
   const rows = data?.rows ?? [];
@@ -265,6 +267,9 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
               const closed = CB_CLOSED.includes(c.status);
               const blocked = optedOut(person);
               const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);
+              // the same label as the desktop table (UX-1, UX-14). On its own line, with the row's width (no time beside
+              // it), so the words are never cut off on a 360 px screen; the time is in the callback's details.
+              const stopWord = paymentStopStatus(c, data.stop)?.[0];   // paused for payment, or Not sent when unknown
               const actions = closed ? [] : [
                 c.contact_number && !blocked && { key: "call", label: "Call", icon: "call", tone: "call", href: `tel:${c.contact_number}`, onClick: () => callNow(c) },
                 { key: "called", label: "Called", icon: "check", tone: "done", onClick: () => setOpen({ cb: c, finishing: true }) },
@@ -275,8 +280,8 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
                     {!closed && <button type="button" className="pn-check" aria-label={`Mark ${name} called`} onClick={() => setOpen({ cb: c, finishing: true })} />}
                     <button type="button" className="pn-item" aria-haspopup="dialog" onClick={() => setOpen({ cb: c })}>
                       {closed && <span className="pn-lead" aria-hidden="true">{initials(name)}</span>}
-                      <span className="pn-main"><strong>{name}</strong><small>{[CB_REASON[c.reason] ?? "Call back", blocked ? "Do not contact" : "", c.summary].filter(Boolean).join(", ")}</small></span>
-                      <span className={`pn-meta wide ${late ? "late" : ""}`}>{closed ? timeAgo(c.completed_at ?? c.updated_at) : late ? "Overdue" : when(c.due_at, tz)}</span>
+                      <span className="pn-main"><strong>{name}</strong>{stopWord && <small>{stopWord}</small>}<small>{[CB_REASON[c.reason] ?? "Call back", blocked ? "Do not contact" : "", c.summary].filter(Boolean).join(", ")}</small></span>
+                      {!stopWord && <span className={`pn-meta wide ${late ? "late" : ""}`}>{closed ? timeAgo(c.completed_at ?? c.updated_at) : late ? "Overdue" : when(c.due_at, tz)}</span>}
                     </button>
                     <button type="button" className="pn-more" aria-label={`More for ${name}`} aria-haspopup="dialog" onClick={() => setOpen({ cb: c })}><Icon name="more_horiz" /></button>
                   </div>
@@ -295,7 +300,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
                   const person = data.people[c.customer_id];
                   const name = personName(person) ?? c.contact_number ?? "Unknown caller";
                   const last = data.last[c.id];
-                  const [label, tone] = CB_STATUS[c.status] ?? [c.status, ""];
+                  const [label, tone] = paymentStopStatus(c, data.stop) ?? CB_STATUS[c.status] ?? [c.status, ""];
                   const closed = CB_CLOSED.includes(c.status);
                   const blocked = optedOut(person);
                   const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);
@@ -344,7 +349,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
       {open && (
         <CallbackDetail
           key={open.cb.id + (open.finishing ? "f" : "")}
-          cb={open.cb} person={data?.people[open.cb.customer_id]} last={data?.last[open.cb.id]} roster={roster}
+          cb={open.cb} person={data?.people[open.cb.customer_id]} last={data?.last[open.cb.id]} stop={data?.stop} roster={roster}
           startFinishing={open.finishing} workspace={workspace}
           onClose={() => setOpen(null)} onChanged={changed} onNotice={onNotice} onOpenPerson={onOpenPerson}
         />
