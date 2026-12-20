@@ -32,7 +32,7 @@ begin
   end loop;
   if to_regprocedure('public.zella_admin_can(text)') is null then raise exception 'VERSION_MISMATCH: zella_admin_can(text) is missing'; end if;
   if to_regprocedure('public.zella_plan_step_next_steps()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> '717ecce4b26f3d6dff6d72f22e7afd83' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> 'a6547973f8cb40b29a2d2c469a2a6e77' then
     raise exception 'VERSION_MISMATCH: zella_plan_step_next_steps() exists and is not this file''s';
   end if;
 end $$;
@@ -62,7 +62,7 @@ begin
                                     and kp.inclusion in ('add_on', 'if_own_industry')))
                order by k.sort_order, k.pack_code)
         from public.pricing_automation_packs k
-        join public.pricing_automation_pack_plans kp on kp.catalog_version = v and kp.pack_code = k.pack_code and kp.plan_code = p.plan_code
+        left join public.pricing_automation_pack_plans kp on kp.catalog_version = v and kp.pack_code = k.pack_code and kp.plan_code = p.plan_code   -- a pack with no row for a plan is listed, with no inclusion (CodeAnt on #848)
         where k.catalog_version = v), '[]'::jsonb)))
     from public.pricing_plans p
     cross join lateral (
@@ -88,7 +88,7 @@ revoke all on function public.zella_plan_step_next_steps() from public, anon;
 grant execute on function public.zella_plan_step_next_steps() to authenticated, service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> '717ecce4b26f3d6dff6d72f22e7afd83' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> 'a6547973f8cb40b29a2d2c469a2a6e77' then
     raise exception 'VERSION_MISMATCH: zella_plan_step_next_steps() is not this file''s after applying it';
   end if;
 end $$;

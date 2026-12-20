@@ -59,6 +59,16 @@ chk "Core: an extra number is \$15, up to 2 more; Custom's has no stated most" \
 chk "Custom: recordings kept 365 days" "$(j '{plans,custom,recordings,retention_days}')" "365"
 chk "an industry pack on Nova is for the business's own industry, \$19 otherwise" \
   "$(as 1 "select (p ->> 'inclusion') || ':' || (p ->> 'price_cents') from jsonb_array_elements(($R) #> '{plans,nova,packs}') p where p ->> 'code' = 'industry_events'")" "if_own_industry:1900"
+# CodeAnt on #848 (4992280390): a pack with no row for a plan is still listed, with no inclusion, so the page never
+# counts "every industry pack" from the packs that happen to have rows
+q "set session_replication_role = replica; create table zt_pack_row as select * from public.pricing_automation_pack_plans kp
+     where kp.catalog_version = 'v11' and kp.plan_code = 'plan_apex' and kp.pack_code = 'industry_events';
+   delete from public.pricing_automation_pack_plans kp using zt_pack_row z
+    where kp.catalog_version = z.catalog_version and kp.plan_code = z.plan_code and kp.pack_code = z.pack_code" > /dev/null || bad "pack row out"
+chk "the pack's row is out for the check" "$(q "select count(*) from public.pricing_automation_pack_plans where catalog_version = 'v11' and plan_code = 'plan_apex' and pack_code = 'industry_events'")" "0"
+chk "a pack with no row for the plan is listed with no inclusion" \
+  "$(as 1 "select coalesce(p ->> 'inclusion', 'none') from jsonb_array_elements(($R) #> '{plans,apex,packs}') p where p ->> 'code' = 'industry_events'")" "none"
+q "set session_replication_role = replica; insert into public.pricing_automation_pack_plans select * from zt_pack_row; drop table zt_pack_row" > /dev/null || bad "pack row back"
 chk "an admin without billing.view: NOT_ALLOWED" "$(as 2 "$R")" "NOT_ALLOWED"
 chk "signed out: refused (no execute right)" "$(as "" "$R")" "permission"
 q "set session_replication_role = replica; update public.pricing_plan_limits set value = 7 where catalog_version = 'v11' and plan_code = 'plan_core' and limit_key = 'ai_voices'" > /dev/null

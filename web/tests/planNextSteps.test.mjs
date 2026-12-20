@@ -112,3 +112,23 @@ test("users: unlimited only when the database says so; no limit stated leaves th
   assert.equal(rows({ ...CORE, users: null }).Team, undefined);
   assert.equal(rows({ ...CORE, users: null, users_unlimited: false }).Team, undefined);
 });
+
+// CodeAnt on #848 (4992280390): a pack the plan has no row for comes with no inclusion; it is never counted as included,
+// so "Every industry pack" needs every industry pack to say included
+test("an industry pack with no inclusion for the plan: never every industry pack", () => {
+  const rows = (p) => Object.fromEntries(nextStepRows(p).map(([, k, v]) => [k, v]));
+  const ind = (code, name, inclusion) => ({ code, name, inclusion });
+  const gap = { packs: [ind("industry_events", "Industry pack: Events", "included"), ind("industry_restaurants_walk_ins", "Industry pack: Restaurants", null)] };
+  assert.doesNotMatch(rows(gap).Automations ?? "", /Every industry pack/);
+  assert.match(rows(gap).Automations, /Included: Industry pack: Events\./);
+});
+
+// CodeAnt on #848 (4992280398): the rows show only beside plans of the same price list; when either version is missing,
+// nothing is shown rather than rows from a read that may be another price list's
+test("next steps need the same price list version on both sides", () => {
+  const next = { status: "ready", version: "v11", plans: { core: { phone_numbers: 1 } } };
+  assert.equal(nextRowsFor(next, "core", "v11").length, 1);
+  assert.deepEqual(nextRowsFor(next, "core", null), [], "the options name no version");
+  assert.deepEqual(nextRowsFor(next, "core", undefined), []);
+  assert.deepEqual(nextRowsFor({ ...next, version: null }, "core", "v11"), [], "the read names no version");
+});

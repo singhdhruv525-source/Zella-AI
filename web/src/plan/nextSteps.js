@@ -65,6 +65,7 @@ export function readNextSteps(data) {
 // own row (CodeAnt on #848)
 export function nextRowsFor(next, tier, version) {
   if (next?.status !== "ready" || tier === "custom") return [];
-  if (version && next.version !== version) return [];
+  // both sides must name the same price list: a missing version shows nothing rather than another list's rows (CodeAnt on #848)
+  if (!version || !next.version || next.version !== version) return [];
   return nextStepRows(next.plans?.[tier]);
 }

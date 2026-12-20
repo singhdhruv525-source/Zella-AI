@@ -12,7 +12,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$ begin
   if to_regprocedure('public.zella_plan_step_next_steps()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> '717ecce4b26f3d6dff6d72f22e7afd83' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_next_steps()'))) <> 'a6547973f8cb40b29a2d2c469a2a6e77' then
     raise exception 'ROLLBACK_DRIFT: zella_plan_step_next_steps() changed after sql/zella_plan_step_next_steps.sql';
   end if;
 end $$;
