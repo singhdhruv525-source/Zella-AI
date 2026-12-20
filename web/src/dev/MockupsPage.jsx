@@ -37,11 +37,15 @@ import AuditLogs from "../AuditLogs.jsx";
 import { KitAuditEmpty, KitAuditEntry, KitAuditError, KitAuditList, KitSecCoverage, KitSecIncident, KitSecIncidents, KitSecNotSetUp, KitSecOverview, KitSecReadOnly, KitSecRules } from "./KitSecurityAudit.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import { KitMsgOverview, KitMsgDelivery, KitMsgTemplates, KitMsgBusinessEmails, KitMsgConsent, KitMsgSender } from "./KitMessaging.jsx";
+import { KitAiToday, KitAiNumbers, KitAiReceptionists, KitAiCalls, KitAiQuality, KitAiSwitches } from "./KitAiPhone.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
 import { KitIndustriesList, KitIndustryAi, KitIndustryHealthcare, KitIndustryLaunch, KitIndustryModules, KitIndustryPlumbing, KitIndustryWords, KitModulesPage } from "./KitIndustriesV2.jsx";
 import ProvidersPage from "../admin/ProvidersPage.jsx";
 import MessagingPage from "../admin/MessagingPage.jsx";
+import AiPhonePage from "../admin/aiphone/AiPhonePage.jsx";
+// the built AI and phone page for screenshots next to the mock-up: ?v=<view> opens one view
+const AiPhoneBuilt = () => <AiPhonePage me={{ permissions: ["businesses.view", "telephony.manage"] }} sub={new URLSearchParams(window.location.search).get("v")} onOpenBusiness={() => {}} />;
 
 // The built Providers page in the admin shell, for screenshots next to the mock-up: ?p=<service> opens one service.
 // The built Messaging page, for screenshots next to the mock-up: ?v=<tab> opens one tab.
@@ -362,6 +366,13 @@ const PAGES = {
   "messaging-business-emails": { crumbs: ["Platform", "Messaging"], body: KitMsgBusinessEmails, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
   "messaging-consent": { crumbs: ["Platform", "Messaging"], body: KitMsgConsent, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
   "messaging-sender": { crumbs: ["Platform", "Providers"], body: KitMsgSender, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "aiphone-built": { crumbs: ["Platform", "AI and phone"], body: AiPhoneBuilt, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-today": { crumbs: ["Platform", "AI and phone"], body: KitAiToday, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-numbers": { crumbs: ["Platform", "AI and phone"], body: KitAiNumbers, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-receptionists": { crumbs: ["Platform", "AI and phone"], body: KitAiReceptionists, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-calls": { crumbs: ["Platform", "AI and phone"], body: KitAiCalls, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-quality": { crumbs: ["Platform", "AI and phone"], body: KitAiQuality, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-switches": { crumbs: ["Platform", "AI and phone"], body: KitAiSwitches, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
   "sec-overview": { crumbs: ["Platform", "Security and abuse"], body: KitSecOverview, nav: menuToday, current: "Security", footer: <StatusFooter /> },
   "sec-incidents": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncidents, nav: menuToday, current: "Security", footer: <StatusFooter /> },
   "sec-incident": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncident, nav: menuToday, current: "Security", footer: <StatusFooter /> },

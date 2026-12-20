@@ -43,7 +43,7 @@ export default function MessagingPage({ me, sub, onOpenBusiness }) {
       <nav aria-label="Messaging sections" className="tw:flex tw:gap-1 tw:overflow-x-auto tw:border-b tw:border-border">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" aria-current={tab === k ? "page" : undefined} onClick={() => go(k)}
-            className={`tw:inline-flex ${TAP} tw:items-center tw:whitespace-nowrap tw:border-0 tw:border-b-2 tw:border-solid tw:bg-transparent tw:px-3 tw:text-sm ${tab === k ? "tw:border-[var(--zella-coral)] tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
+            className={`tw:inline-flex ${TAP} tw:items-center tw:whitespace-nowrap tw:border-0 tw:border-b-2 tw:border-solid tw:bg-transparent tw:px-3 tw:text-sm ${tab === k ? "tw:border-[var(--zella-live)] tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
             {label}
           </button>
         ))}
