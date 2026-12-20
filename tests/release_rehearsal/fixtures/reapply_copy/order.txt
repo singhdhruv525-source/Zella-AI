@@ -1,0 +1,5 @@
+# Fixture: a file that makes a table as a copy of a log, which the rollback of an earlier file writes to (as
+# zella_partition_monthly_1 copies audit_logs, which the rollbacks audit): the apply after the rollback copies that row
+# too, and nothing else differs, so the rehearsal passes
+zrrfx_audit  keeps: zrrfx_audit; the rollback keeps the log (DB-4) and records itself in it, as an audited rollback does
+zrrfx_copy

@@ -1992,6 +1992,31 @@ record (`_shared/vapi-call-events.js` planCallCost); a call whose report was los
 in `sql/zella_call_costs.sql` (PR #824; built, not applied or deployed). _(14 Dec 2026; Decided; rules: CST-1, CST-3,
 TEN-1, TEN-3, TEN-5, DB-11; built, not applied)_
 
+### D-311
+
+**Create Business: the plan comes right after Business, and automations follow the plan (owner, 15 Dec 2026).** Owner's
+words: "automation should work according to plans?", "recording and transcripts should show here", "i guess plan step
+should come at very first bcz there are phone number locsation everything is according to the plan", "Follow the price
+list", "Own industry, every plan", "Show plan status", "yes build it". Read on production first (read only, 15 Dec 2026):
+price list v11 is published (`pricing_automation_packs`: Essentials on every plan; Follow-up Plus $19, Win-back and recall
+$29, Membership and package $19 a month on Core and included on Nova, Apex and Custom; industry packs for their own
+industry; AI call-back on Apex and Custom only; call recordings $19 a month on Core, included on Nova for 30 days, Apex
+90, Custom 365); the automations save stored any timing it was given and checked no plan; seven database functions write
+automations. Decided and built (not applied): Plan and pricing right after Business (it can't come first: the business
+must exist to hold its plan); one database rule for every writer of automations, refusing anything the plan doesn't
+include (`AUTOMATION_NOT_IN_PLAN`), with the business's own industry automations that the price list doesn't name on every
+plan (one it names follows its pack: Membership renewal reminder, for salons and spas, is in Membership and package), and Quote follow up,
+Waitlist offers and Team member unavailable hidden until priced; Win back quiet customers is in the Win-back and recall
+pack; the setup save uses the CRM's one timing and channel rule (`AUTOMATION_SETTING_INVALID`); the industry defaults add
+a pack the plan doesn't include switched off; call recordings and transcripts shown by plan, switched on only in the
+Recording policy panel, On or Off as the database says (`zella_recording_effective`). An automation already on stays on
+when the plan doesn't include it (the step shows it as still on, and the save keeps it); one switched on, or moved into
+another pack while on, is checked. With no plan the read still names each automation's pack. Left to sql/zella_call_attempts_cap.sql and the owner's D1: the 2 call attempts cap (that file
+replaces the same timing rule). Open: what a downgrade does to automations already on; single automations bought one by
+one on Core (the add-on doesn't name which automation); the price list's automations the app doesn't run yet (for example
+New inquiry, Patient recall).
+_(15 Dec 2026; Decided; rules: BIL-1, BIL-8, ARC-2, ARC-7, NN-6, DB-12, PRV-4, UX-1; built, not applied)_
+
 ### D-312
 
 **Messaging profiles, what comes next** (owner, 16 Dec 2026, yes to the four points put to them on #823). Today a bought

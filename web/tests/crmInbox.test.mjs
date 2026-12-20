@@ -48,7 +48,7 @@ test("the conversation header has Call, Text and Email icon buttons that respect
 
 test("the extra actions sit in the shared three dots menu", () => {
   assert.match(src, /import ManageMenu from "\.\/business\/ManageMenu";/);
-  assert.match(src, /\{more\.length > 0 && <ManageMenu icon id=\{`convo-more-\$\{c\.id\}`\} label=\{`More actions for \$\{name\}`\}/);
+  assert.match(src, /\{!stopped && more\.length > 0 && <ManageMenu icon id=\{`convo-more-\$\{c\.id\}`\} label=\{`More actions for \$\{name\}`\}/);
   assert.match(src, /label: "Mark unread"/);
   assert.match(src, /label: "Open profile"/);
   assert.doesNotMatch(src, /"Marked unread\."\)\}>Mark unread<\/button>/);
@@ -103,7 +103,8 @@ test("an assignee missing from the loaded team list reads Team member, true whet
 });
 
 test("a mark read that lands after switching away still refreshes the list (a read only), but its error shows only while open", () => {
-  assert.match(src, /let live = true;\n\s+if \(isUnread\(c\)\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(/);
+  // never while the failed payment stop is enforced (CodeAnt on #888): the database refuses the write
+  assert.match(src, /let live = true;\n\s+\/\/[^\n]*\n\s+if \(isUnread\(c\) && !stopped\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(/);
   assert.match(src, /\} else if \(live\) onChanged\(\); else onListChanged\(\); \}\)\.catch\(\(\) => \{ if \(live\) setError\([^\n]*\); \}\);\n\s+return \(\) => \{ live = false; \};/);
 });
 
