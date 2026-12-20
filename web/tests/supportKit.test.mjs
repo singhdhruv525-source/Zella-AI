@@ -176,3 +176,12 @@ test("each support access area checkbox has its label", () => {
   assert.match(s, /<Label key=\{k\} htmlFor=\{`access-area-\$\{ticket\.id\}-\$\{k\}`\}/);
   assert.match(s, /<Checkbox id=\{`access-area-\$\{ticket\.id\}-\$\{k\}`\}/);
 });
+
+// CodeAnt on #879 (4994515317): the screen reader line says the time actually left when the reply box appears
+// (reopening a ticket partway through), never a fixed 10 seconds
+test("the reply status line says the seconds left when it appears", () => {
+  const s = src("admin/supportKit/TicketView.jsx");
+  assert.doesNotMatch(s, /REPLY_UNDO_MS \/ 1000/);
+  assert.match(s, /const leftAtStart = useMemo\(\(\) => \(pendingReply \? secondsLeft\(pendingReply\.deadline\) : 0\), \[pendingReply\?\.deadline\]\);/);
+  assert.match(s, /<span role="status" className="tw:sr-only">\{`\$\{replyCountdownText\(leftAtStart\)\}\. Choose Undo to keep it\.`\}<\/span>/);
+});

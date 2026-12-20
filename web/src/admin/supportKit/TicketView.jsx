@@ -1,7 +1,7 @@
 // One support ticket in the UI Kit (owner, 20 Dec 2026, from the approved mock-up): the conversation with the business
 // (a reply waits 10 seconds with Undo before it is sent), internal notes, the ticket's status, priority, category and
 // assignee, the business link, and support access from the ticket.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +13,7 @@ import { Icon } from "@/Icon";
 import { formatDateTime } from "../../ownerFormat";
 import { businessHoursText } from "../../adminAccess";
 import { CATEGORIES, PRIORITIES, STATUSES, categoryText } from "../../supportLabels";
-import { REPLY_UNDO_MS, TAP, assigneeText, replyCountdownText, secondsLeft } from "./supportWords.js";
+import { TAP, assigneeText, replyCountdownText, secondsLeft } from "./supportWords.js";
 import { SupportAccess } from "./SupportAccess.jsx";
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
@@ -44,6 +44,8 @@ export function TicketView({ ticket: t, data, busy, onBack, onOpenBusiness, onUp
     const timer = setInterval(() => setTick((n) => n + 1), 500);
     return () => clearInterval(timer);
   }, [pendingReply]);
+  // what the screen reader hears once: the seconds left when the reply box appears (less after reopening the ticket)
+  const leftAtStart = useMemo(() => (pendingReply ? secondsLeft(pendingReply.deadline) : 0), [pendingReply?.deadline]);
   const assignees = data?.assignees ?? [];
   const assignedKnown = !t.assigned_to || assignees.some((a) => a.id === t.assigned_to);
 
@@ -80,7 +82,7 @@ export function TicketView({ ticket: t, data, busy, onBack, onOpenBusiness, onUp
                 <div className="tw:whitespace-pre-wrap tw:break-words tw:rounded-[var(--zella-radius-control)] tw:border tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)] tw:p-3">
                   <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
                     {/* said once to a screen reader; the countdown ticks every second, so it stays out of the live region */}
-                    <span role="status" className="tw:sr-only">{`Your reply sends in ${REPLY_UNDO_MS / 1000} seconds unless you choose Undo.`}</span>
+                    <span role="status" className="tw:sr-only">{`${replyCountdownText(leftAtStart)}. Choose Undo to stop it.`}</span>
                     <span className="tw:text-xs" aria-hidden="true">{replyCountdownText(secondsLeft(pendingReply.deadline))}</span>
                     <Button size="sm" variant="outline" className={TAP} onClick={onUndoReply}>Undo</Button>
                   </div>
