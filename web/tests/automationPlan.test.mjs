@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { allowed, dollars, packHint, packOf, packTag, packWords, recordingState, recordingTag, summary, withinPlan } from "../src/wizard/automationPlan.js";
+import { allowed, dollars, packHint, packOf, packTag, packWords, recordingState, recordingTag, recordingWords, summary, withinPlan } from "../src/wizard/automationPlan.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 // Core, as production's price list v11 has it (read only, 15 Dec 2026)
@@ -109,4 +109,22 @@ test("the wizard marks what was already running when it loads", () => {
   const s = src("wizard/setupData.js");
   assert.match(s, /running: row\.status !== "disabled"/);
   assert.match(s, /industryRules = \(data\.industryRules \|\| \[\]\)\.map\(\(r\) => \(\{ \.\.\.r, running: r\.enabled === true \}\)\)/);
+});
+
+// CodeAnt on #846 (4992285954, 4992289505): the card's words follow the same answer as its On or Off badge, so a missing
+// answer never reads as Off
+test("the recording card's words agree with its badge: on, off, or not answered", () => {
+  assert.match(recordingWords({ on: true }), /^Calls to this business are recorded now\./);
+  assert.match(recordingWords({ on: false }), /^Recording is off for this business\./);
+  const unknown = recordingWords({ availability: "price" });
+  assert.match(unknown, /Recording policy/);
+  assert.doesNotMatch(unknown, /is off|stays off|recorded now/);
+  assert.equal(recordingWords(null), unknown);
+});
+
+// CodeAnt on #846 (4992449302): an empty automations map proves nothing about a paid kind, the same as no map
+test("an empty automations map unlocks only Essentials", () => {
+  assert.equal(allowed({ automations: {} }, "appointment_reminder"), true);
+  assert.equal(allowed({ automations: {} }, "lead_reactivation"), false);
+  assert.equal(allowed({ automations: {} , packs: [] }, "waitlist_offer"), false);
 });
