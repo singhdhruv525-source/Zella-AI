@@ -66,7 +66,7 @@ do $$
 declare s text; d text; a_txt text; a_md5 text; v_have boolean;
   known constant jsonb := '{
     "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "111f117d6e3234b8a24e717a730b7efc"],
-    "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "0cf8969129f0ad4877554f10f1918c03"],
+    "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "ed2d075206a9c46faa875a6495781c72"],
     "public.zella_payment_stop_state(uuid)": ["c4312b3fd449bd6b1407155d0d26083d", "d43eab2108ce50d0392b5a57dc09478d"]
   }';
 begin
@@ -190,6 +190,8 @@ begin
                                                       and exists (select 1 from public.audit_logs a where a.entity_type = 'subscription' and a.entity_id = s.id
                                                                     and a.business_id = s.business_id and a.action = 'billing.autopay_changed'
                                                                     and coalesce((a.new_data ->> 'autopay')::boolean, false) and a.created_at >= s.current_period_end)))
+                                             -- as the check: only past due at or after the renewal moment is the unpaid renewal (CodeAnt on #891)
+                                             and (coalesce(s.past_due_since, s.status_changed_at) is null or coalesce(s.past_due_since, s.status_changed_at) >= s.current_period_end)
                                         then s.current_period_end else coalesce(s.past_due_since, s.status_changed_at) end as since
                from public.subscriptions s
               where s.status in ('past_due', 'paused_nonpayment', 'grace_period')   -- grace_period: still unpaid
