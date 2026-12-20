@@ -37,6 +37,10 @@ import { KitAutomationsStep } from "./KitAutomationsStep.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
 import { KitIndustriesList, KitIndustryAi, KitIndustryHealthcare, KitIndustryLaunch, KitIndustryModules, KitIndustryPlumbing, KitIndustryWords, KitModulesPage } from "./KitIndustriesV2.jsx";
+import ProvidersPage from "../admin/ProvidersPage.jsx";
+
+// The built Providers page in the admin shell, for screenshots next to the mock-up: ?p=<service> opens one service.
+const ProvidersBuilt = () => <ProvidersPage sub={new URLSearchParams(window.location.search).get("p") || null} />;
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -345,6 +349,7 @@ const PAGES = {
   "create-receptionist": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitReceptionistStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-plan": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitPlanStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-automations": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitAutomationsStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "providers-built": { crumbs: ["Platform", "Providers"], body: ProvidersBuilt, nav: menuToday, current: "Providers", footer: <StatusFooter /> },
   "industries-v2": { crumbs: ["Platform", "Industries"], body: KitIndustriesList, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-plumbing": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryPlumbing, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-healthcare": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustryHealthcare, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
