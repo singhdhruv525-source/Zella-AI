@@ -1,6 +1,7 @@
 
 import * as React from "react"
 import { cn } from "@/lib/utils"
+import { deviceZone } from "@/lib/time.js"
 import { Icon } from "@/Icon"
 import { DayPicker, getDefaultClassNames } from "react-day-picker";
 
@@ -29,8 +30,10 @@ function Calendar({
       )}
       captionLayout={captionLayout}
       formatters={{
+        // the picker's days are midnights in the device's own zone, so they are read back in that zone: never a day or
+        // a month off (date rule, scripts/check-dates.mjs)
         formatMonthDropdown: (date) =>
-          date.toLocaleString("default", { month: "short" }),
+          date.toLocaleString("en-US", { month: "short", timeZone: deviceZone() }),
         ...formatters,
       }}
       classNames={{
@@ -183,7 +186,7 @@ function CalendarDayButton({
       ref={ref}
       variant="ghost"
       size="icon"
-      data-day={day.date.toLocaleDateString()}
+      data-day={day.date.toLocaleDateString("en-US", { timeZone: deviceZone() })}
       data-selected-single={
         modifiers.selected &&
         !modifiers.range_start &&

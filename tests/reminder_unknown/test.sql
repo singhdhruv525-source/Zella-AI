@@ -8,6 +8,17 @@ insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-000000
 create temp table zt_tz on commit drop as
   select (select name from pg_timezone_names where name ~ '^Etc/GMT[+-][0-9]+$' and extract(hour from now() at time zone name) = 12 limit 1) day_tz,
          (select name from pg_timezone_names where name ~ '^Etc/GMT[+-][0-9]+$' and extract(hour from now() at time zone name) = 23 limit 1) night_tz;
+-- the businesses' own clock is the day zone: since zella_recipient_timezone is live the business's zone wins over the
+-- appointment's, so the reminder is due now whatever hour the test runs (deploy session, 20 Dec 2026)
+update public.businesses set timezone = (select day_tz from zt_tz) where id in ('d6770000-0000-0000-0000-000000000001', 'd6770000-0000-0000-0000-000000000002');
+-- A texts from its own number with an approved registration, as every business must now (zella_text_sender: no_own_number)
+insert into public.business_phone_numbers (business_id, e164, status) values ('d6770000-0000-0000-0000-000000000001', '+15555550699', 'active');
+do $zt$ begin   -- a copy from before texting registrations has no such table, and no such rule either
+  if to_regclass('public.texting_registrations') is not null then
+    execute $q$insert into public.texting_registrations (business_id, status, submitted_at, approved_at)
+      values ('d6770000-0000-0000-0000-000000000001', 'approved', now() - interval '2 days', now() - interval '1 day')$q$;
+  end if;
+end $zt$;
 create temp table zt_next7 on commit drop as   -- the next 07:00 in the night zone
   select ((((now() at time zone night_tz)::date + 1) + time '07:00') at time zone night_tz) at7, night_tz from zt_tz;
 -- the platform's reminder text names the date and the time (as every shipped one does, sql/zella_industry_templates.sql)
@@ -206,6 +217,11 @@ insert into public.appointments (id, business_id, title, status, start_time, end
   ('d6770000-0000-0000-0000-0000000000d5', 'd6770000-0000-0000-0000-000000000008', 'D5', 'confirmed', now() + interval '23 hours', now() + interval '24 hours');
 update public.appointments set timezone = (select day_tz from zt_tz) where id in ('d6770000-0000-0000-0000-0000000000d1', 'd6770000-0000-0000-0000-0000000000d3', 'd6770000-0000-0000-0000-0000000000d5');
 update public.appointments set timezone = (select night_tz from zt_tz) where id in ('d6770000-0000-0000-0000-0000000000d2', 'd6770000-0000-0000-0000-0000000000d4');
+-- each business's own clock is its bookings' zone (the business's zone wins since zella_recipient_timezone), so the
+-- day and night cases hold whatever hour the test runs
+update public.businesses set timezone = (select day_tz from zt_tz) where id in ('d6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-000000000004',
+  'd6770000-0000-0000-0000-000000000006', 'd6770000-0000-0000-0000-000000000008');
+update public.businesses set timezone = (select night_tz from zt_tz) where id in ('d6770000-0000-0000-0000-000000000005', 'd6770000-0000-0000-0000-000000000007');
 delete from public.appointment_reminders where business_id in ('d6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-000000000004',
   'd6770000-0000-0000-0000-000000000005', 'd6770000-0000-0000-0000-000000000006', 'd6770000-0000-0000-0000-000000000007', 'd6770000-0000-0000-0000-000000000008');
 -- each booking's 24 hour reminder was being sent an hour ago (M1 and M2 for their old time) and its answer was lost

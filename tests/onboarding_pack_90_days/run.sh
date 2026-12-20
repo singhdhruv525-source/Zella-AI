@@ -10,6 +10,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zonbpack90_$$_${RANDOM}}; TPL=${ZPG_TEMPLATE:-zlive}
+[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZT_DB must be lowercase letters, digits and underscores (CodeAnt on #853)" >&2; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 [ "$DB" != "$TPL" ] || { echo "REFUSED: $DB is the template database; this test needs a database of its own" >&2; exit 1; }
 [ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \
@@ -17,8 +18,8 @@ DB=${ZT_DB:-zonbpack90_$$_${RANDOM}}; TPL=${ZPG_TEMPLATE:-zlive}
 # the base is production now (the owner-pay chain and the rollover cap are in sql/MANIFEST) plus the pending files before
 # sql/zella_pack_90_days.sql in the deploy order (tests/lib/pending_until.sh; deploy queue repair, 15 Dec 2026), so the
 # order guard below still meets the state before that file
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
-"$REPO/tests/lib/pending_until.sh" $DB zella_pack_90_days || { echo "FAIL the pending files before sql/zella_pack_90_days.sql"
+# applied since (batch 3, 16 Dec 2026): tests/lib/state_before.sh builds production as it was just before it
+"$REPO/tests/lib/state_before.sh" "$DB" zella_pack_90_days || { echo "FAIL the state before sql/zella_pack_90_days.sql"
   psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
@@ -83,7 +84,10 @@ grant "$B"; B_ROWS=$(rows "$B")
 
 # ---- sql/zella_pack_90_days.sql on top of owner-pay, and the pending files after it up to this one, in the deploy
 # order (the clash on zella_stripe_on_payment_intent_succeeded is fixed: the real file applies, no stand-in)
-"$REPO/tests/lib/pending_until.sh" $DB zella_onboarding_pack_90_days zella_pack_90_days || { bad "the pending files before sql/zella_onboarding_pack_90_days.sql"; finish; }
+# both are applied now (sql/MANIFEST): the files from sql/zella_pack_90_days.sql up to this one, in that order
+ZO_BETWEEN=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | awk '/^zella_pack_90_days$/ {on = 1} /^zella_onboarding_pack_90_days$/ {exit} on')
+[ -n "$ZO_BETWEEN" ] || { bad "sql/MANIFEST lists sql/zella_pack_90_days.sql before this file"; finish; }
+for f in $ZO_BETWEEN; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null || { bad "sql/$f.sql, before sql/zella_onboarding_pack_90_days.sql"; finish; }; done
 
 # ---- a wrong prior version is refused and nothing changes
 ORIG=$(q "select pg_get_functiondef('$SIG'::regprocedure)")

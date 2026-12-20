@@ -33,7 +33,7 @@ state() { q "select md5(string_agg(x, '|' order by x)) from (
 OWNER=f3000000-0000-0000-0000-000000000001
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@example.com', now())" > /dev/null || exit 1
 mk() { # name -> business id, with an owner (for the notice)
-  local b; b=$(q "insert into public.businesses (name, industry_id) select '$1', id from public.industries limit 1 returning id" | head -1)
+  local b; b=$(q "insert into public.businesses (name, industry_id) select '$1', id from public.industries where launch_state = 'launched' order by slug limit 1 returning id" | head -1)
   q "insert into public.business_members (business_id, user_id, role, status) values ('$b', '$OWNER', 'owner', 'active')" > /dev/null || exit 1
   echo "$b"
 }
