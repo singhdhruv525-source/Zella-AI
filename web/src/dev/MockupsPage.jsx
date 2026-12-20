@@ -30,6 +30,7 @@ import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
+import { KitAiToday, KitAiNumbers, KitAiReceptionists, KitAiCalls, KitAiQuality, KitAiSwitches } from "./KitAiPhone.jsx";
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -330,6 +331,12 @@ function Settings() {
 }
 
 const PAGES = {
+  "aiphone-today": { crumbs: ["Platform", "AI and phone"], body: KitAiToday, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-numbers": { crumbs: ["Platform", "AI and phone"], body: KitAiNumbers, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-receptionists": { crumbs: ["Platform", "AI and phone"], body: KitAiReceptionists, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-calls": { crumbs: ["Platform", "AI and phone"], body: KitAiCalls, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-quality": { crumbs: ["Platform", "AI and phone"], body: KitAiQuality, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-switches": { crumbs: ["Platform", "AI and phone"], body: KitAiSwitches, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
