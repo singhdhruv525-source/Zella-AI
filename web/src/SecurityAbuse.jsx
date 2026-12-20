@@ -16,7 +16,7 @@ import { friendlyError } from "./admin/adminOps";
 import { formatInstant, viewerZone } from "./lib/time";
 import { navigate } from "./router";
 import { Empty, Facts, Field, Heading, LoadError, Notice, Stat, TAP, TabRow } from "./admin/secaudit/parts.jsx";
-import { POLICY, TABS, cardPolicy, tabFrom } from "./admin/secaudit/security.js";
+import { POLICY, TABS, cardPolicy, rebaseForm, tabFrom } from "./admin/secaudit/security.js";
 
 // Admin > Security and abuse, in the owner's UI Kit (owner approved mock-up, 20 Dec 2026; web/src/dev/KitSecurityAudit.jsx).
 // Spam and abuse across every business: totals, where it's coming from, which businesses have protection on, and one
@@ -459,6 +459,12 @@ function PolicyCard({ title, text, fields, policy, canSave, onSaved }) {
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // a reload keeps this card's unsaved edits and refreshes only the fields left as they were
+  const [seen, setSeen] = useState(policy);
+  if (seen !== policy) {
+    setSeen(policy);
+    setForm((f) => rebaseForm(seen, policy, fields, f));
+  }
   const dirty = fields.some(([k]) => String(form[k] ?? "") !== String(policy?.[k] ?? ""));
   async function save() {
     setBusy(true);
@@ -508,7 +514,7 @@ function Policy({ policy, canSave, onSaved }) {
     <>
       <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Defaults for every business. A business that saves its own limits in its spam settings keeps its own; score bands, alert levels and keeping always come from here.</p>
       {POLICY.map(([title, text, fields]) => (
-        <PolicyCard key={`${title}${JSON.stringify(policy ?? {})}`} title={title} text={text} fields={fields} policy={policy} canSave={canSave} onSaved={onSaved} />
+        <PolicyCard key={title} title={title} text={text} fields={fields} policy={policy} canSave={canSave} onSaved={onSaved} />
       ))}
     </>
   );
@@ -599,6 +605,20 @@ function Rules({ canManage, onChanged }) {
           </div>
         )}
         {rules && rules.length > 0 && (
+          <>
+          {/* Phone: one stacked row per rule, Remove in reach; desktop: the table */}
+          <ul className="tw:m-0 tw:list-none tw:divide-y tw:divide-border tw:p-0 tw:md:hidden">
+            {rules.map((r) => (
+              <li key={r.id} className="tw:flex tw:flex-col tw:gap-1 tw:py-3">
+                <strong className="tw:font-medium tw:break-all">{r.value}</strong>
+                <span className="tw:text-sm tw:text-muted-foreground">{humanize(r.value_type)}, {r.channel === "all" ? "every channel" : (CHANNEL[r.channel] ?? humanize(r.channel)).toLowerCase()}. {r.expires_at ? `Ends ${when(r.expires_at)}` : "Until removed"}.</span>
+                <span className="tw:text-sm">{r.reason}</span>
+                {when(r.created_at) && <span className="tw:text-xs tw:text-muted-foreground">Added {when(r.created_at)}</span>}
+                {canManage && <Button type="button" variant="outline" className={`${TAP} tw:self-start`} onClick={() => setRemoving(r)}>Remove</Button>}
+              </li>
+            ))}
+          </ul>
+          <div className="tw:hidden tw:md:block">
           <Table>
             <TableHeader><TableRow>{["Value", "Channel", "Reason", "Ends", "Added", ""].map((h, i) => <TableHead key={i}>{h}</TableHead>)}</TableRow></TableHeader>
             <TableBody>
@@ -614,6 +634,8 @@ function Rules({ canManage, onChanged }) {
               ))}
             </TableBody>
           </Table>
+          </div>
+          </>
         )}
       </CardContent>
       {removing && (

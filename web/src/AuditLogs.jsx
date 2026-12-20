@@ -224,7 +224,7 @@ export default function AuditLogs({ onOpenBusiness }) {
           </Field>
           <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-4 tw:gap-y-2 tw:sm:col-span-2 tw:lg:col-span-6">
             <label className={`tw:inline-flex ${TAP} tw:items-center tw:gap-2 tw:text-sm`}>
-              <Switch checked={filters.system} onCheckedChange={(v) => setFilters((f) => ({ ...f, system: Boolean(v) }))} />
+              <Switch aria-label="Show system changes" checked={filters.system} onCheckedChange={(v) => setFilters((f) => ({ ...f, system: Boolean(v) }))} />
               Show system changes
             </label>
             <span className="tw:text-xs tw:text-muted-foreground">Automatic records the database writes; they name what changed, not the values. Hidden unless this is on.</span>

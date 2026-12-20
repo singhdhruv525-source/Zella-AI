@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { POLICY, TABS, cardPolicy, tabFrom } from "../src/admin/secaudit/security.js";
+import { POLICY, TABS, cardPolicy, rebaseForm, tabFrom } from "../src/admin/secaudit/security.js";
 import { RECORD_TYPES, auditQuery, filtersOn, isSystemRecord, recordTypeLabel } from "../src/adminAccess.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -94,4 +94,28 @@ test("the empty value is one small dash, alone, with words for a screen reader; 
   assert.match(parts, /Try again/);
   // no page writes a dash itself; both use the shared empty value
   for (const f of ["SecurityAbuse.jsx", "AuditLogs.jsx"]) assert.doesNotMatch(src(f), /[\u2013\u2014]/, f);
+});
+
+test("one card's save keeps another card's unsaved edits; untouched fields follow the reloaded defaults", () => {
+  const [, , risk] = POLICY[1];
+  const before = { medium_score: 40, high_score: 70, auto_restrict_hours: 24 };
+  const after = { medium_score: 40, high_score: 80, auto_restrict_hours: 48 };   // saved elsewhere, then reloaded
+  // medium_score was edited here and not saved; it stays. The untouched two take the new saved values.
+  assert.deepEqual(rebaseForm(before, after, risk, { medium_score: "45", high_score: "70", auto_restrict_hours: "24" }),
+    { medium_score: "45", high_score: 80, auto_restrict_hours: 48 });
+  assert.deepEqual(rebaseForm(null, after, risk, { medium_score: "", high_score: "", auto_restrict_hours: "" }),
+    { medium_score: 40, high_score: 80, auto_restrict_hours: 48 });
+  // the cards are keyed by title alone, so a reload never remounts them and drops a card's form
+  const page = src("SecurityAbuse.jsx");
+  assert.match(page, /<PolicyCard key=\{title\}/);
+  assert.doesNotMatch(page, /key=\{`\$\{title\}\$\{JSON\.stringify/);
+  assert.match(page, /rebaseForm\(/);
+});
+
+test("the system changes switch has its own name; block rules stack on a phone like incidents", () => {
+  assert.match(src("AuditLogs.jsx"), /<Switch aria-label="Show system changes"/);
+  const page = src("SecurityAbuse.jsx");
+  const rules = page.slice(page.indexOf("function Rules("), page.indexOf("function Automation("));
+  assert.match(rules, /tw:md:hidden/);
+  assert.match(rules, /tw:hidden tw:md:block/);
 });

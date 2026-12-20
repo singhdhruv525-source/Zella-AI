@@ -29,6 +29,16 @@ export function cardPolicy(saved, fields, form) {
   for (const [k] of fields) if (form[k] !== undefined && form[k] !== "") out[k] = Number(form[k]);
   return out;
 }
+// After a reload (another card saved, or Refresh): a field edited here and not saved keeps its edit; an untouched one
+// takes the new saved value, so one card's save never discards another card's unsaved edits
+export function rebaseForm(before, after, fields, form) {
+  const out = {};
+  for (const [k] of fields) {
+    const untouched = String(form[k] ?? "") === String(before?.[k] ?? "");
+    out[k] = untouched ? after?.[k] ?? "" : form[k];
+  }
+  return out;
+}
 
 // Four tabs (owner, 20 Dec 2026). Old tab names open the tab that holds them now.
 export const TABS = [["overview", "Overview"], ["incidents", "Incidents"], ["coverage", "Protection by business"], ["rules", "Rules"]];
