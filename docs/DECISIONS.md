@@ -299,6 +299,7 @@ Not found (no record anywhere).
 | [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
 | [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
+| [D-317](#d-317) | 20 Dec 2026 | Decided (built on a branch, not merged) | An empty or not set value shows one small en dash instead of words such as "Not set" or "Not available"; a value that failed to load still says so in words | `claude/empty-value-dash` (`web/src/lib/format.js` EMPTY, `admin/adminOps.jsx` EmptyValue, `check-dashes.mjs`) |
 
 ## Each decision
 
@@ -1990,6 +1991,19 @@ in the CRM (not the Zella Voice owner from the admin dashboard). Owner's words o
 4. **Moving down to Core (#774, D-78).** A Nova, Apex or Custom business that moves down to Core (app only) keeps the
    web CRM page it has open; the CRM closes at the next page load, so nothing is lost mid task.
 _(16 Dec 2026; Decided; rules: BIL-1, TEN-5, NN-8; 1 and 2 built in #758, not applied; 3 and 4 recorded on the pull requests)_
+
+### D-317
+
+**Empty values show a small dash (owner, 20 Dec 2026).** Owner's words: "rather than using not available at multiple
+place we can use - small dash"; asked where, the owner chose "Empty values only": a dash wherever a value is simply
+empty or not set, in tables and rows, on every admin page; when something failed to load, the page still says so in
+words with Try again, so a problem is never hidden behind a dash; sentences still use no dashes. Built: `EMPTY` ("–",
+U+2013) and `orDash` in `web/src/lib/format.js`; `EmptyValue` in `web/src/admin/adminOps.jsx` draws the dash with a
+spoken name for screen readers (admin `Facts` and stat cards use it; the settings kit, shared with the business
+app, keeps "None"); `check-dashes.mjs` allows only a lone dash (a whole
+string or JSX text on its own). Rules updated: `BRD-6`, `docs/WRITING.md`, `docs/DESIGN_SYSTEM.md`, ARCHITECTURE
+REQ-ADM-21. Pages that write their own empty words move over in their own changes.
+_(20 Dec 2026; Decided; rules: BRD-6, UX-1, UX-9; built on `claude/empty-value-dash`, not merged)_
 
 ## Needs a number or conflicts
 
