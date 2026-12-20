@@ -14,7 +14,7 @@ import { GuardConfirm } from "../ui/ConfirmPopup";
 import { waitingCard } from "./aiPhone.js";
 import { resultText } from "./aiphone/decideResult.js";
 import { withOrderNumber } from "./aiphone/orderConfirm.js";
-import { nextApproval } from "./approvalPopup.js";
+import { confirmRows, nextApproval } from "./approvalPopup.js";
 import { useToast } from "./adminOps.jsx";
 
 const EVERY_MS = 120_000;
@@ -115,7 +115,7 @@ export default function ApprovalPopup({ me }) {
       </Dialog>}
       {confirm && (
         <GuardConfirm tint="calm" icon={confirm.approve ? "task_alt" : "block"} title={confirm.approve ? `Approve: ${confirm.card.title}` : `Decline: ${confirm.card.title}`}
-          tone={confirm.approve ? "" : "danger"} what={[["person", confirm.card.asked], confirm.card.e164 ? ["call", `The number: ${confirm.card.e164}`] : null]}
+          tone={confirm.approve ? "" : "danger"} what={confirmRows(confirm.card, confirm.approve)}
           word={confirm.approve ? confirm.card.word : ""} reasonRequired={!confirm.approve || confirm.card.decide === "number_move_decide"}
           reasonLabel={confirm.approve ? "Note" : "Why not"} confirmLabel={confirm.approve ? "Approve" : "Decline"}
           onClose={() => setConfirm(null)} onConfirm={(v) => decide(confirm.card, confirm.approve, v)} />

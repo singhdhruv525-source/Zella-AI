@@ -13,3 +13,14 @@ export function nextApproval(items, later) {
     .sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")));
   return open[0] ?? null;
 }
+
+// The confirm's rows, for the popup and AI and phone, Today alike: who asked, the number, and what approving does
+// (a switch stays off until the other owner approves; a move waits for its 24 hour hold). CodeAnt on #822.
+export function confirmRows(card, approve) {
+  return [
+    ["person", card.asked],
+    card.e164 ? ["call", `The number: ${card.e164}`] : null,
+    approve && card.decide === "live_switch_decide" ? ["group", "Switching on needs the two Zella Voice owners. If the other owner hasn't approved yet, yours is recorded and it stays off until they do"] : null,
+    approve && card.decide === "number_move_decide" ? ["schedule", "After approval the move waits for the 24 hour hold before anyone can complete it"] : null,
+  ].filter(Boolean);
+}

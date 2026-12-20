@@ -11,6 +11,7 @@ import { ReadState, Skel, St, Tile } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { resultText } from "./decideResult.js";
 import { withOrderNumber } from "./orderConfirm.js";
+import { confirmRows } from "../approvalPopup.js";
 import { addDays, viewerZone, zoneDay, zoneMidnight } from "../../lib/time";
 import { callerWord } from "../../lib/callerNumber.js";
 
@@ -140,8 +141,7 @@ function Waiting({ items, total, viewer, ctx }) {
       {dialog && (
         <GuardConfirm tint="calm" icon={dialog.approve ? "task_alt" : "block"} title={dialog.approve ? `Approve: ${dialog.card.title}` : `Decline: ${dialog.card.title}`} tone={dialog.approve ? "" : "danger"}
           eyebrow={<span>AI and phone, Today</span>}
-          what={[["person", dialog.card.asked], dialog.card.e164 ? ["call", `The number: ${dialog.card.e164}`] : null, dialog.approve && dialog.card.decide === "live_switch_decide" ? ["group", "Switching on needs the two Zella Voice owners. If the other owner hasn't approved yet, yours is recorded and it stays off until they do"] : null,
-            dialog.approve && dialog.card.decide === "number_move_decide" ? ["schedule", "After approval the move waits for the 24 hour hold before anyone can complete it"] : null]}
+          what={confirmRows(dialog.card, dialog.approve)}
           word={dialog.approve ? dialog.card.word : ""} reasonRequired={!dialog.approve || dialog.card.decide === "number_move_decide"}
           reasonLabel={dialog.approve ? "Note" : "Why not"}
           confirmLabel={dialog.approve ? "Approve" : "Decline"} onClose={() => setDialog(null)} onConfirm={(v) => decide(dialog.card, dialog.approve, v)}

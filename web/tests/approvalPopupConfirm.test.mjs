@@ -27,3 +27,20 @@ test("a decided request leaves the popup at once", () => {
 test("the popup fits the screen's height and scrolls, as the Overview tab's dialog does", () => {
   assert.match(src, /<DialogContent className="tw:max-h-\[90vh\] tw:overflow-y-auto" aria-describedby="approval-popup-why">/);
 });
+
+// CodeAnt on #822 (20 Dec): the popup's confirm says what approving does, with the same rows as Today's confirm
+test("the confirm states the consequence: a switch stays off until the other owner approves; a move waits 24 hours", async () => {
+  const { confirmRows } = await import("../src/admin/approvalPopup.js");
+  const sw = { asked: "Asked by Sam.", decide: "live_switch_decide" };
+  assert.deepEqual(confirmRows(sw, true), [["person", "Asked by Sam."],
+    ["group", "Switching on needs the two Zella Voice owners. If the other owner hasn't approved yet, yours is recorded and it stays off until they do"]]);
+  const mv = { asked: "Asked by Sam.", decide: "number_move_decide", e164: "+15550100000" };
+  assert.deepEqual(confirmRows(mv, true), [["person", "Asked by Sam."], ["call", "The number: +15550100000"],
+    ["schedule", "After approval the move waits for the 24 hour hold before anyone can complete it"]]);
+  // declining has no consequence row
+  assert.deepEqual(confirmRows(mv, false), [["person", "Asked by Sam."], ["call", "The number: +15550100000"]]);
+  // the popup and Today use the one list
+  assert.match(src, /what=\{confirmRows\(confirm\.card, confirm\.approve\)\}/);
+  const today = readFileSync(new URL("../src/admin/aiphone/TodayView.jsx", import.meta.url), "utf8");
+  assert.match(today, /what=\{confirmRows\(dialog\.card, dialog\.approve\)\}/);
+});
