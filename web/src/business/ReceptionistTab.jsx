@@ -19,6 +19,7 @@ import { label, POLICY_LABELS } from "./shared";
 import { formatPhone } from "../lib/format.js";
 import { Details, Facts, Missing, Notice, Section, SettingsLayout, Tags, ToDo } from "./kit";
 import { LiveSectionEdit } from "./LiveSectionEdit";
+import { confirmLeave } from "../router";
 import { LIVE_SECTIONS, liveEditOpen, savedWords } from "./liveEdit.js";
 import { hoursSentence, sectionTodo, wentLive } from "./sectionKit.js";
 
@@ -47,8 +48,10 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
     } else document.querySelector(`[data-live-edit="${opened.current}"]`)?.focus();
     opened.current = null;
   }, [saved, editing]);
+  // opening a section's form replaces the sections, so the voice, AI model and languages editors go: ask first while one
+  // has unsaved changes (CodeAnt on #899)
   const editButton = (section, step) => (liveEdits
-    ? <Button type="button" variant="outline" size="sm" data-live-edit={section} aria-label={`Edit ${section === "services" ? term("services") : LIVE_SECTIONS[section].title}`} onClick={() => { setSaved(null); opened.current = section; setEditing(section); }}>Edit</Button>
+    ? <Button type="button" variant="outline" size="sm" data-live-edit={section} aria-label={`Edit ${section === "services" ? term("services") : LIVE_SECTIONS[section].title}`} onClick={() => { if (!confirmLeave()) return; setSaved(null); opened.current = section; setEditing(section); }}>Edit</Button>
     : edit(step, "Edit in setup", true));
   const services = term("services");
   const faqs = kb.faqs ?? [];
