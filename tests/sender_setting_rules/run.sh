@@ -52,6 +52,12 @@ WHY="Moving to the support mailbox for replies"
 [ "$(q "update public.platform_settings set value = '\"+15550000000\"'::jsonb where key = 'sms_from_number'")" = SENDER_CHANGE_NEEDS_REASON ] && [ "$(val sms_from_number)" = +15551234567 ] \
   && ok "a direct write to a sender setting is refused (SENDER_CHANGE_NEEDS_REASON)" || bad "direct write: $(q "update public.platform_settings set value = '\"+15550000000\"'::jsonb where key = 'sms_from_number'")"
 [ "$(q "delete from public.platform_settings where key = 'email_from_address'")" = SENDER_CHANGE_NEEDS_REASON ] && ok "and a direct delete" || bad "direct delete"
+[ "$(q "update public.platform_settings set key = 'sms_from_number_old' where key = 'sms_from_number'")" = SENDER_CHANGE_NEEDS_REASON ] && [ "$(val sms_from_number)" = +15551234567 ] \
+  && ok "renaming a sender setting away is refused" || bad "rename away: $(q "update public.platform_settings set key = 'sms_from_number_old' where key = 'sms_from_number'")"
+q "insert into public.platform_settings (key, value) values ('zt_spare_setting', '\"spare@new.test\"'::jsonb) on conflict (key) do nothing" > /dev/null
+[ "$(q "update public.platform_settings set key = 'email_from_address' where key = 'zt_spare_setting'")" = SENDER_CHANGE_NEEDS_REASON ] && [ "$(val email_from_address)" = support@new.test ] \
+  && ok "renaming another setting into a sender key is refused" || bad "rename into: $(q "update public.platform_settings set key = 'email_from_address' where key = 'zt_spare_setting'")"
+q "delete from public.platform_settings where key = 'zt_spare_setting'" > /dev/null
 [ -z "$(q "update public.platform_settings set value = '7'::jsonb where key = 'response_time_minutes'")" ] && ok "every other setting still saves directly" || bad "other setting: $(q "update public.platform_settings set value = '7'::jsonb where key = 'response_time_minutes'")"
 
 if [ -z "${BEFORE:-}" ]; then

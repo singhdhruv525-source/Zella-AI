@@ -2,7 +2,7 @@
 
 Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1`). Never through the Supabase MCP.
 
-`sql/zella_sender_setting_rules.sql` adds `zella_admin_sender_setting_save` and a trigger that refuses any other write of
+`sql/zella_sender_setting_rules.sql` adds `zella_admin_sender_setting_save` and a trigger that refuses any other write (a rename too) of
 `sms_from_number` and `email_from_address`. `owner-provision-business` sends those two keys to the new save with the
 reason; deploy it right after the database file (between the two, an owner's save of a sender is refused, nothing else).
 The Providers page of the web release asks for the reason.

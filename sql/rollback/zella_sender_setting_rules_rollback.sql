@@ -12,7 +12,7 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 do $$ begin
-  if coalesce(md5(pg_get_functiondef(to_regprocedure('public.zella_sender_setting_guard()'))), '8f204e3257ace27454cc8c948663c8a5') <> '8f204e3257ace27454cc8c948663c8a5'
+  if coalesce(md5(pg_get_functiondef(to_regprocedure('public.zella_sender_setting_guard()'))), '882e936f8f07b08ec587c58f74343428') <> '882e936f8f07b08ec587c58f74343428'
      or coalesce(md5(pg_get_functiondef(to_regprocedure('public.zella_admin_sender_setting_save(uuid,text,text,text)'))), 'ad6c7efdb3cf7cba784fac5a6d8be754') <> 'ad6c7efdb3cf7cba784fac5a6d8be754' then
     raise exception 'ROLLBACK_DRIFT: the sender rules changed after zella_sender_setting_rules; nothing was undone';
   end if;

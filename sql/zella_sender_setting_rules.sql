@@ -13,7 +13,7 @@
 --     (platform.sender_setting_set) with the value before and after and the reason, in the same transaction. The same
 --     value as stored changes nothing and writes no audit row.
 --   zella_sender_setting_guard, a trigger on platform_settings: any other insert, update or delete of those two keys
---     is refused (SENDER_CHANGE_NEEDS_REASON). Every other setting saves exactly as before.
+--     (the key before or after, so a rename away from or into one counts) is refused (SENDER_CHANGE_NEEDS_REASON). Every other setting saves exactly as before.
 -- Grants: zella_admin_sender_setting_save for service_role only (the edge function calls it with the signed in admin as
 -- p_actor, after its sign in and two step checks); the trigger function for nobody.
 -- Version guard: both functions absent or exactly this file's (VERSION_MISMATCH otherwise); needs
@@ -37,7 +37,7 @@ do $$ begin
      or to_regclass('public.platform_settings') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing (apply sql/zella_platform_approvers.sql first)';
   end if;
-  if to_regprocedure('public.zella_sender_setting_guard()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sender_setting_guard()'))) <> '8f204e3257ace27454cc8c948663c8a5' then
+  if to_regprocedure('public.zella_sender_setting_guard()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sender_setting_guard()'))) <> '882e936f8f07b08ec587c58f74343428' then
     raise exception 'VERSION_MISMATCH: zella_sender_setting_guard exists and is not this file''s';
   end if;
   if to_regprocedure('public.zella_admin_sender_setting_save(uuid,text,text,text)') is not null
@@ -49,7 +49,9 @@ end $$;
 create or replace function public.zella_sender_setting_guard()
 returns trigger language plpgsql set search_path = public as $$
 begin
-  if coalesce(new.key, old.key) in ('sms_from_number', 'email_from_address')
+  -- both keys: a rename away from a sender key, or into one, is a change of that setting too
+  if ((tg_op <> 'INSERT' and old.key in ('sms_from_number', 'email_from_address'))
+      or (tg_op <> 'DELETE' and new.key in ('sms_from_number', 'email_from_address')))
      and coalesce(current_setting('zella.sender_setting', true), '') <> 'on' then
     raise exception 'SENDER_CHANGE_NEEDS_REASON: only a Zella Voice owner changes the sender number or address, with a reason (zella_admin_sender_setting_save)';
   end if;
@@ -92,7 +94,7 @@ create trigger zella_sender_setting_guard before insert or update or delete on p
   for each row execute function public.zella_sender_setting_guard();
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_sender_setting_guard()'::regprocedure)) <> '8f204e3257ace27454cc8c948663c8a5'
+  if md5(pg_get_functiondef('public.zella_sender_setting_guard()'::regprocedure)) <> '882e936f8f07b08ec587c58f74343428'
      or md5(pg_get_functiondef('public.zella_admin_sender_setting_save(uuid,text,text,text)'::regprocedure)) <> 'ad6c7efdb3cf7cba784fac5a6d8be754'
      or not exists (select 1 from pg_trigger where tgname = 'zella_sender_setting_guard' and tgrelid = 'public.platform_settings'::regclass and tgenabled = 'O') then
     raise exception 'VERSION_MISMATCH: the sender rules are not this file''s after applying it';
