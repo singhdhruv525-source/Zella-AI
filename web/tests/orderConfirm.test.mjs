@@ -51,5 +51,5 @@ test("the popup: Decline and Later wait while the number is read after Approve",
 });
 test("Today: Decline waits while the number is read after Approve", () => {
   const src = readFileSync(new URL("../src/admin/aiphone/TodayView.jsx", import.meta.url), "utf8");
-  assert.match(src, /<button type="button" className="ap-btn ghost" disabled=\{opening\} onClick=\{\(\) => setDialog\(\{ approve: false, card \}\)\}>Decline<\/button>/);
+  assert.match(src, /<button type="button" className=\{K\.ghost\} disabled=\{opening\} onClick=\{\(\) => setDialog\(\{ approve: false, card \}\)\}>Decline<\/button>/);
 });
