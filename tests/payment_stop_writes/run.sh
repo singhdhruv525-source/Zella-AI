@@ -64,6 +64,15 @@ if [ "${PSW_STATE:-}" = 8dec ]; then
   [ "$(q "select count(*) from unnest(array['inbound_sms_routes','auto_reload_cap_overrides','concurrent_call_limit_reasons','billing_checkout_holds','zella_customer_merges']) t where to_regclass('public.' || t) is not null")" = 5 ] \
     && ok "state 8dec: the five tables of the 8 Dec deploy exist before this file" || { bad "state 8dec base"; finish; exit 1; }
 fi
+# PSW_STATE=20dec: production's state since 20 Dec 2026 (#746): the per-business AI model and the recording opt outs,
+# whose files come later in the deploy order but are on production, applied first; the file must decide both tables
+if [ "${PSW_STATE:-}" = 20dec ]; then
+  for f in zella_recording_per_plan zella_business_ai_model; do
+    "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 20dec: $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+  done
+  [ "$(q "select count(*) from unnest(array['business_messaging_profiles','texting_registration_details','business_ai_models','call_recording_optouts']) t where to_regclass('public.' || t) is not null")" = 4 ] \
+    && ok "state 20dec: the four tables of #746 exist before this file" || { bad "state 20dec base"; finish; exit 1; }
+fi
 trg() { q "select count(*) from pg_trigger where tgname = 'zella_payment_stop_guard' and not tgisinternal"; }
 MA=${U}8; MB=${U}9
 q "insert into auth.users (id, email, invited_at) values ('$MA', 'a@aiphone.test', now()), ('$MB', 'b@aiphone.test', now());
