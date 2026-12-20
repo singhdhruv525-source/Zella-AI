@@ -163,7 +163,7 @@ export function KitIndustriesList() {
           })}
         </div>
       )}
-      <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Mock-up: the industries, booking models and statuses are production's; business counts are examples.</p>
+      <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Mock up: the industries, booking models and statuses are production's; business counts are examples.</p>
     </div>
   );
 }
@@ -412,7 +412,7 @@ export function KitModulesPage() {
           </Table>
         </div>
       </Card>
-      <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Mock-up: the 10 modules and "all 28 industries" are production's; business counts are examples.</p>
+      <p className="tw:m-0 tw:text-xs tw:text-muted-foreground">Mock up: the 10 modules and "all 28 industries" are production's; business counts are examples.</p>
     </div>
   );
 }
