@@ -16,7 +16,9 @@ export const SECTION_OF_CARD = { "bd-rc-identity": "identity", "bd-rc-about": "a
 
 // A live business edits here; a business not live yet, a canceled one, or an admin without businesses.manage keeps the
 // setup way (Edit in setup, or nothing).
-export const liveEditOpen = ({ live, canManage, isCancelled, setupDone }) => Boolean(live && canManage && !isCancelled && setupDone);
+// a suspended business isn't edited live: its changes couldn't be said to reach callers (review nit on #857); it is
+// edited in setup, as before it went live
+export const liveEditOpen = ({ live, canManage, isCancelled, setupDone, suspended = false }) => Boolean(live && canManage && !isCancelled && !suspended && setupDone);
 
 // whether this section's own fields differ from what was read (Save changes waits for a change)
 export function sectionChanged(section, saved, draft) {

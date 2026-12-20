@@ -17,6 +17,9 @@ test("only a live business, not canceled, with businesses.manage, edits here", (
   assert.equal(liveEditOpen(ok), true);
   for (const k of ["live", "canManage", "setupDone"]) assert.equal(liveEditOpen({ ...ok, [k]: false }), false, k);
   assert.equal(liveEditOpen({ ...ok, isCancelled: true }), false);
+  // a suspended business is edited in setup, never live (review nit on #857)
+  assert.equal(liveEditOpen({ ...ok, suspended: true }), false);
+  assert.match(readFileSync(new URL("../src/business/ReceptionistTab.jsx", import.meta.url), "utf8"), /suspended: Boolean\(b\?\.suspended_at\)/);
 });
 
 test("Save changes waits for a change to the section's own fields", () => {

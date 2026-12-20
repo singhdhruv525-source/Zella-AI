@@ -28,7 +28,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
   const before = !wentLive(b);
   // a live business edits each section right here (LiveSectionEdit, layout B: the tab becomes the section's form); before
   // it goes live, Edit in setup opens that setup step as before
-  const liveEdits = liveEditOpen({ live: !before, canManage, isCancelled, setupDone });
+  const liveEdits = liveEditOpen({ live: !before, canManage, isCancelled, setupDone, suspended: Boolean(b?.suspended_at) });
   const [editing, setEditing] = useState(null);
   const [saved, setSaved] = useState(null);   // { text, warn } after a save here
   const savedRef = useRef(null);
