@@ -351,3 +351,6 @@ zella_call_answered_readers              # 20 Dec 2026, migration log 2026122009
 zella_vapi_recording_30_days             # 20 Dec 2026, migration log 20261220094645 (owner approved, group B)
 zella_admin_no_caller_numbers            # 20 Dec 2026, migration log 20261220094858 (owner approved, group B)
 zella_call_costs                         # 20 Dec 2026, migration log 20261220100128 (owner approved, group B)
+zella_plan_change_on_effect              # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, group A)
+zella_owner_plan_change                  # 20 Dec 2026, not in the log: pasted by the owner into the SQL editor (owner approved, group A)
+zella_plan_limits_upgrade_now            # 20 Dec 2026, migration log 20261220102927 (owner approved, group A)
