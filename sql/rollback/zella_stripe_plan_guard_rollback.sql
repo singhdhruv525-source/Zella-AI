@@ -1,6 +1,13 @@
 -- Rollback of sql/zella_stripe_plan_guard.sql: restores zella_admin_plan_save and zella_admin_plan_get exactly (back to
 -- production's versions of 30 Nov 2026), refusing any other version, and checks each restore.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $zlock$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $zlock$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare sig regprocedure; body_hash text;
 begin
