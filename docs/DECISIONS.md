@@ -96,7 +96,7 @@ Not found (no record anywhere).
 | [D-75](#d-75) | 4 Dec 2026 | Open | Backend questions on limits | open question (ARCHITECTURE §23.2) |
 | [D-76](#d-76) | 5 Dec 2026 | Decided (reconfirmed 5 Dec 2026) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open); ARCHITECTURE §23.1g |
 | [D-77](#d-77) | 4 Dec 2026 | Decided (changed by D-278) | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
-| [D-78](#d-78) | 4 Dec 2026 | Open | Web CRM access after a downgrade to Core (D-278) | open question (ARCHITECTURE §23.2) |
+| [D-78](#d-78) | 4 Dec 2026 | Decided (16 Dec 2026, D-315 point 4) | Web CRM access after a downgrade to Core (D-278): it closes at the next page load | ARCHITECTURE §23.2, D-316 |
 | [D-79](#d-79) | 4 Dec 2026 | Decided | Who approves Custom prices, discounts and trials | main (merged), rulebook header, ARCHITECTURE §23.2 |
 | [D-80](#d-80) | 4 Dec 2026 | Decided | Two Zella Voice owners | main (merged); code [#247](https://github.com/singhdhruv525-source/Zella-AI/pull/247) (merged) |
 | [D-81](#d-81) | 4 Dec 2026 | Decided | Emergency when passing calls to a person is off | main (merged); email [#248](https://github.com/singhdhruv525-source/Zella-AI/pull/248) (merged) |
@@ -297,6 +297,7 @@ Not found (no record anywhere).
 | [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
 | [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
+| [D-316](#d-316) | 20 Dec 2026 | Decided (server block: not built, comes with the app's first pull request) | The web CRM is blocked for Core on the server when the Zella Voice app ships; until then the server decides and the web client refuses | ARCHITECTURE REQ-MOB-01a, D-307, PR #774 |
 
 ## Each decision
 
@@ -610,7 +611,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-78
 
-**Web CRM access after a downgrade to Core.** When access ends and what the business is told; its data stays either way. D-160 (5 Dec 2026) makes every downgrade take effect from the next billing period. The web CRM gate built by D-307 (15 Dec 2026, built, not applied) follows the plan version in force and is asked when a web CRM workspace opens, so from the period end, when the Core version takes effect, the web CRM no longer opens; a workspace already open stays usable until it is reloaded (not yet enforced on the server). Still open: what the business is told before then. _(4 Dec 2026; Open (when access ends: built by D-307); open question (ARCHITECTURE §23.2))_
+**Web CRM access after a downgrade to Core.** When access ends and what the business is told; its data stays either way. D-160 (5 Dec 2026) makes every downgrade take effect from the next billing period. The web CRM gate built by D-307 (15 Dec 2026, built, not applied) follows the plan version in force and is asked when a web CRM workspace opens, so from the period end, when the Core version takes effect, the web CRM no longer opens; a workspace already open stays usable until it is reloaded (not yet enforced on the server). Decided by the owner on 16 Dec 2026 (D-315 point 4, on #758): the web CRM closes at the next page load, and an open session is not cut off mid-use. What the business is told before then is still open. _(4 Dec 2026; Decided 16 Dec 2026; ARCHITECTURE §23.2, D-316)_
 
 ### D-79
 
@@ -1955,6 +1956,18 @@ card; assigning and moving a number never call Telnyx (`docs/memory.d/2026-12-15
 
 Point 4 is in #823. Points 1 to 3 are a separate follow-up pull request, not built yet.
 _(16 Dec 2026; Decided; rules: NN-8, COM-7, COM-11, ARC-11; 4 in #823, 1 to 3 not built)_
+
+### D-316
+
+**The web CRM block for Core is put on the server when the app ships** (owner, 20 Dec 2026). CodeAnt rated #774 medium
+risk because the server doesn't refuse Core members who reach the shared CRM functions directly. The owner first answered
+"Block on server". Then the owner was told what D-307 found on 15 Dec: the web CRM and the Zella Voice app use the same
+tables, functions and sign-in token, and nothing tells them apart. So a server block today would also block Core's app,
+which is all Core gets. The owner chose "Block when app ships". The server block is D-307's option 2: the app proves it
+is the app (App Attest, Play Integrity), and every other client needs the `web_crm` capability. It is built with the
+app's first pull request. Until then, #774 ships as built: the server decides (`zella_web_crm`), the web client refuses
+Core with `WEB_CRM_NOT_IN_PLAN`, and the docs say that the server doesn't enforce it yet (`UX-3`, `NN-6`).
+_(20 Dec 2026; Decided; rules: UX-3, NN-6, SEC-9; ARCHITECTURE REQ-MOB-01a; the server block not built)_
 
 ## Needs a number or conflicts
 
