@@ -134,7 +134,9 @@ test("the save puts only this section's fields on the step as saved now", () => 
 // opens with Save changes on even without a change
 test("after an unconfirmed live update the section can be saved again unchanged", () => {
   const tab = src("business/ReceptionistTab.jsx");
-  assert.match(tab, /setResave\(Boolean\(saved\?\.warn && saved\.section === section\)\)/);
-  assert.match(tab, /<LiveSectionEdit section=\{editing\} resave=\{resave\}/);
+  // kept per section until that section's save is confirmed, whatever is opened or left in between (CodeAnt on #857)
+  assert.match(tab, /<LiveSectionEdit section=\{editing\} resave=\{unconfirmed\.includes\(editing\)\}/);
+  assert.match(tab, /setUnconfirmed\(\(list\) => \[\.\.\.list\.filter\(\(s\) => s !== section\), \.\.\.\(liveSyncWarning \? \[section\] : \[\]\)\]\)/);
+  assert.doesNotMatch(tab, /setResave/);
   assert.match(src("business/LiveSectionEdit.jsx"), /disabled=\{!draft \|\| saving \|\| !\(changed \|\| resave\)\}/);
 });
