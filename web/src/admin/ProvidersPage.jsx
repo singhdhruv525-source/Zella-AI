@@ -22,6 +22,8 @@ import { formatDateTime } from "../ownerFormat.js";
 import { viewerZone, zoneDay, zoneMidnight } from "../lib/time.js";
 import { ErrorLog, VoicePrices, VoiceUse } from "./ProvidersVoice.jsx";
 import { BudgetCard, CostHistoryCard } from "./ProvidersMoney.jsx";
+import { SenderCard } from "./ProvidersSender.jsx";
+import { SENDER_FOR } from "./messaging/messagingKit.js";
 import { balanceFacts, budgetWords, lastSeenFact, statusPageFor, costWords, historyWords, providerAlerts, providerFromPath, providerPath, providerRow, providerRows, providerSummary, usageFacts, workflowRows } from "./providers.js";
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
@@ -357,6 +359,8 @@ function ProviderDetail({ p, me }) {
                 ...(page ? [[`${p.name}'s status page`, <a key="sp" href={page.url} target="_blank" rel="noreferrer" className="tw:underline">{page.description}</a>]] : [])]} />
             </CardContent>
           </Card>
+          {/* the sender number and address, moved here from Messaging (owner, 20 Dec 2026): an owner changes them with a reason */}
+          {SENDER_FOR[p.key] && <SenderCard settingKey={SENDER_FOR[p.key]} settings={reads.settings} onSaved={readAll} />}
           {r.switches.length > 0 && (
             <Card>
               <CardHeader><H2>Switches</H2><CardDescription>Turned on and off in AI and phone, Switches.</CardDescription></CardHeader>
