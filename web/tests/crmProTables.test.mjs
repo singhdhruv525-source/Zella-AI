@@ -14,7 +14,8 @@ test("Leads: a Columns menu, with the lead's name always shown and Added and Pri
 });
 
 test("Leads: rows can be ticked and acted on together, never by a viewer", () => {
-  assert.match(src, /const canEdit = workspace\.role !== "viewer";/);
+  // and never while the failed payment stop is enforced (CodeAnt on #888)
+  assert.match(src, /const canEdit = workspace\.role !== "viewer" && !stopped;/);
   assert.match(src, /\{canEdit && <th className="zv-col-select"><SelectAll/);
   assert.match(src, /\{canEdit && \(\n\s+<BulkBar count=\{selected\.size\}/);
 });
