@@ -1,14 +1,13 @@
 // The Overview's Recent calls card on a live business's page: the newest calls from the same read as the Calls tab
 // (zella_admin_calls, which masks callers in the database), shown as time, what happened and length only. A caller's
 // number, masked or not, never reaches this card. Pure: web/tests/businessPageKit.test.mjs.
-import { humanize } from "../copy/labels.js";
-import { formatDateTime } from "../ownerFormat.js";
-import { formatDuration } from "../lib/format.js";
+import { callLength, callWhat, callWhen } from "./sectionKit.js";
 
-export const RECENT_CALLS = 5;
+// four, as the owner-approved mock-up (compare/differences.md, 13 Dec 2026)
+export const RECENT_CALLS = 4;
 const CALL_DAYS = 365;   // the Calls tab's window (CallsTab.jsx)
 
-// the Calls tab's arguments, first page, five rows
+// the Calls tab's arguments, first page, RECENT_CALLS (four) rows
 export function recentCallsArgs(businessId, now = new Date()) {
   return {
     p_from: new Date(now.getTime() - CALL_DAYS * 864e5).toISOString(), p_to: null, p_business: businessId, p_direction: null,
@@ -17,15 +16,16 @@ export function recentCallsArgs(businessId, now = new Date()) {
 }
 
 // only the three facts the card shows (and the time for <time dateTime>); everything else in the row is dropped here
-export function recentCallRows(rows) {
+// the Calls tab's words (sectionKit.js): the day on the business's clock, what happened as a sentence, whole minutes
+export function recentCallRows(rows, tz = "America/New_York", now = Date.now()) {
   return (Array.isArray(rows) ? rows : []).slice(0, RECENT_CALLS).map((r) => {
     const at = r?.started_at ?? r?.created_at ?? null;
     return {
       id: String(r?.id ?? at),
-      when: at ? formatDateTime(at) : "Not recorded",
+      when: callWhen(at, tz, now),
       whenIso: at ? new Date(at).toISOString() : null,
-      what: r?.outcome ? humanize(r.outcome) : r?.status ? humanize(r.status) : "Not recorded",
-      length: formatDuration(r?.duration_seconds) || "Not recorded",
+      what: callWhat(r),
+      length: callLength(r?.duration_seconds),
     };
   });
 }

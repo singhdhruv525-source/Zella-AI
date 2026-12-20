@@ -622,15 +622,17 @@ What each section shows and what an admin can do there:
 - **Edit buttons:** once setup is finished, a card's Edit button opens the setup wizard at that card's step
   (`/businesses/<id>/setup/<step>`; an unknown step opens where setup resumes): Business information (Business), About
   & hours and services (Hours and services), Identity & voice, FAQs and Policies (AI receptionist), Setup choices (Phone &
-  integrations), Terminology (CRM setup), Plan (Plan and pricing, "Change plan"), and an automation's Set up
+  integrations), Terminology (CRM setup), and an automation's Set up
   (Automations). Only with `businesses.manage`, never on a canceled business; a live business confirms first.
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:dfd15a8f99fdc04c48572987a7fd7fb08db724ff1e6397707fe351904602f3d0 -->
 
 - **Billing:** the business's plan, usage this period with Grant a pack (`billing.manage`), and its invoices
-  (`billing.view`). Change plan needs both `billing.manage` and `businesses.manage` (it opens the setup wizard's Plan and pricing step). The proposed Stripe plan guard allows it only once the server confirms
-  the business has no current Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
+  (`billing.view`). No admin plan change from this tab (owner, 20 Dec 2026, D-290: only the business owner changes the
+  plan, in their CRM or by phone): before a subscription it says the plan is chosen in setup; with one, the owner's
+  verified phone change stays. The server already refuses an admin plan save once a Stripe subscription exists
+  (`STRIPE_PLAN_MANAGED`). Payments, refunds and disputes stay on Plans & subscriptions.
   **The Billing tab redesign (mock-up MA5)** has its server reads built, not applied (`sql/zella_billing_tab_reads.sql`);
   the screen itself is not built yet. For billing admins with a two step sign in, the two owners (never
   support or a business member) it will show: the standing (Paid up, Payment failed with days unpaid and when service
@@ -651,10 +653,15 @@ What each section shows and what an admin can do there:
   team keeps about the business, newest first, with who wrote each and when. Any admin who can view the business reads
   them; with `businesses.manage` an admin adds one (up to 2,000 characters) and removes their own, a Zella Voice owner
   or super admin removes any, always with a reason. Staff notes stay out of the business's audit history and exports.
-- **Support:** the business's newest 10 support tickets with their priority and status, in the Support page's words,
-  and Open Support (`support.manage`), where tickets are answered.
-- **Activity:** each row shows what changed, before and after; the tab is hidden without `audit.view`; a separate
-  Support access list shows who opened the business or revealed contacts.
+- **Activity and support** (one tab since 20 Dec 2026, owner; the old `/businesses/<id>/support` address opens it and
+  is corrected): the business's newest 10 support tickets with their priority and status, in the Support page's words,
+  a ticket's panel, and Open Support (`support.manage`), where tickets are answered, for every admin who can open the
+  business; the changes (each row shows what changed, before and after) and a separate Support access list (who opened
+  the business or revealed contacts) only with `audit.view`. The tab row shows its open tickets as a count.
+- **One active owner** (owner, 20 Dec 2026; built, not applied, `sql/zella_one_active_owner.sql`): the database
+  refuses a second active owner on every path (`ONE_OWNER_ONLY`, checked at commit, so an ownership transfer still
+  works); the People actions say so in plain words. A business that already has two keeps them until the owner approves
+  the fix through the deploy session.
 - **Activity (labels):** admin and system changes to this business, each with a readable label from the shared catalog
   (`web/supabase/functions/_shared/catalog.json`, read by `web/src/copy/auditActions.js`, BIZ-25). Changes the
   database records on its own name the table, for example "Changed business (system record)".
