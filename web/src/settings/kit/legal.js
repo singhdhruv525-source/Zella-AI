@@ -13,3 +13,10 @@ export function legalSummary(docs) {
     waiting: list.filter((d) => d.status === "draft" || d.status === "in_review").length,
   };
 }
+// What a kind's card says about accepting it: the published version's rule (a newer draft may differ), or that none is
+// published yet.
+export function legalAcceptanceText(docs, kind) {
+  const live = (Array.isArray(docs) ? docs : []).find((d) => d.kind === kind && d.status === "published");
+  if (!live) return "No version is published yet.";
+  return live.requires_acceptance ? "Business owners must accept the published version." : "Business owners don't need to accept the published version.";
+}

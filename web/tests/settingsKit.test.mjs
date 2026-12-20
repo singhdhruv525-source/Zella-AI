@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { SECTIONS, sectionFrom, sectionPath } from "../src/settings/kit/settingsNav.js";
 import { RULE_GROUPS, asText, hourLabel } from "../src/settings/kit/rules.js";
-import { LEGAL_KINDS, LEGAL_LABELS, LEGAL_STEPS, NEXT_STEPS, legalSummary } from "../src/settings/kit/legal.js";
+import { LEGAL_KINDS, LEGAL_LABELS, LEGAL_STEPS, NEXT_STEPS, legalAcceptanceText, legalSummary } from "../src/settings/kit/legal.js";
 import { EVENT_SOURCES, KEY_WORDS, environmentWords, keyGroups, switchName, switchRows } from "../src/settings/kit/system.js";
 import { monthLabel, qualityRows } from "../src/admin/overview/platformNumbers.js";
 
@@ -123,4 +123,29 @@ test("the maintenance notice says what it does: nothing is blocked", () => {
   assert.match(p, /Calls are still answered, and nothing is blocked\./);
   assert.doesNotMatch(p, /pages are read only/);
   assert.match(p, /allowed=\{isPlatformOwner\(me\) \|\| me\?\.role === "super_admin"\}/);
+});
+
+// CodeAnt on #883 (4993579098, 4993581716): the card says the published version's acceptance rule, never the first
+// (newest) version's, which may be a draft with another rule
+test("a legal card's acceptance words come from its published version", () => {
+  const docs = [
+    { kind: "terms", status: "draft", requires_acceptance: false },
+    { kind: "terms", status: "published", requires_acceptance: true },
+    { kind: "privacy", status: "draft", requires_acceptance: true },
+    { kind: "privacy", status: "published", requires_acceptance: false },
+    { kind: "dpa", status: "in_review", requires_acceptance: true },
+  ];
+  assert.equal(legalAcceptanceText(docs, "terms"), "Business owners must accept the published version.");
+  assert.equal(legalAcceptanceText(docs, "privacy"), "Business owners don't need to accept the published version.");
+  assert.equal(legalAcceptanceText(docs, "dpa"), "No version is published yet.");
+  assert.equal(legalAcceptanceText(null, "terms"), "No version is published yet.");
+  assert.match(src("settings/kit/LegalSection.jsx"), /description=\{legalAcceptanceText\(d\.docs, kind\)\}/);
+});
+
+// CodeAnt on #883 (4993580809): the logo upload is reachable by keyboard, with a visible focus ring on its label
+test("the logo upload can be reached and seen by keyboard", () => {
+  const s = src("settings/kit/PlatformSection.jsx");
+  assert.doesNotMatch(s, /type="file" hidden/);
+  assert.match(s, /<input type="file" className="tw:sr-only"/);
+  assert.match(s, /tw:focus-within:ring-2/);
 });

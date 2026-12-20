@@ -98,9 +98,9 @@ function BrandingCard({ branding, canEdit }) {
           <span className="tw:text-sm tw:text-muted-foreground">{v.logo_url ? "Your logo" : "Zella Voice mark (default)"}</span>
           {canEdit && (
             <span className="tw:ml-auto tw:flex tw:gap-2">
-              <label className={`${TAP} tw:inline-flex tw:cursor-pointer tw:items-center tw:rounded-md tw:border tw:border-input tw:px-3 tw:text-sm tw:font-medium`}>
+              <label className={`${TAP} tw:inline-flex tw:cursor-pointer tw:items-center tw:rounded-md tw:border tw:border-input tw:px-3 tw:text-sm tw:font-medium tw:focus-within:ring-2 tw:focus-within:ring-ring tw:focus-within:ring-offset-2`}>
                 {upload.busy ? "Uploading…" : v.logo_url ? "Replace" : "Upload"}
-                <input type="file" hidden accept="image/png,image/jpeg,image/webp" disabled={upload.busy} onChange={async (e) => {
+                <input type="file" className="tw:sr-only" accept="image/png,image/jpeg,image/webp" disabled={upload.busy} onChange={async (e) => {
                   const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
                   setUpload({ busy: true, error: "" });
                   try { form.set("logo_url")(await uploadImage("platform/logo", file)); setUpload({ busy: false, error: "" }); }

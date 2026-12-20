@@ -20,7 +20,7 @@ import { fromZoneInputKeeping, toZoneInput, viewerZone, zoneName } from "../../l
 import RecordingPolicy from "../panels/RecordingPolicy";
 import { Loaded, SettingsCard, SettingsField, TAP } from "./SettingsParts.jsx";
 import { can } from "./canDo.js";
-import { LEGAL_KINDS, LEGAL_LABELS, LEGAL_STEPS, NEXT_STEPS, legalSummary } from "./legal.js";
+import { LEGAL_KINDS, LEGAL_LABELS, LEGAL_STEPS, NEXT_STEPS, legalAcceptanceText, legalSummary } from "./legal.js";
 
 const call = (action, payload) => callOwnerFunction(action, payload);
 // datetime-local fields on the viewer's own clock (AA23); each editor keeps the zone it was opened in
@@ -47,7 +47,7 @@ export default function LegalSection({ me }) {
                 {!manage && " Your admin role can see the documents but not change them."}</AlertDescription></Alert>
             {edit && <LegalEditor edit={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); state.reload(); }} />}
             {LEGAL_KINDS.filter((k) => d.docs.some((x) => x.kind === k)).map((kind) => (
-              <SettingsCard key={kind} title={LEGAL_LABELS[kind]} description={d.docs.find((x) => x.kind === kind)?.requires_acceptance ? "Business owners must accept the published version." : "Business owners don't need to accept it."}>
+              <SettingsCard key={kind} title={LEGAL_LABELS[kind]} description={legalAcceptanceText(d.docs, kind)}>
                 {d.docs.filter((x) => x.kind === kind).map((x) => (
                   <SettingsField key={x.id} label={`Version ${x.version}`} description={`${x.title}. Changed ${when(x.updated_at ?? x.created_at)}.${x.effective_at ? ` In effect from ${when(x.effective_at)}.` : ""} ${x.requires_acceptance ? `Accepted by ${x.acceptances} ${x.acceptances === 1 ? "business" : "businesses"}.` : ""}`}>
                     <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
