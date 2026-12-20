@@ -366,3 +366,21 @@ test("a count over the read's limit is said as more than it, never as an exact n
   const facts = Object.fromEntries(usageFacts("telnyx", { numbers: { state: "too_many", limit: 10000 } }));
   assert.equal(facts["Phone numbers"], "More than 10,000");
 });
+
+// CodeAnt on #862 (4992483253): a workflow whose last run couldn't be read says so, never "On" as if all is well
+test("a workflow whose last run wasn't read says so", async () => {
+  const { workflowRows } = await import("../src/admin/providers.js");
+  const rows = workflowRows("anthropic", { configured: true, ok: true, workflows: [
+    { name: "Zella Voice - Call Intelligence", active: true, lastExecution: { status: "unread", startedAt: null, stoppedAt: null } }] });
+  const ci = rows.find((r) => r.name === "Call Intelligence");
+  assert.equal(ci.state, "On, last run not read");
+  assert.equal(ci.tone, "neutral");
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../src/settings/panels/N8nStatus.jsx", import.meta.url), "utf8"), /unread: \["neutral", "Not read"\]/);
+});
+
+// CodeAnt on #862 (4992484024): moving to another service starts its own forms, never the last service's typed values
+test("each service's page is its own: the detail is keyed by the service", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../src/admin/ProvidersPage.jsx", import.meta.url), "utf8"), /<ProviderDetail key=\{p\.key\} p=\{p\}/);
+});
