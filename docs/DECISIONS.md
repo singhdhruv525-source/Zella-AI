@@ -124,7 +124,7 @@ Not found (no record anywhere).
 | [D-103](#d-103) | 5 Dec 2026 | Decided | At most 2 call attempts per sequence (PL2) | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged) |
 | [D-104](#d-104) | 5 Dec 2026 | Decided | At most 1 check-in per visit (PL7) | [#285](https://github.com/singhdhruv525-source/Zella-AI/pull/285) (open) |
 | [D-105](#d-105) | 5 Dec 2026 | Decided | Calls at the same time come from the plan (PL3) | [#287](https://github.com/singhdhruv525-source/Zella-AI/pull/287) (open) |
-| [D-106](#d-106) | 5 Dec 2026 | Decided | Auto-reload cap comes from the plan (PL4) | [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open) |
+| [D-106](#d-106) | 5 Dec 2026 | Superseded (by D-277 for the spend cap, 9 Dec 2026) | Auto-reload cap comes from the plan (PL4) | [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open) |
 | [D-107](#d-107) | 5 Dec 2026 | Decided | Plain apology when the receptionist can't be synced | [#291](https://github.com/singhdhruv525-source/Zella-AI/pull/291) (open) |
 | [D-108](#d-108) | 5 Dec 2026 | Decided | The one callback when an emergency transfer fails late | [#292](https://github.com/singhdhruv525-source/Zella-AI/pull/292) (open) |
 | [D-109](#d-109) | 5 Dec 2026 | Decided | Background work verifies the business from the stored record | [#290](https://github.com/singhdhruv525-source/Zella-AI/pull/290) (open) |
@@ -223,7 +223,7 @@ Not found (no record anywhere).
 | [D-202](#d-202) | 5 Dec 2026 | Decided (updated by D-220) | Wording for an uncollectible plan bill | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
 | [D-203](#d-203) | 5 Dec 2026 | Decided | Revoke default function grants to anon and authenticated | queued as a small PR; not built yet |
 | [D-204](#d-204) | 5 Dec 2026 | Decided | Entry-point authentication gaps fixed after the payment-stop series | queued after the payment-stop PRs |
-| [D-205](#d-205) | 5 Dec 2026 | Open (held) | One Vapi assistant per business for outbound calls (G-45) | held; nothing built |
+| [D-205](#d-205) | 5 Dec 2026 | Superseded (by D-276, 9 Dec 2026) | One Vapi assistant per business for outbound calls (G-45) | un-held and widened by D-276; nothing built |
 | [D-206](#d-206) | 5 Dec 2026 | Decided | Add-on packs can't be bought while paused | not built yet |
 | [D-207](#d-207) | 5 Dec 2026 | Decided (updated by D-220) | Contact support from the payment alert | not built yet |
 | [D-208](#d-208) | 5 Dec 2026 | Decided | Sweep the remaining CRM pages before the payment stop is switched on | follow-up PR, not built yet |
@@ -283,7 +283,9 @@ Not found (no record anywhere).
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
+| [D-277](#d-277) | 9 Dec 2026 | Decided | Plan limits v1 against price list v11: keep v11, except no limit on minute packs on Nova and Apex, and the business owner raises their own spend cap with no maximum (supersedes D-106 for the spend cap) | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql`, `sql/zella_spend_cap_owner.sql` (built, not applied) |
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
+| [D-276](#d-276) | 9 Dec 2026 | Decided (built in stacked pull requests #757 to #772, not applied; switch off) | Every business gets its own saved Vapi assistant, created when it is ready to go live, used for its incoming and outgoing calls on its own number, updated automatically on publish, removed when the business is closed | `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md` [#757](https://github.com/singhdhruv525-source/Zella-AI/pull/757) (open) |
 | [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
 | [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 | [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
@@ -295,6 +297,8 @@ Not found (no record anywhere).
 | [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
 | [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
+| [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
+| [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
 
 ## Each decision
 
@@ -720,7 +724,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-106
 
-**Auto-reload cap comes from the plan (PL4).** $100 Core, $300 Nova, $600 Apex; only a Zella Voice owner raises it for one business, audited. Saved higher limits are not rewritten. _(5 Dec 2026; Decided; rules: BIL-5, BIL-8; [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open))_
+**Auto-reload cap comes from the plan (PL4).** $100 Core, $300 Nova, $600 Apex; only a Zella Voice owner raises it for one business, audited. Saved higher limits are not rewritten. _(5 Dec 2026; Decided; rules: BIL-5, BIL-8; [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (merged; applied 8 Dec 2026))_ **Superseded by [D-277](#d-277) for the spend cap (9 Dec 2026):** the plan's amount is now only where the cap starts; the business owner raises it, with no maximum, and a Zella Voice owner keeps the ability to set it.
 
 ### D-107
 
@@ -1116,7 +1120,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-205
 
-**One Vapi assistant per business for outbound calls (G-45).** Outbound calls use one shared Vapi assistant and number today. The owner's plan is one personal Vapi assistant per business; the scope question is held until the current work is done. _(5 Dec 2026; Open (held); rules: COM-11, TEN-11, AI-10; held; nothing built)_
+**One Vapi assistant per business for outbound calls (G-45).** Outbound calls use one shared Vapi assistant and number today. The owner's plan is one personal Vapi assistant per business; the scope question is held until the current work is done. _(5 Dec 2026; Superseded by D-276 on 9 Dec 2026, which un-holds it and widens it to incoming calls too; rules: COM-11, TEN-11, AI-10; nothing built)_
 
 ### D-206
 
@@ -1376,6 +1380,26 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 
 **Cancel move, alert admin.** When a number move is completed and the business getting the number was canceled or paused (suspended) after the move was approved, the move is canceled instead and the number stays with the business it belongs to, unchanged. Both businesses get an audit row (`telephony.number_move_cancelled`; the losing business's row never says why, `TEN-8`), and an admin gets a platform alert (`number_move_destination_closed`) asking them to check with both businesses before preparing a new move. The admin page says "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is." (toast wording A, chosen by the coordinator on 9 Dec 2026 from approved phrases; admin only). The owner's words: "Cancel move, alert admin". Raised by a CodeAnt nitpick on #607 (the move guard accepted such a destination). _(9 Dec 2026; Decided; rules: TEN-5, TEN-8, TEN-11, NN-6, DB-3; [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql`)_
 
+### D-277
+
+**Plan limits v1 against price list v11 (owner, 9 Dec 2026).** Comparing the owner's "Plan limits v1, 6 Dec 2026" with
+the live price list v11 (`sql/zella_pricing_v11.sql`, applied 9 Dec 2026), the owner **keeps v11** for the Apex price
+and minutes ($1,099 a month, $10,990 a year, 1,750 minutes), rollover (minutes only, every plan, at most 40 / 120 / 350),
+Nova's single automations (D-69) and the Custom threshold (10 users and 4 locations or 3,000 minutes), and **changes
+two things**. Owner's words: "3,6 update it no limit".
+(3) **Minute packs on Nova and Apex: no limit** on the minutes added from packs each month (v11 capped them at 1,500 and
+3,000, L3); Core keeps 2 packs and 500 pack minutes a month. Built as the price list v12, v11 with this change
+(`sql/zella_pricing_v12.sql`; since 15 Dec 2026 v12 also carries D-313's two way AI texting add-on).
+(6) **Spend cap: the business owner raises their own monthly spend cap in the dashboard, with no maximum.** The owner
+confirmed "Owner raises, no maximum". The plan defaults stay $100 / $300 / $600 as the starting value; only the active
+business owner (not admin, manager, staff or viewer) changes it, to any amount from $0, with the warning "Charges above
+your plan are billed up to this amount each month.", audited with who, the old and the new value; a Zella Voice owner
+keeps the ability to set it; the $100,000 platform maximum (and the $1,000,000 one on the pay as you go limit) is
+removed. The owner confirmed the pay as you go limit too: "Both no maximum" (9 Dec 2026), knowing that pay as you go
+is a separate limit, so charges above the plan can exceed the spend cap through it. Built in `sql/zella_spend_cap_owner.sql` and Settings, Billing and subscription, Spend cap.
+Supersedes [D-106](#d-106) for the spend cap, and v11's pack minute caps (L3, "Pricing (2 Dec 2026)") for Nova and Apex.
+_(9 Dec 2026; Decided; rules: BIL-1, BIL-5, BIL-8, TEN-9, DB-13; [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open))_
+
 ### D-275
 
 **"Fix the files (Recommended)"** (owner, 9 Dec 2026). Nearly every pull request appended to the same lines of
@@ -1383,6 +1407,15 @@ Not decided: whether the admin team page moves into Settings (the owner skipped 
 merge made every other open pull request conflict. Each change now has its own file: `docs/admin/deploy-order.d/`
 (the order, assembled by `scripts/deploy_order.mjs`), `docs/admin/deploy-steps/`, `docs/schema-status.d/` and
 `docs/memory.d/`. Rules unchanged; CLAUDE.md's "Keep them true" describes the folders.
+
+### D-276
+
+**Every business gets its own dedicated receptionist: an own saved Vapi assistant.** The owner, on 9 Dec 2026: "every business will get there personal receptionist which will be dedicated for that business", choosing the option "Own saved assistant". Each business gets its own permanent Vapi assistant, created when it goes live and used for both its incoming and its outgoing calls on its own number; it updates automatically whenever the business publishes new receptionist settings, and it is removed if the business is closed. Un-holds and widens D-205 (outgoing only) to incoming calls too, and ends the shared outgoing assistant and number (G-45, `COM-11`). The design, with its open questions for the owner (when to create it, keeping `assistant-request` and answering with the saved id, repairing hand edits, when to delete, holding outgoing calls while it is out of date, the number's Vapi fallback, the evaluation set), is `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md`. Added the same day: "also every business will have their own knowledge base"; each business already has its own knowledge base in Zella Voice (§16), and the spec (§5.5) recommends its assistant keeps reading it live through the tenant-checked `search_knowledge` tool rather than copying it into a Vapi knowledge base (owner to confirm, K1 to K3). It changes `AI-10` ("assembled per call from live settings") and REQ-VOX-ISO-02; the owner approved the new wording the same day (see below). The owner answered the spec's twelve questions on 9 Dec 2026: "Accept all recommended" (create when ready for the go-live test call; keep `assistant-request` and answer with the saved id; repair hand edits at Vapi and alert; delete at cancellation; hold outgoing calls while out of date; each number's Vapi fallback to the business's fallback number as a later step; one Vapi key; Vapi dashboard access for the two owners only; one switch with a pilot list; the evaluation runner first; knowledge kept in Zella Voice, read live, with the topic titles sent per call; the CRM Knowledge base's approved answers as the only facts, AI drafting a helper). Also added: "plus there is a capping of knowledge base according to different plans": the plan's `knowledge_words` (price list v11: Core 5,000, Nova 20,000, Apex 50,000, Custom from its contract), not enforced anywhere today, is to be counted on approved and published answers and refused at approval, never deleting what is published (spec §5.6). The owner then answered, also on 9 Dec 2026, "Accept all (Recommended)" on the knowledge cap's questions and on the rule wording: a Custom business with no contract value yet gets 50,000 words plus an admin alert (C-1); the title, question and answer all count (C-2); services, hours and prices kept in Settings don't count (C-3); and the new `AI-10` and REQ-VOX-ISO-02 wording, now in `ZELLA_VOICE_RULES.md` and `docs/ARCHITECTURE.md` §6.7. Nothing is built, applied, deployed or switched on; every step (a new live switch `dedicated_receptionist_live`, off; the first saved assistant on one test business; the backfill; outgoing calls) needs the owner's approval for that step (`NN-3`, `NN-4`). _(9 Dec 2026; Decided (design only, not built); rules: COM-11, TEN-8, TEN-11, AI-10, AI-15, ARC-4, ARC-8, VEN-5, PRV-8; supersedes D-205; `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md`)_
+
+Knowledge approvals (owner, 9 Dec 2026, on the knowledge cap, #761): "Owner/admin/manager only". Staff can draft and
+suggest knowledge answers, but only an owner, admin or manager approves them (puts them where the receptionist reads
+them); a viewer reads. Enforced by the database (`sql/zella_knowledge_cap.sql`) and the Knowledge base page
+(`web/src/knowledgeRoles.js`); before it, any member who wasn't a viewer could approve.
 
 ### D-279
 
@@ -1926,6 +1959,37 @@ card; assigning and moving a number never call Telnyx (`docs/memory.d/2026-12-15
 
 Point 4 is in #823. Points 1 to 3 are a separate follow-up pull request, not built yet.
 _(16 Dec 2026; Decided; rules: NN-8, COM-7, COM-11, ARC-11; 4 in #823, 1 to 3 not built)_
+
+### D-313
+
+**Two way AI texting in the price list (owner, 15 Dec 2026).** Owner's words: "combine the price list" (one price list
+v12 with the pack minute change of D-277, no separate version), "custom we will customise according to business". The
+price list v12 carries a new add-on, `ai_texting` ("Two way AI texting", a service billed monthly, $19 a month): Core and
+Nova may add it for $19 a month, at most one per business; Apex includes it; Custom decides it per business as part of
+its Custom plan (availability "contract", so the add-on rules refuse to sell it to Custom, `CONTRACT_PRICED`, and to
+Apex, `INCLUDED_IN_PLAN`). The texts the AI sends count against the plan's normal text allowance, then packs and
+overage as every text (no allowance or overage changes). The texting rules (`sql/zella_ai_texting.sql`, branch
+`claude/two-way-texting`) read these rows from the current price list. Built in `sql/zella_pricing_v12.sql` (with D-277
+item 3; content md5 `bb5cbc99`). _(15 Dec 2026; Decided; rules: BIL-1, BIL-8, ARC-6, DB-3; built, not applied;
+[#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open))_
+
+### D-315
+
+**Spending caps, auto reload and moving down to Core (owner, 16 Dec 2026).** The business owner sets the spending cap
+in the CRM (not the Zella Voice owner from the admin dashboard). Owner's words on a business paused for a failed payment:
+"They can do but there services are stop".
+
+1. **Paused for a failed payment.** The business's owner can still raise or lower the spending cap. Changing it does
+   not restart anything: calls and texts stay stopped until the payment goes through. `zella_owner_spend_cap_set`
+   allows a business suspended with the reason `Payment overdue` and still refuses a canceled business or one
+   suspended for any other reason (`BUSINESS_NOT_AVAILABLE`).
+2. **A lower cap lowers auto reload.** Auto reload limits above the new cap come down to it (a cap of 0 turns auto
+   reload off), so auto reload never tops up past the cap. Already built in #758.
+3. **Together.** #758 (spending caps) and #851 (two way texting, which names #758 as its prerequisite) go live in one
+   release.
+4. **Moving down to Core (#774, D-78).** A Nova, Apex or Custom business that moves down to Core (app only) keeps the
+   web CRM page it has open; the CRM closes at the next page load, so nothing is lost mid task.
+_(16 Dec 2026; Decided; rules: BIL-1, TEN-5, NN-8; 1 and 2 built in #758, not applied; 3 and 4 recorded on the pull requests)_
 
 ## Needs a number or conflicts
 
