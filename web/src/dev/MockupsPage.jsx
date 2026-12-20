@@ -41,10 +41,14 @@ import { KitOpsHealth, KitOpsGoLive, KitOpsAutomations, KitOpsIntegrations } fro
 import OperationsPage from "../admin/opsKit/OperationsPage.jsx";
 // the built Operations page as a Zella Voice owner sees it (every button), for screenshots beside the mock-up
 const PREVIEW_ME = { platform_owner: true, permissions: ["businesses.view", "integrations.manage", "support.manage", "platform.configure"] };
+import { KitAiToday, KitAiNumbers, KitAiReceptionists, KitAiCalls, KitAiQuality, KitAiSwitches } from "./KitAiPhone.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
 import { KitIndustriesList, KitIndustryAi, KitIndustryHealthcare, KitIndustryLaunch, KitIndustryModules, KitIndustryPlumbing, KitIndustryWords, KitModulesPage } from "./KitIndustriesV2.jsx";
 import ProvidersPage from "../admin/ProvidersPage.jsx";
+import AiPhonePage from "../admin/aiphone/AiPhonePage.jsx";
+// the built AI and phone page for screenshots next to the mock-up: ?v=<view> opens one view
+const AiPhoneBuilt = () => <AiPhonePage me={{ permissions: ["businesses.view", "telephony.manage"] }} sub={new URLSearchParams(window.location.search).get("v")} onOpenBusiness={() => {}} />;
 
 // The built Providers page in the admin shell, for screenshots next to the mock-up: ?p=<service> opens one service.
 const ProvidersBuilt = () => <ProvidersPage sub={new URLSearchParams(window.location.search).get("p") || null} />;
@@ -363,6 +367,13 @@ const PAGES = {
   "ops-integrations": { crumbs: ["Platform", "Operations"], body: KitOpsIntegrations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   ...Object.fromEntries([["", "health"], ["-golive", "go-live"], ["-automations", "automations"], ["-failed", "automations", "failed"], ["-integrations", "integrations"]].map(([suffix, tab, view]) => [`ops-built${suffix}`,
     { crumbs: ["Platform", "Operations"], body: () => <OperationsPage me={PREVIEW_ME} preview={{ tab, view: view ?? "directory" }} onNavigate={() => {}} onOpenBusiness={() => {}} />, nav: menuToday, current: "Operations", footer: <StatusFooter /> }])),
+  "aiphone-built": { crumbs: ["Platform", "AI and phone"], body: AiPhoneBuilt, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-today": { crumbs: ["Platform", "AI and phone"], body: KitAiToday, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-numbers": { crumbs: ["Platform", "AI and phone"], body: KitAiNumbers, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-receptionists": { crumbs: ["Platform", "AI and phone"], body: KitAiReceptionists, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-calls": { crumbs: ["Platform", "AI and phone"], body: KitAiCalls, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-quality": { crumbs: ["Platform", "AI and phone"], body: KitAiQuality, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-switches": { crumbs: ["Platform", "AI and phone"], body: KitAiSwitches, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
   "sec-overview": { crumbs: ["Platform", "Security and abuse"], body: KitSecOverview, nav: menuToday, current: "Security", footer: <StatusFooter /> },
   "sec-incidents": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncidents, nav: menuToday, current: "Security", footer: <StatusFooter /> },
   "sec-incident": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncident, nav: menuToday, current: "Security", footer: <StatusFooter /> },

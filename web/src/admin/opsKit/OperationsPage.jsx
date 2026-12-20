@@ -38,7 +38,7 @@ export default function OperationsPage({ me, onNavigate, onOpenBusiness, preview
       <nav aria-label="Operations" className="tw:flex tw:gap-1 tw:overflow-x-auto tw:border-b tw:border-border">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" aria-current={route.tab === k ? "page" : undefined} onClick={() => navigate(opsPath(k))}
-            className={`tw:inline-flex ${TAP} tw:items-center tw:gap-1.5 tw:whitespace-nowrap tw:border-0 tw:border-b-2 tw:border-solid tw:bg-transparent tw:px-3 tw:text-sm ${route.tab === k ? "tw:border-[var(--zella-coral)] tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
+            className={`tw:inline-flex ${TAP} tw:items-center tw:gap-1.5 tw:whitespace-nowrap tw:border-0 tw:border-b-2 tw:border-solid tw:bg-transparent tw:px-3 tw:text-sm ${route.tab === k ? "tw:border-[var(--zella-live)] tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
             {label}
           </button>
         ))}

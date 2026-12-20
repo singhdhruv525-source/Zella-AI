@@ -178,7 +178,10 @@ test("the screens that already had top tabs use the same pills", () => {
   assert.match(src("SecurityAbuse.jsx"), /<TabRow label="Security and abuse sections"/);
   assert.match(src("admin/secaudit/parts.jsx"), /role="tablist"/);
   assert.doesNotMatch(src("SecurityAbuse.jsx"), /className="op-tabs"/);
-  assert.match(src("admin/aiphone/AiPhonePage.jsx"), /<PillNav label="AI and phone views"/);
+  // AI and phone moved to the UI Kit (owner, 20 Dec 2026): its six views are tabs that are addresses, the current one
+  // marked for screen readers (aria-current), as the pills were
+  assert.match(src("admin/aiphone/AiPhonePage.jsx"), /<nav aria-label="AI and phone views"/);
+  assert.match(src("admin/aiphone/AiPhonePage.jsx"), /aria-current=\{view === key \? "page" : undefined\}/);
   for (const f of ["admin/MessagingPage.jsx", "admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
   // Automations is a tab of the one Operations page now (owner, 20 Dec 2026): its views are a kit row of buttons
   assert.match(src("admin/opsKit/AutomationsTab.jsx"), /<nav aria-label="Automations views"/);

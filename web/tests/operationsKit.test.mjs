@@ -179,3 +179,10 @@ test("Pause all says Resume all skips an automation changed since", () => {
   assert.doesNotMatch(s, /Resume all brings back exactly these/);
   assert.match(s, /Resume all brings these back, except any that someone changes in the meantime/);
 });
+
+// CodeAnt on #876 (20 Dec): no scheduler answer at all is a missing answer too, never "clear"
+test("the health banner never says clear without the scheduler's answer", () => {
+  const ok = { status: "ok", data: { health: { failedSetups: 0, failedInvites: 0, brokenIntegrations: 0, urgentTickets: 0 }, configuration: [] } };
+  assert.equal(healthSummary(ok, { status: "ok" }).state, "incomplete");
+  assert.equal(healthSummary(ok, { status: "ok" }, null).state, "incomplete");
+});
