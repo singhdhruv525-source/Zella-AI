@@ -95,8 +95,14 @@ export const AUDIT_COLUMNS = "id, action, business_id, user_id, entity_type, ent
 
 export type AuditFilters = {
   businessId?: string; auditAction?: string; search?: string; actorId?: string; from?: string; to?: string;
-  entityType?: string; entityId?: string; timeZone?: string;
+  entityType?: string; entityId?: string; timeZone?: string; system?: boolean;
 };
+
+// The automatic records the database's own audit trigger writes (zella_audit_privileged: "privileged_" and the
+// operation). They name the table and the fields that changed, never the values (owner, 20 Dec 2026: hidden from the
+// list and the export unless "Show system changes" is on, or that action is chosen). Nothing is deleted.
+export const SYSTEM_ACTIONS = ["privileged_insert", "privileged_update", "privileged_delete"] as const;
+export const isSystemAction = (a: unknown) => typeof a === "string" && (SYSTEM_ACTIONS as readonly string[]).includes(a);
 
 const day = (v: unknown) => {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
@@ -125,6 +131,10 @@ export function auditFilters(fields: Json, InputError: new (m: string, s?: numbe
   const entityType = str("entityType");
   if (entityType) { if (!ENTITY_TYPE.test(entityType)) throw new InputError("The record type is not valid"); f.entityType = entityType; }
   f.entityId = id("entityId", "The record id");
+  // true shows the automatic records too; left out, null or false hides them; anything else is refused
+  const system = fields.system;
+  if (system !== undefined && system !== null && typeof system !== "boolean") throw new InputError("A filter is not valid");
+  if (system === true) f.system = true;
   // The dates are days in the admin's own time zone (the page shows times in it), so a day covers the same hours on
   // the page, in the filter and in the export. Without a valid zone, UTC.
   const tzIn = str("timeZone");
@@ -175,6 +185,8 @@ export function applyAuditFilters(query: any, f: AuditFilters, cursor: { at: str
   if (f.actorId) q = q.eq("user_id", f.actorId);
   if (f.auditAction) q = q.eq("action", f.auditAction);
   else if (f.search) q = q.ilike("action", `%${f.search}%`);
+  // the automatic records stay out unless asked for (the switch, or choosing one of those actions)
+  if (!f.system && !isSystemAction(f.auditAction)) q = q.not("action", "in", `(${SYSTEM_ACTIONS.join(",")})`);
   if (f.entityType) q = q.eq("entity_type", f.entityType);
   if (f.entityId) q = q.eq("entity_id", f.entityId);
   if (f.from) q = q.gte("created_at", f.from);
