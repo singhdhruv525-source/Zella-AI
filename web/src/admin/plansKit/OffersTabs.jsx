@@ -65,7 +65,7 @@ export function OffersTab({ list, listState, stale = false, payments, isOwner, c
     return (
       <>
         {draft}
-        <OpenedOffer id={openId} listed={offers.find((o) => o.id === openId) ?? null} caps={list?.capabilities ?? {}} isOwner={isOwner} canManage={canManage} me={me} payments={payments}
+        <OpenedOffer id={openId} listed={offers.find((o) => o.id === openId) ?? null} caps={list?.capabilities ?? null} isOwner={isOwner} canManage={canManage} me={me} payments={payments}
           said={said} onBack={() => { setSaid(""); backTo.current = openId; onOpen(null); }} onChanged={onReload} onOpenBusiness={onOpenBusiness}
           // Copy as new never replaces a new offer that is still open
           onCopy={(o) => (draft ? setSaid("Finish or cancel the new offer you started first. Nothing was changed.") : (setCopyFrom(copyStart(o)), onOpen(null), onNew(true)))} />
@@ -135,7 +135,7 @@ export function OffersTab({ list, listState, stale = false, payments, isOwner, c
 
 // An opened offer: its action and claims (OfferTop) and its full detail (OfferDetail), today's reviewed parts inside the
 // kit page; read by id when the list doesn't hold it.
-function OpenedOffer({ id, listed, caps = {}, isOwner, canManage, me, payments, said, onBack, onChanged, onOpenBusiness, onCopy }) {
+function OpenedOffer({ id, listed, caps = null, isOwner, canManage, me, payments, said, onBack, onChanged, onOpenBusiness, onCopy }) {
   const [byId, setById] = useState(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -188,10 +188,17 @@ function OpenedOffer({ id, listed, caps = {}, isOwner, canManage, me, payments, 
             onChanged={() => { onChanged(); setClaimsTick((n) => n + 1); setTick((n) => n + 1); }} onOpenBusiness={onOpenBusiness} />
         </CardContent></Card>
       )}
-      {editing && isOwner && (
+      {/* the editor needs the offers list's capabilities to say which offer types work; until they load it waits */}
+      {editing && isOwner && (caps ? (
         <OfferEditor offerId={id} caps={caps} lookups={lookups} onClose={() => setEditing(false)}
           onSaved={() => { setEditing(false); onChanged(); setDetailTick((n) => n + 1); setTick((n) => n + 1); }} />
-      )}
+      ) : (
+        <Alert><AlertDescription role="status">
+          This offer opens for editing once the offers list loads, since it says which kinds of offer work today. Nothing was changed.
+          <span className="tw:flex tw:gap-2"><Button className={TAP} variant="outline" onClick={onChanged}>Try again</Button>
+            <Button className={TAP} variant="ghost" onClick={() => setEditing(false)}>Cancel</Button></span>
+        </AlertDescription></Alert>
+      ))}
     </div>
   );
 }

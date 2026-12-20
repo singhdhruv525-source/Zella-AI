@@ -108,7 +108,12 @@ test("the offer editor is given the offers read's capabilities", () => {
   const s = src("admin/plansKit/OffersTabs.jsx");
   assert.doesNotMatch(s, /caps=\{\{\}\}/);
   assert.match(s, /<OfferEditor offerId=\{id\} caps=\{caps\}/);
-  assert.match(s, /caps=\{list\?\.capabilities \?\? \{\}\}/);
+  // CodeAnt on #865 (4993735145): no empty fallback either; while the list's capabilities aren't known the editor
+  // waits for them (an empty set would mark every offer type as needing something)
+  assert.doesNotMatch(s, /capabilities \?\? \{\}/);
+  assert.doesNotMatch(s, /caps = \{\}/);
+  assert.match(s, /caps=\{list\?\.capabilities \?\? null\}/);
+  assert.match(s, /editing && isOwner && \(caps \? \(\s*<OfferEditor/);
 });
 
 // CodeAnt on #865 (4992499246): a slower, earlier plans read never replaces a later one
