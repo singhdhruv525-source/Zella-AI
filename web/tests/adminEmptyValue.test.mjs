@@ -15,14 +15,17 @@ const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 // Not the business app or the CRM, and not the shared settings kit (its Facts keeps "None").
 const TOP = ["OwnerDashboard.jsx", "OwnerOverview.jsx", "BusinessesPage.jsx", "BusinessDetails.jsx", "IntegrationsPage.jsx",
   "OffersPage.jsx", "PlansPage.jsx", "PlatformOperations.jsx", "PlatformMonitoring.jsx", "SecurityAbuse.jsx", "AuditLogs.jsx",
-  "SupportTickets.jsx", "UsersAccess.jsx", "AdminAlertsBell.jsx", "ownerFormat.js"];
+  "SupportTickets.jsx", "UsersAccess.jsx", "AdminAlertsBell.jsx", "ownerFormat.js", "CreateBusinessWizard.jsx"];
+// the Create business wizard's own modules (it opens only in the admin dashboard); not those the business app shares
+const WIZARD_SHARED = new Set(["fields.jsx", "teamStep.js", "api.js"]);
 function walk(dir) {
   return readdirSync(dir).flatMap((n) => {
     const p = join(dir, n);
     return statSync(p).isDirectory() ? walk(p) : /\.(jsx?|mjs)$/.test(n) && !/\.test\./.test(n) ? [p] : [];
   });
 }
-const FILES = [...TOP.map((f) => join(SRC, f)), ...walk(join(SRC, "admin"))];
+const FILES = [...TOP.map((f) => join(SRC, f)), ...walk(join(SRC, "admin")),
+  ...walk(join(SRC, "wizard")).filter((p) => !WIZARD_SHARED.has(p.split(/[\\/]/).pop()))];
 
 // a value's fallback typed by hand (`?? "None"`, `|| "Not set"`, `: "n/a"`), or the words alone as JSX text
 const FALLBACK = /(?:\?\?|\|\||[?:])\s*["'`](None|Not set|n\/a|N\/A|\u2014|\u2013|-)["'`]/g;
@@ -58,6 +61,8 @@ const ALLOWED = [
   ["admin/plansHome.js", 'discount: `Discount: ${parts.length ? parts.join(", ") : "None"}`', "inside a sentence (Discount: None)"],
   ["admin/PlansHome.jsx", '?.value ?? "Not set"', "a string the page reads further (pick().replace)"],
   ["admin/voiceView.js", '"not set": "Not set"', "the stored auth mode named not set"],
+  ["wizard/OperationsStep.jsx", '<NativeSelectOption value="">Not set</NativeSelectOption>', "a choice in a picker"],
+  ["wizard/OperationsStep.jsx", '[[0, "None"], [5, "5 min"]', "a gap of zero between bookings: a real choice"],
   ["admin/industries/IndustryDetail.jsx", '<NativeSelectOption value="">Not set</NativeSelectOption>', "a choice in a picker"],
   ["admin/adminOps.jsx", 'empty = "Not set"', "EmptyValue's spoken name"],
   ["OffersPage.jsx", 'n < 0 ? "-" : ""', "a minus sign"],
@@ -172,4 +177,12 @@ test("a waiver covers only the words inside its own text", () => {
   const waived = 'const pick = (k) => summary.find((r) => r.key === k)?.value ?? "Not set";';
   assert.deepEqual(scanText("admin/PlansHome.jsx", waived), []);
   assert.equal(scanText("admin/PlansHome.jsx", waived.replace(";", ' ?? "Not set";')).length, 1);
+});
+
+// CodeAnt on #898 (20 Dec, round 5): the Create business wizard opens only in the admin dashboard, so it is an admin
+// page under D-317: the guard reads it and its steps (not the few wizard modules the business app shares)
+test("the guard reads the Create business wizard and its steps", () => {
+  assert.ok(FILES.some((p) => p.endsWith("CreateBusinessWizard.jsx")));
+  assert.ok(FILES.some((p) => p.endsWith("wizard/OperationsStep.jsx")));
+  for (const shared of ["wizard/fields.jsx", "wizard/teamStep.js", "wizard/api.js"]) assert.ok(!FILES.some((p) => p.endsWith(shared)), shared);
 });
