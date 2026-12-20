@@ -3439,7 +3439,7 @@ Each item links to its source, and the timeline is filterable by type.
 | REQ-ADM-08 | Provider keys (Settings) | the provider keys only, as "Added" or "Not added" (never the values); provider health and test results moved into AI and phone (AP1). Since 16 Dec 2026 also the **Providers** page, its own menu item (owner, 14 Dec 2026): every outside service Zella Voice reads a key for, its keys as Added or Not added, health while checks are on, its switches, the owners' voice cost estimate, and links to where each is changed; read only, `businesses.view` (`web/src/admin/ProvidersPage.jsx`, `web/src/admin/providers.js`) | `integrations.manage` |
 | REQ-ADM-09 | Automation queues | queue depth, oldest due, stuck queues, dispatcher state, dead letters, retry | ops |
 | REQ-ADM-10 | Outgoing call attempts (cross-business) | spot carrier rejections and anomalies | ops |
-| REQ-ADM-11 | Failed messages | cross-business failures | `comms.manage` |
+| REQ-ADM-11 | Failed messages | cross-business failures, on Messaging, Delivery (owner, 20 Dec 2026: texts and emails in one list); a customer's number and email address come masked from the database; Send again with a reason | `businesses.view` to read; Send again `comms.manage` |
 | REQ-ADM-12 | Spam & abuse | incidents, global rules | `security.*` |
 | REQ-ADM-13 | Support | tickets, audited access to a business | `support.manage` |
 | REQ-ADM-14 | Audit logs | every privileged action; filters (business, action, person, dates, record) with a (created_at, id) cursor; CSV export of at most 10,000 entries, itself audited (`audit.exported`) | `audit.view`; export also needs the owner or super admin role |
