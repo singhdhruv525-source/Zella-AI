@@ -30,6 +30,7 @@ import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
+import { KitSupportList, KitSupportTicket, KitSupportAccess, KitSupportNew } from "./KitSupport.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
 import { KitIndustriesList, KitIndustryAi, KitIndustryHealthcare, KitIndustryLaunch, KitIndustryModules, KitIndustryPlumbing, KitIndustryWords, KitModulesPage } from "./KitIndustriesV2.jsx";
@@ -336,6 +337,10 @@ function Settings() {
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
 const PAGES = {
+  "support-list": { crumbs: ["Platform", "Support"], body: KitSupportList, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-ticket": { crumbs: ["Platform", "Support"], body: KitSupportTicket, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-access": { crumbs: ["Platform", "Support"], body: KitSupportAccess, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-new": { crumbs: ["Platform", "Support"], body: KitSupportNew, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "industries-v2": { crumbs: ["Platform", "Industries"], body: KitIndustriesList, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
