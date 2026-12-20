@@ -32,8 +32,11 @@ import { KitTeamStep } from "./KitTeamStep.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import { KitMsgOverview, KitMsgDelivery, KitMsgTemplates, KitMsgBusinessEmails, KitMsgConsent, KitMsgSender } from "./KitMessaging.jsx";
 import ProvidersPage from "../admin/ProvidersPage.jsx";
+import MessagingPage from "../admin/MessagingPage.jsx";
 
 // The built Providers page in the admin shell, for screenshots next to the mock-up: ?p=<service> opens one service.
+// The built Messaging page, for screenshots next to the mock-up: ?v=<tab> opens one tab.
+const MessagingBuilt = () => <MessagingPage me={{ permissions: ["businesses.view", "comms.manage"] }} sub={new URLSearchParams(window.location.search).get("v") || null} onOpenBusiness={() => {}} />;
 const ProvidersBuilt = () => <ProvidersPage sub={new URLSearchParams(window.location.search).get("p") || null} />;
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
@@ -343,6 +346,7 @@ const PAGES = {
   "messaging-sender": { crumbs: ["Platform", "Providers"], body: KitMsgSender, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
+  "messaging-built": { crumbs: ["Platform", "Messaging"], body: MessagingBuilt, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
   "providers-built": { crumbs: ["Platform", "Providers"], body: ProvidersBuilt, nav: menuToday, current: "Providers", footer: <StatusFooter /> },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-team": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitTeamStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },

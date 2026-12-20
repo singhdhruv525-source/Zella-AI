@@ -33,7 +33,7 @@ test("a text's customer side is never drawn; the business's side is", () => {
 });
 
 test("no admin screen draws a caller's digits", () => {
-  for (const f of ["admin/aiphone/CallsView.jsx", "admin/aiphone/TodayView.jsx", "business/CallsTab.jsx", "admin/MessagingPage.jsx"]) {
+  for (const f of ["admin/aiphone/CallsView.jsx", "admin/aiphone/TodayView.jsx", "business/CallsTab.jsx", "admin/MessagingPage.jsx", "admin/messaging/DeliveryTab.jsx"]) {
     const s = src(f);
     assert.doesNotMatch(s, /slice\(-4\)|`Ending \$\{|ending \$\{/, `${f} draws the last digits`);
     assert.doesNotMatch(s, /r\.caller \?\?|c\.caller\.replace|String\(c\.(caller|from)\)/, `${f} draws the caller value`);
@@ -44,7 +44,9 @@ test("no admin screen draws a caller's digits", () => {
   assert.match(src("admin/aiphone/CallsView.jsx"), /Callers' numbers are hidden/);
   assert.match(src("admin/aiphone/TodayView.jsx"), /callerWord\(c\)/);
   assert.match(src("business/CallsTab.jsx"), /callerWord\(r\)/);
-  assert.match(src("admin/MessagingPage.jsx"), /textParty\(m, "to"\)/);
+  // the Messaging page in the UI Kit: Delivery and its detail show a text's parties only through textParty
+  assert.match(src("admin/messaging/DeliveryTab.jsx"), /textParty\(m, "to"\)/);
+  assert.match(src("admin/messaging/DeliveryTab.jsx"), /textParty\(r, r\.direction === "inbound" \? "from" : "to"\)/);
 });
 
 test("Show contact details no longer reveals callers' numbers", () => {
