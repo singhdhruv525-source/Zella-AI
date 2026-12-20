@@ -3454,13 +3454,19 @@ Each item links to its source, and the timeline is filterable by type.
 | REQ-ADM-09 | Automation queues | queue depth, oldest due, stuck queues, dispatcher state, dead letters, retry | ops |
 | REQ-ADM-10 | Outgoing call attempts (cross-business) | spot carrier rejections and anomalies | ops |
 | REQ-ADM-11 | Failed messages | cross-business failures | `comms.manage` |
-| REQ-ADM-12 | Spam & abuse | incidents, global rules | `security.*` |
+| REQ-ADM-12 | Spam & abuse | incidents, global rules. Since 20 Dec 2026 in the UI Kit (owner approved mock-up): four tabs (Overview, Incidents, Protection by business, Rules; Rules holds the platform defaults, the global block rules and the spam automation), the old tab names open Rules; an incident opens in a side panel; each platform defaults card saves only its own values over the saved policy (one `spam_admin_policy_save`, so two cards never overwrite each other's unsaved edits); same reads, actions, permissions and reasons. Block everywhere (owner, 20 Dec 2026) really blocks: after a confirm with a reason, the page sends only the incident's id to `spam_admin_incident_block` (owner-provision-business, `security.manage`), which reads the full sender on the server and adds the platform block rule (`source` incident, `incident_id`); it is idempotent (a live rule for that sender on that channel or every channel is returned, with no second audit row), writes `platform.spam_incident_blocked` without the value, and the full sender never reaches the browser (a rule made from an incident shows masked in the Rules list) | `security.*` |
 | REQ-ADM-13 | Support | tickets, audited access to a business | `support.manage` |
-| REQ-ADM-14 | Audit logs | every privileged action; filters (business, action, person, dates, record) with a (created_at, id) cursor; CSV export of at most 10,000 entries, itself audited (`audit.exported`) | `audit.view`; export also needs the owner or super admin role |
+| REQ-ADM-14 | Audit logs | every privileged action; filters (business, action, person, dates, record) with a (created_at, id) cursor; CSV export of at most 10,000 entries, itself audited (`audit.exported`). Since 20 Dec 2026 in the UI Kit (owner approved mock-up): the record filter is a list in words (no raw record id field; "Entries for this record" still filters by the record), an entry opens in a side panel (who, when, business, record, what changed in words, the raw record one click away; full screen on a phone), on a phone the filters fold behind a Filters button that says how many are on. **System changes hidden by default** (owner, 20 Dec 2026): the database trigger's automatic records (`privileged_insert`, `_update`, `_delete`, which name the table and fields but not the values) are left out of the list and the export unless `system: true` ("Show system changes") or that action is chosen (`access.ts` `applyAuditFilters`); nothing is deleted, and the export's audit row records the filter | `audit.view`; export also needs the owner or super admin role |
 | REQ-ADM-15 | Monitoring & incidents | alerts, status page incidents | ops |
 | REQ-ADM-16 | Platform settings & kill switches | live switches per channel, per business override, maintenance mode | Zella Voice owner |
 | REQ-ADM-17 | Industry configuration | presets, policies, safety lines, defaults. Since 20 Dec 2026 in the UI Kit (`web/src/admin/industries/`): every industry as a card, then its page with tabs; launch status (`zella_admin_industry_status_set`) and safety lines (`zella_admin_industry_safety_lines`, `_save`) are changed only by a Zella Voice owner with a reason, a regulated industry also needing a legal review tick (BIZ-8, REQ-IND-09), audited; other changes stay direct (REQ-IND-02 and REQ-IND-04 versions not built yet, owner 20 Dec 2026) | `businesses.view`; changes `platform.configure`; launch status and safety lines a Zella Voice owner |
 | REQ-ADM-18 | Growth (prospects, demos) | Zella Voice sales pipeline. **Later (owner, 16 Nov 2026): not before launch**; no page, menu item or permission until then | `growth.manage` (later) |
+
+**REQ-ADM-02 one business's page (owner, 20 Dec 2026):** the header card, then one row of tabs across the top under it,
+with thin lines between the groups (Run it, Set up, Money). Support tickets are inside "Activity and support" (the old
+support tab address redirects); its changes and Support access still need `audit.view`. Billing offers no admin plan
+change (D-290). A business has one active owner, enforced in the database (`sql/zella_one_active_owner.sql`,
+`ONE_OWNER_ONLY`, built, not applied).
 
 Owner decisions of 16 Nov 2026 on platform admin pages (§23.1a):
 - **Growth (REQ-ADM-18): later**, not before launch.
@@ -3585,12 +3591,16 @@ and `zella_admin_agent_deliveries(uuid, integer)` (`businesses.view`), aggregate
 cards (`Metric`), filters and settings rows from the shared components in `web/src/admin/adminOps.jsx` and
 `web/src/settings/SettingsKit.jsx`, and every pop-up (side panel, dialog, phone sheet) from the one pop-up system in
 `web/src/ui/` (owner decision MA3, REQ-ADM-22), styled in `web/src/styles/components.css` with design tokens only (REQ-WEB-06). One
-tone map gives every status word the same badge colour on every page. The shared helpers say an empty value in words
-("Never", "Not set", "Not available", or the page's own words such as "No calls yet"), never blank or "None"; times,
-counts, lengths and phone numbers go through `web/src/lib/format.js`. A page adds only its own layout on top. The
-components and their rules are listed in `docs/DESIGN_SYSTEM.md`. Not yet everywhere: the Settings panels in
-`web/src/settings/AdminPanels.jsx` and the `Facts`, `when` and `money` helpers in `SettingsKit.jsx` still print "None"
-for some empty cells; they move to the shared helpers in their own change.
+tone map gives every status word the same badge colour on every page. The shared helpers show an empty or not set value as one small
+en dash, "–" (owner decision D-317, 20 Dec 2026: `EMPTY` and `orDash` in `web/src/lib/format.js`, `EmptyValue` in
+`web/src/admin/adminOps.jsx`, which gives it a spoken name such as "Not set", "Never" or "Not available"), never blank
+or "None"; a value that failed to load says so in words with Try again, never the dash (`UX-1`), and sentences keep
+their own words ("Never checked", "No calls yet"); times, counts, lengths and phone numbers go through
+`web/src/lib/format.js`. A page adds only its own layout on top. The
+components and their rules are listed in `docs/DESIGN_SYSTEM.md`. Not yet everywhere: many pages still write their own
+empty words ("Not set", "None", "Not recorded") in cells; they move to the shared helpers in their own changes, and
+`SettingsKit.jsx`'s `when` and `money` keep "None" because they are also used inside sentences (its `Facts` keeps
+"None" too: the settings kit is shared with the business app, and the dash is for admin pages).
 
 **REQ-ADM-22 One pop-up system (owner decision MA3, 2 Dec 2026):** every admin pop-up is `Popup` in
 `web/src/ui/Popup.jsx`: side panels (narrow 480 px, wide 940 px with a live preview column), dialogs (460 px, or 560 px

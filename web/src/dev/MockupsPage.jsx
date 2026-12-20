@@ -7,6 +7,8 @@
 //   /dev/mockups/businesses      Businesses: every business, with filters
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
+//   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
+//   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -28,7 +30,11 @@ import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
 import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
+import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
+import SecurityAbuse from "../SecurityAbuse.jsx";
+import AuditLogs from "../AuditLogs.jsx";
+import { KitAuditEmpty, KitAuditEntry, KitAuditError, KitAuditList, KitSecCoverage, KitSecIncident, KitSecIncidents, KitSecNotSetUp, KitSecOverview, KitSecReadOnly, KitSecRules } from "./KitSecurityAudit.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import { KitAiToday, KitAiNumbers, KitAiReceptionists, KitAiCalls, KitAiQuality, KitAiSwitches } from "./KitAiPhone.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
@@ -233,12 +239,12 @@ function Overview() {
 }
 
 const ROWS = [
-  { id: 1, name: "Example Dental Studio", owner: "Jordan Lee", industry: "Dental", plan: "Pro", status: "Live", tone: "success", calls: 214, updated: "Dec 12" },
-  { id: 2, name: "Example Plumbing Co", owner: "Sam Patel", industry: "Plumbing", plan: "Starter", status: "Setting up", tone: "info", calls: 0, updated: "Dec 12" },
-  { id: 3, name: "Example Salon", owner: "Riley Chen", industry: "Beauty & Salon", plan: "Pro", status: "Payment overdue", tone: "warning", calls: 87, updated: "Dec 11" },
-  { id: 4, name: "Example Bistro", owner: "Morgan Diaz", industry: "Restaurant", plan: "Starter", status: "Suspended", tone: "danger", calls: 12, updated: "Dec 10" },
-  { id: 5, name: "Example HVAC Pros", owner: "Casey Kim", industry: "HVAC", plan: "Pro", status: "Live", tone: "success", calls: 133, updated: "Dec 9" },
-  { id: 6, name: "Example Fitness Club", owner: "Avery Brooks", industry: "Fitness", plan: "Starter", status: "Live", tone: "success", calls: 58, updated: "Dec 9" },
+  { id: 1, name: "Example Dental Studio", owner: "Jordan Lee", industry: "Dental", plan: "Apex", status: "Live", tone: "success", calls: 214, updated: "Dec 12" },
+  { id: 2, name: "Example Plumbing Co", owner: "Sam Patel", industry: "Plumbing", plan: "Core", status: "Setting up", tone: "info", calls: 0, updated: "Dec 12" },
+  { id: 3, name: "Example Salon", owner: "Riley Chen", industry: "Beauty & Salon", plan: "Apex", status: "Payment overdue", tone: "warning", calls: 87, updated: "Dec 11" },
+  { id: 4, name: "Example Bistro", owner: "Morgan Diaz", industry: "Restaurant", plan: "Core", status: "Suspended", tone: "danger", calls: 12, updated: "Dec 10" },
+  { id: 5, name: "Example HVAC Pros", owner: "Casey Kim", industry: "HVAC", plan: "Apex", status: "Live", tone: "success", calls: 133, updated: "Dec 9" },
+  { id: 6, name: "Example Fitness Club", owner: "Avery Brooks", industry: "Fitness", plan: "Core", status: "Live", tone: "success", calls: 58, updated: "Dec 9" },
 ];
 
 function Businesses() {
@@ -343,6 +349,12 @@ function Settings() {
 // The built Industries pages in the admin shell, for screenshots next to the mock-up: ?i=<slug>&t=<tab>
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
+// The built Security and abuse and Audit logs pages in the admin shell, for screenshots with faked server answers:
+// ?perms=view shows an admin who may only view.
+const builtPerms = () => (new URLSearchParams(window.location.search).get("perms") === "view" ? ["security.view", "audit.view"] : ["security.view", "security.manage", "platform.configure", "audit.view"]);
+const SecurityBuilt = () => <SecurityAbuse permissions={builtPerms()} onOpenBusiness={() => {}} />;
+const AuditBuilt = () => <AuditLogs onOpenBusiness={() => {}} />;
+
 const PAGES = {
   "aiphone-built": { crumbs: ["Platform", "AI and phone"], body: AiPhoneBuilt, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
   "aiphone-today": { crumbs: ["Platform", "AI and phone"], body: KitAiToday, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
@@ -351,6 +363,19 @@ const PAGES = {
   "aiphone-calls": { crumbs: ["Platform", "AI and phone"], body: KitAiCalls, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
   "aiphone-quality": { crumbs: ["Platform", "AI and phone"], body: KitAiQuality, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
   "aiphone-switches": { crumbs: ["Platform", "AI and phone"], body: KitAiSwitches, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "sec-overview": { crumbs: ["Platform", "Security and abuse"], body: KitSecOverview, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-incidents": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncidents, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-incident": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncident, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-coverage": { crumbs: ["Platform", "Security and abuse"], body: KitSecCoverage, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-rules": { crumbs: ["Platform", "Security and abuse"], body: KitSecRules, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-readonly": { crumbs: ["Platform", "Security and abuse"], body: KitSecReadOnly, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-notsetup": { crumbs: ["Platform", "Security and abuse"], body: KitSecNotSetUp, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-list": { crumbs: ["Platform", "Audit logs"], body: KitAuditList, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-entry": { crumbs: ["Platform", "Audit logs"], body: KitAuditEntry, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-empty": { crumbs: ["Platform", "Audit logs"], body: KitAuditEmpty, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-error": { crumbs: ["Platform", "Audit logs"], body: KitAuditError, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-built": { crumbs: ["Platform", "Security and abuse"], body: SecurityBuilt, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-built": { crumbs: ["Platform", "Audit logs"], body: AuditBuilt, nav: menuToday, current: "Security", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "providers-built": { crumbs: ["Platform", "Providers"], body: ProvidersBuilt, nav: menuToday, current: "Providers", footer: <StatusFooter /> },
@@ -368,6 +393,11 @@ const PAGES = {
   "create-team": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitTeamStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  // the built page with fake server answers, for screenshots (BuiltBusinessPage.jsx)
+  ...Object.fromEntries(["overview", "calls", "automations", "activity", "locations", "receptionist", "phone", "people", "configuration", "billing"].map((t) => [`bizb-${t}`,
+    { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage(t), nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
+  "bizb-people-readonly": { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage("people", true), nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "bizb-activity-readonly": { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage("activity", true), nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "businesses-kit": { crumbs: ["Platform", "Businesses"], body: KitBusinesses, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "overview-kit": { crumbs: ["Platform", "Overview"], body: () => <KitOverview Spaces={Industries} />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   overview: { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
