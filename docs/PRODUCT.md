@@ -842,7 +842,7 @@ list's counts (owner, 4 Dec 2026); the add-ons list's "9 Essentials" names a sub
 
 | | Core | Nova | Apex | Custom |
 |---|---|---|---|---|
-| Price | $239/month or $2,390/year | $499/month or $4,990/year | $1,099/month or $10,990/year | from $2,499/month, quoted |
+| Price | $239/month or $2,390/year | $499/month or $4,990/year | $1,099/month or $10,990/year | no public price: "For enterprise needs, contact Zella Voice"; agreed per business, no minimum (D-318) |
 | Setup fee (one-time) | $199 | $349 | $799 | from $1,999 |
 | AI minutes, texts, emails per month | 200, 400, 1,000 | 600, 800, 2,500 | 1,750, 1,750, 5,000 | 4,000, 3,500, 10,000 at the starting price |
 | Users | 2 | 5 | unlimited | 10 or more |

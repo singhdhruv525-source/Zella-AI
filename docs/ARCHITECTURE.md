@@ -2698,7 +2698,7 @@ industry pays the same price; English and Spanish are included on every plan at 
 | | Core | Nova | Apex | Custom |
 |---|---|---|---|---|
 | Who it is for | small, single location | growing, most popular | multi-location | large businesses that outgrow Apex |
-| Price per month | $239 | $499 | $1,099 (P5; the price list said $1,079) | from $2,499, quoted per deal |
+| Price per month | $239 | $499 | $1,099 (P5; the price list said $1,079) | no price: agreed per business (D-318, owner 20 Dec 2026: no minimum) |
 | Price per year (10 months' price) | $2,390 | $4,990 | $10,990 (P5) | 12-month contract, monthly or yearly with 2 months free |
 | One-time setup fee | $199 | $349 | $799 | from $1,999, quoted after a discovery call |
 | Activation | within 3 business days | within 5 business days | within 7 business days | within 10 to 15 business days |
@@ -2745,7 +2745,7 @@ days and a training call; Apex 3 rounds within 60 days, a 60-minute training cal
 the business pays the payment provider's prorated difference in plan fee only; no setup fee difference (owner, 13 Dec 2026, D-290; replaces the price list's p9 and p32 rule, "the difference in plan fee and the difference in setup fee").
 
 **Custom minimums** (price list p20, confirmed by the owner 4 Dec 2026): at least 10 users, **and** 4 or more locations or 3,000 or more minutes a month, checked against the business's real size (never the allowances typed); every Custom request carries a written "Why Custom", and one below the minimum also needs a written reason before an approver sees it (built on `claude/plan-step-ui`, `sql/zella_plan_step_guard.sql`, not merged or applied); **Below the minimum at approval (owner, 4 Dec 2026, with D-79):** if a Custom request falls below the current minimum price on the price list in force by the time it is approved and carries no written reason, the approver may type the reason while approving; it is saved with the approver's name and the time and audited (`DB-13`). Without a reason the approval is refused (`CUSTOM_REASON_REQUIRED`). On `claude/plan-step-ui` (#227) the approval check on the price list in force is built; the approver typing the reason is to match there;
-price never below $2,499 a month or a 60% gross margin, whichever is higher; more minutes are $260 per extra 1,000 a month.
+price agreed per business with no minimum (D-318, owner 20 Dec 2026: the old floor of $2,499 a month or a 60% gross margin is removed; the margin and loss warnings stay, `sql/zella_custom_no_minimum.sql`, built, not applied); more minutes are $260 per extra 1,000 a month.
 
 **Spend cap (owner decision D-277, 9 Dec 2026, which replaces D-106 for the cap):** the plan's default spend cap is
 where a business starts. The **business owner** (role owner only) raises or lowers it in Settings, Billing and

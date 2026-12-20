@@ -61,7 +61,7 @@ platform prices, so it isn't reused; it still records each business's own prices
 | Core `plan_core` | 23900 | 239000 | 19900 | |
 | Nova `plan_nova` | 49900 | 499000 | 34900 | |
 | Apex `plan_apex` | 109900 | 1099000 | 79900 | P5: 1,750 minutes, rollover 350 |
-| Custom `plan_custom` | from 249900 | quoted (null) | from 199900 | priced per business; per-business values live in `business_plans` |
+| Custom `plan_custom` | 249900 (no longer a floor or shown, D-318) | quoted (null) | 199900 (no longer a floor or shown) | priced per business with no minimum; per-business values live in `business_plans` |
 
 Limits (`pricing_plan_limits`, value or unlimited; a limit the documents don't state has no row): minutes, texts,
 emails, automation runs, users, locations and numbers included, calls at the same time, AI voices, longest call (10),
@@ -172,8 +172,9 @@ Request: `{ action: "pricing_catalog" }`. Answer:
 }
 ```
 
-- Plans are in order Core, Nova, Apex, Custom. `yearly` is `null` for Custom (quoted). For Custom show "from" before
-  the monthly and setup prices (`priced_per_business: true`).
+- Plans are in order Core, Nova, Apex, Custom. `yearly` is `null` for Custom (quoted). Custom shows no price at all
+  (owner, 20 Dec 2026, D-318): only "For enterprise needs, contact Zella Voice"; a business already on Custom sees its own
+  agreed price. The catalogue's Custom figures are not a floor (`sql/zella_custom_no_minimum.sql`).
 - `limits`: a number, or the word `"unlimited"`. A key that is missing is **not stated** for that plan: show nothing or
   "Set in the contract" (Custom), never 0. `default_spend_cap_cents` is cents. `recording_retention_days` is what the
   plan promises; recording itself is switched off until counsel reviews it (P4): say so next to it.
