@@ -994,7 +994,8 @@ function requestContext(req: Request, userId: string): AuditContext {
 // summarised as counts so the log stays readable.
 // deno-lint-ignore no-explicit-any
 export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> = {
-  platform_setting_save: (_fields, r) => ({
+  // a sender setting is recorded by the database itself, with the reason (senderSettingSave): no second row
+  platform_setting_save: (_fields, r) => (r?.audited === true ? (null as unknown as AuditEntry) : {
     action: "platform.setting_updated",
     entity_type: "platform_setting",
     old_data: { key: r.key, value: r.previous },
@@ -3089,11 +3090,40 @@ async function platformSettingSave(admin: SupabaseClient, fields: Json, userId: 
   const rule = EDITABLE_SETTINGS[key];
   if (!rule) throw new InputError("This setting can't be changed here", 400);
   const value = rule.check(fields.value);
+  // the sender number and address: only through the database's own save, with a reason, recorded there with before
+  // and after (owner, 20 Dec 2026; sql/zella_sender_setting_rules.sql); the database refuses any other write of them
+  if (SENDER_SETTING_KEYS.has(key)) return await senderSettingSave(admin, key, String(value ?? ""), fields.reason, userId);
   const { data: before } = await admin.from("platform_settings").select("value").eq("key", key).maybeSingle();
   const { error } = await admin.from("platform_settings")
     .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw error;
   return { key, value, previous: before?.value ?? null };
+}
+
+export const SENDER_SETTING_KEYS = new Set(["sms_from_number", "email_from_address"]);
+export const SENDER_SETTING_WORDS: Record<string, [string, number]> = {
+  OWNER_REQUIRED: ["Only a Zella Voice owner can change the sender number or address. Nothing was changed.", 403],
+  REASON_REQUIRED: ["Write a reason of 10 to 500 characters. It is kept in the activity log. Nothing was changed.", 400],
+  INVALID_SENDER_NUMBER: ["Enter the number with its country code, like +15551234567. Nothing was changed.", 400],
+  INVALID_SENDER_ADDRESS: ["Enter a valid email address. Nothing was changed.", 400],
+  INVALID_SETTING: ["This setting can't be changed here. Nothing was changed.", 400],
+};
+export const SENDER_SETTING_NOT_INSTALLED = "Changing the sender needs the latest Zella Voice database update. Nothing was changed.";
+
+// The database's save of a sender setting (it checks the owner, the reason and the value again, and writes the audit
+// row with before, after and the reason, so the edge's own audit row is left out for it: AUDITED below)
+export async function senderSettingSave(admin: SupabaseClient, key: string, value: string, reason: unknown, userId: string) {
+  const { data, error } = await admin.rpc("zella_admin_sender_setting_save", {
+    p_actor: userId, p_key: key, p_value: value, p_reason: typeof reason === "string" ? reason : "",
+  });
+  if (error) {
+    if (error.code === "PGRST202") throw new InputError(SENDER_SETTING_NOT_INSTALLED, 503);
+    const code = Object.keys(SENDER_SETTING_WORDS).find((k) => String(error.message ?? "").startsWith(k));
+    if (code) throw Object.assign(new InputError(SENDER_SETTING_WORDS[code][0], SENDER_SETTING_WORDS[code][1]), { code });
+    throw error;
+  }
+  const r = (data ?? {}) as Json;
+  return { key, value: r.value ?? value, previous: r.previous ?? null, changed: r.changed === true, audited: true };
 }
 
 // Events that failed for good, newest first. The payload is left out (it can hold customer details).
