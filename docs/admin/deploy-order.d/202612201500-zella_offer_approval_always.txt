@@ -1,0 +1,3 @@
+# Owner, 20 Dec 2026: every discount needs an approver, offers included (the offer approval thresholds of 30% off,
+# $100 off or 200 uses no longer let an offer skip approval). Database only; the Plans and offers page reads the rule.
+sql: sql/zella_offer_approval_always.sql
