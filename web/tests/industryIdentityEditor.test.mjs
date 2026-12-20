@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { ART_KEYS } from "../src/admin/spaces/identity.js";
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
-const page = src("../src/IndustryConfiguration.jsx");
+const page = src("../src/admin/industries/IndustryDetail.jsx");
+const listPage = src("../src/admin/industries/IndustriesPage.jsx");
 const editor = src("../src/admin/spaces/IdentityEditor.jsx");
 const edge = src("../supabase/functions/owner-provision-business/index.ts");
 
@@ -34,7 +35,9 @@ test("owner, 13 Dec 2026 (D-287): industry colors can't be edited any more, only
 });
 
 test("only admins with platform.configure get Save; the page uses the editor", () => {
-  assert.match(page, /<IdentityEditor[^>]*canEdit=\{[^}]*platform\.configure/);
+  // the Look tab of the UI Kit Industries page (owner, 20 Dec 2026): canEdit is the platform.configure permission
+  assert.match(page, /<IdentityEditor[^>]*canEdit=\{canConfigure\}/);
+  assert.match(listPage, /const canConfigure = Boolean\(me\?\.permissions\?\.includes\("platform\.configure"\)\);/);
 });
 
 test("industries_list sends each industry's identity", () => {
@@ -43,7 +46,7 @@ test("industries_list sends each industry's identity", () => {
 });
 
 test("the editor's key differs from its sibling's, so React never duplicates it", () => {
-  const page = readFileSync(new URL("../src/IndustryConfiguration.jsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../src/admin/industries/IndustryDetail.jsx", import.meta.url), "utf8");
   const key = (tag) => page.match(new RegExp(`<${tag} key=\\{([^}]*\\})`))?.[1];
   assert.ok(key("IdentityEditor"), "the editor is keyed by industry");
   assert.notEqual(key("IdentityEditor"), key("IndustryRecords"));

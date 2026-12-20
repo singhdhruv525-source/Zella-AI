@@ -65,6 +65,8 @@ import { RESUME_AT, WIZARD_STEPS, resumeKey, sameStep, visibleSteps } from "./wi
 test("the wizard's steps follow the journey order", () => {
   assert.deepEqual(WIZARD_STEPS.map((s) => s.key),
     ["business", "plan", "owner", "integrations", "texting", "connections", "receptionist", "operations", "team", "automations", "addons", "locations", "review"]);
+  // the plan right after Business (owner, 15 Dec 2026, D-311): what later steps offer follows the plan
+  assert.equal(WIZARD_STEPS[1].key, "plan");
 });
 
 test("Locations is a step only when the server says the business can have more than one location", () => {
@@ -181,9 +183,8 @@ test("a draft reopens at its first step not done only once the saved-plan check 
   assert.equal(resumeKey(WIZARD_STEPS, done), "review", "every step saved, the plan included: Review");
 });
 
-// review 6167018733 follow-up: the CRM step is two saves (modules, then terminology) and only the second records the
-// "crm" marker. A draft whose modules save went through but whose terminology save failed has modules enabled (its CRM
-// row passes) and no crm marker: reopened, CRM is not done. Older drafts with no markers keep the earlier rule.
+// the CRM setup step was removed (owner, 16 Dec 2026): a business keeps its industry's modules, work and words, so no
+// step or resume point names it any more
 test("CRM setup is no longer a step (owner, 16 Dec 2026): a business keeps its industry's modules, work and words", () => {
   assert.equal(WIZARD_STEPS.some((s) => s.key === "crm"), false);
   assert.equal(Object.values(RESUME_AT).includes("crm"), false);
@@ -192,18 +193,20 @@ test("CRM setup is no longer a step (owner, 16 Dec 2026): a business keeps its i
 // ---- the card and the wizard agree (owner decision, 4 Dec 2026): one resume step from what the server saved
 import { savedResume } from "./wizardProgress.js";
 test("savedResume: the first step not saved in the journey order, from the markers, the ladder before them and the plan", () => {
-  const at = (status, savedSteps = {}, extra = {}) => savedResume(WIZARD_STEPS, { status, savedSteps, ...extra });
+  // the plan saved unless a case says otherwise: it comes right after Business (D-311), so an unsaved plan reopens there
+  const at = (status, savedSteps = {}, extra = {}) => savedResume(WIZARD_STEPS, { status, savedSteps, planSaved: true, ...extra });
   assert.equal(at("started"), "business");
+  assert.equal(at("business_info", { business: "t" }, { planSaved: false }), "plan", "after Business, the plan comes next");
   // the draft of the review: Business, Owner, Phone and AI receptionist saved, the ladder stuck at communications_setup
   // the plan comes right after Business (D-311): a draft without a saved plan reopens there
-  assert.equal(at("communications_setup", { business: "t", owner: "t", integrations: "t", receptionist: "t" }), "plan");
+  assert.equal(at("communications_setup", { business: "t", owner: "t", integrations: "t", receptionist: "t" }, { planSaved: false }), "plan");
   assert.equal(at("communications_setup", { business: "t", owner: "t", integrations: "t", receptionist: "t" }, { planSaved: true }), "operations");
   // optional steps (Phone, Team) can wait
   assert.equal(at("ai_setup", { business: "t", owner: "t", receptionist: "t", operations: "t" }, { planSaved: true }), "automations");
   // the plan is saved or not by its own record
   const all = { business: "t", owner: "t", integrations: "t", receptionist: "t", operations: "t", team: "t", automations: "t" };
-  assert.equal(at("automation_setup", all), "plan");
-  assert.equal(at("automation_setup", all, { planSaved: true }), "review");
+  assert.equal(at("automation_setup", all, { planSaved: false }), "plan");
+  assert.equal(at("automation_setup", all), "review");
   // an older draft (no markers): the ladder in the older order says what was saved
   assert.equal(at("ai_setup", {}, { planSaved: true }), "automations", "Phone is optional, so it can wait as the wizard lets it");
   assert.equal(at("communications_setup", {}, { planSaved: true }), "automations");

@@ -31,7 +31,7 @@ U=e9300000-0000-4000-8000-00000000000
 q "insert into auth.users (id, email, invited_at) values ('${U}1', 'ops@usplaces.test', now());
    insert into public.platform_admins (user_id, role) values ('${U}1', 'zella_owner') on conflict do nothing;
    insert into public.profiles (id) values ('${U}1') on conflict do nothing" > /dev/null || { echo "FAIL users"; ZCLAIM_STATUS=1; exit 1; }
-DEN=$(q "select id from public.industries where slug = 'dental'")
+DEN=$(q "select id from public.industries where slug = 'plumbing'")
 CTX="'{\"ip\":\"203.0.113.7\",\"user_agent\":\"us-places-test\"}'::jsonb"
 # values <name> <country> <state> <timezone>: step 1's values as the edge function sends them
 values() { echo "'{\"name\":\"$1\",\"legal_name\":\"\",\"industry_id\":\"$DEN\",\"email\":\"\",\"phone\":\"\",\"website\":\"\",\"address_line_1\":\"\",\"address_line_2\":\"\",\"city\":\"Austin\",\"state\":\"$3\",\"postal_code\":\"\",\"country\":\"$2\",\"timezone\":\"$4\"}'::jsonb"; }
@@ -40,8 +40,10 @@ change() { srv "select public.zella_setup_save_business('${U}1', '$1', $(values 
 count_named() { q "select count(*) from public.businesses where name = '$1'"; }
 place() { q "select concat_ws('|', country, state, timezone) from public.businesses where id = '$1'"; }
 
-# an older draft saved before the rule, with a time zone outside the United States (as one production business has)
-OLD=$(q "insert into public.businesses (name, industry_id, onboarding_status, country, timezone) values ('Example Older Dental', '$DEN', 'business_info', 'US', 'Asia/Calcutta') returning id" | head -1)
+# an older draft saved before the rule, with a time zone outside the United States (as one production business has;
+# plumbing because dental is not launched, zella_industry_launch_gate; Asia/Kolkata because the test server's
+# time zone list lacks the old name Asia/Calcutta)
+OLD=$(q "insert into public.businesses (name, industry_id, onboarding_status, country, timezone) values ('Example Older Dental', '$DEN', 'business_info', 'US', 'Asia/Kolkata') returning id" | head -1)
 [[ "$OLD" =~ ^[0-9a-f-]{36}$ ]] || { echo "FAIL setup: older business ($OLD)"; ZCLAIM_STATUS=1; exit 1; }
 US=$(create "Example Austin Dental" US TX America/Chicago)
 [[ "$US" =~ ^[0-9a-f-]{36}$ ]] || { echo "FAIL setup: US business ($US)"; ZCLAIM_STATUS=1; exit 1; }
@@ -59,8 +61,8 @@ refusals() {   # each must FAIL before the file and PASS after it
   q "delete from public.businesses where name in ('Example Toronto Dental', 'Example London Dental', 'Example Ontario Dental', 'Example Lower Dental')" > /dev/null
 }
 keeps() {   # must PASS before and after
-  chk "$1: an older business keeps its saved time zone when it isn't changed" "$(change "$OLD" "Example Older Dental Renamed" US "" Asia/Calcutta)" "$OLD"
-  chk "$1: and the rest of the save went through" "$(q "select name || '|' || timezone from public.businesses where id = '$OLD'")" "Example Older Dental Renamed|Asia/Calcutta"
+  chk "$1: an older business keeps its saved time zone when it isn't changed" "$(change "$OLD" "Example Older Dental Renamed" US "" Asia/Kolkata)" "$OLD"
+  chk "$1: and the rest of the save went through" "$(q "select name || '|' || timezone from public.businesses where id = '$OLD'")" "Example Older Dental Renamed|Asia/Kolkata"
   chk "$1: a US business saves as before" "$(change "$US" "Example Austin Dental" US TX America/Chicago)" "$US"
 }
 
@@ -85,7 +87,7 @@ echo "-- after the file"
 refusals after
 keeps after
 chk "the older business can move to a US time zone" "$(change "$OLD" "Example Older Dental Renamed" US "" America/New_York)" "$OLD"
-chk "after moving it can't go back to the old one" "$(change "$OLD" "Example Older Dental Renamed" US "" Asia/Calcutta)" "TIMEZONE_NOT_OFFERED"
+chk "after moving it can't go back to the old one" "$(change "$OLD" "Example Older Dental Renamed" US "" Asia/Kolkata)" "TIMEZONE_NOT_OFFERED"
 for z in America/New_York America/Chicago America/Denver America/Phoenix America/Los_Angeles America/Anchorage America/Adak Pacific/Honolulu; do
   chk "the offered time zone $z saves" "$(change "$US" "Example Austin Dental" US TX "$z")" "$US"
 done

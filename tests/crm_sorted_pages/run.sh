@@ -6,9 +6,11 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zcrmsort}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zlive_crmsort}
+[[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: DB must be lowercase letters, digits and underscores" >&2; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1"
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+# applied since (batch 4, 16 Dec 2026): tests/lib/state_before.sh builds production as it was just before it
+"$REPO/tests/lib/state_before.sh" "$DB" zella_crm_sorted_pages || { echo "FAIL build of the state before sql/zella_crm_sorted_pages.sql"; exit 1; }
 fails=0
 before=$($P -d "$DB" -c "select md5(string_agg(prosrc, '' order by oid)) from pg_proc where proname = 'zella_leads_page'")
 for i in 1 2; do out=$($P -d "$DB" -f "$REPO/sql/zella_crm_sorted_pages.sql" 2>&1) || { echo "FAIL migration run $i: $(echo "$out" | grep -m1 ERROR)"; fails=1; }; done

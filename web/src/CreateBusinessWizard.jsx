@@ -662,7 +662,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const discardAndLeave = () => {
     const to = pendingIndex(pending);
     setPending(null);
+    // the AI texting card's own draft goes with the step's changes (CodeAnt on #846)
     setSetup(saved);
+    setAiTexting(null);
+    setAiTextingRefused("");
     setError("");
     dirtyRef.current = false;
     leaveTo(to);

@@ -43,7 +43,7 @@ test("compacting never moves the content: the header keeps the height it gave up
   assert.match(css, /\.zt\.is-compact \{[^}]*margin-bottom: calc\(var\(--zt-gap, var\(--zella-space-4\)\) \+ var\(--zt-reserve, 0px\)\);/);
   assert.match(css, /html:has\(\.zt\) \{ overflow-anchor: none; \}/);
   // a page that sets its own gap sets --zt-gap, never margin-bottom, so the reserve always applies
-  assert.doesNotMatch(src("PlansPage.css") + src("CreateBusinessWizard.css") + src("settings/settings.css") + src("IndustryConfiguration.css"), /\.zt\b[^{]*\{[^}]*margin-bottom/);
+  assert.doesNotMatch(src("PlansPage.css") + src("CreateBusinessWizard.css") + src("settings/settings.css"), /\.zt\b[^{]*\{[^}]*margin-bottom/);
   const shell = src("ui/TopTabs.jsx");
   assert.match(shell, /el\.style\.setProperty\("--zt-reserve", `\$\{reserveFor\(/);
 });
@@ -172,23 +172,19 @@ test("Settings: the admin's categories as tabs and its pages as a second row; th
   assert.doesNotMatch(src("BusinessSettings.jsx"), /layout="tabs"/, "the CRM is out of scope");
 });
 
-test("Industries: a searchable industry picker in the header band, not 28 tabs", () => {
-  const s = src("IndustryConfiguration.jsx");
-  assert.doesNotMatch(s, /<aside className="owner-panel ic-list">/);
-  assert.match(s, /function IndustryPicker\(/);
-  assert.match(s, /aria-expanded=\{open\} aria-controls="ic-picker-panel"/);
-  assert.match(s, /if \(e\.key === "Escape" && open\) \{ e\.stopPropagation\(\); close\(\); \}/);
-  assert.match(s, /placeholder="Filter industries" aria-label="Filter industries"/);
-  // choosing still goes through select(), which asks first about unsaved changes
-  assert.match(s, /onPick=\{select\}/);
-});
-
 test("the screens that already had top tabs use the same pills", () => {
   assert.match(src("admin/adminOps.jsx"), /<PillTabs label=\{label\} idPrefix=\{id\} controls=\{null\}/);
-  assert.match(src("SecurityAbuse.jsx"), /<PillTabs label="Security and abuse sections"/);
+  // Security and abuse moved to the owner's UI Kit (owner approved mock-up, 20 Dec 2026): one row of kit tabs
+  assert.match(src("SecurityAbuse.jsx"), /<TabRow label="Security and abuse sections"/);
+  assert.match(src("admin/secaudit/parts.jsx"), /role="tablist"/);
   assert.doesNotMatch(src("SecurityAbuse.jsx"), /className="op-tabs"/);
-  assert.match(src("admin/aiphone/AiPhonePage.jsx"), /<PillNav label="AI and phone views"/);
-  for (const f of ["admin/AutomationsPage.jsx", "admin/MessagingPage.jsx", "admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
+  // AI and phone moved to the UI Kit (owner, 20 Dec 2026): its six views are tabs that are addresses, the current one
+  // marked for screen readers (aria-current), as the pills were
+  assert.match(src("admin/aiphone/AiPhonePage.jsx"), /<nav aria-label="AI and phone views"/);
+  assert.match(src("admin/aiphone/AiPhonePage.jsx"), /aria-current=\{view === key \? "page" : undefined\}/);
+  for (const f of ["admin/AutomationsPage.jsx", "admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
+  // Messaging moved to the UI Kit (owner, 20 Dec 2026): its tab row is a labelled nav with the current tab marked
+  assert.match(src("admin/MessagingPage.jsx"), /<nav aria-label="Messaging sections"[^>]*>[\s\S]*aria-current=\{tab === k \? "page" : undefined\}/);
 });
 
 test("the band never clips Manage or a picker: its decoration is a clipped layer of its own", () => {
@@ -196,23 +192,4 @@ test("the band never clips Manage or a picker: its decoration is a clipped layer
   const band = css.match(/\.zt-band \{([^}]*)\}/)?.[1] ?? "";
   assert.doesNotMatch(band, /overflow: hidden/);
   assert.match(css, /\.zt-deco \{[^}]*overflow: hidden;/);
-});
-
-// review 6176877194: with New industry open, choosing the industry that was open before goes back to it (its draft
-// kept), never leaves the New industry form on screen; another industry still asks first when something is unsaved
-test("Industries: picking the industry that was open before closes New industry and keeps its draft", () => {
-  const page = src("IndustryConfiguration.jsx");
-  const sel = page.slice(page.indexOf("function select(id) {"), page.indexOf("function discardAndSwitch()"));
-  assert.match(sel, /if \(id === selectedId\) \{\n\s+if \(creating\) \{ setCreating\(false\); setNotice\(""\); setError\(""\); \}\n\s+return;\n\s+\}/);
-  assert.ok(sel.indexOf("if (id === selectedId)") < sel.indexOf("if (unsaved)"), "the same industry needs no unsaved question: its draft stays");
-  assert.match(sel, /if \(unsaved\) \{\n\s+setPendingReload\(false\);\n\s+setPendingId\(id\);/);
-});
-
-// review thread 4794443375: Discard and switch from the New industry form opens the industry chosen, never leaves the
-// New industry form on screen
-test("Industries: Discard and switch closes New industry", () => {
-  const page = src("IndustryConfiguration.jsx");
-  const fn = page.slice(page.indexOf("function discardAndSwitch() {"), page.indexOf("\n  }\n", page.indexOf("function discardAndSwitch() {")));
-  assert.match(fn, /setSelectedId\(pendingId\);/);
-  assert.match(fn, /setCreating\(false\);/);
 });

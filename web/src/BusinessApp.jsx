@@ -28,6 +28,8 @@ import {
   AttentionPage, IntegrationsPage, LeadSourcesPage, ReportsPage,
 } from "./BusinessMore";
 import { DockToggle } from "./navigation/DockToggle";
+import { PaymentStopBanner } from "./PaymentStopBanner";
+import { retryPaymentStop, usePaymentStop } from "./usePaymentStop";
 import "./BusinessApp.css";
 import SpamPage from "./SpamPage";
 import ReviewsPage from "./ReviewsPage";
@@ -39,6 +41,7 @@ import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import "./CrmMotion.css";
 import { warm } from "./zellaVoice";
 import { latestOnly, workspaceList, workspaceScreen } from "./crm/workspaceScreen";
+import { APP_ONLY_WORDS, readWebCrm } from "./lib/webCrm";
 import BusinessToday from "./BusinessToday";
 import { MoneyPage } from "./BusinessMoney";
 import { AddLeadModal, BookAppointmentModal } from "./BusinessForms";
@@ -61,6 +64,7 @@ import { PhoneUi, TodayTop } from "./navigation/phoneContext";
 import { BusinessButton, NeedsYouNow, QuickActionsSheet, SwitcherSheet, useCrmSignals } from "./navigation/CrmPhone";
 import { NewTaskModal } from "./BusinessWork";
 import { todayConfig } from "./todayConfig";
+import { PaymentStopped } from "./paymentStopContext";
 
 // The CRM each client business uses (Stitch design). Routes:
 //   /welcome  set password from an invitation or reset email
@@ -113,6 +117,51 @@ function Blocked({ workspace, onSignOut, signOutError }) {
             ? "Your Zella Voice plan has ended, so your workspace and AI receptionist are off. Your information is kept. Contact the Zella Voice team to start again."
             : "Your workspace and AI receptionist are paused for now. Please contact the Zella Voice team to get it running again."}
         </p>
+        <button type="button" className="ba-btn block" onClick={onSignOut}>Sign out</button>
+        {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
+      </section>
+    </main>
+  );
+}
+
+// The web CRM by plan (REQ-MOB-01a, D-307): asks the server (zella_web_crm) before the workspace opens. A plan without
+// the web CRM (Core) gets the app words instead; another business this person belongs to can still be opened. Decided
+// by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app.
+function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, children }) {
+  const [answer, setAnswer] = useState({ id: null, access: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    readWebCrm(supabase, workspace.id).then((access) => { if (live) setAnswer({ id: workspace.id, access }); });
+    return () => { live = false; };
+  }, [workspace.id, attempt]);
+  const access = answer.id === workspace.id ? answer.access : "loading";
+  // the refusal replaces the workspace (or the loading words): its heading takes focus so it is read out
+  const heading = useRef(null);
+  useEffect(() => { if (access !== "loading") heading.current?.focus(); }, [access]);
+  if (access === "loading") return <Loading text="Opening your workspace…" />;
+  if (access === "open" || access === "not_built") return children;
+  const others = workspaces.filter((w) => w.id !== workspace.id);
+  const appOnly = access === "app_only";
+  return (
+    <main className="ba-auth">
+      <section className="ba-auth-card">
+        <div className="ba-brand">
+          <div className="ba-logo">Z</div>
+          <div className="ba-brand-name">Zella Voice</div>
+        </div>
+        <div className="ba-eyebrow">{workspace.name}</div>
+        <h1 ref={heading} tabIndex={-1}>{appOnly ? APP_ONLY_WORDS.title : "We couldn't open your workspace"}</h1>
+        {appOnly ? (
+          <>
+            <p className="ba-auth-description">{APP_ONLY_WORDS.refusal} {APP_ONLY_WORDS.download}</p>
+            <p className="ba-auth-description">{APP_ONLY_WORDS.upgrade}</p>
+          </>
+        ) : (
+          <p className="ba-auth-description">We couldn't check which plan this business is on. Check your connection and try again.</p>
+        )}
+        {!appOnly && <button type="button" className="ba-btn primary block" onClick={() => { setAnswer({ id: null, access: "loading" }); setAttempt((n) => n + 1); }}>Try again</button>}
+        {others.map((w) => <button key={w.id} type="button" className="ba-btn block" onClick={() => onSwitch(w.id)}>Open {w.name}</button>)}
         <button type="button" className="ba-btn block" onClick={onSignOut}>Sign out</button>
         {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
       </section>
@@ -178,7 +227,12 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   }, term) : [];
   // Kinds of work this business does (zella_capabilities). Booking actions only where it takes bookings.
   const caps = nav.status === "ready" ? nav.data.capabilities : undefined;
-  const canBook = nav.status === "ready" && capabilityOn(caps, "scheduling") && workspace.role !== "viewer";
+  // The failed payment stop (R12e): while it is enforced the database refuses members' writes (R12b, D-124), so the
+  // shell's add and book actions are hidden and the banner says why (read only state, UX-3). Nothing changes while the
+  // switch is off or before the state is known.
+  const paymentStop = usePaymentStop(workspace.id, refreshKey, !navPreview);
+  const stopped = Boolean(paymentStop?.paused);
+  const canBook = nav.status === "ready" && capabilityOn(caps, "scheduling") && workspace.role !== "viewer" && !stopped;
   const [myName, setMyName] = useState("");
   useEffect(() => {
     if (navPreview) return undefined;
@@ -196,7 +250,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   }, [navPreview]);
   // settings, billing and history show this business's clock, labelled (AA23, F14)
   useEffect(() => { setScreenZone(workspace.timezone); return () => setScreenZone(null); }, [workspace.timezone]);
-  const agent = receptionistState(workspace);
+  const agent = receptionistState(workspace, paymentStop);
   const isOwner = workspace.role === "owner";
   const maintenance = maintenanceText(usePlatformInfo());
 
@@ -301,7 +355,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   // read on every screen size: the bell shows "Needs you now" too (owner, 25 Nov 2026)
   const signals = useCrmSignals(workspace, { enabled: !navPreview, attention, refreshKey });
   const strip = phone && current.key !== "attention" ? crmStrip(attention, signals.oldest) : null;
-  const canLead = workspace.role !== "viewer";
+  const canLead = workspace.role !== "viewer" && !stopped;
   const walkIn = canBook && todayConfig(nav.data?.industry?.slug).walkIn
     ? { key: "walkin", label: nav.data?.industry?.slug === "restaurant" ? "Seat a walk in" : "Add a walk in", icon: "directions_walk", onClick: () => openBooking({ walkIn: true }) } : null;
   // P10: one main action per page, in the thumb zone
@@ -315,7 +369,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     walkIn,
     canLead && { key: "lead", label: "Add lead", icon: "person_add", onClick: () => setModal("lead") },
     canLead && { key: "task", label: "New task", icon: "add_task", onClick: () => setModal("task") },
-    ["owner", "admin", "manager"].includes(workspace.role) && { key: "tell", label: "Tell callers", icon: "campaign", onClick: () => setModal("live-notice") },
+    ["owner", "admin", "manager"].includes(workspace.role) && !stopped && { key: "tell", label: "Tell callers", icon: "campaign", onClick: () => setModal("live-notice") },
   ].filter(Boolean);
   useRootFlag("pn-has-action", Boolean(action));
   useRootFlag("pn-has-strip", Boolean(strip));
@@ -357,7 +411,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           industry={nav.data?.industry?.slug}
           operations={records.types}
           capabilities={caps}
-          canEdit={workspace.role !== "viewer"}
+          canEdit={workspace.role !== "viewer" && !stopped}
+          paymentStop={paymentStop}
           onAddLead={() => setModal("lead")}
           onBook={(opts) => openBooking(opts)}
           onGo={(key) => (key.startsWith("settings/") ? navigate(`${base}/${key}`) : setPage(key))}
@@ -368,11 +423,11 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "leads" && <LeadsPage workspace={workspace} query={search} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "money" && <MoneyPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "customers" && <CustomersPage workspace={workspace} query={search} refreshKey={refreshKey} onOpenPerson={openPerson} />}
-      {key === "calendar" && <CalendarPage workspace={workspace} industry={nav.data?.industry?.slug} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
+      {key === "calendar" && <CalendarPage workspace={workspace} industry={nav.data?.industry?.slug} stopped={stopped} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "calls" && <CallsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "transcripts" && <CallsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} transcriptsOnly />}
       {key === "messages" && <MessagesPage workspace={workspace} refreshKey={refreshKey} onOpenPerson={openPerson} />}
-      {key === "receptionist" && <ReceptionistPage workspace={workspace} onNotice={setNotice} onReload={onReload} />}
+      {key === "receptionist" && <ReceptionistPage workspace={workspace} paymentStop={paymentStop} onNotice={setNotice} onReload={onReload} />}
       {key === "automations" && <AutomationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "callbacks" && <CallbacksPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {key === "tasks" && <TasksPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={tasksChanged} />}
@@ -380,7 +435,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "resources" && <ResourcesPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "recurring" && <RecurringPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "follow" && <FollowThroughPage workspace={workspace} types={records.types} refreshKey={refreshKey} />}
-      {key === "tables" && <TablesPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onBook={canBook ? () => openBooking() : undefined} />}
+      {key === "tables" && <TablesPage workspace={workspace} stopped={stopped} refreshKey={refreshKey} onNotice={setNotice} onBook={canBook ? () => openBooking() : undefined} />}
       {key === "waitlist" && <WaitlistPage workspace={workspace} term={term} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "spam" && <SpamPage workspace={workspace} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "reviews" && <ReviewsPage workspace={workspace} onNotice={setNotice} />}
@@ -414,6 +469,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   );
 
   return (
+    <PaymentStopped.Provider value={stopped}>
     <PhoneUi.Provider value={phoneUi}>
     <TodayTop.Provider value={phone ? <NeedsYouNow signals={signals} onGo={setPage} /> : null}>
     <div className="ba-root" data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
@@ -429,7 +485,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         </div>
 
         <div className="ba-sidebar-foot">
-          <ReceptionistCard workspace={workspace} agent={agent} term={term} onTest={() => setModal("test-voice")} />
+          <ReceptionistCard workspace={workspace} agent={agent} term={term} stopped={stopped} onTest={() => setModal("test-voice")} />
         </div>
       </aside>}
 
@@ -440,7 +496,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           {nav.status === "ready"
             ? <SidebarNav groups={groups} isActive={isActive} onOpen={(item) => { setNavOpenAt(null); openItem(item); }} badges={{ attention }} />
             : <SidebarState status={nav.status} error={nav.error} onRetry={nav.retry} />}
-          <ReceptionistCard workspace={workspace} agent={agent} term={term} onTest={() => { setNavOpenAt(null); setModal("test-voice"); }} />
+          <ReceptionistCard workspace={workspace} agent={agent} term={term} stopped={stopped} onTest={() => { setNavOpenAt(null); setModal("test-voice"); }} />
           <PanelAccount name={myName || email} detail={workspace.role} initials={(myName || email || "?").split(/[\s@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("")}
             rows={[
               { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate(`${base}/settings/me/profile`); } },
@@ -495,7 +551,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           </label>
 
           <div className="ba-header-actions">
-            {["owner", "admin", "manager"].includes(workspace.role) && (
+            {["owner", "admin", "manager"].includes(workspace.role) && !stopped && (
               <button type="button" className="ba-btn" onClick={() => setModal("live-notice")} title="Tell callers about today">
                 <Icon name="campaign" /><span>Tell callers</span>
               </button>
@@ -505,7 +561,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
               if (canGo(key) || key?.startsWith("settings/")) setPage(key);
               else if (key) setNotice("That page isn't available with your access. Ask an owner or admin if you need it.");
             }} />
-            {workspace.role !== "viewer" && (
+            {workspace.role !== "viewer" && !stopped && (
               <button type="button" className="ba-btn primary" onClick={() => setModal("lead")} title="Add lead">
                 <Icon name="person_add" /><span>Add lead</span>
               </button>
@@ -523,6 +579,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
           <ErrorBoundary resetKey={`${workspace.id}:${path}`}>
           {maintenance && <div className="ba-banner" role="status"><span>{maintenance}</span></div>}
+          <PaymentStopBanner role={workspace.role} stop={paymentStop} onGo={setPage} onRetry={retryPaymentStop} />
           {workspace.cancel_at && !workspace.cancelled_at && (
             <div className="ba-banner">
               <span>
@@ -621,7 +678,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {modal === "lead" && <AddLeadModal workspace={workspace} term={term} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "live-notice" && <LiveNoticeModal workspace={workspace} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); setNotice(m); setRefreshKey((k) => k + 1); }} />}
       {modal === "book" && <BookAppointmentModal workspace={workspace} term={term} initial={bookInitial} onClose={() => setModal(null)} onSaved={saved} />}
-      {modal === "test-voice" && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
+      {modal === "test-voice" && !stopped && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
       {modal === "task" && <NewTaskModal workspace={workspace} onClose={() => setModal(null)} onSaved={saved} />}
 
       {phone && (
@@ -654,6 +711,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     </div>
     </TodayTop.Provider>
     </PhoneUi.Provider>
+    </PaymentStopped.Provider>
   );
 }
 
@@ -879,6 +937,7 @@ function BusinessHome() {
   if (workspace.cancelled_at || workspace.suspended_at) return <Blocked workspace={workspace} onSignOut={signOut} signOutError={signOutError} />;
 
   return (
+    <WebCrmGate workspace={workspace} workspaces={workspaces} onSwitch={setSelectedId} onSignOut={signOut} signOutError={signOutError}>
     <Workspace
       key={workspace.id}
       workspace={workspace}
@@ -892,6 +951,7 @@ function BusinessHome() {
       onReload={loadWorkspaces}
       invites={invites}
     />
+    </WebCrmGate>
   );
 }
 

@@ -24,7 +24,8 @@ const ESSENTIALS = new Set(["appointment_reminder", "appointment_confirmation", 
 // database says). With no plan saved, only Essentials and the business's own (the database maps them then too). An
 // answer without the automations map proves nothing about a paid kind, so only Essentials then (CodeAnt on #846).
 export function allowed(info, key) {
-  if (!info?.automations || typeof info.automations !== "object") return ESSENTIALS.has(key);
+  // an empty map proves nothing either (CodeAnt on #846)
+  if (!info?.automations || typeof info.automations !== "object" || !Object.keys(info.automations).length) return ESSENTIALS.has(key);
   const pack = packOf(info, key);
   if (pack === null || pack === "essentials") return true;
   if (pack === "not_listed") return false;
@@ -90,6 +91,13 @@ export function recordingState(rec) {
   if (rec?.on === true) return { tone: "success", text: "On" };
   if (rec?.on === false) return { tone: "neutral", text: "Off" };
   return { tone: "neutral", text: "Set in Recording policy" };
+}
+
+// the recording card's words, from the same answer as recordingState: a missing answer never reads as Off (CodeAnt on #846)
+export function recordingWords(rec) {
+  if (rec?.on === true) return "Calls to this business are recorded now. A Zella Voice owner changes it in Settings, Legal, Policy configuration.";
+  if (rec?.on === false) return "Recording is off for this business. It stays off until counsel approves the wording callers hear and deletion at the voice provider is switched on. A Zella Voice owner switches it on for each business in Settings, Legal, Policy configuration.";
+  return "Whether calls are recorded is set in the Recording policy. A Zella Voice owner changes it in Settings, Legal, Policy configuration.";
 }
 
 // one the plan doesn't include that was already on when the step loaded (running) and is still on: the database keeps

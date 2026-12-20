@@ -29,7 +29,8 @@ export function nextStepRows(plan) {
   if (r?.availability === "included") rows.push(["graphic_eq", "Call recordings and transcripts", isNum(r.retention_days) ? `Included, kept ${count(r.retention_days)} days.` : "Included."]);
   else if (r?.availability === "price" && isNum(r.price_cents)) rows.push(["graphic_eq", "Call recordings and transcripts", `An add-on, ${price(r.price_cents)}/month.`]);
   else if (r?.availability === "not_available") rows.push(["graphic_eq", "Call recordings and transcripts", "Not on this plan."]);
-  if (plan.users === null) rows.push(["group", "Team", "Unlimited users."]);
+  // unlimited only when the database says so; no users limit in the price list leaves the row out (CodeAnt on #848)
+  if (plan.users_unlimited === true) rows.push(["group", "Team", "Unlimited users."]);
   else if (isNum(plan.users)) rows.push(["group", "Team", `${plural(plan.users, "user", "users")}.${extra(plan.extra_user, "users")}`]);
   const packs = Array.isArray(plan.packs) ? plan.packs : [];
   const industryPack = (p) => /^industry_/.test(p.code);
@@ -64,6 +65,7 @@ export function readNextSteps(data) {
 // own row (CodeAnt on #848)
 export function nextRowsFor(next, tier, version) {
   if (next?.status !== "ready" || tier === "custom") return [];
-  if (version && next.version !== version) return [];
+  // both sides must name the same price list: a missing version shows nothing rather than another list's rows (CodeAnt on #848)
+  if (!version || !next.version || next.version !== version) return [];
   return nextStepRows(next.plans?.[tier]);
 }

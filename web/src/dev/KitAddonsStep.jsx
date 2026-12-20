@@ -20,7 +20,7 @@ const SERVICES = [
   ["call_recordings", "Call recordings and transcripts", 1900, { core: 1, nova: "inc", apex: "inc" }, "Kept 30 days; switched on by the Recording policy"],
   ["advanced_spam_protection", "Advanced spam protection", 900, { core: 1, nova: "inc", apex: "inc" }, ""],
   ["extra_call_line", "Extra call line", 2500, { core: 2, nova: 5, apex: 10 }, "One more call at the same time"],
-  ["extra_location", "Extra location", 3900, { core: "na", nova: 2, apex: 0 }, ""],
+  // no Extra location: locations aren't offered yet (the built step shows it as "Not offered yet", addonsRules.js; review nit on #855)
   ["call_intelligence", "Call intelligence", 2500, { core: 1, nova: 1, apex: "inc" }, ""],
   ["toll_free_number", "Toll free number", 1900, { core: 1, nova: 1, apex: 1 }, ""],
 ];

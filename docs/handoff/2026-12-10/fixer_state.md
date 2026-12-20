@@ -439,7 +439,7 @@ Test DBs: none of mine left (checked z14 names).
 ## Fifteenth fixer (9 Dec, late)
 TASK 1 DONE: #769 claude/deploy-record-9dec-max 051d7860 (worktree fx-dr98, branch fx/dr98; base #754 6c67c0b6 + main 40d8e97c merged):
  98 files in MANIFEST, deploy-order 54 pending, fingerprint 6530/5020a1bb (lc745-style check 0 differ), BACKEND_SCHEMA regen,
- evidence docs/admin/handoff/deploy-9dec-max/. KNOWN: suites re-applying applied files fail (aiphone_fixtures re-applies
+ evidence docs/archive/admin/handoff/deploy-9dec-max/. KNOWN: suites re-applying applied files fail (aiphone_fixtures re-applies
  zella_admin_access_safety): needs a harness follow-up PR (owner/coordinator call). #742 list: scratchpad/zdr98_742applied.txt.
 TASK 2 IN PROGRESS: worktree fx-small (fx/small-fixes, from main): config.toml platform-emails (business-email/document-link already
  present), sql/zella_platform_emails_sending_index.sql + rollback + tests/platform_emails_sending_index/run.sh.
@@ -463,7 +463,7 @@ OPEN / NEXT:
    fail on #769 (sample: number_move_closed_destination, admin_number_assign, payment_stop; aiphone_fixtures re-applies
    zella_admin_access_safety). Needs a harness follow-up PR (skip files the build holds; --until the tested file).
    usage_month already fixed in #769. Owner/coordinator decide: merge #769 first or wait.
- - #771 vs #745/#754/#769: whichever lands second moves docs/admin/handoff/deploy-* to docs/archive/admin/handoff/.
+ - #771 vs #745/#754/#769: whichever lands second moves docs/archive/admin/handoff/deploy-* to docs/archive/admin/handoff/.
  - #770 vs #769: both append to deploy-order.txt's end; the second keeps both.
  - Wait for CodeAnt re-reviews: #769 a4522787, #770 b59959c0, #753 90810d2d, #750 d12f1115.
  - Most open PRs conflict with main 40d8e97c; main merges wait for #753 (and #769), as the coordinator planned.
