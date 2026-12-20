@@ -1,0 +1,4 @@
+# Owner, 15 Dec 2026 (D-311): automations follow the business's plan, for every writer; the setup save uses the CRM's
+# timing and channel rule. Checked after zella_call_attempts_cap (which replaces the same timing rule; this file doesn't).
+# Deploy with owner-provision-business (the plan read and the refusals in words).
+sql: sql/zella_automation_plan_rules.sql
