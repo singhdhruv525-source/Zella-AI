@@ -554,6 +554,27 @@ to confirm the payment. Which unpaid invoices must be settled before a `past_due
 a Dashboard setting; we set it to the most recent invoice, and service is restored only when the current period's
 invoice is paid.
 
+**The renewal checkout, server side, part 1 (20 Dec 2026; D-217, D-218, D-219, D-318; `sql/zella_renewal_checkout.sql`,
+built, not applied).** One checkout for paying early with automatic payment off and for paying to resume. The Stripe
+flow and its double charge guards:
+1. The owner's choice is priced by the database (catalogue, or the business's agreed Custom plan), the agreement words are
+   rebuilt and their sha256 checked, and ONE PaymentIntent is queued through the billing outbox (`renewal_payment`, key
+   `renewal:<checkout>`); a retry with the same key answers the same checkout, and only one checkout can wait per
+   subscription.
+2. A business stopped with an open plan invoice is sent to that invoice's own Pay now instead: one PaymentIntent, nothing
+   to cancel (D-219).
+3. `payment_intent.succeeded` (linked, amount, currency, customer and checkout all checked; an unlinked one waits or is a
+   BINDING error) marks the checkout paid once, sets `current_period_start` and `current_period_end` to the period paid
+   for, and puts a stopped subscription back to active, in the event's own transaction; the payment and the ledger are
+   keyed on the PaymentIntent.
+4. The same amount is queued as a credit on the Stripe customer's balance (`renewal_credit`, its own key), so the
+   `send_invoice` renewal invoice Stripe issues for that period is settled from the credit: nothing is charged twice and it
+   can't go past due and restart a stop.
+Open (part 2): billing-api's actions (read, start and send the PaymentIntent now, hand the browser its client secret,
+status), a plan or interval change inside the checkout (the Stripe price changed at the renewal moment), add-ons, the
+invoice.paid handler confirming a credit settled invoice posts no cash again, checking in Stripe's test mode that a credit
+settled `send_invoice` invoice is marked paid at once, scheduling the renewal link, and the CRM screen.
+
 ### 6.4 Packs and auto-reload, race-free (`REQ-BIL-23`)
 
 ```mermaid
