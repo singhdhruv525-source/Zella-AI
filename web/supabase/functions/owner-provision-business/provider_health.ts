@@ -96,7 +96,8 @@ export function providerHealthHandlers(admin: SupabaseClient, fields: Json, user
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), CHECK_TIMEOUT_MS);
     try {
-      const r = await fetchImpl(url, { method: "GET", headers, signal: ctl.signal });
+      // never follow a redirect: a key goes only to its own service's address (CodeAnt on #862, as n8n.ts does)
+      const r = await fetchImpl(url, { method: "GET", headers, signal: ctl.signal, redirect: "error" });
       let body: Json | null = null;
       try { body = await r.json() as Json; } catch { body = null; }
       return { status: r.status, body };

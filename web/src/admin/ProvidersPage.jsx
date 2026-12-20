@@ -195,7 +195,7 @@ function History({ p }) {
         {h.status === "loading" ? <Skeleton className="tw:h-10 tw:w-full" />
           : h.status === "refused" ? <p className="tw:m-0 tw:text-muted-foreground">History needs the Audit logs permission.</p>
           : !h.data || (h.data.tracked !== false && !Array.isArray(h.data.rows)) ? <p className="tw:m-0 tw:text-muted-foreground">History couldn't be read just now. Nothing was changed.</p>
-          : h.data.tracked === false ? <p className="tw:m-0 tw:text-muted-foreground">Zella Voice doesn't record changes for {p.name}: it's set up outside Zella Voice.</p>
+          : h.data.tracked === false ? <p className="tw:m-0 tw:text-muted-foreground">Zella Voice doesn't keep a change history for {p.name} yet.</p>
           : h.data.rows.length === 0 ? <p className="tw:m-0 tw:text-muted-foreground">Nothing has changed yet.</p>
           : h.data.rows.map((r) => (
             <div key={r.id} className="tw:flex tw:flex-col tw:gap-x-4 tw:gap-y-0.5 tw:py-2 tw:first:pt-0 tw:sm:flex-row tw:sm:items-baseline">
@@ -401,5 +401,6 @@ export default function ProvidersPage({ sub, me }) {
       </section>
     );
   }
-  return <ProviderDetail p={p} me={me} />;
+  // keyed by the service, so its forms (budget, bill, note) start fresh on every service (CodeAnt on #862)
+  return <ProviderDetail key={p.key} p={p} me={me} />;
 }

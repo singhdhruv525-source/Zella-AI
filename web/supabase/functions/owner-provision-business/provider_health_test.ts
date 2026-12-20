@@ -166,3 +166,14 @@ Deno.test("bills: a database refusal is said in words, and anyone but the two ow
   const c = await assertRejects(() => h({ provider: "n8n", month: "2026-12", amountCents: 1, currency: "JPY" }).handlers.provider_bill_set(), InputError);
   assertEquals(c.message, "Choose USD, CAD, GBP, EUR or AUD.");
 });
+
+// CodeAnt on #862 (4992330069): a check never follows a redirect, so a key is sent only to its own service's address
+Deno.test("checks never follow a redirect: every request says redirect error", async () => {
+  const { admin } = db({ zella_provider_checks_live: true, zella_record_provider_check: "ok" });
+  const modes: (string | undefined)[] = [];
+  const f = async (_url: string, init?: RequestInit) => { modes.push(init?.redirect); return new Response("{}", { status: 200 }); };
+  const env = envOf({ STRIPE_SECRET_KEY: SECRET, CARTESIA_API_KEY: SECRET + "c", ELEVENLABS_API_KEY: SECRET + "e" });
+  await providerHealthHandlers(admin, {}, "u1", K, env, f, NOW).handlers.provider_check();
+  assert(modes.length >= 3);
+  assertEquals(modes.filter((m) => m !== "error"), []);
+});

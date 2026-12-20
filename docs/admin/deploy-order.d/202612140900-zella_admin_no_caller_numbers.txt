@@ -1,6 +1,0 @@
-# Owner, 14 Dec 2026 (D-292): the admin dashboard never shows a customer's phone number, not even its last 4 digits;
-# numbers written in summaries, transcripts, notes, errors, texts and emails are hidden. After
-# zella_call_answered_readers, whose versions of zella_admin_calls, zella_admin_call_detail and
-# zella_aiphone_call_search this file edits. Ship the web and owner-provision-business changes of the same PR with it.
-sql: sql/zella_admin_no_caller_numbers.sql
-after: zella_call_answered_readers
