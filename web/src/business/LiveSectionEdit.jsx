@@ -30,7 +30,7 @@ import { fromServer } from "../wizard/setupData";
 import { areaDetail, operationsBody, receptionistBody } from "../wizard/stepSaves.js";
 import { UsPhone } from "../wizard/UsPhone.jsx";
 import { H2 } from "./kit";
-import { LIVE_SECTIONS, sectionChanged, sectionProblem, toggleDay } from "./liveEdit.js";
+import { LIVE_SECTIONS, sectionChanged, sectionProblem, toggleDay, withSection } from "./liveEdit.js";
 
 // every half hour of the day, in the step's own form ("07:30"), shown the US way
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
@@ -219,9 +219,9 @@ function SectionFields({ section, draft, set, term, config }) {
   );
 }
 
-export function LiveSectionEdit({ section, businessId, term = (k) => k, onClose, onSaved }) {
+export function LiveSectionEdit({ section, businessId, term = (k) => k, resave = false, onClose, onSaved }) {
   const part = LIVE_SECTIONS[section];
-  const [loaded, setLoaded] = useState(null);   // { setup, config }
+  const [loaded, setLoaded] = useState(null);   // { setup, config, industries }
   const [loadError, setLoadError] = useState("");
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -242,7 +242,7 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, onClose,
       const setup = fromServer(data, industries);
       const slug = industries.find((i) => i.id === setup.business.industryId)?.slug;
       if (part.step === "operations" && !slug) throw new Error("The business's industry couldn't be read.");
-      setLoaded({ setup, config: onboardingFor(slug) });
+      setLoaded({ setup, config: onboardingFor(slug), industries });
       setDraft(structuredClone(setup[part.step]));
     }).catch((err) => current && setLoadError(friendlyError(err)));
     return () => { current = false; };
@@ -260,15 +260,28 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, onClose,
 
   async function save() {
     if (saving || savingRef.current) return;
-    const check = sectionProblem(section, draft);
+    const check = sectionProblem(section, draft, loaded.config);
     if (check) { setProblem(`${check} Nothing was saved.`); return; }
     savingRef.current = true;
     setSaving(true);
     setProblem("");
+    // the step as saved now, with this section's fields from the form on top (CodeAnt on #857: another section saved
+    // meanwhile is kept). The voice is compared with the one saved now, so it is never sent back. A failed read saves
+    // nothing and says so.
+    let latest;
     try {
+      latest = fromServer(await callOwnerFunction("setup_load", { businessId }), loaded.industries);
+    } catch (err) {
+      setProblem(`What is saved now couldn't be read, so nothing was saved. ${friendlyError(err)}`);
+      savingRef.current = false;
+      setSaving(false);
+      return;
+    }
+    try {
+      const now = withSection(section, latest[part.step], draft);
       const body = part.step === "receptionist"
-        ? receptionistBody(businessId, draft, loaded.setup.receptionist.voiceId)
-        : operationsBody(businessId, draft, loaded.config);
+        ? receptionistBody(businessId, now, latest.receptionist.voiceId)
+        : operationsBody(businessId, now, loaded.config);
       const answer = await callOwnerFunction(`setup_save_${part.step}`, body);
       onSaved?.({ section, liveSyncWarning: Boolean(answer?.liveSyncWarning) });
     } catch (err) {
@@ -309,7 +322,7 @@ export function LiveSectionEdit({ section, businessId, term = (k) => k, onClose,
       </CardContent>
       <CardFooter className="tw:justify-end tw:gap-2 tw:border-t">
         <Button type="button" variant="outline" className="tw:min-h-11" onClick={leave} disabled={saving}>Cancel</Button>
-        <Button type="button" className="tw:min-h-11" onClick={save} disabled={!draft || saving || !changed}>{saving ? "Saving…" : "Save changes"}</Button>
+        <Button type="button" className="tw:min-h-11" onClick={save} disabled={!draft || saving || !(changed || resave)}>{saving ? "Saving…" : "Save changes"}</Button>
       </CardFooter>
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>

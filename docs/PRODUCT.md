@@ -626,7 +626,10 @@ What each section shows and what an admin can do there:
   as saved when it opens (`setup_load`), changes only that section's fields, and saves the whole step through setup's
   own save and database rules (`setup_save_receptionist`, `setup_save_operations`; `web/src/wizard/stepSaves.js` builds
   the same body for both). Save changes waits for a change; the steps' own checks run first ("Nothing was saved"), on that
-  section's own fields only, so a value another section owns never blocks it; a refusal or a lost answer says so and
+  section's own fields only, so a value another section owns never blocks it (About and hours also refuses an empty
+  required service area, as setup does). The save reads the step again first and puts only this section's fields on it,
+  so a change another admin saved meanwhile to another section is kept; a failed read saves nothing and says so. After
+  a save whose live update wasn't confirmed, that section opens with Save changes on, so it can be saved again; a refusal or a lost answer says so and
   keeps the changes. Back or Cancel with unsaved changes asks first ("Discard your changes?"). A day switched off and on
   again keeps its times and its later opening after a break. Back on the tab focus goes to the saved line, or to the
   Edit button that opened the form. Back on the tab it says "<Section> saved. The next call uses

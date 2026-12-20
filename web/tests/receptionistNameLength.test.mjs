@@ -18,6 +18,6 @@ test("a receptionist name over 80 characters is refused, never cut short", () =>
   assert.match(read("../src/wizard/stepSaves.js"), /String\(r\.name \?\? ""\)\.trim\(\)\.length > 80\) return "Give the AI receptionist a name of up to 80 characters\.";/);
   // the live edit screen checks its section's own fields with the same check (business/liveEdit.js sectionProblem, whose
   // identity case is tested in liveEdit.test.mjs)
-  assert.match(read("../src/business/LiveSectionEdit.jsx"), /sectionProblem\(section, draft\)/);
+  assert.match(read("../src/business/LiveSectionEdit.jsx"), /sectionProblem\(section, draft, loaded\.config\)/);
   assert.match(read("../src/business/liveEdit.js"), /return receptionistProblem\(\{ name: "", faqs: \[\], escalation: \{ transferTo: \{ phone: "" \} \}, \.\.\.own \}\);/);
 });

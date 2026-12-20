@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { LIVE_SECTIONS, liveEditOpen, savedWords, sectionChanged, sectionProblem, toggleDay } from "../src/business/liveEdit.js";
+import { LIVE_SECTIONS, liveEditOpen, savedWords, sectionChanged, sectionProblem, toggleDay, withSection } from "../src/business/liveEdit.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
@@ -47,8 +47,8 @@ test("the form reads what is saved now, and saves through setup's own saves and 
   const form = src("business/LiveSectionEdit.jsx");
   assert.match(form, /callOwnerFunction\("setup_load", \{ businessId \}\)/);
   assert.match(form, /callOwnerFunction\(`setup_save_\$\{part\.step\}`, body\)/);
-  assert.match(form, /receptionistBody\(businessId, draft, loaded\.setup\.receptionist\.voiceId\)/);
-  assert.match(form, /operationsBody\(businessId, draft, loaded\.config\)/);
+  assert.match(form, /receptionistBody\(businessId, now, latest\.receptionist\.voiceId\)/);
+  assert.match(form, /operationsBody\(businessId, now, loaded\.config\)/);
   // hours and services never save without the industry's own questions (they would drop its details)
   assert.match(form, /if \(part\.step === "operations" && !slug\) throw/);
   assert.match(form, /saveProblem\(friendlyError\(err\), \{ unconfirmed: !refusedAnswer\(err\) \}\)/);
@@ -84,7 +84,7 @@ test("a section's save is checked only on its own fields", () => {
   assert.match(sectionProblem("rules", draft), /^Transfer phone number: /);
   assert.match(sectionProblem("identity", { ...draft, name: "x".repeat(81) }), /up to 80 characters/);
   assert.equal(sectionProblem("services", draft), "");
-  assert.match(src("business/LiveSectionEdit.jsx"), /const check = sectionProblem\(section, draft\);/);
+  assert.match(src("business/LiveSectionEdit.jsx"), /const check = sectionProblem\(section, draft, loaded\.config\);/);
 });
 
 // CodeAnt on #857: Back and Cancel ask before unsaved changes are thrown away
@@ -103,4 +103,38 @@ test("closing the form puts focus back where the person was", () => {
   assert.match(tab, /savedRef\.current\?\.focus\(\{ preventScroll: true \}\)/);
   assert.match(tab, /querySelector\(`\[data-live-edit="\$\{opened\.current\}"\]`\)\?\.focus\(\)/);
   assert.match(tab, /<div ref=\{savedRef\} tabIndex=\{-1\}/);
+});
+
+// CodeAnt on #857: clearing a required service area in About and hours is refused, as setup refuses it; another
+// required detail this form doesn't show never blocks it
+test("About and hours refuses an empty required area, and only that detail", () => {
+  const hours = { mon: { closed: false, open: "09:00", close: "17:00" }, tue: { closed: true }, wed: { closed: true }, thu: { closed: true }, fri: { closed: true }, sat: { closed: true }, sun: { closed: true } };
+  const config = { details: [{ key: "service_area", label: "Service area", required: true }, { key: "license", label: "License number", required: true }] };
+  assert.equal(sectionProblem("about", { hours, details: { service_area: " " } }, config), "Fill in: Service area.");
+  assert.equal(sectionProblem("about", { hours, details: { service_area: "Austin" } }, config), "");
+  assert.equal(sectionProblem("about", { hours, details: { service_area: "" } }, { details: [{ key: "service_area", label: "Service area", required: false }] }), "");
+  assert.match(src("business/LiveSectionEdit.jsx"), /const check = sectionProblem\(section, draft, loaded\.config\);/);
+});
+
+// CodeAnt on #857: the save re-reads the step and sends this section's fields on top of what is saved now, so a change
+// another admin saved meanwhile to another section of the same step is kept
+test("the save puts only this section's fields on the step as saved now", () => {
+  const fresh = { name: "Bea", greeting: "Hello", personality: "calm", instructions: "", faqs: [{ question: "New", answer: "Yes" }], policies: { refunds: "No" } };
+  const draft = { name: "Ava", greeting: "Hi", personality: "friendly", instructions: "x", faqs: [], policies: { refunds: "Old" } };
+  assert.deepEqual(withSection("policies", fresh, draft), { ...fresh, policies: { refunds: "Old" } });
+  assert.deepEqual(withSection("identity", fresh, draft), { ...fresh, name: "Ava", greeting: "Hi", personality: "friendly", instructions: "x" });
+  const form = src("business/LiveSectionEdit.jsx");
+  assert.match(form, /latest = fromServer\(await callOwnerFunction\("setup_load", \{ businessId \}\), loaded\.industries\);/);
+  assert.match(form, /const now = withSection\(section, latest\[part\.step\], draft\);/);
+  assert.match(form, /couldn't be read, so nothing was saved\./);
+  assert.match(form, /receptionistBody\(businessId, now, latest\.receptionist\.voiceId\)/);
+});
+
+// CodeAnt on #857: after a save whose live update wasn't confirmed, the words say to save it again, so the same section
+// opens with Save changes on even without a change
+test("after an unconfirmed live update the section can be saved again unchanged", () => {
+  const tab = src("business/ReceptionistTab.jsx");
+  assert.match(tab, /setResave\(Boolean\(saved\?\.warn && saved\.section === section\)\)/);
+  assert.match(tab, /<LiveSectionEdit section=\{editing\} resave=\{resave\}/);
+  assert.match(src("business/LiveSectionEdit.jsx"), /disabled=\{!draft \|\| saving \|\| !\(changed \|\| resave\)\}/);
 });

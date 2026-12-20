@@ -1,7 +1,7 @@
 // A live business's own edit screens on its AI receptionist tab (business/LiveSectionEdit.jsx; owner, 16 Dec 2026,
 // layout B). Which setup step each section saves through, which of the step's fields it changes, and the words after a
 // save. Pure, tested in tests/liveEdit.test.mjs.
-import { hoursProblem, receptionistProblem } from "../wizard/stepSaves.js";
+import { areaDetail, hoursProblem, receptionistProblem } from "../wizard/stepSaves.js";
 
 export const LIVE_SECTIONS = {
   identity: { step: "receptionist", title: "Identity and voice", description: "How the AI receptionist introduces itself.", fields: ["name", "greeting", "personality", "instructions"] },
@@ -46,10 +46,22 @@ export function toggleDay(h, on) {
 
 // The check before a save, on this section's own fields only: a saved value another section owns (a transfer number, an
 // unanswered FAQ) is changed in its own form and can't block this one (CodeAnt on #857). Setup's own checks and words.
-export function sectionProblem(section, draft) {
+// About and hours also refuses an empty required area, the one industry detail it shows (setup's missingDetails rule).
+export function sectionProblem(section, draft, config = null) {
   const part = LIVE_SECTIONS[section];
-  if (section === "about") return hoursProblem(draft.hours);
+  if (section === "about") {
+    const hours = hoursProblem(draft.hours);
+    if (hours) return hours;
+    const area = areaDetail(config);
+    return area?.required && String(draft.details?.[area.key] ?? "").trim() === "" ? `Fill in: ${area.label}.` : "";
+  }
   if (part?.step !== "receptionist") return "";
   const own = Object.fromEntries(part.fields.map((f) => [f, draft[f]]));
   return receptionistProblem({ name: "", faqs: [], escalation: { transferTo: { phone: "" } }, ...own });
+}
+
+// The step to save: as saved now (read again just before the save), with only this section's fields from the form, so a
+// change saved meanwhile to another section of the same step is kept (CodeAnt on #857)
+export function withSection(section, fresh, draft) {
+  return { ...fresh, ...Object.fromEntries(LIVE_SECTIONS[section].fields.map((f) => [f, draft[f]])) };
 }

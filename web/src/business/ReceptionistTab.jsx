@@ -31,7 +31,10 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
   // it goes live, Edit in setup opens that setup step as before
   const liveEdits = liveEditOpen({ live: !before, canManage, isCancelled, setupDone, suspended: Boolean(b?.suspended_at) });
   const [editing, setEditing] = useState(null);
-  const [saved, setSaved] = useState(null);   // { text, warn } after a save here
+  const [saved, setSaved] = useState(null);   // { text, warn, section } after a save here
+  // after a save whose live update wasn't confirmed, the words say to save it again: that section opens with Save on
+  // even without a change (CodeAnt on #857)
+  const [resave, setResave] = useState(false);
   const savedRef = useRef(null);
   // back from the form, focus goes to the saved line (scrolled into view), or back to the Edit button that opened it
   // (CodeAnt on #857: focus was left at the top of the page)
@@ -45,7 +48,7 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
     opened.current = null;
   }, [saved, editing]);
   const editButton = (section, step) => (liveEdits
-    ? <Button type="button" variant="outline" size="sm" data-live-edit={section} aria-label={`Edit ${section === "services" ? term("services") : LIVE_SECTIONS[section].title}`} onClick={() => { setSaved(null); opened.current = section; setEditing(section); }}>Edit</Button>
+    ? <Button type="button" variant="outline" size="sm" data-live-edit={section} aria-label={`Edit ${section === "services" ? term("services") : LIVE_SECTIONS[section].title}`} onClick={() => { setResave(Boolean(saved?.warn && saved.section === section)); setSaved(null); opened.current = section; setEditing(section); }}>Edit</Button>
     : edit(step, "Edit in setup", true));
   const services = term("services");
   const faqs = kb.faqs ?? [];
@@ -64,8 +67,8 @@ export default function ReceptionistTab({ data, b, r, kb, esc, voice, term, busi
   ];
   if (editing) {
     return (
-      <LiveSectionEdit section={editing} businessId={businessId} term={term} onClose={() => setEditing(null)}
-        onSaved={({ section, liveSyncWarning }) => { setSaved({ text: savedWords(section, liveSyncWarning, term), warn: liveSyncWarning }); setEditing(null); load?.(); }} />
+      <LiveSectionEdit section={editing} resave={resave} businessId={businessId} term={term} onClose={() => setEditing(null)}
+        onSaved={({ section, liveSyncWarning }) => { setSaved({ text: savedWords(section, liveSyncWarning, term), warn: liveSyncWarning, section }); setEditing(null); load?.(); }} />
     );
   }
   return (
