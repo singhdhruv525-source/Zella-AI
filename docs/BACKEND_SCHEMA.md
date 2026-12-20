@@ -15,12 +15,12 @@ It reads the catalog only, never rows.
 
 | What | Count |
 |---|---|
-| Tables (schema `public`) | 312 |
-| Tables with row security on | 312 of 312 |
+| Tables (schema `public`) | 314 |
+| Tables with row security on | 314 of 314 |
 | Row security policies | 514 |
-| Columns | 3451 |
+| Columns | 3464 |
 | Views | 3 |
-| Functions | 1963 (1765 security definer, 17 callable by `anon`) |
+| Functions | 1972 (1774 security definer, 17 callable by `anon`) |
 
 Rules every table follows:
 
@@ -72,7 +72,7 @@ Each is a database job; most stay off until the owner approves going live (see `
 - [Scheduling](#scheduling): `appointments`, `appointment_confirmation_codes`, `appointment_reminders`, `appointment_reschedule_links`, `blocked_times`, `resources`, `resource_needs`, `recurring_plans`, `recurring_visits`, `job_dispatch`, `waitlist_entries`, `waitlist_offer_links`, `calendar_connections`, `business_email_senders`, `business_email_mailbox_links`, `business_email_domain_removals`, `calendar_sync_queue`, `restaurant_tables`, `table_combinations`, `table_states`, `table_blocks`, `table_events`
 - [Messages and conversations](#messages-and-conversations): `texting_registrations`, `texting_registration_details`, `irs_ein_prefixes`, `business_messaging_profiles`, `sms_range_counters`, `sms_range_holds`, `business_texting_pauses`, `business_document_links`, `business_documents`, `business_purge_notices`, `conversations`, `conversation_messages`, `conversation_notes`, `message_templates`, `message_drafts`, `inbound_sms_routes`, `sms_messages`, `zella_sms_stop_line_days`, `email_messages`, `platform_emails`, `email_events`, `email_unsubscribe_tokens`, `followup_tasks`, `automation_channel_reviews`, `meta_connections`, `meta_contacts`, `meta_events`, `meta_outbox`, `meta_templates`, `social_flows`, `live_notices`
 - [Spam and abuse](#spam-and-abuse): `spam_settings`, `spam_incidents`, `spam_incident_events`, `spam_list_entries`
-- [Automations and background work](#automations-and-background-work): `automations`, `automation_runs`, `automation_events`, `automation_dead_letters`, `workflow_executions`, `n8n_dispatch_state`, `scheduled_job_intents`, `integrations`, `integration_secrets`, `provider_health`
+- [Automations and background work](#automations-and-background-work): `automations`, `automation_runs`, `automation_events`, `automation_dead_letters`, `workflow_executions`, `n8n_dispatch_state`, `scheduled_job_intents`, `integrations`, `integration_secrets`, `provider_health`, `provider_bills`, `provider_budgets`
 - [Locations (sql/zella_location*.sql)](#locations-sqlzella_locationsql): `locations`, `location_settings`, `member_locations`, `staff_locations`, `resource_reservations`, `business_book_anyway`, `book_anyway_uses`, `location_requests`, `location_number_holds`, `location_extra_periods`, `location_go_live_checks`, `location_test_calls`, `location_number_choices`, `location_close_moves`
 - [Offers, reviews and growth](#offers-reviews-and-growth): `offers`, `offer_rules`, `offer_redemptions`, `offer_events`, `offer_job_runs`, `cross_sell_rules`, `review_sources`, `reviews`
 - [Billing and usage](#billing-and-usage): `billing_extra_lines`, `billing_next_bill_previews`, `payment_stop_events`, `plans`, `business_plans`, `billing_pack_catalog`, `pricing_catalog_versions`, `pricing_plans`, `pricing_plan_limits`, `pricing_addons`, `pricing_addon_plans`, `pricing_overage`, `pricing_automation_packs`, `pricing_automation_pack_plans`, `pricing_automations`, `business_plan_discounts`, `business_plan_discount_receipts`, `billing_discount_policy`, `discount_approvals`, `custom_plan_requests`, `business_addons`, `business_addon_requests`, `business_addon_notices`, `price_change_notices`, `billing_periods`, `allowance_buckets`, `pack_purchases`, `usage_charges`, `auto_reload_settings`, `subscriptions`, `payments`, `billing_events`, `billing_stripe_links`, `billing_outbox`, `payment_stop_tables`, `billing_quarantine`, `billing_invoices`, `ledger_operation_keys`, `billing_owner_requests`, `billing_payment_consents`, `billing_checkout_addons`, `billing_checkout_holds`, `auto_reload_cap_overrides`, `billing_checkouts`, `billing_refunds`, `billing_disputes`, `billing_email_intents`, `billing_reconcile_runs`, `billing_plan_changes`, `plan_change_verifications`, `money_ledger`, `usage_records`, `usage_thresholds`, `usage_threshold_events`, `usage_processing_issues`, `voice_pricing`
@@ -4931,6 +4931,40 @@ Latest health check per provider.
 - Primary key: `provider`.
 - Row security: on; policies: zella_mfa_required (all).
 
+### `provider_bills`
+
+The monthly bill a Zella Voice owner typed in for an outside service whose cost Zella Voice doesn't track, one per service and month (server only; set and read by the two owners, audited).
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `provider` | text | yes |  |
+| `month` | date | yes |  |
+| `amount_cents` | bigint | yes |  |
+| `currency` | text | yes | 'USD' |
+| `note` | text |  |  |
+| `set_by` | uuid |  |  |
+| `set_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id`.
+- Unique: `(provider, month)`.
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+
+### `provider_budgets`
+
+The monthly budget a Zella Voice owner set for an outside service, one per service; a platform alert warns at 80% and 100% of it (server only; set and read by the two Zella Voice owners through zella_provider_budget_set and zella_provider_budgets, sql/zella_provider_budgets.sql).
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `provider` | text | yes |  |
+| `monthly_cents` | bigint | yes |  |
+| `currency` | text | yes | 'USD' |
+| `set_by` | uuid |  |  |
+| `set_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `provider`.
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+
 ## Locations (sql/zella_location*.sql)
 
 ### `locations`
@@ -9204,12 +9238,18 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_process_call_usage(p_call_id uuid, p_source text, p_event_id text)` | jsonb | yes | server only |
 | `zella_process_cancellations()` | integer | yes | server only |
 
-### `zella_provider_*` (11)
+### `zella_provider_*` (18)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
+| `zella_provider_bill_set(p_actor uuid, p_provider text, p_month date, p_amount_cents bigint, p_currency text, p_note text)` | jsonb | yes | server only |
+| `zella_provider_bills(p_actor uuid, p_month date)` | jsonb | yes | server only |
+| `zella_provider_budget_check()` | jsonb | yes | server only |
+| `zella_provider_budget_set(p_actor uuid, p_provider text, p_monthly_cents bigint, p_currency text)` | jsonb | yes | server only |
+| `zella_provider_budgets(p_actor uuid)` | jsonb | yes | server only |
 | `zella_provider_charge_payment(p_charge_id uuid, p_kind text, p_amount_minor bigint, p_provider_ref text)` | jsonb | yes | server only |
 | `zella_provider_checks_live()` | boolean | yes | server only |
+| `zella_provider_cost_history(p_actor uuid, p_months integer)` | jsonb | yes | server only |
 | `zella_provider_deletion_assistant_check(p_id uuid, p_claim bigint, p_meta_business text)` | text | yes | server only |
 | `zella_provider_deletion_dispatch(p_id uuid, p_claim bigint)` | text | yes | server only |
 | `zella_provider_deletion_hold_trg()` | trigger | yes | server only |
@@ -9217,6 +9257,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_provider_deletion_result(p_id uuid, p_outcome text, p_error text, p_claim bigint)` | text | yes | server only |
 | `zella_provider_deletion_retry(p_actor uuid, p_id uuid, p_reason text)` | text | yes | server only |
 | `zella_provider_deletions_claim(p_limit integer)` | jsonb | yes | server only |
+| `zella_provider_month_spend(p_month date)` | jsonb | yes | server only |
 | `zella_provider_rate_add(p_actor uuid, p_provider text, p_unit_cost numeric, p_increment integer, p_effective_from timestamp with time zone, p_note text, p_currency text)` | jsonb | yes | server only |
 | `zella_provider_rates(p_actor uuid)` | jsonb | yes | server only |
 
@@ -9987,7 +10028,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (234)
+### Smaller groups and older helpers (236)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -10199,6 +10240,8 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_suspend_business(p_business_id uuid, p_reason text)` | void | yes | server only |
 | `zella_take_ticket_notes(p_ticket uuid, p_metadata jsonb)` | jsonb | yes | server only |
 | `zella_template_unfilled(p_text text)` | text[] |  | server only |
+| `zella_test_line_get(p_actor uuid)` | jsonb | yes | server only |
+| `zella_test_line_record(p_actor uuid, p_e164 text, p_vapi_phone_number_id text, p_credential_id text)` | jsonb | yes | server only |
 | `zella_text_item_finish(p_business_id uuid, p_meta jsonb, p_hold boolean, p_reason text)` | text | yes | server only |
 | `zella_text_sender(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_today_operations(p_business_id uuid)` | jsonb | yes | signed in |
