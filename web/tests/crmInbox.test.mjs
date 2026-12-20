@@ -103,7 +103,8 @@ test("an assignee missing from the loaded team list reads Team member, true whet
 });
 
 test("a mark read that lands after switching away still refreshes the list (a read only), but its error shows only while open", () => {
-  assert.match(src, /let live = true;\n\s+if \(isUnread\(c\)\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(/);
+  // never while the failed payment stop is enforced (CodeAnt on #888): the database refuses the write
+  assert.match(src, /let live = true;\n\s+\/\/[^\n]*\n\s+if \(isUnread\(c\) && !stopped\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(/);
   assert.match(src, /\} else if \(live\) onChanged\(\); else onListChanged\(\); \}\)\.catch\(\(\) => \{ if \(live\) setError\([^\n]*\); \}\);\n\s+return \(\) => \{ live = false; \};/);
 });
 

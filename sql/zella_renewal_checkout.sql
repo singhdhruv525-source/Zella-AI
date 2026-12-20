@@ -18,8 +18,10 @@
 --      checked again by the server: the window is open, the plan and interval are offered, prices come from the
 --      catalogue or the agreed Custom plan (never from the browser), the agreement words are rebuilt here
 --      (zella_billing_consent_text 'plan', automatic payment off: no renewal promise) and must match the sha256. Records
---      the checkout (the same key answers the same checkout) and queues ONE Stripe PaymentIntent through the billing
---      outbox (kind renewal_payment, key renewal:<checkout>), the existing server path: never from the browser.
+--      the checkout (the same key answers the same checkout, also when two calls race; a checkout left waiting for the
+--      same plan, interval and amount is answered again, its period brought up to now, so the owner is never locked out;
+--      CodeAnt on #894) and queues ONE Stripe PaymentIntent through the billing outbox (kind renewal_payment, key
+--      renewal:<checkout>), the existing server path: never from the browser.
 --   4. Part 1 limits (each refused, nothing recorded): another plan or interval than the current one
 --      (PLAN_CHANGE_SEPARATE: the plan change path first), and add-ons (ADDONS_NOT_YET). A different plan needs the
 --      Stripe subscription's price changed at the renewal moment, and an add-on needs its grant; both are part 2.
@@ -112,7 +114,8 @@ create table if not exists public.renewal_checkouts (
   paid_at timestamptz,
   unique (business_id, idempotency_key)
 );
--- at most one checkout waiting per subscription: a second start while one waits answers that one (key) or is refused
+-- at most one checkout waiting per subscription: a second start while one waits answers that one (by key, or the same
+-- plan, interval and amount) or is refused
 create unique index if not exists renewal_checkouts_one_pending on public.renewal_checkouts (subscription_id) where status = 'pending';
 create index if not exists renewal_checkouts_business_idx on public.renewal_checkouts (business_id, created_at desc);
 alter table public.renewal_checkouts enable row level security;
@@ -242,6 +245,10 @@ begin
   perform public.zella_onboarding_authorize(p_business_id, true, true);
   if p_idempotency_key is null or p_idempotency_key !~ '^[A-Za-z0-9_-]{8,100}$' then raise exception 'INVALID_INPUT'; end if;
   if p_interval is null or p_interval not in ('monthly', 'yearly') or p_tier is null or p_tier not in ('core', 'nova', 'apex', 'custom') then raise exception 'INVALID_INPUT'; end if;
+  -- one start at a time per business, taken before the key is looked up: a second call with the same key waits for the
+  -- first and then finds its checkout, never CHECKOUT_WAITING (CodeAnt on #894; read committed, so the lookup after the
+  -- lock sees what the first committed)
+  select * into s from public.subscriptions where business_id = p_business_id for update;
   -- the same key: the same checkout, or a conflict when anything differs (a retry never starts a second payment)
   select * into r from public.renewal_checkouts where business_id = p_business_id and idempotency_key = p_idempotency_key;
   if r.id is not null then
@@ -251,7 +258,6 @@ begin
   if not public.zella_payments_live() then raise exception 'PAYMENTS_NOT_LIVE'; end if;
   if coalesce(jsonb_array_length(case when jsonb_typeof(p_addons) = 'array' then p_addons end), 0) > 0 then raise exception 'ADDONS_NOT_YET'; end if;
   if p_addons is not null and jsonb_typeof(p_addons) <> 'array' then raise exception 'INVALID_INPUT'; end if;
-  select * into s from public.subscriptions where business_id = p_business_id for update;   -- one start at a time per business
   w := public.zella_renewal_window(p_business_id);
   if not coalesce((w ->> 'open')::boolean, false) then raise exception 'CHECKOUT_CLOSED'; end if;
   if w ? 'pay_invoice' then raise exception 'PAY_INVOICE'; end if;   -- the open invoice's own Pay now is the way back
@@ -265,9 +271,19 @@ begin
   perform public.zella_billing_consent_check(v_text, p_consent_hash);
   v_cus := public.zella_stripe_customer(p_business_id);
   if v_cus is null then raise exception 'NOT_PAYABLE'; end if;
-  if exists (select 1 from public.renewal_checkouts x where x.subscription_id = s.id and x.status = 'pending') then raise exception 'CHECKOUT_WAITING'; end if;
   v_start := coalesce((w ->> 'period_start')::timestamptz, now());
   v_end := v_start + case p_interval when 'yearly' then interval '1 year' else interval '1 month' end;
+  -- a checkout already waiting (its PaymentIntent not paid yet, e.g. the owner left the page): the same plan, interval
+  -- and amount answer it, so it can still be paid and the owner is never locked out, and never a second payment
+  -- (CodeAnt on #894). Its kind and period are brought up to now (a resume's period starts when it is paid for, so the
+  -- owner gets the whole period); its PaymentIntent and amount stay. One for another amount (the price changed since)
+  -- is never replaced blind: CHECKOUT_WAITING
+  select * into r from public.renewal_checkouts x where x.subscription_id = s.id and x.status = 'pending' for update;
+  if r.id is not null then
+    if r.tier <> p_tier or r.billing_interval <> p_interval or r.amount_minor <> v_amount then raise exception 'CHECKOUT_WAITING'; end if;
+    update public.renewal_checkouts set kind = w ->> 'kind', period_start = v_start, period_end = v_end where id = r.id returning * into r;
+    return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'period_start', r.period_start, 'period_end', r.period_end);
+  end if;
   c := public.zella_renewal_custom_plan(p_business_id);
   insert into public.renewal_checkouts (business_id, subscription_id, kind, tier, billing_interval, catalog_version, business_plan_id, amount_minor,
       period_start, period_end, idempotency_key, consent_sha256, created_by)
@@ -312,9 +328,10 @@ declare r public.renewal_checkouts; s public.subscriptions; v_amount bigint := (
 begin
   select * into r from public.renewal_checkouts where id = l.local_id for update;
   if r.id is null or r.business_id <> l.business_id then raise exception 'BINDING: no renewal checkout for this payment'; end if;
-  if o ->> 'status' <> 'succeeded' then raise exception 'BINDING: payment is not succeeded'; end if;
+  -- "is distinct from": a missing field fails closed, never NULL past the check (CodeAnt on #894)
+  if o ->> 'status' is distinct from 'succeeded' then raise exception 'BINDING: payment is not succeeded'; end if;
   v_cus := public.zella_stripe_customer(r.business_id);
-  if lower(o ->> 'currency') <> 'usd' or v_amount <> r.amount_minor or v_amount <> l.expected_amount_minor then
+  if lower(o ->> 'currency') is distinct from 'usd' or v_amount is distinct from r.amount_minor or v_amount is distinct from l.expected_amount_minor then
     raise exception 'BINDING: paid % but the renewal costs %', v_amount, r.amount_minor;
   end if;
   if o ->> 'customer' is distinct from v_cus then raise exception 'BINDING: customer is not this business''s'; end if;
@@ -334,7 +351,8 @@ begin
   values (r.business_id, s.id, public.zella_minor_to_amount(v_amount, 'usd'), v_amount, 'usd', 'succeeded', 'stripe', o ->> 'id', now(),
           jsonb_build_object('kind', 'renewal', 'checkout_id', r.id, 'bound', true))
   on conflict (provider, external_payment_id) where external_payment_id is not null do nothing;
-  -- prepaid: cash in, held for the period paid for (the renewal invoice settled from the credit posts no cash again)
+  -- prepaid: cash in, held for the period paid for. The renewal invoice Stripe settles from the credit below must post no
+  -- cash again: the invoice.paid handler's check for a credit settled invoice is part 2 (not in this file; CodeAnt on #894)
   perform public.zella_ledger_post(r.business_id, 'payment:' || (o ->> 'id'), jsonb_build_array(jsonb_build_object('account', 'cash', 'amount', v_amount),
     jsonb_build_object('account', 'revenue', 'amount', -v_amount)));
   -- the same amount as a credit on the Stripe customer's balance: the invoice Stripe issues for this period is settled

@@ -64,6 +64,8 @@ export function DispatchPage({ workspace, refreshKey, onNotice, onOpenPerson }) 
   const [checklist, setChecklist] = useState(null);
   const [returning, setReturning] = useState(null);
   const b = board.data;
+  const stopped = useStopped();   // the failed payment stop: no job can be assigned or changed (R12b; CodeAnt on #888)
+  const canWork = Boolean(b?.can_work) && !stopped;
   const techName = Object.fromEntries((b?.technicians ?? []).map((t) => [t.id, t.name]));
   const unassigned = (b?.jobs ?? []).filter((j) => !j.staff_id);
   const columns = (b?.technicians ?? []).map((t) => ({ ...t, jobs: (b?.jobs ?? []).filter((j) => j.staff_id === t.id || (j.crew ?? []).includes(t.id)) }));
@@ -90,7 +92,7 @@ export function DispatchPage({ workspace, refreshKey, onNotice, onOpenPerson }) 
         {progress.total > 0 && <p className="ba-muted ba-small">Checklist: {progress.text}</p>}
         {j.return_of && <p className="ba-muted ba-small">Return visit for an earlier job.</p>}
         {j.note && <p className="ba-small">{j.note}</p>}
-        {b.can_work && isLead && (
+        {canWork && isLead && (
           <div className="ba-people-actions">
             {["unassigned", "assigned"].includes(j.status) && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => setAssigning(j)}>{j.staff_id ? "Reassign" : "Assign"}</button>}
             {j.staff_id && nextSteps(j.status).map(([to, words]) => (
@@ -121,7 +123,7 @@ export function DispatchPage({ workspace, refreshKey, onNotice, onOpenPerson }) 
         {b && (
           <div data-dispatch="ready">
             <h2 className="ba-h3">{dayLabel(day)}</h2>
-            {!b.can_work && <p className="ba-muted">You can view the board. Changes need a staff member or above.</p>}
+            {!canWork && <p className="ba-muted">{stopped ? PAYMENT_STOP_READ_ONLY : "You can view the board. Changes need a staff member or above."}</p>}
             {!b.technicians.length && <Empty title="No technicians yet" icon="engineering">Add the people jobs are assigned to in Settings &gt; Team.</Empty>}
             <section className="ba-panel" aria-label="Unassigned jobs">
               <div className="ba-panel-body">

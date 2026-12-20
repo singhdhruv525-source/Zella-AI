@@ -46,3 +46,14 @@ test("the stop read turned off: the plain state", async () => {
   const hook = readFileSync(new URL("../src/usePaymentStop.js", import.meta.url), "utf8");
   assert.match(hook, /if \(!enabled\) return PAYMENT_STOP_READ_OFF;/);
 });
+
+// Owner, 20 Dec 2026: "Test your AI receptionist" is hidden while the business is stopped for payment
+test("the test call button is hidden while the business is stopped for payment", async () => {
+  const { readFileSync } = await import("node:fs");
+  const side = readFileSync(new URL("../src/navigation/Sidebar.jsx", import.meta.url), "utf8");
+  assert.match(side, /export function ReceptionistCard\(\{ workspace, agent, term, onTest, stopped = false \}\)/);
+  assert.match(side, /\{!stopped && <button type="button" className="ba-btn block" onClick=\{onTest\}>/);
+  const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
+  assert.equal((app.match(/<ReceptionistCard [^>]*stopped=\{stopped\}/g) ?? []).length, 2, "both sidebars pass it");
+  assert.match(app, /modal === "test-voice" && !stopped && <TestVoiceModal/);
+});

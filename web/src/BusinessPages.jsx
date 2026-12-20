@@ -736,6 +736,7 @@ export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
 export function ReceptionistPage({ workspace, paymentStop = null, onNotice, onReload }) {
   const tz = workspace.timezone;
   const agent = receptionistState(workspace, paymentStop);
+  const stopped = useStopped();   // the failed payment stop: drafts, publishing and rollback can't be saved (R12b; CodeAnt on #888)
   const { data, error, loading, reload } = useLoad(async () => {
     const week = dayRange(tz, -6).start.toISOString();
     const [agents, calls] = await Promise.all([
@@ -789,7 +790,7 @@ export function ReceptionistPage({ workspace, paymentStop = null, onNotice, onRe
           )}
         </section>
       </div>
-      <ReceptionistEditor workspace={workspace} agent={primary} onNotice={onNotice} />
+      {stopped ? <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p> : <ReceptionistEditor workspace={workspace} agent={primary} onNotice={onNotice} />}
     </>
   );
 }

@@ -59,8 +59,12 @@ end $$;
 drop function if exists public.zella_payment_stop_notify_due(integer);
 drop index if exists public.subscriptions_payment_stop_idx;
 do $$ begin
-  if to_regclass('public.payment_stop_notices') is not null and not exists (select 1 from public.payment_stop_notices) then
-    drop table public.payment_stop_notices;
+  -- nested: the statement naming the table is planned only when the table exists, so a second run after the empty
+  -- record was dropped changes nothing (the release rehearsal on #894)
+  if to_regclass('public.payment_stop_notices') is not null then
+    if not exists (select 1 from public.payment_stop_notices) then
+      drop table public.payment_stop_notices;
+    end if;
   end if;
 end $$;
 commit;
