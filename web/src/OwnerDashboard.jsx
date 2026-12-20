@@ -22,6 +22,7 @@ import SettingsPage from "./SettingsPage";
 import AiPhonePage from "./admin/aiphone/AiPhonePage";
 import { legacyTarget } from "./admin/aiPhone.js";
 import MessagingPage from "./admin/MessagingPage";
+import ProvidersPage from "./admin/ProvidersPage";
 import AutomationsPage from "./admin/AutomationsPage";
 import ModulesPage from "./ModulesPage";
 import OffersPage from "./OffersPage";
@@ -65,6 +66,8 @@ const NAVIGATION = [
   // /ai-phone/<view>, and /ai-phone/numbers/<id> or /ai-phone/calls/<id> for one item; /agents and /voice/* redirect.
   { label: "AI and phone", icon: "smart_toy", path: "/ai-phone", tabs: true, group: "AI & communications", perm: "businesses.view" },
   { label: "Messaging", icon: "forum", path: "/messaging", tabs: true, group: "AI & communications", perm: "businesses.view" },
+  // Providers (owner, 14 Dec 2026: its own sidebar item, not under Settings): /providers and /providers/<service>
+  { label: "Providers", icon: "hub", path: "/providers", tabs: true, group: "AI & communications", perm: "businesses.view" },
   { label: "Platform operations", icon: "monitor_heart", path: "/operations", group: "Operations", perm: "businesses.view" },
   { label: "Automations", icon: "bolt", path: "/automations", tabs: true, group: "Operations", perm: "businesses.view" },
   { label: "Integrations", icon: "hub", path: "/integrations", group: "Operations", perm: "businesses.view" },
@@ -625,6 +628,8 @@ export default function OwnerDashboard({ onSignOut }) {
             <AiPhonePage me={me} sub={sub} itemId={itemId} onOpenBusiness={setDetailId} />
           ) : activePage === "Messaging" ? (
             <MessagingPage me={me} sub={sub} onOpenBusiness={setDetailId} />
+          ) : activePage === "Providers" ? (
+            <ProvidersPage sub={sub} me={me} />
           ) : activePage === "Automations" ? (
             <AutomationsPage me={me} sub={sub} onOpenBusiness={setDetailId} />
           ) : activePage === "Settings" ? (
