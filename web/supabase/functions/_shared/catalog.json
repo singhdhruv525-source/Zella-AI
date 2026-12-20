@@ -468,6 +468,9 @@
     "support.contacts_revealed": "Revealed contact details",
     "table_combinations_changed": "Changed table combinations",
     "tables_changed": "Changed tables",
+    "telephony.messaging_numbers_attached": "A business's numbers were put on its messaging profile",
+    "telephony.messaging_profile_failed": "A business's messaging profile could not be made",
+    "telephony.messaging_profile_ready": "A business's messaging profile was made",
     "telephony.number_assigned": "Assigned phone number",
     "telephony.number_move_approved": "Approved moving a number to another business",
     "telephony.number_move_cancelled": "Canceled moving a number",
@@ -519,6 +522,7 @@
     "platform.alert_",
     "privileged_",
     "spam.incident_",
+    "telephony.messaging_profile_",
     "telephony.number_order_",
     "workflow_"
   ],

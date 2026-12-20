@@ -1,9 +1,11 @@
 ## The admin Scheduler health view after the business clock copying slip (owner, 15 Dec 2026)
 
-Not run. Each step needs the owner's approval of that exact step (`NN-4`, `DEC-1`). Deploy batch 1 is applied (15 Dec 2026);
+**Applied 15 Dec 2026** (owner approved; through the Supabase connection, migration log 20261215175119; only the header
+comment above `begin;` was shortened; checked read only: md5 `d48abcf888e7fcc35e387969d1891c11`, one archive row).
+Each step needed the owner's approval of that exact step (`NN-4`, `DEC-1`). Deploy batch 1 is applied (15 Dec 2026);
 this puts back the one function change 4's apply left with a copying slip.
 Needs `sql/zella_business_clock.sql` applied (it is, migration log 20261215152054); the deploy order puts it after it
-(`docs/admin/deploy-order.d/202612151530-zella_scheduler_health_fix.txt`).
+(it was `docs/admin/deploy-order.d/202612151530-zella_scheduler_health_fix.txt`; now in `sql/MANIFEST`).
 
 `sql/zella_scheduler_health_fix.sql` changes one line of one admin read function, `zella_admin_scheduler_health()`, back
 to `zella_business_clock.sql`'s exact text. The only row written is the slipped definition it archives in
