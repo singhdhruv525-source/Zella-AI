@@ -7,6 +7,7 @@
 //   /dev/mockups/businesses      Businesses: every business, with filters
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
+//   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
+import { KitAuditEmpty, KitAuditEntry, KitAuditError, KitAuditList, KitSecCoverage, KitSecIncident, KitSecIncidents, KitSecNotSetUp, KitSecOverview, KitSecReadOnly, KitSecRules } from "./KitSecurityAudit.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
@@ -336,6 +338,17 @@ function Settings() {
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
 const PAGES = {
+  "sec-overview": { crumbs: ["Platform", "Security and abuse"], body: KitSecOverview, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-incidents": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncidents, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-incident": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncident, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-coverage": { crumbs: ["Platform", "Security and abuse"], body: KitSecCoverage, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-rules": { crumbs: ["Platform", "Security and abuse"], body: KitSecRules, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-readonly": { crumbs: ["Platform", "Security and abuse"], body: KitSecReadOnly, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-notsetup": { crumbs: ["Platform", "Security and abuse"], body: KitSecNotSetUp, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-list": { crumbs: ["Platform", "Audit logs"], body: KitAuditList, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-entry": { crumbs: ["Platform", "Audit logs"], body: KitAuditEntry, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-empty": { crumbs: ["Platform", "Audit logs"], body: KitAuditEmpty, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-error": { crumbs: ["Platform", "Audit logs"], body: KitAuditError, nav: menuToday, current: "Security", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
   "industries-v2": { crumbs: ["Platform", "Industries"], body: KitIndustriesList, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
