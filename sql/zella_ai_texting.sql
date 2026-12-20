@@ -129,7 +129,8 @@ begin
     ('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)', '5621f2af7308bd91ebba81e5052fd570', null),
     ('public.zella_sms_add_stop_line(text,text)', '87c62bc8b15e85df639ba4917bb958ab', null),
     ('public.zella_sms_has_stop_line(text,text)', '8bbcfe7e53dac3416816c28b773c14e5', null),
-    ('public.zella_sms_stop_line_key(uuid,text)', '2250885d191adc68daeb784d0546e75a', null)
+    ('public.zella_sms_stop_line_key(uuid,text)', '2250885d191adc68daeb784d0546e75a', null),
+    ('public.zella_digits(text)', '6acee139ab7b068e36e2f84013d28651', null)
   ) as expected(signature, checksum, after_checksum) loop
     -- after_checksum: for a function this file replaces, its own result (a second run); for one it only calls, the
     -- version the files queued before this one leave (zella_ai_dates, zella_plan_change_on_effect and others)
@@ -145,7 +146,7 @@ begin
     ('public.zella_setup_load_ai_texting(uuid,uuid)', 'e201af951ef477a650b3b2a08e5c04a7'),
     ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '6e0a2325654ccf24c166d84fef53eabf'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
-    ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
+    ('public.zella_ai_text_enqueue_trg()', 'ec715072a61e3a20f4dc3c0157d7d583'),
     ('public.zella_ai_text_decide(uuid)', 'a01e9ea310c72c56a66576b30b51769d'),
     ('public.zella_ai_text_handover(uuid,text,text)', '24748346cf640ba0a54495fd652ef646'),
     ('public.zella_ai_text_claim(integer)', '1150f7c8326b6bf5ec78fab16a5e5a73'),
@@ -501,6 +502,11 @@ begin
   -- STOP and the other keywords stay with zella_handle_inbound_sms_keyword, before any AI (REQ-MSG-41)
   v_word := upper(regexp_replace(trim(coalesce(new.message_body, '')), '[^A-Za-z]', '', 'g'));
   if public.zella_sms_stop_keyword(new.message_body) is not null or v_word in ('START', 'UNSTOP', 'HELP', 'INFO') then return null; end if;
+  -- YES is the opt-in word only for a number that opted out, as the keyword handler reads it; otherwise it is a reply
+  if v_word = 'YES' and exists (select 1 from public.contact_consents cc where cc.business_id = new.business_id
+       and cc.phone_digits = public.zella_digits(new.from_number) and cc.channel = 'sms' and cc.status = 'opted_out') then
+    return null;
+  end if;
   if not exists (select 1 from public.business_ai_texting s where s.business_id = new.business_id and s.enabled) then return null; end if;
   begin
     -- a number that isn't a customer yet: saved as a new lead, and the AI replies normally (owner, 16 Dec 2026, D-314)
@@ -939,7 +945,7 @@ begin
     ('public.zella_setup_load_ai_texting(uuid,uuid)', 'e201af951ef477a650b3b2a08e5c04a7'),
     ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '6e0a2325654ccf24c166d84fef53eabf'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
-    ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
+    ('public.zella_ai_text_enqueue_trg()', 'ec715072a61e3a20f4dc3c0157d7d583'),
     ('public.zella_ai_text_decide(uuid)', 'a01e9ea310c72c56a66576b30b51769d'),
     ('public.zella_ai_text_handover(uuid,text,text)', '24748346cf640ba0a54495fd652ef646'),
     ('public.zella_ai_text_claim(integer)', '1150f7c8326b6bf5ec78fab16a5e5a73'),

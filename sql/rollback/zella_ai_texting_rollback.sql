@@ -43,7 +43,7 @@ begin
     ('public.zella_setup_load_ai_texting(uuid,uuid)', 'e201af951ef477a650b3b2a08e5c04a7'),
     ('public.zella_setup_save_ai_texting(uuid,uuid,jsonb,jsonb)', '6e0a2325654ccf24c166d84fef53eabf'),
     ('public.zella_business_plans_ai_texting_trg()', '2696b546d75cc15dd50103e6754f8dbb'),
-    ('public.zella_ai_text_enqueue_trg()', '394fd4e49d6959055fb53e88aee32155'),
+    ('public.zella_ai_text_enqueue_trg()', 'ec715072a61e3a20f4dc3c0157d7d583'),
     ('public.zella_ai_text_decide(uuid)', 'a01e9ea310c72c56a66576b30b51769d'),
     ('public.zella_ai_text_handover(uuid,text,text)', '24748346cf640ba0a54495fd652ef646'),
     ('public.zella_ai_text_claim(integer)', '1150f7c8326b6bf5ec78fab16a5e5a73'),

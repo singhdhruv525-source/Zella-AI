@@ -119,6 +119,15 @@ checks() {
   t "STOP never reaches the AI" 0 "$(ITEMS $C)"
   t "STOP still opts out at once" f "$(q "select public.zella_can_contact('$C', '$CC', 'sms', 'transactional')")"
   IN $C +15555550122 "HELP"; t "HELP never reaches the AI" 0 "$(ITEMS $C)"
+  # CodeAnt on #851 (zella_ai_texting.sql:503): YES from a number that opted out is its opt-in word, as the keyword handler
+  # reads it (zella_handle_inbound_sms_keyword), so it stays on the compliance path; once opted in, "Yes" is a reply
+  IN $C +15555550122 "YES"; t "YES from a number that opted out never reaches the AI" 0 "$(ITEMS $C)"
+  t "YES still opts it back in" t "$(q "select public.zella_can_contact('$C', '$CC', 'sms', 'transactional')")"
+  # while any of its consents still says opted out (STOP opts out of marketing too), the handler reads YES as opt-in again
+  IN $C +15555550122 "Yes"; t "YES again while a consent still says opted out stays with the handler" 0 "$(ITEMS $C)"
+  # a number that never opted out: "Yes" is an answer, and the AI gets it (then the item is taken away for the rest)
+  IN $A +15555550120 "Yes"; t "Yes from a number that never opted out is a reply the AI answers" 2 "$(ITEMS $A)"
+  q "delete from public.ai_text_replies r using public.sms_messages s where s.id = r.inbound_sms_id and r.business_id = '$A' and s.message_body = 'Yes'" > /dev/null
   t "a second item for the same inbound text is refused (one reply per text)" ai_text_replies_one_per_inbound \
     "$("${P[@]}" -c "insert into public.ai_text_replies (business_id, conversation_id, inbound_sms_id, customer_id) select business_id, conversation_id, inbound_sms_id, customer_id from public.ai_text_replies where business_id = '$A' limit 1" 2>&1 | grep -o 'ai_text_replies_one_per_inbound' | head -1)"
   SB=$(q "select id from public.sms_messages where business_id = '$B' and direction = 'inbound' limit 1")
