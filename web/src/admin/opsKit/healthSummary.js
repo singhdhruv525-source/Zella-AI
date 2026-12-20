@@ -11,7 +11,8 @@ export function healthSummary(r, automation, jobs) {
   const counts = [h.failedSetups, h.failedInvites, h.brokenIntegrations, h.urgentTickets];
   const complete = counts.every(isCount) && Array.isArray(r.data?.configuration);
   const problems = counts.filter(isCount).reduce((a, b) => a + b, 0);
-  const missing = (r.data?.configuration ?? []).filter((c) => c.required && !c.set).length;
+  // a configuration answer that isn't a list counts nothing here; `complete` above already says it is missing
+  const missing = (Array.isArray(r.data?.configuration) ? r.data.configuration : []).filter((c) => c?.required && !c.set).length;
   // the scheduler's own findings count too: failed workflows and events in 24 hours and its open alerts
   const sj = jobs && !jobs.error && jobs.data && !jobs.data.missing ? jobs.data : null;
   const scheduler = sj ? [sj.failed_24h?.workflows, sj.failed_24h?.events, Array.isArray(sj.alerts) ? sj.alerts.length : 0].filter(isCount).reduce((a, b) => a + b, 0) : 0;

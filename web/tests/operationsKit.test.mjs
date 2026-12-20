@@ -186,3 +186,10 @@ test("the health banner never says clear without the scheduler's answer", () => 
   assert.equal(healthSummary(ok, { status: "ok" }).state, "incomplete");
   assert.equal(healthSummary(ok, { status: "ok" }, null).state, "incomplete");
 });
+
+// CodeAnt on #876 (20 Dec): a configuration list that isn't a list is a malformed answer: incomplete, never a crash
+test("a configuration answer that isn't a list makes the banner incomplete, never throws", () => {
+  const ok = { status: "ok", data: { health: { failedSetups: 0, failedInvites: 0, brokenIntegrations: 0, urgentTickets: 0 }, configuration: {} } };
+  const jobs = { loading: false, error: null, data: { failed_24h: { workflows: 0, events: 0 }, alerts: [] } };
+  assert.equal(healthSummary(ok, { status: "ok" }, jobs).state, "incomplete");
+});

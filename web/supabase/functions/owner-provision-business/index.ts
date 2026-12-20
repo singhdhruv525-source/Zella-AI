@@ -20,6 +20,7 @@ import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
 import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
 import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
 import { CLOSURE_PERMISSIONS, closureHandlers } from "./closures.ts";
+import { AUTOMATION_PLAN_PERMISSIONS, automationPlanHandlers } from "./automation_plan.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
 import { PROVIDER_HEALTH_PERMISSIONS, providerHealthHandlers } from "./provider_health.ts";
 import { PROVIDER_MORE_PERMISSIONS, providerMoreHandlers } from "./provider_more.ts";
@@ -787,6 +788,16 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
   return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
+// A refusal from the plan rule names the automation by its stored name; a standard one is named by its kind instead, the
+// wizard's row (its title there differs: "Lead reactivation" is "Win back quiet customers"), so the step marks the right
+// row (CodeAnt on #846). An industry rule's name is its row's own.
+export function namedByKind(error: unknown) {
+  const named = (error as { automation?: unknown })?.automation;
+  if (typeof named !== "string") return error;
+  const kind = AUTOMATION_TYPES.find((type) => AUTOMATIONS[type].name === named);
+  return kind ? Object.assign(error as object, { automation: kind }) : error;
+}
+
 // The standard automations are built here from their definitions; the database function gives each its status
 // (zella_setup_automation_status, BIZ-07) with the switch passed in, checks the rows and writes them with the
 // industry's rules and the daily report, in one transaction.
@@ -815,6 +826,7 @@ async function saveAutomations(fields: Json, save: Save) {
       return { name: text(item.name, 100), enabled: bool(item.enabled, false), notify_via: oneOf(item.notifyVia, ["sms", "email", "both"] as const, "both") };
     })
     : null;
+  // a plan refusal names a standard automation by its kind, the wizard's row
   return await save("setup_save_automations", { p_business_id: businessId, p_input: {
     standard,
     rules,
@@ -824,7 +836,7 @@ async function saveAutomations(fields: Json, save: Save) {
     // BIZ-07 (live.ts): with the switch on, an enabled automation of a live business starts at once
     start_on_save: startOnSave(Deno.env.get(START_ON_SAVE_SWITCH)),
     audit: { enabled: AUTOMATION_TYPES.filter((type) => bool(obj(input[type]).enabled)) },
-  } });
+  } }).catch((error) => { throw namedByKind(error); });
 }
 
 // The daily report: sent at the hour chosen here (business time), never at an assumed one. Saved only when the request
@@ -958,7 +970,7 @@ export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
     PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action] ??
-    CLOSURE_PERMISSIONS[action] ?? PROVIDER_HEALTH_PERMISSIONS[action] ?? PROVIDER_MORE_PERMISSIONS[action] ??
+    CLOSURE_PERMISSIONS[action] ?? AUTOMATION_PLAN_PERMISSIONS[action] ?? PROVIDER_HEALTH_PERMISSIONS[action] ?? PROVIDER_MORE_PERMISSIONS[action] ??
     INDUSTRY_CONTROL_PERMISSIONS[action];
 }
 
@@ -994,7 +1006,8 @@ function requestContext(req: Request, userId: string): AuditContext {
 // summarised as counts so the log stays readable.
 // deno-lint-ignore no-explicit-any
 export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> = {
-  platform_setting_save: (_fields, r) => ({
+  // a sender setting is recorded by the database itself, with the reason (senderSettingSave): no second row
+  platform_setting_save: (_fields, r) => (r?.audited === true ? (null as unknown as AuditEntry) : {
     action: "platform.setting_updated",
     entity_type: "platform_setting",
     old_data: { key: r.key, value: r.previous },
@@ -3089,11 +3102,40 @@ async function platformSettingSave(admin: SupabaseClient, fields: Json, userId: 
   const rule = EDITABLE_SETTINGS[key];
   if (!rule) throw new InputError("This setting can't be changed here", 400);
   const value = rule.check(fields.value);
+  // the sender number and address: only through the database's own save, with a reason, recorded there with before
+  // and after (owner, 20 Dec 2026; sql/zella_sender_setting_rules.sql); the database refuses any other write of them
+  if (SENDER_SETTING_KEYS.has(key)) return await senderSettingSave(admin, key, String(value ?? ""), fields.reason, userId);
   const { data: before } = await admin.from("platform_settings").select("value").eq("key", key).maybeSingle();
   const { error } = await admin.from("platform_settings")
     .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw error;
   return { key, value, previous: before?.value ?? null };
+}
+
+export const SENDER_SETTING_KEYS = new Set(["sms_from_number", "email_from_address"]);
+export const SENDER_SETTING_WORDS: Record<string, [string, number]> = {
+  OWNER_REQUIRED: ["Only a Zella Voice owner can change the sender number or address. Nothing was changed.", 403],
+  REASON_REQUIRED: ["Write a reason of 10 to 500 characters. It is kept in the activity log. Nothing was changed.", 400],
+  INVALID_SENDER_NUMBER: ["Enter the number with its country code, like +15551234567. Nothing was changed.", 400],
+  INVALID_SENDER_ADDRESS: ["Enter a valid email address. Nothing was changed.", 400],
+  INVALID_SETTING: ["This setting can't be changed here. Nothing was changed.", 400],
+};
+export const SENDER_SETTING_NOT_INSTALLED = "Changing the sender needs the latest Zella Voice database update. Nothing was changed.";
+
+// The database's save of a sender setting (it checks the owner, the reason and the value again, and writes the audit
+// row with before, after and the reason, so the edge's own audit row is left out for it: AUDITED below)
+export async function senderSettingSave(admin: SupabaseClient, key: string, value: string, reason: unknown, userId: string) {
+  const { data, error } = await admin.rpc("zella_admin_sender_setting_save", {
+    p_actor: userId, p_key: key, p_value: value, p_reason: typeof reason === "string" ? reason : "",
+  });
+  if (error) {
+    if (error.code === "PGRST202") throw new InputError(SENDER_SETTING_NOT_INSTALLED, 503);
+    const code = Object.keys(SENDER_SETTING_WORDS).find((k) => String(error.message ?? "").startsWith(k));
+    if (code) throw Object.assign(new InputError(SENDER_SETTING_WORDS[code][0], SENDER_SETTING_WORDS[code][1]), { code });
+    throw error;
+  }
+  const r = (data ?? {}) as Json;
+  return { key, value: r.value ?? value, previous: r.previous ?? null, changed: r.changed === true, audited: true };
 }
 
 // Events that failed for good, newest first. The payload is left out (it can hold customer details).
@@ -3422,6 +3464,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const closures = closureHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const automationPlan = automationPlanHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const industryControls = industryControlHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, ownerRole);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
@@ -3429,7 +3472,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, ownerRole,
       enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? providerHealth.handlers[action] ?? providerMore.handlers[action] ?? industryControls.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? automationPlan.handlers[action] ?? providerHealth.handlers[action] ?? providerMore.handlers[action] ?? industryControls.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
@@ -3473,7 +3516,9 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         const addon = (error as { addon?: unknown }).addon;
         // a refused team member is named by their place in the screen's list (onboarding.ts saveTeam)
         const member = (error as { member?: unknown }).member;
-        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}) } : { error: error.message }, error.status);
+        // an automation the database refused, by its name or kind (setup_saves.ts), so the automations step marks its row
+        const automation = (error as { automation?: unknown }).automation;
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}), ...(typeof automation === "string" ? { automation } : {}) } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, errorTag(error));
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);
