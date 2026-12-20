@@ -61,6 +61,10 @@ test("a saved select answer (its words) is read back to its choice, so the next 
   assert.equal(read[field.key], key);
   assert.equal(read.other, "kept");
   assert.equal(detailsFromSaved([{ key: field.key, value: "Something else" }], config)[field.key], "Something else", "an unknown answer stays as saved");
+  // and the next save keeps it too, never dropped (CodeAnt on #857, 4992266342)
+  const unknown = detailsFromSaved([{ key: field.key, value: "Something else" }], config);
+  const again = operationsBody("b1", { hours: {}, about: "", services: [], details: unknown, booking: {} }, config);
+  assert.deepEqual(again.operations.details.find((d) => d.key === field.key), { key: field.key, label: field.label, value: "Something else" });
   const body = operationsBody("b1", { hours: {}, about: "", services: [], details: read, booking: {} }, config);
   assert.deepEqual(body.operations.details.find((d) => d.key === field.key), { key: field.key, label: field.label, value: words });
   assert.match(src("wizard/setupData.js"), /details: detailsFromSaved\(saved\.details, cfg\)/);

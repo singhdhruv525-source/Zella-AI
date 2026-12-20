@@ -29,7 +29,9 @@ export function operationsBody(businessId, o, config) {
   const details = config.details
     .map((d) => {
       const raw = o.details[d.key];
-      const value = d.type === "select" ? d.options.find(([v]) => v === raw)?.[1] ?? "" : raw;
+      // a select's choice goes as its words; a saved answer that matches no choice goes back as saved, never dropped
+      // (detailsFromSaved keeps it; CodeAnt on #857)
+      const value = d.type === "select" ? d.options.find(([v]) => v === raw)?.[1] ?? raw : raw;
       return { key: d.key, label: d.label, value: value === undefined || value === null ? "" : value };
     })
     .filter((d) => d.value !== "");
