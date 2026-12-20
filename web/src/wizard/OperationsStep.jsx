@@ -106,6 +106,7 @@ function DetailControl({ field, value, onChange, id }) {
   if (field.type === "yesno") {
     const v = value === true ? "yes" : value === false ? "no" : "";
     return (
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-4">
       <RadioGroup value={v} onValueChange={(x) => onChange(x === "yes")} aria-label={field.label} className="tw:flex tw:gap-4">
         {[["yes", "Yes"], ["no", "No"]].map(([k, word]) => (
           <Label key={k} htmlFor={`${id}-${k}`} className="tw:flex tw:min-h-11 tw:cursor-pointer tw:items-center tw:gap-2 tw:font-normal">
@@ -113,6 +114,11 @@ function DetailControl({ field, value, onChange, id }) {
           </Label>
         ))}
       </RadioGroup>
+      {/* a radio stays chosen when pressed again: an optional answer given by mistake is cleared here (CodeAnt on #852) */}
+      {v && !field.required && (
+        <Button type="button" variant="link" size="sm" className="tw:h-auto tw:min-h-11 tw:p-0" onClick={() => onChange("")}>Clear answer</Button>
+      )}
+      </div>
     );
   }
   if (field.type === "select") {

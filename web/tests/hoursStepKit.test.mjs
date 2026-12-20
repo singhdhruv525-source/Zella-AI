@@ -79,3 +79,10 @@ test("a Yes or No question is the kit's radio pair, so it can be left unanswered
   assert.match(s, /const v = value === true \? "yes" : value === false \? "no" : "";/);
   assert.match(read("../src/components/ui/radio-group.jsx"), /data-\[state=checked\]|border-primary|text-primary/);
 });
+
+// CodeAnt on #852 (OperationsStep.jsx:109): a radio stays chosen when pressed again, so an optional Yes or No answered by
+// mistake has its own Clear answer, which puts it back to unanswered ("", not saved); a required one has none
+test("an optional Yes or No can be put back to unanswered", () => {
+  const s = read("../src/wizard/OperationsStep.jsx");
+  assert.match(s, /\{v && !field\.required && \(\s*<Button type="button" variant="link" size="sm"[^>]*onClick=\{\(\) => onChange\(""\)\}>Clear answer<\/Button>/);
+});
