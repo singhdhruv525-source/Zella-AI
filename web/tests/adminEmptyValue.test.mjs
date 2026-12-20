@@ -33,40 +33,47 @@ const ALLOWED = [
   ["admin/AutomationsPage.jsx", 'h.n8n_address_set ? "Set" : "Not set"', "a switch the server reports as set or not"],
   ["admin/MessagingPage.jsx", 'o.live.sms_sender_set ? "Set" : "Not set"', "a switch the server reports as set or not"],
   ["admin/MessagingPage.jsx", 'o.live.email_sender_set ? "Set" : "Not set"', "a switch the server reports as set or not"],
-  ["admin/ContactLookup.jsx", ': "None"],', "no customer records: a count of zero"],
+  ["admin/ContactLookup.jsx", '.join("; ") : "None"],', "no customer records: a count of zero"],
+  ["admin/ContactLookup.jsx", 'words(result.last_blocked.reason)}` : ""}` : "None"],', "no message was ever blocked: a real state"],
   ["admin/aiphone/CallsView.jsx", '.length}` : "None"', "no tool calls: a count of zero (its note says so)"],
   ["admin/OffersDesk.jsx", "<span>Taken off charges</span><b>None</b>", "nothing is taken off charges yet: a real zero (its note says why)"],
-  ["admin/planDiscount.js", 'return "Not set";', "a discount's words inside a sentence (string helper)"],
-  ["admin/planDiscount.js", 'return "None";', "a zero discount"],
-  ["admin/priceList.js", '"Not set"', "the price list's own words, kept as text for its cells and checks (priceList tests)"],
-  ["admin/priceList.js", '"None"', "a zero allowance or period"],
-  ["admin/plansHome.js", '"Not set"', "a plan card's price words (plansHome tests)"],
-  ["admin/plansHome.js", '"None"', "inside a sentence (Discount: None)"],
+  ["admin/priceList.js", 'return { text: "Not set", muted: true', "the price list's own muted words for a cell (priceList tests)"],
+  ["admin/priceList.js", 'custom(p) ? "Quoted per business" : "Not set"', "the price list's own words for a yearly price (priceList tests)"],
+  ["admin/priceList.js", '${whole(p.setup_fee)}, once` : "Not set"', "the price list's own words for a setup fee (priceList tests)"],
+  ["admin/priceList.js", 'v === 365 ? "1 year" : v === 0 ? "None"', "a period of zero days"],
+  ["admin/priceList.js", 'p.overage?.[r] ? "Not set" : custom(p)', "the price list's own words for an overage (priceList tests)"],
+  ["admin/plansHome.js", 'amountText(p.monthly, { whole: true }) : "Not set"', "a plan card's price words (plansHome tests)"],
+  ["admin/plansHome.js", 'discount: `Discount: ${parts.length ? parts.join(", ") : "None"}`', "inside a sentence (Discount: None)"],
   ["admin/PlansHome.jsx", '?.value ?? "Not set"', "a string the page reads further (pick().replace)"],
   ["admin/voiceView.js", '"not set": "Not set"', "the stored auth mode named not set"],
   ["admin/industries/IndustryDetail.jsx", '<NativeSelectOption value="">Not set</NativeSelectOption>', "a choice in a picker"],
   ["admin/adminOps.jsx", 'empty = "Not set"', "EmptyValue's spoken name"],
-  ["AuditLogs.jsx", 'v === "not set" ? "Not set"', "a stored value that says not set"],
   ["OffersPage.jsx", 'n < 0 ? "-" : ""', "a minus sign"],
   ["PlansPage.jsx", 'label = "Not set"', "the spoken name of the page's empty value"],
 ];
 
-function hits() {
+// Every hand typed empty word in one file's text, read whole so a match may run over lines; each is named by the line
+// it starts on. A match on a comment line, or inside a waiver's exact text, is left out.
+function scanText(rel, text) {
   const out = [];
-  for (const file of FILES) {
-    const rel = relative(SRC, file).replace(/\\/g, "/");
-    const lines = readFileSync(file, "utf8").split("\n");
-    lines.forEach((line, i) => {
-      if (/^\s*(\/\/|\*)/.test(line)) return;   // comments
-      for (const re of [FALLBACK, JSX_TEXT]) {
-        for (const m of line.matchAll(re)) {
-          const ok = ALLOWED.some(([f, around]) => f === rel && line.includes(around));
-          if (!ok) out.push(`${rel}:${i + 1}: ${m[0].trim()}`);
-        }
-      }
-    });
+  const lines = text.split("\n");
+  for (const re of [FALLBACK, JSX_TEXT]) {
+    for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
+      const first = text.slice(0, m.index).split("\n").length - 1;
+      if (/^\s*(\/\/|\*)/.test(lines[first])) continue;   // comments
+      const span = lines.slice(first, first + m[0].split("\n").length).join("\n");
+      if (ALLOWED.some(([f, around]) => f === rel && span.includes(around))) continue;
+      out.push(`${rel}:${first + 1}: ${m[0].replace(/\s+/g, " ").replace(/>\s/, ">").replace(/\s</, "<").trim()}`);
+    }
   }
   return out;
+}
+const read = (file) => [relative(SRC, file).replace(/\\/g, "/"), readFileSync(file, "utf8")];
+const hits = () => FILES.flatMap((file) => scanText(...read(file)));
+// waivers no line needs any more (each must still sit on a line with a hand typed word)
+function unusedWaivers() {
+  const texts = new Map(FILES.map((file) => read(file)));
+  return ALLOWED.filter(([f, around]) => !(texts.get(f) ?? "").includes(around)).map(([f, around]) => `${f}: ${around}`);
 }
 
 test("no admin page types its own empty word; it uses EmptyValue or orDash (D-317)", () => {
@@ -91,4 +98,30 @@ test("the industry page's Facts draws the dash for an empty value, never a blank
   const facts = page.slice(page.indexOf("function Facts("), page.indexOf("function Head("));
   assert.match(facts, /v === null \|\| v === undefined \|\| v === "" \? <EmptyValue \/> : v/);
   assert.match(page, /import \{ EmptyValue, friendlyError \} from "\.\.\/adminOps\.jsx";/);
+});
+
+// CodeAnt on #898 (20 Dec): the guard reads each file whole, so a fallback or JSX text split over lines is caught
+test("a hand typed empty word split over lines is caught too", () => {
+  assert.equal(typeof scanText, "function");
+  assert.deepEqual(scanText("admin/x.jsx", 'const a = x ??\n  "None";'), ['admin/x.jsx:1: ?? "None"']);
+  assert.deepEqual(scanText("admin/x.jsx", "<td>\n  None\n</td>"), ["admin/x.jsx:1: >None<"]);
+  assert.deepEqual(scanText("admin/x.jsx", '// x ?? "None" in a comment'), []);
+});
+
+// CodeAnt on #898 (20 Dec): a waiver names the exact text around the words, never the bare words, and every waiver
+// is still needed, so a new `?? "Not set"` in a waived file still fails
+test("each waiver is specific and still matches a real line", () => {
+  for (const [f, around] of ALLOWED) {
+    assert.ok(!/^["'`]?(None|Not set)["'`]?$/.test(around.trim()), `${f}: ${around} is too broad`);
+    assert.ok(around.replace(/["'`]?(None|Not set)["'`]?/, "").trim().length >= 6, `${f}: ${around} needs more of its line`);
+  }
+  assert.deepEqual(unusedWaivers(), []);
+  assert.deepEqual(scanText("admin/priceList.js", 'const z = y ?? "Not set";'), ['admin/priceList.js:1: ?? "Not set"']);
+});
+
+// CodeAnt on #898 (20 Dec): a connection with no error message isn't said to have no error; its name stays "None"
+test("Integrations: an empty error message is spoken as None, never No error", () => {
+  const page = readFileSync(join(SRC, "IntegrationsPage.jsx"), "utf8");
+  assert.match(page, /\{c\.error_message \|\| <EmptyValue label="None" \/>\}/);
+  assert.doesNotMatch(page, /No error/);
 });

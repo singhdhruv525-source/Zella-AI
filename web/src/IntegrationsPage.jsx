@@ -126,7 +126,7 @@ export default function IntegrationsPage({ onOpenBusiness }) {
                   <td>{c.integration_type}</td>
                   <td><Pill tone={c.status === "active" ? "success" : c.status === "error" ? "danger" : "neutral"}>{humanize(c.status)}</Pill></td>
                   <td>{formatDateTime(c.last_synced_at)}</td>
-                  <td className="op-muted">{c.error_message || <EmptyValue label="No error" />}</td>
+                  <td className="op-muted">{c.error_message || <EmptyValue label="None" />}</td>
                 </tr>
               ))}
               {!connections?.length && (
