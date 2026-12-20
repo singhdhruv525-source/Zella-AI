@@ -14,16 +14,17 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztzf_live}
 DB=${ZTEST_DB:-ztzf_business_clock}
-# the base is production now plus the pending files before this one in the deploy order (tests/lib/pending_until.sh;
-# deploy queue repair, 15 Dec 2026: the files this suite once applied itself are in production since)
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+# the base is production as it was just before this file (tests/lib/state_before.sh: the file is applied, so sql/MANIFEST
+# up to it, rebuilt; a pending file would get production now plus the pending files before it;
+# deploy queue repair, 15 Dec 2026: the files this suite once applied itself are in production since). base() builds it
+# afresh each time, so no build before it (CodeAnt on #845)
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
 ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
-base() { "$REPO/tests/lib/pending_until.sh" $DB zella_business_clock || { bad "the pending files before sql/zella_business_clock.sql"; echo "$passes passed, $fails failed"; exit 1; }; }
+base() { "$REPO/tests/lib/state_before.sh" $DB zella_business_clock || { bad "the state before sql/zella_business_clock.sql"; echo "$passes passed, $fails failed"; exit 1; }; }
 
 base
 M="$REPO/sql/zella_business_clock.sql"; MRB="$REPO/sql/rollback/zella_business_clock_rollback.sql"
@@ -45,7 +46,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   drifted=$(q "$FP"); err=$("${P[@]}" -f "$M" 2>&1); rc=$?
   [ $rc -ne 0 ] && echo "$err" | grep -q 'VERSION_MISMATCH: public.zella_send_gap_reports() is not the version' && [ "$(q "$FP")" = "$drifted" ] && [ "$(q "$NEW")" = 0 ] \
     && ok "migration: a drifted zella_send_gap_reports stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused or something changed: $(echo "$err" | grep -m1 ERROR)"
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1; base
+  base
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: applies again after the rollback" || bad "re-apply"
 fi
 B=e1000000-0000-0000-0000-00000000000; K=e2000000-0000-0000-0000-0000000000; U=e4000000-0000-0000-0000-00000000000

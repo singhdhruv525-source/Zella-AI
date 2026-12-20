@@ -30,6 +30,40 @@ export function orderActions(row, { you, owner, manage, blocked }) {
   return { approve: decide && !blocked, reject: decide, cancel: Boolean(manage) && (row.requested_by === you || Boolean(owner)), resolve };
 }
 
+// Zella Voice's own setup test line (owner, 14 Dec 2026), in words: found in Vapi by its name, never a business's number.
+export function testLineView(t, { owner = false } = {}) {
+  if (t === undefined || t === null) return { tone: "neutral", word: "Couldn't check", detail: "The test line couldn't be read. Nothing was changed.", action: null };
+  if (!t.e164) {
+    return { tone: "neutral", word: "Not found yet", action: owner ? "Find in Vapi" : null,
+      detail: "Import the number in Vapi with the label Zella Voice test line, then find it here. It places setup test calls only." };
+  }
+  return { tone: t.vapi_linked ? "success" : "warning", word: t.vapi_linked ? "Ready" : "Not linked",
+    detail: `${formatPhone(t.e164)}, linked in Vapi${t.credential_known ? "; numbers bought later are added to Vapi with the same key" : ""}. It places setup test calls only.`,
+    action: owner ? "Find again" : null };
+}
+
+// What an approve or a recorded outcome did, in words: the order's own words first, then, for a purchase for a
+// business, what happened to that business's messaging profile (owner-provision-business providers.ts,
+// messagingAfterPurchase; CodeAnt on #823). The order's outcome is never changed by it.
+export function orderDoneWords(r, said) {
+  const m = r?.messaging;
+  if (!m || typeof m !== "object") return said;
+  if (m.numbers_error) return `${said} ${m.numbers_error}`;
+  if (m.status === "creating" && m.error) return `${said} ${m.error}`;
+  if (m.status === "failed") return `${said} This business's messaging profile wasn't made. Open the business's Phone tab: Texting says why and can try again.`;
+  const missing = [...(m.numbers_not_found ?? []), ...(m.numbers_refused ?? []), ...(m.numbers_unchecked ?? [])].length;
+  // a number that left this business (moved, paused or released) while it was put on the profile sits on this
+  // business's profile at Telnyx, so the profile isn't ready for it: it is put on from the business that has it now
+  const left = Array.isArray(m.numbers_left_business) ? m.numbers_left_business.length : 0;
+  const parts = [];
+  if (missing) parts.push(`${missing === 1 ? "1 of the business's numbers wasn't" : `${missing} of the business's numbers weren't`} put on its messaging profile. Open the business's Phone tab: Texting shows what's left to do.`);
+  if (left) parts.push(left === 1
+    ? "1 of the business's numbers left it while it was being put on its messaging profile. Put it on a messaging profile from the business that has it now."
+    : `${left} of the business's numbers left it while they were being put on its messaging profile. Put them on a messaging profile from the business that has them now.`);
+  if (parts.length) return `${said} ${parts.join(" ")}`;
+  return `${said} The business's messaging profile is ready.`;
+}
+
 // The business's own numbers for the number panel: given by the page (the Phone tab), or read by the panel itself in
 // setup (business_detail), which can finish after the order read or fail. Only a read that succeeded for this business
 // and this reread (at) makes them known; until then the panel never offers a main number, and a failed read (or numbers

@@ -468,7 +468,7 @@ flowchart TD
 - `AI-9` **Respect the caller's time:** greet within 1 second of answer, keep calls focused, no upselling unless the business enabled it and the caller is booking.
 
 ### 11.2 Engineering
-- `AI-10` The assistant is assembled **per call from live settings**; no manual sync.
+- `AI-10` **Every business has its own saved assistant, kept in step with its live settings by the system.** A call uses it only while it matches those settings, and otherwise gets one built per call from the same settings. Nobody syncs or edits it by hand. (Owner, 9 Dec 2026, D-276, "Accept all (Recommended)"; replaces "The assistant is assembled per call from live settings; no manual sync". Current state: not built yet; until it is, every call gets the assistant built per call from live settings.)
 - `AI-11` The available tools match the business's **capabilities and plan**; the server refuses anything else regardless.
 - `AI-12` **Every tool call returns exactly one answer**, matched to its ID, in under 800 ms at p95 for the database work, and always within the provider's timeout with a safe failure.
 - `AI-13` **Retries are idempotent:** a repeated tool call returns the first result.
@@ -630,7 +630,7 @@ stateDiagram-v2
 - `BRD-3` **American English**, consistent spelling and terms across app, emails, texts and the AI's speech.
 - `BRD-4` **One label per state**, defined once and reused everywhere.
 - `BRD-5` **No promises we can't keep**: no "guaranteed", no "never miss a call" if a provider can be down, no compliance claims.
-- `BRD-6` **No dashes or hyphens anywhere people read text** (owner, 14 Nov 2026): screens, emails, texts, notifications and what the AI receptionist says. A pause becomes a full stop or a comma, a range uses "to", compound words are written apart ("follow up", "auto reload"). **Exception (owner, 4 Dec 2026):** only these standard billing words keep their hyphen: add-on, add-ons, one-time, 6-digit, 5-day and sign-in. Long dashes stay banned everywhere. The full rule is in `docs/DESIGN_SYSTEM.md` (Writing), and `npm run lint` checks the app's text.
+- `BRD-6` **No dashes or hyphens anywhere people read text** (owner, 14 Nov 2026): screens, emails, texts, notifications and what the AI receptionist says. A pause becomes a full stop or a comma, a range uses "to", compound words are written apart ("follow up", "auto reload"). **Exception (owner, 4 Dec 2026):** only these standard billing words keep their hyphen: add-on, add-ons, one-time, 6-digit, 5-day and sign-in. **Exception (owner, 20 Dec 2026, D-317):** an empty or not set value shown on its own on a screen is one en dash, "–", never inside a sentence, a label or a message, and never for a value that failed to load (that says so in words, `UX-1`). Every other long dash stays banned everywhere. The full rule is in `docs/DESIGN_SYSTEM.md` (Writing), and `npm run lint` checks the app's text.
 
 ---
 
@@ -781,7 +781,7 @@ flowchart LR
 - `AGT-6` **Never fabricate**: no invented test results, file contents, IDs, prices, voices, models or approvals.
 - `AGT-7` **Keep the human in control.** Show work before publishing or merging when the owner asks to see it; respect "don't push" and "show me first" literally.
 - `AGT-8` **Leave the repo better documented** than you found it: update the architecture and status docs alongside your change.
-- `AGT-9` **Write the owner's decisions down** (owner, 24 Nov 2026). A product rule or decision the owner gives in chat, or a proposal the owner approves, goes into `docs/ARCHITECTURE.md` (and this rulebook when it is a rule) and into `docs/MEMORY.md` (or a dated entry of its own in `docs/memory.d/`), with the date of the owner's message. When a pull request implements the decision, the docs change is in that same pull request (`ARC-11`); a decision that changes no code goes in its own docs pull request straight away. Architecture §23.1d. A rule that lives only in chat gets lost and the app gets built wrong. `docs/OWNER_DECISIONS_AUDIT.md` lists the rules found in chat up to 24 Nov 2026.
+- `AGT-9` **Write the owner's decisions down** (owner, 24 Nov 2026). A product rule or decision the owner gives in chat, or a proposal the owner approves, goes into `docs/ARCHITECTURE.md` (and this rulebook when it is a rule) and into `docs/MEMORY.md` (or a dated entry of its own in `docs/memory.d/`), with the date of the owner's message. When a pull request implements the decision, the docs change is in that same pull request (`ARC-11`); a decision that changes no code goes in its own docs pull request straight away. Architecture §23.1d. A rule that lives only in chat gets lost and the app gets built wrong. `docs/archive/OWNER_DECISIONS_AUDIT.md` lists the rules found in chat up to 24 Nov 2026.
 
 ---
 

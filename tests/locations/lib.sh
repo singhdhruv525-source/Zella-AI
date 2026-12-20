@@ -10,8 +10,16 @@ loc_build() { # db
   # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026).
   # LOC_BASE=now (deploy queue repair, 15 Dec 2026): production now instead, for a suite whose file is still pending;
   # the files below are in production then, and the suite applies the pending ones before its own (pending_until)
-  if [ "${LOC_BASE:-}" = now ]; then
-    "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  # LOC_BASE=before:<name> (16 Dec 2026): the state sql/<name>.sql meets, whether pending or applied
+  # (tests/lib/state_before.sh), for a suite whose own file has since been applied
+  if [ "${LOC_BASE:-}" = now ] || [[ "${LOC_BASE:-}" == before:* ]]; then
+    if [ "${LOC_BASE}" = now ]; then "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+    else
+      [[ "${LOC_BASE#before:}" =~ ^[A-Za-z0-9_]+$ ]] || { echo "FAIL LOC_BASE=$LOC_BASE is not a file name"; exit 1; }
+      if ! sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -qxF -- "${LOC_BASE#before:}"; then
+        "$REPO/tests/lib/build_live.sh" "$DB" || exit 1; fi
+      "$REPO/tests/lib/state_before.sh" "$DB" "${LOC_BASE#before:}" || exit 1
+    fi
     declare -F zella_after_build > /dev/null && zella_after_build
     P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
     return 0

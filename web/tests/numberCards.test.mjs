@@ -17,7 +17,7 @@ test("the CRM number card icon is a tinted tile, not a bare grey icon", () => {
 
 test("an empty calendar offers New booking right in its empty state", () => {
   const src = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(src, /<Empty icon="event" title=\{`No \$\{term\("appointments"\)\.toLowerCase\(\)\} here`\}\s+action=\{<button[^>]*onClick=\{\(\) => \{ setStatusFilter\("all"\); setQuery\(""\); setBooking/);
+  assert.match(src, /<Empty icon="event" title=\{`No \$\{term\("appointments"\)\.toLowerCase\(\)\} here`\}\s+action=\{canEdit && <button[^>]*onClick=\{\(\) => \{ setStatusFilter\("all"\); setQuery\(""\); setBooking/);
 });
 
 test("the empty calendar shows only when nothing is on the grid, and its New booking clears the status filter", () => {
@@ -31,7 +31,10 @@ test("the empty calendar shows only when nothing is on the grid, and its New boo
 
 test("the empty calendar's hint fits the view: month view says to choose a day, the time grids say to click a time", () => {
   const src = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(src, /\{view === "month"\s*\? "Choose a day to see its times and book one, or let your AI receptionist fill the calendar\."\s*: "Click an empty time to book one, or let your AI receptionist fill the calendar\."\}/);
+  // since the payment stop rebuild (R12e, 20 Dec 2026): only someone who can book gets the booking words and button; a
+  // viewer or a stopped business is told why instead
+  assert.match(src, /\{!canEdit \? \(stopped \? PAYMENT_STOP_READ_ONLY : `Your role can view/);
+  assert.match(src, /: view === "month"\s*\? "Choose a day to see its times and book one, or let your AI receptionist fill the calendar\."\s*: "Click an empty time to book one, or let your AI receptionist fill the calendar\."\}/);
 });
 
 test("the calendar never says No appointments here for dates whose read failed", () => {
