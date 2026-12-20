@@ -78,3 +78,13 @@ test("the AI texting card has no hourly reply limit (owner, 20 Dec 2026, D-32)",
     assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /replies an hour/, f);
   }
 });
+
+// CodeAnt on #846 (CreateBusinessWizard.jsx:159): Discard changes also throws away an unsaved AI texting change, so the
+// step it opens isn't left with unsaved changes
+test("discarding the step's changes also discards the AI texting draft", () => {
+  const wizard = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+  const discard = wizard.slice(wizard.indexOf("const discardAndLeave = () => {"), wizard.indexOf("const saveAndLeave = () => {"));
+  assert.match(discard, /setSetup\(saved\);\s*setAiTexting\(null\);\s*setAiTextingRefused\(""\);/);
+  // with no draft there is nothing left to save
+  assert.equal(textingInput({ ...base, enabled: true }, null), null);
+});
