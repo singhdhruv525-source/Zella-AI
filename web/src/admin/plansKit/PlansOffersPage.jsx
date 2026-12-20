@@ -114,7 +114,7 @@ export default function PlansOffersPage({ onOpenBusiness }) {
       )}
       {tab === "approvals" && <ApprovalsTab isOwner={isOwner} approvals={approvals.value} approvalsState={approvals.state} page={approvalsPage} onPage={setApprovalsPage} onDecided={load} />}
       {(tab === "offers" || newOffer) && (
-        <div hidden={tab !== "offers"}><OffersTab list={offers.value} listState={offers.state === "stale" ? "ready" : offers.state} payments={payments} isOwner={isOwner} canManage={canManage}
+        <div hidden={tab !== "offers"}><OffersTab list={offers.value} listState={offers.state === "stale" ? "ready" : offers.state} stale={offers.state === "stale"} payments={payments} isOwner={isOwner} canManage={canManage}
           me={offers.value?.me ?? userId} onReload={load} onOpenBusiness={onOpenBusiness} openId={openOffer} onOpen={setOpenOffer} newOpen={newOffer} onNew={setNewOffer}
           views={offerViews(offers.value ?? {})} onView={setView} loading={loading} /></div>
       )}

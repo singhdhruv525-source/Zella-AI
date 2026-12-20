@@ -82,5 +82,23 @@ test("a new offer: saved as a draft with zella_offer_save, then sent for approva
 test("the approval thresholds can't be saved from the page: Automation never sends them", () => {
   const s = src("admin/plansKit/OffersTabs.jsx");
   assert.match(s, /r\.fixed \|\| !r\.canChange \? <StatusBadge/);
-  assert.match(src("admin/plansKit/io.js"), /RULE_FIXED: "Every offer needs approval\. This rule can't be changed\."/);
+  assert.match(src("admin/plansKit/refusalWords.js"), /RULE_FIXED: "Every offer needs approval\. This rule can't be changed\."/);
+});
+
+// CodeAnt on #865 (4992277883): a failed refresh keeps the offers shown, said as not refreshed with a way to try again
+test("offers that didn't refresh are shown as stale, with Try again, never as current", () => {
+  const page = src("admin/plansKit/PlansOffersPage.jsx");
+  assert.match(page, /stale=\{offers\.state === "stale"\}/);
+  const tabs = src("admin/plansKit/OffersTabs.jsx");
+  assert.match(tabs, /export function OffersTab\(\{[^}]*\bstale\b/);
+  assert.match(tabs, /\{stale && <StateView state="stale"[^>]*onRetry=\{onReload\}/);
+});
+
+// CodeAnt on #865 (4992279051, 4992279054, 4992279059): the mock-up's rules say what the built rules do
+test("the automation mock-up's rules match the built rules' words", () => {
+  const kit = readFileSync(new URL("../src/dev/KitPlansOffers.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(kit, /Above 30% off, above \$100 off/);
+  assert.doesNotMatch(kit, /Money off waits 14 days before it counts/);
+  assert.doesNotMatch(kit, /pauses the code/);
+  for (const k of ["approval_thresholds", "claim_hold", "unusual_activity"]) assert.ok(kit.includes(RULE_WORDS[k][0]), k);
 });

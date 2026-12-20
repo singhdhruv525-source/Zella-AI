@@ -38,7 +38,7 @@ const TONE = { active: "success", paused: "warning", pending_approval: "warning"
 const FILTERS = [["all", "All"], ["active", "Live"], ["scheduled", "Scheduled"], ["pending_approval", "Waiting for approval"], ["draft", "Draft"], ["paused", "Paused"], ["expired", "Ended"]];
 
 // ---------------------------------------------------------------- Offers
-export function OffersTab({ list, listState, payments, isOwner, canManage, me, onReload, onOpenBusiness, openId, onOpen, newOpen, onNew, views, onView, loading }) {
+export function OffersTab({ list, listState, stale = false, payments, isOwner, canManage, me, onReload, onOpenBusiness, openId, onOpen, newOpen, onNew, views, onView, loading }) {
   const [filter, setFilter] = useState("all");
   const [said, setSaid] = useState("");
   const [copyFrom, setCopyFrom] = useState(null);
@@ -80,6 +80,7 @@ export function OffersTab({ list, listState, payments, isOwner, canManage, me, o
       <Alert><Icon name="info" size="sm" /><AlertTitle>Every offer waits for an approver</AlertTitle>
         <AlertDescription>{payments === "on" ? "Payments are on. A claim comes off the plan fee only once a charge carries it." : payments === "off" ? "Payments are off. Claims are recorded, but no offer is taken off any charge yet." : "Whether payments are on isn't shown. Claims are recorded, but no offer is taken off any charge yet."}</AlertDescription></Alert>
       {!isOwner && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Only a Zella Voice owner can create, approve or change offers. You can see them here.</p>}
+      {stale && <StateView state="stale" detail="The offers didn't refresh. Showing what loaded before." onRetry={onReload} />}
       {listState === "ready" && offers.length > 0 && (
         <Chips label="Show" value={filter} onChange={setFilter}
           chips={FILTERS.map(([k, label]) => ({ key: k, label, count: counts ? (k === "all" ? Number(counts.all) : Number(counts[k] ?? 0)) : null }))} />
@@ -224,7 +225,7 @@ function NewOfferForm({ taken, start, onCancel, onDone }) {
         if (r && r.ok === false) { onDone(id, `Saved as a draft, not sent: ${(r.problems ?? []).join(" ")}`); return; }
         onDone(id, r?.status === "pending_approval" ? "Sent for approval. Another owner approves it before it can start." : "Sent. It starts at its start time.");
       } catch (e) {
-        onDone(id, `Saved as a draft, but it wasn't sent for approval. ${refusal(e)}`);
+        onDone(id, `Saved as a draft, but it wasn't sent for approval. ${refusal(e, { changed: true })}`);
       }
     } catch (e) {
       setError(refusal(e));

@@ -405,11 +405,11 @@ export function KitOffersAutomation() {
   const RULES = [
     ["Start offers on time", "A scheduled offer starts at its start time.", true],
     ["End offers on time", "An offer ends at its end time or when it is used up.", true],
-    ["When an offer needs approval", "Above 30% off, above $100 off, more than 200 uses, or a Custom price.", true],
-    ["Hold a claim", "Money off waits 14 days before it counts, so a refund can undo it.", true],
+    ["Every offer needs approval", "Every offer waits for an approver before it can go live, whatever its size. This rule is fixed.", "fixed"],
+    ["Release unpaid claims", "A claim that isn't paid within 14 days is released, so it stops counting toward limits.", true],
     ["Warn before an offer ends", "Tells the owner 3 days before.", true],
     ["Warn when an offer is nearly used up", "At 80% of its uses.", true],
-    ["Watch for unusual use", "More than 20 claims in an hour pauses the code and tells the owner.", true],
+    ["Unusual claims", "Alerts Zella Voice admins when an offer gets more than 20 claims in one hour.", true],
     ["Report when an offer ends", "Sends what it brought in.", true],
     ["Unfinished checkout reminder", "One reminder 24 hours after a business stops at payment.", false],
     ["Intro price renewal", "Tells a business before its intro price ends.", false],
@@ -428,7 +428,7 @@ export function KitOffersAutomation() {
             <TableRow key={n}>
               <TableCell className="tw:whitespace-normal"><div className="tw:font-medium">{n}</div><div className="tw:text-xs tw:text-muted-foreground">{d}</div></TableCell>
               <TableCell className="tw:text-sm tw:text-muted-foreground">Never</TableCell>
-              <TableCell className="tw:text-right"><Switch aria-label={`${n} on`} defaultChecked={on} /></TableCell>
+              <TableCell className="tw:text-right">{on === "fixed" ? <StatusBadge tone="success">Always on</StatusBadge> : <Switch aria-label={`${n} on`} defaultChecked={on} />}</TableCell>
             </TableRow>))}</TableBody>
         </Table>
       </CardContent></Card>
