@@ -43,7 +43,10 @@ test("no admin screen draws a caller's digits", () => {
   assert.doesNotMatch(src("admin/aiphone/CallsView.jsx"), /show only their last 4 digits|masked\s+(\/\/\s+)?to their last 4 digits/);
   assert.match(src("admin/aiphone/CallsView.jsx"), /Callers' numbers are hidden/);
   assert.match(src("admin/aiphone/TodayView.jsx"), /callerWord\(c\)/);
-  assert.match(src("business/CallsTab.jsx"), /callerWord\(r\)/);
+  // the business page's Calls tab (kit, pull request 816) draws no caller field at all, not even Number hidden: its rows
+  // come from sectionKit.js callRows, which never copies the caller (owner, 13 Dec 2026)
+  assert.doesNotMatch(src("business/CallsTab.jsx"), /\.caller\b|caller_withheld|from_number/);
+  assert.doesNotMatch(src("business/sectionKit.js").slice(src("business/sectionKit.js").indexOf("export function callRows")).split("\n}\n")[0], /caller|from_number/);
   assert.match(src("admin/MessagingPage.jsx"), /textParty\(m, "to"\)/);
 });
 
