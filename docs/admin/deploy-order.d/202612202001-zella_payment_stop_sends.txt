@@ -1,0 +1,5 @@
+# Failed payment stop: nothing customer facing goes out while stopped (D-209 (d)), rebuilt from #682 on production's
+# state (20 Dec 2026). After the members' write guard (R12b) and R12d, which cover the other paths its header relies on
+sql: sql/zella_payment_stop_sends.sql
+after: zella_payment_stop_writes
+after: zella_payment_stop_automations

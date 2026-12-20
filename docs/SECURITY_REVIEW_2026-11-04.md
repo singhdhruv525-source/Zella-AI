@@ -135,7 +135,7 @@ from the schema baseline (no customer data) and with **mocked** providers. No em
   - inbox, callbacks, voice tools, call records;
   - settings and integrations beyond navigation.
 
-  The earlier audits cover them (`ZELLA_END_TO_END_AUDIT.md`), but they were not re-verified here.
+  The earlier audits cover them (`archive/ZELLA_END_TO_END_AUDIT.md`), but they were not re-verified here.
 - **Hosting:** no host or SPA rewrite config exists in the repo yet. The rewrite must send every path, malformed ones included, to `index.html`. Vite's dev server answers `/app/%` with a 404 itself.
 - **Vapi:** call status and end-of-call messages still arrive without auth headers (401). Still open.
 
