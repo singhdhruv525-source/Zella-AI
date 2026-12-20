@@ -193,3 +193,15 @@ test("a configuration answer that isn't a list makes the banner incomplete, neve
   const jobs = { loading: false, error: null, data: { failed_24h: { workflows: 0, events: 0 }, alerts: [] } };
   assert.equal(healthSummary(ok, { status: "ok" }, jobs).state, "incomplete");
 });
+
+// CodeAnt on #876 (20 Dec, round 3): an out of date health read, or a scheduler answer without its counts, never
+// lets the banner say clear
+test("a stale health read or a scheduler answer without its counts is incomplete, never clear", () => {
+  const data = { health: { failedSetups: 0, failedInvites: 0, brokenIntegrations: 0, urgentTickets: 0 }, configuration: [] };
+  const jobs = { loading: false, error: null, data: { failed_24h: { workflows: 0, events: 0 }, alerts: [] } };
+  assert.equal(healthSummary({ status: "ok", data }, { status: "ok" }, jobs).state, "clear");
+  assert.equal(healthSummary({ status: "stale", data }, { status: "ok" }, jobs).state, "incomplete");
+  for (const bad of [{}, { failed_24h: {} }, { failed_24h: { workflows: 0, events: 0 } }, { failed_24h: { workflows: "0", events: 0 }, alerts: [] }]) {
+    assert.equal(healthSummary({ status: "ok", data }, { status: "ok" }, { ...jobs, data: bad }).state, "incomplete", JSON.stringify(bad));
+  }
+});

@@ -19,7 +19,9 @@ export function healthSummary(r, automation, jobs) {
   const issues = problems + missing + scheduler;
   const notes = [missing ? `${missing} required ${missing === 1 ? "setting" : "settings"} missing` : "", scheduler ? `${scheduler} from the scheduler` : ""].filter(Boolean).join(", ");
   if (issues) return { tone: "warn", state: "issues", text: `${issues} ${issues === 1 ? "issue" : "issues"} found${notes ? ` (${notes})` : ""}` };
-  const jobsRead = jobs ? !jobs.loading && !jobs.error && jobs.data && typeof jobs.data === "object" && !jobs.data.missing : false;   // no reader passed: no answer, never clear
-  if (!complete || automation?.status !== "ok" || !jobsRead) return { tone: "warn", state: "incomplete", text: "Checks incomplete: no issues in the checks that ran, but some results are missing." };
+  // the scheduler's answer counts as read only with all of its counts (no reader passed is no answer)
+  const jobsRead = Boolean(sj) && !jobs.loading && isCount(sj.failed_24h?.workflows) && isCount(sj.failed_24h?.events) && Array.isArray(sj.alerts);
+  // an out of date health read (stale) is never a confirmation either
+  if (!complete || r.status !== "ok" || automation?.status !== "ok" || !jobsRead) return { tone: "warn", state: "incomplete", text: "Checks incomplete: no issues in the checks that ran, but some results are missing." };
   return { tone: "ok", state: "clear", text: "No issues found in the checks below" };
 }
