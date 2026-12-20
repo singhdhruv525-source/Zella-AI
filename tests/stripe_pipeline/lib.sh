@@ -37,7 +37,8 @@ zf_build() {
   DB=$db
 }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
-qe() { "${P[@]}" -d "$DB" -c "$1" 2>&1 | sed -nE 's/^ERROR: +([A-Za-z_]+:?).*/\1/p' | head -1; }   # the error code a statement raises
+# the error code a statement raises; a file run with \i prefixes it with "psql:<file>:<line>: "
+qe() { "${P[@]}" -d "$DB" -c "$1" 2>&1 | sed -nE 's/^(psql:[^ ]+ )?ERROR: +([A-Za-z_]+:?).*/\2/p' | head -1; }
 fp_owned() { q "select md5(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname ~ '$1'"; }
 zf_cycle() {
   local mig=$1 rb=$2 sig=$3 pat=${4:-^zella_}

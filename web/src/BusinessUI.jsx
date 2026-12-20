@@ -122,6 +122,13 @@ export function initials(name) {
   return (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 }
 
+// A steady colour per person (owner, 13 Dec 2026: nothing plain): the same name always gets the same one of six tints.
+export function avatarHue(name) {
+  let h = 0;
+  for (const ch of String(name || "")) h = (h * 31 + ch.codePointAt(0)) % 997;
+  return `hue-${h % 6}`;
+}
+
 // Catches a crash in the part of the screen it wraps and shows a way out instead of a blank page. resetKey (for
 // example the address) clears the error when it changes, so moving to another page recovers.
 export class ErrorBoundary extends Component {

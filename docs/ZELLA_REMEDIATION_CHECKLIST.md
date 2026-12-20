@@ -32,7 +32,7 @@ Before real customers:
 
 Connecting providers, in this order (each needs your account and keys, entered in Supabase secrets or platform
 settings, never in chat):
-- [ ] Vapi: assign each business's number (Admin > Voice & numbers > Assign a number) and check the assistant.
+- [ ] Vapi: assign each business's number (Admin > AI and phone > Numbers > Assign a number) and check the assistant.
 - [ ] Telnyx: set `sms_from_number`, then test with one number before switching `sms_live` on.
 - [ ] Resend: set `email_from_address` (verified domain), then test before switching `email_live` on.
 - [ ] n8n: store the `zella_n8n_secret` vault secret, publish the workflows, then switch the `zella_dispatch` job on

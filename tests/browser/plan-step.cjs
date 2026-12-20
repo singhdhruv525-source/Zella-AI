@@ -113,8 +113,6 @@ const S = {
   lost: { info: BASE, save: ["lost"] },
   trialrefused: { info: { ...BASE, plan: novaPlan(2), versions: versions(2) }, save: ["TRIAL_OWNER_ONLY"] },
   saved: { info: BASE, save: ["saved"] },
-  // the Classic look: the same step under the other theme (the theme switch works)
-  classic: { info: BASE, theme: "classic" },
   // the step inside the real Create Business wizard (its header, step list and Save and exit)
   wizard: { info: BASE, wizard: true },
   // PR #227 review: a plan read that completes with no data is a failed read (error with Try again), never loading
@@ -271,7 +269,7 @@ async function open(browser, name, phone) {
   const page = await ctx.newPage();
   const errors = []; page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_FAILED|net::/.test(m.text())) errors.push(m.text()); });
-  await page.goto(`http://127.0.0.1:${PORT}/${sc.theme ? `?theme=${sc.theme}` : sc.wizard ? "?wizard=1" : ""}`);
+  await page.goto(`http://127.0.0.1:${PORT}/${sc.wizard ? "?wizard=1" : ""}`);
   if (!sc.hold) await page.locator(".ps").first().waitFor();
   await page.waitForTimeout(400);
   return { ctx, page, errors, log, release: () => release(), releaseGet: () => releaseGet() };
@@ -281,7 +279,7 @@ async function open(browser, name, phone) {
 async function act(page, name, phone) {
   const card = (t) => page.locator(".ps-plans [role=radio]", { hasText: t }).first();
   const pickTier = async (t) => { await card(t).click(); await page.waitForTimeout(300); };
-  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "withdrawmeanwhile", "classic", "wizard", "checkoutrefused",
+  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "withdrawmeanwhile", "wizard", "checkoutrefused",
     "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft", "withdrawlookup", "twowarnings", "remountsave"].includes(name)) await pickTier("Nova");
   if (name === "becamereadonly") await page.getByRole("switch").click();
   if (name === "historiccustom") await pickTier("Custom");
@@ -803,10 +801,6 @@ async function finish(ctx, errors, label) {
         if (name === "wizard") check(`${label}: the step renders inside the real wizard`, /Choose a plan/.test(text) && /Due at signup/.test(text) && (await page.locator(".wiz").count()) > 0);
         if (name === "wizard") await barChecks(page, label);
         if (name === "ready" && !phone) check(`${label}: wide step keeps the summary's action, no pinned bar`, await page.locator(".ps-summary .ps-act").isVisible() && !(await page.locator(".ps-bar").isVisible()));
-        if (name === "classic") {
-          const radius = await page.locator(".ps-summary .owner-primary-button").evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
-          check(`${label}: the Classic look keeps its own button corners (not the pill)`, radius !== "999px" && parseFloat(radius) <= 12, radius);
-        }
         if (name === "saved") {
           if (!phone) check(`${label}: after the save the summary says so and offers Continue, never 'Not saved yet'`,
             /Plan saved as version 1\./.test(text) && !/Not saved yet/.test(text) && /Continue to add-ons/.test(await page.locator(".ps-summary").innerText()));

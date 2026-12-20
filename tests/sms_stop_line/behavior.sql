@@ -308,8 +308,11 @@ select pg_temp.check((select pg_temp.sent()) @> array['Clave dos. Responda STOP 
                      'a reply that reserved the day and failed releases it even when the secret changed in between (released by message, never by key; no direct vault read)');
 -- a day row can only name a message of its own business (TEN-5, coordinator's ruling): the foreign key is
 -- (business_id, message_id) to sms_messages (business_id, id)
-insert into public.sms_messages (id, business_id, direction, status, to_number, message_body) values
-  ('05700000-0000-0000-0000-0000000000f2', '05700000-0000-0000-0000-0000000000a2', 'outbound', 'sent', '+15555550798', 'B''s text. Reply STOP to opt out.');
+-- to B's own customer with that number (the dispatch destination rule, applied 8 Dec 2026)
+insert into public.customers (id, business_id, first_name, phone) values
+  ('05700000-0000-0000-0000-0000000000cb', '05700000-0000-0000-0000-0000000000a2', 'Bea', '+15555550798');
+insert into public.sms_messages (id, business_id, customer_id, direction, status, to_number, message_body) values
+  ('05700000-0000-0000-0000-0000000000f2', '05700000-0000-0000-0000-0000000000a2', '05700000-0000-0000-0000-0000000000cb', 'outbound', 'sent', '+15555550798', 'B''s text. Reply STOP to opt out.');
 create function pg_temp.day_err(p_business uuid, p_message uuid) returns text language plpgsql as $$
 begin
   insert into public.zella_sms_stop_line_days (business_id, number_hash, local_day, message_id) values (p_business, 'zz-cross', current_date + 10, p_message);
@@ -422,7 +425,10 @@ select pg_temp.check((select body = repeat('a', 1600) || E'\n' || 'Reply STOP to
                         from (select public.zella_preview_template('05700000-0000-0000-0000-0000000000a1', 'zz_long_text', 'sms', '{}'::jsonb) as v) w),
                      'a 1600 character template is sent at 1600 or less, shortened with three dots, still ends with the line, and gains no character outside the GSM alphabet');
 -- the outbound log keeps at most 1600 characters: never by cutting the line off the end
-select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', repeat('b', 1700) || '. Reply STOP to opt out.', 'zz-long-log-1', 'dry_run', '{}');
+-- to A's own customer with that number (the dispatch destination rule, applied 8 Dec 2026)
+insert into public.customers (id, business_id, first_name, phone) values
+  ('05700000-0000-0000-0000-0000000000cc', '05700000-0000-0000-0000-0000000000a1', 'Cora', '+15555550792');
+select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000cc', '+15555550792', '', repeat('b', 1700) || '. Reply STOP to opt out.', 'zz-long-log-1', 'dry_run', '{}');
 select pg_temp.check((select length(message_body) <= 1600 and message_body like 'bbbb%...' || ' Reply STOP to opt out.' and message_body ~ '^[ -~]*$' from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-1'),
                      'the outbound log shortens a long text before its stop line, never cutting the line');
 -- the log is the last database step before the provider: a text without the exact line (D-250) is refused there, long
@@ -430,7 +436,7 @@ select pg_temp.check((select length(message_body) <= 1600 and message_body like 
 -- has the line, so the refusal is the backstop for a caller that skips prepare). Nothing is queued
 create function pg_temp.log_err(p_body text, p_key text) returns text language plpgsql as $$
 begin
-  perform public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', p_body, p_key, 'dry_run', '{}');
+  perform public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000cc', '+15555550792', '', p_body, p_key, 'dry_run', '{}');
   return 'ok';
 exception when others then return sqlerrm;
 end $$;

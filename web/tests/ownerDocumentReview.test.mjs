@@ -49,7 +49,8 @@ test("the owner step shows the desk's checklist and says refusals in words", () 
 
 test("the reject reason shows its length rule on screen, tied to the box", () => {
   const owner = src("wizard/OwnerStep.jsx");
-  const input = owner.match(/<input value=\{note\}[\s\S]*?\/>/)?.[0] ?? "";
+  // the reason box is the kit Input since step 2 moved to the shadcn UI Kit (14 Dec 2026)
+  const input = owner.match(/<Input value=\{note\}[\s\S]*?\/>/)?.[0] ?? "";
   assert.match(input, /aria-describedby=\{`reject-hint-\$\{doc\.id\}`\}/);
   assert.match(owner, /<p id=\{`reject-hint-\$\{doc\.id\}`\} className="wiz-hint wiz-doc-reject-hint">10 to 500 characters\. The owner sees it\.<\/p>/);
 });

@@ -159,9 +159,18 @@ export function auditCursor(v: unknown): { at: string; id: string } | null {
 }
 export const nextAuditCursor = (row: { created_at: string; id: string }) => `${row.created_at}|${row.id}`;
 
+// D-72 (owner, 4 Dec 2026): a plan save row (billing.plan_saved) holds the plan's prices and Zella Voice's costs, so on
+// the admin pages only a Zella Voice owner reads it. For every other role, or no role, the rows are left out of the
+// query itself, so pages, cursors and exports stay complete for what that admin may see (fails closed).
+export const PLAN_SNAPSHOT_ACTION = "billing.plan_saved";
+export const seesPlanSnapshots = (role: string | null | undefined) => role === "zella_owner";
 // deno-lint-ignore no-explicit-any
-export function applyAuditFilters(query: any, f: AuditFilters, cursor: { at: string; id: string } | null) {
-  let q = query.order("created_at", { ascending: false }).order("id", { ascending: false });
+const withoutPlanSnapshots = (query: any, role: string | null | undefined) =>
+  seesPlanSnapshots(role) ? query : query.neq("action", PLAN_SNAPSHOT_ACTION);
+
+// deno-lint-ignore no-explicit-any
+export function applyAuditFilters(query: any, f: AuditFilters, cursor: { at: string; id: string } | null, role: string | null | undefined) {
+  let q = withoutPlanSnapshots(query.order("created_at", { ascending: false }).order("id", { ascending: false }), role);
   if (f.businessId) q = q.eq("business_id", f.businessId);
   if (f.actorId) q = q.eq("user_id", f.actorId);
   if (f.auditAction) q = q.eq("action", f.auditAction);
@@ -229,7 +238,7 @@ export function accessHandlers(admin: SupabaseClient, fields: Json, userId: stri
       let cursor: { at: string; id: string } | null = null;
       while (rows.length < AUDIT_EXPORT_MAX_ROWS) {
         const size = Math.min(1000, AUDIT_EXPORT_MAX_ROWS - rows.length);
-        const { data, error } = await applyAuditFilters(admin.from("audit_logs").select(AUDIT_COLUMNS), filters, cursor).limit(size);
+        const { data, error } = await applyAuditFilters(admin.from("audit_logs").select(AUDIT_COLUMNS), filters, cursor, role).limit(size);
         if (error) throw error;
         rows.push(...(data ?? []));
         if ((data ?? []).length < size) break;
@@ -239,7 +248,7 @@ export function accessHandlers(admin: SupabaseClient, fields: Json, userId: stri
       let truncated = false;
       if (rows.length >= AUDIT_EXPORT_MAX_ROWS) {
         const last = rows[rows.length - 1];
-        const { data, error } = await applyAuditFilters(admin.from("audit_logs").select("id"), filters, { at: last.created_at, id: last.id }).limit(1);
+        const { data, error } = await applyAuditFilters(admin.from("audit_logs").select("id"), filters, { at: last.created_at, id: last.id }, role).limit(1);
         if (error) throw error;   // never call the file complete when the check didn't run
         truncated = (data ?? []).length > 0;
       }

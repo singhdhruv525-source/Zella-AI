@@ -8,7 +8,8 @@ Nothing below is published or running until you do it. Everything is built unles
 3. Re-run `sql/zella_dispatcher.sql` last (starts the schedule).
 4. Vault secrets: `zella_n8n_secret`, `zella_resend_webhook_key`, `app_base_url`, `zella_meta_app_secret`, `zella_meta_verify_token`.
 5. Platform settings: `inbound_email_domain`, `sms_from_number`; edge function secret `STRIPE_WEBHOOK_SECRET` (or your payment provider's).
-6. Live switches (all off until you flip them): `sms_live`, `email_live`, `calls_live`, `knowledge_ai_live`, `calendar_sync_live`, `provider_checks_live`, `website_crawl_live`, `export_file_purge_live` (deletes ended exports' stored files; turned on at go-live, D-193; it exists only once #700 is merged and its SQL applied, so it is not built yet).
+6. Before `email_live`: change production's `zella_prepare_email` to follow D-263 (customer email only from the business's own verified domain or connected mailbox, never from a Zella Voice address; today it prepares customer email from `email_from_address`, Zella Voice's sender).
+   Live switches (all off until you flip them): `sms_live`, `email_live`, `calls_live`, `knowledge_ai_live`, `calendar_sync_live`, `provider_checks_live`, `website_crawl_live`, `export_file_purge_live` (deletes ended exports' stored files; turned on at go-live, D-193; it exists only once #700 is merged and its SQL applied, so it is not built yet).
 7. After the front end reads calls through `calls_view`, run `zella_lock_call_columns()`.
 
 ## 2. n8n (dhruvsingh.app.n8n.cloud)

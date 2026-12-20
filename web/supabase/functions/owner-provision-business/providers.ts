@@ -25,6 +25,9 @@ export const PROVIDER_PERMISSIONS: Record<string, string> = {
   number_order_cancel: "telephony.manage",
   number_order_resolve: "businesses.view",
   provider_errors: "telephony.manage",
+  messaging_profile_create: "telephony.manage",   // each business's own Telnyx messaging profile (owner, 14 Dec 2026)
+  messaging_profile_get: "businesses.view",
+  messaging_numbers_attach: "telephony.manage",
 };
 
 export const NOT_CONNECTED = "Not connected yet. Buying and releasing numbers starts once the Telnyx and Vapi keys are added and a Zella Voice owner switches number orders on.";
@@ -32,6 +35,23 @@ export const ORDERS_OFF = "Number orders are switched off. A Zella Voice owner s
 // What the admin types to confirm. The server checks it too, so a script can't skip it.
 export const CONFIRM_WORD: Record<string, string> = { purchase: "BUY", release: "RELEASE" };
 export const PROVIDER_TIMEOUT_MS = 10_000;
+// a purchase whose business's messaging profile couldn't be checked or made (another request making it, or an error)
+export const PROFILE_PENDING = "The number is bought, but this business's messaging profile wasn't checked or made just now. Open the business's Phone tab: Texting shows what's left to do.";
+// a create of a business's messaging profile that Telnyx never answered: the claim is held, so nothing is made twice
+export const PROFILE_LOST_CREATE = "Telnyx didn't answer in time and may still be making this business's messaging profile. Try again in 5 minutes: it finds the profile if Telnyx made it, and never makes a second one.";
+export const TELNYX_NOT_CONNECTED = "Not connected yet. The Telnyx key isn't added on the server.";
+
+// The keyword replies on a business's own profile (COM-7: every text names the business; NN-8: STOP stays STOP). HELP
+// is answered by Zella Voice itself (zella_inbound_replies: a help task for the business), so Telnyx isn't given one.
+export function keywordReplies(businessName: string) {
+  const name = businessName.trim().slice(0, 40) || "This business";
+  return [
+    { op: "stop", keywords: ["STOP"], resp_text: `${name}: you're unsubscribed and won't get more texts from this number. Reply START to resubscribe.`, country_code: "US" },
+    { op: "start", keywords: ["START"], resp_text: `${name}: you're subscribed again. Reply STOP to unsubscribe.`, country_code: "US" },
+  ];
+}
+// A new profile's first daily spend limit, in dollars, until the plans set it (owner's 2x rule, not built yet).
+const FIRST_DAILY_LIMIT = "1.00";
 
 const DEFAULT_TELNYX = "https://api.telnyx.com/v2";
 const DEFAULT_VAPI = "https://api.vapi.ai";
@@ -68,24 +88,37 @@ const REFUSALS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role doesn't allow this.", 403],
   OWNER_REQUIRED: ["Only a Zella Voice owner can approve a number order, never the person who asked.", 403],
   SECOND_PERSON_REQUIRED: ["Someone else has to approve this: the person who asked can't approve their own order.", 403],
+  // before REASON_REQUIRED: a refusal is matched by the first code its message contains, and this one contains it
+  REPLACEMENT_REASON_REQUIRED: ["Say why the business's number is being replaced, in 5 to 300 characters.", 400],
   REASON_REQUIRED: ["Give a short reason (it goes in the audit log).", 400],
   KEY_REQUIRED: ["Something went wrong preparing the order. Close the dialog and try again.", 400],
   KEY_REUSED: ["Something went wrong preparing the order. Close the dialog and try again.", 409],
   INVALID_NUMBER: ["Enter the number with its country code, like +15551234567.", 400],
   INVALID_KIND: ["Choose buy or release.", 400],
   BUSINESS_NOT_FOUND: ["That business wasn't found.", 404],
+  BUSINESS_CLOSED: ["That business is closed. Nothing was changed.", 409],
+  BUSINESS_NOT_AVAILABLE: ["That business is suspended. Nothing was changed; try again once it is back.", 409],
   ALREADY_OURS: ["Zella Voice already has this number.", 409],
   RELEASE_IN_USE: ["This number is still assigned in Zella Voice. Pause and release it on Numbers first.", 409],
+  // before ORDER_OPEN: a refusal is matched by the first code its message contains, and this one contains ORDER_OPEN
+  BUSINESS_MAIN_ORDER_OPEN: ["This business already has an open order for its main number. Wait for it to finish or cancel it first. An extra number is ordered with the extra phone number add-on.", 409],
   ORDER_OPEN: ["There is already an open order for this number.", 409],
+  // a second main number while the business has one: only as a replacement, with its reason (owner, 15 Dec 2026)
+  BUSINESS_HAS_MAIN_NUMBER: ["This business already has its own number. To buy another main number, ask again as a replacement of its number, with the reason.", 409],
+  REPLACEMENT_MAIN_ONLY: ["Only the business's own main number can be replaced. Extra and location numbers are ordered as they are.", 400],
+  // the plan's number allowance (plan plus add-ons), checked when asked, approved and just before buying
+  PHONE_NUMBER_LIMIT_REACHED: ["This business's plan has no room for another phone number. Add the extra phone number add-on or move the business to a bigger plan, then ask again.", 409],
   NOT_FOUND: ["Order not found.", 404],
   NOT_PENDING: ["This order has already been decided.", 409],
   NOT_APPROVED: ["This order isn't approved, or is already being placed.", 409],
   NOT_PLACING: ["This order isn't being placed.", 409],
   NOT_NEEDS_CHECK: ["This order isn't waiting for a check.", 409],
   INVALID_OUTCOME: ["Choose what the provider shows: done or not done.", 400],
+  PROFILE_BUSY: ["This business's messaging profile is already being made. Check again in a minute.", 409],
   NUMBER_RELEASE_OPEN: ["A release of this number is open, so it can't be assigned now.", 409],
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const mask = (n: unknown) => (typeof n === "string" && n.length > 4 ? `…${n.replace(/\D/g, "").slice(-4)}` : null);
 const clip = (v: unknown, max = 300) => (typeof v === "string" ? v.slice(0, max) : v == null ? null : String(v).slice(0, max));
 
@@ -146,8 +179,16 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return { ok: res.ok, status: res.status, body: body as Json, unreadable };
   };
 
+  // With a business (the setup panel), only that business's orders, so its own open purchase never drops out behind
+  // newer orders of other businesses (sql/zella_number_orders_per_business.sql). Without one (AI and phone pages), the
+  // 50 newest of all, as before; the business is then not sent at all.
   const provider_overview = async () => {
-    const orders = await rpc("zella_number_orders_list", { p_actor: userId, p_limit: 50 });
+    // only a business not sent at all (or null) reads every business's orders; one sent empty, as spaces or not as text
+    // is refused, never read as none (CodeAnt on #832)
+    const sent = fields.businessId !== undefined && fields.businessId !== null;
+    const businessId = sent ? text(fields.businessId, 40) : "";
+    if (sent && !UUID.test(businessId)) throw new InputError(REFUSALS.BUSINESS_NOT_FOUND[0], 400);
+    const orders = await rpc("zella_number_orders_list", businessId ? { p_actor: userId, p_limit: 50, p_business: businessId } : { p_actor: userId, p_limit: 50 });
     return {
       telnyx: Boolean(cfg.telnyxKey), vapi: Boolean(cfg.vapiKey), connected, enabled: await enabled(),
       vapiImport: Boolean(cfg.vapiCredentialId), orders, you: userId, confirmWords: CONFIRM_WORD,
@@ -179,11 +220,14 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (!CONFIRM_WORD[kind]) throw new InputError("Choose buy or release.");
     if (text(fields.confirm, 20) !== CONFIRM_WORD[kind]) throw new InputError(`Type ${CONFIRM_WORD[kind]} to confirm.`);
     const key = text(fields.key, 40);
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) throw new InputError(REFUSALS.KEY_REQUIRED[0]);
+    if (!UUID.test(key)) throw new InputError(REFUSALS.KEY_REQUIRED[0]);
     await requireLive();
     const order = await rpc("zella_number_order_request", {
       p_actor: userId, p_kind: kind, p_e164: text(fields.e164, 30), p_business: text(fields.businessId, 40) || null,
       p_vapi_id: kind === "release" ? text(fields.vapiPhoneNumberId, 100) || null : null, p_reason: text(fields.reason, 300), p_key: key,
+      // a replacement of the business's main number (owner, 15 Dec 2026): only a real true, with its reason passed on
+      // whole (a long one is refused by the database, never cut and saved); a plain purchase sends neither
+      ...(fields.replacement === true ? { p_replacement: true, p_replacement_reason: text(fields.replacementReason, 1000) } : {}),
     });
     return { order };
   };
@@ -191,7 +235,8 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   const placePurchase = async (o: Json): Promise<[string, Json]> => {
     const body: Json = { phone_numbers: [{ phone_number: o.e164 }], customer_reference: `zella-voice-${o.id}` };
     if (cfg.connectionId) body.connection_id = cfg.connectionId;
-    if (cfg.messagingProfileId) body.messaging_profile_id = cfg.messagingProfileId;
+    // never a shared messaging profile: Telnyx keeps opt-outs per profile, so a STOP to one business would block every
+    // business on it (NN-8, D-293). The number goes on its own business's profile once it is assigned (below).
     const t = await send("telnyx", "/number_orders", { method: "POST", body: JSON.stringify(body) });
     if (!t.ok) return ["failed", { error: `Telnyx refused the order (${providerMessage(t.body, t.status)})` }];
     const d = (t.body.data ?? {}) as Json;
@@ -243,6 +288,25 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return ["completed", { numberId: id }];
   };
 
+  // After a purchase for a business is completed (bought at once, or recorded as bought after a check): the business
+  // gets its own messaging profile and its active numbers are put on it. The number just bought is not one of them yet:
+  // it is a business number once it is assigned on Numbers, and the Texting card then counts it as not on the profile
+  // and offers "Put numbers on the profile". Any problem is said in the answer (numbers_pending) and never changes the
+  // order's own answer (CodeAnt on #823). Callers checked the Telnyx key and the switch. null when there's no business.
+  const pending = (): Json => ({ numbers_pending: true, numbers_error: PROFILE_PENDING });
+  const messagingAfterPurchase = async (business: unknown): Promise<Json | null> => {
+    if (typeof business !== "string" || !business) return null;
+    try {
+      const n = await rpc("zella_messaging_profile_numbers", { p_actor: userId, p_business: business });
+      if (n.ready === true) return await attachNumbers(business);
+      // no profile yet (owner, 14 Dec 2026: set up during Create Business): made now; it puts the numbers on at the
+      // end, and so does a profile another request finished meanwhile (makeProfile on a ready claim)
+      return await makeProfile(business);
+    } catch {
+      return pending();
+    }
+  };
+
   const number_order_decide = async () => {
     // index.ts checked telephony.manage; the database checks again that this is an owner who didn't ask.
     const id = kit.requireId(fields.id, "order");
@@ -274,17 +338,26 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const order = await rpc("zella_number_order_finish", {
       p_actor: userId, p_id: id, p_outcome: outcome, p_order_id: r.orderId ?? null, p_number_id: r.numberId ?? null, p_vapi_id: r.vapiId ?? null, p_error: r.error ?? null,
     });
-    return { order };
+    const messaging = o.kind === "purchase" && outcome === "completed" ? await messagingAfterPurchase(o.business_id) : null;
+    return messaging ? { order, messaging } : { order };
   };
 
-  // an order waiting for a check is closed with what the owner saw in the provider dashboards; nothing is sent
+  // an order waiting for a check is closed with what the owner saw in the provider dashboards; the order itself is never
+  // sent again (only a bought number's business gets its messaging profile, below)
   const number_order_resolve = async () => {
     const outcome = text(fields.outcome, 20);
     if (outcome !== "completed" && outcome !== "failed") throw new InputError("Choose what the provider shows: done or not done.");
-    return { order: await rpc("zella_number_order_resolve", {
+    const order = await rpc("zella_number_order_resolve", {
       p_actor: userId, p_id: kit.requireId(fields.id, "order"), p_outcome: outcome, p_reason: text(fields.reason, 300),
       p_number_id: text(fields.numberId, 100) || null, p_vapi_id: text(fields.vapiPhoneNumberId, 100) || null,
-    }) };
+    });
+    // a purchase recorded as bought gets its business's messaging profile, as one that finished at once does (CodeAnt
+    // on #823). The database answers with the whole order, so its kind and business are read from that answer. Telnyx
+    // is asked only with its key set and number orders on; otherwise the profile is said as pending
+    if (order?.kind !== "purchase" || order?.status !== "completed" || outcome !== "completed") return { order };
+    const live = Boolean(cfg.telnyxKey) && await enabled().catch(() => false);
+    const messaging = live ? await messagingAfterPurchase(order.business_id) : (typeof order.business_id === "string" && order.business_id ? pending() : null);
+    return messaging ? { order, messaging } : { order };
   };
 
   const number_order_cancel = async () => ({
@@ -318,8 +391,143 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return out;
   };
 
+  // ---- each business's own messaging profile: a STOP to one business never blocks another (Telnyx keeps opt-outs per
+  // profile). Claim in the database, make or finish it at Telnyx, record ready or failed. A profile already made is
+  // finished, never made twice; a lost answer is failed with what to check, never retried here.
+  // a real UUID, never any 36 hex digits and hyphens, so a malformed id is refused here in words (CodeAnt on #823)
+  const BUSINESS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const messaging_profile_create = async () => {
+    const business = text(fields.businessId, 40);
+    if (!BUSINESS_ID.test(business)) throw new InputError("Choose a business first.");
+    if (!cfg.telnyxKey) throw new InputError(TELNYX_NOT_CONNECTED, 409);
+    if (!(await enabled())) throw new InputError(ORDERS_OFF, 409);
+    return await makeProfile(business);
+  };
+  // the business's own profile, made (or finished) at Telnyx, then its numbers put on it; callers checked the key and switch
+  const makeProfile = async (business: string): Promise<Json> => {
+    const c = await rpc("zella_messaging_profile_claim", { p_actor: userId, p_business: business });
+    // ready already, maybe finished by another request after this one's caller read it as not ready: never made
+    // again, but the business's numbers not on it yet are still put on it (only what's missing is sent; CodeAnt on #823)
+    if (c.state === "ready") return { status: "ready", ...(await numbersOnto(business)) };
+    let profile = clip(c.profile_id, 100);
+    const finish = (outcome: "ready" | "failed", error: string | null) => rpc("zella_messaging_profile_finish", {
+      p_actor: userId, p_business: business, p_claim: c.claim, p_outcome: outcome, p_profile_id: profile, p_error: error });
+    try {
+      // the name carries the whole business id (two businesses may share a name, and the first characters of an id can
+      // repeat), so a profile Telnyx made but whose answer was lost is found again by its exact name and finished, never
+      // made a second time, and never another business's profile (CodeAnt on #823)
+      const name = `Zella Voice: ${String(c.business_name ?? "").slice(0, 60)} (${business})`;
+      if (!profile) {
+        const found = await send("telnyx", `/messaging_profiles?${new URLSearchParams({ "filter[name][eq]": name })}`);
+        if (!found.ok || found.unreadable || !Array.isArray(found.body.data)) {
+          return await finish("failed", `Telnyx couldn't check whether this business's profile exists yet (${providerMessage(found.body, found.status)}), so nothing was made. Try again.`);
+        }
+        const same = (found.body.data as Json[]).filter((x) => x.name === name);
+        if (same.length > 1) return await finish("failed", `Telnyx has ${same.length} profiles named ${name}. Remove the extra one at Telnyx, then try again.`);
+        profile = clip(same[0]?.id, 100);
+      }
+      if (!profile) {
+        let r: Awaited<ReturnType<typeof send>>;
+        try {
+          r = await send("telnyx", "/messaging_profiles", { method: "POST", body: JSON.stringify({
+            name, enabled: true, whitelisted_destinations: ["US"],
+            webhook_api_version: "2", number_pool_settings: null, url_shortener_settings: null, mobile_only: false,
+            smart_encoding: false, mms_fall_back_to_sms: false, mms_transcoding: false,
+            daily_spend_limit_enabled: true, daily_spend_limit: FIRST_DAILY_LIMIT }) });
+        } catch (e) {
+          // a create Telnyx never answered may still be going through, so a retry straight away could find no profile
+          // by name and make a second one. The claim is not finished: the database holds it for 5 minutes (PROFILE_BUSY),
+          // then the retry finds the profile by its exact name (CodeAnt on #823)
+          if (!(e instanceof ProviderLost)) throw e;
+          return { status: "creating", error: PROFILE_LOST_CREATE };
+        }
+        if (!r.ok || r.unreadable) return await finish("failed", `Telnyx refused the profile (${providerMessage(r.body, r.status)})`);
+        profile = clip((r.body.data as Json | undefined)?.id, 100);
+        if (!profile) return await finish("failed", "Telnyx made no profile id. Check the Telnyx portal, then try again.");
+      }
+      // only the replies not there yet (a retry after a failure adds what's missing)
+      const have = await send("telnyx", `/messaging_profiles/${encodeURIComponent(profile)}/autoresp_configs`);
+      // a list Telnyx can't give back is never read as empty (that would add the STOP reply a second time)
+      if (!have.ok || have.unreadable || !Array.isArray(have.body.data)) {
+        return await finish("failed", `Telnyx couldn't list this profile's replies (${providerMessage(have.body, have.status)}), so none were added. Try again.`);
+      }
+      const ops = new Set((Array.isArray(have.body.data) ? have.body.data as Json[] : []).map((x) => x.op));
+      for (const reply of keywordReplies(String(c.business_name ?? ""))) {
+        if (ops.has(reply.op)) continue;
+        const r = await send("telnyx", `/messaging_profiles/${encodeURIComponent(profile)}/autoresp_configs`, { method: "POST", body: JSON.stringify(reply) });
+        if (!r.ok) return await finish("failed", `Telnyx refused the ${reply.op.toUpperCase()} reply (${providerMessage(r.body, r.status)})`);
+      }
+      const done = await finish("ready", null);
+      return { ...done, ...(await numbersOnto(business)) };
+    } catch (e) {
+      if (!(e instanceof ProviderLost)) throw e;
+      return await finish("failed", `${e.message}. Try again: it finds the profile if Telnyx made it, and never makes a second one.`);
+    }
+  };
+  // the profile is ready either way; putting numbers on it can be tried again from the Texting card
+  const numbersOnto = async (business: string): Promise<Json> => {
+    try { return await attachNumbers(business); } catch { return { numbers_error: "The profile is made, but its numbers weren't put on it yet. Try Put numbers on the profile." }; }
+  };
+  // The business's own active numbers onto its ready profile at Telnyx: found by number (digits only, exact match), then
+  // put on the profile. Only what Telnyx put on is recorded; a number Telnyx doesn't have is named, never guessed.
+  const attachNumbers = async (business: string): Promise<Json> => {
+    const n = await rpc("zella_messaging_profile_numbers", { p_actor: userId, p_business: business });
+    if (n.ready !== true) throw new InputError("Make this business's messaging profile first.", 409);
+    const wanted = (Array.isArray(n.to_attach) ? n.to_attach as string[] : []).filter((e) => /^\+[1-9]\d{7,14}$/.test(e));
+    if (!wanted.length) return {};
+    const on: string[] = [], notFound: string[] = [], refused: string[] = [], unchecked: string[] = [], gone: string[] = [];
+    // still this business's own active number, read again just before it is put on: one that moved, was paused or was
+    // released after the list was read is never put on this profile (CodeAnt on #823). The record step below checks
+    // again with the rows held; this narrows what a slow request can put back on a former business's profile
+    const stillOurs = async (e164: string): Promise<boolean | null> => {
+      const { data, error } = await admin.from("business_phone_numbers").select("id").eq("business_id", business).eq("e164", e164).eq("status", "active").limit(1);
+      return error ? null : (data ?? []).length > 0;
+    };
+    for (const e164 of wanted) {
+      try {
+        const found = await send("telnyx", `/phone_numbers?${new URLSearchParams({ "filter[phone_number]": e164.replace(/\D/g, "") })}`);
+        // a lookup Telnyx refused or answered unreadably says nothing about the number: named as not checked, never
+        // as missing (CodeAnt on #823)
+        if (!found.ok || found.unreadable || !Array.isArray(found.body.data)) { unchecked.push(e164); continue; }
+        const id = clip((found.body.data as Json[]).find((x) => x.phone_number === e164)?.id, 100);
+        if (!id) { notFound.push(e164); continue; }
+        const ours = await stillOurs(e164);
+        if (ours === null) { unchecked.push(e164); continue; }
+        if (!ours) { gone.push(e164); continue; }
+        const r = await send("telnyx", `/phone_numbers/${encodeURIComponent(id)}/messaging`, { method: "PATCH", body: JSON.stringify({ messaging_profile_id: n.profile_id }) });
+        (r.ok ? on : refused).push(e164);
+      } catch (e) {
+        if (!(e instanceof ProviderLost)) throw e;
+        refused.push(e164);
+      }
+    }
+    const rec = on.length ? await rpc("zella_messaging_profile_attached", { p_actor: userId, p_business: business, p_numbers: on }) : {};
+    // a number that left the business meanwhile (moved, paused or released) is named: one found gone just before it
+    // was put on was skipped; one that left while Telnyx put it on is not recorded (zella_messaging_profile_attached),
+    // since at Telnyx it now sits on this business's profile
+    const left = [...gone, ...(Array.isArray(rec.numbers_left_out) ? rec.numbers_left_out as string[] : [])];
+    return { ...(typeof rec.numbers_on_profile === "number" ? { numbers_on_profile: rec.numbers_on_profile } : {}),
+      ...(left.length ? { numbers_left_business: left } : {}), ...(notFound.length ? { numbers_not_found: notFound } : {}), ...(refused.length ? { numbers_refused: refused } : {}), ...(unchecked.length ? { numbers_unchecked: unchecked } : {}) };
+  };
+  const messaging_numbers_attach = async () => {
+    const business = text(fields.businessId, 40);
+    if (!BUSINESS_ID.test(business)) throw new InputError("Choose a business first.");
+    if (!cfg.telnyxKey) throw new InputError(TELNYX_NOT_CONNECTED, 409);
+    if (!(await enabled())) throw new InputError(ORDERS_OFF, 409);
+    return await attachNumbers(business);
+  };
+  const messaging_profile_get = async () => {
+    const business = text(fields.businessId, 40);
+    if (!BUSINESS_ID.test(business)) throw new InputError("Choose a business first.");
+    const p = (await rpc("zella_messaging_profile_get", { p_actor: userId, p_business: business })) ?? { status: "none" };
+    // whether anything can be done now, as booleans only (never the key): the Texting card offers no action the
+    // server would refuse (CodeAnt on #823)
+    return { ...p, telnyx_connected: Boolean(cfg.telnyxKey), orders_on: await enabled() };
+  };
+
   const handlers: Record<string, () => Promise<unknown>> = {
     provider_overview, number_search, number_order_request, number_order_decide, number_order_cancel, number_order_resolve, provider_errors,
+    messaging_profile_create, messaging_profile_get, messaging_numbers_attach,
   };
   // Every order step is audited by its database function, in the same transaction, so nothing is added here.
   const audited: Record<string, (r: Json) => Json> = {};

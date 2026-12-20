@@ -407,12 +407,18 @@ const callResults = secureVapi(wf('Zella Voice - Call Results', [
   rpcNode('Record inbound call', [960, 320], 'zella_record_inbound_call', '={{ JSON.stringify($json.inbound) }}', { full: true }),
   ifBool('Is a status update', [960, 520], '={{ !!$json.status }}'),
   rpcNode('Record call status', [1200, 520], 'zella_record_call_status', '={{ JSON.stringify($json.status) }}', { full: true }),
+  // the call's cost (CST-1), after the record: zella_record_call_cost answers unknown_call before the call row exists
+  ifBool('Has a cost', [1200, 200], "={{ !!$('Plan').item.json.cost }}"),
+  rpcNode('Record call cost', [1440, 200], 'zella_record_call_cost', "={{ JSON.stringify($('Plan').item.json.cost) }}", { full: true }),
 ], {
   'Vapi report': { main: [[link('Plan')]] },
   'Plan': { main: [[link('Is a call result')]] },
   'Is a call result': { main: [[link('Record call result')], [link('Is an inbound call')]] },
   'Is an inbound call': { main: [[link('Record inbound call')], [link('Is a status update')]] },
   'Is a status update': { main: [[link('Record call status')], []] },
+  'Record call result': { main: [[link('Has a cost')]] },
+  'Record inbound call': { main: [[link('Has a cost')]] },
+  'Has a cost': { main: [[link('Record call cost')], []] },
 }), 'Vapi report', false);
 
 // Knowledge: (1) publish knowledge an owner added or changed, (2) draft answers for questions the assistant could not
@@ -870,8 +876,10 @@ const metaSender = wf('Zella Voice - Meta Sender', [
   code('Plan', [480, 200], 'meta-send-plan.js'),
   ifBool('Is a reply', [720, 200], '={{ !$json.skip }}'),
   node('Get token', 'n8n-nodes-base.httpRequest', 4.2, [960, 100], {
-    method: 'POST', url: `${SUPABASE}/rest/v1/rpc/zella_meta_token`, authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
-    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify({ p_page_id: $json.page_id }) }}',
+    // the token for this claimed reply only while it is still being sent and its customer was not erased (D-232,
+    // sql/zella_erase_customer_everything.sql): an erased customer's reply gets no token, so it is never sent
+    method: 'POST', url: `${SUPABASE}/rest/v1/rpc/zella_meta_send_token`, authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
+    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify({ p_id: $json.id }) }}',
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
   }, { credentials: SUPABASE_CRED }),
   code('Build request', [1200, 100], 'meta-send-request.js'),

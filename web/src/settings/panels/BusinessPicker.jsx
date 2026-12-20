@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Field, useAsync } from "../SettingsKit";
+import { pickerOption } from "./businessPickerRows";
 
 // Choose any business by name: the server searches every business (tenants_search, 25 matches at a time), so an older
 // business is found by typing its name. A failed or stale search can't be picked from, and a refused search (a role
 // without businesses.view) affects only this field.
-export default function BusinessPicker({ value, onChange, label = "Business" }) {
+// onlyAvailable: a paused or canceled business is listed with its status and can't be chosen (businessPickerRows.js)
+export default function BusinessPicker({ value, onChange, label = "Business", onlyAvailable = false }) {
   const [q, setQ] = useState("");
   const found = useAsync(async () => ({ q, result: await callOwnerFunction("tenants_search", { q }) }), [q]);
   const current = found.data?.q === q ? found.data.result : null;
@@ -22,7 +24,7 @@ export default function BusinessPicker({ value, onChange, label = "Business" }) 
       </Field>
       <Field label={label} hint={status || undefined}>
         <select value={value} onChange={(e) => onChange(e.target.value)} disabled={!rows?.length}>
-          <option value="">Choose…</option>{(rows ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          <option value="">Choose…</option>{(rows ?? []).map((b) => { const o = pickerOption(b, onlyAvailable); return <option key={b.id} value={b.id} disabled={o.disabled}>{o.label}</option>; })}
         </select>
       </Field>
     </>
