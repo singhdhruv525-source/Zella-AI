@@ -32,6 +32,23 @@ function seconds(m) {
   return Number.isFinite(a) && Number.isFinite(b) && b >= a ? Math.round((b - a) / 1000) : null;
 }
 
+// Whether the caller said anything (D-286): true when the provider's message list has a caller ("user") turn with words,
+// false when it has turns but none from the caller, null (unknown) when there is no message list. Read from
+// artifact.messages (UserMessage.message) and artifact.messagesOpenAIFormatted (role "user", content), and the same lists
+// on the message or the call object; the transcript is not parsed (its format is not part of the schema). Only this
+// boolean leaves the function: never any words. The database's zella_caller_spoke(jsonb) applies the same rule to the
+// provider's call record when a lost report is reconciled.
+export function callerSpoke(...holders) {
+  const lists = [];
+  for (const h of holders) {
+    if (!isObj(h)) continue;
+    for (const l of [h.messages, h.messagesOpenAIFormatted]) if (Array.isArray(l)) lists.push(l);
+  }
+  const words = (v) => (typeof v === 'string' ? /\S/.test(v) : Array.isArray(v) ? v.length > 0 : false);
+  if (lists.some((l) => l.some((e) => isObj(e) && e.role === 'user' && (words(e.message) || words(e.content))))) return true;
+  return lists.some((l) => l.length > 0) ? false : null;
+}
+
 export function planCallEvent(message) {
   const m = o(message);
   const call = o(m.call);
@@ -75,7 +92,8 @@ export function planCallEvent(message) {
       p_started_at: iso(m.startedAt || call.startedAt), p_ended_at: iso(m.endedAt || call.endedAt),
       p_seconds: secs, p_reason: reasonRaw.slice(0, 80), p_summary: sum || null,
       p_recording_url: typeof rec === 'string' && /^https:\/\//.test(rec) ? rec.slice(0, 1000) : null,
-      p_transcript: typeof tr === 'string' ? tr.slice(0, 60000) : null, p_wants_callback: ask } };
+      p_transcript: typeof tr === 'string' ? tr.slice(0, 60000) : null, p_wants_callback: ask,
+      p_caller_spoke: callerSpoke(art, m, o(call.artifact), call) } };
   }
 
   // a call Zella Voice placed (a callback or a follow-up task)
@@ -100,4 +118,32 @@ export function planCallEvent(message) {
     else if (outcome === 'invalid_number' || outcome === 'failed_connection') finalOutcome = 'failed';
   }
   return { ...none, record: { p_source: source, p_id: meta.zella_id, p_outcome: finalOutcome, p_provider_call_id: callId || null, p_notes: notes } };
+}
+
+// The call's cost from Vapi's end-of-call report, for each business's own costs (owner, 14 Dec 2026: Cartesia use and
+// cost per business; CST-1). Vapi reports USD as decimals (message.cost, message.costs[], call.costBreakdown or
+// message.costBreakdown); each is kept in whole millionths of a dollar (DB-11: integer money). A part Vapi didn't report
+// stays null, never 0. The voice provider is the one Vapi names on the voice cost (cartesia, 11labs, ...). Returns the
+// database call's arguments, or null when there is nothing to record. The database finds the business from the call.
+const micros = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 100000 ? Math.round(v * 1e6) : null);
+export function planCallCost(message) {
+  const m = o(message);
+  if (m.type !== 'end-of-call-report') return null;
+  const call = o(m.call);
+  const callId = typeof call.id === 'string' && call.id ? call.id.slice(0, 200) : '';
+  if (!callId) return null;
+  const b = isObj(call.costBreakdown) ? call.costBreakdown : o(m.costBreakdown);
+  const items = Array.isArray(m.costs) ? m.costs : Array.isArray(call.costs) ? call.costs : [];
+  const voice = o(items.find((x) => isObj(x) && x.type === 'voice'));
+  const provider = typeof o(voice.voice).provider === 'string' && /^[a-z0-9-]{1,30}$/i.test(voice.voice.provider) ? voice.voice.provider.toLowerCase() : null;
+  const chars = [voice.characters, b.ttsCharacters].find((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e9);
+  const out = {
+    p_provider_call_id: callId,
+    p_total_micros: micros(typeof m.cost === 'number' ? m.cost : typeof call.cost === 'number' ? call.cost : b.total),
+    p_transport_micros: micros(b.transport), p_stt_micros: micros(b.stt), p_llm_micros: micros(b.llm),
+    p_tts_micros: micros(b.tts), p_vapi_micros: micros(b.vapi),
+    p_voice_provider: provider, p_tts_characters: chars === undefined ? null : Math.round(chars),
+  };
+  const any = ['p_total_micros', 'p_transport_micros', 'p_stt_micros', 'p_llm_micros', 'p_tts_micros', 'p_vapi_micros'].some((k) => out[k] !== null);
+  return any ? out : null;
 }

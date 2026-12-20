@@ -9,7 +9,8 @@
 --   zella_admin_pack_grant, zella_stripe_on_payment_intent_succeeded: a new pack ends 90 days after purchase, and the
 --     answer, audit row and owner notice say that date (exact text).
 --   zella_usage_consume: a pack past its end is never used (exact text). zella_billing_balance: an ended pack's unused part
---     is not counted as included (exact text). zella_billing_overview: packs show valid_days 90 and roll over 0 (exact text).
+--     is not counted as included (exact text). zella_billing_overview_v1 (the body zella_billing_overview wraps since
+--     zella_billing_tab_reads): packs show valid_days 90 and roll over 0 (exact text).
 -- Not changed (DB-5): no balance, bucket, pack or period that exists is rewritten. A pack granted before this file keeps
 -- its recorded end (the end of its month), so it neither continues nor rolls over from the next month opened.
 -- A pack continues month to month only while each month is opened in turn (as the plan rollover; the scheduled
@@ -28,6 +29,11 @@
 -- owner-pay made it; no balance is touched).
 -- Needs the owner's approval before it is applied to production (NN-4).
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 create or replace function pg_temp.zella_pack_90_swap(p_sig text, p_old text, p_new text, p_n integer) returns void
@@ -48,7 +54,7 @@ declare s text; d text;
     "public.zella_billing_balance(uuid,text,timestamp with time zone)": ["fdacda5d24f57e37a469b2914cc3d3cd", "4835317434f67e23be6e042bb3f5cb43"],
     "public.zella_admin_pack_grant(uuid,text,text,text)": ["2fda8ccffab3bf61fd3846e9a0087636", "a514d4797c0cf1d582ffb3ad71ed071b"],
     "public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)": ["aa9d3e91554cb0a8286017c849a982c1", "ae20513290c73158f4bf1f822edcc29f"],
-    "public.zella_billing_overview(uuid)": ["60ff47ecb6c23b6bd7b82f0009096b34", "60ace1d47f5cf0701d64447deef81b87"]
+    "public.zella_billing_overview_v1(uuid)": ["0e78b95288b7580650f14fc542509f9f", "dc9219c92f0ca789f53315f0b3733035"]
   }';
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
@@ -206,7 +212,7 @@ do $$ begin
     E'p.period_end', E'(v.purchased_at + interval ''90 days'') /* P9 */', 3);
   perform pg_temp.zella_pack_90_swap('public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)',
     E'per.period_end', E'(p.purchased_at + interval ''90 days'') /* P9 */', 2);
-  perform pg_temp.zella_pack_90_swap('public.zella_billing_overview(uuid)',
+  perform pg_temp.zella_pack_90_swap('public.zella_billing_overview_v1(uuid)',
     E'''rollover_if_unused'', case when c.resource = ''minutes'' then floor(c.quantity * (public.zella_billing_settings() ->> ''rollover_percent'')::numeric / 100) else 0 end)',
     E'''rollover_if_unused'', 0, ''valid_days'', 90) /* zella_pack_90_days: P9 */', 1);
 end $$;
@@ -220,7 +226,7 @@ declare s text;
     "public.zella_billing_balance(uuid,text,timestamp with time zone)": "4835317434f67e23be6e042bb3f5cb43",
     "public.zella_admin_pack_grant(uuid,text,text,text)": "a514d4797c0cf1d582ffb3ad71ed071b",
     "public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)": "ae20513290c73158f4bf1f822edcc29f",
-    "public.zella_billing_overview(uuid)": "60ace1d47f5cf0701d64447deef81b87"
+    "public.zella_billing_overview_v1(uuid)": "dc9219c92f0ca789f53315f0b3733035"
   }';
 begin
   for s in select jsonb_object_keys(done) loop

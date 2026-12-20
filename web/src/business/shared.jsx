@@ -1,5 +1,7 @@
 // Pieces every tab of one business's page uses (BusinessDetails.jsx and business/*Tab.jsx).
 import { Icon } from "../BusinessUI";
+import { EmptyState } from "../ui/EmptyState";
+import { ZellaLoader } from "../ui/ZellaLoader";
 export const TERM_ROWS = [
   ["customer", "customers", "Customers"],
   ["staff", "staff_plural", "Staff"],
@@ -20,8 +22,8 @@ export const LABELS = {
   reschedule_appointments: "Reschedule appointments", cancel_appointments: "Cancel appointments",
   collect_customer_info: "Collect customer details", follow_up_leads: "Follow up with leads",
   take_messages: "Take messages",
-  customer_requests_human: "Customer asks for a person", unknown_answer: "AI receptionist doesn't know the answer",
-  upset_customer: "Customer is upset", emergency: "Emergency", sensitive_issue: "Sensitive issue",
+  customer_requests_human: "Caller asks for a person", unknown_answer: "AI receptionist doesn't know the answer",
+  upset_customer: "Caller is upset", emergency: "Emergency", sensitive_issue: "Sensitive issue",
   complex_request: "Complex request", billing_question: "Billing question",
   owner: "Business owner", manager: "Manager", team_member: "Team member", phone_number: "Phone number",
   "en-US": "English", "es-US": "Spanish", "en-US+es-US": "English and Spanish",
@@ -82,8 +84,10 @@ export function Card({ title, description, action, children }) {
   );
 }
 
-export function Empty({ children }) {
-  return <div className="op-empty">{children}</div>;
+// A plain "Loading …" message is a wait, not an empty state: it shows the Zella Voice loader with those words.
+export function Empty({ children, title, icon = "inbox", action, alert = false }) {
+  if (!title && !action && typeof children === "string" && /^loading\b/i.test(children)) return <ZellaLoader label={children.replace(/[.…]+$/, "")} />;
+  return <EmptyState compact icon={icon} title={title} action={action} alert={alert}>{children}</EmptyState>;
 }
 
 // notNeeded: passed without the thing happening (shown neutral, never as done)

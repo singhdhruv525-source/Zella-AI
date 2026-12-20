@@ -347,7 +347,7 @@ flowchart LR
   Each class has its own access rules.
 - `PRV-3` **Sensitive personal data** is visible only to owners, admins and managers (staff by owner opt-in), never in sensitive industries' staff views, never in logs, never in AI prompts beyond what the task needs, never in exports without an audit record.
 - `PRV-4` **Retention defaults** (configurable per platform and industry; the owner may shorten, lengthening needs owner approval; **legal review before launch**, since some regulated industries may need longer periods for certain records):
-  - call recordings: 90 days (owner, 18 Nov 2026; ARCHITECTURE §23.1c); a plan or add-on may set its own period from the owner's price list (Nova 30 days, Apex 90 days, Custom and the longer storage add-on 1 year; ARCHITECTURE §17.0, §17.3), which is the owner's approval for that longer period;
+  - call recordings: 30 days (owner, 13 Dec 2026, D-291); a plan or add-on may set its own period from the owner's price list (Apex 90 days, Custom and the longer storage add-on 1 year; ARCHITECTURE §17.0, §17.3), which is the owner's approval for that longer period; we keep no copy of a recording past its period, and the copy at the voice provider is deleted when it ends (_proposed, awaiting the owner's approval, D-291; it takes effect only when the owner merges the pull request that proposes it. Was: "call recordings: 90 days (owner, 18 Nov 2026; ARCHITECTURE §23.1c)" with Nova 30 days in the list_);
   - transcripts: 90 days;
   - message bodies: 2 years;
   - audit and security logs: 7 years, unless the applicable legal policy requires otherwise;
@@ -468,7 +468,7 @@ flowchart TD
 - `AI-9` **Respect the caller's time:** greet within 1 second of answer, keep calls focused, no upselling unless the business enabled it and the caller is booking.
 
 ### 11.2 Engineering
-- `AI-10` The assistant is assembled **per call from live settings**; no manual sync.
+- `AI-10` **Every business has its own saved assistant, kept in step with its live settings by the system.** A call uses it only while it matches those settings, and otherwise gets one built per call from the same settings. Nobody syncs or edits it by hand. (Owner, 9 Dec 2026, D-276, "Accept all (Recommended)"; replaces "The assistant is assembled per call from live settings; no manual sync". Current state: not built yet; until it is, every call gets the assistant built per call from live settings.)
 - `AI-11` The available tools match the business's **capabilities and plan**; the server refuses anything else regardless.
 - `AI-12` **Every tool call returns exactly one answer**, matched to its ID, in under 800 ms at p95 for the database work, and always within the provider's timeout with a safe failure.
 - `AI-13` **Retries are idempotent:** a repeated tool call returns the first result.

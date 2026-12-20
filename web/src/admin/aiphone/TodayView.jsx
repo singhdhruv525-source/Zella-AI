@@ -1,6 +1,7 @@
 // Today: what needs you now (design 1.2). Reads zella_aiphone_today (waiting items with who may decide, the four hero
 // numbers with honest minimums, needs attention, the switch strip) and zella_admin_voice_overview for provider health
 // (the outage banner). Find a call asks zella_aiphone_call_search, which needs a reason and writes the audit row (AA5).
+import { navigate } from "../../router";
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { rpc, since } from "../adminOps.jsx";
@@ -10,6 +11,7 @@ import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St, Tile } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { addDays, viewerZone, zoneDay, zoneMidnight } from "../../lib/time";
+import { callerWord } from "../../lib/callerNumber.js";
 
 const DAY = 86400000;
 const WINDOWS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "Last 7 days"]];
@@ -83,7 +85,7 @@ function Outage({ health, go }) {
           <p key={p.provider}><b>Down</b> {p.provider === "vapi" ? "Vapi, the voice provider" : p.provider === "telnyx" ? "Telnyx, the phone carrier" : p.provider}: {p.failures ? `${p.failures} checks in a row failed` : "the check is failing"}{p.last_ok_at ? `, last healthy ${clock(p.last_ok_at)}` : ""}. {p.detail}</p>
         ))}
       </div>
-      <div className="ap-acts"><button type="button" className="ap-btn stop" onClick={() => go("providers")}>Open providers</button><button type="button" className="ap-btn" onClick={() => go("switches", { stop: true })}>Stop something</button></div>
+      <div className="ap-acts"><button type="button" className="ap-btn stop" onClick={() => navigate("/providers")}>Open providers</button><button type="button" className="ap-btn" onClick={() => go("switches", { stop: true })}>Stop something</button></div>
     </div>
   );
 }
@@ -231,7 +233,7 @@ function FindCall({ go }) {
               {res.data.calls.map((c) => (
                 <tr key={c.call_id}>
                   <td>{new Date(c.at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td>
-                  <td>{c.business_name}</td><td>{c.caller ? `Ending ${c.caller.replace(/\D/g, "")}` : "Withheld"}</td>
+                  <td>{c.business_name}</td><td>{callerWord(c)}</td>
                   <td><St tone={callResult(c).tone}>{callResult(c).word}</St>{c.failure_reason ? ` ${failureWords(c.failure_reason)}` : ""}</td>
                   <td><button type="button" className="ap-link" onClick={() => go("calls", { id: c.call_id })}>Open call</button></td>
                 </tr>

@@ -420,3 +420,17 @@ test("the billing words add-on(s), one-time, 6-digit, 5-day and sign-in pass, in
     assert.match(r.out, word);
   }
 });
+
+test("prefixed Tailwind class lists are code, and words next to them are still checked", () => {
+  const cls = 'export const v = "tw:inline-flex tw:[a&]:hover:bg-primary/90 tw:focus-visible:ring-[3px] tw:has-[>svg]:px-3";\n';
+  assert.equal(check(cls).code, 0);
+  assert.equal(check('export const A = () => <div className="tw:flex tw:gap-2 tw:text-muted-foreground" />;\n').code, 0);
+  const mixed = check('export const title = "Book a follow-up tw:flex";\nexport const A = () => <p>{title}</p>;\n');
+  assert.equal(mixed.code, 1);
+  assert.match(mixed.out, /follow-up/);
+});
+
+test("a CSS color-mix() formula is code", () => {
+  assert.equal(check('const c = { a: "color-mix(in oklab, var(--primary) 65%, transparent)" };\nexport const A = () => <p style={{ color: c.a }}>Hi</p>;\n').code, 0);
+  assert.equal(check('export const s = (i) => `color-mix(in oklab, var(--primary) ${25 + i}%, transparent)`;\n').code, 0);
+});

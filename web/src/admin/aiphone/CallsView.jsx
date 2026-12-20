@@ -1,5 +1,5 @@
-// Calls (design 2.1 to 2.3, 2.8, 3.4): call counts for the chosen period, the call list (server paged, callers masked
-// to their last 4 digits) and one call's record in a side panel. Reads zella_admin_voice_overview, zella_admin_calls
+// Calls (design 2.1 to 2.3, 2.8, 3.4): call counts for the chosen period, the call list (server paged, callers'
+// numbers hidden, D-292) and one call's record in a side panel. Reads zella_admin_voice_overview, zella_admin_calls
 // and zella_admin_call_detail; the last 24 hours use the honest numbers of zella_aiphone_today. The daily charts,
 // failures by reason, tool latency per tool, calls at once and the step by step call explainer have no server read
 // yet, so each says "Not built yet" instead of a made up chart (NN-11).
@@ -14,6 +14,7 @@ import { Popup } from "../../ui/Popup";
 import { Alert, Box, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem } from "../../ui/PopupParts";
 import { tagTone } from "../../ui/popupLogic.js";
 import { viewerZone } from "../../lib/time";
+import { callerWord } from "../../lib/callerNumber.js";
 
 const PAGE = 25;
 const PERIODS = [[1, "Last 24 hours"], [7, "Last 7 days"], [30, "Last 30 days"]];
@@ -62,7 +63,7 @@ export default function CallsView({ ctx }) {
         <NotBuilt title="Daily tool response and the slowest tools">Needs a daily tool latency summary per tool against the 800 ms target.</NotBuilt>
         <NotBuilt title="Calls at once and businesses near their limit">Needs the voice provider account&apos;s limit and each business&apos;s peak.</NotBuilt>
       </div>
-      <div className="ap-sect"><h3>Call list</h3><span className="ap-muted">Callers show only their last 4 digits</span></div>
+      <div className="ap-sect"><h3>Call list</h3><span className="ap-muted">Callers' numbers are hidden. Search by the last 4 digits a caller reads out.</span></div>
       <Chips label="Show calls" items={CALL_FILTERS.map(([key, label]) => ({ key, label }))} value={chip} onChange={(k) => { setChip(k); setOffset(0); }} />
       <div className={`ap-ld ap-apex${picked ? " open" : ""}`}>
         <div className="ap-lcol">
@@ -78,7 +79,7 @@ export default function CallsView({ ctx }) {
                       <li key={c.id}><button type="button" className="ap-lrow" aria-current={c.id === picked ? "true" : undefined} onClick={() => setPicked(c.id)}>
                         <St tone={r.tone}>{r.word}</St><span className="r">{at(c.created_at)}</span>
                         <b>{c.business_name}</b>
-                        <small>{c.direction === "outbound" ? "Outbound call" : "Caller"} {c.caller ? `ending ${String(c.caller).replace(/\D/g, "").slice(-4)}` : "withheld"}.{c.failure_reason ? ` ${failureWords(c.failure_reason)}.` : ""}{c.duration_seconds ? ` ${secs(c.duration_seconds)}.` : ""}</small>
+                        <small>{c.direction === "outbound" ? "Outbound call" : "Caller"}, {callerWord(c).toLowerCase()}.{c.failure_reason ? ` ${failureWords(c.failure_reason)}.` : ""}{c.duration_seconds ? ` ${secs(c.duration_seconds)}.` : ""}</small>
                       </button></li>
                     );
                   })}
@@ -109,7 +110,7 @@ function CallPanel({ id, ctx, onBack }) {
   const r = useRead(() => rpc("zella_admin_call_detail", { p_call_id: id, p_with_content: content }), [id, content]);
   const c = r.data?.call;
   const res = c ? callResult(c) : null;
-  const caller = c ? (c.from ? `caller ending ${String(c.from).replace(/\D/g, "").slice(-4)}` : "caller withheld") : "";
+  const caller = c ? `${c.direction === "outbound" ? "customer called" : "caller"}, ${callerWord(c, c.direction === "outbound" ? c.to : c.from).toLowerCase()}` : "";
   const mayOpen = r.data?.content_allowed && c?.has_transcript && can(ctx.me, "telephony.manage");
   return (
     <Popup size="narrow" tint="nova" icon="graphic_eq" onClose={onBack} label="Call record"

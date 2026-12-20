@@ -29,7 +29,7 @@ export const PERMISSIONS: Record<string, string> = {
   business_detail: "businesses.view", industries_list: "businesses.view", agents_list: "businesses.view",
   integrations_overview: "businesses.view", modules_overview: "businesses.view", platform_status: "businesses.view",
   platform_settings_list: "businesses.view", failed_events_list: "businesses.view",
-  setup_save_business: "businesses.manage", setup_save_owner: "businesses.manage", setup_save_terminology: "businesses.manage",
+  setup_save_business: "businesses.manage", setup_save_owner: "businesses.manage", setup_save_terminology: "businesses.manage", setup_save_texting: "businesses.manage",
   setup_save_modules: "businesses.manage", setup_save_receptionist: "businesses.manage", setup_save_integrations: "businesses.manage",
   setup_save_automations: "businesses.manage", setup_finish: "businesses.manage", invitation_resend: "businesses.manage",
   business_suspend: "businesses.lifecycle", business_reactivate: "businesses.lifecycle", business_cancel: "businesses.lifecycle",
@@ -375,7 +375,7 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
     },
 
     onboarding_overview: async () => {
-      const biz = (check(await admin.from("businesses").select("id, name, onboarding_status, industry_id, email, phone, timezone, created_at, updated_at, setup_data")
+      const biz = (check(await admin.from("businesses").select("id, name, onboarding_status, suspended_at, industry_id, email, phone, timezone, created_at, updated_at, setup_data")
         .is("cancelled_at", null).neq("onboarding_status", "active").order("created_at", { ascending: false }).limit(200)) ?? []) as Json[];
       const ids = biz.map((b) => b.id as string);
       const [steps, agents, numbers, subs, invites] = await Promise.all([
@@ -402,7 +402,7 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
             ...ownerInviteChecks(of<{ business_id: string; status: string }>(invites.data, id)),
             billing: of<{ business_id: string; status: string }>(subs.data, id).length > 0,
           };
-          return { id, name: b.name, onboarding_status: b.onboarding_status, created_at: b.created_at, checks,
+          return { id, name: b.name, onboarding_status: b.onboarding_status, suspended_at: b.suspended_at ?? null, created_at: b.created_at, checks,
             last_activity_at: ages.get(id)?.lastActivityAt ?? null, abandoned: ages.get(id)?.abandoned ?? false,
             failed_steps: st.filter((s) => s.status === "failed").map((s) => ({ step: s.step, error: s.error ? String(s.error).slice(0, 200) : null, at: s.updated_at })) };
         }),

@@ -17,7 +17,8 @@ zclaim_init "$DB" "$ZPG_TEMPLATE"
 ZCLAIM_REPO=$REPO
 HOLD_PID=""
 zclaim_on_exit() { [ -z "$HOLD_PID" ] || kill "$HOLD_PID" 2> /dev/null; }
-zclaim_build > /dev/null || { zclaim_fail "build_live.sh $DB"; ZCLAIM_STATUS=1; exit 1; }
+# applied since (batch 4, 16 Dec 2026): production as it was just before it
+zclaim_build --until zella_platform_emails_sending_index > /dev/null || { zclaim_fail "build_live.sh $DB"; ZCLAIM_STATUS=1; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; ZCLAIM_STATUS=1; exit 1; }
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }

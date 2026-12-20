@@ -26,7 +26,7 @@ What is true now lives in the six core documents (`docs/ARCHITECTURE.md`, `docs/
 | `ZELLA_END_TO_END_AUDIT.md` | End-to-end audit: frontend, backend, admin dashboard, security |
 | `ZELLA_UX_COPY_AUDIT.md` | UX copy audit |
 | `admin/TIMEZONE_AUDIT.md` | Time zone audit, 1 Dec 2026 |
-| `admin/handoff/` | Agent handoff notes (`HANDOFF.md`, `FOLLOWUPS.md`) and the 7 Dec 2026 deploy cards and evidence (`deploy-7dec/`) |
+| `admin/handoff/` | Agent handoff notes (`HANDOFF.md`, `FOLLOWUPS.md`) and the deploy cards and evidence of 7 Dec 2026 (`deploy-7dec/`), 8 Dec 2026 (`deploy-8dec/`) and 9 Dec 2026 (`deploy-9dec-pm/`, `deploy-9dec-max/`; these three moved here on 20 Dec 2026) |
 | `review/` | Findings of the reviews of pull requests #44 to #48 |
 | `plans/` | Build plans of 4 Dec 2026: email actions, Google profile sign in |
 

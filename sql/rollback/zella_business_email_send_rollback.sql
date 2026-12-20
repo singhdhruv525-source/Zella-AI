@@ -13,7 +13,8 @@ declare
       -- this file's md5 -> the md5 it was applied to
       'mine', jsonb_build_object(
         '5477af97583514bab9f3c3d6cffa98be', '169dc4af51e2bff9f527bcb3fd9e7d84',
-        'f6804f2eb7e698454e56669b0e5e31a4', 'd0d67a384b0e6a3e270e613ca4af923c'),
+        'f6804f2eb7e698454e56669b0e5e31a4', 'd0d67a384b0e6a3e270e613ca4af923c',
+        '93b6991a4d720f6543f84d6bdfebbd44', '7e84a439c90b9ef1733638854c756d6f'),   -- on production's since 9 Dec 2026
       'anchor', $a$'template_id', t.id, 'template_version', t.version, 'purpose', v_purpose);$a$,
       'edit', $w$'template_id', t.id, 'template_version', t.version, 'purpose', v_purpose)
     || public.zella_business_email_sender(p_business_id);   /* zella_business_email_send: domain, mailbox or fallback */$w$),

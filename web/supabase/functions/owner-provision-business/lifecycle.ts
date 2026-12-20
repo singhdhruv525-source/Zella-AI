@@ -171,6 +171,7 @@ export const SETUP_STEPS: Record<string, string> = {
   setup_save_business: "business", setup_save_owner: "owner", setup_save_operations: "operations", setup_save_team: "team",
   setup_save_terminology: "terminology", setup_save_modules: "modules", setup_save_receptionist: "receptionist",
   setup_save_integrations: "integrations", setup_save_spam: "spam", setup_save_automations: "automations",
+  setup_save_texting: "texting",   // step 3's texting registration (D-303; CodeAnt nitpick on #837)
   setup_finish: "finish",
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

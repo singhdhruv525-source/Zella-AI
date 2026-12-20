@@ -39,6 +39,12 @@ end $$;
 
 -- Two businesses, A and B, each with an owner and a manager; a customer, a call, an appointment and a number each.
 insert into public.industries (id, name, slug) values ('7a000000-0000-4000-8000-000000000001', 'Tenant audit industry', 'zti-audit') on conflict do nothing;
+-- launched where the launch gate exists (zella_industry_launch_gate refuses a business in an industry that isn't)
+do $zti$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then
+    execute $q$update public.industries set launch_state = 'launched' where id = '7a000000-0000-4000-8000-000000000001'$q$;
+  end if;
+end $zti$;
 insert into auth.users (id, email, email_confirmed_at) values
  ('7a000000-0000-4000-8000-0000000000a1', 'owner-a@example.com', now()), ('7a000000-0000-4000-8000-0000000000a2', 'manager-a@example.com', now()),
  ('7a000000-0000-4000-8000-0000000000b1', 'owner-b@example.com', now());

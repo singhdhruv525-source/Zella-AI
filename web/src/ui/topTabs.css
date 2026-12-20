@@ -1,6 +1,6 @@
 /* The top tabs shell (owner decision MA6, the approved top tabs mock-up): a header band in the context's tint and one
    pinned row of grouped pill tabs (or the setup stepper) above content at the full width. Values come only from the
-   tokens in styles/tokens.css (UX-13). Dark: the admin's dark look (Glass) re-points the plan tints, as in pop-ups.
+   tokens in styles/tokens.css (UX-13).
    Every target is at least 44 px (UX-19); reduce motion turns every transition off. */
 
 .zt {
@@ -19,8 +19,6 @@
 /* the shell keeps the content still itself (--zt-reserve), so the browser must not also move the scroll position when the
    header changes height: that correction crossed the 8 px line and made the header flip between full and compact */
 html:has(.zt) { overflow-anchor: none; }
-html[data-zella-theme="glass"] .zt { --zt-bg: transparent; }
-html[data-zella-theme="glass"] .zt.is-compact { background: var(--glass-solid); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
 @media (max-width: 1200px) { .zt { --zt-gutter: 25px; } }
 
 /* ---------- the header band: a gradient of the context tint ---------- */
@@ -44,11 +42,6 @@ html[data-zella-theme="glass"] .zt.is-compact { background: var(--glass-solid); 
 .zt-t-calm { --t: var(--zella-card); --k: var(--zella-text); --d: var(--zella-border); border: 1px solid var(--zella-border); }
 /* an industry's identity colours, set on the band by the page (their contrast is checked when they are saved) */
 .zt-t-ind { --t: var(--zt-t); --k: var(--zt-k); --d: var(--zt-d); }
-html[data-zella-theme="glass"] .zt-t-core { --t: var(--zella-pop-core-tint); --k: var(--zella-pop-core-ink); --d: var(--zella-pop-core-deep); }
-html[data-zella-theme="glass"] .zt-t-nova { --t: var(--zella-pop-nova-tint); --k: var(--zella-pop-nova-ink); --d: var(--zella-pop-nova-deep); }
-html[data-zella-theme="glass"] .zt-t-apex { --t: var(--zella-pop-apex-tint); --k: var(--zella-pop-apex-ink); --d: var(--zella-pop-apex-deep); }
-html[data-zella-theme="glass"] .zt-t-cust { --t: var(--zella-pop-custom-tint); --k: var(--zella-pop-custom-ink); --d: var(--zella-pop-custom-deep); }
-html[data-zella-theme="glass"] .zt-t-calm { --t: var(--zella-pop-surface); --k: var(--zella-text); --d: var(--zella-pop-alt); }
 
 .zt-back {
   position: relative; z-index: 1; align-self: stretch; display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
@@ -75,7 +68,7 @@ html[data-zella-theme="glass"] .zt-t-calm { --t: var(--zella-pop-surface); --k: 
 .zt-title:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; border-radius: 4px; }
 .zt-line { font-size: var(--zella-text-sm); color: var(--k); }
 .zt-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-/* each status sits on the surface, never straight on the tint, so it reads in every theme (Glass) */
+/* each status sits on the surface, never straight on the tint, so it always reads */
 .zt-chip { display: inline-flex; align-items: center; border-radius: var(--zella-radius-full); background: var(--zella-card); color: var(--zella-text); }
 .zt-chip > :only-child:not(.owner-status, .op-pill) { padding: 2px 10px; }
 .zt-acts { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -122,14 +115,13 @@ html[data-zella-theme="glass"] .zt-t-calm { --t: var(--zella-pop-surface); --k: 
   background: var(--zella-warning-bg); color: var(--zella-warning); white-space: nowrap; }
 .zt-badge.is-danger { background: var(--zella-danger-bg); color: var(--zella-danger); }
 .zt-badge.is-quiet { background: var(--zella-subtle); color: var(--zella-text-secondary); }
-.zt-badge.is-count { background: var(--zella-live); color: var(--zella-on-primary); }
+.zt-badge.is-count { background: var(--zella-primary); color: var(--zella-on-primary); } /* midnight, never coral (D-285) */
 .zt-tab[aria-selected="true"] .zt-badge.is-quiet { background: var(--zella-card); }
 /* the fade on the edge that has more */
 .zt-row::before, .zt-row::after { content: ""; position: absolute; top: 0; bottom: 7px; width: 48px; pointer-events: none; opacity: 0; z-index: 1; transition: opacity 0.15s ease; }
 .zt-row::before { left: 0; background: linear-gradient(to right, var(--zt-bg, var(--zella-bg)), transparent); }
 .zt-row::after { right: 0; background: linear-gradient(to left, var(--zt-bg, var(--zella-bg)), transparent); }
 .zt-row.has-start::before, .zt-row.has-end::after { opacity: 1; }
-html[data-zella-theme="glass"] .zt-row::before, html[data-zella-theme="glass"] .zt-row::after { display: none; }
 .zt.is-compact .zt-tabs .zt-group-name { display: none; }
 /* a second row under the tabs (the Settings pages) */
 .zt-sub { margin-top: 0; border-bottom: 0; }

@@ -23,7 +23,9 @@ a backup before and proof after (`NN-4`, `DEC-1`):
    `c845850aab5be0ca467bfb44a9a1eb76`), `appointment_reminders_status_check` lists `'unknown'`, and
    `select pg_get_indexdef('public.appointment_reminders_one_live_idx'::regclass);` ends with
    `ARRAY['pending'::text, 'sending'::text, 'unknown'::text]))` (an unknown reminder keeps its slot, so no replan adds a
-   second reminder beside it). `zella_claim_reminders` (production's `dc0b1d2d...`, `sql/zella_reminder_times.sql`'s
+   second reminder beside it). `zella_schedule_reminders(uuid,jsonb,text)`'s md5 is `3250ea4b46151f99c74bcf3d41aa2858`
+   (from production's `373e5586e6e45137b6a05b153f64f0ad`, archived first): a time a replan records as `skipped` is never
+   written beside an unknown reminder either (owner, 20 Dec 2026). `zella_claim_reminders` (production's `dc0b1d2d...`, `sql/zella_reminder_times.sql`'s
    `cbe05693...` or `sql/zella_contact_window.sql`'s `f43db5ae...`, archived first) gains one check. Apply order: the only
    pending files that replace this claim are `zella_reminder_times` and `zella_contact_window`, both before
    `zella_envelope_reminders` in the deploy order (`docs/admin/deploy-order.d/`), so this file meets one of those three versions; a file
