@@ -12,3 +12,10 @@ export function providerWord(p, checksLive) {
   if (p?.ok === false) return ["Down", "red"];
   return ["Unknown", "grey"];
 }
+
+// Today's providers card: Vapi and Telnyx always, in that order; one the health read didn't name is listed with no
+// status, so it reads as unknown, never left out (CodeAnt on #869)
+export function todayProviders(o) {
+  const got = new Map((Array.isArray(o?.providers) ? o.providers : []).map((p) => [p.provider, p]));
+  return ["vapi", "telnyx"].map((k) => got.get(k) ?? { provider: k });
+}

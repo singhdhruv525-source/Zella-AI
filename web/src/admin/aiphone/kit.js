@@ -56,4 +56,4 @@ export const K = {
   kv: "tw:m-0 tw:grid tw:gap-2 tw:text-sm tw:sm:grid-cols-2 tw:[&_dt]:text-muted-foreground tw:[&_dd]:m-0",
 };
 
-export { TONE, toneOf, PROVIDER_NAME, providerWord } from "./kitWords.js";
+export { TONE, toneOf, PROVIDER_NAME, providerWord, todayProviders } from "./kitWords.js";

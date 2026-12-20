@@ -12,7 +12,7 @@ import { ReadState, Skel, St, Tile } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { addDays, viewerZone, zoneDay, zoneMidnight } from "../../lib/time";
 import { callerWord } from "../../lib/callerNumber.js";
-import { K, PROVIDER_NAME, providerWord } from "./kit.js";
+import { K, PROVIDER_NAME, providerWord, todayProviders } from "./kit.js";
 
 const DAY = 86400000;
 const WINDOWS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "Last 7 days"]];
@@ -98,14 +98,13 @@ function Outage({ health, go }) {
 // Providers page; Today keeps a status line that opens it). Named with their role; unknown is never shown as working.
 function ProvidersCard({ health }) {
   const o = health.data;
-  const rows = o ? (o.providers ?? []).filter((p) => PROVIDER_NAME[p.provider]) : [];
   return (
     <div className={K.card} data-providers>
       <div className={K.sect}><h3>Providers</h3></div>
       <p className={K.muted}>{o && o.checks_live !== true ? "Provider checks are off, so health isn't checked." : "Health from the latest provider checks."}</p>
       {health.status === "loading" ? <Skel h={60} label="Loading provider health" />
         : !o ? <p className={K.muted}>Provider health couldn&apos;t be read just now, so it is unknown.</p>
-          : (rows.length ? rows : [{ provider: "vapi" }, { provider: "telnyx" }]).map((p) => {
+          : todayProviders(o).map((p) => {
             const [word, tone] = providerWord(p, o.checks_live);
             return <div key={p.provider} className={K.srow}><span>{PROVIDER_NAME[p.provider]}</span><St tone={tone}>{word}</St></div>;
           })}

@@ -68,3 +68,12 @@ test("list rows that are buttons keep the button role: role=listitem is on a wra
     assert.doesNotMatch(s, /<button[^>]*role="listitem"/, f);
   }
 });
+
+// CodeAnt on #869 (4992496487): Today always lists both Vapi and Telnyx; one the health read didn't name says unknown
+test("Today's providers card always lists Vapi and Telnyx", async () => {
+  const { todayProviders } = await import("../src/admin/aiphone/kitWords.js");
+  assert.deepEqual(todayProviders({ providers: [{ provider: "vapi", status: "ok" }] }).map((p) => p.provider), ["vapi", "telnyx"]);
+  assert.deepEqual(todayProviders({ providers: [{ provider: "vapi", status: "ok" }] })[1], { provider: "telnyx" });
+  assert.deepEqual(todayProviders({ providers: [] }).map((p) => p.provider), ["vapi", "telnyx"]);
+  assert.equal(todayProviders({ providers: [{ provider: "telnyx", status: "down" }, { provider: "vapi" }] })[1].status, "down");
+});
