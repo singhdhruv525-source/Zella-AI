@@ -1,5 +1,0 @@
-# Owner, 20 Dec 2026 (Industries page): a Zella Voice owner changes an industry's launch status and its safety lines,
-# with a reason, audited. New functions only; needs industries.launch_state (zella_industry_launch_gate, applied).
-# Deploy with owner-provision-business (industry_status_set, industry_safety_get, industry_safety_save).
-sql: sql/zella_industry_owner_controls.sql
-after: zella_industry_launch_gate
