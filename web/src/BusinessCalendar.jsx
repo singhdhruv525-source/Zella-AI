@@ -88,10 +88,12 @@ export function TimeGrid({
   }
 
   function startDrag(event, appt, startM, durM) {
-    if (event.button !== 0 || !canDrag(appt) || !onMove) return;
+    if (event.button !== 0) return;
+    // a booking that can't be moved here (its state, or the page is read only) is still opened by a click
+    const fixed = !canDrag(appt) || !onMove;
     const box = event.currentTarget.getBoundingClientRect();
     gesture.current = {
-      appt, startX: event.clientX, startY: event.clientY, moved: false,
+      appt, fixed, startX: event.clientX, startY: event.clientY, moved: false,
       grab: (event.clientY - box.top) / scale, durM, startM, id: event.pointerId,
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -99,7 +101,7 @@ export function TimeGrid({
 
   function moveDrag(event) {
     const g = gesture.current;
-    if (!g) return;
+    if (!g || g.fixed) return;
     if (!g.moved && Math.hypot(event.clientX - g.startX, event.clientY - g.startY) < 6) return;
     g.moved = true;
     const col = columnAt(event.clientX);

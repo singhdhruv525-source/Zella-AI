@@ -13,6 +13,8 @@ import { Assignee, useRoster } from "./BusinessLeads";
 import ManageMenu from "./business/ManageMenu";
 import { ChipSelect } from "./ui/ChipSelect.jsx";
 import "./business/businessDetail.css";
+import { useStopped } from "./paymentStopContext";
+import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
 /* One place for every conversation: a list on the left, the thread on the right.
    Texts and emails can be answered here; calls show their summary and next steps. */
@@ -46,6 +48,7 @@ function Bubble({ m, tz }) {
 function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onListChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation }) {
   const tz = workspace.timezone;
   const c = item.convo;
+  const stopped = useStopped();   // the failed payment stop: no reply, assignment or note can be saved (R12b)
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState("");
   const [note, setNote] = useState("");
@@ -93,7 +96,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const channel = c.channel;
   // B3-06: a reply needs the person's contact preferences and the channel's connection to be known. If either lookup
   // failed, replying waits for a retry instead of guessing (the server refuses opted-out people in any case).
-  const blockedWhy = !conversationReady ? { text: "Conversation status unavailable. Replying is paused." } : replyBlock({ channel, person, personStatus, integrations });
+  const blockedWhy = stopped ? { text: PAYMENT_STOP_READ_ONLY } : !conversationReady ? { text: "Conversation status unavailable. Replying is paused." } : replyBlock({ channel, person, personStatus, integrations });
   const send = (event) => {
     event.preventDefault();
     if (!body.trim()) return;
@@ -112,7 +115,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const canCall = fresh && Boolean(person?.phone) && !person.do_not_contact && !person.do_not_call;
   const canText = fresh && Boolean(person?.phone) && !person.do_not_contact && !person.do_not_sms;
   const canEmail = fresh && Boolean(person?.email) && !person.do_not_contact && !person.do_not_email;
-  const locked = Boolean(busy) || !conversationReady;
+  const locked = Boolean(busy) || !conversationReady || stopped;   // stopped: the database refuses these writes (R12b)
   // unread means a customer message newer than the last read, so Mark unread only works where the customer wrote
   const more = [
     ...(c.last_inbound_at && !isUnread(c) ? [{ key: "unread", label: "Mark unread", detail: "Show it as new in the list again", run: () => run("unread", async () => { await opening.current; return supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }); }, "Marked unread.") }] : []),
@@ -134,7 +137,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
           {canCall && <a className="ba-btn sm ba-icon-btn" href={`tel:${person.phone}`} aria-label={`Call ${name}`} title="Call"><Icon name="call" size="sm" /></a>}
           {canText && <a className="ba-btn sm ba-icon-btn" href={`sms:${person.phone}`} aria-label={`Text ${name}`} title="Text"><Icon name="sms" size="sm" /></a>}
           {canEmail && <a className="ba-btn sm ba-icon-btn" href={`mailto:${person.email}`} aria-label={`Email ${name}`} title="Email"><Icon name="mail" size="sm" /></a>}
-          {more.length > 0 && <ManageMenu icon id={`convo-more-${c.id}`} label={`More actions for ${name}`} disabled={locked} items={more} />}
+          {!stopped && more.length > 0 && <ManageMenu icon id={`convo-more-${c.id}`} label={`More actions for ${name}`} disabled={locked} items={more} />}
         </div>
       </header>
       <div className="ba-inbox-handling">
@@ -142,10 +145,10 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
           : c.ai_handled ? <Pill tone="indigo">Your AI receptionist is handling this</Pill>
           : c.handover_at ? <span title={`${formatDay(c.handover_at, tz)}, ${formatTime(c.handover_at, tz)}`}><Pill tone="warning">A person took over</Pill></span>
           : <Pill>Your team replies to this one</Pill>}
-        <button type="button" className="ba-btn sm" disabled={locked}
+        {!stopped && <button type="button" className="ba-btn sm" disabled={locked}
           onClick={() => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? "You took over from the AI receptionist." : c.handover_at ? "Handed back to the AI receptionist." : "Handed to the AI receptionist.")}>
           {c.ai_handled ? "Take over" : c.handover_at ? "Hand back to AI receptionist" : "Hand to AI receptionist"}
-        </button>
+        </button>}
       </div>
       {!conversationReady && <Notice error={conversationError || "Checking conversation status…"} onRetry={onRetryConversation} />}
       {error && <p className="ba-error" role="alert">{error}</p>}
@@ -192,10 +195,10 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
           </>
         )}
       </form>
-      <form className="ba-inline-form ba-note-form" onSubmit={addNote}>
+      {!stopped && <form className="ba-inline-form ba-note-form" onSubmit={addNote}>
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Internal note (customers never see this)" aria-label="Internal note" />
         <button type="submit" className="ba-btn sm" disabled={!note.trim() || Boolean(busy)}>Add note</button>
-      </form>
+      </form>}
     </div>
   );
 }

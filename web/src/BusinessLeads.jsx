@@ -10,6 +10,8 @@ import { formatPhone } from "./lib/format";
 import { ZellaLoader } from "./ui/ZellaLoader.jsx";
 import { BulkBar, ColumnsMenu, SelectAll, SelectBox, SortHeader } from "./ui/table/TableKit.jsx";
 import { bulkSummary, withUnchanged, loadPrefs, savePrefs, toggleAll, toggleColumn, toggleRow, visibleColumns } from "./ui/table/tableView.js";
+import { useStopped } from "./paymentStopContext";
+import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
@@ -350,6 +352,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
 
 function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, onOpenProfile }) {
   const tz = workspace.timezone;
+  const stopped = useStopped();   // the failed payment stop: the lead can't be changed (R12b)
   const term = makeTerm(workspace);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -440,6 +443,8 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
         </div>
         {stage === "lost" && person.lost_reason && <p className="ba-item-text">Lost: {person.lost_reason}</p>}
 
+        {stopped && <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p>}
+        {!stopped && (
         <div className="ba-form-actions wrap" role="group" aria-label="Move lead">
           {COLUMNS.filter((c) => c.key !== col.key).map((c) => (
             <button key={c.key} type="button" className={`ba-btn sm ${c.key === "lost" ? "danger-outline" : ""}`} disabled={Boolean(busy)} onClick={() => move(c)}>
@@ -447,6 +452,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
             </button>
           ))}
         </div>
+        )}
         {lostReason !== null && (
           <form className="ba-inline-form" onSubmit={(e) => { e.preventDefault(); run("lost", () => supabase.rpc("zella_set_lead_stage", { p_customer_id: person.id, p_stage: "lost", p_reason: lostReason }), `${name} marked lost.`, () => setLostReason(null)); }}>
             <input autoFocus value={lostReason} onChange={(e) => setLostReason(e.target.value)} placeholder="Why was it lost?" aria-label="Reason lost" />
@@ -456,7 +462,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
         )}
 
         <h3 className="ba-sub">Follow up</h3>
-        <form className="ba-form-grid" onSubmit={savePlan}>
+        {!stopped && <form className="ba-form-grid" onSubmit={savePlan}>
           <Field label="Assigned to">
             <select value={plan.assigned} onChange={(e) => setPlan({ ...plan, assigned: e.target.value })}>
               <option value="">Unassigned</option>
@@ -471,7 +477,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
           <Field label="Next follow up day" hint="Leave empty for none."><input type="date" value={plan.date} onChange={(e) => setPlan({ ...plan, date: e.target.value })} /></Field>
           <Field label="Time"><input type="time" value={plan.time} disabled={!plan.date} onChange={(e) => setPlan({ ...plan, time: e.target.value })} /></Field>
           <div className="full ba-form-actions"><button type="submit" className="ba-btn primary sm" disabled={Boolean(busy)}>{busy === "plan" || busy === "assign" ? "Saving…" : "Save follow up"}</button></div>
-        </form>
+        </form>}
 
         <h3 className="ba-sub">Callback</h3>
         {data?.callbacksFailed && <p className="ba-muted">Callbacks didn't load. Refresh the page to try again.</p>}
@@ -480,7 +486,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
             {data.cbs.map((c) => <li key={c.id}><span className="ba-thread-icon"><Icon name="phone_callback" size="sm" /></span><div><strong>Call back {when(c.due_at, tz)}</strong><small>{c.attempts} of {c.max_attempts} tries{c.summary ? `, ${c.summary}` : ""}</small></div></li>)}
           </ul>
         )}
-        {!cb.open ? (
+        {!stopped && (!cb.open ? (
           <div className="ba-form-actions"><button type="button" className="ba-btn sm" onClick={() => setCb({ ...cb, open: true })}><Icon name="add_call" size="sm" />Schedule a callback</button></div>
         ) : (
           <form className="ba-form-grid" onSubmit={scheduleCallback}>
@@ -492,13 +498,13 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
               <button type="button" className="ba-btn sm" onClick={() => setCb({ ...cb, open: false })}>Cancel</button>
             </div>
           </form>
-        )}
+        ))}
 
         <h3 className="ba-sub">Notes</h3>
-        <form className="ba-inline-form" onSubmit={addNote}>
+        {!stopped && <form className="ba-inline-form" onSubmit={addNote}>
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note for the team" aria-label="New note" />
           <button type="submit" className="ba-btn sm" disabled={!note.trim() || Boolean(busy)}>Add note</button>
-        </form>
+        </form>}
         {person.notes ? <p className="ba-item-text ba-notes">{person.notes}</p> : <p className="ba-muted">No notes yet.</p>}
 
         <h3 className="ba-sub">Open to dos</h3>

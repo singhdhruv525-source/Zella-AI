@@ -17,10 +17,12 @@ import { AddCustomerModal, BookAppointmentModal } from "./BusinessForms";
 import { MonthGrid, TimeGrid, clockText, dayInfo, minutesInto } from "./BusinessCalendar";
 import { ActivationCard } from "./BusinessWork";
 import { ReceptionistEditor } from "./BusinessReceptionist";
-import { BookingPanel } from "./BookingPanel";
+import { BookingPanel, WRITE_ROLES } from "./BookingPanel";
 import { todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { formatPhone, formatTimeZone } from "./lib/format";
+import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
+import { useStopped } from "./paymentStopContext";
 
 // The rest of the business app: Leads, People (Patients / Customers / Clients…),
 // Calendar, Calls, Messages, AI Receptionist, Automations, Team and Settings.
@@ -44,6 +46,7 @@ const CLIENT_DEFAULT_SORT = { key: "added", dir: "desc" };
 
 function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
   const term = makeTerm(workspace);
+  const stopped = useStopped();   // the failed payment stop: nobody can be added (R12b)
   const [source, setSource] = useState(ALL_SOURCES);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState("");
@@ -67,7 +70,7 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
     <>
       <PageHead crumb={`CRM / ${term("customers")}`} title={term("customers")}
         sub={`Everyone your business has spoken with, with their ${term("appointments").toLowerCase()} and calls.`}>
-        {workspace.role !== "viewer" && (
+        {workspace.role !== "viewer" && !stopped && (
           <button type="button" className="ba-btn primary" onClick={() => { setAdded(""); setAdding(true); }}>
             <Icon name="person_add" /><span>Add {term("customer").toLowerCase()}</span>
           </button>
@@ -104,7 +107,7 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
           <div className="ba-panel-body">
             <Empty icon={filtered ? "search_off" : "group"}
               title={filtered ? "No matches" : `No ${nounMany} yet`}
-              action={!filtered && workspace.role !== "viewer"
+              action={!filtered && workspace.role !== "viewer" && !stopped
                 ? <button type="button" className="ba-btn sm" onClick={() => { setAdded(""); setAdding(true); }}><Icon name="person_add" size="sm" /><span>Add {term("customer").toLowerCase()}</span></button> : null}>
               {filtered ? "Try a different search or source." : `${term("customers")} appear when someone calls, books or is added by your team.`}
             </Empty>
@@ -243,7 +246,7 @@ export function BlockTimeModal({ workspace, staff = [], defaultStaffId = "", def
   );
 }
 
-function BlockDetail({ block, who, tz, onClose, onChanged, onNotice }) {
+function BlockDetail({ block, who, tz, canEdit = true, onClose, onChanged, onNotice }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function remove() {
@@ -261,7 +264,7 @@ function BlockDetail({ block, who, tz, onClose, onChanged, onNotice }) {
       description={block.all_day ? `${formatDay(block.start_time, tz)} to ${formatDay(new Date(new Date(block.end_time).getTime() - 60000), tz)}, all day` : `${formatLongDate(block.start_time, tz)}, ${formatTime(block.start_time, tz)} to ${formatTimeYours(block.end_time, tz)}`}
       onClose={onClose}
       busy={busy}
-      footer={<button type="button" className="ba-btn danger-outline" disabled={busy} onClick={remove}>Remove block</button>}
+      footer={canEdit ? <button type="button" className="ba-btn danger-outline" disabled={busy} onClick={remove}>Remove block</button> : null}
     >
       <div className="ba-detail">
         {error && <div className="ba-banner error">{error}</div>}
@@ -338,8 +341,12 @@ function AgendaList({ days, appts, people, staffName, tz, term, cfg, onOpen }) {
   );
 }
 
-export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpenPerson }) {
+// stopped: the failed payment stop is enforced (R12e), so the database refuses members' writes (R12b): booking, blocking
+// and moving are hidden here, as the shell's add and book actions are, and the banner says why (UX-3, UX-1). Viewers
+// never write (TEN-9): the same roles as the booking panel's (CodeAnt nitpick on #683).
+export function CalendarPage({ workspace, industry, stopped = false, refreshKey, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
+  const canEdit = !stopped && WRITE_ROLES.includes(workspace.role);
   const term = makeTerm(workspace);
   const [view, setView] = useState("week");
   const [anchor, setAnchor] = useState(0); // whole days from today
@@ -545,8 +552,8 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
           <Icon name="filter_list" size="sm" />Filter{(statusFilter !== "all" ? 1 : 0) + (who !== "all" ? 1 : 0) ? ` (${(statusFilter !== "all" ? 1 : 0) + (who !== "all" ? 1 : 0)})` : ""}
         </button>
         <span className="cal-grow" />
-        <button type="button" className="ba-btn" onClick={() => setBlocking(true)}><Icon name="block" size="sm" /><span>Block time</span></button>
-        <button type="button" className="ba-btn primary" onClick={() => setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who })}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>
+        {canEdit && <button type="button" className="ba-btn" onClick={() => setBlocking(true)}><Icon name="block" size="sm" /><span>Block time</span></button>}
+        {canEdit && <button type="button" className="ba-btn primary" onClick={() => setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who })}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>}
       </div>
       {filtersOpen && (
         <div className="cal-filters" role="group" aria-label="Filters">
@@ -597,14 +604,15 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
       ) : (
         <TimeGrid
           columns={columns} tz={tz} startMin={startMin} endMin={endMin} people={people} staffName={staffName}
-          now={now} term={term("appointment")} showStaff={view !== "staff"} guestWord={cfg.guests ? term("customers").toLowerCase() : null}
-          onOpen={setOpen} onOpenBlock={setOpenBlock} onBook={bookAt} onMove={dropAppt}
+          now={now} term={canEdit ? term("appointment") : null} showStaff={view !== "staff"} guestWord={cfg.guests ? term("customers").toLowerCase() : null}
+          onOpen={setOpen} onOpenBlock={setOpenBlock} onBook={canEdit ? bookAt : undefined} onMove={canEdit ? dropAppt : undefined}
         />
       )}
       {!loading && !error && data && !onGrid.length && !blocks.length && view !== "agenda" && (
         <Empty icon="event" title={`No ${term("appointments").toLowerCase()} here`}
-          action={<button type="button" className="ba-btn sm" onClick={() => { setStatusFilter("all"); setQuery(""); setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who }); }}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>}>
-          {view === "month"
+          action={canEdit && <button type="button" className="ba-btn sm" onClick={() => { setStatusFilter("all"); setQuery(""); setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who }); }}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>}>
+          {!canEdit ? (stopped ? PAYMENT_STOP_READ_ONLY : `Your role can view ${term("appointments").toLowerCase()} but not change them.`)
+            : view === "month"
             ? "Choose a day to see its times and book one, or let your AI receptionist fill the calendar."
             : "Click an empty time to book one, or let your AI receptionist fill the calendar."}
         </Empty>
@@ -612,7 +620,7 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
 
       {open && (
         <BookingPanel
-          workspace={workspace} industry={industry} appt={open} person={people[open.customer_id]} staff={staff} blocks={data?.blocks ?? []} tz={tz} term={term}
+          workspace={workspace} industry={industry} stopped={stopped} appt={open} person={people[open.customer_id]} staff={staff} blocks={data?.blocks ?? []} tz={tz} term={term}
           onClose={() => setOpen(null)}
           onChanged={() => { setOpen(null); reload(); }}
           onNotice={onNotice}
@@ -620,7 +628,7 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
         />
       )}
       {openBlock && (
-        <BlockDetail block={openBlock} who={openBlock.staff_id ? staffName[openBlock.staff_id] : openBlock.resource_id ? "A room, chair or bay" : "Whole business"} tz={tz} onClose={() => setOpenBlock(null)} onChanged={() => { setOpenBlock(null); reload(); }} onNotice={onNotice} />
+        <BlockDetail block={openBlock} canEdit={canEdit} who={openBlock.staff_id ? staffName[openBlock.staff_id] : openBlock.resource_id ? "A room, chair or bay" : "Whole business"} tz={tz} onClose={() => setOpenBlock(null)} onChanged={() => { setOpenBlock(null); reload(); }} onNotice={onNotice} />
       )}
       {blocking && (
         <BlockTimeModal
@@ -725,9 +733,9 @@ export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
 /* AI Receptionist and automations                                     */
 /* ------------------------------------------------------------------ */
 
-export function ReceptionistPage({ workspace, onNotice, onReload }) {
+export function ReceptionistPage({ workspace, paymentStop = null, onNotice, onReload }) {
   const tz = workspace.timezone;
-  const agent = receptionistState(workspace);
+  const agent = receptionistState(workspace, paymentStop);
   const { data, error, loading, reload } = useLoad(async () => {
     const week = dayRange(tz, -6).start.toISOString();
     const [agents, calls] = await Promise.all([

@@ -48,7 +48,7 @@ test("the conversation header has Call, Text and Email icon buttons that respect
 
 test("the extra actions sit in the shared three dots menu", () => {
   assert.match(src, /import ManageMenu from "\.\/business\/ManageMenu";/);
-  assert.match(src, /\{more\.length > 0 && <ManageMenu icon id=\{`convo-more-\$\{c\.id\}`\} label=\{`More actions for \$\{name\}`\}/);
+  assert.match(src, /\{!stopped && more\.length > 0 && <ManageMenu icon id=\{`convo-more-\$\{c\.id\}`\} label=\{`More actions for \$\{name\}`\}/);
   assert.match(src, /label: "Mark unread"/);
   assert.match(src, /label: "Open profile"/);
   assert.doesNotMatch(src, /"Marked unread\."\)\}>Mark unread<\/button>/);
