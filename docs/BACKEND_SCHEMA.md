@@ -18,9 +18,9 @@ It reads the catalog only, never rows.
 | Tables (schema `public`) | 309 |
 | Tables with row security on | 309 of 309 |
 | Row security policies | 512 |
-| Columns | 3392 |
+| Columns | 3393 |
 | Views | 3 |
-| Functions | 1903 (1712 security definer, 16 callable by `anon`) |
+| Functions | 1904 (1713 security definer, 16 callable by `anon`) |
 
 Rules every table follows:
 
@@ -6901,6 +6901,7 @@ Notifications for staff who don't sign in (by text or email).
 | `claimed_at` | timestamp with time zone |  |  |
 | `sms_status` | text |  |  |
 | `sms_claimed_at` | timestamp with time zone |  |  |
+| `sms_reason` | text |  |  |
 
 - Primary key: `id`.
 - `business_id` → `public.businesses` (on delete cascade).
@@ -9471,7 +9472,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_spam_work_waiting()` | integer | yes | server only |
 | `zella_spam_workflow_live()` | boolean | yes | server only |
 
-### `zella_staff_*` (12)
+### `zella_staff_*` (13)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -9487,6 +9488,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_staff_member_problem(p_name text, p_title text, p_phone text, p_email text)` | text |  | server only |
 | `zella_staff_member_rules()` | trigger | yes | server only |
 | `zella_staff_scorecards(p_business_id uuid, p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | signed in |
+| `zella_staff_sms_off_reason()` | text | yes | server only |
 
 ### `zella_store_*` (9)
 

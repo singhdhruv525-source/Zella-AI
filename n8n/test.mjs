@@ -721,6 +721,32 @@ test('a bad number is reported as a failed attempt, never dialled', () => {
   const a = cplan({ ...CT, customer: { ...CT.customer, phone: '12' } }); assert.equal(a.call, null); assert.equal(a.record.rpc, 'zella_complete_followup_task'); assert.equal(a.record.body.p_outcome, 'failed');
   const b = cplan({ ...CB, contact_number: 'x' }); assert.equal(b.record.rpc, 'zella_record_callback_attempt'); assert.equal(b.record.body.p_outcome, 'invalid_number');
 });
+// D-276 spec §5.4: with dedicated_receptionist_live on, the database hands the business's own assistant, one of its own
+// numbers and the saved prompt's variables (mode 'dedicated'), or holds the call (hold 'assistant_not_ready')
+const DT = { ...CT, mode: 'dedicated', assistant_id: 'asst-a', phone_number_id: 'pn-a', variables: { zella_closures: '', zella_notices: 'Closed early today.', business_name: 'not this', bad: 5 } };
+test('dedicated: the business\'s own assistant and number; the saved prompt\'s variables, then the call\'s own, and the outbound marker', () => {
+  const p = cplan(DT); assert.equal(p.record, null); assert.equal(p.call.assistantId, 'asst-a'); assert.equal(p.call.phoneNumberId, 'pn-a');
+  const v = p.call.assistantOverrides.variableValues;
+  assert.equal(v.zella_notices, 'Closed early today.'); assert.equal(v.zella_closures, ''); assert.equal(v.zella_direction, 'outbound');
+  assert.equal(v.business_name, 'Salon'); assert.equal(v.first_name, 'Sam'); assert.ok(!('bad' in v));
+  assert.deepEqual(p.call.metadata, { zella_source: 'task', zella_id: 't-1', business_id: 'b1' });
+  assert.equal(cplan({ ...CB, mode: 'dedicated', assistant_id: 'asst-a', phone_number_id: 'pn-a', variables: {} }).call.assistantOverrides.variableValues.zella_direction, 'outbound');
+});
+test('held (assistant not ready): released for 15 minutes with that reason, no attempt used, never dialled', () => {
+  for (const c of [CT, CB]) {
+    const p = cplan({ ...c, mode: 'dedicated', live: false, hold: 'assistant_not_ready' });
+    assert.equal(p.call, null); assert.deepEqual(p.record, { rpc: 'zella_release_call', body: { p_source: c.source, p_id: c.id, p_reason: 'assistant_not_ready', p_defer_minutes: 15 } });
+  }
+  // marked live but missing its own assistant or number: never the shared one, never dialled
+  for (const miss of [{ assistant_id: null }, { phone_number_id: null }, { assistant_id: '' }]) {
+    const p = cplan({ ...DT, ...miss }); assert.equal(p.call, null); assert.equal(p.record.body.p_reason, 'assistant_not_ready'); assert.equal(p.record.body.p_defer_minutes, 15);
+  }
+  assert.equal(cplan({ ...CT, live: false, hold: 'surprise' }).record.body.p_reason, 'dry_run');   // only known reasons
+});
+test('the shared path (switch off) is unchanged: no saved-prompt variables, no outbound marker', () => {
+  const v = cplan(CT).call.assistantOverrides.variableValues;
+  assert.deepEqual(Object.keys(v).sort(), ['appointment_time', 'appointment_title', 'business_name', 'call_reason', 'first_name']);
+});
 const cafter = (r, plan) => runCode('call-after.js', { json: r, nodes: { Plan: plan } }).json;
 test('Vapi accepted the call: the provider call id is remembered', () => {
   const r = cafter({ statusCode: 201, body: { id: 'call_123' } }, { source: 'task', id: 't-1', call: {} }); assert.equal(r.record.rpc, 'zella_mark_call_placed'); assert.equal(r.record.body.p_provider_call_id, 'call_123');
