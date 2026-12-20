@@ -303,6 +303,7 @@ Not found (no record anywhere).
 | [D-320](#d-320) | 20 Dec 2026 | Decided (mock-up only, not built) | Every self sign-up waits for a Zella Voice owner's approval on the admin dashboard; no number is bought and nothing goes live until it is approved; replaces the first number bought at once after payment and the ID check (REQ-LC-03, REQ-LC-10) | the self sign-up mock-up |
 | [D-321](#d-321) | 20 Dec 2026 | Decided (mock-up only, not built) | The photo ID check comes right after payment, on the setup checklist screen, before the owner's approval | the self sign-up mock-up |
 | [D-322](#d-322) | 20 Dec 2026 | Decided (mock-up only, not built) | "Transfer my current number" is offered at launch; the team does each transfer by hand, and the request shows as under review | the self sign-up mock-up |
+| [D-323](#d-323) | 20 Dec 2026 | Decided (mock-up only, not built) | Self sign-up: no call costs money before payment (review, payment, then the checklist: photo ID, one test call of up to 2 minutes, the Zella Voice review); features a plan lacks show with a plan label, never hidden; declining a paid sign-up refunds everything, setup fee included, and sends the reason | the self sign-up mock-up |
 
 ## Each decision
 
@@ -2000,7 +2001,8 @@ _(16 Dec 2026; Decided; rules: BIL-1, TEN-5, NN-8; 1 and 2 built in #758, not ap
 **Self sign-up on the website and in the app (owner, 20 Dec 2026, relayed by the PR session).** A business can sign
 itself up on the website and in the Zella Voice app, with the same steps in both: get ready (a demo workspace with a
 guided tour, made up data in the web app and the app only, `BIZ-9`), account, business, AI receptionist, phone,
-messaging and integrations, plan, review with a test call, payment with add ons, and the setup checklist. Changes
+messaging and integrations, plan, review, payment with add ons, and the setup checklist (the order of the last steps
+is D-323). Changes
 PRODUCT §8.10, which said the app only. _(20 Dec 2026; Decided; mock-up only, not built)_
 
 ### D-320
@@ -2025,6 +2027,18 @@ keep the number and forward calls, transfer the number, and "I'm not sure, help 
 launch; the team does each transfer by hand, and the request shows its status (submitted, under review, action
 needed, completed). Like every number, nothing starts until the sign-up is approved (D-320). _(20 Dec 2026; Decided;
 mock-up only, not built)_
+
+### D-323
+
+**Self sign-up: the order after the plan, plan labels and declining (owner, 20 Dec 2026).** Asked about the test call
+and the approval, the owner answered "rearrange the order according to you". The order, so that no call costs money
+before payment: 6 plan, 7 review (summaries with Edit, no test call), 8 payment, 9 the setup checklist: (a) verify
+identity (D-321), (b) one test call of up to 2 minutes to the owner's own phone ("you can test more once you're live"),
+(c) the Zella Voice review, waiting for an owner's approval (D-320); then the welcome screen. Steps 3 to 5 come before
+the plan is chosen, so features a plan lacks (two way texting, recordings, more voices, more locations) show with a
+plan label ("Included in Apex", "Nova and up"), never hidden (owner confirmed). Two way texting follows D-313. Declining
+a paid sign-up refunds everything, the setup fee included, and the reason is sent to the business (owner confirmed).
+_(20 Dec 2026; Decided; mock-up only, not built)_
 
 ## Needs a number or conflicts
 

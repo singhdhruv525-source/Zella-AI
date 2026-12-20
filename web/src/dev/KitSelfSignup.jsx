@@ -1,13 +1,14 @@
 // Development only: the self sign-up mock-ups for the owner's approval (/dev/mockups/su-*), from the owner's handwritten
 // flow of 20 Dec 2026, relayed by the PR session: 0 Get ready, 1 account, 2 business, 3 AI receptionist, 4 phone,
-// 5 messaging and integrations, 6 plan, 7 review and a test call, 8 payment with add-ons, 9 the setup checklist with the
-// photo ID check, then the welcome screen once a Zella Voice owner approves. The same steps on the website and in the
-// app (owner answer a). Built from the owner's shadcn UI Kit: the auth and onboarding pattern (a top bar, a step
+// 5 messaging and integrations, 6 plan, 7 review, 8 payment with add-ons, 9 the setup checklist (photo ID, one test
+// call, the Zella Voice review), then the welcome screen once a Zella Voice owner approves. The same steps on the website and in the
+// app (owner answer a). The test call moved after payment, on the checklist (decision 323). Built from the owner's shadcn UI Kit: the auth and onboarding pattern (a top bar, a step
 // tracker, one card per section, Field rows), pricing cards, and the checkout layout planned for the renewal checkout
 // (one page, a summary aside, a total bar on phones). Plans, add-ons, industries and voices are production's (read
 // only); the example business and the demo CRM are made up and live only in the web app (BIZ-9). Nothing is saved.
 // Decisions recorded with it: D-319 (one flow, website and app), D-320 (every self sign-up waits for an owner's
-// approval), D-321 (the photo ID check right after payment), D-322 (Transfer my number at launch, done by hand).
+// approval), D-321 (the photo ID check right after payment), D-322 (Transfer my number at launch, done by hand),
+// D-323 (no call before payment: the order of steps 7 to 9; plan labels; a declined signup is refunded in full).
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -426,7 +427,7 @@ export function SuPlan() {
   );
 }
 
-/* ---------------- 7. Review, with a test call ---------------- */
+/* ---------------- 7. Review (no call before payment, decision 323) ---------------- */
 
 const REVIEW = [["Your business", [["Name", EXAMPLE.business], ["Industry", EXAMPLE.industry], ["Location", `${EXAMPLE.city}, ${EXAMPLE.zone}`], ["Website", EXAMPLE.website]]],
   ["AI receptionist", [["Name and voice", "Ava, Marissa's voice"], ["Hours", "Mon to Fri 8 AM to 6 PM, Sat 9 AM to 1 PM"], ["Services", "3 services, prices not shared"], ["Urgent calls", "To the person on call, then a text"]]],
@@ -434,46 +435,18 @@ const REVIEW = [["Your business", [["Name", EXAMPLE.business], ["Industry", EXAM
   ["Messaging", [["Callbacks", "On"], ["Two way AI texting", "On, $19 a month on Nova"], ["Integrations", EMPTY]]],
   ["Plan", [["Plan", "Nova, monthly"], ["Price", "$499 a month plus $349 one time setup"]]]];
 
-export function SuReview({ calling = false }) {
+export function SuReview() {
   return (
-    <SignupFrame step="review" title="Review your setup" lead="Check everything, then try your receptionist with a short test call." next={["Continue to payment", "arrow_forward"]}>
-      <div className="tw:grid tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="tw:grid tw:gap-4">
-          {REVIEW.map(([t, rows]) => (
-            <Card key={t} className="tw:gap-3">
-              <CardHeader><CardTitle>{t}</CardTitle><CardAction><Button variant="ghost" className={TAP}><Icon name="edit" size="sm" />Edit</Button></CardAction></CardHeader>
-              <CardContent><dl className="tw:grid tw:gap-2 tw:text-sm">{rows.map(([k, v]) => <div key={k} className="tw:grid tw:grid-cols-[150px_minmax(0,1fr)] tw:gap-2"><dt className="tw:text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}</dl></CardContent>
-            </Card>
-          ))}
-        </div>
-        <Card className="tw:h-fit tw:lg:sticky tw:lg:top-24">
-          <CardHeader><CardTitle>Test your receptionist</CardTitle><CardDescription>One short call, up to 2 minutes, to your own phone.</CardDescription></CardHeader>
-          <CardContent className="tw:grid tw:gap-3">
-            {calling ? (
-              <>
-                <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-primary-soft)] tw:p-3">
-                  <span className="tw:relative tw:flex tw:size-3"><span className="tw:absolute tw:inline-flex tw:size-full tw:animate-ping tw:rounded-full tw:bg-[var(--zella-live)] tw:opacity-60" /><span className="tw:relative tw:inline-flex tw:size-3 tw:rounded-full tw:bg-[var(--zella-live)]" /></span>
-                  <span className="tw:flex-1"><span className="tw:block tw:font-semibold">Ava is on the line</span><span className="tw:text-sm tw:text-muted-foreground">0:42 of 2:00</span></span>
-                </div>
-                <Progress value={35} aria-label="Call time used" />
-                <div className="tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:p-3 tw:text-sm">
-                  <div className="tw:mb-1 tw:text-xs tw:font-semibold tw:text-muted-foreground">Live transcript</div>
-                  <p><span className="tw:font-semibold">Ava:</span> Thanks for calling Example Pipe Pros, this is Ava. Is this an emergency, or can I help you book a visit?</p>
-                  <p className="tw:mt-1"><span className="tw:font-semibold">You:</span> My kitchen sink is blocked.</p>
-                </div>
-                <Button variant="outline" className={TAP}><Icon name="call_end" size="sm" />End call</Button>
-              </>
-            ) : (
-              <>
-                <Field><FieldLabel htmlFor="tc-phone">Call me at</FieldLabel><Input id="tc-phone" defaultValue={EXAMPLE.phone} inputMode="tel" /></Field>
-                <Button className={TAP}><Icon name="call" size="sm" />Call me now</Button>
-                <p className="tw:text-sm tw:text-muted-foreground">One test call before payment. More test calls come after your setup is approved.</p>
-              </>
-            )}
-          </CardContent>
-        </Card>
+    <SignupFrame step="review" title="Review your setup" lead="Check everything before you pay. You can test your receptionist with a call right after payment." next={["Continue to payment", "arrow_forward"]}>
+      <div className="tw:grid tw:gap-4">
+        {REVIEW.map(([t, rows]) => (
+          <Card key={t} className="tw:gap-3">
+            <CardHeader><CardTitle>{t}</CardTitle><CardAction><Button variant="ghost" className={TAP}><Icon name="edit" size="sm" />Edit</Button></CardAction></CardHeader>
+            <CardContent><dl className="tw:grid tw:gap-2 tw:text-sm">{rows.map(([k, v]) => <div key={k} className="tw:grid tw:grid-cols-[150px_minmax(0,1fr)] tw:gap-2"><dt className="tw:text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}</dl></CardContent>
+          </Card>
+        ))}
       </div>
-      <OwnerNote title="Question for the owner">The test call is a real call that costs money before anyone has paid. The mockup limits it to one call of up to 2 minutes, to the owner's own phone. Is that the limit you want?</OwnerNote>
+      <OwnerNote>No call costs money before payment (owner, 20 Dec 2026, decision 323): the test call moved to the setup checklist, right after payment and the photo ID check.</OwnerNote>
     </SignupFrame>
   );
 }
@@ -547,34 +520,62 @@ export function SuPayment() {
   );
 }
 
-/* ---------------- 9. The setup checklist, with the photo ID check ---------------- */
+/* ---------------- 9. The setup checklist: ID, a test call, then the review (decision 323) ---------------- */
 
 const CHECKS = [
-  ["Payment received", "$886 paid. A receipt is in your email.", "done"],
-  ["Verify your identity", "A photo of your driver's license or passport. Needed before we can approve.", "action"],
-  ["Building your AI receptionist", "Writing its answers from your setup.", "now"],
-  ["Preparing your phone", "Forwarding steps for your carrier are ready once you are approved.", "wait"],
-  ["Zella Voice review", "A Zella Voice owner checks your setup and approves it. Usually the same business day.", "wait"],
+  ["Payment received", "$886 paid. A receipt is in your email.", "done", null],
+  ["Verify your identity", "A photo of your driver's license or passport. Needed before we can approve.", "action", "Verify now"],
+  ["Test your AI receptionist", "One test call of up to 2 minutes to your own phone. You can test more once you're live.", "next", "Call me"],
+  ["Zella Voice review", "A Zella Voice owner checks your setup and approves it. Usually the same business day.", "wait", null],
 ];
 
-export function SuChecklist({ id = false }) {
+function TestCall() {
+  return (
+    <Card className="tw:mt-6">
+      <CardHeader><CardTitle>Test your AI receptionist</CardTitle><CardDescription>One call of up to 2 minutes to your own phone. You can test more once you're live.</CardDescription></CardHeader>
+      <CardContent className="tw:grid tw:gap-3">
+        <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-primary-soft)] tw:p-3">
+          <span className="tw:relative tw:flex tw:size-3"><span className="tw:absolute tw:inline-flex tw:size-full tw:animate-ping tw:rounded-full tw:bg-[var(--zella-live)] tw:opacity-60" /><span className="tw:relative tw:inline-flex tw:size-3 tw:rounded-full tw:bg-[var(--zella-live)]" /></span>
+          <span className="tw:flex-1"><span className="tw:block tw:font-semibold">Ava is on the line</span><span className="tw:text-sm tw:text-muted-foreground">Calling {EXAMPLE.phone}, 0:42 of 2:00</span></span>
+        </div>
+        <Progress value={35} aria-label="Call time used" />
+        <div className="tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:p-3 tw:text-sm">
+          <div className="tw:mb-1 tw:text-xs tw:font-semibold tw:text-muted-foreground">Live transcript</div>
+          <p><span className="tw:font-semibold">Ava:</span> Thanks for calling Example Pipe Pros, this is Ava. Is this an emergency, or can I help you book a visit?</p>
+          <p className="tw:mt-1"><span className="tw:font-semibold">You:</span> My kitchen sink is blocked.</p>
+        </div>
+      </CardContent>
+      <CardFooter className="tw:justify-end"><Button variant="outline" className={TAP}><Icon name="call_end" size="sm" />End call</Button></CardFooter>
+    </Card>
+  );
+}
+
+// id: the photo ID panel is open; call: the ID is sent and the test call is running
+export function SuChecklist({ id = false, call = false }) {
+  const rows = CHECKS.map(([t, d, s, act]) => {
+    if (call && t === "Verify your identity") return [t, "Sent. A Zella Voice team member checks it by hand.", "done", null];
+    if (call && t === "Test your AI receptionist") return [t, d, "now", null];
+    return [t, d, s, act];
+  });
+  const done = rows.filter((r) => r[2] === "done").length;
   return (
     <SignupFrame step="setup" title="Setting up Example Pipe Pros" lead="This takes about 5 to 10 minutes. You can close this page; we email you when it is ready." back={false} next={null}>
       <Card>
-        <CardHeader><CardTitle>Setup progress</CardTitle><CardDescription>2 of 5 done</CardDescription><CardAction><StatusBadge tone="warning">Action needed</StatusBadge></CardAction></CardHeader>
+        <CardHeader><CardTitle>Setup progress</CardTitle><CardDescription>{done} of {rows.length} done</CardDescription><CardAction>{call ? <StatusBadge tone="info">Testing</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</CardAction></CardHeader>
         <CardContent>
-          <Progress value={40} aria-label="Setup progress" className="tw:mb-4" />
-          <ul className="tw:divide-y tw:divide-border">
-            {CHECKS.map(([t, d, s]) => (
-              <li key={t} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:py-3">
+          <Progress value={(done / rows.length) * 100} aria-label="Setup progress" className="tw:mb-4" />
+          <ol className="tw:divide-y tw:divide-border">
+            {rows.map(([t, d, s, act]) => (
+              <li key={t} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:flex-wrap tw:items-center tw:gap-3 tw:py-3">
                 <span className={`tw:grid tw:size-8 tw:shrink-0 tw:place-items-center tw:rounded-full ${s === "done" ? "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" : s === "action" ? "tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]" : s === "now" ? "tw:bg-[var(--zella-primary-soft)]" : "tw:bg-[var(--zella-subtle)] tw:text-muted-foreground"}`}>
-                  <Icon name={s === "done" ? "check" : s === "action" ? "badge" : s === "now" ? "autorenew" : "schedule"} size="sm" />
+                  <Icon name={s === "done" ? "check" : s === "action" ? "badge" : s === "now" ? "call" : t.startsWith("Test") ? "call" : "schedule"} size="sm" />
                 </span>
-                <span className="tw:flex-1"><span className="tw:block tw:font-medium">{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
-                {s === "action" ? <Button className={TAP}>Verify now</Button> : s === "now" ? <StatusBadge tone="info">In progress</StatusBadge> : s === "wait" ? <StatusBadge tone="neutral">Waiting</StatusBadge> : <StatusBadge tone="success">Done</StatusBadge>}
+                <span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:font-medium">{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
+                {act ? <Button className={TAP} variant={s === "action" ? "default" : "outline"} disabled={s === "next"}>{act}</Button>
+                  : s === "now" ? <StatusBadge tone="info">In progress</StatusBadge> : s === "wait" ? <StatusBadge tone="neutral">Waiting</StatusBadge> : <StatusBadge tone="success">Done</StatusBadge>}
               </li>
             ))}
-          </ul>
+          </ol>
         </CardContent>
       </Card>
       {id ? (
@@ -591,7 +592,8 @@ export function SuChecklist({ id = false }) {
           <CardFooter className="tw:justify-end"><Button className={TAP} disabled>Send for review</Button></CardFooter>
         </Card>
       ) : null}
-      <OwnerNote>The photo ID check comes right after payment, on this screen, before your approval (owner answer c, decision 321). Meanwhile the signup reaches the admin dashboard's New signups list; the business sees the welcome screen only after a Zella Voice owner approves (decision 320).</OwnerNote>
+      {call ? <TestCall /> : null}
+      <OwnerNote>Order after payment (owner, 20 Dec 2026, decision 323): verify identity (decision 321), then one test call of up to 2 minutes, then the Zella Voice review (decision 320). The test call opens once the ID is sent. The business sees the welcome screen only after a Zella Voice owner approves.</OwnerNote>
     </SignupFrame>
   );
 }

@@ -343,13 +343,14 @@ const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.se
 const SIGNUP = {
   "su-0-demo": SuDemo, "su-1-account": SuAccount, "su-2-business": SuBusiness, "su-3-receptionist": SuReceptionist, "su-3-voice": SuVoice,
   "su-4-phone": SuPhone, "su-4-status": SuPhoneStatus, "su-5-messaging": SuMessaging, "su-6-plan": SuPlan, "su-7-review": SuReview,
-  "su-7-testcall": () => <SuReview calling />, "su-8-payment": SuPayment, "su-9-checklist": SuChecklist, "su-9-id": () => <SuChecklist id />,
+  "su-8-payment": SuPayment, "su-9-checklist": SuChecklist, "su-9-id": () => <SuChecklist id />, "su-9-testcall": () => <SuChecklist call />,
   "su-welcome": SuWelcome,
 };
 
 const PAGES = {
   "admin-signups": { crumbs: ["Platform", "Businesses", "New signups"], body: AdminSignups, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-review": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: AdminSignupReview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-signup-decline": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview decline />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-changes": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview changes />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },

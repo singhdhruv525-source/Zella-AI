@@ -7,7 +7,10 @@ The owner's handwritten flow (relayed by the PR session) is mocked up for approv
 
 Decisions recorded: D-319 (website and app, same steps), D-320 (every self sign-up waits for an owner's approval; no
 number until then; replaces the 4 Dec "first number at once" rule), D-321 (photo ID right after payment), D-322
-(transfer at launch, by hand).
+(transfer at launch, by hand), D-323 (no call before payment: review, payment, then the checklist with the photo
+ID, one test call of up to 2 minutes and the Zella Voice review; plan labels kept; a declined sign-up is refunded in
+full, setup fee included, with the reason sent). Routes: `su-9-testcall` (the call on the checklist) replaces
+`su-7-testcall`; `admin-signup-decline` added.
 
 Owner's newer answer kept on the plan step: Custom shows no price, only "For enterprise needs, contact Zella Voice"
 (D-318, drafted with the renewal checkout). The relayed notes still said "Custom from $2,499".

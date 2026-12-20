@@ -1,7 +1,8 @@
 // Development only: the admin side of self sign-up for the owner's approval (/dev/mockups/admin-signup*). Every self
 // sign-up waits here for a Zella Voice owner (owner answer b, D-320): no number is bought and nothing goes live until
 // it is approved. The owner reviews the setup, chooses the business's AI setup and anything else needed, then
-// approves, asks for changes or declines. Built from the owner's shadcn UI Kit: a list page (cards over a table, stacked
+// approves, asks for changes or declines (a decline refunds everything, setup fee included, and sends the reason,
+// D-323). Built from the owner's shadcn UI Kit: a list page (cards over a table, stacked
 // rows on a phone), a review page with section cards, and a side panel (Sheet) for asking for changes. Example data
 // only: made up businesses, emails partly hidden as the admin hides them.
 import { Button } from "@/components/ui/button";
@@ -78,7 +79,7 @@ const SECTIONS = [
   ["Plan and payment", [["Plan", "Nova, monthly, $499"], ["Setup fee", "$349"], ["Add ons", "Two way AI texting, Call recordings and transcripts"], ["Paid", "$886 today, card ending 4242"], ["Test call", "1 call, 1:12, Today, 2:29 PM"]]],
 ];
 
-export function AdminSignupReview({ changes = false }) {
+export function AdminSignupReview({ changes = false, decline = false }) {
   return (
     <>
       <div className="tw:mb-6 tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3">
@@ -120,11 +121,11 @@ export function AdminSignupReview({ changes = false }) {
               <Button variant="ghost" className={`tw:text-[var(--zella-danger)] ${TAP}`}><Icon name="block" size="sm" />Decline</Button>
             </CardFooter>
           </Card>
-          <p className="tw:text-sm tw:text-muted-foreground">Approving buys the number, files the text registration, turns the receptionist on and shows the business its welcome screen. Declining refunds the payment.</p>
+          <p className="tw:text-sm tw:text-muted-foreground">Approving buys the number, files the text registration, turns the receptionist on and shows the business its welcome screen. Declining refunds everything they paid, setup fee included, and sends them your reason.</p>
         </div>
       </div>
-      <OwnerNote title="Questions for the owner">
-        <p>Should declining refund the payment in full, setup fee included? The mockup says it does.</p>
+      <OwnerNote title="Notes for the owner">
+        <p>Declining refunds everything, setup fee included, and the reason is sent to the business (owner, 20 Dec 2026, decision 323).</p>
         <p>Approve, ask for changes and decline each need a reason in the audit log; approval also needs a fresh two step code, like other owner approvals.</p>
       </OwnerNote>
       <Sheet open={changes}>
@@ -140,6 +141,19 @@ export function AdminSignupReview({ changes = false }) {
             <Field><FieldLabel htmlFor="chg-msg">Message to the business</FieldLabel><Textarea id="chg-msg" rows={5} defaultValue="Please add your hours for emergencies after 6 PM, and the legal name on your business registration for text messaging." /><FieldDescription>10 to 1,000 characters. Kept in the audit log.</FieldDescription></Field>
           </div>
           <SheetFooter className="tw:grid tw:grid-cols-2 tw:gap-2"><Button variant="outline" className={TAP}>Cancel</Button><Button className={TAP}>Send</Button></SheetFooter>
+        </SheetContent>
+      </Sheet>
+      <Sheet open={decline}>
+        <SheetContent side="right" className="tw:w-full tw:sm:max-w-[480px]">
+          <SheetHeader><SheetTitle>Decline Example Pipe Pros?</SheetTitle><SheetDescription>The signup ends. Nothing is set up, no number is bought, and they can't sign in to a workspace.</SheetDescription></SheetHeader>
+          <div className="tw:grid tw:gap-4 tw:px-4">
+            <div className="tw:rounded-[var(--zella-radius-md)] tw:border tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)] tw:p-3 tw:text-sm">
+              <div className="tw:font-semibold">Full refund: $886</div>
+              <div className="tw:text-[var(--zella-text-2)]">Everything they paid comes back to the card ending 4242, the $349 setup fee included. It usually shows in 5 to 10 business days.</div>
+            </div>
+            <Field><FieldLabel htmlFor="dec-why">Reason, sent to the business</FieldLabel><Textarea id="dec-why" rows={5} defaultValue="We couldn't confirm that the photo ID matches the business owner. You're welcome to sign up again with a matching ID." /><FieldDescription>10 to 1,000 characters. Emailed to them and kept in the audit log.</FieldDescription></Field>
+          </div>
+          <SheetFooter className="tw:grid tw:grid-cols-2 tw:gap-2"><Button variant="outline" className={TAP}>Cancel</Button><Button variant="destructive" className={TAP}>Decline and refund</Button></SheetFooter>
         </SheetContent>
       </Sheet>
     </>
