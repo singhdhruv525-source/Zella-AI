@@ -92,6 +92,13 @@ export function recordingState(rec) {
   return { tone: "neutral", text: "Set in Recording policy" };
 }
 
+// the recording card's words, from the same answer as recordingState: a missing answer never reads as Off (CodeAnt on #846)
+export function recordingWords(rec) {
+  if (rec?.on === true) return "Calls to this business are recorded now. A Zella Voice owner changes it in Settings, Legal, Policy configuration.";
+  if (rec?.on === false) return "Recording is off for this business. It stays off until counsel approves the wording callers hear and deletion at the voice provider is switched on. A Zella Voice owner switches it on for each business in Settings, Legal, Policy configuration.";
+  return "Whether calls are recorded is set in the Recording policy. A Zella Voice owner changes it in Settings, Legal, Policy configuration.";
+}
+
 // one the plan doesn't include that was already on when the step loaded (running) and is still on: the database keeps
 // it on (a downgrade's effect on running automations is a separate decision, D-311), so the step does too
 export const keptOn = (item) => Boolean(item?.running && item?.enabled);
