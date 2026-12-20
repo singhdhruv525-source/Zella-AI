@@ -175,7 +175,9 @@ test("the screens that already had top tabs use the same pills", () => {
   // marked for screen readers (aria-current), as the pills were
   assert.match(src("admin/aiphone/AiPhonePage.jsx"), /<nav aria-label="AI and phone views"/);
   assert.match(src("admin/aiphone/AiPhonePage.jsx"), /aria-current=\{view === key \? "page" : undefined\}/);
-  for (const f of ["admin/AutomationsPage.jsx", "admin/MessagingPage.jsx", "admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
+  for (const f of ["admin/AutomationsPage.jsx", "admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
+  // Messaging moved to the UI Kit (owner, 20 Dec 2026): its tab row is a labelled nav with the current tab marked
+  assert.match(src("admin/MessagingPage.jsx"), /<nav aria-label="Messaging sections"[^>]*>[\s\S]*aria-current=\{tab === k \? "page" : undefined\}/);
 });
 
 test("the band never clips Manage or a picker: its decoration is a clipped layer of its own", () => {

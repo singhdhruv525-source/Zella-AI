@@ -169,3 +169,13 @@ test("Approvals passes the approver count, so an owner with no other approver is
   // the hook runs before the tab's early return
   assert.ok(fn.indexOf("admins_list") < fn.indexOf('if (approvalsState !== "ready") return'));
 });
+
+// CodeAnt on #865 (20 Dec): switching a rule on or off sends only the switch (the database keeps the saved settings,
+// config || p_config), never numbers typed but not saved, and keeps those typed numbers on screen
+test("an offer rule's switch saves only on or off, never the unsaved numbers", () => {
+  const offers = src("admin/plansKit/OffersTabs.jsx");
+  assert.match(offers, /async function save\(row, enabled, withEdits = true\) \{/);
+  assert.match(offers, /if \(!withEdits\) break;|for \(const fld of withEdits \? row\.fields : \[\]\)/);
+  assert.match(offers, /onCheckedChange=\{\(on\) => save\(r, on, false\)\}/);
+  assert.match(offers, /if \(withEdits\) setEdit\(\(e\) => \(\{ \.\.\.e, \[row\.key\]: undefined \}\)\);/);
+});

@@ -88,6 +88,23 @@ Deno.test("a team member the staff rule refuses is said in words and named by th
   }
 });
 
+// the automations step by plan (sql/zella_automation_plan_rules.sql, D-311): the words, and the automation named
+Deno.test("an automation the plan doesn't include, or a choice not offered, is said in words and named", async () => {
+  for (const [code, details, words] of [
+    ["AUTOMATION_NOT_IN_PLAN", "New lead callback", /^This automation isn't in the business's plan\. Switch it off, add its pack on the Add ons step, or choose a plan that includes it\. Nothing was saved\.$/],
+    ["AUTOMATION_SETTING_INVALID", "no_show_follow_up", /^One of this automation's choices isn't offered\. Choose one from the list\. Nothing was saved\.$/],
+  ] as const) {
+    const c = caller({ error: { code: "P0001", message: code, details } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_automations", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    const e = err as unknown as { status: number; code: string; automation?: string };
+    assertEquals([e.status, e.code, e.automation], [400, code, details], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+  const bare = caller({ error: { code: "P0001", message: "AUTOMATION_NOT_IN_PLAN" } });
+  const err = await assertRejects(() => setupSave(bare.client, "setup_save_automations", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+  assertEquals("automation" in err, false);
+});
+
 Deno.test("a plan's languages and a refused voice say why, from the refusal's detail", async () => {
   const plan = caller({ error: { code: "P0001", message: "PLAN_LANGUAGES", details: JSON.stringify({ allowance: 1, plan_languages: ["en-US"] }) } });
   const e1 = await assertRejects(() => setupSave(plan.client, "setup_save_receptionist", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);

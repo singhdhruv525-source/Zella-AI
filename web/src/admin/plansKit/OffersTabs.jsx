@@ -332,9 +332,11 @@ export function AutomationTab({ onChanged, onOpenOffer }) {
   }, []);
   useEffect(() => { Promise.resolve().then(load); }, [load]);
   const isOwner = data?.is_owner === true;
-  async function save(row, enabled) {
+  // the switch sends only on or off (withEdits false): the database keeps the saved settings, and numbers typed but not
+  // saved stay typed; Save sends them
+  async function save(row, enabled, withEdits = true) {
     const cfg = {};
-    for (const fld of row.fields) {
+    for (const fld of withEdits ? row.fields : []) {
       const typed = edit[row.key]?.[fld.key];
       if (typed === undefined) continue;
       const p = ruleValueError(typed);
@@ -344,7 +346,7 @@ export function AutomationTab({ onChanged, onOpenOffer }) {
     setBusy(row.key); setError(""); setMsg("");
     try {
       await rpc("zella_offer_rule_save", { p_key: row.key, p_enabled: enabled, p_config: cfg });
-      setEdit((e) => ({ ...e, [row.key]: undefined }));
+      if (withEdits) setEdit((e) => ({ ...e, [row.key]: undefined }));
       setMsg(`${row.title}: saved.`);
       await load(); onChanged();
     } catch (e) { setError(refusal(e)); } finally { setBusy(""); }
@@ -399,7 +401,7 @@ export function AutomationTab({ onChanged, onOpenOffer }) {
                 </TableCell>
                 <TableCell className="tw:text-right tw:align-top">
                   {r.fixed || !r.canChange ? <StatusBadge tone={r.state[1]}>{r.state[0]}</StatusBadge> : (
-                    <Switch aria-label={`${r.title} on`} checked={r.state[0] === "On"} disabled={busy === r.key} onCheckedChange={(on) => save(r, on)} />
+                    <Switch aria-label={`${r.title} on`} checked={r.state[0] === "On"} disabled={busy === r.key} onCheckedChange={(on) => save(r, on, false)} />
                   )}
                 </TableCell>
               </TableRow>))}</TableBody>
