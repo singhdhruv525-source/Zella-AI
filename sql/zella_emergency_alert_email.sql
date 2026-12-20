@@ -37,6 +37,12 @@
 -- Verify: tests/emergency_alert_email/run.sh. Rollback: sql/rollback/zella_emergency_alert_email_rollback.sql (exact).
 -- Needs the owner's approval before production (NN-4). Nothing is sent by this file.
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 
 -- the facts an emergency email needs: the call (only one of this business), when, on the business's clock, and which

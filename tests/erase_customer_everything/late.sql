@@ -17,12 +17,14 @@ do $$
 declare biz uuid; owner uuid; staff uuid; target uuid; other uuid; conv uuid; conv2 uuid; e text; n integer; ob uuid; tok text; r jsonb;
   econv uuid; t text;
 begin
-  insert into public.businesses (name, industry_id, is_active) select 'Late writes test', id, true from public.industries limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Late writes test', id, true from public.industries where launch_state = 'launched' order by slug limit 1 returning id into biz;
   insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'late-owner-' || gen_random_uuid() || '@example.com', now()) returning id into owner;
   insert into public.business_members (business_id, user_id, role, status) values (biz, owner, 'owner', 'active');
   insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'late-staff-' || gen_random_uuid() || '@example.com', now()) returning id into staff;
   insert into public.business_members (business_id, user_id, role, status) values (biz, staff, 'staff', 'active');
-  insert into public.customers (business_id, first_name, phone) values (biz, 'LATESECRET', '+15555550170') returning id into target;
+  -- the email address the thread below was sent to (an outgoing email names its customer's own address since the
+  -- dispatch destination guard, 9 Dec 2026)
+  insert into public.customers (business_id, first_name, phone, email) values (biz, 'LATESECRET', '+15555550170', 'latesecret@example.com') returning id into target;
   insert into public.customers (business_id, first_name, phone) values (biz, 'Neighbour', '+15555550171') returning id into other;
   insert into public.conversations (business_id, customer_id, channel, last_inbound_at) values (biz, target, 'messenger', now()) returning id into conv;
   insert into public.conversations (business_id, customer_id, channel, last_inbound_at) values (biz, other, 'messenger', now()) returning id into conv2;
@@ -108,7 +110,7 @@ begin
   -- as for a live one: whether another business's customer was erased is never told (TEN-1)
   declare b2 uuid; e_live text; e_erased text;
   begin
-    insert into public.businesses (name, industry_id, is_active) select 'Late writes other business', id, true from public.industries limit 1 returning id into b2;
+    insert into public.businesses (name, industry_id, is_active) select 'Late writes other business', id, true from public.industries where launch_state = 'launched' order by slug limit 1 returning id into b2;
     begin
       insert into public.appointments (business_id, customer_id, title, start_time, end_time) values (b2, other, 'x', now() + interval '1 day', now() + interval '1 day 1 hour');
       e_live := 'written';

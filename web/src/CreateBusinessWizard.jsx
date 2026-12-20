@@ -8,19 +8,23 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { RESUME_AT, committedSnapshot, hasUnsavedChanges, namedStep, openingStep, resumeInputs, sameStep, savedResume, stepIndexOf, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
+import { RESUME_AT, committedSnapshot, hasUnsavedChanges, namedStep, openingStep, resumeInputs, sameStep, savedResume, savedStepKeys, stepIndexOf, stepProgress, visibleSteps, voicesNeedLoading } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
 import { AutomationsCombinedStep } from "./wizard/AutomationsStep";
 import { BusinessStep } from "./wizard/BusinessStep";
 import { CrmSetupStep } from "./wizard/CrmSetupStep";
-import { IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
+import { ConnectionsStep, IntegrationsStep, SpamSection } from "./wizard/IntegrationsStep";
+import { TextingStep } from "./wizard/TextingStep";
+import { areaCodeProblem } from "./wizard/usPhone.js";
+import { keepTyped, textingCommitted, textingTaxProblem } from "./wizard/textingSteps.js";
 import { OperationsStep } from "./wizard/OperationsStep";
 import { DocumentsSection, OwnerStep } from "./wizard/OwnerStep";
 import { ReceptionistStep } from "./wizard/ReceptionistStep";
 import { ReviewStep } from "./wizard/ReviewStep";
 import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
+import { KNOWN_LIMIT, TEAM_LIMIT, knownIds, personProblems } from "./wizard/teamStep.js";
 import { UnsavedConfirm } from "./ui/ConfirmPopup";
 import { callOwnerFunction } from "./wizard/api";
 import { Badge } from "./wizard/fields";
@@ -30,12 +34,29 @@ import LocationsStep from "./wizard/LocationsStep";
 import { api as locationsApi } from "./business/locationsApi";
 import { locationsAfterRead, locationsNotice, locationsStepShown, locationsStepState } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
-import { agreedRows, doneCount, finishBlockers, liveUpdateWords, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
+import { fallbackSaved } from "./wizard/fallback.js";
+import { agreedRows, doneCount, finishBlockers, liveUpdateWords, pendingAfterCheck, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
-import IndustryArt from "./admin/spaces/IndustryArt.jsx";
-import TopTabs from "./ui/TopTabs";
-import { identityOf } from "./admin/spaces/identity.js";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import SetupStepper from "./wizard/SetupStepper.jsx";
+import { displayIdentity } from "./admin/spaces/identity.js";
+import { dayProblem } from "./wizard/hoursRanges.js";
+
+// what each step is for, under its heading (owner-approved mock-up, 14 Dec 2026); a step without a line here shows its
+// own sections' words instead
+const STEP_INTRO = {
+  business: "Who the business is. The industry decides its words, modules and AI receptionist wording.",
+  operations: "When the business is open, what it does, and how visits are booked. The AI receptionist says only what is here.",
+  receptionist: "Who callers talk to: its name, voice and opening, the AI model it thinks with, and what it may do.",
+  integrations: "The number callers reach the AI receptionist on, and where calls go when it can't take them.",
+  texting: "US phone networks must approve every business that texts customers. Most of this is filled in from earlier steps; check it and fill the gaps.",
+  connections: "The calendar, mailbox and lead sources the business uses, and how calls and texts that look like spam are handled. Each one shows Not connected until it is connected and verified after setup.",
+  owner: "Who owns the business. They get the invitation when you finish setup, then verify their photo ID.",
+  team: "Who callers can book with. The AI receptionist offers their free times.",
+};
 import { WIZARD_HELD } from "./copy/inviteOutcome";
 
 // callOwnerFunction is imported from here by many admin pages; it lives in wizard/api.js.
@@ -69,7 +90,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const locationsDirtyRef = useRef(false);
   locationsDirtyRef.current = locationsDirty;
   const locationsOn = locationsStepShown(locElig, locationsDirty);
-  const STEPS = useMemo(() => visibleSteps(ALL_STEPS, { locations: locationsOn }), [locationsOn]);
+  // Texting registration shows only when the business will text its customers (owner, 14 Dec 2026: "only open if needed")
+  const textingOn = setup.integrations.textsCustomers === true;
+  const STEPS = useMemo(() => visibleSteps(ALL_STEPS, { locations: locationsOn, texting: textingOn }), [locationsOn, textingOn]);
   const STEP = useMemo(() => Object.fromEntries(STEPS.map((s, i) => [s.key, i])), [STEPS]);
   // the step on screen, resolved in this render from the steps it was chosen in: when Locations comes or goes it stays
   // the same step (or the one before a step that went) and never points past the end (sameStep, wizardProgress.js)
@@ -82,6 +105,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [loading, setLoading] = useState(Boolean(initialBusinessId));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // the team step's person the staff rule refused ({ member, message }), from the save's answer or the step's check
+  const [teamRefused, setTeamRefused] = useState(null);
   const [loadError, setLoadError] = useState(""); // a draft that didn't load shows only this and Try again (UX-1)
   // false, or why the last save failed (groups.js saveOutcome): "refused" ("Not saved"), "unconfirmed" ("Save not
   // confirmed": it may have gone through) or "partial" ("Partly saved")
@@ -104,7 +129,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     const t = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(t);
   }, [savedAt]);
-  const [previewOpen, setPreviewOpen] = useState(false); // phones: the live preview sits behind a Preview button
+  const [previewOpen, setPreviewOpen] = useState(false); // the live preview opens beside the form from Preview
   const busy = useRef(false); // a second click before the first save finishes does nothing
   // BIZ-14: one creation key for this wizard session, so a retry of the first save never makes a second business
   const creationKey = useRef(null);
@@ -116,7 +141,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [planLoading, setPlanLoading] = useState(false);   // the plan's read is on its way (the step's saving waits)
   const [planStatus, setPlanStatus] = useState(null);   // whether a plan is saved, no prices: { state, saved, version, error }
   const [planDirty, setPlanDirty] = useState(false);
-  const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty;
+  const [greetingStale, setGreetingStale] = useState(false);   // a receptionist save since callerGreeting was read
+  const [modelDirty, setModelDirty] = useState(false); // step 4's AI model, saved by its own card
+  const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty || modelDirty;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
@@ -202,9 +229,14 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId, planStepKey, savedLanguage]);
 
-  // Each step opens at its top, not where the previous step's Save button was.
+  // Each step opens at its top, not where the previous step's Save button was. A step the admin moves to (showStep) takes
+  // focus on its heading, so a screen reader says where they are (CodeAnt 4921352924); the step opened on load doesn't.
+  const stepHead = useRef(null);
+  const focusStep = useRef(false);
+  const showStep = (index) => { if (index !== step) focusStep.current = true; setStep(index); };
   useEffect(() => {
     top.current?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (focusStep.current) { focusStep.current = false; stepHead.current?.focus({ preventScroll: true }); }
   }, [step]);
 
   // current: whether this load is still the newest; an older answer that arrives last changes nothing (null).
@@ -271,7 +303,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   }, [error]);
 
   // Changing an answer clears the last "fix this" message, so it never describes a problem that's gone.
-  const update = (key) => (value) => { setError(""); setSetup((current) => ({ ...current, [key]: value })); };
+  const update = (key) => (value) => { setError(""); if (key === "team") setTeamRefused(null); setSetup((current) => ({ ...current, [key]: value })); };
 
   // Picking an industry also picks that industry's usual automations. The wording
   // (terminology) follows from the industry on the next save.
@@ -294,9 +326,14 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const docsReady = docsReadyOf(setup);
   function validate() {
     const key = STEPS[step].key;
+    // the saved texting details couldn't be read: nothing is saved over them (CodeAnt 4921442135)
+    // a new tax ID needs the EIN tick (owner, 15 Dec 2026, D-304); the database checks it again
+    if (key === "texting" && textingTaxProblem(setup.texting)) return textingTaxProblem(setup.texting);
+    if (key === "texting" && setup.textingInfo?.readFailed) return "The texting details couldn't be read, so nothing was saved on this step. Reload the page to try again.";
     if (key === "business") {
       if (!setup.business.name.trim()) return "Enter the business name.";
       if (!setup.business.industryId) return "Select an industry.";
+      if (!setup.business.timezone) return "Choose a time zone.";
       if (checkEmail(setup.business.email)) return `Business email: ${checkEmail(setup.business.email)}`;
       if (validatePhone(setup.business.phone)) return `Business phone: ${validatePhone(setup.business.phone)}`;
       if (checkUrl(setup.business.website)) return `Website: ${checkUrl(setup.business.website)}`;
@@ -311,9 +348,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       const label = Object.fromEntries(DAYS);
       for (const [day] of DAYS) {
         const h = hours[day];
-        if (h.closed || (!h.open && !h.close)) continue;
-        if (!h.open || !h.close) return `${label[day]}: enter both the opening and the closing time, or mark it closed.`;
-        if (h.close <= h.open) return `${label[day]}: the closing time must be after the opening time.`;
+        if (h.closed || (!h.open && !h.close && !(h.extra ?? []).length)) continue;
+        // the same rule the server applies (onboarding.ts cleanHours), breaks included (hoursRanges.js)
+        const problem = dayProblem(h);
+        if (problem) return `${label[day]}: ${problem.charAt(0).toLowerCase()}${problem.slice(1)}`;
       }
       if (!DAYS.some(([day]) => !hours[day].closed && hours[day].open)) return "Enter the opening hours for at least one day.";
       const missing = missingDetails(config, setup.operations.details);
@@ -323,11 +361,20 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (bad) return `${bad.label}: enter a number from ${bad.min} to ${bad.max}.`;
     }
     if (key === "team") {
-      if (setup.team.length > 50) return "The team limit is 50 members. Remove members before saving.";
-      for (const m of setup.team) {
-        if (!m.name.trim() && (m.title || m.phone || m.email)) return "Every team member needs a name, or remove the empty row.";
-        if (checkEmail(m.email)) return `${m.name || "Team member"} email: ${checkEmail(m.email)}`;
-        if (validatePhone(m.phone)) return `${m.name || "Team member"} phone: ${validatePhone(m.phone)}`;
+      // more active members than the setup read loads: the list on screen is only part of the team, so nothing is saved
+      if (setup.teamMore) return `This business has more than ${KNOWN_LIMIT} active team members. This screen can't show them all, so manage the team in the CRM.`;
+      if (setup.team.length > TEAM_LIMIT) return `The team limit is ${TEAM_LIMIT} people. Remove people before saving.`;
+      // the staff rule's answer first (teamStep.js; the database decides, sql/zella_team_save_rules.sql); the person is
+      // marked on their row, as a refusal from the save would be. A name, role, phone or email saved before the rule
+      // stays while it is unchanged (compared with that person as saved).
+      for (const [i, m] of setup.team.entries()) {
+        const was = (saved?.team ?? []).find((s) => m.id && s.id === m.id) ?? null;
+        const problems = personProblems(m, was);
+        const first = ["name", "title", "phone", "email"].find((k) => problems[k]);
+        if (first) {
+          setTeamRefused({ member: i, message: problems[first] });
+          return `${m.name?.trim() || "A person on the list"}: ${problems[first]} Edit them, or remove them from the list.`;
+        }
       }
     }
     if (key === "automations" && setup.dailyReport.enabled) {
@@ -335,19 +382,24 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (!setup.dailyReport.roles.length) return "Daily report: choose who receives it.";
     }
     if (key === "receptionist") {
+      if (String(setup.receptionist.name ?? "").trim().length > 80) return "Give the AI receptionist a name of up to 80 characters.";
       if (validatePhone(setup.receptionist.escalation.transferTo.phone)) return `Transfer phone number: ${validatePhone(setup.receptionist.escalation.transferTo.phone)}`;
       if (setup.receptionist.faqs.some((f) => f.question.trim() && !f.answer.trim())) return "Answer every FAQ, or remove the ones without an answer.";
     }
+    if (key === "receptionist" && modelDirty) return "The AI model has unsaved changes. Select Save model to save it, or Cancel to keep the saved one.";
     if (key === "plan" && planDirty) return "The plan has unsaved changes. Select Save plan and continue to save them, or discard them.";
     if (key === "addons" && addonsDirty) return "The add ons have unsaved changes. Select Save add ons to save them, or undo them.";
     if (key === "integrations") {
       if (validatePhone(setup.integrations.transferNumber)) return `Call transfer number: ${validatePhone(setup.integrations.transferNumber)}`;
-      const fallbackProblem = validatePhone(setup.integrations.fallbackNumber, { required: true });
+      // the Phone number part saves without the fallback number (owner, 15 Dec 2026, D-304); finishing setup needs it
+      // (finishBlockers), and a bad one, or the forwarded line, is still refused here
+      const fallbackProblem = validatePhone(setup.integrations.fallbackNumber);
       if (fallbackProblem) return `Fallback number: ${fallbackProblem}`;
       const digits = (v) => String(v ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
-      if (setup.integrations.phone.mode === "call_forwarding" && digits(setup.integrations.fallbackNumber) === digits(setup.integrations.phone.existingNumber)) {
+      if (setup.integrations.phone.mode === "call_forwarding" && setup.integrations.fallbackNumber.trim() && digits(setup.integrations.fallbackNumber) === digits(setup.integrations.phone.existingNumber)) {
         return "Fallback number: use a different line from the business number that forwards to Zella Voice, or calls would loop.";
       }
+      if (areaCodeProblem(setup.integrations.phone.areaCode)) return `Area code: ${areaCodeProblem(setup.integrations.phone.areaCode)}`;
       if (setup.integrations.phone.mode === "call_forwarding") {
         if (!setup.integrations.phone.existingNumber.trim()) return "Enter the business number that will be forwarded to Zella Voice.";
         const bad = validatePhone(setup.integrations.phone.existingNumber, { required: true });
@@ -356,6 +408,19 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
     return "";
   }
+
+  // What callers hear now, read again after a receptionist save (setup_load's callerGreeting). Until it answers the step
+  // says the new greeting applies from the next call; a failed read keeps saying that, never the old words. The newest
+  // read wins.
+  const greetingRead = useRef(0);
+  const refreshGreeting = (id) => {
+    const mine = ++greetingRead.current;
+    callOwnerFunction("setup_load", { businessId: id }).then((d) => {
+      if (mine !== greetingRead.current) return;
+      setSetup((s) => ({ ...s, callerGreeting: typeof d?.callerGreeting === "string" ? d.callerGreeting : null }));
+      setGreetingStale(false);
+    }, () => {});
+  };
 
   // a save call; once one goes through, a later failure on this step says only part was saved
   const write = async (name, body) => {
@@ -424,7 +489,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
 
     if (key === "team") {
-      await write("setup_save_team", { businessId, team: setup.team.filter((m) => m.name.trim()) });
+      // the whole list: the edge function leaves out a row with no name and names a refused person by their place here;
+      // "known" is the saved members this screen loaded, the only ones the save may switch off (a member added in the
+      // CRM since stays on)
+      await write("setup_save_team", { businessId, team: setup.team, known: knownIds(saved?.team) });
       await reload(businessId, false); // new team members get their ids
       return;
     }
@@ -440,7 +508,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
     if (key === "receptionist") {
       const r = setup.receptionist;
-      // Hours, services and business facts are saved on the Hours & services step, not here.
+      // Hours, services and business facts are saved on the Hours and services step, not here.
       const { hours: _h, services: _s, about: _a, serviceArea: _sa, voiceId, ...rest } = r;
       // the voice goes only when it differs from what this screen last saved, so a stale screen never puts back an
       // older voice over one chosen since (an explicit change, back to the default too, is always sent)
@@ -454,12 +522,31 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           restrictions: r.restrictions.split("\n").map((line) => line.trim()).filter(Boolean),
         },
       }));
+      // the greeting callers hear may have changed: never show the old one as current; read it again (CodeAnt on #837)
+      setGreetingStale(true);
+      refreshGreeting(businessId);
       return;
     }
 
     if (key === "integrations") {
-      // one Phone save: the choices and the spam settings together, so the step is never marked saved without its spam
-      notePending("integrations", await write("setup_save_integrations", { businessId, integrations: setup.integrations, ...(setup.spamAvailable ? { spam: setup.spam } : {}) }));
+      // step 3 in parts (D-302): the Phone number part saves on its own, without the spam settings
+      notePending("integrations", await write("setup_save_integrations", { businessId, integrations: setup.integrations, part: "phone" }));
+      return;
+    }
+
+    if (key === "texting") {
+      // step 3's texting registration (D-303): the details, as a draft; asking to submit is its own button on the step
+      // not available on this server (no details table or save function) or the business won't text: nothing to save
+      // (CodeAnt 4921457907); a failed read is stopped by validate, so nothing is written over the saved details
+      // returns "skipped" so Continue doesn't count the step as saved (CodeAnt on #837)
+      if (!setup.textingInfo || setup.integrations.textsCustomers !== true) return "skipped";
+      await write("setup_save_texting", { businessId, texting: setup.texting });
+      return;
+    }
+
+    if (key === "connections") {
+      // Connections: the calendar, mailbox, lead sources and spam settings; the database marks this part saved
+      notePending("integrations", await write("setup_save_integrations", { businessId, integrations: setup.integrations, part: "connections", spam: setup.spam }));
       return;
     }
 
@@ -491,11 +578,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     const key = STEPS[step].key;
     try {
       const reloaded = ["business", "owner", "team"].includes(key);
-      if (await saveCurrentStep() === false) return;
+      const result = await saveCurrentStep();
+      if (result === false) return;
       // what was on screen, with the live update result this save noted (notePending), so the header and the unsaved
       // check read the same (committedSnapshot)
       if (!reloaded) setSaved((current) => committedSnapshot(onScreen, current));
-      setSavedKeys((keys) => new Set(keys).add(key));
+      if (result !== "skipped") setSavedKeys((keys) => new Set(keys).add(key));
       const at = Date.now();
       setSavedAt(at);
       setNow(at);
@@ -506,6 +594,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       focusError.current = true;
       const outcome = saveOutcome(err, wrote.current);
       setSaveFailed(outcome);
+      if (key === "team" && Number.isInteger(err?.member)) setTeamRefused({ member: err.member, message: err.message });
       setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !refusedAnswer(err) }));
     } finally {
       busy.current = false;
@@ -537,7 +626,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     setPlanDirty(false);   // the plan, add ons and locations forms go with their step
     setAddonsDirty(false);
     setLocationsDirty(false);
-    setStep(index);
+    showStep(index);
     setShowErrors(false);
   };
 
@@ -561,6 +650,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     leaveTo(to);
   };
   const saveAndLeave = () => {
+    // the step's checks first: one that stops the save keeps the dialog open, with where the admin was going and why
+    const problem = validate();
+    const next = pendingAfterCheck(pending, problem);
+    if (next) { setShowErrors(true); setPending(next); return; }
     const to = pendingIndex(pending);
     setPending(null);
     // A new business gets its id from the first save; "close" then goes back to the list.
@@ -641,10 +734,11 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys, persisted.savedSteps, persisted.savedStepsFrom, persisted.liveSyncPending)
     : {};
   // one source for the rail, the Review step and the go-live count: the review rows made to agree with stepProgress
-  const checks = businessId ? agreedRows(reviewRows(persisted, industries, persistedConfig, docsReady).rows, progress) : [];
+  const savedSet = businessId ? savedStepKeys(STEPS, persisted.onboardingStatus, savedKeys, persisted.savedSteps, persisted.savedStepsFrom) : new Set();
+  const checks = businessId ? agreedRows(reviewRows(persisted, industries, persistedConfig, docsReady).rows, progress, savedSet) : [];
   const failedSteps = new Set(checks.filter((r) => r.state === "failed").map((r) => r.key));
   const groups = railGroups(STEPS, progress, step, Boolean(businessId), failedSteps);
-  const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus });
+  const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus, fallback: fallbackSaved(persisted.integrations) });
   const headerSaved = saving ? "Saving…" : saveFailed ? savedHeader(saveFailed) : liveUpdateWords(persisted.liveSyncPending) || savedWords(savedAt, now);
   const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeOf(persisted, planStatus, savedKeys)]]?.label);
   const call = callPreview({
@@ -652,47 +746,49 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     servicesWord: termFor(terminology, "services"),
   });
   const shownName = setup.business.name.trim() || "New business";
+  // a new business's Create draft button looks unavailable until step 1's required answers are in (approved mock-up);
+  // it can still be pressed, and then says what is missing (UX-10)
+  const firstIncomplete = step === 0 && !businessId && (!setup.business.name.trim() || !setup.business.industryId || !setup.business.timezone);
 
   return (
     <section className="wiz wiz-builder" ref={top}>
-      {/* The setup header and its steps across the top (owner decision MA6, the approved top tabs mock-up): the business in
-          its industry's colors, then the twelve steps in their journey groups, each with its saved state in words from
-          the server (Done, Optional, Not yet, Needs attention; never which step is on screen), pinned while the form
-          scrolls; compact on scroll, numbered dots and the open step's name. */}
-      <TopTabs
-        tint="ind"
-        tintStyle={{ "--zt-t": identityOf(industry).tint, "--zt-k": identityOf(industry).ink, "--zt-d": identityOf(industry).deep }}
-        label="Business setup"
-        mark={<IndustryArt identity={industry?.identity} className="zt-art" />}
-        eyebrow={`${industry?.name ?? "No industry yet"}${persisted.business.city?.trim() ? `, ${persisted.business.city.trim()}` : ""}`}
-        title={setupTitle(persisted.business.name, Boolean(businessId))}
-        chips={[
-          businessId ? <span key="done" className="wiz-head-count">{doneCount(STEPS, progress)}</span> : null,
-          headerSaved ? <span key="saved" className={`wiz-head-saved${saveFailed && !saving ? (saveFailed === "refused" ? " is-failed" : " is-unconfirmed") : ""}`} role="status">{headerSaved}</span> : null,
-        ]}
-        actions={[
-          !isLast && businessId && {
-            key: "exit",
-            node: (
+      {/* The setup header and its steps across the top (owner-approved mock-up, 14 Dec 2026; the kit's Stepper): who is
+          being set up and how far, its actions, then one item per setup group with the open group's own steps under it.
+          Every state comes from the server's step states (railGroups), never only from which step is on screen. */}
+      <Card className="wiz-frame tw:gap-0 tw:py-0 tw:shadow-none">
+        <div className="tw:flex tw:flex-col tw:gap-5 tw:border-b tw:pt-5 tw:pb-4">
+        <div className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3 tw:px-5">
+          <div className="tw:min-w-0">
+            <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{businessId ? "Business setup" : "Create a business"}</p>
+            <h1 className="tw:m-0 tw:text-lg tw:font-semibold">{businessId ? setupTitle(persisted.business.name, true) : shownName}</h1>
+            <p className="tw:m-0 tw:flex tw:flex-wrap tw:gap-x-2 tw:text-sm tw:text-muted-foreground">
+              <span>{businessId ? (industry?.name ?? "No industry yet") : "Nothing saved yet"}{businessId && persisted.business.city?.trim() ? `, ${persisted.business.city.trim()}` : ""}</span>
+              {headerSaved && <span className={`wiz-head-saved${saveFailed && !saving ? (saveFailed === "refused" ? " is-failed" : " is-unconfirmed") : ""}`} role="status">{headerSaved}</span>}
+            </p>
+          </div>
+          <div className={`tw:flex tw:flex-wrap tw:items-center tw:gap-2${businessId ? "" : " tw:self-end"}`}>
+            {/* a new business (approved mock-up): only how many steps are done; Cancel in the footer closes it, and there is
+                nothing to preview before the draft exists */}
+            {!businessId ? (
+              <span className="wiz-head-count is-new tw:text-sm tw:text-muted-foreground">{STEPS.filter((s) => progress[s.key] === "done").length} of {STEPS.length} steps done</span>
+            ) : <>
+            <span className="wiz-head-count tw:text-sm tw:text-muted-foreground">{doneCount(STEPS, progress)}</span>
+            <Button type="button" variant="outline" onClick={() => setPreviewOpen(true)}><Icon name="visibility" size="sm" />Preview</Button>
+            {!isLast && businessId && (
               <button type="button" className="owner-secondary-button" disabled={saving} onClick={() => run(() => onClose(true))}>
                 Save and exit
               </button>
-            ),
-          },
-          {
-            key: "close",
-            node: (
-              <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
-                Close
-              </button>
-            ),
-          },
-        ].filter(Boolean)}
-        steps={{
-          label: "Setup steps", count: STEPS.length, done: STEPS.filter((st) => progress[st.key] === "done").length, disabled: saving,
-          groups: groups.map((g) => ({ key: g.name, label: g.name, items: g.items })), onPick: (item) => request(item.index),
-        }}
-      />
+            )}
+            <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
+              Close
+            </button>
+            </>}
+          </div>
+        </div>
+        <div className="tw:px-3 tw:sm:px-5">
+          <SetupStepper groups={groups} disabled={saving} onPick={(it) => request(it.index)} />
+        </div>
+        </div>
 
       {locationsNotice(locElig, locationsDirty) && <div className="owner-form-error" role="alert">
         {locationsNotice(locElig, locationsDirty)}
@@ -705,6 +801,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
       <div className="wiz-layout">
         <div className="wiz-main">
+          {/* the open step's own heading (owner-approved mock-up, 14 Dec 2026): where the admin is, its name, what it is for */}
+          <header className="wiz-step-head">
+            <p>Step {step + 1} of {STEPS.length}</p>
+            <h2 ref={stepHead} tabIndex={-1}>{STEPS[step].label}</h2>
+            {STEP_INTRO[STEPS[step].key] && <p>{STEP_INTRO[STEPS[step].key]}</p>}
+          </header>
           {duplicates && STEPS[step].key === "business" && !businessId && (
             <div className="wiz-unsaved wiz-duplicates" role="alert">
               {duplicates.unchecked ? (
@@ -726,7 +828,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               <div className="wiz-footer-right">
                 <button type="button" className="owner-secondary-button" onClick={() => setDuplicates(null)}>Change details</button>
                 <button type="button" className="owner-primary-button" disabled={saving}
-                  onClick={() => { createAnyway.current = true; run(() => setStep(step + 1)); }}>
+                  onClick={() => { createAnyway.current = true; run(() => showStep(step + 1)); }}>
                   {duplicates.unchecked ? "Create without the check" : "Create anyway"}
                 </button>
               </div>
@@ -745,14 +847,22 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                 <DocumentsSection businessId={businessId} documents={setup.documents} available={setup.documentsAvailable} onChange={update("documents")} onRefresh={refreshDocuments} />
               </>
             )}
-            {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} />}
-            {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} showErrors={showErrors} />}
-            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} />}
+            {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} timezone={setup.business.timezone} businessId={businessId} showErrors={showErrors} />}
+            {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} saved={saved?.team ?? null} more={setup.teamMore === true} refused={teamRefused} saving={saving} />}
+            {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} callerGreeting={setup.callerGreeting} greetingStale={greetingStale} onModelDirty={setModelDirty} />}
             {STEPS[step].key === "integrations" && (
               <>
                 <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} businessId={businessId} />
-                <SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} />
               </>
+            )}
+            {STEPS[step].key === "texting" && (
+              <TextingStep value={setup.texting} onChange={update("texting")} business={setup.business} businessId={businessId}
+                info={setup.textingInfo}
+                onInfo={(info, saved, sent) => { setSetup((s) => textingCommitted(s, info, saved ? keepTyped(s.texting, sent) : undefined)); setSaved((s) => (s ? textingCommitted(s, info, saved) : s)); }} />
+            )}
+            {STEPS[step].key === "connections" && (
+              <ConnectionsStep value={setup.integrations} onChange={update("integrations")} businessId={businessId}
+                spam={<SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} bare />} />
             )}
             {STEPS[step].key === "automations" && (
               <>
@@ -768,12 +878,12 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}
             {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} saving={saving} />}
-            {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} />}
+            {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} saved={savedSet} />}
           </div>}
 
           {dirty && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
           {pending && (
-            <UnsavedConfirm stepLabel={STEPS[step].label} closing={pending.to === "close"}
+            <UnsavedConfirm stepLabel={STEPS[step].label} closing={pending.to === "close"} problem={pending.problem}
               onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
           )}
 
@@ -790,11 +900,19 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               </ul>
             )}
             <div className="wiz-footer-row">
-              {/* Step 1 has nothing before it: Back stays disabled and is hidden there, keeping the footer's layout (UI-30). */}
-              <button type="button" className={`owner-secondary-button${step === 0 ? " wiz-back-first" : ""}`} onClick={() => request(step - 1)} disabled={saving || step === 0}>
-                <Icon name="arrow_back" size="sm" />Back
-              </button>
+              {/* the footer's line (owner-approved mock-up, 14 Dec 2026): a new business has nothing saved until it continues */}
+              <p className="wiz-footer-note">{step === 0 && !businessId ? "Nothing is saved until you continue." : headerSaved}</p>
               <div className="wiz-footer-right">
+                {/* Step 1 has nothing before it: a new business offers Cancel there; an existing one hides Back (UI-30). */}
+                {step === 0 && !businessId ? (
+                  <button type="button" className="owner-secondary-button" onClick={() => request("close")} disabled={saving}>
+                    Cancel
+                  </button>
+                ) : (
+                  <button type="button" className={`owner-secondary-button${step === 0 ? " wiz-back-first" : ""}`} onClick={() => request(step - 1)} disabled={saving || step === 0}>
+                    <Icon name="arrow_back" size="sm" />Back
+                  </button>
+                )}
                 {isLast ? (
                   <button
                     type="button"
@@ -806,7 +924,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                     {saving ? "Finishing…" : setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save and finish" : "Finish and send invitation"}
                   </button>
                 ) : STEPS[step].key === "plan" ? null : (
-                  <button type="button" className="owner-primary-button" disabled={saving} onClick={() => run(() => setStep(step + 1))}>
+                  <button type="button" className={`owner-primary-button${firstIncomplete ? " is-muted" : ""}`} disabled={saving}
+                    aria-disabled={firstIncomplete || undefined} onClick={() => run(() => showStep(step + 1))}>
                     {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft and continue" : "Save and continue"}<Icon name="arrow_forward" size="sm" /></>}
                   </button>
                 )}
@@ -815,13 +934,13 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
           </div>}
         </div>
 
-        <aside className={`wiz-live${previewOpen ? " is-open" : ""}`} aria-label="Live preview">
-          <button type="button" className="owner-secondary-button wiz-live-toggle" aria-expanded={previewOpen} aria-controls="wiz-live-body"
-            onClick={() => setPreviewOpen((open) => !open)}>
-            {previewOpen ? "Hide preview" : "Preview"}
-          </button>
-          <div className="wiz-live-body" id="wiz-live-body">
-            <div className="wiz-live-card" style={{ "--ind-tint": identityOf(industry).tint, "--ind-ink": identityOf(industry).ink }}>
+        {/* the live preview (how a call will sound, the go live checks) opens beside the form from Preview */}
+        <Sheet open={previewOpen} onOpenChange={setPreviewOpen}>
+          <SheetContent side="right" aria-label="Live preview" className="wiz-live tw:w-full tw:overflow-y-auto tw:p-5 tw:sm:max-w-md">
+            <SheetTitle className="tw:text-base">Live preview</SheetTitle>
+            <SheetDescription>Only from what you entered; nothing is called.</SheetDescription>
+            <div className="wiz-live-body" id="wiz-live-body">
+            <div className="wiz-live-card" style={{ "--ind-tint": displayIdentity(industry).tint, "--ind-ink": displayIdentity(industry).ink }}>
               <IndustryBadge identity={industry?.identity} name={shownName} />
               <div>
                 <small>{industry?.name ?? "No industry yet"}</small>
@@ -844,8 +963,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               <p>{goLiveCount(checks.map((r) => ({ ok: r.state === "done" })), Boolean(businessId))}</p>
             </div>
           </div>
-        </aside>
+          </SheetContent>
+        </Sheet>
       </div>
+      </Card>
     </section>
   );
 }

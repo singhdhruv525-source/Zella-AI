@@ -116,7 +116,7 @@
   cursor: pointer;
 }
 .inc-link:hover, .inc-link:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
-.inc-link:focus-visible { outline: 2px solid var(--zella-focus); outline-offset: 2px; border-radius: var(--zella-radius-sm); }
+.inc-link:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; border-radius: var(--zella-radius-sm); }
 .inc-link:disabled { color: var(--zella-text-faint); cursor: not-allowed; text-decoration: none; }
 .inc-link .ba-icon { color: var(--zella-text-secondary); }
 

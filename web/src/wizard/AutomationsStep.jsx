@@ -285,7 +285,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
 
 
 // ---------------------------------------------------------------------------
-// Owner & verification: documents
+// Owner and verification: documents
 // ---------------------------------------------------------------------------
 
 export function AutomationsCombinedStep(props) {

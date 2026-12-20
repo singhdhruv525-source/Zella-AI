@@ -209,6 +209,15 @@ export function moveDialogWords(d) {
   return { title: "Decline the move", confirmLabel: "Decline", cancelLabel: "Cancel", danger: true, reason: true };
 }
 
+// What the page says after "Complete the move" (D-272): the server cancels a move whose receiving business was paused
+// or canceled after approval and answers { status: "cancelled", cancelled_because: "DESTINATION_CLOSED" }, so "Moved"
+// only for a completed move; an answer that says neither is never read as moved.
+export function moveCompleteWords(r) {
+  if (r?.status === "completed") return "Moved. The number is paused at the new business until it is set up there.";
+  if (r?.status === "cancelled") return "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is.";
+  return "The answer didn't say whether it moved. Check the move's status in the list.";
+}
+
 // ---------- Receptionists ----------
 export function receptionistStatus(a, available = true) {
   if (!available || typeof a?.live !== "boolean") return { word: "Unknown", tone: "grey" };
@@ -334,12 +343,14 @@ export function failureWords(code) {
 }
 export function callResult(row) {
   if (row?.transfer_status === "failed" || row?.transfer_status === "no_one_available") return { word: "Transfer didn't connect", tone: "amb" };
-  if (row?.status === "completed" || row?.status === "answered") return { word: "Answered", tone: "ok" };
+  // "Answered" only from the server's flag (zella_call_answered, D-286); a picked-up call still going is in progress
+  if (row?.status === "completed") return row.answered === true ? { word: "Answered", tone: "ok" } : row.answered === false ? { word: "Not answered", tone: "grey" } : { word: "Ended", tone: "grey" };
   if (row?.status === "failed") return { word: "Failed", tone: "red" };
   if (row?.status === "missed") return { word: "Missed", tone: "amb" };
   return { word: "In progress", tone: "grey" };
 }
-export const CALL_FILTERS = [["all", "All"], ["completed", "Answered"], ["failed", "Failed"], ["missed", "Missed"], ["inbound", "Inbound"], ["outbound", "Outbound"]];
+// "completed" filters the status (the call ended normally), which is not the same as answered (D-286)
+export const CALL_FILTERS = [["all", "All"], ["completed", "Completed"], ["failed", "Failed"], ["missed", "Missed"], ["inbound", "Inbound"], ["outbound", "Outbound"]];
 export const periodWords = (days) => (days === 1 ? "last 24 hours" : `last ${n(days)} days`);
 export function callFilterArgs(key) {
   return {

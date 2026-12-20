@@ -1,6 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { endSessionsAfterChange, endsSessions, SESSIONS_NOT_ENDED } from "./access.ts";
+import { accessRole } from "./owner_flag.ts";
 
 const owner = { role: "zella_owner", is_active: true };
 const support = { role: "support_admin", is_active: true };
@@ -231,7 +232,7 @@ Deno.test("filters and the cursor become the query: newest first, ties ordered b
   const q: Record<string, (...a: unknown[]) => unknown> = {};
   for (const m of ["order", "eq", "ilike", "gte", "lt", "or"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
   applyAuditFilters(q, { businessId: B, actorId: U, auditAction: "admin.updated", search: "ignored", from: "2026-11-01T00:00:00.000Z", to: "2026-11-17T00:00:00.000Z", entityType: "platform_admin", entityId: U },
-    { at: "2026-11-16T14:00:00.123456+00:00", id: U });
+    { at: "2026-11-16T14:00:00.123456+00:00", id: U }, "zella_owner");
   assertEquals(calls, [
     ["order", "created_at", { ascending: false }], ["order", "id", { ascending: false }],
     ["eq", "business_id", B], ["eq", "user_id", U], ["eq", "action", "admin.updated"], ["eq", "entity_type", "platform_admin"], ["eq", "entity_id", U],
@@ -260,14 +261,17 @@ function exportFake(n: number) {
     from: () => {
       let after: string | null = null, lim = 1000;
       const where: [string, unknown][] = [];
+      const not: [string, unknown][] = [];
       const q: Record<string, unknown> = {};
       for (const m of ["select", "order", "ilike", "gte", "lt"]) q[m] = () => q;
       q.eq = (k: string, v: unknown) => { where.push([k, v]); return q; };   // filters really filter
+      q.neq = (k: string, v: unknown) => { not.push([k, v]); return q; };
       q.or = (s: string) => { after = /id\.lt\.([0-9a-f-]{36})/.exec(s)?.[1] ?? null; return q; };
       q.limit = (l: number) => { lim = l; return q; };
       q.then = (res: (v: unknown) => void) => {
         reads++;
-        const rows = all.filter((r) => where.every(([k, v]) => (r as Record<string, unknown>)[k] === v));
+        const rows = all.filter((r) => where.every(([k, v]) => (r as Record<string, unknown>)[k] === v)
+          && not.every(([k, v]) => (r as Record<string, unknown>)[k] !== v));
         const start = after ? rows.findIndex((r) => r.id === after) + 1 : 0;
         res({ data: rows.slice(start, start + lim), error: null });
       };
@@ -373,4 +377,66 @@ Deno.test("adminInvite checks readiness before inviteUserByEmail and reports a s
   const fn = src.slice(src.indexOf("async function adminInvite"), src.indexOf("export const ACCESS_REFUSALS"));
   assertEquals(fn.indexOf("accessChangesReady(") > 0 && fn.indexOf("accessChangesReady(") < fn.indexOf("inviteUserByEmail("), true);
   assertEquals(fn.includes("inviteSaveFailed(invited"), true);
+});
+
+// D-72 (owner, 4 Dec 2026): billing.plan_saved rows hold prices and Zella Voice's costs; only a Zella Voice owner reads
+// them on the admin pages. Every other admin role, and a missing role, never gets them (the rows are left out).
+Deno.test("audit rows: plan save rows are left out of the query for every role but a Zella Voice owner", () => {
+  const run = (role: string | null) => {
+    const calls: unknown[][] = [];
+    const q: Record<string, (...a: unknown[]) => unknown> = {};
+    for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+    applyAuditFilters(q, {}, null, role);
+    return calls.filter((c) => c[0] === "neq");
+  };
+  assertEquals(run("zella_owner"), [], "a Zella Voice owner reads every row");
+  for (const role of ["super_admin", "platform_operations", "billing_admin", "support_admin", "security_admin", "read_only_admin", null, ""]) {
+    assertEquals(run(role), [["neq", "action", "billing.plan_saved"]], `role ${role}`);
+  }
+});
+
+Deno.test("audit export: a super admin's file has no plan save row; the owner's has it", async () => {
+  // deno-lint-ignore no-explicit-any
+  const rows: any[] = [
+    { id: "9", action: "billing.plan_saved", business_id: null, user_id: null, created_at: "2026-12-04T10:00:00Z", old_data: { price_cents: 4900 }, new_data: { estimate: { margin_percent: 25 } } },
+    { id: "8", action: "business.suspended", business_id: null, user_id: null, created_at: "2026-12-04T09:00:00Z", old_data: null, new_data: { reason: "x" } },
+  ];
+  const fileFor = async (role: string) => {
+    const admin = {
+      from(_t: string) {
+        const f: unknown[][] = [];
+        // deno-lint-ignore no-explicit-any
+        const c: any = { select: () => c, then: (res: (v: unknown) => unknown) =>
+          res({ data: rows.filter((r) => !f.some((x) => x[0] === "neq" && r[x[1] as string] === x[2])), error: null }) };
+        for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq", "limit", "in"]) c[m] = (...a: unknown[]) => (f.push([m, ...a]), c);
+        return c;
+      },
+      auth: { admin: { getUserById: () => Promise.resolve({ data: { user: null } }) } },
+    } as unknown as SupabaseClient;
+    const kit = { InputError: class extends Error { constructor(m: string) { super(m); } }, requireId: (v: unknown) => String(v) };
+    // deno-lint-ignore no-explicit-any
+    const out: any = await accessHandlers(admin, {}, "u", kit, role).handlers.audit_export();
+    return JSON.stringify(out);
+  };
+  const superFile = await fileFor("super_admin");
+  assertEquals(superFile.includes("billing.plan_saved") || superFile.includes("4900") || superFile.includes("margin_percent"), false, superFile);
+  assertEquals(superFile.includes("business.suspended"), true);
+  const ownerFile = await fileFor("zella_owner");
+  assertEquals(ownerFile.includes("billing.plan_saved") && ownerFile.includes("4900"), true, ownerFile);
+});
+
+// D-80 (owner, 4 Dec 2026): the partner is a Zella Voice owner too. index.ts passes ownerRole (owner_flag.ts accessRole),
+// so the partner reads plan save rows and an owner role the database doesn't count as an owner reads none (fails closed).
+Deno.test("audit rows: either Zella Voice owner reads plan save rows; an owner role the database refuses reads none", () => {
+  const neq = (role: string | null) => {
+    const calls: unknown[][] = [];
+    const q: Record<string, (...a: unknown[]) => unknown> = {};
+    for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+    applyAuditFilters(q, {}, null, role);
+    return calls.filter((c) => c[0] === "neq");
+  };
+  assertEquals(neq(accessRole("platform_operations", true)), [], "the partner");
+  assertEquals(neq(accessRole("zella_owner", true)), [], "the owner");
+  assertEquals(neq(accessRole("zella_owner", false)), [["neq", "action", "billing.plan_saved"]], "owner role without the database's flag");
+  assertEquals(neq(accessRole("billing_admin", false)), [["neq", "action", "billing.plan_saved"]], "another admin");
 });

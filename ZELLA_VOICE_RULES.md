@@ -347,7 +347,7 @@ flowchart LR
   Each class has its own access rules.
 - `PRV-3` **Sensitive personal data** is visible only to owners, admins and managers (staff by owner opt-in), never in sensitive industries' staff views, never in logs, never in AI prompts beyond what the task needs, never in exports without an audit record.
 - `PRV-4` **Retention defaults** (configurable per platform and industry; the owner may shorten, lengthening needs owner approval; **legal review before launch**, since some regulated industries may need longer periods for certain records):
-  - call recordings: 90 days (owner, 18 Nov 2026; ARCHITECTURE §23.1c); a plan or add-on may set its own period from the owner's price list (Nova 30 days, Apex 90 days, Custom and the longer storage add-on 1 year; ARCHITECTURE §17.0, §17.3), which is the owner's approval for that longer period;
+  - call recordings: 30 days (owner, 13 Dec 2026, D-291); a plan or add-on may set its own period from the owner's price list (Apex 90 days, Custom and the longer storage add-on 1 year; ARCHITECTURE §17.0, §17.3), which is the owner's approval for that longer period; we keep no copy of a recording past its period, and the copy at the voice provider is deleted when it ends (_proposed, awaiting the owner's approval, D-291; it takes effect only when the owner merges the pull request that proposes it. Was: "call recordings: 90 days (owner, 18 Nov 2026; ARCHITECTURE §23.1c)" with Nova 30 days in the list_);
   - transcripts: 90 days;
   - message bodies: 2 years;
   - audit and security logs: 7 years, unless the applicable legal policy requires otherwise;
@@ -781,7 +781,7 @@ flowchart LR
 - `AGT-6` **Never fabricate**: no invented test results, file contents, IDs, prices, voices, models or approvals.
 - `AGT-7` **Keep the human in control.** Show work before publishing or merging when the owner asks to see it; respect "don't push" and "show me first" literally.
 - `AGT-8` **Leave the repo better documented** than you found it: update the architecture and status docs alongside your change.
-- `AGT-9` **Write the owner's decisions down** (owner, 24 Nov 2026). A product rule or decision the owner gives in chat, or a proposal the owner approves, goes into `docs/ARCHITECTURE.md` (and this rulebook when it is a rule) and into `docs/MEMORY.md`, with the date of the owner's message. When a pull request implements the decision, the docs change is in that same pull request (`ARC-11`); a decision that changes no code goes in its own docs pull request straight away. Architecture §23.1d. A rule that lives only in chat gets lost and the app gets built wrong. `docs/OWNER_DECISIONS_AUDIT.md` lists the rules found in chat up to 24 Nov 2026.
+- `AGT-9` **Write the owner's decisions down** (owner, 24 Nov 2026). A product rule or decision the owner gives in chat, or a proposal the owner approves, goes into `docs/ARCHITECTURE.md` (and this rulebook when it is a rule) and into `docs/MEMORY.md` (or a dated entry of its own in `docs/memory.d/`), with the date of the owner's message. When a pull request implements the decision, the docs change is in that same pull request (`ARC-11`); a decision that changes no code goes in its own docs pull request straight away. Architecture §23.1d. A rule that lives only in chat gets lost and the app gets built wrong. `docs/OWNER_DECISIONS_AUDIT.md` lists the rules found in chat up to 24 Nov 2026.
 
 ---
 

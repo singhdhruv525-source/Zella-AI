@@ -6,13 +6,16 @@
 #     drops and makes nothing (it used to see the template as already there, skip the claim, and build from it);
 #   - a structure fingerprint that can't be read fails the run loudly: psql failing on sql/live/fingerprint.sql, or
 #     answering nothing, is reported as a failure and the run exits non-zero (an empty answer used to hash like any
-#     other, so two failed fingerprints matched and the rollback checks passed).
+#     other, so two failed fingerprints matched and the rollback checks passed);
+#   - an extra database (_w) that tests/lib/build_live.sh has made is dropped at exit even when the run stops before it
+#     recorded its OID: the lookup right after the build fails, the run exits there, and nothing of it is left behind
+#     (reviews of #292: the extras were recorded only by that lookup, so such a run left _w behind).
 # Isolated server only (QA-1). Made-up names, unique to this run; it drops only databases under those names.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; SUITE=${1:-$REPO/tests/one_callback_per_transfer/run.sh}
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-ZSFX="$$_$RANDOM"; DB=zth_$ZSFX; TPL=zth_tpl_$ZSFX; DB2=zth_b_$ZSFX; TPL2=zth_tplb_$ZSFX
-NAMES=("$DB" "${DB}_w" "${DB}_c" "$TPL" "$DB2" "${DB2}_w" "${DB2}_c" "$TPL2")
+ZSFX="$$_$RANDOM"; DB=zth_$ZSFX; TPL=zth_tpl_$ZSFX; DB2=zth_b_$ZSFX; TPL2=zth_tplb_$ZSFX; DB3=zth_c_$ZSFX; TPL3=zth_tplc_$ZSFX
+NAMES=("$DB" "${DB}_w" "${DB}_c" "$TPL" "$DB2" "${DB2}_w" "${DB2}_c" "$TPL2" "$DB3" "${DB3}_w" "${DB3}_c" "$TPL3")
 . "$REPO/tests/lib/isolated_guard.sh"
 for n in "${NAMES[@]}"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
 PQ=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
@@ -59,5 +62,24 @@ WRAPEOF
     || bad "fingerprint $mode (rc $rc): $(echo "$out" | grep -m3 -E 'FAIL|passed,')"
   [ -z "$(dboid "$DB2")$(dboid "${DB2}_w")$(dboid "$TPL2")" ] || bad "fingerprint $mode: the run left a database behind"
 done
+
+# 3. the run stops right after build_live.sh made ${DB3}_w, before it recorded that database's OID: the wrapper fails the
+#    fourth lookup of ${DB3}_w (the claim's "does it exist", the one right after the run's own create, build_live.sh's
+#    own record of what it made, then the run's own lookup right after the build), the run exits there, and the exit
+#    cleanup must still drop ${DB3}_w
+COUNT=$WRAP/lookups3; : > "$COUNT"
+cat > "$WRAP/psql" <<WRAPEOF
+#!/usr/bin/env bash
+if [[ "\$*" == *"select oid from pg_database where datname = '${DB3}_w'"* ]]; then
+  echo x >> "$COUNT"
+  if [ "\$(wc -l < "$COUNT")" = 4 ]; then echo "psql: error: connection lost (simulated by harness_test.sh)" >&2; exit 2; fi
+fi
+exec "$REAL_PSQL" "\$@"
+WRAPEOF
+chmod +x "$WRAP/psql"
+out=$(ZTEST_DB=$DB3 ZPG_TEMPLATE=$TPL3 PATH="$WRAP:$PATH" timeout 900 bash "$SUITE" 2>&1); rc=$?
+[ "$(wc -l < "$COUNT")" -ge 4 ] && [ $rc != 0 ] && [ -z "$(dboid "${DB3}_w")$(dboid "$DB3")$(dboid "$TPL3")" ] \
+  && ok "a run that stops before recording ${DB3}_w after its build: it fails and leaves nothing behind" \
+  || bad "an unrecorded extra (rc $rc, lookups $(wc -l < "$COUNT")): left '$(dboid "${DB3}_w")' '$(dboid "$DB3")' '$(dboid "$TPL3")': $(echo "$out" | grep -m3 -E 'FAIL|cleanup')"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

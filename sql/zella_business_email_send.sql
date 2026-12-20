@@ -8,11 +8,14 @@
 --      fallback's Reply-To is the business email, no longer the inbound address. Everything else (consent, the plan
 --      limit, template, safe HTML, unsubscribe) is unchanged, and nothing is sent from here. While both
 --      business_email_routes switches are off (as they start), every business uses the fallback.
+--      zella_business_email_sender may be sql/zella_business_email.sql's version or sql/zella_business_email_caps.sql's
+--      (4869cab9..., production's since 9 Dec 2026, which adds pacing and keeps the same answer); this file doesn't change it.
 --   2. zella_log_outbound_email: when a failed email is tried again under the same key (a reminder retried after a
 --      mailbox refusal goes out through the fallback), the row now records what is sent this time (from, to, subject,
 --      bodies, and the new details such as the transport), so the record is true and today's mailbox count stays right.
 -- Both are changed in place by one exact edit each, archived first. zella_prepare_email must be production's version
--- (169dc4af..., 18 Nov 2026) or that version with sql/zella_caller_verification.sql applied (d0d67a38...); the edit
+-- (169dc4af..., 18 Nov 2026), that version with sql/zella_caller_verification.sql applied (d0d67a38...), or production's
+-- since the 9 Dec 2026 deploys (7e84a439...; checked read only 13 Dec 2026); the edit
 -- does not overlap caller verification's. (Caller verification checks for those two versions only, so it is applied
 -- before this file, or its guard is given this file's version first.) zella_log_outbound_email must be production's
 -- (d524ef78..., sql/zella_email_sender.sql). Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
@@ -22,7 +25,9 @@ begin;
 do $$
 begin
   if to_regprocedure('public.zella_business_email_sender(uuid)') is null
-     or md5(pg_get_functiondef(to_regprocedure('public.zella_business_email_sender(uuid)'))) <> '193583411ec9519f57a68684c7ebf224' then
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_business_email_sender(uuid)'))) not in (
+          '193583411ec9519f57a68684c7ebf224',    -- sql/zella_business_email.sql's
+          '4869cab9ec6319740667de295508c884') then   -- sql/zella_business_email_caps.sql's (production since 9 Dec 2026)
     raise exception 'VERSION_MISMATCH: apply sql/zella_business_email.sql first (zella_business_email_sender is missing or another version)';
   end if;
 end $$;
@@ -46,7 +51,8 @@ declare
       -- base md5 -> this file's md5 on that base
       'bases', jsonb_build_object(
         '169dc4af51e2bff9f527bcb3fd9e7d84', '5477af97583514bab9f3c3d6cffa98be',        -- production (zella_usage_enforcement applied)
-        'd0d67a384b0e6a3e270e613ca4af923c', 'f6804f2eb7e698454e56669b0e5e31a4'),     -- production with zella_caller_verification applied
+        'd0d67a384b0e6a3e270e613ca4af923c', 'f6804f2eb7e698454e56669b0e5e31a4',      -- production with zella_caller_verification applied
+        '7e84a439c90b9ef1733638854c756d6f', '93b6991a4d720f6543f84d6bdfebbd44'),     -- production since the 9 Dec 2026 deploys
       'anchor', $a$'template_id', t.id, 'template_version', t.version, 'purpose', v_purpose);$a$,
       'edit', $w$'template_id', t.id, 'template_version', t.version, 'purpose', v_purpose)
     || public.zella_business_email_sender(p_business_id);   /* zella_business_email_send: domain, mailbox or fallback */$w$),

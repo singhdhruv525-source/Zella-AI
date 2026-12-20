@@ -17,7 +17,7 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_
 AAPP="zr_erase_race_a_$$_$RANDOM"; BAPP="zr_erase_race_b_$$_$RANDOM"
 ALOG=$(mktemp); trap 'rm -f "$ALOG"' EXIT
 ids=$("${P[@]}" <<'SQL'
-with i as (select id from public.industries limit 1),
+with i as (select id from public.industries where launch_state = 'launched' order by slug limit 1),
      b as (insert into public.businesses (name, industry_id, is_active) select 'Race test', id, true from i returning id),
      u as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'race-owner-' || gen_random_uuid() || '@example.com', now()) returning id),
      m as (insert into public.business_members (business_id, user_id, role, status) select b.id, u.id, 'owner', 'active' from b, u returning business_id),

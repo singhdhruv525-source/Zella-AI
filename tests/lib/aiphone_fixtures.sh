@@ -8,9 +8,11 @@
 # U6 content reviewer (calls.content), U7 billing (billing.view, billing.manage). Every one has businesses.view.
 # Businesses: A and B (beauty salon, live), C (dental, live: a regulated industry), S (beauty salon, still in setup,
 # phone (512) 555-0100). Numbers: NA (A's), NB (B's), NS (S's).
+# AIPHONE_UNTIL=<file> (optional) builds production just before that applied file (build_live.sh --until), for a
+# suite whose own file is already in sql/MANIFEST; unset, the build is production now, as before.
 set -uo pipefail
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" ${AIPHONE_UNTIL:+--until "$AIPHONE_UNTIL"} || exit 1
 # a suite that drops only what it made records its database here, right after it is made and before anything else can fail
 declare -F zella_after_build > /dev/null && zella_after_build
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
@@ -23,7 +25,11 @@ finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
 nocron_cycle() { local rc=0; q "alter schema cron rename to zella_cron_hidden" > /dev/null || return 1
   "${P[@]}" -f "$1" > /dev/null 2>&1 && "${P[@]}" -f "$2" > /dev/null 2>&1 || rc=1
   q "alter schema zella_cron_hidden rename to cron" > /dev/null; return $rc; }
+# the files the build already holds (sql/MANIFEST, up to AIPHONE_UNTIL) are never applied again: production has them
+# since the 9 Dec 2026 deploy, and a second apply would meet later files' versions (VERSION_MISMATCH)
+IN_BUILD=" $(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$' | awk -v u="${AIPHONE_UNTIL:-}" '$0 == u {exit} {print}' | tr '\n' ' ') "
 for f in zella_admin_access_safety zella_live_switches zella_platform_approvers zella_ai_model_gate "$@"; do
+  case "$IN_BUILD" in *" $f "*) continue;; esac
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL needs $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
 done
 U=ca000000-0000-0000-0000-00000000000

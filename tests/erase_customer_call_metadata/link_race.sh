@@ -23,7 +23,7 @@ EAPP="zr_cm_link_e_$$_$RANDOM"; BAPP="zr_cm_link_b_$$_$RANDOM"; EXT="zr-cm-link-
 PHONE="+1555555$(printf '%04d' $((RANDOM % 10000)))"
 ELOG=$(mktemp); BLOG=$(mktemp); trap 'rm -f "$ELOG" "$BLOG"' EXIT
 ids=$("${P[@]}" <<SQL
-with i as (select id from public.industries limit 1),
+with i as (select id from public.industries where launch_state = 'launched' order by slug limit 1),
      b as (insert into public.businesses (name, industry_id, is_active) select 'Call link race test', id, true from i returning id),
      u as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'cm-link-' || gen_random_uuid() || '@example.com', now()) returning id),
      m as (insert into public.business_members (business_id, user_id, role, status) select b.id, u.id, 'owner', 'active' from b, u returning business_id),

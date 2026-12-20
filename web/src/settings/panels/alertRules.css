@@ -9,7 +9,7 @@
   color: var(--zella-text-2); font: inherit; font-size: var(--zella-text-sm); font-weight: 600; cursor: pointer; white-space: nowrap;
 }
 .ar-chip:hover { background: var(--zella-alt); color: var(--zella-text); }
-.ar-chip:focus-visible, .ar-row:focus-visible { outline: 2px solid var(--zella-focus); outline-offset: 2px; }
+.ar-chip:focus-visible, .ar-row:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 .ar-chip.on { background: var(--zella-primary-soft); color: var(--zella-text); border-color: transparent; box-shadow: inset 0 0 0 1px var(--zella-primary-border); }
 .ar-chip-count {
   display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px;

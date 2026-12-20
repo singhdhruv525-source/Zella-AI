@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Facts, Pill, friendlyError } from "./admin/adminOps";
 import { timeAgo } from "./ownerFormat";
-import { outcomePill, problemText, versionText } from "./connectionState.js";
+import { deliverySummaryText, outcomePill, problemText, versionText } from "./connectionState.js";
 import { Popup } from "./ui/Popup";
 
 // asOf: when the AI receptionists list (and so agent.delivery) was loaded; the summary says so, because the recent
@@ -24,7 +24,7 @@ export default function AgentDeliveries({ agent, onClose, asOf }) {
     <Popup tint="core" title={`Calls served: ${agent.businessName}`} icon="call_log" onClose={onClose}>
       <p className="op-muted">{asOf ? `Summary as of ${timeAgo(asOf)}, when the list was loaded. Recent calls below are read now.` : "Summary from when the list was loaded. Recent calls below are read now."}</p>
       <Facts rows={[
-        ["Last 7 days", d ? `${d.served7d} served, ${d.notReady7d} not ready, ${d.unknownNumber7d} unknown number, ${d.forwardedUsage7d} over its limit` : "Not available"],
+        ["Last 7 days", deliverySummaryText(d)],
         ["Version", versionText(d)],
         d?.syncError && ["Last check said", d.syncError],
         d?.lastProblems?.length && ["Last problem", `${d.lastProblems.map(problemText).join("; ")} (${timeAgo(d.lastProblemAt)})`],

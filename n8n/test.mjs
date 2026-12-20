@@ -1674,6 +1674,11 @@ test('inbound calls: a customer call becomes a wrap-up record, an outbound or un
   assert.equal(r.inbound.p_provider_call_id, 'call_in_1'); assert.equal(r.inbound.p_seconds, 61); assert.equal(r.inbound.p_from_number, '+14155550111');
   assert.equal(r.inbound.p_wants_callback, true); assert.equal(r.inbound.p_called_number, '+14155550100');
   assert.equal(inb({ summary: 'Asked about prices.' }).inbound.p_wants_callback, false);
+  // whether the caller spoke (D-286): a boolean from the provider's message list, never the words; unknown without a list
+  assert.equal(r.inbound.p_caller_spoke, null);
+  assert.equal(inb({ artifact: { messages: [{ role: 'bot', message: 'Hi' }, { role: 'user', message: 'Hello' }] } }).inbound.p_caller_spoke, true);
+  assert.equal(inb({ artifact: { messages: [{ role: 'bot', message: 'Hi' }, { role: 'bot', message: 'Are you still there?' }] } }).inbound.p_caller_spoke, false);
+  assert.ok(!JSON.stringify(inb({ artifact: { messages: [{ role: 'user', message: 'Secret words' }] } }).inbound).includes('Secret words'));
   assert.equal(inb({ recordingUrl: 'http://x' }).inbound.p_recording_url, null);
   assert.equal(inb({}, { type: 'outboundPhoneCall' }).inbound, null);
   assert.equal(inb({}, { id: undefined }).inbound, null);
@@ -2927,6 +2932,25 @@ test('SMS Sender: a Telnyx request that fails (timeout) reaches After send, and 
   const fu = fuFile.nodes.find((x) => x.name === 'Send via Telnyx');
   assert.equal(fu.onError, undefined, 'follow-up texts are unchanged here');
   assert.ok(!fuFile.nodes.some((x) => x.name === 'Provider answered'));
+});
+
+test('CodeAnt on #824: Call Results (the fallback webhook) records the call cost too, after the call record it needs', () => {
+  const cost = { type: 'end-of-call-report', cost: 0.12, call: { id: 'call_c1', type: 'inboundPhoneCall', costBreakdown: { tts: 0.04, total: 0.12 } } };
+  const pin = rplan(cost);
+  assert.ok(pin.inbound, 'an inbound report is still recorded');
+  assert.deepEqual([pin.cost.p_provider_call_id, pin.cost.p_total_micros, pin.cost.p_tts_micros], ['call_c1', 120000, 40000]);
+  assert.equal(rplan(rep({ cost: 0.05 })).cost.p_total_micros, 50000, 'a call Zella Voice placed has its cost too');
+  assert.equal(rplan({ type: 'status-update', status: 'ended', cost: 1, call: { id: 'c-1' } }).cost, null);
+  assert.equal(rplan(rep({})).cost, null, 'no cost reported: nothing recorded, never 0');
+  const w = wfJson('zella-call-results.json');
+  const rec = w.nodes.find((n) => n.name === 'Record call cost');
+  assert.ok(rec && rec.parameters.url.endsWith('/rpc/zella_record_call_cost'));
+  assert.equal(rec.parameters.jsonBody, "={{ JSON.stringify($('Plan').item.json.cost) }}");
+  const has = w.nodes.find((n) => n.name === 'Has a cost');
+  assert.ok(JSON.stringify(has.parameters).includes("!!$('Plan').item.json.cost"));
+  // after the record (zella_record_call_cost answers unknown_call when the call row isn't there yet), as voice-rules does
+  for (const from of ['Record call result', 'Record inbound call']) assert.deepEqual(w.connections[from].main[0].map((l) => l.node), ['Has a cost'], from);
+  assert.deepEqual(w.connections['Has a cost'].main.map((b) => b[0] && b[0].node), ['Record call cost', undefined]);
 });
 
 console.log(`${passed} passed, ${failures.length} failed`);

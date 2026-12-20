@@ -9,7 +9,7 @@
 .gl-tile-link { padding-right: 36px; }
 .gl-tile-link .ba-icon { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--zella-text-secondary); font-size: 20px; }
 .gl-tile-link:hover { border-color: var(--zella-border-strong); background: var(--zella-alt); }
-.gl-tile-link:focus-visible { outline: 2px solid var(--zella-focus); outline-offset: 2px; }
+.gl-tile-link:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 
 /* A small meter: share of items ready. The words beside it always say the same. */
 .gl-meter { display: block; width: 100%; max-width: 160px; height: 4px; border-radius: var(--zella-radius-full); background: var(--zella-subtle); overflow: hidden; }
@@ -25,7 +25,7 @@
 .gl-group > summary::before { content: ""; flex: none; width: 7px; height: 7px; border-right: 2px solid var(--zella-text-secondary); border-bottom: 2px solid var(--zella-text-secondary); transform: rotate(-45deg); transition: transform .15s; }
 .gl-group[open] > summary::before { transform: rotate(45deg); }
 .gl-group > summary:hover .gl-group-title strong { text-decoration: underline; }
-.gl-group > summary:focus-visible { outline: 2px solid var(--zella-focus); outline-offset: -2px; }
+.gl-group > summary:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: -2px; }
 .gl-group-title { flex: 1; min-width: 0; color: var(--zella-text-secondary); font-size: var(--zella-text-sm); }
 .gl-group-title strong { color: var(--zella-text); font-size: var(--zella-text-base); font-weight: 600; }
 .gl-group > summary .gl-meter { width: 120px; }

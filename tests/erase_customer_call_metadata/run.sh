@@ -25,7 +25,9 @@ RB="$REPO/sql/rollback/zella_erase_customer_call_metadata_rollback.sql"
 FLOW="$REPO/tests/erase_customer_call_metadata/flow.sql"
 LATE="$REPO/tests/erase_customer_call_metadata/late.sql"
 EVERYTHING="$REPO/tests/erase_customer_everything/flow.sql"
-STACK="sql/zella_erase_customer_qualification.sql sql/zella_erase_customer_lost_reason.sql sql/zella_erase_customer_everything.sql"
+# the files it stacks on (#680, #684, #686, #215 and #223) are applied now (sql/MANIFEST), so the isolated build is
+# production as it is and nothing is applied first (20 Dec 2026)
+STACK=""
 pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
@@ -46,12 +48,7 @@ LATE_FNS="06fdfebae78fa20940d6a49ce9456dca 5c1dd2c5d4b24c8f13aee8c7afec9cf6 2f70
 # ("+728": zella_erase_customer and zella_receive_inbound_email made #728's versions first, by #728's own edits,
 # tests/erase_customer_everything/as_728.sql, then #686)
 cases=(
-  "production|                                                                                      |4897a9642fe7f31498602ce9081ae84f 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #215|sql/zella_erase_customer_resolution_note.sql                                           |68d8430c5ae02ca854091747063ee719 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #223|sql/zella_customer_erasure_hold.sql                                                    |7a979a8562de6629cb51330a63f7e58a 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|0bb61f0be7e5e1dd13023d36e9647336 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "production, after #728|+728                                                                       |5ce4801f6093be6eee191d6f3df6481e 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #215 and #223, after #728|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql +728|df01f0a37a48a2ec1ab54a8f52942bbf 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "production|                                                                                      |0bb61f0be7e5e1dd13023d36e9647336 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -109,7 +106,7 @@ out=$(q -f "$RB" 2>&1); [[ "$out" == *"ROLLBACK_BLOCKED: $n erased call(s)"* && 
 q > /dev/null <<'SQL' || bad "callless erasure setup"
 do $$ declare biz uuid; o uuid := gen_random_uuid(); t uuid; begin
   insert into auth.users (id, email, email_confirmed_at) values (o, 'cm-nocall-' || o || '@example.com', now());
-  insert into public.businesses (name, industry_id, is_active) select 'No call erasure', id, true from public.industries limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'No call erasure', id, true from public.industries where launch_state = 'launched' order by slug limit 1 returning id into biz;
   insert into public.business_members (business_id, user_id, role, status) values (biz, o, 'owner', 'active');
   insert into public.customers (business_id, first_name, phone) values (biz, 'NOCALLSECRET', '+15555550188') returning id into t;
   perform set_config('request.jwt.claims', json_build_object('sub', o, 'role', 'authenticated', 'aal', 'aal1')::text, true);

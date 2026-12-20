@@ -10,8 +10,8 @@ declare
   n_before jsonb; o_before jsonb; o_cb_before jsonb; r record;
 begin
   set local session_replication_role = replica;   -- the fixture only; the erasure below runs with every trigger
-  insert into public.businesses (name, industry_id, is_active) select 'Call metadata test', id, true from public.industries limit 1 returning id into biz;
-  insert into public.businesses (name, industry_id, is_active) select 'Call metadata other', id, true from public.industries limit 1 returning id into other_biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Call metadata test', id, true from public.industries where launch_state = 'launched' order by slug limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Call metadata other', id, true from public.industries where launch_state = 'launched' order by slug limit 1 returning id into other_biz;
   insert into auth.users (id, email, email_confirmed_at) values (owner_id, 'owner@example.com', now()), (staff_id, 'staff@example.com', now());
   insert into public.business_members (business_id, user_id, role, status) values (biz, owner_id, 'owner', 'active'), (biz, staff_id, 'staff', 'active');
   insert into public.customers (business_id, first_name, phone) values (biz, 'TARGETSECRET', '+15555550100') returning id into target;

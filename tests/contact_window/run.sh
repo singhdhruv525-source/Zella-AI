@@ -18,7 +18,8 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztzf_live}
 DB=${ZTEST_DB:-ztzf_contact_window}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|SQL function\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -54,7 +55,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   run "$MRB"
   "${P[@]}" -c "create or replace function public.zella_skip_followup_task(p_task_id uuid, p_reason text) returns text language sql as 'select ''x''::text'" > /dev/null
   ! run "$M" && [ "$(q "$NEW")" = 0 ] && ok "migration: a drifted zella_skip_followup_task stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused"
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
   for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do run "$REPO/sql/$f.sql"; done
   q "$PLANGRANT" > /dev/null
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: applies again after the rollback" || bad "re-apply"
@@ -63,7 +64,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   drifted=$(q "$FP"); err=$("${P[@]}" -f "$MRB" 2>&1); rc=$?
   [ $rc -ne 0 ] && echo "$err" | grep -q 'ROLLBACK_DRIFT: public.zella_contact_class(text,text) has changed' && [ "$(q "$FP")" = "$drifted" ] \
     && ok "migration: ... and changes nothing (every definition, owner and grant as before the refused rollback)" || bad "rollback drift not refused or changed something: $(echo "$err" | grep -m1 ERROR)"
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
   for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do run "$REPO/sql/$f.sql"; done
   run "$M" || { bad "final apply"; exit 1; }
 fi

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked } from "./numberOrders";
+import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, orderDoneWords, ordersBlocked, replacementFields, capReason } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
@@ -58,7 +58,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
           tone={dialog.approve ? "danger" : ""} word={dialog.approve ? dialog.decide.e164 : ""} confirmLabel={dialog.approve ? (dialog.decide.kind === "purchase" ? "Approve and buy" : "Approve and release") : "Reject"}
           onClose={() => setDialog(null)} onConfirm={async ({ reason }) => {
             const r = await callOwnerFunction("number_order_decide", { id: dialog.decide.id, approve: dialog.approve, reason, confirm: dialog.decide.e164 });
-            done(dialog.approve ? (r.order?.status === "completed" ? "Done at the provider." : "Recorded. Check the order's status.") : "Order rejected.");
+            done(dialog.approve ? orderDoneWords(r, r.order?.status === "completed" ? "Done at the provider." : "Recorded. Check the order's status.") : "Order rejected.");
           }}>
           <p>Asked by {dialog.decide.requested_by_email ?? "another admin"}: {dialog.decide.request_reason}</p>
           {dialog.approve && (dialog.decide.kind === "purchase"
@@ -85,10 +85,10 @@ function ResolveDialog({ order, onClose, onDone }) {
     <ReasonConfirm title={`Record what the providers show for ${order.e164}`} icon="fact_check" confirmLabel="Record the outcome" onClose={onClose}
       onConfirm={async (reason) => {
         if (!f.outcome) throw new Error("Choose what the provider shows.");
-        await callOwnerFunction("number_order_resolve", { id: order.id, outcome: f.outcome, reason, numberId: f.numberId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null });
-        onDone("Outcome recorded.");
+        const r = await callOwnerFunction("number_order_resolve", { id: order.id, outcome: f.outcome, reason, numberId: f.numberId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null });
+        onDone(orderDoneWords(r, "Outcome recorded."));
       }}>
-      <p>{order.error ?? "The provider's answer never came back."} Nothing is sent to a provider from here.</p>
+      <p>{order.error ?? "The provider's answer never came back."} The order is never sent again from here.{order.kind === "purchase" && order.business_id ? " If the number was bought, this business's messaging profile is then made at Telnyx, or its numbers are put on it." : ""}</p>
       <div className="ao-form">
         <label className="owner-field"><span>What the provider shows</span>
           <select value={f.outcome} onChange={set("outcome")}><option value="">Choose…</option>
@@ -105,7 +105,7 @@ function ResolveDialog({ order, onClose, onDone }) {
 
 export function OrderDialog({ dialog, onClose, onDone }) {
   const options = useOptions();
-  const [f, setF] = useState({ e164: "", businessId: "", areaCode: "", vapiPhoneNumberId: "" });
+  const [f, setF] = useState({ e164: "", businessId: "", areaCode: "", vapiPhoneNumberId: "", replace: false, replaceReason: "" });
   const [found, setFound] = useState(null);
   const [searching, setSearching] = useState("");
   const buy = dialog.kind === "purchase";
@@ -121,7 +121,9 @@ export function OrderDialog({ dialog, onClose, onDone }) {
       onConfirm={async (reason) => {
         const e164 = f.e164.replace(/[\s()-]/g, "");
         if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new Error(buy ? "Search and choose a number first." : "Enter the number with its country code, like +15551234567.");
-        await callOwnerFunction("number_order_request", { kind: dialog.kind, e164, businessId: f.businessId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null, reason, confirm: buy ? "BUY" : "RELEASE", key: dialog.key });
+        // a replacement of the business's own number carries its reason (owner, 15 Dec 2026)
+        const replacing = replacementFields(f, buy);
+        await callOwnerFunction("number_order_request", { kind: dialog.kind, e164, businessId: f.businessId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null, reason, confirm: buy ? "BUY" : "RELEASE", key: dialog.key, ...replacing });
         onDone("Sent. Either Zella Voice owner approves it before anything is bought or released.");
       }}>
       <div className="ao-form">
@@ -137,6 +139,14 @@ export function OrderDialog({ dialog, onClose, onDone }) {
             <label className="owner-field"><span>For business (optional)</span>
               <select value={f.businessId} onChange={set("businessId")}><option value="">None yet</option>
                 {(options.data?.businesses ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+            {/* a business that already has its own number gets another main number only as a replacement, with the reason
+                (owner, 15 Dec 2026); an extra number is ordered with the extra phone number add-on */}
+            {buy && f.businessId && (
+              <>
+                <label className="owner-field"><span><input type="checkbox" checked={f.replace} onChange={(e) => setF({ ...f, replace: e.target.checked })} /> Replace this business's number</span></label>
+                {f.replace && <label className="owner-field"><span>Why it is replaced</span><textarea value={f.replaceReason} onChange={(e) => setF({ ...f, replaceReason: capReason(e.target.value) })} rows={2} placeholder="For example: the old number gets spam calls" /></label>}
+              </>
+            )}
           </>
         ) : (
           <>
