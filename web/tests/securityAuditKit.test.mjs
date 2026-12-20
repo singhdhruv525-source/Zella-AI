@@ -89,8 +89,11 @@ test("Security and abuse: an incident opens in a side panel; reasons and the two
 
 test("the empty value is one small dash, alone, with words for a screen reader; failures stay words", () => {
   const parts = src("admin/secaudit/parts.jsx");
-  assert.match(parts, /export const EMPTY = "\\u2013";/);
-  assert.match(parts, /aria-label="Not set"/);
+  // the one shared empty value of D-317 (EMPTY in lib/format.js, EmptyValue in admin/adminOps.jsx), never a dash typed here
+  assert.match(parts, /export \{ EMPTY \} from "\.\.\/\.\.\/lib\/format\.js";/);
+  assert.match(parts, /export const Empty = EmptyValue;/);
+  assert.doesNotMatch(parts, /\\u2013|[\u2013\u2014]/);
+  assert.doesNotMatch(src("dev/KitSecurityAudit.jsx"), /const EMPTY = /);
   assert.match(parts, /Try again/);
   // no page writes a dash itself; both use the shared empty value
   for (const f of ["SecurityAbuse.jsx", "AuditLogs.jsx"]) assert.doesNotMatch(src(f), /[\u2013\u2014]/, f);

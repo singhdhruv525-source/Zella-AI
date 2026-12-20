@@ -25,11 +25,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
+import { EmptyValue } from "../admin/adminOps";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const ZONE = "Eastern Time";
-const EMPTY = "\u2013";   // an empty value, alone in its cell (owner, 20 Dec 2026)
-const Empty = () => <span className="tw:text-muted-foreground" aria-label="None">{EMPTY}</span>;
+// an empty value, alone in its cell: the shared small dash of D-317 (admin/adminOps.jsx EmptyValue)
+const Empty = EmptyValue;
 
 /* ---------------- shared parts ---------------- */
 

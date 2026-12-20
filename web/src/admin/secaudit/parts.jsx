@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Icon } from "@/Icon";
+import { EmptyValue } from "../adminOps";
 
 export const TAP = "tw:min-h-[var(--zella-tap-min)]";
 
-// An empty value shows a small en dash alone (owner, 20 Dec 2026). A value that failed to load says so in words.
-// TODO: swap to the shared empty value helper once claude/empty-value-dash merges.
-export const EMPTY = "\u2013";
-export const Empty = () => <span className="tw:text-muted-foreground" aria-label="Not set" title="Not set">{EMPTY}</span>;
+// An empty value is the shared small dash of D-317 (EMPTY in lib/format.js; EmptyValue in admin/adminOps.jsx draws it
+// with a spoken name, "Not set" unless a label is given). A value that failed to load says so in words.
+export { EMPTY } from "../../lib/format.js";
+export const Empty = EmptyValue;
 const orEmpty = (v) => (v === null || v === undefined || v === "" ? <Empty /> : v);
 
 export function Heading({ title, text, actions }) {
