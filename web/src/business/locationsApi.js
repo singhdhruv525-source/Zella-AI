@@ -3,7 +3,7 @@
 // Each one authorizes the caller first (businesses.view to read, businesses.manage and a reason to change, a two step
 // sign in) and decides everything (NN-6, ARC-2). A refusal is thrown with its stable code (DB-12); the screens put it
 // into words with errorWords (locations.js).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import { collectPages, historyArgs, itemsOrNull, readChecked } from "./locations.js";
 
@@ -99,7 +99,7 @@ export function useLocationReads(ids, tick = 0) {
     (ids ?? []).forEach((id) => {
       Promise.allSettled([api.goLive(id), api.settings(id), api.card(id)]).then(([g, st, c]) => {
         if (!on) return;
-        setReads((r) => ({ ...r, [id]: {
+        setReads((r) => ({ ...r, [id]: { at: tick,
           goLive: g.status === "fulfilled" ? g.value : null, goLiveError: g.status === "rejected" ? g.reason?.code || "error" : "",
           settings: st.status === "fulfilled" ? st.value : null, settingsError: st.status === "rejected" ? st.reason?.code || "error" : "",
           card: c.status === "fulfilled" ? c.value : null, cardError: c.status === "rejected" ? c.reason?.code || "error" : "" } }));
@@ -108,7 +108,8 @@ export function useLocationReads(ids, tick = 0) {
     return () => { on = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick]);
-  return reads;
+  // only answers to this refresh: after Refresh a location reads as loading, never its last answer as current (UX-1)
+  return useMemo(() => Object.fromEntries(Object.entries(reads).filter(([, r]) => r.at === tick)), [reads, tick]);
 }
 
 // The Locations pilot (LO14): only the pilot business can have more than one location, so the Businesses desk and the
