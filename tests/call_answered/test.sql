@@ -26,9 +26,9 @@ create or replace function pg_temp.report(p_ext text, p_num text, p_pn text, p_f
 -- three businesses (UTC, so "today" is the UTC day) in three industries, each with its own number and its calls module
 -- on; one platform admin (zella_owner); a member of A; a member of B and C
 insert into public.businesses (id, name, industry_id, onboarding_status, timezone) values
-  ('aaaaaaaa-0000-4000-8000-0000000000a1', 'Answer A', (select id from public.industries order by slug limit 1), 'active', 'UTC'),
-  ('bbbbbbbb-0000-4000-8000-0000000000b2', 'Answer B', (select id from public.industries order by slug offset 1 limit 1), 'active', 'UTC'),
-  ('cccccccc-0000-4000-8000-0000000000c3', 'Answer C', (select id from public.industries order by slug offset 2 limit 1), 'active', 'UTC');
+  ('aaaaaaaa-0000-4000-8000-0000000000a1', 'Answer A', (select id from public.industries where launch_state = 'launched' order by slug limit 1), 'active', 'UTC'),
+  ('bbbbbbbb-0000-4000-8000-0000000000b2', 'Answer B', (select id from public.industries where launch_state = 'launched' order by slug offset 1 limit 1), 'active', 'UTC'),
+  ('cccccccc-0000-4000-8000-0000000000c3', 'Answer C', (select id from public.industries where launch_state = 'launched' order by slug offset 2 limit 1), 'active', 'UTC');
 insert into public.business_phone_numbers (business_id, e164, vapi_phone_number_id, label) values
   ('aaaaaaaa-0000-4000-8000-0000000000a1', '+15550001000', 'vapi-pn-A', 'Main'),
   ('bbbbbbbb-0000-4000-8000-0000000000b2', '+15550002000', 'vapi-pn-B', 'Main'),
@@ -345,10 +345,23 @@ begin
 end $$;
 select 'PASS business metrics: missed is the missed-status count (it never counted any before), handled by AI is 6; the performance review''s AI handled is 6';
 -- five missed calls for B yesterday and none the week before: the "missed calls are up" alert fires (it never could)
+-- zella_check_kpis acts for a business only at 08:00 on its own clock (zella_business_clock), so for this check B gets a
+-- fixed offset zone where it is 08:00 now, whatever hour the test runs, and its calls go on B's own yesterday at noon
+do $$ declare h int := extract(hour from now() at time zone 'UTC')::int; o int; begin
+  o := 8 - h; if o < -12 then o := o + 24; end if;   -- Etc/GMT names are sign-inverted: Etc/GMT-3 is UTC+3
+  update public.businesses set timezone = 'Etc/GMT' || case when o > 0 then '-' || o when o < 0 then '+' || (-o) else '' end
+   where id = 'bbbbbbbb-0000-4000-8000-0000000000b2';
+  if extract(hour from public.zella_business_local_now('bbbbbbbb-0000-4000-8000-0000000000b2')) <> 8 then
+    raise exception 'B is not at 08:00 on its own clock';
+  end if;
+end $$;
 insert into public.calls (business_id, direction, status, from_number, ended_at, ai_handled, created_at)
-select 'bbbbbbbb-0000-4000-8000-0000000000b2', 'inbound', 'missed', '+1555555030' || g, date_trunc('day', now()) - interval '20 hours', true, date_trunc('day', now()) - interval '20 hours'
-  from generate_series(1, 5) g;
+select 'bbbbbbbb-0000-4000-8000-0000000000b2', 'inbound', 'missed', '+1555555030' || g, t, true, t
+  from generate_series(1, 5) g,
+       lateral (select public.zella_business_moment('bbbbbbbb-0000-4000-8000-0000000000b2',
+                  date_trunc('day', public.zella_business_local_now('bbbbbbbb-0000-4000-8000-0000000000b2')) - interval '12 hours') t) x;
 select public.zella_check_kpis();
+update public.businesses set timezone = 'UTC' where id = 'bbbbbbbb-0000-4000-8000-0000000000b2';
 do $$ begin
   if not exists (select 1 from public.staff_notifications where business_id = 'bbbbbbbb-0000-4000-8000-0000000000b2' and kind = 'kpi_missed_calls') then
     raise exception 'the missed calls alert did not fire';

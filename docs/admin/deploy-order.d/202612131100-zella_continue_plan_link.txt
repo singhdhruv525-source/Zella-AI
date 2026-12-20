@@ -1,4 +1,0 @@
-# Backend check 13 Dec 2026 (item 5): the "Continue my plan" email link decides in the database. A new server-only
-# function (no existing function changes). Apply it BEFORE deploying the continue-plan edge function from the same pull
-# request, which calls it; roll back in the other order (previous edge function first, then the rollback file).
-sql: sql/zella_continue_plan_link.sql

@@ -1,4 +1,4 @@
-// The admin menu's ten sections (navigation/adminSections.js).
+// The admin menu's eleven sections (navigation/adminSections.js).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -7,8 +7,8 @@ import { ADMIN_SECTIONS, SECTION_GROUPS, sectionLinks, sectionOf, visibleSection
 const dash = readFileSync(new URL("../src/OwnerDashboard.jsx", import.meta.url), "utf8");
 const navLabels = [...dash.slice(dash.indexOf("const NAVIGATION = ["), dash.indexOf("];", dash.indexOf("const NAVIGATION = ["))).matchAll(/label: "([^"]+)"/g)].map((m) => m[1]);
 
-test("ten sections, and every admin page is in exactly one", () => {
-  assert.equal(ADMIN_SECTIONS.length, 10);
+test("eleven sections, and every admin page is in exactly one", () => {
+  assert.equal(ADMIN_SECTIONS.length, 11);
   const inSections = ADMIN_SECTIONS.flatMap((s) => s.pages);
   assert.deepEqual([...inSections].sort(), [...navLabels].sort());
   assert.equal(new Set(inSections).size, inSections.length);
@@ -33,6 +33,9 @@ test("the links at the top of a page list only pages the admin may open, and onl
   assert.deepEqual(sectionLinks("Users & access", (p) => p !== "Security & abuse"), ["Users & access", "Audit logs"]);
   assert.deepEqual(sectionLinks("Nope", all), []);
   assert.equal(sectionOf("Verification").key, "Businesses");
+  // Providers is its own item, right after Messaging (owner, 14 Dec 2026)
+  assert.equal(sectionOf("Providers").key, "Providers");
+  assert.equal(ADMIN_SECTIONS.findIndex((x) => x.key === "Providers"), ADMIN_SECTIONS.findIndex((x) => x.key === "Messaging") + 1);
 });
 
 test("the shell builds its menu from the sections and shows the links on list pages only", () => {

@@ -34,13 +34,19 @@
 --      'pending' and 'sending' (CodeAnt P2 on #677). The replans (zella_replace_reminders for a moved booking,
 --      zella_resync_reminders for changed settings) insert with "on conflict do nothing" and cancel only pending rows,
 --      so a replan now skips the slot an unknown reminder holds instead of adding a second reminder (another id and
---      dedupe key) that would be sent before anyone resolves the lost attempt; and "not sent" can always put the
+--      dedupe key) that would be sent before anyone resolves the lost attempt (a time planned as 'skipped' is not
+--      covered by the index: item 7 keeps that one out too); and "not sent" can always put the
 --      reminder back to pending. Same name and columns; rebuilt in this transaction (no row can be unknown before this
 --      file, so the build never refuses a row). It blocks reminder writes while it builds; the table is small.
 --   6. zella_reminder_channel_stale and the claim: a reminder whose channel is no longer its automation's (the business
 --      switched texts to email) is never sent, whichever path queued it (a retry, the stuck-work sweep, a reconcile):
 --      the claim (zella_claim_reminders, one exact edit, archived first) skips it as channel_changed, unless its own
 --      fallback explains it (the automation's channel can't reach the customer, the row's can) (CodeAnt P2 on #677).
+--   7. zella_schedule_reminders (every replan plans through it: zella_replace_reminders, zella_resync_reminders by way of
+--      zella_replan_reminders, and the reconcile): a time it records as 'skipped' (it can't land in its window) is never
+--      written beside an unknown reminder for the same booking, kind and hours (the owner, 20 Dec 2026). One exact edit
+--      of production's version (md5 guarded, archived in zella_function_archive); missing, nothing to edit (before
+--      sql/zella_reminder_times.sql the replans write only pending rows, which item 5's index covers).
 -- DEPENDS ON: sql/zella_envelope_reminders.sql (claim_token_hash); zella_platform_alert, zella_admin_can,
 --   zella_mfa_satisfied, zella_function_archive (production).
 -- VERSION GUARD (DB-3): the status constraint and the live index must be production's or this file's; the function absent or this file's
@@ -321,12 +327,53 @@ begin
   end if;
 end $$;
 
+-- 8. the replans never write a reminder beside an unknown one (the owner, 20 Dec 2026): zella_replace_reminders (a moved
+--    booking), zella_resync_reminders (changed settings, through zella_replan_reminders) and the reconcile all plan
+--    through zella_schedule_reminders. Its "pending" insert already meets the live index (unknown covered, step 5), but
+--    a time that can't land in its window is inserted as 'skipped', which no live index covers: a second row (another
+--    id) for the same booking, kind and hours beside the unknown one. One exact edit: that insert also skips a slot an
+--    unknown reminder holds. Production's version only (md5 guarded, DB-3), archived first; the result must be exactly
+--    that version with the edit. Missing (production before sql/zella_reminder_times.sql, the "before" base of
+--    tests/reminder_unknown): nothing to edit, as there the replans write only pending rows, which the live index
+--    (step 5) already keeps away from an unknown one
+do $$
+declare s constant text := 'public.zella_schedule_reminders(uuid,jsonb,text)'; d text;
+  base constant text := '373e5586e6e45137b6a05b153f64f0ad';   -- production's (sql/zella_reminder_times.sql)
+  o constant text := $o$                           and x.hours_before = p.hours_before and x.error = p.skipped and x.due_at = p.due_at);
+$o$;
+  n constant text := $n$                           and x.hours_before = p.hours_before and x.error = p.skipped and x.due_at = p.due_at)
+         /* zella_reminder_unknown: never beside an unknown reminder for the same booking, kind and hours (the owner, 20 Dec 2026) */
+         and not exists (select 1 from public.appointment_reminders u where u.appointment_id = a.id and u.kind = 'reminder' and u.status = 'unknown'
+                           and coalesce(u.hours_before, 0) = coalesce(p.hours_before, 0));
+$n$;
+  a record;
+begin
+  if to_regprocedure(s) is null then return; end if;
+  d := pg_get_functiondef(s::regprocedure);
+  select * into a from public.zella_function_archive where migration = 'zella_reminder_unknown' and signature = s;
+  if found and a.definition_md5 = base and md5(a.definition) = base and md5(d) = md5(replace(a.definition, o, n)) then return; end if;   -- already this file's
+  if md5(d) <> base then
+    raise exception 'VERSION_MISMATCH: % is not production''s version (md5 %)', s, md5(d);
+  end if;
+  if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then raise exception 'VERSION_MISMATCH: % skipped insert not found once', s; end if;
+  delete from public.zella_function_archive where migration = 'zella_reminder_unknown' and signature = s;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_reminder_unknown', s, d, md5(d));
+  execute replace(d, o, n);
+  if md5(pg_get_functiondef(s::regprocedure)) <> md5(replace(d, o, n)) then
+    raise exception 'PATCH_FAILED: % is not the archived version with this file''s edit', s;
+  end if;
+end $$;
+
 do $$ begin
   if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '87d1fed406bbe36449f643aa1652fef5' then
     raise exception 'PATCH_FAILED: zella_reminder_reconcile is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure));
   end if;
   if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'b9f11dc598915131f450eaaa2fc7a02a' then
     raise exception 'PATCH_FAILED: zella_admin_messaging_overview is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure));
+  end if;
+  if to_regprocedure('public.zella_schedule_reminders(uuid,jsonb,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_schedule_reminders(uuid,jsonb,text)'))) <> '3250ea4b46151f99c74bcf3d41aa2858' then
+    raise exception 'PATCH_FAILED: zella_schedule_reminders is not this file''s version (md5 %)', md5(pg_get_functiondef(to_regprocedure('public.zella_schedule_reminders(uuid,jsonb,text)')));
   end if;
   if md5(pg_get_functiondef('public.zella_reminder_channel_stale(uuid)'::regprocedure)) <> '8095280e7ac228c5bd82bc62aa09a3c1' then
     raise exception 'PATCH_FAILED: zella_reminder_channel_stale is not this file''s version';
