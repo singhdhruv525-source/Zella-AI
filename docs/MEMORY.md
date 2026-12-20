@@ -1877,11 +1877,9 @@ most often needed:
   checked together, so a name split over two lines still fails; so is an added line with the unchanged lines next to it
   (the diff is read with 2 lines of context), so a name the pull request completes against an old line fails too, while
   a name wholly in unchanged lines isn't reported (CodeAnt nitpick on #279).
-  Open for the owner (8 Dec 2026): the co-author trailer that Claude Code sessions are told to add names the model
-  family and version, so every new commit with it fails this check (D-186 blocks every new commit with a model name).
-  Run against the last 195 commits on main, the check finds 67 such commits after the cutoff. Before this check is
-  turned on, the owner chooses: sessions use the plain `Co-Authored-By: Claude <noreply@anthropic.com>` trailer, or the
-  trailer becomes an approved exception.
+  Decided by the owner (20 Dec 2026, "Remove it"): no co-author line naming Claude or Anthropic in any commit.
+  `checkCoAuthors` refuses one in a commit dated from 21 Dec 2026 (`COAUTHOR_CUTOFF`); older commits only warn,
+  because pushed history can't be rewritten (REL-6). Sessions end commits with their `Claude-Session:` line only.
 
 - **Incident updates never notify businesses by default (OPS-12, 16 Nov 2026, recommended default taken):** an update
   is internal unless the admin ticks Tell all active businesses (`p_notify`, false by default, in

@@ -6,8 +6,8 @@
 //   2. the PR's commit messages: dated after COMMIT_CUTOFF they fail, dated before it they only warn, because
 //      commits already pushed can't be rewritten (no force-push, REL-6); squash merge keeps them out of main;
 //   3. the PR title and body, read from the PR_TITLE and PR_BODY environment variables when set.
-// Plain "Claude", "Claude Code", claude.ai and claude.com URLs and the trailer
-// "Co-Authored-By: Claude <noreply@anthropic.com>" are never flagged.
+// Plain "Claude", "Claude Code", claude.ai and claude.com URLs are never flagged as model names. A co-author line
+// naming Claude or Anthropic is refused in commits by its own check (checkCoAuthors; owner, 20 Dec 2026).
 // Usage: node scripts/check-model-names.mjs [--base <ref>]   (default base: $BASE_SHA, else origin/main)
 // Exit 1 when anything fails. Uses node and git only, no dependencies.
 import { execFileSync } from "node:child_process";
@@ -205,6 +205,26 @@ export function checkCommits(commits, cutoff = COMMIT_CUTOFF) {
   return { errors, warnings };
 }
 
+// Owner, 20 Dec 2026: no co-author line naming Claude or Anthropic in a commit message either. Dated before
+// COAUTHOR_CUTOFF only a warning (pushed history can't be rewritten, REL-6); after it, a failure.
+export const COAUTHOR_CUTOFF = "2026-12-21T00:00:00Z";
+const COAUTHOR = /^\s*co-authored-by:.*\b(?:claude|anthropic)\b/im;
+export function checkCoAuthors(commits, cutoff = COAUTHOR_CUTOFF) {
+  const errors = [];
+  const warnings = [];
+  const cut = Date.parse(cutoff);
+  for (const { sha, date, message } of commits) {
+    const m = String(message ?? "").match(COAUTHOR);
+    if (!m) continue;
+    const subject = String(message).split("\n")[0].slice(0, 72);
+    const head = `commit ${String(sha).slice(0, 12)} ("${subject}"): has a co-author line naming Claude or Anthropic ("${m[0].trim()}").`;
+    const t = Date.parse(date);
+    if (Number.isFinite(t) && t < cut) warnings.push(`${head} It is dated before the cutoff ${cutoff}, so this is only a warning.`);
+    else errors.push(`${head} The owner's rule (20 Dec 2026): no co-author line for Claude. ${FIX_COMMIT}`);
+  }
+  return { errors, warnings };
+}
+
 // PR title and body: any hit fails (both can be edited on the PR page). The body is checked whole, so a name split
 // over two lines is still found; the error names the line the name starts on.
 export function checkPrText({ title, body } = {}) {
@@ -243,15 +263,16 @@ function main(argv) {
   const lines = checkAddedLines(git(["-c", "core.quotePath=false", "diff", "--text", "--no-textconv", "--unified=2", "--no-color", "--no-ext-diff", `${base}...HEAD`]));
   const commits = readCommits(base);
   const commitResult = checkCommits(commits);
+  const coAuthors = checkCoAuthors(commits);
   const prErrors = checkPrText({ title: process.env.PR_TITLE, body: process.env.PR_BODY });
 
   for (const n of lines.notes) say("notice", n);
-  for (const w of commitResult.warnings) say("warning", w);
-  const errors = [...lines.errors, ...commitResult.errors, ...prErrors];
+  for (const w of [...commitResult.warnings, ...coAuthors.warnings]) say("warning", w);
+  const errors = [...lines.errors, ...commitResult.errors, ...coAuthors.errors, ...prErrors];
   for (const e of errors) say("error", e);
   const pr = process.env.PR_TITLE !== undefined || process.env.PR_BODY !== undefined ? "PR title and body" : "no PR title or body given";
   console.log(`Model name check (REL-11) against ${base}: ${commits.length} commits, ${pr}. ` +
-    `${errors.length} errors, ${commitResult.warnings.length} warnings, ${lines.notes.length} allowed notes.`);
+    `${errors.length} errors, ${commitResult.warnings.length + coAuthors.warnings.length} warnings, ${lines.notes.length} allowed notes.`);
   return errors.length ? 1 : 0;
 }
 

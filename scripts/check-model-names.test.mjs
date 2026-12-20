@@ -423,3 +423,18 @@ test("a pull request can't hide added lines from the check with .gitattributes o
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 });
+
+// Owner, 20 Dec 2026: no co-author line naming Claude or Anthropic in commits either. Commits dated before the
+// co-author cutoff only warn (pushed history can't be rewritten, REL-6); later ones fail.
+test("a co-author line naming Claude or Anthropic fails after the cutoff, warns before it", async () => {
+  const { checkCoAuthors, COAUTHOR_CUTOFF } = await import("./check-model-names.mjs");
+  const after = { sha: "a".repeat(40), date: "2026-12-21T10:00:00Z", message: "Fix the page\n\nCo-Authored-By: Claude <noreply@anthropic.com>" };
+  const before = { ...after, date: "2026-12-19T10:00:00Z" };
+  const other = { ...after, message: "Fix\n\nCo-authored-by: Jane Doe <jane@example.com>" };
+  const r = checkCoAuthors([after, before, other]);
+  assert.equal(r.errors.length, 1);
+  assert.match(r.errors[0], /co-author/i);
+  assert.equal(r.warnings.length, 1);
+  assert.ok(Date.parse(COAUTHOR_CUTOFF) > Date.parse("2026-12-20T00:00:00Z"));
+  assert.equal(checkCoAuthors([{ ...after, message: "Fix\n\nco-authored-by: someone <x@anthropic.com>" }]).errors.length, 1);
+});
