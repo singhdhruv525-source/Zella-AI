@@ -65,7 +65,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text; a_txt text; a_md5 text; v_have boolean;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "3eaa55d5686219a617a5078946cd11df"],
+    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "36a01986d367e6cae1eb0b62d7be2f29"],
     "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "ed2d075206a9c46faa875a6495781c72"],
     "public.zella_payment_stop_state(uuid)": ["c4312b3fd449bd6b1407155d0d26083d", "d43eab2108ce50d0392b5a57dc09478d"]
   }';
@@ -131,9 +131,14 @@ alter table public.payment_stop_events add constraint payment_stop_events_reason
 -- 1. the one check (D-123, D-137, D-142)
 create or replace function public.zella_payment_stop(p_business uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare s public.subscriptions; v_reason text; v_since timestamptz; v_renewal boolean;
+declare s public.subscriptions; v_reason text; v_since timestamptz; v_renewal boolean; v_paid boolean;
 begin
   select * into s from public.subscriptions x where x.business_id = p_business;
+  -- D-327 (owner, 20 Dec 2026): a renewal checkout of this subscription that is paid and covers now is a paid renewal,
+  -- whatever Stripe's status or period says yet (its events can arrive late, a past_due included), so a paid business is
+  -- never stopped, in any branch below (CodeAnt on #904)
+  v_paid := s.id is not null and exists (select 1 from public.renewal_checkouts rc where rc.subscription_id = s.id and rc.status = 'paid'
+                                           and rc.period_start <= now() and rc.period_end > now());
   /* zella_payment_stop_renewal (D-137, D-218): automatic payment off and the renewal moment passed without the renewal
      checkout completed; completing it moves current_period_end to the end of the period it paid for, which ends this. */
   v_renewal := coalesce(s.provider = 'stripe'
@@ -147,13 +152,11 @@ begin
                  and exists (select 1 from public.audit_logs a where a.entity_type = 'subscription' and a.entity_id = s.id
                                and a.business_id = p_business and a.action = 'billing.autopay_changed'
                                and coalesce((a.new_data ->> 'autopay')::boolean, false) and a.created_at >= s.current_period_end)))
-        and s.current_period_end is not null and now() >= s.current_period_end
-        -- D-327 (owner, 20 Dec 2026): a renewal checkout of this subscription that is paid and covers now is a paid renewal,
-        -- whatever Stripe's period says yet (its event can arrive late), so a paid business is never stopped by it
-        and not exists (select 1 from public.renewal_checkouts rc where rc.subscription_id = s.id and rc.status = 'paid'
-                          and rc.period_start <= now() and rc.period_end > now()), false);
+        and s.current_period_end is not null and now() >= s.current_period_end, false);
   -- grace_period: the old daily policy job's step after 7 days past due, still unpaid: the past_due stop (CodeAnt on #671)
-  if s.status in ('past_due', 'paused_nonpayment', 'grace_period') then
+  if v_paid then
+    null;   -- D-327: paid, never stopped
+  elsif s.status in ('past_due', 'paused_nonpayment', 'grace_period') then
     v_reason := case when s.status = 'grace_period' then 'past_due' else s.status end; v_since := coalesce(s.past_due_since, s.status_changed_at);
     -- Stripe marking that unrenewed period past due later is the same stop, so it keeps its reason and start (never a
     -- second, "payment failed" notice, NN-11). Only when it went past due at or after the renewal moment: past due

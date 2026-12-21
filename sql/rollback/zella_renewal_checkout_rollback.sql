@@ -39,7 +39,7 @@ begin
   end if;
   -- the renewal stop's version of zella_payment_stop names the renewal checkout: roll it back first
   if to_regprocedure('public.zella_payment_stop(uuid)') is not null
-     and md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure)) = '3eaa55d5686219a617a5078946cd11df' then
+     and md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure)) = '36a01986d367e6cae1eb0b62d7be2f29' then
     raise exception 'ROLLBACK_IN_USE: sql/zella_payment_stop_renewal.sql is applied; roll it back first';
   end if;
   if v_live = 'e23581f356b3bf09c0f116b2cee6b1f3' then

@@ -47,11 +47,12 @@ E=cb000000-0000-0000-0000-0000000000a8; D=cb000000-0000-0000-0000-0000000000a9; 
 K=cb000000-0000-0000-0000-0000000000a4; X=cb000000-0000-0000-0000-0000000000a5; Y=cb000000-0000-0000-0000-0000000000a6; Z=cb000000-0000-0000-0000-0000000000a7
 C=cb000000-0000-0000-0000-0000000000b2; CC=cb000000-0000-0000-0000-0000000000b3   # Custom monthly, 3 days left, renew with add-ons (CodeAnt on #897)
 V1=cb000000-0000-0000-0000-0000000000b4; V2=cb000000-0000-0000-0000-0000000000b5   # D-331: Nova, 4 days left, add-ons that keep running
+QD=cb000000-0000-0000-0000-0000000000c1   # QD renews early (Nova monthly, 4 days left), then is stopped: no stale reuse (CodeAnt on #904)
 S=cb000000-0000-0000-0000-0000000000b1   # S renews early (Core monthly, 4 days left): two starts at once (CodeAnt on #894)
 q "insert into auth.users (id, email, invited_at) values ('$O', 'renewal-owner@test.invalid', now()), ('$ST', 'renewal-staff@test.invalid', now());
    insert into public.platform_settings (key, value) values ('payments_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb;" > /dev/null || { bad "fixtures"; finish; exit 1; }
 i=0
-for b in $R $N $W $K $X $Y $Z $E $D $S $C $CC $G $V1 $V2; do i=$((i + 1))
+for b in $R $N $W $K $X $Y $Z $E $D $S $C $CC $G $V1 $V2 $QD; do i=$((i + 1))
   q "insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
        ('$b', 'Renewal Test $i', (select id from public.industries where slug = 'beauty-salon'), 'active', '+151255503$(printf %02d $i)', 'America/Chicago');
      insert into public.business_members (business_id, user_id, role, status) values ('$b', '$O', 'owner', 'active'), ('$b', '$ST', 'staff', 'active');
@@ -80,6 +81,7 @@ sub $D past_due charge_automatically '10 days' monthly apex
 sub $S active send_invoice '4 days' monthly core
 sub $V1 active send_invoice '4 days' monthly nova
 sub $V2 active send_invoice '4 days' monthly nova
+sub $QD active send_invoice '4 days' monthly nova
 q "update public.subscriptions set past_due_since = now() - interval '2 days' where business_id in ('$X', '$Y', '$D');
    insert into public.billing_invoices (business_id, stripe_invoice_id, stripe_subscription_id, kind, status, currency, total_minor, amount_due_minor, amount_paid_minor, livemode)
    values ('$Y', 'in_renewY', 'sub_' || right('$Y', 6), 'renewal', 'open', 'usd', 23900, 23900, 0, false)" > /dev/null || bad "fixture invoice"
@@ -481,6 +483,17 @@ q "update public.billing_outbox set response = '{\"type\":\"invalid_request_erro
    select public.zella_stripe_failed_renewal_switch(b) from public.billing_outbox b where b.kind = 'renewal_switch' and b.local_id = '$CD'" > /dev/null
 [ "$(q "select change_status from public.renewal_checkouts where id = '$CD'")|$(q "select count(*) from public.platform_alerts where kind = 'renewal_plan_change_failed' and business_id = '$D'")" = "failed|1" ] \
   && ok "Stripe refusing the switch: the checkout says so and a person gets one urgent alert" || bad "switch failed"
+# CodeAnt on #904: a waiting renew-early downgrade (at the renewal date) is never answered again as a resume (at once):
+# the same plan, interval and amount, but another kind and "when", so it is replaced safely and the new one is a resume
+HQ=$(hash 23900)
+QD1=$(start $QD core monthly key-qd-down-01 "$HQ" checkout_id)
+[ "$(q "select kind || '|' || change_when from public.renewal_checkouts where id = '$QD1'")" = "renew_early|renewal" ] && ok "renewing early, a downgrade waits for the renewal date" || bad "QD start: $(starterr $QD core monthly key-qd-down-01 "$HQ")"
+q "update public.subscriptions set status = 'past_due', past_due_since = now() - interval '2 days',
+     metadata = metadata || '{\"collection_method\":\"charge_automatically\"}'::jsonb where business_id = '$QD'" > /dev/null
+QD2=$(start $QD core monthly key-qd-down-02 "$HQ" checkout_id)
+[ -n "$QD2" ] && [ "$QD2" != "$QD1" ] && [ "$(q "select kind || '|' || change_when || '|' || status from public.renewal_checkouts where id = '$QD2'")|$(q "select status from public.renewal_checkouts where id = '$QD1'")" = "resume|now|pending|expired" ] \
+  && ok "stopped since: the same choice is a resume at once, the old downgrade is never reused with its stale settings" \
+  || bad "QD reuse: $QD1 $QD2 $(q "select id, kind, change_when, status from public.renewal_checkouts where business_id = '$QD'")"
 # the renewal link, once per period
 n1=$(q "select public.zella_renewal_link_due(50)"); n2=$(q "select public.zella_renewal_link_due(50)")
 [ "$n1" -ge 1 ] && [ "$n2" = 0 ] && [ "$(q "select count(*) from public.renewal_link_notices where business_id = '$K'")|$(q "select mode from public.renewal_link_notices where business_id = '$K'")" = "1|dry_run" ] && ok "the renewal link: once per period, a dry run while email is off" || bad "link due $n1 $n2"

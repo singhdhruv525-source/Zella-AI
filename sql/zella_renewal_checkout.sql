@@ -517,11 +517,17 @@ begin
   -- only Stripe's confirmed cancel expires it, and a payment that already went through makes it paid, never expired
   select * into r from public.renewal_checkouts rc where rc.subscription_id = s.id and rc.status in ('pending', 'cancelling') for update;
   if r.id is not null then
+    -- the same kind and the same "when" too (CodeAnt on #904): a renew-early downgrade (at the renewal date) is never
+    -- answered again as a resume (at once) or an upgrade, whose settings differ though plan and amount may match
     if r.status = 'pending' and r.tier = p_tier and r.billing_interval = p_interval and r.amount_minor = v_amount and r.created_at > now() - interval '1 day'
+       and r.kind = w ->> 'kind' and r.change_when = v_when and r.plan_change = v_change and r.prorate_minor = v_unused
        and (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(r.addons) a)
            is not distinct from (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(v_lines) a)
        and r.addon_stops = v_stops then
-      update public.renewal_checkouts set kind = w ->> 'kind', period_start = v_start, period_end = v_end where id = r.id returning * into r;
+      -- everything the offer derives is brought up to now with the period: when it starts and the credit's moment, so
+      -- Stripe's proration date matches the period it sets (CodeAnt on #904)
+      update public.renewal_checkouts set kind = w ->> 'kind', change_when = v_when, prorate_minor = v_unused, prorate_at = v_pat,
+             period_start = v_start, period_end = v_end where id = r.id returning * into r;
       return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'plan_amount_minor', r.plan_amount_minor,
         'addons', r.addons, 'addon_stops', r.addon_stops, 'plan_change', r.plan_change, 'change_when', r.change_when, 'unused_credit_minor', r.prorate_minor,
         'period_start', r.period_start, 'period_end', r.period_end);

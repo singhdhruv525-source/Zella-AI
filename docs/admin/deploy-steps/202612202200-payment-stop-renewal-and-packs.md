@@ -22,7 +22,7 @@ D-218; its own pull request) has created `public.zella_owner_renewal_checkout(uu
    then the renewal checkout's file.
 2. Apply `sql/zella_payment_stop_renewal.sql` at read committed. It gives up after a 2 second lock wait on
    `payment_stop_events` or `subscriptions`, changing nothing; run it again when calls are quiet.
-3. Check: `zella_payment_stop` is `3eaa55d5686219a617a5078946cd11df`, `zella_payment_stop_notify_due` is
+3. Check: `zella_payment_stop` is `36a01986d367e6cae1eb0b62d7be2f29`, `zella_payment_stop_notify_due` is
    `ed2d075206a9c46faa875a6495781c72`, `zella_payment_stop_state` is `d43eab2108ce50d0392b5a57dc09478d`.
 
 Rollback: `sql/rollback/zella_payment_stop_renewal_rollback.sql` (exact; before the R12e, R12d and R12a rollbacks, which

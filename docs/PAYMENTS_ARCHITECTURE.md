@@ -608,7 +608,8 @@ credit is the plan's part only; add-ons are granted from our own record (`busine
 6. `customer.subscription.updated` after each step records the new Price and period, and a late event never moves our
    `current_period_end` back before the period paid for while that period is running (a short window after the renewal
    moment can read as an unpaid renewal until Stripe's event arrives; the renewal stop also reads a paid renewal
-   checkout covering now, D-327).
+   checkout covering now as paid in every branch, a late `past_due`, `grace_period` or `paused_nonpayment` included,
+   D-327, CodeAnt on #904).
 7. A declined renewal payment (`card_error`) leaves nothing half done: no credit, no Price, no schedule.
 8. An upgrade renewing early (D-330): `renewal_switch` with the new Price, `billing_cycle_anchor: now`,
    `proration_behavior: always_invoice` and `proration_date` (the period end less the unused whole days) produces exactly

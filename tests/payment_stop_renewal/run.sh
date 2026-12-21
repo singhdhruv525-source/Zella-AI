@@ -291,6 +291,14 @@ q "update public.renewal_checkouts set status = 'paid', period_start = now() - i
 [ "$(stop "$A" reason)" = renewal_unpaid ] && ok "a paid checkout whose period has ended: still stopped" || bad "ended checkout $(stop "$A" reason)"
 q "update public.renewal_checkouts set status = 'paid', period_start = now() - interval '10 minutes', period_end = now() + interval '30 days' where subscription_id = '$SA'" > /dev/null
 [ "$(stop "$A" stopped)" = false ] && ok "a paid checkout covering now, Stripe's period not moved yet: not stopped (D-327)" || bad "paid checkout $(stop "$A")"
+# in every branch (CodeAnt on #904): Stripe's past_due arriving late, inside the old period or after it, or the old
+# policy's grace_period or paused_nonpayment, never stops a business whose covering checkout is paid
+SAVE=$(q "select status || '|' || coalesce(past_due_since::text, '') from public.subscriptions where business_id = '$A'")
+for st in "past_due|now() - interval '3 days'" "past_due|now() - interval '1 minute'" "grace_period|now() - interval '8 days'" "paused_nonpayment|now() - interval '2 days'"; do
+  q "update public.subscriptions set status = '${st%%|*}', past_due_since = ${st#*|} where business_id = '$A'" > /dev/null
+  [ "$(stop "$A" stopped)" = false ] && ok "a paid checkout covering now, Stripe says ${st%%|*} (since ${st#*|}): not stopped (D-327)" || bad "paid checkout, ${st%%|*}: $(stop "$A")"
+done
+q "update public.subscriptions set status = '${SAVE%%|*}', past_due_since = nullif('${SAVE#*|}', '')::timestamptz where business_id = '$A'" > /dev/null
 q "delete from public.renewal_checkouts where subscription_id = '$SA'" > /dev/null
 [ "$(stop "$A" reason)" = renewal_unpaid ] && ok "without it, the same unpaid renewal is stopped again" || bad "after delete $(stop "$A" reason)"
 # ---- renewing ends it at once (the completed checkout moves the period)

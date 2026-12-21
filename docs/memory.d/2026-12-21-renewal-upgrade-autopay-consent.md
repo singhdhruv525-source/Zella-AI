@@ -1,6 +1,6 @@
 # 21 Dec 2026: renewal checkout upgrades, safe replacement, automatic payment consent
 
-- D-327: the renewal stop reads a paid renewal checkout covering now as paid (`zella_payment_stop` now `3eaa55d5…`).
+- D-327: the renewal stop reads a paid renewal checkout covering now as paid (`zella_payment_stop` now `36a01986…`: in every branch, a late past_due included, CodeAnt on #904).
 - D-330: an upgrade renewing early starts at the payment with a new period; the unused whole days (a part day counts)
   are credited at the old plan's price; Stripe is told the same moment (`proration_date`), so its one invoice equals
   our charge less the credit and the customer credit settles it. To check in Stripe's test mode (PAYMENTS_ARCHITECTURE
