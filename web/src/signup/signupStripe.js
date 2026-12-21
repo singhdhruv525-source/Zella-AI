@@ -8,23 +8,21 @@
 // of confirm. The client secret stays in memory: never in the address bar, storage, logs or error reports.
 // OUR server decides the payment: a successful confirm only starts "checking", and paid comes from Stripe's verified
 // first invoice (sql/zella_signup_checkout.sql), never from this page.
-import { checkKeyMode, loadStripeJs } from "../billing/stripeEmbedded.js";
+import { checkKeyMode, fieldAppearance, loadStripeJs } from "../billing/stripeEmbedded.js";
 
 const fail = (code, message, extra = {}) => Object.assign(new Error(message), { code, ...extra });
 
-// Stripe's Appearance API from our tokens (Geist, midnight text, coral focus, our radius): Stripe's frames can't read our
-// CSS, so the values are passed in
+// Stripe's Appearance API from our tokens: the same base as the existing Checkout (billing/stripeEmbedded.js
+// fieldAppearance: midnight primary; coral is never for text), with sign-up's Geist font and control radius. Stripe's
+// frames can't read our CSS, so the values are passed in.
 export function signupAppearance(root = globalThis.document?.documentElement) {
   const css = root ? getComputedStyle(root) : null;
   const v = (name, fallback) => (css?.getPropertyValue(name).trim() || fallback);
+  const base = fieldAppearance(root);
   return {
-    theme: "stripe",
-    variables: {
-      colorPrimary: v("--zella-live", "#FF4F2E"), colorBackground: v("--zella-card", "#FFFFFF"), colorText: v("--zella-text", "#0B0F1A"),
-      colorTextSecondary: v("--zella-text-secondary", "#5B6170"), colorDanger: v("--zella-danger", "#B8263F"),
-      fontFamily: "Geist, system-ui, sans-serif", fontSizeBase: "16px", borderRadius: v("--zella-radius-control", "10px"), spacingUnit: "4px",
-    },
-    rules: { ".Input:focus": { borderColor: v("--zella-live", "#FF4F2E"), boxShadow: `0 0 0 3px ${v("--zella-primary-ring", "rgba(255,79,46,0.25)")}` } },
+    ...base,
+    variables: { ...base.variables, fontFamily: "Geist, system-ui, sans-serif", borderRadius: v("--zella-radius-control", "10px"), spacingUnit: "4px" },
+    rules: { ".Input:focus": { borderColor: base.variables.colorPrimary, boxShadow: `0 0 0 3px ${v("--zella-primary-ring", "rgba(11,15,26,0.18)")}` } },
   };
 }
 export const STRIPE_FONTS = [{ cssSrc: "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" }];
@@ -39,6 +37,15 @@ export function confirmError(error) {
   if (error?.code === "payment_intent_authentication_failure") return fail("BANK_FAILED", "Your bank didn't confirm the payment.");
   if (error?.type === "validation_error") return fail("LOCAL_CHECK", typeof error.message === "string" ? error.message.slice(0, 200) : "Check the card details.");
   return fail("UNKNOWN_OUTCOME", "We couldn't tell whether the payment went through.");
+}
+
+// Stripe's confirm answer: only type "success" is a success (as the existing Checkout path requires). An error is ours to
+// read; anything else, including an unknown type, is an unknown outcome: the page checks with our server and never
+// treats it as paid.
+export function confirmResult(r) {
+  if (r?.type === "success") return "success";
+  if (r?.type === "error" && r.error) throw confirmError(r.error);
+  throw fail("UNKNOWN_OUTCOME", "We couldn't tell whether the payment went through.");
 }
 
 // slots: { express, payment } DOM nodes. onEvent: { type: "brand", brand } | { type: "complete", complete } |
@@ -70,7 +77,7 @@ export async function mountSignupPayment(slots, { clientSecret, publishableKey, 
       const loaded = await checkout.loadActions();
       if (loaded?.type !== "success") throw fail("LOCAL_CHECK", "Stripe's form isn't ready. Please try again.");
       const r = await loaded.actions.confirm({ redirect: "if_required", returnUrl, ...opts });
-      if (r?.type === "error") throw confirmError(r.error);
+      confirmResult(r);
       onEvent?.({ type: "confirmed" });
     } catch (e) {
       onEvent?.({ type: "failed", error: e?.stage === "agree" || e?.code ? e : confirmError(null) });
