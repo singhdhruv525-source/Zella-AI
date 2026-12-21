@@ -14,6 +14,12 @@ export const topicWords = (t) => TOPICS[t] ?? (t ? String(t).replace(/_/g, " ").
 const AUDIENCE = { everyone: "Everyone", signup: "Signing up", business: "Live businesses" };
 export const AUDIENCE_KEYS = Object.keys(AUDIENCE);
 export const audienceWords = (a) => AUDIENCE[a] ?? EMPTY;
+// on a phone the article list keeps only the title, Status and Open; the rest folds under the title (#931)
+export const PHONE_HIDDEN = "tw:hidden tw:sm:table-cell";
+export function articleSubline(row, now = new Date(), zone = viewerZone()) {
+  return [topicWords(row?.topic), audienceWords(row?.audience), row?.updated_at ? whenWords(row.updated_at, now, zone) : null]
+    .filter((x) => x && x !== EMPTY).join(", ");
+}
 
 // an article's status, as a chip
 export function articleChip(row) {
@@ -172,14 +178,25 @@ export function settingsChanges(saved, form) {
   if (form.model && form.model !== base.model) out.model = form.model;
   return out;
 }
-export function settingsProblem(form) {
-  const g = String(form?.greeting ?? "").trim(), w = String(form?.wait_text ?? "").trim();
-  if (!g || g.length > 300) return "Write a greeting of up to 300 characters.";
-  if (!w || w.length > 120) return "Write the wait in up to 120 characters.";
+// Behavior errors, each kept by its field so it shows next to it (#931); settingsProblem is the first one
+export function settingsErrors(form) {
+  const g = String(form?.greeting ?? "").trim(), w = String(form?.wait_text ?? "").trim(), out = {};
+  if (!g || g.length > 300) out.greeting = "Write a greeting of up to 300 characters.";
+  if (!w || w.length > 120) out.wait_text = "Write the wait in up to 120 characters.";
   const a = Number(form?.abuse_threshold), m = Number(form?.max_misses);
-  if (!Number.isInteger(a) || a < 1 || a > 10) return "Abusive messages before the pause: a whole number from 1 to 10.";
-  if (!Number.isInteger(m) || m < 1 || m > 5) return "Answers it couldn't give: a whole number from 1 to 5.";
-  return null;
+  if (!Number.isInteger(a) || a < 1 || a > 10) out.abuse_threshold = "Abusive messages before the pause: a whole number from 1 to 10.";
+  if (!Number.isInteger(m) || m < 1 || m > 5) out.max_misses = "Answers it couldn't give: a whole number from 1 to 5.";
+  return out;
+}
+export function settingsProblem(form) {
+  const e = settingsErrors(form);
+  return Object.values(e)[0] ?? null;
+}
+// the Behavior fields in screen order, by the key their error is kept under
+export const FIELD_IDS = [["greeting", "ha-greeting"], ["chips", "ha-chip"], ["wait_text", "ha-wait"], ["abuse_threshold", "ha-abuse"], ["max_misses", "ha-misses"]];
+export function firstInvalidField(errors) {
+  const hit = FIELD_IDS.find(([k]) => errors?.[k]);
+  return hit ? hit[1] : null;
 }
 // the quick questions: up to 6, each 1 to 60 characters, no repeats
 export function addChip(list, text) {
