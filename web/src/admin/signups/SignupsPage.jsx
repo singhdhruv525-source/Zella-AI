@@ -140,7 +140,7 @@ function SignupsList({ onOpenBusiness }) {
                   <Table className="tw:text-base" aria-busy={loading}>
                     <TableHeader className="tw:[&_th]:h-11 tw:[&_th]:text-sm tw:[&_th]:font-medium tw:[&_th]:text-muted-foreground">
                       {approvedTab ? (
-                        <TableRow><TableHead className="tw:ps-5">Business</TableHead><TableHead>Industry and plan</TableHead><TableHead>Approved</TableHead><TableHead>Now in Businesses</TableHead><TableHead className="tw:w-14"><span className="tw:sr-only">Open</span></TableHead></TableRow>
+                        <TableRow><TableHead className="tw:ps-5">Business</TableHead><TableHead className="tw:hidden tw:md:table-cell">Industry and plan</TableHead><TableHead className="tw:hidden tw:md:table-cell">Approved</TableHead><TableHead>Now in Businesses</TableHead><TableHead className="tw:w-14"><span className="tw:sr-only">Open</span></TableHead></TableRow>
                       ) : (
                         <TableRow><TableHead className="tw:ps-5">Business</TableHead><TableHead className="tw:hidden tw:md:table-cell">Industry and plan</TableHead><TableHead>Where they are</TableHead>
                           <TableHead className="tw:hidden tw:lg:table-cell">Card hold</TableHead><TableHead className="tw:hidden tw:lg:table-cell">Last active</TableHead><TableHead className="tw:hidden tw:xl:table-cell">Help chat</TableHead>
@@ -157,9 +157,13 @@ function SignupsList({ onOpenBusiness }) {
                           const stage = stageWords(r.stage);
                           return (
                             <TableRow key={r.id} onClick={() => open(r)} className="tw:cursor-pointer">
-                              <TableCell className="tw:py-3 tw:ps-5"><Who name={r.business_name} email={r.email_masked} /></TableCell>
-                              <TableCell className="tw:whitespace-normal">{about}</TableCell>
-                              <TableCell className="tw:text-sm tw:whitespace-normal tw:text-muted-foreground">{whereWords(r, zone)}</TableCell>
+                              {/* on a phone the industry, plan and approval fold under the name, like the other tabs (CodeAnt on PR 935, 5006438713) */}
+                              <TableCell className="tw:py-3 tw:ps-5 tw:whitespace-normal">
+                                <Who name={r.business_name} email={r.email_masked} />
+                                <small className="tw:mt-1 tw:block tw:text-sm tw:text-muted-foreground tw:md:hidden">{about}. {whereWords(r, zone)}</small>
+                              </TableCell>
+                              <TableCell className="tw:hidden tw:whitespace-normal tw:md:table-cell">{about}</TableCell>
+                              <TableCell className="tw:hidden tw:text-sm tw:whitespace-normal tw:text-muted-foreground tw:md:table-cell">{whereWords(r, zone)}</TableCell>
                               <TableCell onClick={(e) => e.stopPropagation()}>
                                 <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
                                   {stage ? <StatusBadge tone={stage.tone}>{stage.label}</StatusBadge> : null}

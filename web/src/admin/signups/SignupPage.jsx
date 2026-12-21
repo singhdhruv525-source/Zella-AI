@@ -24,7 +24,7 @@ import { viewerZone } from "../../lib/time";
 import { EMPTY } from "../../lib/format";
 import { usTime } from "../../signup/signupModel";
 import { ChatThread } from "../supportChat/LiveChat.jsx";
-import { changedElsewhere, chatChip, draftChips, draftRefusal } from "./drafts.js";
+import { addonCodesOf, changedElsewhere, chatChip, draftChips, draftRefusal } from "./drafts.js";
 import { codeOf, holdLine, money, planWords, signupRefusal } from "./signups.js";
 import { SIGNUP_TABS, beforeSubmit, bucketOf, holdWords, signupHeader, signupPath, signupTabOf, staleProblem, stepsForTab, whereWords } from "./signupsList.js";
 import { draftContact, getDraft, removeDraft, saveDraftStep, sendFinishLink } from "./draftsApi.js";
@@ -120,7 +120,13 @@ export function SignupPage({ id, tab, onOpenBusiness, onCrumb }) {
       setOpenKey(null);
       setNotice({ tone: "success", title: "Saved", text: "The business sees this step marked \"Filled in by Zella Voice\" and checks it before Submit." });
       await load();
-    } catch (e) { fail(e); } finally { setBusy(false); }
+      return { saved: true };
+    } catch (e) {
+      // a plan change a chosen add-on doesn't fit: the plan form names it and asks (CodeAnt on PR 935, 5006434663)
+      if (kind === "plan" && codeOf(e) === "ADDON_NOT_OFFERED" && addonCodesOf(e).length) return { addonConflict: addonCodesOf(e) };
+      fail(e);
+      return { saved: false };
+    } finally { setBusy(false); }
   }
   async function finishLink() {
     setBusy(true); setNotice(null);

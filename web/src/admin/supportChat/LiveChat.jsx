@@ -340,7 +340,8 @@ export function ChatThread({ id, title = "Help chat" }) {
           </div>
         ) : null}
       </CardHeader>
-      <CardContent ref={box} className="tw:max-h-[420px] tw:overflow-y-auto tw:p-4">
+      {/* focusable and named, so a keyboard can scroll the history (CodeAnt on PR 935, 5006438725) */}
+      <CardContent ref={box} tabIndex={0} role="log" aria-label="Chat history" className="tw:max-h-[420px] tw:overflow-y-auto tw:p-4 tw:focus-visible:outline-2 tw:focus-visible:outline-ring">
         {!data ? (error ? <ErrorLine text={error} onRetry={load} /> : <div role="status" aria-label="Loading the chat" className="tw:grid tw:place-items-center tw:py-6"><Spinner /></div>)
           : <div className="tw:grid tw:content-start tw:gap-4">{(data.messages ?? []).map((m) => <Line key={m.id} m={m} name="The business" />)}</div>}
       </CardContent>

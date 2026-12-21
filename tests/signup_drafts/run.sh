@@ -155,6 +155,27 @@ V2=$(VER "$A2")
 r=$(as "$SUP" "select x ->> 'step' from public.zella_admin_signup_draft_save('$AP2', 'voice', '{\"voice_id\": \"$VOICE\", \"languages\": [\"en\"], \"name\": \"Ava\", \"greeting\": \"Thanks for calling.\"}', '$V2') x"); [ "$r" = "voice" ] && ok "the team saves the voice" || bad "voice: $r"
 V2=$(VER "$A2")
 r=$(as "$SUP" "select x ->> 'status' from public.zella_admin_signup_draft_save('$AP2', 'plan', '{\"tier\": \"nova\", \"interval\": \"monthly\"}', '$V2') x"); [ "$r" = "plan_chosen" ] && ok "the team suggests the plan before payment" || bad "plan: $r"
+# add-ons the business chose survive a team plan change (CodeAnt on PR 935): a save without add-ons keeps the stored ones,
+# and an add-on the new plan doesn't offer is refused by name, never dropped silently
+CV=$(q "select version from public.pricing_catalog_versions where is_current")
+NOVA_ADDON=$(q "select ap.addon_code from public.pricing_addon_plans ap join public.pricing_addons ad on ad.catalog_version = ap.catalog_version and ad.addon_code = ap.addon_code join public.pricing_plans pp on pp.catalog_version = ap.catalog_version and pp.plan_code = ap.plan_code where ap.catalog_version = '$CV' and pp.tier = 'nova' and not pp.priced_per_business and ap.availability = 'price' and ad.kind in ('service','automation') order by ap.addon_code limit 1")
+NOT_CORE=$(q "select ap.addon_code from public.pricing_addon_plans ap join public.pricing_addons ad on ad.catalog_version = ap.catalog_version and ad.addon_code = ap.addon_code join public.pricing_plans pp on pp.catalog_version = ap.catalog_version and pp.plan_code = ap.plan_code where ap.catalog_version = '$CV' and pp.tier = 'nova' and not pp.priced_per_business and ap.availability = 'price' and ad.kind in ('service','automation') and not exists (select 1 from public.pricing_addon_plans c join public.pricing_plans cp on cp.catalog_version = c.catalog_version and cp.plan_code = c.plan_code where c.catalog_version = '$CV' and cp.tier = 'core' and not cp.priced_per_business and c.addon_code = ap.addon_code and c.availability = 'price') order by ap.addon_code limit 1")
+if [ -n "$NOVA_ADDON" ]; then
+  as "$A2" "select public.zella_signup_plan_choose('nova', 'monthly', array['$NOVA_ADDON'])" > /dev/null
+  V2=$(VER "$A2")
+  r=$(as "$SUP" "select x ->> 'status' from public.zella_admin_signup_draft_save('$AP2', 'plan', '{\"tier\": \"nova\", \"interval\": \"yearly\"}', '$V2') x"); [ "$r" = "plan_chosen" ] || bad "plan interval change: $r"
+  [ "$(q "select draft #>> '{plan,addons}' from public.signup_applications where id = '$AP2'")" = "[\"$NOVA_ADDON\"]" ] && ok "a team interval change keeps the business's add-ons" || bad "add-ons wiped: $(q "select draft #>> '{plan,addons}' from public.signup_applications where id = '$AP2'")"
+  if [ -n "$NOT_CORE" ]; then
+    as "$A2" "select public.zella_signup_plan_choose('nova', 'monthly', array['$NOT_CORE'])" > /dev/null
+    V2=$(VER "$A2")
+    r=$(as "$SUP" "select public.zella_admin_signup_draft_save('$AP2', 'plan', '{\"tier\": \"core\", \"interval\": \"monthly\"}', '$V2')")
+    [ "$r" = "ADDON_NOT_OFFERED" ] && ok "an add-on the new plan doesn't offer is refused (named in the error), not dropped" || bad "tier change with an add-on: $r"
+    [ "$(q "select draft #>> '{plan,tier}' from public.signup_applications where id = '$AP2'")" = "nova" ] && ok "the refused change left the plan as it was" || bad "plan changed after refusal"
+    [ -n "$(as "$SUP" "select x #>> '{addon_names,$NOT_CORE}' from public.zella_admin_signup_draft_get('$AP2') x")" ] && ok "the draft names its add-ons for the team (no codes on screen)" || bad "add-on names"
+    as "$A2" "select public.zella_signup_plan_choose('nova', 'monthly', '{}')" > /dev/null
+  else ok "no nova-only add-on in this catalogue (tier check skipped)"; fi
+  V2=$(VER "$A2")
+else ok "no add-on offered on nova in this catalogue (add-on checks skipped)"; fi
 V3=$(VER "$A3")
 r=$(as "$SUP" "select public.zella_admin_signup_draft_save('$AP3', 'plan', '{\"tier\": \"core\", \"interval\": \"monthly\"}', '$V3')"); [ "$r" = "STEP_CLOSED" ] && ok "after the hold the plan stays closed (the business's rule)" || bad "plan after hold: $r"
 r=$(as "$SUP" "select x ->> 'step' from public.zella_admin_signup_draft_save('$AP3', 'phone', '{\"choice\": \"new\", \"area_code\": \"512\"}', '$V3') x"); [ "$r" = "phone" ] && ok "the team picks a new local number's area code (nothing bought)" || bad "phone: $r"

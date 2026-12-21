@@ -8,6 +8,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,7 +20,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { viewerZone } from "../../lib/time";
 import { FORWARD_WHEN, NOTIFY_EVENTS, TEACH, TIME_ZONES, TOP_QUESTIONS, cleanContent, usTime, validAreaCode, validPhone } from "../../signup/signupModel";
-import { REMOVE_REASONS, activityWhen, activityWords, editKind, stepLabel, stepState } from "./drafts.js";
+import { REMOVE_REASONS, activityWhen, addonNames, planSaveData, activityWords, editKind, stepLabel, stepState } from "./drafts.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const CARRIERS = [["verizon", "Verizon"], ["att", "AT&T"], ["tmobile", "T-Mobile"], ["other", "Another phone company"]];
@@ -120,14 +121,35 @@ function VoiceForm({ draft, onSave, busy }) {
   );
 }
 
+// the business's add-ons stay (CodeAnt on PR 935, 5006434663): one the new plan doesn't offer is named, and dropped only
+// once the team agrees (Remove and save)
 function PlanForm({ draft, onSave, busy }) {
   const [tier, setTier] = useState(draft.plan?.tier ?? "nova");
   const [billing, setBilling] = useState(draft.plan?.interval ?? "monthly");
+  const [conflict, setConflict] = useState([]);
+  const kept = Array.isArray(draft.plan?.addons) ? draft.plan.addons : [];
+  const save = async (drop = []) => {
+    const r = await onSave(planSaveData(draft, tier, billing, drop));
+    setConflict(Array.isArray(r?.addonConflict) ? r.addonConflict : []);
+  };
+  const pick = (set) => (e) => { set(e.target.value); setConflict([]); };
   return (
-    <FormCard onSave={() => onSave({ tier, interval: billing, addons: [] })} busy={busy}
-      note="A suggestion: the business confirms the plan and its add-ons, and pays for it themselves.">
-      <Field><FieldLabel htmlFor="p-tier">Plan</FieldLabel><NativeSelect id="p-tier" value={tier} onChange={(e) => setTier(e.target.value)} className="tw:w-full">{TIERS.map(([k, w]) => <NativeSelectOption key={k} value={k}>{w}</NativeSelectOption>)}</NativeSelect></Field>
-      <Field><FieldLabel htmlFor="p-int">Billing</FieldLabel><NativeSelect id="p-int" value={billing} onChange={(e) => setBilling(e.target.value)} className="tw:w-full"><NativeSelectOption value="monthly">Monthly</NativeSelectOption><NativeSelectOption value="yearly">Yearly</NativeSelectOption></NativeSelect></Field>
+    <FormCard onSave={() => save()} busy={busy} disabled={conflict.length > 0}
+      note={kept.length ? `Their add-ons stay: ${addonNames(kept, draft.addon_names)}. The business confirms the plan and its add-ons, and pays for it themselves.` : "A suggestion: the business confirms the plan and its add-ons, and pays for it themselves."}>
+      <Field><FieldLabel htmlFor="p-tier">Plan</FieldLabel><NativeSelect id="p-tier" value={tier} onChange={pick(setTier)} className="tw:w-full">{TIERS.map(([k, w]) => <NativeSelectOption key={k} value={k}>{w}</NativeSelectOption>)}</NativeSelect></Field>
+      <Field><FieldLabel htmlFor="p-int">Billing</FieldLabel><NativeSelect id="p-int" value={billing} onChange={pick(setBilling)} className="tw:w-full"><NativeSelectOption value="monthly">Monthly</NativeSelectOption><NativeSelectOption value="yearly">Yearly</NativeSelectOption></NativeSelect></Field>
+      {conflict.length ? (
+        <Alert role="alert" className="tw:sm:col-span-2">
+          <AlertTitle>This plan doesn't offer {addonNames(conflict, draft.addon_names)}</AlertTitle>
+          <AlertDescription>
+            <p>The business chose it. Remove it from their plan and save, or keep the plan as it is. Nothing was saved yet.</p>
+            <div className="tw:mt-2 tw:flex tw:flex-wrap tw:gap-2">
+              <Button className={TAP} disabled={busy} onClick={() => save(conflict)}>Remove and save</Button>
+              <Button variant="outline" className={TAP} disabled={busy} onClick={() => { setTier(draft.plan?.tier ?? "nova"); setBilling(draft.plan?.interval ?? "monthly"); setConflict([]); }}>Keep the plan</Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
     </FormCard>
   );
 }

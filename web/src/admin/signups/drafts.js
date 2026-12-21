@@ -141,3 +141,21 @@ export function draftRefusal(e) {
 }
 export const changedElsewhere = (e) => ["CHANGED_BY_BUSINESS", "CHANGED_BY_TEAM"].includes(codeOf(e));
 
+// A team plan save keeps the add-ons the business chose (CodeAnt on PR 935, 5006434663): never an empty list. drop: the
+// ones the new plan doesn't offer, once the team agreed to remove them.
+export function planSaveData(draft, tier, interval, drop = []) {
+  const kept = (Array.isArray(draft?.plan?.addons) ? draft.plan.addons : []).filter((c) => !drop.includes(c));
+  return { tier, interval, addons: kept };
+}
+// the add-ons a refused plan change names ("ADDON_NOT_OFFERED: a, b")
+export function addonCodesOf(e) {
+  const m = /^ADDON_NOT_OFFERED:\s*(.+)$/.exec(String(e?.message ?? "").trim());
+  return m ? m[1].split(",").map((s) => s.trim()).filter(Boolean) : [];
+}
+// their names from the price list; a code it can't name is never shown raw
+export function addonNames(codes, names = {}) {
+  const list = codes.map((c) => names?.[c] ?? "an add-on");
+  const uniq = [...new Set(list)];
+  return uniq.length <= 1 ? (uniq[0] ?? "") : `${uniq.slice(0, -1).join(", ")} and ${uniq[uniq.length - 1]}`;
+}
+

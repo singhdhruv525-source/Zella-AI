@@ -59,9 +59,9 @@ declare d text; f record;
     "public.zella_signup_is_draft(public.signup_applications)": "dc73a8249bf9b50f4c88100bc51ea58b",
     "public.zella_admin_signup_draft_row(public.signup_applications)": "a508afe7f00630f04a301a77df1db599",
     "public.zella_admin_signup_drafts(text,text,integer)": "32564cd55f7e68133ae85a194e694166",
-    "public.zella_admin_signup_draft_get(uuid)": "2b80321e68fa117f22fdeef9fe084699",
+    "public.zella_admin_signup_draft_get(uuid)": "30c885dafc9c53e31aeeea3bcac61722",
     "public.zella_admin_signup_draft_contact(uuid)": "abc539581480e339a662c73364064bb9",
-    "public.zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)": "5dd64125d4490d1f7ac6c4546c27ebf0",
+    "public.zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)": "cb07cee11d44d6adf2ea3396610196ed",
     "public.zella_admin_signup_draft_finish_link(uuid)": "4251dd2f70cc94d65edff0fe7004ec9a",
     "public.zella_admin_signup_draft_remove(uuid,text,timestamp with time zone)": "60e3808c7fcb56f3dc481a9ec59c681a",
     "public.zella_signup_draft_purge(uuid,text,uuid)": "5e701fca08fcf15ae76cfe4823b25df7",
@@ -361,6 +361,10 @@ begin
     'teach', coalesce(a.draft -> 'teach', '{}'::jsonb),
     'voice', a.draft -> 'voice',
     'plan', a.draft -> 'plan',
+    -- the current price list's add-on names, so the team sees names, never codes (a plan change that a chosen add-on
+    -- doesn't fit names it)
+    'addon_names', (select coalesce(jsonb_object_agg(ad.addon_code, ad.name), '{}'::jsonb) from public.pricing_addons ad
+                     where ad.catalog_version = (select v.version from public.pricing_catalog_versions v where v.is_current)),
     'phone', jsonb_build_object('choice', a.phone_choice, 'area_code', a.reserved_area_code,
       'number_masked', case when a.forward_number_e164 is not null then '•••' || right(a.forward_number_e164, 4) end,
       'carrier', a.forward_carrier, 'forward_when', a.draft #>> '{checklist,phone,forward_when}'),
@@ -426,6 +430,11 @@ begin
     v_data := jsonb_strip_nulls(jsonb_build_object('name', b.name, 'industry_id', b.industry_id, 'website', b.website, 'phone', b.phone,
       'address_line_1', b.address_line_1, 'address_line_2', b.address_line_2, 'city', b.city, 'state', b.state,
       'postal_code', b.postal_code, 'timezone', b.timezone, 'locations', a.draft ->> 'locations')) || v_data;
+  end if;
+  if p_step = 'plan' and not (v_data ? 'addons') then
+    -- a team plan change keeps the add-ons the business chose; one the new plan doesn't offer is refused by name
+    -- (ADDON_NOT_OFFERED from the business's own rule), never dropped silently
+    v_data := v_data || jsonb_build_object('addons', coalesce(a.draft #> '{plan,addons}', '[]'::jsonb));
   end if;
   -- run as the business: its rules, limits, locks and audit; the version checked again under its locks
   v_sub := coalesce(current_setting('request.jwt.claim.sub', true), '');
@@ -702,9 +711,9 @@ declare f record;
     "public.zella_signup_is_draft(public.signup_applications)": "dc73a8249bf9b50f4c88100bc51ea58b",
     "public.zella_admin_signup_draft_row(public.signup_applications)": "a508afe7f00630f04a301a77df1db599",
     "public.zella_admin_signup_drafts(text,text,integer)": "32564cd55f7e68133ae85a194e694166",
-    "public.zella_admin_signup_draft_get(uuid)": "2b80321e68fa117f22fdeef9fe084699",
+    "public.zella_admin_signup_draft_get(uuid)": "30c885dafc9c53e31aeeea3bcac61722",
     "public.zella_admin_signup_draft_contact(uuid)": "abc539581480e339a662c73364064bb9",
-    "public.zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)": "5dd64125d4490d1f7ac6c4546c27ebf0",
+    "public.zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)": "cb07cee11d44d6adf2ea3396610196ed",
     "public.zella_admin_signup_draft_finish_link(uuid)": "4251dd2f70cc94d65edff0fe7004ec9a",
     "public.zella_admin_signup_draft_remove(uuid,text,timestamp with time zone)": "60e3808c7fcb56f3dc481a9ec59c681a",
     "public.zella_signup_draft_purge(uuid,text,uuid)": "5e701fca08fcf15ae76cfe4823b25df7",

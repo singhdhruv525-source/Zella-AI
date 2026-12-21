@@ -41,3 +41,10 @@
   16 database checks written first (all failed before the table existed), now part of `tests/signup_drafts/run.sh`.
 - **The decision buttons appear once:** Approve, Ask for changes and Decline only in the signup page's header; the three
   checks and the AI model moved into the Approve dialog; Overview's decision card is read only.
+
+**CodeAnt on PR 935 (21 Dec 2026, threads 5006434663, 5006438713, 5006438725).** A team plan change used to send no
+add-ons, and `zella_signup_plan_choose` replaces the stored list, so the business's add-ons were silently deleted. Now
+the team save keeps the stored add-ons when none are sent (`zella_admin_signup_draft_save`), the plan form sends them,
+and an add-on the new plan doesn't offer is refused by name (`ADDON_NOT_OFFERED`, the business's own rule): the form
+names it from the price list (`addon_names` in `_draft_get`) and drops it only after Remove and save. The Approved tab
+folds its columns on a phone, and the compact chat history is a focusable, named log.
