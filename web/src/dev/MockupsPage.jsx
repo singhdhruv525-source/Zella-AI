@@ -14,6 +14,7 @@ import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 //   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
 //   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
 //   /dev/mockups/signups-built[?id=<id>]  the built New signups queue and review, for screenshots with faked answers
+//   /dev/mockups/livechat-built[?id=<id>] the built Support page with Live chat (D-341), for screenshots with faked answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
 //   /dev/mockups/mod-*, mod-android-*, mod-dark-*  the app's sign-up, modern interface in the Zella Voice colours
 //   /dev/mockups/app-ios-*, app-android-*  the app's sign-up, modern iOS and Android (D-324); notes at sua-notes
@@ -48,6 +49,11 @@ import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { SuAlmostReady, SuTwoStep, SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuTeach, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
+import { DraftAdminContinue, DraftAdminList, DraftCustomerFilled } from "./KitSignupDrafts.jsx";
+import { ChatAdminList, ChatAdminOpen, ChatCustomer } from "./KitSupportChat.jsx";
+import SupportPage from "../admin/supportChat/SupportPage";
+import ChatWaitingToast from "../admin/supportChat/ChatWaitingToast";
+import { AssistBehavior, AssistEditor, AssistKnowledge, AssistTest } from "./KitHelpAssistant.jsx";
 import { AppNotes, AppRoute } from "./KitAppSignup.jsx";
 import { AuthAdmin, AuthAdminCode, AuthCode, AuthForgot, AuthInvite, AuthPassword, AuthReset, AuthSignIn } from "./KitAuthScreens.jsx";
 import { ModernRoute } from "./KitAppModern.jsx";
@@ -392,6 +398,7 @@ function Settings() {
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
 // The built New signups pages in the admin shell, for screenshots with faked server answers: ?id=<id> opens a review
+const LiveChatBuilt = () => { const id = new URLSearchParams(window.location.search).get("id"); return <><SupportPage openChat={id ? { id, key: 1 } : { id: null, key: 0 }} onOpenBusiness={() => {}} onOpenSignup={() => {}} myEmail="owner@example.com" />{new URLSearchParams(window.location.search).get("toast") ? <ChatWaitingToast onJoin={() => {}} /> : null}</>; };
 const SignupsBuilt = () => <SignupsPage itemId={new URLSearchParams(window.location.search).get("id")} onOpenBusiness={() => {}} />;
 
 // self sign-up: the customer's screens are full pages (no admin shell)
@@ -418,6 +425,10 @@ const SIGNUP = {
   "su-22-waiting": SuWaiting, "su-23-waiting-after-hours": () => <SuWaiting afterHours />,
   "su-24-changes": SuChanges, "su-25-declined": SuDeclined,
   "su-26-welcome": SuWelcome,
+  // the Zella Voice Help chat and signup drafts (owner, 21 Dec 2026), KitSupportChat.jsx and KitSignupDrafts.jsx
+  "chat-bubble": () => <ChatCustomer />,
+  ...Object.fromEntries(["open", "answer", "plans", "ask", "critical", "handoff", "card", "closed"].map((k) => [`chat-${k}`, () => <ChatCustomer state={k} />])),
+  "chat-customer-filled": DraftCustomerFilled,
   "su-25b-almost-ready": SuAlmostReady, "su-25c-two-step": SuTwoStep,
   "su-notes": SuNotes,
   // the earlier keys, kept so old links still open
@@ -512,6 +523,21 @@ const PAGES = {
   "industry-v2-words": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryWords, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-ai": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustryAi, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-modules": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryModules, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  // the Help assistant page (owner, 21 Dec 2026, D-346): mock-ups only, KitHelpAssistant.jsx
+  "assist-knowledge": { crumbs: ["Platform", "Support", "Help assistant"], body: AssistKnowledge, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "assist-editor": { crumbs: ["Platform", "Support", "Help assistant"], body: AssistEditor, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "assist-behavior": { crumbs: ["Platform", "Support", "Help assistant"], body: AssistBehavior, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "assist-test": { crumbs: ["Platform", "Support", "Help assistant"], body: AssistTest, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-list": { crumbs: ["Platform", "Support"], body: ChatAdminList, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-alert": { crumbs: ["Platform", "Support"], body: () => <ChatAdminList alert />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-open": { crumbs: ["Platform", "Support", "Live chat"], body: ChatAdminOpen, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-joined": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen joined />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-context-signup": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen kind="signup" />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-context-live": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen kind="live" />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-drafts-list": { crumbs: ["Platform", "Businesses", "Signups"], body: DraftAdminList, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  ...Object.fromEntries([["", undefined], ["-delete", "delete"], ["-sent", "sent"]].map(([k, v]) => [`chat-drafts-continue${k}`,
+    { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <DraftAdminContinue variant={v} />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
+  "livechat-built": { crumbs: ["Platform", "Support"], body: LiveChatBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "signups-built": { crumbs: ["Platform", "New signups"], body: SignupsBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "industries-built": { crumbs: ["Platform", "Industries"], body: IndustriesBuilt, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "modules-built": { crumbs: ["Platform", "Industries", "Modules & features"], body: ModulesKit, nav: menuToday, current: "Industries", footer: <StatusFooter /> },

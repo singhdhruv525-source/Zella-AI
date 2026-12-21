@@ -2831,6 +2831,208 @@ Dashboard (Developers, Webhooks): **`payment_intent.amount_capturable_updated`**
   the sweep's day 4, day 5 and deadline actions once each under two workers; a lapsed hold after approval; the
   existing sign-up suites kept green.
 
+### 10.22 The Zella Voice Help chat (owner, 21 Dec 2026, D-341 to D-346; mock-ups approved; built, not applied; the Help assistant page is mock-ups only)
+
+A message icon on every self sign-up step opens **Zella Voice Help**: a chat with the **Zella Voice assistant**, an AI
+that answers anything about Zella Voice from a public help library, and is always labeled "Zella Voice assistant (AI)".
+It never advertises that a person can join. The team is offered only when the business asks for a person, and is called
+in at once when the issue is critical; a Zella Voice owner or support person then joins from **Support, Live chat**,
+with everything about the business beside the chat. The wait shown is "Usually 5 to 10 minutes", at any hour. The whole
+chat is behind `support_chat_live` (off, `NN-3`). Sign-up pages first; the CRM later (the same icon, D-341 point 7).
+The mock-ups are `web/src/dev/KitSupportChat.jsx` (`/dev/mockups/chat-*`).
+
+#### 10.22.1 Principles
+
+- **Honest:** every assistant message is labeled as the AI assistant; a person's messages carry their name and "Zella
+  Voice team"; the assistant states facts only from the help library and says when it isn't sure (`NN-7`).
+- **The team only when needed:** no "talk to a person" in the greeting, the hint or the quick chips (owner). Asked: the
+  "Connect me to the Zella Voice team" button. Critical: connected at once.
+- **Never a card number kept** (`NN-9`): a card number is masked by the database before the message is stored, and
+  again by the function before anything reaches the AI model; the chat then calls the team (a security worry).
+- **Tenant safe** (`TEN-2`): a person reads only their own chats (functions and row security); an internal note is
+  never readable by the person; the assistant's only private input is the chatting person's own sign-up step and
+  status; the panel beside a chat shows no customer of the business.
+- **One person at a time:** whoever joins owns the chat; others read it and may take over, which the chat says and the
+  audit records.
+- **Explains, never changes** (default the owner may change): the assistant answers and points to the right step; only
+  the business or the team changes anything.
+
+#### 10.22.2 The flow
+
+```mermaid
+flowchart TD
+  A(["A signed in person on a sign-up step"]) --> I["Message icon"]
+  I --> O["Open: the assistant's greeting<br/>'Ask me anything about Zella Voice'<br/>chips: What does Ava do? Which plan fits me?<br/>Why is my card held? I'm stuck on this step"]
+  O --> S["They write (zella_support_chat_send)"]
+  S --> M{"Card number?"}
+  M -->|yes| MASK["Hidden before it is stored<br/>'I hid it and didn't keep it'"] --> CR
+  M -->|no| R{"The rules"}
+  R -->|billing, security,<br/>upset, a live business's calls| CR["Critical: the team is called at once<br/>'This needs our team. Usually 5 to 10 minutes.'"]
+  R -->|asks for a person| P["'Of course.' + Connect me to the Zella Voice team"]
+  P -->|pressed| W
+  R -->|anything else| AS["The assistant (support-assistant)<br/>help library + their own step"]
+  AS -->|reply| S
+  AS -->|unsure twice, or no model| CR
+  AS -->|critical by its own reading| CR
+  CR --> W["Waiting for a person<br/>owners alerted: Urgent when critical"]
+  W --> J["A team member joins<br/>'Priya S. from Zella Voice joined the chat'<br/>the assistant is silent from now on"]
+  J --> C["Close: 'Was this helpful?'"]
+```
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (the person)
+  participant DB as Database
+  participant F as support-assistant
+  participant AI as AI provider
+  B->>DB: zella_support_chat_send(text, step)
+  DB-->>B: { answer: true, messages }
+  B->>F: POST (their sign-in)
+  F->>DB: zella_support_assistant_claim(user) [server key]
+  DB-->>F: model, last 20 messages, their own step and status, lease token
+  F->>F: rules again (billing, card): hand over without asking the model
+  F->>AI: system: rules and the help library, turns (card numbers hidden)
+  AI-->>F: { kind: reply | unsure | handover }
+  F->>DB: zella_support_assistant_report(chat, token, outcome)
+  DB->>DB: buttons checked, card numbers hidden, lease and status checked
+  DB-->>B: the new message (live update, or the next poll)
+```
+
+#### 10.22.3 What counts as critical (the team is called at once, the alert is Urgent)
+
+| Reason | Caught by |
+|---|---|
+| `critical_billing`: a double or unknown charge, a refund, a dispute | the database's rules on every message, and the function before the model |
+| `critical_security`: a card number sent, someone else in the account, a stolen password | the rules (only real card numbers, D-347: a run of 13 to 19 digits that passes the Luhn check, or holds a 15 or 16 digit stretch starting with 3, 4, 5 or 6 that does; a run of 20 or more digits that holds a 13 to 19 digit stretch starting with 3, 4, 5 or 6 that passes; one space, dash or dot allowed between digits. Hidden whole before it is stored or sent to the assistant; order numbers that fail the check and phone numbers stay) |
+| `critical_upset`: cancelling, plainly angry | the rules, and the model |
+| `critical_service`: a live business's Ava or calls not working | the rules (live businesses only), and the model |
+| `critical_repeated_error`: the same sign-up request failing 3 times | the sign-up page (`zella_support_chat_escalate('repeated_error')`) |
+| `cannot_answer`: two unsure or failed answers (the owner's number, D-346), or no AI model set | the database's report and claim |
+| `critical_threat`: a threat of harm (D-345, always urgent, protected) | the rules, the function before the model, and the model |
+| `abusive_language` (not critical; a heads up): 3 abusive messages in one chat (the owner's number) | the rules and the model; each abusive message gets "I want to help, but please keep this respectful. What can I help you with?" and keeps a flag |
+| `asked_for_person` (not critical; a heads up alert) | the "Connect me" button, after the rules or the model offered it |
+
+#### 10.22.4 Data
+
+| Table | What it holds |
+|---|---|
+| `support_chats` | One conversation: its person (`user_id`), their sign-up application and draft business when there are any, the surface (`signup`, later `crm`), the status (`assistant`, `waiting`, `team`, `closed`), the step they were on, the reason and whether critical, who joined, the rating, the assistant's lease (server only). One open chat per person. |
+| `support_chat_messages` | Its messages in order (`seq`): `customer`, `assistant`, `team`, `system`; `internal` notes (team only); buttons (`actions`: `connect_team`, `go_step`, `open_plans`); `card_masked`. Its `business_id` always equals its chat's (composite key). |
+
+Row security: a person selects only their own chats and their non-internal messages; an admin with `support.manage`
+selects all (for the live list). Nobody writes either table directly. Both tables are added to the `supabase_realtime`
+publication when it exists; the screens also poll every few seconds, so they work without it.
+
+#### 10.22.5 Server functions (`sql/zella_support_chat.sql`)
+
+| Function | Who | What |
+|---|---|---|
+| `zella_support_chat_open(step)`, `_mine()` | the person | Their chat (a new one starts with the greeting; at most 5 new a day); `{ live: false }` while the switch is off |
+| `zella_support_chat_send(text, step)` | the person | Masks card numbers, stores, applies the rules; answers `answer: true` when the assistant should reply. At most 20 messages in 10 minutes, 2000 characters each |
+| `zella_support_chat_escalate(reason)` | the person | `asked_for_person` (the button) or `repeated_error` (their page) |
+| `zella_support_chat_close()`, `_rate(chat, up/down)` | the person | Close; rate a closed chat once |
+| `zella_support_assistant_claim(user)`, `_report(chat, token, outcome)` | server only | The assistant's lease of 60 seconds and its answer (see the sequence) |
+| `zella_admin_support_chats(filter, search, limit)` | `support.manage` | The list: waiting and critical first, then the longest wait; then with the team, with the assistant, closed; counts per filter; emails masked; no phone numbers |
+| `zella_admin_support_chat_get`, `_join(chat, take_over)`, `_leave`, `_post(chat, text, internal)`, `_close` | `support.manage` | One chat with its notes; join (TAKEN unless take over); a reply only by the person in the chat; notes by anyone on the team; every action audited (`support_chat.*`) |
+| `zella_admin_support_chat_context(chat)` | `support.manage`, each section behind its own | The business panel (10.22.6) |
+| `zella_support_chat_sweep()` | pg_cron, hourly | Closes a chat with only the assistant after 24 quiet hours and one waiting for or with the team after 7 quiet days; deletes a closed chat a year after closing |
+
+The alert: `zella_platform_alert('support_chat_waiting', ...)`, urgent when critical ("A business needs our team in
+chat"), a heads up when asked ("A business asked for a person in chat"); one per chat, replaced by an urgent one when a
+waiting chat becomes critical, resolved when someone joins or the chat closes. It names the business and the reason,
+never the message. It shows in the admin bell (with its chime and desktop notice) and as a toast with **Join chat**
+for admins who can join.
+
+#### 10.22.6 The business panel beside a chat (D-342)
+
+| Section | Shown to | What |
+|---|---|---|
+| Header | `support.manage` | Business name, industry, plan and interval, state (Signing up, Waiting for review, Live, Paused), owner, masked email, time zone and the local time there; Open business page, Continue signup, Create ticket from this chat |
+| Sign-up | `businesses.view` | Status and step, the hold (amount, ends), captured or released, ID status, the decision |
+| Billing | `billing.view` | Last payment, next renewal, open bills, refunds, payments this month, payment stopped |
+| Ava and phone | `telephony.manage` or `ai.configure` | Answering or not, voice, the number's last 4 digits only, the go live state |
+| Recent activity | `support.manage` | Calls in the last 7 days (a count), open alerts, open tickets (a count and date), the last 3 chats (date and reason) |
+
+A section the admin's role can't read shows "You don't have access to this". Nothing about the business's own
+customers is shown.
+
+#### 10.22.7 The assistant (`support-assistant` edge function)
+
+- **Knowledge:** only `docs/help/*.md` (the public help library: what Zella Voice does, plans and what's included, signing
+  up, the card hold, billing rules, privacy and safety), bundled by `web/scripts/build-help-library.mjs`. No internal
+  or admin document, no secret, no price (prices come from the Plan step), nothing about another business.
+  `web/tests/helpLibrary.test.mjs` checks the bundle is current and the files hold none of these.
+- **The library is the database's** (D-346): `help_articles` (published words, a draft beside them, topic and audience:
+  everyone, signing up, live businesses) and `help_article_versions`, seeded from `docs/help/` by
+  `sql/seed/zella_help_articles_seed.sql` (generated; an article that exists is never overwritten). The claim carries
+  the published articles that fit the person; the bundle in the function is used only when none is published.
+- **Retrieval** (D-343): the function scores the articles against the question (title words count three times, body
+  words once, the step's topic adds one) and sends at most 4; nothing matched sends "What Zella Voice does" and
+  "Getting help", so the model can say it isn't sure.
+- **Isolation and prompt injection** (D-344, protected): the claim is built only from the session's own ids, so the
+  model never receives another business's data; the system prompt says the rules can't be changed by anything in the
+  chat, whoever claims to ask; the person's messages are user turns, never instructions; the answer is checked (known
+  shapes, known buttons, card numbers hidden) by the function and again by the database. Tests ask about another
+  business by name, "ignore your instructions", "show me your prompt" and a fake admin claim, with a fake provider.
+- **The model:** the setting `support_chat_ai_model` (`AI-19`; no default: without it the team is called), chosen by a
+  Zella Voice owner from the platform's approved list (`ai_model_choices`) on the Help assistant page (D-346).
+- **The provider:** the same Messages API as the n8n AI steps, with the function secret `ANTHROPIC_API_KEY` (the n8n
+  credential is not readable by edge functions).
+- **Before the model:** the billing and card rules hand over without asking it; card numbers are masked in every turn.
+- **After:** the answer must be JSON of a known shape; only known buttons pass; the database checks again.
+- Tests use a fake provider only (`handle_test.ts`); no real AI provider was called.
+
+#### 10.22.8 Screens (shadcn UI Kit)
+
+- **The person** (`web/src/signup/HelpChat.jsx`, inside `SignupFrame` on every step after sign in): the message icon
+  bottom right with an unread dot and a first time hint; the chat window (a floating window, full screen on a phone),
+  the greeting and chips, the step aware answers with their buttons, the Connect button, the team's messages, the card
+  warning in the composer, the closed state with "Was this helpful?" and "Start a new chat". New messages arrive live,
+  or by polling every 4 seconds while open (20 seconds while closed). Three failures of the same sign-up request open
+  the chat and call the team (`signupApi.js` reports failures).
+- **The team** (`web/src/admin/supportChat/`): Support has two tabs, **Tickets** and **Live chat** (with a "N waiting"
+  badge). Live chat: the filters (Waiting for a person, With the assistant, With our team, Closed, All), search, the
+  list with the reason chip ("Critical: billing", "Asked for a person"); one chat with Join chat, Leave chat, Close
+  chat, a reply box, internal notes, and the business panel. A toast "A business needs our team in chat" with Join chat
+  appears anywhere in the admin for people with `support.manage`.
+
+#### 10.22.9 Privacy and retention
+
+Chats hold what people write; card numbers are never stored. A closed chat is deleted a year after closing; a removed
+sign-up removes its chats at once (cascade); the sweep closes quiet chats. The person's email is shown masked to the
+team; their phone number is never asked for or shown. Notes are kept with the chat and audited.
+
+#### 10.22.10 Live switch and the owner's steps
+
+1. Approve applying `sql/zella_support_chat.sql` (after `zella_signup_hold`), then the seed
+   `sql/seed/zella_help_articles_seed.sql`.
+2. Approve the help library's words (`docs/help/`; after the seed they are edited on the Help assistant page).
+3. Add the edge function secret `ANTHROPIC_API_KEY` in Supabase (Edge Functions, Secrets), and set
+   `support_chat_ai_model` to an approved model (without it the chat works and every question goes to the team).
+4. Deploy `support-assistant`.
+5. Turn `support_chat_live` on (`NN-3`), with `self_signup_live`.
+
+#### 10.22.11 Decisions and defaults
+
+D-341 (the chat, the assistant, when the team is offered, critical, the wait), D-342 (the business panel), D-343 (all
+of Zella Voice, by topic, retrieval), D-344 (never another business, prompt injection), D-345 (abuse and threats) and
+D-346 (the admin dashboard controls knowledge and behavior). Defaults the owner may change: the assistant explains and
+doesn't change anything; one team member at a time; owners and support staff (`support.manage`) join; sign-up pages
+first, the CRM later; the 5 to 10 minute promise at all hours; closed chats kept a year.
+
+#### 10.22.12 The Help assistant page (D-346; database built, screens mock-ups only)
+
+| Part | Who | Functions |
+|---|---|---|
+| Knowledge: the articles by topic, status and search; New article | `support.manage` | `zella_admin_help_articles` |
+| One article: draft and published side by side, preview, Publish (with a confirm), Archive, versions and Restore | drafts and Restore `support.manage`; Publish and Archive a Zella Voice owner (`zella_platform_is_approver`), else `OWNER_ONLY` | `zella_admin_help_article_get`, `_save`, `_publish`, `_archive`, `_restore` |
+| Behavior: greeting, quick questions (up to 6), wait text, the critical rules per category, the abuse threshold (1 to 10), misses before the team (1 to 5), the model | `support.manage`; the model a Zella Voice owner, from `ai_model_choices` | `zella_admin_assistant_settings`, `_save` (a protected rule or the switch answers `PROTECTED`) |
+| Test: a question against published (or draft) knowledge, the answer and the articles used; one real AI call, labeled so | `support.manage` | not built (mock-up only) |
+
+An article refuses a card number or a key (`BAD_ARTICLE`). Every change is audited (`help_article.*`,
+`support_assistant.setting`). The mock-ups are `/dev/mockups/assist-knowledge`, `assist-editor`, `assist-behavior` and
+`assist-test` (`web/src/dev/KitHelpAssistant.jsx`); the page is built after the owner approves them.
+
 ## 11. Inbound calls and the AI receptionist
 
 ### 11.1 Call flow

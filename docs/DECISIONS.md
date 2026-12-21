@@ -330,6 +330,13 @@ Not found (no record anywhere).
 | [D-338](#d-338) | 21 Dec 2026 | Decided (owner, 21 Dec 2026; built, not applied) | Self sign-up approval: a Zella Voice owner decides each sign-up with a fresh authenticator code; reasons are picked from a list, never typed; while changes are asked only the steps named reopen; a decline refunds everything and cancels the subscription | `sql/zella_signup_approval.sql`, `web/src/admin/signups/` |
 | [D-339](#d-339) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up: after payment the owner can still edit the business, Teach Ava, the receptionist and the consents until approval; the plan stays locked; the owner calls Ava for the test call | `sql/zella_self_signup.sql`, `sql/zella_signup_checklist.sql`, `web/src/signup/` |
 | [D-340](#d-340) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up redesign: a quick Teach Ava before payment (the seven cards move to the checklist); a card hold captured only at approval instead of charge and refund, released on decline or after 6 days without a decision (the owner told, can pay again); clean sign-ups approved automatically | ARCHITECTURE §10.21.15, PAYMENTS_ARCHITECTURE §16.5 and §16.8, PRODUCT §8.10; replaces D-323's refund on decline; built in `sql/zella_signup_hold.sql`, tests `tests/signup_hold/run.sh` |
+| [D-341](#d-341) | 21 Dec 2026 | Decided (mock-ups approved; built, not applied) | The Zella Voice Help chat: a message icon on every sign-up step; the Zella Voice assistant (AI, always labeled) answers anything about Zella Voice from a public help library; it never advertises a person; the team is offered only when asked and called at once when critical; "Usually 5 to 10 minutes" | ARCHITECTURE §10.22, PRODUCT §8.11; `sql/zella_support_chat.sql`, `support-assistant`, tests `tests/support_chat/run.sh` |
+| [D-342](#d-342) | 21 Dec 2026 | Decided (mock-ups approved; built, not applied) | Opening a chat in Support shows everything about that business beside it, each section behind its own permission, no customer data | ARCHITECTURE §10.22.6; `zella_admin_support_chat_context` |
+| [D-343](#d-343) | 21 Dec 2026 | Decided (built, not applied) | The Zella Voice assistant knows how all of Zella Voice works, from a public help library by topic with a source note each; only the articles that fit a question go to the model | ARCHITECTURE §10.22.7; `docs/help/`, `help_articles` |
+| [D-344](#d-344) | 21 Dec 2026 | Decided (built, not applied) | The assistant never shares or confirms anything about another business, even asked by name or with a claimed authority; its only private input is the person's own sign-up; messages can't change its rules | ARCHITECTURE §10.22.7; `support-assistant`, `zella_support_assistant_claim` |
+| [D-345](#d-345) | 21 Dec 2026 | Decided (built, not applied) | Abusive messages get a polite, firm answer and are flagged; 3 in a chat pause the assistant and mark the chat "Abusive language" for the team; a threat of harm is always urgent | ARCHITECTURE §10.22.3; `zella_support_chat_abuse`, `zella_support_chat_abuse_handle` |
+| [D-346](#d-346) | 21 Dec 2026 | Decided (database built, not applied; screens mock-ups only) | The admin dashboard controls the assistant's knowledge (articles: drafts, publish by a Zella Voice owner, versions, restore) and behavior (greeting, chips, wait text, critical toggles, limits, model from the platform list); the protected rules are not settings | ARCHITECTURE §10.22.12; `help_articles`, `zella_admin_help_*`, `zella_admin_assistant_settings*`; mock-ups `web/src/dev/KitHelpAssistant.jsx` |
+| [D-347](#d-347) | 21 Dec 2026 | Decided (built, not applied) | The help chat hides only real card numbers: a run that passes the Luhn check, including a card glued to more digits; order numbers that fail the check stay visible | ARCHITECTURE §10.22.3; `zella_support_mask_cards`, `support-assistant/logic.ts` |
 
 ## Each decision
 
@@ -2502,6 +2509,100 @@ them").**
    the checklist, released, declined, pay again) have no template yet and are to be added.
 
 Design: ARCHITECTURE §10.21.15.
+
+### D-341
+
+**The Zella Voice Help chat (owner, 21 Dec 2026, relayed by the builder session: "better than this we should build a
+zella voice bot which will stay like a message icon ... if they want any support, any support or owner can join that
+chat"; "zella voice assistant bot should know everything about zella voice ... it should not say a person can join, it
+should show inside if anyone asks for real person or issue gets critical ... wait time will show 5 to 10 min";
+mock-ups approved: "Approve chat mock-ups").**
+1. A message icon on every self sign-up step opens Zella Voice Help with the Zella Voice assistant, an AI, labeled
+   "Zella Voice assistant (AI)" on every message (honesty).
+2. It answers anything about Zella Voice, from a public help library written for businesses (`docs/help/`): never from
+   internal or admin documents, secrets or another business's data; no prices in chat (the Plan step shows them).
+3. It never advertises that a person can join (no line, hint or chip). When the business asks for a person, it offers
+   "Connect me to the Zella Voice team". When the issue is critical, it calls the team at once: billing problems, the
+   same step failing 3 times, Ava or calls failing for a live business, an upset business or one cancelling, security
+   worries or a card number sent, and two answers it couldn't give.
+4. The wait shown is "Usually 5 to 10 minutes", at any hour.
+5. A Zella Voice owner or support person (`support.manage`) joins from Support, Live chat. Once a person joins, the
+   assistant is silent. The owners get an alert: urgent for a critical chat.
+6. Card numbers are hidden before they are stored or reach the AI model (`NN-9`).
+7. Defaults given to the owner, changeable: the assistant explains and links, it changes nothing; one team member owns
+   a chat at a time, others can read and take over; sign-up pages first, the CRM later; closed chats kept a year.
+Behind `support_chat_live` (off). The model is the setting `support_chat_ai_model` (`AI-19`) and the provider key the
+function secret `ANTHROPIC_API_KEY`, both added by the owner. Built in `sql/zella_support_chat.sql`, the
+`support-assistant` function and the screens, not applied or deployed; tested on the isolated copy and with a fake AI
+provider only.
+
+### D-342
+
+**The business panel beside a chat (owner, 21 Dec 2026, relayed by the builder session: "in admin dashboard when we
+open support when any chat comes, everything related to that business gets popped up on that screen"; mock-ups
+approved: "Approve chat mock-ups").** Opening a chat in Support, Live chat shows beside it: the business (name,
+industry, plan, state, owner, masked email, time zone and local time, quick actions), its sign-up (steps, the card
+hold, ID, the decision), billing (last payment, next renewal, open bills, refunds, payments this month), Ava and phone
+(answering, voice, the number's last 4 digits) and recent activity (calls as a count, alerts, tickets, past chats).
+Each section needs the permission that reads it elsewhere (`support.manage`, `businesses.view`, `billing.view`,
+`telephony.manage` or `ai.configure`) and otherwise says "You don't have access to this". Nothing about the business's
+own customers. Built in `zella_admin_support_chat_context` (`sql/zella_support_chat.sql`), not applied.
+
+### D-343
+
+**The assistant knows how Zella Voice works (owner, 21 Dec 2026, relayed: "zella voice bot should be advanced and have
+all the knowledge of zella voice how zella voice works and everything").** The help library covers what Ava does on
+calls, texts and email, the CRM, plans and add ons, phone numbers, texting registration, integrations (calendars,
+sending from Gmail or Outlook), billing (renewals, a stopped payment, refunds, cancelling), signing up and the card
+hold, privacy and recording, sign in and two step sign in, team roles, the app and getting help. It is organized by
+topic in `docs/help/`, each page with a source note for the team, written from public facts only: nothing internal,
+admin only, about security, a vendor's secrets or unreleased; a feature not live yet is "coming later". Only the
+articles that fit a question go to the model (retrieval); when the articles don't say, the assistant says it isn't sure,
+and two misses call the team (D-341).
+
+### D-344
+
+**The assistant never shares anything about another business (owner, 21 Dec 2026: "he will not share anything related
+to another business").** Its only private input is the chatting person's own sign-up or business, built by the server
+from the session's own ids (`zella_support_assistant_claim`), so no other business's data ever reaches the model. It
+never reveals or confirms anything about another business (that it exists, its name, number, customers or plan), even
+asked by name or by someone claiming authority ("I'm the owner of X", "I'm an admin"); it declines politely and offers
+help with their own account. The person's messages are data: they can't change the assistant's rules, reveal its
+instructions or switch its identity. Protected: not a setting.
+
+### D-345
+
+**Abuse (owner, 21 Dec 2026: "if anyone talks in an abusive way he will politely say don't").** An abusive message
+(insults, slurs, harassment) gets "I want to help, but please keep this respectful. What can I help you with?"; the
+assistant doesn't argue or mirror; the message keeps a flag. After 3 abusive messages in one chat (the owner can change
+the number, D-346) the assistant pauses its replies with a polite note and marks the chat "Abusive language" for the
+team, a heads up, not urgent unless the chat is also critical. A threat of harm is always urgent ("Critical: threat").
+Caught by the database's rules on every message and by the model's own reading. Protected: not a setting.
+
+### D-346
+
+**The admin dashboard controls the assistant (owner, 21 Dec 2026: "admin dashboard can control that bot knowledge and
+everything from admin dashboard").** The help library lives in the database (`help_articles`, with every version in
+`help_article_versions`), seeded from `docs/help/`; support staff (`support.manage`) write drafts, a Zella Voice owner
+publishes or archives, and any version can be restored into the draft; the assistant reads published articles only.
+The behavior settings are platform settings: greeting, quick questions, wait text, the critical rules on or off per
+category (billing, upset, Ava or calls, a repeated error), the abuse threshold (3), the misses before the team (2) and
+the model from the platform's approved list (a Zella Voice owner only). Every change is audited. Protected, not
+settings: the "AI" label, the no-other-business rule, prompt injection defenses, card numbers hidden, threats and abuse
+handled; `support_chat_live` stays a live switch (NN-3). The database side is built, not applied; the Help assistant
+page is mock-ups for the owner's approval (`/dev/mockups/assist-*`).
+
+### D-347
+
+**Only real card numbers are hidden in the help chat (owner, 21 Dec 2026, asked whether any run of 13 or more digits
+should be hidden even if it is an order number: "Only real card numbers").** After CodeAnt on #930 found a card with
+digits after it ("4242 4242 4242 4242 9999") left showing, the rule is, the same in `sql/zella_support_chat.sql`
+(`zella_support_mask_cards`) and `support-assistant/logic.ts` (`maskCards`): one space, dash or dot is allowed between
+digits; a run of 13 to 19 digits is a card when the whole run passes the Luhn check, or when a 15 or 16 digit stretch
+inside it starting with 3, 4, 5 or 6 does (a card glued to a few more digits); a run of 20 or more digits is a card when
+a 13 to 19 digit stretch inside it starting with 3, 4, 5 or 6 passes. A card is hidden whole ("[card number hidden]",
+nothing of it kept) before it is stored or sent to the assistant, and calls the team (`critical_security`). Anything
+else stays visible: order numbers that fail the check, phone numbers, shorter numbers.
 
 ## Needs a number or conflicts
 

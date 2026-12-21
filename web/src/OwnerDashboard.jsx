@@ -15,7 +15,8 @@ import AuditLogs from "./AuditLogs";
 import IndustriesPage from "./admin/industries/IndustriesPage";
 import UsersAccess from "./UsersAccess";
 import Onboarding from "./settings/panels/Onboarding";
-import SupportTickets from "./SupportTickets";
+import SupportPage from "./admin/supportChat/SupportPage";
+import ChatWaitingToast from "./admin/supportChat/ChatWaitingToast";
 import PlansOffersPage from "./admin/plansKit/PlansOffersPage.jsx";
 import OperationsPage from "./admin/opsKit/OperationsPage.jsx";
 import { opsLegacyTarget } from "./admin/opsKit/opsWords.js";
@@ -285,6 +286,7 @@ export default function OwnerDashboard({ onSignOut }) {
     navigate("/businesses", { replace: true, force: true });
   }, [path, clearListFilters, setListFilters]);
   const [supportReset, setSupportReset] = useState(0);
+  const [chatToOpen, setChatToOpen] = useState(null);   // the waiting toast's Join chat (D-341)
   const overviewLink = (label, href = pathFor(label), onClick = () => navigate(href)) =>
     allowed(navItem(label)) ? { href, onClick } : null;
   const overviewLinks = {
@@ -405,7 +407,7 @@ export default function OwnerDashboard({ onSignOut }) {
         onSetup={(id) => setWizard({ businessId: id })}
         after={onboardingAfter}
       />
-    ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
+    ) : label === "Support" ? <SupportPage onOpenBusiness={setDetailId} onOpenSignup={(id) => navigate(`/signups/${id}`)} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} openChat={chatToOpen} />
       : label === "Platform operations" ? <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
         : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
         : label === "New signups" ? <SignupsPage itemId={itemId} onOpenBusiness={setDetailId} />
@@ -528,6 +530,7 @@ export default function OwnerDashboard({ onSignOut }) {
               <kbd>⌘ K</kbd>
             </div>}
             {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
+            {can("support.manage") && <ChatWaitingToast onJoin={(id) => { setChatToOpen({ id, key: Date.now() }); goTo("Support"); }} onOpenList={() => { setChatToOpen({ list: true, key: Date.now() }); goTo("Support"); }} />}
             <button className="owner-icon-button" type="button" aria-label="Appearance and theme" title="Appearance and theme"
               onClick={() => navigate("/settings/account")}>
               <Icon name="palette" />
@@ -638,7 +641,7 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Users & access" ? (
             <UsersAccess me={me} />
           ) : activePage === "Support" ? (
-            <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} />
+            <SupportPage onOpenBusiness={setDetailId} onOpenSignup={(id) => navigate(`/signups/${id}`)} myEmail={email} statusReset={supportReset} openChat={chatToOpen} />
           ) : activePage === "Plans & subscriptions" || activePage === "Offers & promotions" ? (
             <PlansOffersPage key={activePage} onOpenBusiness={setDetailId} />
           ) : activePage === "Platform operations" ? (
