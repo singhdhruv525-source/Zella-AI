@@ -143,22 +143,15 @@ test("the shell's styles: 44 px targets, reduce motion, tokens only, a tinted ba
 });
 
 // ---------------------------------------------------------------- where the shell is used
-test("the price list: the plan in the header band in its tint, the picker a radio group in the actions, sections as tabs", () => {
-  const s = src("admin/PriceList.jsx");
-  assert.doesNotMatch(s, /sp-brail/);
-  assert.match(s, /<TopTabs tint=\{tierTint\(plan\)\}/);
-  assert.match(s, /actions=\{\[\{ key: "plan", node: picker \}, refresh\]\}/);
-  assert.match(s, /role="radiogroup" aria-label="Plan" onKeyDown=\{chipKeys\}/);
-  assert.match(s, /label: "Price list sections", idPrefix: "pr", current: section/);
-  assert.match(s, /role="tabpanel" aria-labelledby=\{`pr-tab-\$\{section\}`\}/);
-});
-
-test("plan detail: the same shell, back to all plans, four tabs, the panel labelled by its tab", () => {
-  const s = src("admin/PlansHome.jsx");
-  assert.doesNotMatch(s, /po-rail|po-rnav/);
-  assert.match(s, /back=\{\{ label: "All plans", onClick: onBack \}\}/);
-  assert.match(s, /idPrefix: "po", current: tab, onSelect: setTab/);
-  assert.match(s, /id="po-panel" role="tabpanel" aria-labelledby=\{`po-tab-\$\{tab\}`\}/);
+// The price list and the plan detail left this shell on 20 Dec 2026: the Plans and offers page is in the UI Kit (owner,
+// "One combined page"), the price list a tab of it with its sections as chips, every plan side by side; a plan's card
+// opens the price list (the separate plan detail is gone)
+test("the price list: a tab of the Plans and offers page, every plan side by side, its sections as chips", () => {
+  const s = src("admin/plansKit/PlansTabs.jsx");
+  assert.doesNotMatch(s, /TopTabs|sp-brail/);
+  assert.match(s, /const SECTIONS = PRICE_RAIL\.flatMap\(\(g\) => g\.sections\);/);
+  assert.match(s, /<Chips label="Part of the price list"/);
+  assert.match(s, /onClick=\{\(\) => onTab\("price"\)\} aria-label=\{`See \$\{c\.name\} in the price list`\}/);
 });
 
 test("Settings: the admin's categories as tabs and its pages as a second row; the business app keeps its tree", () => {

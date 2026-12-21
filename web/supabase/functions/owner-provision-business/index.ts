@@ -44,6 +44,7 @@ import { approverStatus, withApprover } from "./approvers.ts";
 import { liveSync, setupSave } from "./setup_saves.ts";
 import { loadAiTexting, saveAiTexting } from "./ai_texting.ts";
 import { accessRole, platformOwner } from "./owner_flag.ts";
+import { assigneeName, ticketCategory } from "./tickets.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -2264,7 +2265,8 @@ async function ticketsList(admin: SupabaseClient, fields: Json = {}) {
     // false before sql/zella_support_replies.sql: the page says conversations aren't available instead of "No replies yet"
     conversations: messages.available,
     businesses: businessesResult.data ?? [],
-    assignees: adminIds.map((id) => ({ id, email: emails[id] ?? id })),
+    // an email or plain words, never a user id on screen
+    assignees: adminIds.map((id) => ({ id, email: emails[id] ?? null, name: assigneeName(emails[id]) })),
   };
 }
 
@@ -2371,6 +2373,10 @@ async function ticketCreate(admin: SupabaseClient, fields: Json, userId: string)
   const businessId = requireId(fields.businessId);
   const subject = text(fields.subject, 200);
   if (!subject) throw new InputError("Enter a subject");
+  // a listed key only, refused with words before the database's check would (sql/zella_support_ticket_categories.sql)
+  const picked = ticketCategory(fields.category);
+  if ("refusal" in picked) throw new InputError(picked.refusal);
+  const category = picked.key;
   await getBusiness(admin, businessId);
 
   const { data, error } = await admin
@@ -2379,7 +2385,7 @@ async function ticketCreate(admin: SupabaseClient, fields: Json, userId: string)
       business_id: businessId,
       subject,
       description: text(fields.description, 5000) || null,
-      category: text(fields.category, 60) || null,
+      category,
       priority: oneOf(fields.priority, TICKET_PRIORITIES, "normal"),
       status: "open",
       created_by: userId,
@@ -2396,7 +2402,7 @@ async function ticketUpdate(admin: SupabaseClient, fields: Json, userId: string)
 
   const { data: ticket, error: ticketError } = await admin
     .from("support_tickets")
-    .select("id, business_id, status, priority, assigned_to, metadata")
+    .select("id, business_id, status, priority, category, assigned_to, metadata")
     .eq("id", ticketId)
     .maybeSingle();
   if (ticketError) throw ticketError;
@@ -2420,6 +2426,15 @@ async function ticketUpdate(admin: SupabaseClient, fields: Json, userId: string)
     if (priority !== ticket.priority) {
       update.priority = priority;
       changes.priority = { from: ticket.priority, to: priority };
+    }
+  }
+
+  if (fields.category !== undefined) {
+    const picked = ticketCategory(fields.category);
+    if ("refusal" in picked) throw new InputError(picked.refusal);
+    if (picked.key !== ticket.category) {
+      update.category = picked.key;
+      changes.category = { from: ticket.category, to: picked.key };
     }
   }
 
@@ -2480,8 +2495,8 @@ async function ticketUpdate(admin: SupabaseClient, fields: Json, userId: string)
     const { error: replyError } = await admin.rpc("zella_admin_ticket_reply", { p_ticket: ticketId, p_author: userId, p_body: reply });
     if (replyError) {
       const why = /zella_admin_ticket_reply|does not exist|PGRST202/i.test(replyError.message ?? "")
-        ? "Replies to the business need the latest database update (sql/zella_support_replies.sql)." : "The reply could not be sent. Try again.";
-      if (Object.keys(changes).length === 0) throw new InputError(why, /latest database update/.test(why) ? 503 : 500);
+        ? "Replies to the business aren't switched on yet. Ask the Zella Voice team to finish the support update." : "The reply could not be sent. Try again.";
+      if (Object.keys(changes).length === 0) throw new InputError(why, /switched on yet/.test(why) ? 503 : 500);
       console.error("Ticket reply failed after other changes were saved", replyError.message);
       return { ticketId, businessId: ticket.business_id, changes, replyFailed: why };
     }

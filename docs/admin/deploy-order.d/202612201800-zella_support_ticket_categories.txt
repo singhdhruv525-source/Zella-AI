@@ -1,0 +1,3 @@
+# Owner, 20 Dec 2026: support ticket categories are a fixed list, checked in the database. Ship the edge function
+# (owner-provision-business: ticket_create and ticket_update check the key) and the web release with it or before it.
+sql: sql/zella_support_ticket_categories.sql

@@ -15,7 +15,7 @@ import AuditLogs from "./AuditLogs";
 import IndustriesPage from "./admin/industries/IndustriesPage";
 import UsersAccess from "./UsersAccess";
 import SupportTickets from "./SupportTickets";
-import PlansPage from "./PlansPage";
+import PlansOffersPage from "./admin/plansKit/PlansOffersPage.jsx";
 import OperationsPage from "./admin/opsKit/OperationsPage.jsx";
 import { opsLegacyTarget } from "./admin/opsKit/opsWords.js";
 import SettingsPage from "./SettingsPage";
@@ -24,7 +24,6 @@ import { legacyTarget } from "./admin/aiPhone.js";
 import MessagingPage from "./admin/MessagingPage";
 import ProvidersPage from "./admin/ProvidersPage";
 import ModulesKit from "./admin/industries/ModulesKit";
-import OffersPage from "./OffersPage";
 import VerificationDesk from "./admin/VerificationDesk.jsx";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
@@ -628,10 +627,8 @@ export default function OwnerDashboard({ onSignOut }) {
             <UsersAccess />
           ) : activePage === "Support" ? (
             <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} />
-          ) : activePage === "Plans & subscriptions" ? (
-            <PlansPage onOpenBusiness={setDetailId} />
-          ) : activePage === "Offers & promotions" ? (
-            <OffersPage onOpenBusiness={setDetailId} />
+          ) : activePage === "Plans & subscriptions" || activePage === "Offers & promotions" ? (
+            <PlansOffersPage key={activePage} onOpenBusiness={setDetailId} />
           ) : activePage === "Platform operations" ? (
             <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
           ) : activePage === "AI and phone" ? (

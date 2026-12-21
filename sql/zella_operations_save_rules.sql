@@ -35,7 +35,7 @@ do $$ begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_replace_business_hours(uuid, jsonb)') is null then raise exception 'VERSION_MISMATCH: zella_replace_business_hours is missing'; end if;
   if to_regprocedure('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)') is null
-     or md5(pg_get_functiondef('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('e45c1bba3ccbbe1776b94e8d72c39a92', '27c43820ae802a81627f129366384b1c') then
+     or md5(pg_get_functiondef('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)'::regprocedure)) not in ('e45c1bba3ccbbe1776b94e8d72c39a92', '8190a660a6b95b4ec9f16a13afd08384') then
     raise exception 'VERSION_MISMATCH: zella_setup_save_operations is missing or not the version this file was written against';
   end if;
   if to_regprocedure('public.zella_service_problem(jsonb)') is not null
@@ -82,8 +82,10 @@ begin
   if jsonb_typeof(p_input -> 'hours') is distinct from 'array' or jsonb_typeof(p_input -> 'knowledge') is distinct from 'object' then raise exception 'INVALID_INPUT'; end if;
   -- the step's rules (zella_operations_save_rules): hours, services, the description and booking, before anything is written
   for r in select (h.e ->> 'weekday') wd, (h.e ->> 'opens') o, (h.e ->> 'closes') cl from jsonb_array_elements(p_input -> 'hours') h(e) loop
-    -- a missing time is bad input too, never an unknown that slips past the check (CodeAnt on #852)
-    if coalesce(r.wd, '') !~ '^[0-6]$' or coalesce(r.o, '') !~ '^\d{2}:\d{2}(:\d{2})?$' or coalesce(r.cl, '') !~ '^\d{2}:\d{2}(:\d{2})?$' then raise exception 'INVALID_INPUT'; end if;
+    -- a missing time, or one that isn't a time of day (99:99, 24:30), is bad input too: never an unknown that slips past
+    -- the check, nor a raw cast error (CodeAnt on #852)
+    if coalesce(r.wd, '') !~ '^[0-6]$' or coalesce(r.o, '') !~ '^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$'
+       or coalesce(r.cl, '') !~ '^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$' then raise exception 'INVALID_INPUT'; end if;
     if r.cl::time <= r.o::time then raise exception 'HOURS_CLOSE_BEFORE_OPEN' using detail = r.wd; end if;
   end loop;
   v_services := p_input #> '{knowledge,services}';
@@ -144,7 +146,7 @@ end $function$;
 
 -- each function is now exactly this file's (the save's grants are unchanged: CREATE OR REPLACE keeps them)
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '27c43820ae802a81627f129366384b1c'
+  if md5(pg_get_functiondef('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)'::regprocedure)) <> '8190a660a6b95b4ec9f16a13afd08384'
      or md5(pg_get_functiondef('public.zella_service_problem(jsonb)'::regprocedure)) <> '16d81728f51e71f70616b180fc72aee6' then
     raise exception 'VERSION_MISMATCH: the hours and services rules are not this file''s after applying it';
   end if;
