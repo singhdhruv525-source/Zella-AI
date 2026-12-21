@@ -6,7 +6,7 @@ import { supabase } from "../../supabase";
 import { useAsync } from "../SettingsKit";
 import { AccountSecurityPanel, MyProfilePanel, SignOutPanel } from "../PersonalPanels";
 import { AppearancePanel } from "../AppearancePanel";
-import { LinkRow, Loaded, SettingsCard, SettingsField } from "./SettingsParts.jsx";
+import { LinkRow, Loaded, SWITCH_TAP, SettingsCard, SettingsField } from "./SettingsParts.jsx";
 
 export default function AccountSection({ email, go, onSignOut }) {
   return (
@@ -36,7 +36,7 @@ function AlertEmails() {
     <SettingsCard title="Notifications" description="Platform alerts, for you only. Failed onboarding, payment failures, cancellations, provider outages, security findings and automation failures raise alerts.">
       <Loaded state={state} rows={1}>{(on) => (
         <SettingsField inline label="Email me platform alerts" description={error ? <span role="alert" className="tw:text-destructive">{error}</span> : on ? "You get the email digest." : "You don't get the email digest. Alerts still show in the bell."}>
-          <Switch aria-label="Email me platform alerts" checked={Boolean(on)} disabled={busy} onCheckedChange={async (v) => {
+          <Switch className={SWITCH_TAP} aria-label="Email me platform alerts" checked={Boolean(on)} disabled={busy} onCheckedChange={async (v) => {
             setBusy(true); setError("");
             const { error: e } = await supabase.rpc("zella_my_admin_alert_email", { p_enabled: v });
             setBusy(false);

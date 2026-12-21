@@ -17,6 +17,8 @@ import { Icon } from "@/Icon";
 import { SECTIONS, sectionPath } from "./settingsNav.js";
 
 export const TAP = "tw:min-h-[var(--zella-tap-min)]";
+// a switch is smaller than a tap: an invisible layer around it makes its touch area 44px (UX-17), as the wizard's are
+export const SWITCH_TAP = "tw:relative tw:after:absolute tw:after:top-1/2 tw:after:left-1/2 tw:after:min-h-[var(--zella-tap-min)] tw:after:min-w-[var(--zella-tap-min)] tw:after:-translate-x-1/2 tw:after:-translate-y-1/2 tw:after:content-['']";
 
 // The side menu. On phones it is one row that scrolls sideways; the active item is scrolled into view.
 export function SettingsNav({ active, go }) {

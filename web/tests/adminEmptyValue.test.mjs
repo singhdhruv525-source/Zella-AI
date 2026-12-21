@@ -48,6 +48,8 @@ const ALLOWED = [
   ["admin/ContactLookup.jsx", 'words(result.last_blocked.reason)}` : ""}` : "None"],', "no message was ever blocked: a real state"],
   ["admin/aiphone/CallsView.jsx", '.length}` : "None"', "no tool calls: a count of zero (its note says so)"],
   ["admin/OffersDesk.jsx", "<span>Taken off charges</span><b>None</b>", "nothing is taken off charges yet: a real zero (its note says why)"],
+  ["admin/plansKit/BillingRules.jsx", '`${p.minimum_billable_seconds} seconds` : "None"', "no minimum per call: a real zero"],
+  ["admin/plansKit/BillingRules.jsx", '`Shorter than ${p.ignore_under_seconds} seconds` : "None"', "no calls left uncounted: a real zero"],
   ["admin/planDiscount.js", 'if (!Number.isSafeInteger(bp) || bp < 0) return "Not set";', "a discount's words, also used in sentences and the wizard (bpText)"],
   ["admin/planDiscount.js", 'if (bp === 0) return "None";', "a zero discount"],
   ["admin/priceList.js", 'if (v === 0) return "None";', "an allowance of zero"],

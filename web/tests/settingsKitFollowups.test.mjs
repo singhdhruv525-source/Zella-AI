@@ -39,3 +39,11 @@ test("each opened draft gets its own editor (keyed), so Save sends the draft on 
   assert.match(legal, /setEdit\(\{ seq: \+\+opened\.current, zone, id: x\.id,/);
   assert.match(legal, /<LegalEditor key=\{edit\.seq\} edit=\{edit\}/);
 });
+
+// CodeAnt on #883 (21 Dec, round 3): the alert emails switch is small, so its touch area is grown to the 44px tap
+// size around it, as the wizard's switches are (UX-17)
+test("the alert emails switch has a 44px touch area", () => {
+  const parts = src("settings/kit/SettingsParts.jsx");
+  assert.match(parts, /export const SWITCH_TAP = "tw:relative tw:after:absolute tw:after:top-1\/2 tw:after:left-1\/2 tw:after:min-h-\[var\(--zella-tap-min\)\] tw:after:min-w-\[var\(--zella-tap-min\)\] tw:after:-translate-x-1\/2 tw:after:-translate-y-1\/2 tw:after:content-\[''\]";/);
+  assert.match(src("settings/kit/AccountSection.jsx"), /<Switch className=\{SWITCH_TAP\} aria-label="Email me platform alerts"/);
+});
