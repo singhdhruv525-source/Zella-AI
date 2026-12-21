@@ -3,7 +3,7 @@
 // with legal_list; drafts saved with legal_save and moved with legal_transition (legal.manage, checked again by the
 // server; publishing asks the admin to confirm the text was reviewed and to type PUBLISH). Businesses accept a version
 // themselves; nobody is ever marked as having accepted anything.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -105,9 +105,12 @@ function Steps({ at }) {
 function LegalEditor({ edit, onClose, onSaved }) {
   const form = useForm(edit);
   const v = form.values;
+  // it opens above the documents, away from the button that opened it: focus moves to its heading, in view
+  const heading = useRef(null);
+  useEffect(() => { heading.current?.focus(); heading.current?.scrollIntoView?.({ block: "start" }); }, [edit]);
   return (
     <Card>
-      <CardHeader><CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{edit.id ? "Edit draft" : "New draft"}</h2></CardTitle></CardHeader>
+      <CardHeader><CardTitle><h2 ref={heading} tabIndex={-1} className="tw:m-0 tw:text-base tw:font-semibold">{edit.id ? "Edit draft" : "New draft"}</h2></CardTitle></CardHeader>
       <CardContent className="tw:grid tw:gap-4 tw:sm:grid-cols-2">
         <div className="tw:grid tw:gap-2"><Label htmlFor="lg-kind">Document</Label>
           <NativeSelect id="lg-kind" className={TAP} value={v.kind} disabled={Boolean(edit.id)} onChange={(e) => form.setValues({ ...v, kind: e.target.value, title: LEGAL_LABELS[e.target.value] })}>

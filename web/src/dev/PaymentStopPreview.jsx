@@ -1,5 +1,5 @@
 // Development only: the failed payment stop banner (R12e) and the receptionist card while stopped, as the CRM draws
-// them, with made up answers, for screenshots (?role=owner|admin|staff, &state=paused|stale|unknown). Nothing is read.
+// them, with made up answers, for screenshots (?role=owner|admin|staff, &state=paused|stale|unknown|renewal). Nothing is read.
 import "../BusinessApp.css";
 import { PaymentStopBanner } from "../PaymentStopBanner";
 import { ReceptionistCard } from "../navigation/Sidebar";
@@ -9,6 +9,7 @@ const STATES = {
   paused: { paused: true, since: "2026-12-18T15:00:00Z" },
   stale: { paused: true, since: "2026-12-18T15:00:00Z", stale: true },
   unknown: { paused: false, since: null, unknown: true },
+  renewal: { paused: true, since: "2026-12-18T15:00:00Z", reason: "renewal_unpaid" },
 };
 export default function PaymentStopPreview() {
   const q = new URLSearchParams(window.location.search);

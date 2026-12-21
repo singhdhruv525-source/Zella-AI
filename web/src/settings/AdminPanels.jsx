@@ -3,7 +3,7 @@ import { navigate } from "../router";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { switchHint } from "../copy/liveSwitches";
 import N8nStatus from "./panels/N8nStatus";
-import { GO_LIVE_PATH } from "../admin/GoLiveChecklist";
+import { GO_LIVE_PATH } from "../admin/opsKit/opsWords.js";
 import { providerPath } from "../admin/providers.js";
 import { Banner, Card, Facts, LinkRows, LoadState, Needs, Pill, Table, useAsync, when, words } from "./SettingsKit";
 
@@ -52,7 +52,7 @@ export function EmailConfig() {
 // switches. Here it is a link; the scheduled jobs table stays where the page doesn't list the jobs already.
 function GoLiveLink() {
   return (
-    <Card title="Go live checklist" sub="Secrets, settings, scheduled jobs and live switches are in one list on Platform operations.">
+    <Card title="Go live checklist" sub="Secrets, settings, scheduled jobs and live switches are in one list on Operations, Go live.">
       <button type="button" className="zs-link" onClick={() => navigate(GO_LIVE_PATH)}>Open the go live checklist</button>
     </Card>
   );

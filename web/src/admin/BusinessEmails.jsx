@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { EMAILS, GROUPS, renderEmail } from "../emails/businessEmails";
+import { EMAILS, GROUPS, emailType, renderEmail } from "../emails/businessEmails";
 import { DataTable, ErrorNote, Facts, Filters, PAGE, Pager, Panel, Pill, Search, Select, friendlyError, rpc, useLoad, useOptions, useToast, when } from "./adminOps";
 import { ReasonConfirm } from "../ui/ConfirmPopup";
 import { Popup } from "../ui/Popup";
@@ -24,7 +24,7 @@ export default function BusinessEmails({ onOpenBusiness }) {
 
   const list = useMemo(() => {
     const words = q.trim().toLowerCase();
-    return EMAILS.filter((x) => (!group || x.group === group) && (!kind || (kind === "mandatory") === x.mandatory)
+    return EMAILS.filter((x) => (!group || x.group === group) && (!kind || kind === (x.retired ? "retired" : x.mandatory ? "mandatory" : "optional"))
       && (!words || `${x.code} ${x.name} ${x.when}`.toLowerCase().includes(words)));
   }, [q, group, kind]);
   const current = list.find((x) => x.code === code) ?? list[0];
@@ -36,7 +36,7 @@ export default function BusinessEmails({ onOpenBusiness }) {
         <Filters>
           <Search value={q} onChange={onSearch} placeholder="Code, name or when" />
           <Select label="Group" value={group} onChange={setGroup} options={GROUPS} />
-          <Select label="Type" value={kind} onChange={setKind} options={[["mandatory", "Always sent"], ["optional", "Can be switched off"]]} />
+          <Select label="Type" value={kind} onChange={setKind} options={[["mandatory", "Always sent"], ["optional", "Can be switched off"], ["retired", "Retired, never sent"]]} />
         </Filters>
         {!list.length ? <p className="op-muted">No emails match.</p> : (
           <div className="be-layout">
@@ -61,7 +61,7 @@ export default function BusinessEmails({ onOpenBusiness }) {
                 <div><dt>Subject</dt><dd>{shown.subject}</dd></div>
                 <div><dt>Preview line</dt><dd>{shown.preheader}</dd></div>
                 <div><dt>Sent when</dt><dd>{current.when}</dd></div>
-                <div><dt>Type</dt><dd>{current.mandatory ? <Pill tone="info">Always sent</Pill> : <Pill>Can be switched off</Pill>}</dd></div>
+                <div><dt>Type</dt><dd>{current.mandatory && !current.retired ? <Pill tone="info">{emailType(current)}</Pill> : <Pill>{emailType(current)}</Pill>}</dd></div>
               </dl>
               <div className="be-views" role="group" aria-label="Preview size">
                 {[["desktop", "Desktop"], ["mobile", "Phone"], ["text", "Plain text"]].map(([k, l]) => (
@@ -142,7 +142,7 @@ function EmailDrawer({ id, onClose, onChanged, onOpenBusiness }) {
           <Facts rows={[
             ["Business", e.business_name], ["To", [e.to_email, ...(e.cc ?? [])].join(", ")], ["Status", statusPill(e.status)],
             ["Tries", e.attempts], ["Problem", e.last_error], ["Queued", when(e.created_at)], e.sent_at && ["Sent", when(e.sent_at)],
-            ["Type", e.mandatory ? "Always sent" : "Can be switched off"],
+            ["Type", emailType({ mandatory: e.mandatory, retired: EMAILS.find((x) => x.code === e.code)?.retired })],
           ]} />
           <div className="ic-actions">
             {onOpenBusiness && <button type="button" className="owner-secondary-button" onClick={() => { onClose(); onOpenBusiness(e.business_id); }}>Open business</button>}

@@ -19,3 +19,13 @@ test("the request kinds are labelled as counting every request, apart from Open 
   const data = src("settings/kit/DataSection.jsx");
   assert.match(data, /label=\{`\$\{words\(k\)\}, every request kept`\}/);
 });
+
+// CodeAnt on #883 (21 Dec): the draft editor opens above the documents, away from the card's Edit or Start a draft
+// button, so it takes focus on its heading (and scrolls to it) when it opens
+test("the legal draft editor takes focus on its heading when it opens", () => {
+  const legal = src("settings/kit/LegalSection.jsx");
+  const editor = legal.slice(legal.indexOf("function LegalEditor("));
+  assert.match(editor, /const heading = useRef\(null\);/);
+  assert.match(editor, /useEffect\(\(\) => \{ heading\.current\?\.focus\(\); heading\.current\?\.scrollIntoView\?\.\(\{ block: "start" \}\); \}, \[edit\]\);/);
+  assert.match(editor, /<h2 ref=\{heading\} tabIndex=\{-1\}/);
+});
