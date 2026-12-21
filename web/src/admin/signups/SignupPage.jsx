@@ -26,7 +26,7 @@ import { usTime } from "../../signup/signupModel";
 import { ChatThread } from "../supportChat/LiveChat.jsx";
 import { addonCodesOf, changedElsewhere, chatChip, draftChips, draftRefusal } from "./drafts.js";
 import { codeOf, holdLine, money, planWords, signupRefusal } from "./signups.js";
-import { SIGNUP_TABS, beforeSubmit, bucketOf, holdWords, signupHeader, signupPath, signupTabOf, staleProblem, stepsForTab, whereWords } from "./signupsList.js";
+import { SIGNUP_TABS, beforeSubmit, bucketOf, holdWords, signupHeader, signupPath, signupTabOf, reviewAfterRead, staleProblem, stepsForTab, whereWords } from "./signupsList.js";
 import { draftContact, getDraft, removeDraft, saveDraftStep, sendFinishLink } from "./draftsApi.js";
 import { getSignup } from "./signupsApi.js";
 import { DecisionButtons, DecisionPanels, ReviewMain, ReviewSide, useDecision } from "./SignupReview.jsx";
@@ -99,6 +99,7 @@ export function SignupPage({ id, tab, onOpenBusiness, onCrumb }) {
   const [removeError, setRemoveError] = useState("");
   const side = useRef(null);
   const request = useRef(0);
+  const shown = useRef(null);   // the review on screen, kept when a refresh fails
 
   const load = useCallback(async () => {
     const mine = ++request.current;
@@ -106,9 +107,12 @@ export function SignupPage({ id, tab, onOpenBusiness, onCrumb }) {
     if (mine !== request.current) return;   // an older read that answered late
     if (a.status === "fulfilled") { setDraft(a.value); setDraftError(null); } else { setDraftError(a.reason); }
     // the review exists only once the signup was sent for review: NOT_FOUND before that is not an error
-    if (b.status === "fulfilled") { setReview(b.value); setReviewError(null); } else { setReview(null); setReviewError(codeOf(b.reason) === "NOT_FOUND" ? null : b.reason); }
+    // a failed refresh keeps the review on screen and flags it (PR 935, 5006910420)
+    const r = reviewAfterRead(shown.current, b);
+    setReview(r.review); setReviewError(r.error);
     setLoaded(true);
   }, [id]);
+  useEffect(() => { shown.current = review; }, [review]);
   useEffect(() => { load(); }, [load]);
   const d = useDecision({ id, data: review, reload: load });
 

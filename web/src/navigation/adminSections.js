@@ -6,7 +6,7 @@
 export const ADMIN_SECTIONS = [
   { key: "Overview", icon: "space_dashboard", group: null, pages: ["Overview"] },
   // Signups is part of Businesses (owner, 21 Dec 2026, D-348): its pages are sub items in the sidebar, not a row of links
-  { key: "Businesses", icon: "storefront", group: "Businesses", pages: ["Businesses", "Signups", "Verification"], subNav: { Businesses: "All businesses" } },
+  { key: "Businesses", icon: "storefront", group: "Businesses", pages: ["Businesses", "Signups", "Verification"], subNav: { Businesses: "All businesses" }, subIcons: { Businesses: "list_alt", Signups: "person_add", Verification: "verified_user" } },
   { key: "Industries", icon: "category", group: "Configuration", pages: ["Industry configuration", "Modules & features"] },
   // one screen with its own tabs (owner, 20 Dec 2026): /plans and /offers both open it, so no row of links on top
   { key: "Plans and offers", icon: "credit_card", group: "Configuration", pages: ["Plans & subscriptions", "Offers & promotions"], oneScreen: true },
@@ -49,7 +49,8 @@ export function sectionLinks(page, allowed) {
 // each with its label there; [] for the others. The admin's permissions still pick which ones show (visibleSections).
 export function subNavOf(section) {
   if (!section?.subNav) return [];
-  return section.pages.map((page) => ({ page, label: section.subNav[page] ?? page }));
+  // icon: shown in the narrow icon rail, where there is no room for the words (PR 935, 5006907828)
+  return section.pages.map((page) => ({ page, label: section.subNav[page] ?? page, icon: section.subIcons?.[page] ?? section.icon }));
 }
 
 // The admin header's breadcrumb after "Platform" (owner, 21 Dec 2026): a page shown as a sub item under its section

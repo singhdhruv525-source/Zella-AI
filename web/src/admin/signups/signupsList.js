@@ -6,7 +6,7 @@
 // zella_admin_signup_get); these only say them in words. Pure: web/tests/signupsUnderBusiness.test.mjs.
 import { usTime } from "../../signup/signupModel.js";
 import { stepWords } from "./drafts.js";
-import { planWords } from "./signups.js";
+import { codeOf, planWords } from "./signups.js";
 
 // the status tabs: the server's buckets (zella_signup_bucket), in the mock-up's order
 export const STATUS_TABS = Object.freeze([
@@ -179,6 +179,15 @@ export function beforeSubmit(steps) {
 export function staleProblem({ draft, draftError, review, reviewError }) {
   const failed = (draft && draftError) || (review && reviewError);
   return failed ? "We couldn't refresh this signup. What you see may be out of date." : null;
+}
+
+// PR 935, thread 5006910420: one read of a signup's review (a Promise.allSettled result). A good read replaces it;
+// NOT_FOUND means it was never sent for review (no review, no error); any other failure keeps the review already on
+// screen, with the error, so its panels stay and staleProblem shows "Not up to date".
+export function reviewAfterRead(prev, result) {
+  if (result?.status === "fulfilled") return { review: result.value, error: null };
+  if (codeOf(result?.reason) === "NOT_FOUND") return { review: null, error: null };
+  return { review: prev ?? null, error: result?.reason ?? new Error("READ_FAILED") };
 }
 
 // PR 935, thread 5006758393: an answer is shown only for the tab, search and page it was asked for, so switching the

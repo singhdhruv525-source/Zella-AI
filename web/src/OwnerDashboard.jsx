@@ -371,15 +371,19 @@ export default function OwnerDashboard({ onSignOut }) {
                   {subs.map((x) => {
                     const here = x.page === activePage || (x.page === "Businesses" && Boolean(detailId));
                     const n = x.page === "Signups" ? signupsWaiting : 0;
+                    // its own name, so the icon alone in the narrow rail is still named (PR 935, 5006907828)
+                    const subLabel = n > 0 ? `${x.label}, ${n} waiting for review` : x.label;
                     return (
                       <a key={x.page} href={pathFor(x.page)} className={`owner-nav-subitem ${here ? "active" : ""}`} aria-current={here ? "page" : undefined}
+                        aria-label={subLabel} title={x.label}
                         onClick={(event) => {
                           if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                           event.preventDefault();
                           onPick(x.page);
                         }}>
-                        <span>{x.label}</span>
-                        {n > 0 ? <span className="owner-nav-count" aria-label={`${n} waiting for review`}>{n}</span> : null}
+                        <span className="owner-nav-subicon" aria-hidden="true"><Icon name={x.icon} /></span>
+                        <span className="owner-nav-subtext">{x.label}</span>
+                        {n > 0 ? <span className="owner-nav-count" aria-hidden="true">{n}</span> : null}
                       </a>
                     );
                   })}

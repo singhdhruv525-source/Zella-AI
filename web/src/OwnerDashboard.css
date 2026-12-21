@@ -178,10 +178,42 @@
   text-align: center;
 }
 
-/* the icon rail (narrow sidebar) has no room for sub items; the section's link opens its first page */
+/* the sub item's icon shows only in the narrow icon rail */
+.owner-nav-subicon { display: none; }
+
+/* the icon rail (601 to 900px) has no room for the words: each sub item stays as its own icon link, named by its
+   aria-label and title, so Signups and Verification are reachable on a tablet (PR 935, 5006907828); the phone's side
+   panel keeps the words */
 @media (max-width: 900px) {
-  .owner-nav-sub { display: none; }
-  .pn-panel .owner-nav-sub { display: flex; }
+  .owner-nav-sub {
+    gap: 2px;
+    margin: 2px 0 6px;
+    padding: 0;
+    border-left: 0;
+    align-items: center;
+  }
+  .owner-nav-subitem {
+    position: relative;
+    justify-content: center;
+    width: var(--zella-tap-min);
+    padding: 8px 0;
+  }
+  .owner-nav-subicon { display: inline-flex; font-size: 17px; }
+  .owner-nav-subtext { display: none; }
+  .owner-nav-subitem .owner-nav-count {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    min-width: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 16px;
+  }
+  .pn-panel .owner-nav-sub { align-items: stretch; margin: 2px 0 4px 22px; padding-left: 10px; border-left: 1px solid var(--zella-border); }
+  .pn-panel .owner-nav-subitem { position: static; justify-content: space-between; width: auto; padding: 8px 10px; }
+  .pn-panel .owner-nav-subicon { display: none; }
+  .pn-panel .owner-nav-subtext { display: inline; }
+  .pn-panel .owner-nav-subitem .owner-nav-count { position: static; font-size: 12px; line-height: 20px; min-width: 20px; padding: 0 6px; }
 }
 
 .owner-nav-icon {
