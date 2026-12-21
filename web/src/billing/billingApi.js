@@ -53,6 +53,12 @@ export const realBillingApi = {
     consent_hash: await consentHash(autopayConsentText(on)) })).autopay,
   autopayChangeWithConsent: async (businessId, { on, key }) => (await billing("autopay_set", { business_id: businessId, on, idempotency_key: key, consent: true,
     consent_hash: await consentHash(autopayConsentText(on)) })).autopay,
+  // The Renew plan page (D-217, D-218; owner only, every rule in the database): what is open and offered, starting the
+  // payment (codes only; the server prices the plan and each add-on and rebuilds the "I agree" words), and its status
+  renewalCheckout: async (businessId) => (await billing("renewal_checkout", { business_id: businessId })).checkout,
+  renewalStart: (businessId, { tier, interval, addons = [], key, consentHash }) => billing("renewal_checkout_start", { business_id: businessId, tier, interval,
+    addons, idempotency_key: key, consent: true, consent_hash: consentHash }),
+  renewalStatus: async (businessId, checkoutId) => (await billing("renewal_checkout_status", { business_id: businessId, checkout_id: checkoutId })).renewal,
   // Stripe's real card fields and billing address come from stripeEmbedded.js (mountCardFields); the stand in brings its own
 };
 
