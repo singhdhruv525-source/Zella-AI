@@ -152,9 +152,9 @@ export function SignupReview({ status, refresh, go, catalog }) {
   const addonNames = plan ? planAddons(plan).priced.filter((a) => (app.plan?.addons ?? []).includes(a.code)).map((a) => a.name) : [];
   const address = [b.address_line_1, b.city, [b.state, b.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const sections = [
-    ["Your business", "business", [["Name", b.name], ["Industry", industry], ["Address", address], ["Time zone", b.timezone ? zoneLabel(b.timezone) : null], ["Website", b.website], ["Phone", b.phone]]],
+    ["Your business", "business", [["Name", b.name], ["Industry", industry], ["Address", address], ["Time zone", b.timezone ? zoneLabel(b.timezone) : null], ["Website", b.website], ["Phone", b.phone], ["Locations", app.locations === "several" ? "Several locations" : "One location"]]],
     ["What Ava knows", "teach", TEACH.map((s) => [s.title, teachSummary(s, app.teach?.[s.key]?.content)])],
-    ["How Ava sounds", "voice", [["Voice", voice], ["Languages", langs]]],
+    ["How Ava sounds", "voice", [["Her name", app.voice?.receptionist_name], ["Voice", voice], ["Languages", langs], ["Greeting", app.voice?.greeting ? `"${app.voice.greeting}"` : null]]],
     ["Plan and add-ons", "plan", [["Plan", plan ? `${plan.name}, ${app.plan?.interval === "yearly" ? "yearly" : "monthly"}` : null], ["Add-ons", addonNames.join(", ") || "None"]]],
   ];
   const [busy, setBusy] = useState(false);

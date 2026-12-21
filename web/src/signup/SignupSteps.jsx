@@ -5,13 +5,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { VoiceSelect } from "../settings/VoiceSelect";
 import { legalCurrent, saveBusiness, saveConsent, saveVoice } from "./signupApi";
-import { LANGUAGE_CHOICES, STATES, TIME_ZONES, cleanWebsite, errorCode, languageList, languageValue, nameFromWebsite, sha256Hex, signupError, zoneForState, zoneLabel } from "./signupModel";
+import { GREETING_MAX, LANGUAGE_CHOICES, NAME_MAX, STATES, defaultGreeting, TIME_ZONES, cleanWebsite, errorCode, languageList, languageValue, nameFromWebsite, sha256Hex, signupError, zoneForState, zoneLabel } from "./signupModel";
 import { SignupFrame, TalkLink } from "./SignupFrame";
 
 /* ---------------- 2. How Ava handles your calls ---------------- */
@@ -104,7 +106,7 @@ export function SignupBusiness({ status, refresh, go, catalog }) {
   const [f, setF] = useState(() => ({
     website: saved?.website ?? "", name: saved?.name ?? "", industry_id: saved?.industry_id ?? "", phone: saved?.phone ?? "",
     address_line_1: saved?.address_line_1 ?? "", city: saved?.city ?? "", state: saved?.state ?? "", postal_code: saved?.postal_code ?? "",
-    timezone: saved?.timezone ?? "",
+    timezone: saved?.timezone ?? "", locations: status?.application?.locations ?? "one",
   }));
   const [key] = useState(() => globalThis.crypto.randomUUID());
   const [busy, setBusy] = useState(false);
@@ -177,6 +179,20 @@ export function SignupBusiness({ status, refresh, go, catalog }) {
           </NativeSelect>
           <FieldDescription>{zone ? `${zoneLabel(zone)}, from your address. Change it if it's wrong.` : "We fill this in from your state."}</FieldDescription>
         </Field>
+        <Field>
+          <FieldLabel id="biz-loc-label">Locations</FieldLabel>
+          <RadioGroup value={f.locations} onValueChange={(v) => setF((x) => ({ ...x, locations: v }))} aria-labelledby="biz-loc-label" className="tw:grid tw:gap-3 tw:sm:grid-cols-2">
+            {[["one", "One location", "Everything runs from one place."], ["several", "Several locations", "Each location gets its own number and hours."]].map(([v, t, d]) => (
+              <label key={v} htmlFor={`loc-${v}`} className={`tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:bg-card tw:p-4 ${f.locations === v ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-border"}`}>
+                <span className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-1">
+                  <span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-semibold">{t}{v === "several" ? <StatusBadge tone="info">Included in Apex</StatusBadge> : null}</span>
+                  <span className="tw:text-sm tw:text-muted-foreground">{d}</span>
+                </span>
+                <RadioGroupItem id={`loc-${v}`} value={v} className="tw:mt-1" />
+              </label>
+            ))}
+          </RadioGroup>
+        </Field>
       </FieldGroup>
     </SignupFrame>
   );
@@ -205,17 +221,25 @@ export function SignupVoice({ status, refresh, go, catalog }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const name = status?.application?.business?.name ?? "your business";
+  const [ava, setAva] = useState(saved?.receptionist_name ?? "Ava");
+  const [greeting, setGreeting] = useState(saved?.greeting ?? "");
+  const shownGreeting = greeting || defaultGreeting(status?.application?.business?.name, ava);
   const save = async () => {
     setError(""); setBusy(true);
-    try { await saveVoice(voice, languageList(lang)); await refresh(); go("plan"); }
+    try { await saveVoice(voice, languageList(lang), ava.trim(), shownGreeting.trim()); await refresh(); go("plan"); }
     catch (e) { setError(signupError(e)); }
     finally { setBusy(false); }
   };
   const labelId = "su-voice-label";
   return (
     <SignupFrame step="voice" title="Give Ava a voice" lead="Pick the one that sounds like your front desk." onBack={() => go("teach")} onNext={save} busy={busy} error={error}
-      hint={!catalog ? "Loading…" : !voice ? "Choose a voice to continue." : undefined} saved={saved ? "saved" : undefined}>
+      hint={!catalog ? "Loading…" : !voice ? "Choose a voice to continue." : !ava.trim() ? "Give your receptionist a name to continue." : undefined} saved={saved ? "saved" : undefined}>
       <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="su-ava">Her name</FieldLabel>
+          <Input id="su-ava" value={ava} maxLength={NAME_MAX} onChange={(e) => setAva(e.target.value)} className="tw:h-11" />
+          <FieldDescription>What she calls herself on the phone.</FieldDescription>
+        </Field>
         <Field>
           <FieldLabel htmlFor="su-lang">Languages</FieldLabel>
           <NativeSelect id="su-lang" value={lang} onChange={(e) => setLang(e.target.value)} className="tw:w-full">
@@ -234,10 +258,11 @@ export function SignupVoice({ status, refresh, go, catalog }) {
           ) : <div className="tw:flex tw:justify-center tw:p-6" role="status" aria-label="Loading voices"><Spinner /></div>}
           <FieldDescription>Press play to hear a sample. Voices in your languages come first. You can change it later in Settings.</FieldDescription>
         </Field>
-        <div className="tw:rounded-[var(--zella-radius-lg)] tw:bg-[var(--zella-subtle)] tw:p-4 tw:text-sm">
-          <span className="tw:block tw:font-semibold">How Ava will answer</span>
-          <span className="tw:text-muted-foreground">"Thanks for calling {name}, this is Ava. How can I help you today?" You can change her name and greeting in Settings once you're live.</span>
-        </div>
+        <Field>
+          <FieldLabel htmlFor="su-greet">How she answers</FieldLabel>
+          <Textarea id="su-greet" rows={2} maxLength={GREETING_MAX} value={shownGreeting} onChange={(e) => setGreeting(e.target.value)} />
+          <FieldDescription>{shownGreeting.length}/{GREETING_MAX}. You can change it any time in Settings.</FieldDescription>
+        </Field>
       </FieldGroup>
     </SignupFrame>
   );

@@ -174,3 +174,20 @@ test("voice preview: the sixth custom preview is refused in words; the menu is o
   assert.match(src("settings/VoicePreviewMenu.jsx"), /DropdownMenuRadioGroup/);
   assert.match(src("settings/VoicePreviewMenu.jsx"), /Playing your own words is available soon/);
 });
+
+test("the receptionist's name and greeting, and the locations choice, are saved (not preview only)", async () => {
+  const { defaultGreeting, NAME_MAX, GREETING_MAX } = await import("../src/signup/signupModel.js");
+  assert.equal(defaultGreeting("Example Pipe Pros", "Rosa"), "Thanks for calling Example Pipe Pros, this is Rosa. How can I help you today?");
+  assert.equal(NAME_MAX, 40); assert.equal(GREETING_MAX, 300);
+  assert.match(src("signup/signupApi.js"), /p_name: name, p_greeting: greeting/);
+  const steps = src("signup/SignupSteps.jsx");
+  assert.match(steps, /saveVoice\(voice, languageList\(lang\), ava\.trim\(\), shownGreeting\.trim\(\)\)/);
+  assert.match(steps, /locations: status\?\.application\?\.locations \?\? "one"/);
+  assert.match(steps, /saveBusiness\(\{ \.\.\.f, website: site, timezone: zone \}, key\)/);   // f carries locations
+  assert.match(signupError("RECEPTIONIST_NAME_REQUIRED"), /name/);
+  assert.match(signupError("BAD_LOCATIONS"), /one location or several/);
+  const sql = readFileSync(new URL("../../sql/zella_self_signup.sql", import.meta.url), "utf8");
+  assert.match(sql, /zella_signup_voice_save\(p_voice_id text, p_languages text\[\], p_name text, p_greeting text\)/);
+  assert.match(sql, /'receptionist_name', v_name, 'greeting', v_greeting/);
+  assert.match(sql, /'\{locations\}'/);
+});

@@ -2364,8 +2364,8 @@ flowchart LR
    sign-up hear samples, and the voice cards offer a preview line menu (Answering calls, Customer service, Booking,
    Sales, Emergency, After hours, "Write your own", 5 custom previews a day). Not in this part: reading the website (only
    for live businesses today, so Teach Ava says so and the owner types), "Try it" (it needs a live receptionist, so it
-   opens after approval; no answer is ever made up), and saving the receptionist's name and greeting (the step shows the
-   greeting Ava will use; both change in Settings once live).
+   opens after approval; no answer is ever made up). The receptionist's name (1 to 40 characters) and greeting (up to 300), and the locations
+   choice (one or several), are saved in the application's draft (`zella_signup_voice_save`, `zella_signup_business_save`).
 3. **Payment:** `billing-api` `self_signup` mode (no trial, no ID lock, consent), screen 8.
 4. **Checklist:** number reserve, owner test call (2 minutes), notifications, submit. Screen 9.
 5. **Admin approval:** queue and review pages, decide function, automatic refund on decline.

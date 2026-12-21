@@ -15,6 +15,9 @@
   voice-sample function on this branch ignores `line` (it plays its usual sample) and doesn't read your own words, so
   "Write your own" says "available soon" until claude/cartesia-only-voices merges.
 - Honest gaps, said on screen: Zella Voice can't read a website during sign-up yet (the reader runs for live businesses
-  only); "Try it" opens after approval (no made-up answers); the receptionist's name and greeting aren't saved by part 1.
+  only); "Try it" opens after approval (no made-up answers).
+- Gap closed the same day: the receptionist's name (1 to 40 characters) and greeting (up to 300), and the locations choice
+  (one or several), are saved in the application's draft; the pending `sql/zella_self_signup.sql` changed in place
+  (`zella_signup_voice_save(text,text[],text,text)`; file md5 10b44fff8099c8954252705726156a8e; tests 85/0, BEFORE=1 7/78).
 - Lesson: the isolated test server's default collation is C.UTF-8 after a container restart, so
   `tests/self_signup/run.sh` restores with `ZPG_COLLATION=icu:und` (production's sort order); it passes 78/0 that way.

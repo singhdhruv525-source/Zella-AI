@@ -31,7 +31,7 @@ export const signupStart = () => rpc("zella_signup_start");
 export const saveConsent = (kind, version, hash, accept = true) => rpc("zella_signup_consent", { p_kind: kind, p_version: version, p_hash: hash, p_accept: accept });
 export const saveBusiness = (fields, key) => rpc("zella_signup_business_save", { p: fields, p_key: key });
 export const saveTeach = (section, content, confirmed) => rpc("zella_signup_teach_save", { p_section: section, p_content: content, p_confirmed: confirmed });
-export const saveVoice = (voiceId, languages) => rpc("zella_signup_voice_save", { p_voice_id: voiceId, p_languages: languages });
+export const saveVoice = (voiceId, languages, name, greeting) => rpc("zella_signup_voice_save", { p_voice_id: voiceId, p_languages: languages, p_name: name, p_greeting: greeting });
 export const choosePlan = (tier, interval, addons) => rpc("zella_signup_plan_choose", { p_tier: tier, p_interval: interval, p_addons: addons });
 export const confirmReview = (hashes) => rpc("zella_signup_review_confirm", { p_hashes: hashes });
 

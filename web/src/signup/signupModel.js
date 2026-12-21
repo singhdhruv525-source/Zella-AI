@@ -76,6 +76,9 @@ const WORDS = {
   BAD_SECTION: "That part couldn't be saved. Refresh the page and try again.",
   VOICE_NOT_APPROVED: "That voice isn't available any more. Choose another one.",
   BAD_LANGUAGES: "Choose English, Spanish or both.",
+  RECEPTIONIST_NAME_REQUIRED: "Give your receptionist a name, up to 40 characters.",
+  GREETING_TOO_LONG: "Keep the greeting to 300 characters or fewer.",
+  BAD_LOCATIONS: "Choose one location or several.",
   PLAN_NOT_OFFERED: "That plan isn't offered here. Choose Core, Nova or Apex, or talk to Zella Voice.",
   BAD_INTERVAL: "Choose monthly or yearly.",
   ADDON_NOT_OFFERED: "One of your add-ons isn't available on this plan. Turn it off and try again.",
@@ -220,4 +223,9 @@ export function nameFromWebsite(site) {
 // the voice step's languages: "en", "es" or "en+es" on screen, the server takes a list
 export const LANGUAGE_CHOICES = [["en", "English"], ["es", "Spanish"], ["en+es", "English and Spanish"]];
 export const languageList = (v) => (v === "en+es" ? ["en", "es"] : v === "es" ? ["es"] : ["en"]);
+// the greeting Ava starts with, until the owner writes their own (they can always change it)
+export const defaultGreeting = (business, name = "Ava") =>
+  `Thanks for calling ${String(business || "").trim() || "us"}, this is ${String(name || "").trim() || "Ava"}. How can I help you today?`;
+export const NAME_MAX = 40, GREETING_MAX = 300;
+
 export const languageValue = (list) => (Array.isArray(list) && list.includes("en") && list.includes("es") ? "en+es" : Array.isArray(list) && list[0] === "es" ? "es" : "en");

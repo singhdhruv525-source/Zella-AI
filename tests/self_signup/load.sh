@@ -45,7 +45,7 @@ for i in $(seq 1 "$USERS"); do
     for s in services hours service_area questions emergencies transfers never_say; do
       call teach "public.zella_signup_teach_save('$s', '{\"items\":[{\"name\":\"Item $i\"}]}', true)"
     done
-    call voice "public.zella_signup_voice_save('v-katie', array['en'])"
+    call voice "public.zella_signup_voice_save('v-katie', array['en'], 'Ava', null)"
     call plan "public.zella_signup_plan_choose('nova', 'monthly', null)"
   } > "$W/u$i.sql"
 done
