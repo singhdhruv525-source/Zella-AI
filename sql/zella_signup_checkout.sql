@@ -66,7 +66,7 @@ declare d text; s constant text := 'public.zella_stripe_grant_subscription_creat
     "public.zella_signup_refund_promise()": "b81436b240e24876743ac851f4d0e3c3",
     "public.zella_signup_checkout_quote(public.signup_applications)": "1dcfcc334b9bbf2890d171198506e9d9",
     "public.zella_signup_checkout_start(text,bigint)": "8f8ee346c15ecafcd6b0fd4069b06ecd",
-    "public.zella_signup_checkout_continue(uuid,boolean)": "41b982ea75a185c200a0627576d53a77",
+    "public.zella_signup_checkout_continue(uuid,boolean)": "8a55d9d44d19dbc341b4a59671203e47",
     "public.zella_signup_checkout_status()": "cdf204d1ebb7e3df325a9e1ebc3c45a6",
     "public.zella_signup_checkout_preview()": "a0cb422adf9c4fda2b81c96079e38753",
     "public.zella_signup_checkout_agree(text,bigint)": "cfebc7cf8c0fd46d5ce2ce481e1c56bc",
@@ -348,9 +348,10 @@ begin
   select * into o from public.billing_outbox where local_kind = 'signup_checkout' and local_id = c.id and status in ('pending', 'retry_wait')
    order by created_at limit 1;
   if o.id is not null then return o.id; end if;
-  -- a setup command Stripe refused for good never leaves this checkout waiting: it fails; the next start is a new attempt
+  -- a command Stripe refused for good (a setup step, or the expiry of an earlier session) never leaves this checkout
+  -- waiting: it fails, and the next start is a new attempt (an 'expiring' one too, which start would keep answering)
   if exists (select 1 from public.billing_outbox where local_kind = 'signup_checkout' and local_id = c.id and status = 'held') then
-    update public.billing_checkouts set status = 'failed', updated_at = now() where id = c.id and status = 'preparing';
+    update public.billing_checkouts set status = 'failed', updated_at = now() where id = c.id and status in ('preparing', 'expiring');
     return null;
   end if;
   if c.status <> 'preparing' then return null; end if;
@@ -508,7 +509,7 @@ declare f record;
     "public.zella_signup_refund_promise()": "b81436b240e24876743ac851f4d0e3c3",
     "public.zella_signup_checkout_quote(public.signup_applications)": "1dcfcc334b9bbf2890d171198506e9d9",
     "public.zella_signup_checkout_start(text,bigint)": "8f8ee346c15ecafcd6b0fd4069b06ecd",
-    "public.zella_signup_checkout_continue(uuid,boolean)": "41b982ea75a185c200a0627576d53a77",
+    "public.zella_signup_checkout_continue(uuid,boolean)": "8a55d9d44d19dbc341b4a59671203e47",
     "public.zella_signup_checkout_status()": "cdf204d1ebb7e3df325a9e1ebc3c45a6",
     "public.zella_signup_checkout_preview()": "a0cb422adf9c4fda2b81c96079e38753",
     "public.zella_signup_checkout_agree(text,bigint)": "cfebc7cf8c0fd46d5ce2ce481e1c56bc",

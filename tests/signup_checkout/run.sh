@@ -204,6 +204,14 @@ q "update public.signup_applications set draft = jsonb_set(draft, '{plan,interva
 r=$(as "$A2" "select public.zella_signup_checkout_start('key-three-123', (public.zella_signup_checkout_preview() -> 'quote' ->> 'total_minor')::bigint) ->> 'status'")
 r2=$(q "select count(*) from public.billing_outbox where kind = 'checkout_expire' and local_kind = 'signup_checkout' and local_id = '$C2'")
 [ "$r:$r2" = "expiring:1" ] && ok "a new choice while a session is open: Stripe expires it first" || bad "expire: $r:$r2"
+# CodeAnt on #922 (:355): an expiry Stripe refused for good never leaves the checkout 'expiring' (start would keep
+# answering it): it fails, and the next start is a new attempt
+q "update public.billing_outbox set status = 'held' where kind = 'checkout_expire' and local_kind = 'signup_checkout' and local_id = '$C2'" > /dev/null
+q "select public.zella_signup_checkout_continue('$C2', false)" > /dev/null
+r=$(q "select status from public.billing_checkouts where id = '$C2'")
+r2=$(as "$A2" "select public.zella_signup_checkout_start('key-three-123', (public.zella_signup_checkout_preview() -> 'quote' ->> 'total_minor')::bigint) ->> 'status'")
+[ "$r:$r2" = "failed:preparing" ] && ok "a refused expiry fails the checkout; start opens a new attempt" || bad "held expiry: $r:$r2"
+q "delete from public.billing_outbox where local_kind = 'signup_checkout' and local_id in (select k.id from public.billing_checkouts k where k.business_id = '$B2' and k.id <> '$C2'); delete from public.signup_checkouts where checkout_id in (select k.id from public.billing_checkouts k where k.business_id = '$B2' and k.id <> '$C2'); delete from public.billing_checkout_plan_addons where checkout_id in (select k.id from public.billing_checkouts k where k.business_id = '$B2' and k.id <> '$C2'); delete from public.billing_checkouts where business_id = '$B2' and id <> '$C2'" > /dev/null
 q "update public.billing_checkouts set status = 'expired' where id = '$C2'; delete from public.billing_outbox where local_id = '$C2'" > /dev/null
 r=$(as "$A2" "select public.zella_signup_checkout_start('key-three-123', (public.zella_signup_checkout_preview() -> 'quote' ->> 'total_minor')::bigint) ->> 'status'"); C3=$(q "select k.id from public.billing_checkouts k where k.business_id = '$B2' order by k.created_at desc limit 1")
 OB=$(q "select public.zella_signup_checkout_continue('$C3', false)")

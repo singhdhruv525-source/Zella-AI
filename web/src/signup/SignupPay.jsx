@@ -112,8 +112,10 @@ export function SignupPay({ status, refresh, go, catalog }) {
   const already = ["paid", "checklist_done", "submitted", "changes_requested"].includes(app.status);
   const planName = (catalog?.catalog?.plans ?? []).find((p) => p.tier === app.plan?.tier)?.name;
   const [agreed, setAgreed] = useState(false);
-  const [phase, setPhase] = useState(already ? "paid" : "opening");   // opening, ready, confirming, checking, paid, held, error
+  // opening, ready, confirming, checking, unconfirmed (the checks ran out), paid, held, error
+  const [phase, setPhase] = useState(already ? "paid" : "opening");
   const [problem, setProblem] = useState(null);   // { title, body } in words
+  const [nudge, setNudge] = useState(false);      // Pay pressed before it can pay: the reason is shown
   const [quote, setQuote] = useState(null);
   const [name, setName] = useState("");
   const [brand, setBrand] = useState(null);
@@ -149,7 +151,9 @@ export function SignupPay({ status, refresh, go, catalog }) {
       } catch { /* keep asking: the payment may still be on its way */ }
       await new Promise((res) => setTimeout(res, POLL_MS));
     }
-    setProblem({ title: "Checking your payment…", body: "We couldn't confirm your payment yet. Please don't pay again; this page updates when it does." });
+    // the checks ran out: never stuck on "checking", and never a second payment while one may be on its way
+    setProblem({ title: "We couldn't confirm your payment yet", body: "Please don't pay again. It can take a minute to reach us. Check again in a moment, or come back later: this page picks it up." });
+    setPhase("unconfirmed");
   }, [refresh]);
 
   // the price moved: the new total on screen, the agreement given again, and a fresh form for the new price
@@ -223,7 +227,10 @@ export function SignupPay({ status, refresh, go, catalog }) {
   }, [returned, already, check, open]);
 
   const tryAgain = () => { setProblem(null); key.current = newKey(); open(); };
-  const pay = () => { setProblem(null); form.current?.submit(); };
+  const pay = () => {
+    if (!canPay) { setNudge(true); return; }   // focusable while blocked (aria-disabled): it says why instead
+    setNudge(false); setProblem(null); form.current?.submit();
+  };
 
   if (phase === "setup") return <SignupSetupNext onBack={() => setPhase("paid")} />;
   if (phase === "paid") {
@@ -241,13 +248,15 @@ export function SignupPay({ status, refresh, go, catalog }) {
   const q = quoteLines(quote, planName);
   const canPay = phase === "ready" && complete && agreed;
   const hint = phase === "opening" ? "Opening the secure payment form." : phase === "checking" ? "Checking your payment." : phase === "held" ? "Zella Voice is checking your payment."
+    : phase === "unconfirmed" ? "We're still confirming your payment. Please don't pay again."
     : !complete && !agreed ? "Enter your card and tick I agree to pay." : !complete ? "Enter your card details to pay." : !agreed ? "Tick I agree to pay." : null;
   const payButton = (sticky) => (
     <div className="tw:grid tw:gap-2">
-      <Button size="lg" className={`tw:h-12 tw:w-full ${TAP}`} disabled={!canPay} aria-busy={busy || undefined} aria-describedby={hint ? `pay-hint-${sticky}` : undefined} onClick={pay}>
+      <Button size="lg" className={`tw:h-12 tw:w-full ${TAP} ${!canPay && !busy ? "tw:opacity-60" : ""}`} disabled={busy}
+        aria-disabled={!canPay && !busy ? "true" : undefined} aria-busy={busy || undefined} aria-describedby={hint ? `pay-hint-${sticky}` : undefined} onClick={pay}>
         {busy ? <Spinner /> : <Icon name="lock" size="sm" />}{phase === "checking" ? "Checking your payment" : q ? `Pay ${q.total}` : "Pay"}
       </Button>
-      {hint ? <p id={`pay-hint-${sticky}`} className="tw:text-center tw:text-xs tw:text-muted-foreground">{hint}</p> : null}
+      {hint ? <p id={`pay-hint-${sticky}`} role={nudge ? "alert" : undefined} className={`tw:text-center tw:text-xs ${nudge ? "tw:font-medium tw:text-[var(--zella-danger)]" : "tw:text-muted-foreground"}`}>{hint}</p> : null}
       {sticky ? null : <p className="tw:text-center tw:text-xs tw:text-muted-foreground"><Icon name="lock" size="sm" className="tw:mr-1 tw:align-[-3px]" />Paid securely with Stripe, the payment service.</p>}
     </div>
   );
@@ -261,7 +270,8 @@ export function SignupPay({ status, refresh, go, catalog }) {
             <Alert className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]" role="alert">
               <Icon name="error" size="sm" />
               <AlertTitle>{problem.title}</AlertTitle>
-              <AlertDescription><p>{problem.body}</p>{phase === "error" ? <Button className={`tw:mt-3 ${TAP}`} onClick={tryAgain}><Icon name="refresh" size="sm" />Try again</Button> : null}</AlertDescription>
+              <AlertDescription><p>{problem.body}</p>{phase === "error" ? <Button className={`tw:mt-3 ${TAP}`} onClick={tryAgain}><Icon name="refresh" size="sm" />Try again</Button> : null}
+                {phase === "unconfirmed" ? <Button className={`tw:mt-3 ${TAP}`} onClick={check}><Icon name="refresh" size="sm" />Check again</Button> : null}</AlertDescription>
             </Alert>
           ) : null}
           <SummaryFolded q={q} />
@@ -271,20 +281,25 @@ export function SignupPay({ status, refresh, go, catalog }) {
             <div className="tw:grid tw:items-start tw:gap-6 tw:md:grid-cols-[300px_minmax(0,1fr)]">
               <div className="tw:flex tw:justify-center tw:md:block"><CardPicture name={name} brand={brand} last4={card?.last4} /></div>
               <div className="tw:grid tw:min-w-0 tw:gap-4">
-                {phase === "opening" ? (
-                  <div className="tw:grid tw:gap-3" role="status" aria-label="Opening the secure payment form">
-                    <Skeleton className="tw:h-12 tw:w-full" /><Skeleton className="tw:h-11 tw:w-full" /><Skeleton className="tw:h-11 tw:w-full" />
-                  </div>
-                ) : null}
-                <div hidden={phase === "opening"} className={phase === "opening" ? "tw:hidden" : "tw:grid tw:gap-3"}>
+                {/* Stripe mounts into slots that are always laid out (never display none, which Stripe can't measure);
+                    while the form opens a skeleton sits over them */}
+                <div className="tw:relative tw:grid tw:min-h-12 tw:gap-3" aria-busy={phase === "opening" || undefined}>
                   <div ref={expressSlot} />
                   {wallets ? <div className="tw:flex tw:items-center tw:gap-3 tw:text-sm tw:text-muted-foreground"><Separator className="tw:flex-1" />or pay by card<Separator className="tw:flex-1" /></div> : null}
+                  {phase === "opening" ? <Skeleton aria-hidden="true" className="tw:absolute tw:inset-0 tw:h-full tw:w-full" /> : null}
                 </div>
                 <Field>
                   <FieldLabel htmlFor="card-name">Name on card</FieldLabel>
                   <Input id="card-name" value={name} onChange={(e) => setName(e.target.value.slice(0, 60))} autoComplete="cc-name" className="tw:h-11" />
                 </Field>
-                <div hidden={phase === "opening"} ref={paymentSlot} />
+                <div className="tw:relative tw:min-h-40" aria-busy={phase === "opening" || undefined}>
+                  <div ref={paymentSlot} />
+                  {phase === "opening" ? (
+                    <div role="status" aria-label="Opening the secure payment form" className="tw:absolute tw:inset-0 tw:grid tw:content-start tw:gap-3 tw:bg-card">
+                      <Skeleton className="tw:h-11 tw:w-full" /><Skeleton className="tw:h-11 tw:w-full" /><Skeleton className="tw:h-11 tw:w-full" />
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
             <Separator />
@@ -298,7 +313,7 @@ export function SignupPay({ status, refresh, go, catalog }) {
                 <Switch checked disabled aria-label="Automatic payment, on" />
               </div>
               <label htmlFor="autopay-consent" className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4 tw:has-[[data-state=checked]]:border-[var(--zella-primary)]">
-                <Checkbox id="autopay-consent" checked={agreed} onCheckedChange={(v) => { setAgreed(v === true); if (v === true) setProblem(null); }} disabled={phase === "confirming" || phase === "checking" || phase === "held"} className="tw:mt-0.5" />
+                <Checkbox id="autopay-consent" checked={agreed} onCheckedChange={(v) => { setAgreed(v === true); if (v === true) setProblem(null); }} disabled={phase === "confirming" || phase === "checking" || phase === "unconfirmed" || phase === "held"} className="tw:mt-0.5" />
                 <span className="tw:text-sm">{AUTOPAY_WORDS}</span>
               </label>
               <p className="tw:text-xs tw:text-muted-foreground">{REFUND_PROMISE}</p>

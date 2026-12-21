@@ -153,3 +153,21 @@ test("Stripe's form follows our tokens through the Appearance API", () => {
   assert.match(a.variables.fontFamily, /^Geist/);
   assert.ok(a.rules[".Input:focus"].borderColor);
 });
+
+// CodeAnt on #922, round 2
+test("after the last check the page stops checking: words and Check again, never a second payment", () => {
+  assert.match(pay, /setPhase\("unconfirmed"\)/, "the checks running out move the page out of checking");
+  assert.match(pay, /phase === "unconfirmed" \? <Button[^>]*onClick=\{check\}/, "Check again asks the server again");
+  assert.doesNotMatch(pay, /phase === "unconfirmed"[^\n]*onClick=\{tryAgain\}/, "never a new checkout while a payment may be on its way");
+});
+test("Stripe's slots are never display none: the skeleton sits over them", () => {
+  assert.doesNotMatch(pay, /hidden=\{phase === "opening"\}/);
+  assert.doesNotMatch(pay, /"tw:hidden" : "tw:grid tw:gap-3"/);
+  assert.match(pay, /aria-busy=\{phase === "opening" \|\| undefined\}/);
+  assert.match(pay, /tw:absolute tw:inset-0/);
+});
+test("Pay stays focusable when it can't pay yet (aria-disabled, as in GlassCheckout) and says why", () => {
+  assert.match(pay, /aria-disabled=\{!canPay && !busy \? "true" : undefined\}/);
+  assert.match(pay, /disabled=\{busy\}/);
+  assert.match(pay, /if \(!canPay\) \{ setNudge\(true\); return; \}/);
+});

@@ -23,3 +23,4 @@
   same statement's scan; call it first, then read.
 - Open: the owner's message that the AI model is chosen by an admin when reviewing each sign-up belongs to the admin
   review part (step 5), not here.
+- CodeAnt on #922, round 2 (21 Dec): the checks running out move to "unconfirmed" with Check again (never a new checkout); Stripe's slots stay laid out with the skeleton over them; Pay is focusable with aria-disabled and says why; a refused expiry fails an 'expiring' checkout too. signup_checkout 77/0 (BEFORE=1 7/70); web 2628/0.
