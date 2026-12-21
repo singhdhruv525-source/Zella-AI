@@ -13,9 +13,10 @@ const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 
 // The admin dashboard's pages: everything in src/admin, and the top level pages only the admin dashboard opens.
 // Not the business app or the CRM, and not the shared settings kit (its Facts keeps "None").
-// (Integrations, Platform operations and monitoring are tabs of the Operations page in src/admin/opsKit now)
+// (Integrations, Platform operations and monitoring are tabs of the Operations page in src/admin/opsKit now, and the
+// Plans page is the Plans and offers page in src/admin/plansKit)
 const TOP = ["OwnerDashboard.jsx", "OwnerOverview.jsx", "BusinessesPage.jsx", "BusinessDetails.jsx",
-  "OffersPage.jsx", "PlansPage.jsx", "SecurityAbuse.jsx", "AuditLogs.jsx",
+  "OffersPage.jsx", "SecurityAbuse.jsx", "AuditLogs.jsx",
   "SupportTickets.jsx", "UsersAccess.jsx", "AdminAlertsBell.jsx", "ownerFormat.js", "CreateBusinessWizard.jsx"];
 // the Create business wizard's own modules (it opens only in the admin dashboard); not those the business app shares
 const WIZARD_SHARED = new Set(["fields.jsx", "teamStep.js", "api.js"]);
@@ -61,14 +62,12 @@ const ALLOWED = [
   ["admin/priceList.js", 'p.overage?.[r] ? "Not set" : custom(p)', "the price list's own words for an overage (priceList tests)"],
   ["admin/plansHome.js", 'amountText(p.monthly, { whole: true }) : "Not set"', "a plan card's price words (plansHome tests)"],
   ["admin/plansHome.js", 'discount: `Discount: ${parts.length ? parts.join(", ") : "None"}`', "inside a sentence (Discount: None)"],
-  ["admin/PlansHome.jsx", '?.value ?? "Not set"', "a string the page reads further (pick().replace)"],
   ["admin/voiceView.js", '"not set": "Not set"', "the stored auth mode named not set"],
   ["wizard/OperationsStep.jsx", '<NativeSelectOption value="">Not set</NativeSelectOption>', "a choice in a picker"],
   ["wizard/OperationsStep.jsx", '[[0, "None"], [5, "5 min"]', "a gap of zero between bookings: a real choice"],
   ["admin/industries/IndustryDetail.jsx", '<NativeSelectOption value="">Not set</NativeSelectOption>', "a choice in a picker"],
   ["admin/adminOps.jsx", 'empty = "Not set"', "EmptyValue's spoken name"],
   ["OffersPage.jsx", 'n < 0 ? "-" : ""', "a minus sign"],
-  ["PlansPage.jsx", 'label = "Not set"', "the spoken name of the page's empty value"],
 ];
 
 // Every hand typed empty word in one file's text, read whole so a match may run over lines; each is named by the line
@@ -179,9 +178,9 @@ test("an empty word as a whole string is caught in any form", () => {
 
 // CodeAnt on #898 (20 Dec, round 4): a waiver covers its own words only, never a second empty word on the same line
 test("a waiver covers only the words inside its own text", () => {
-  const waived = 'const pick = (k) => summary.find((r) => r.key === k)?.value ?? "Not set";';
-  assert.deepEqual(scanText("admin/PlansHome.jsx", waived), []);
-  assert.equal(scanText("admin/PlansHome.jsx", waived.replace(";", ' ?? "Not set";')).length, 1);
+  const waived = '["n8n address", h.n8n_address_set ? "Set" : "Not set"],';
+  assert.deepEqual(scanText("admin/opsKit/HealthTab.jsx", waived), []);
+  assert.equal(scanText("admin/opsKit/HealthTab.jsx", waived.replace("],", ' ?? "Not set"],')).length, 1);
 });
 
 // CodeAnt on #898 (20 Dec, round 5): the Create business wizard opens only in the admin dashboard, so it is an admin

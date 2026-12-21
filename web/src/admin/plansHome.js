@@ -62,7 +62,7 @@ export function waitingCards(page, ctx = {}) {
     else if (!canDecide) note = canApprove ? "You can't decide this one." : "Only an approver can decide this.";
     return {
       id: r.id, type: custom ? "custom_plan" : "discount", businessId: r.business_id, business: r.business_name || "A business",
-      kind: custom ? "Custom price" : d.source === "offer" ? "Offer claim above 10%" : "Setup discount above 10%",
+      kind: custom ? "Custom price" : d.source === "offer" ? "Offer claim" : "Setup discount",
       big, line, by: `${by}.`, canDecide, note, percent: custom ? "" : big.replace(/ off$/, ""),
     };
   });
@@ -137,7 +137,7 @@ export function bigNumbers(pricingPage, approvals, report) {
   return [
     { label: "Businesses on a plan", value: n(t.with_plan), note: Number.isSafeInteger(t.no_plan) ? `${count(t.no_plan)} have no plan yet` : "" },
     { label: "Discounts a month", value: isAmount(v) ? amountText(v, { whole: true }) : "Not shown", note: report?.label || "" },
-    { label: "Waiting for you", value: n(approvals?.total), note: "Discounts above 10% and Custom prices", need: Number(approvals?.total) > 0 },
+    { label: "Waiting for you", value: n(approvals?.total), note: "Discounts and Custom prices", need: Number(approvals?.total) > 0 },
     { label: "Differ from the price list", value: n(t.differs), note: "Saved before prices were locked" },
   ];
 }
