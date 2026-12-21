@@ -2447,7 +2447,13 @@ them").**
    model, the hold captured and provisioning started. A person checks the ID afterwards and can pause the business
    (`zella_suspend_business`). Anything flagged waits for a person. The audit records the automatic decision and the
    admin review shows "Approved automatically". Behind a new switch, `signup_auto_approve_live`, off by default
-   (`NN-3`). Open for the owner: whether a free email domain alone (gmail.com) should block it (designed: it doesn't).
+   (`NN-3`). A free email domain (gmail.com and the like) doesn't block it; it stays a low, visible note for the admin
+   (owner, 21 Dec 2026).
+4. **The first period's invoice and receipt are Zella Voice's own** (owner, 21 Dec 2026: "we have designed email
+   templates for zella voice for every scenario; business will receive that from our end"). The capture sends A1
+   "Welcome, payment received" (`docs/BILLING_EMAILS.md`) linking our own receipt document, backed by our invoice
+   record in Billing; Stripe's receipt emails stay off and are never relied on. The hold's own emails (held, finish
+   the checklist, released, declined, pay again) have no template yet and are to be added.
 
 Design: ARCHITECTURE §10.21.15.
 

@@ -2378,7 +2378,7 @@ for the first and then flags both. Owners and staff of other businesses are flag
 | Finish your checklist: the hold ends on <date> (day 4 after the hold, only if not submitted, D-340) | Applicant | In-app + `platform-emails` |
 | A held sign-up is still waiting: the hold ends in 24 hours (day 5, D-340) | Zella Voice owners | Urgent in-app alert + email |
 | Approved automatically (D-340) | Zella Voice owners | In-app notice: check the ID now |
-| Payment received (the capture, after approval) | Applicant | `platform-emails` (`email_live`) |
+| Payment received (the capture, after approval): A1 "Welcome, payment received" with our own receipt document (D-340) | Applicant | Billing emails (`email_live`); never Stripe's receipt |
 | We couldn't review in time; the hold is released, you weren't charged, you can pay again (D-340) | Applicant | In-app + `platform-emails` |
 | Submitted, we're reviewing | Applicant | `platform-emails` |
 | New sign-up to review | Zella Voice owners | In-app notice + email |
@@ -2596,13 +2596,28 @@ recurring prices (made for the subscription), the renewal path from the first `s
 A new binding, `zella_stripe_grant_signup_capture`, runs on `payment_intent.succeeded` for our stored PaymentIntent and
 checks the amount received equals the quote (plan + setup fee + add-ons) in USD and the customer is ours. It then marks
 the checkout paid, records the first period from the capture time to the anchor with the plan's allowances and the
-add-ons (what the `subscription_create` invoice grants today), and keeps our own invoice record for it, linked to the
-PaymentIntent and its charge (the receipt is Stripe's charge receipt). `customer.subscription.created` links the new
+add-ons (what the `subscription_create` invoice grants today), and keeps our own invoice record for it in Billing,
+linked to the PaymentIntent and its charge. `customer.subscription.created` links the new
 subscription to that period through `first_period_payment_intent`; a subscription status alone grants nothing, and an
 event that arrives before its parent is kept and applied later (the existing rule). The first Stripe invoice is the
 first renewal at the anchor (`billing_reason: subscription_cycle`), handled by the normal renewal path (§6.3). The
 setup fee is only in the captured amount. Any amount that doesn't match is held for a person with an alert, never
 granted.
+
+**The business's invoice and receipt are Zella Voice's own (owner, 21 Dec 2026: "we have designed email templates for
+zella voice for every scenario; business will receive that from our end").** The capture sends **A1, "Welcome, payment
+received"** (`docs/BILLING_EMAILS.md` §3 A), from the existing billing email system, with the plan, amount, period and
+what happens next. A1's trigger today is "first invoice paid"; for a sign-up it becomes the confirmed capture
+(`zella_stripe_grant_signup_capture`), and instead of Stripe's invoice PDF it links our own receipt document (kind
+`receipt`, `zella_document_create` in `sql/zella_email_documents.sql`, the C2 "Receipt (no Stripe invoice)" pattern:
+amounts from the fetched PaymentIntent after the binding check, matched to our `invoices` rows, a mismatch holds the
+email). The setup fee is a line in that one receipt, not a separate A6 email. Stripe's receipt email is never relied
+on: Stripe's customer emails stay **off** (PAYMENTS_ARCHITECTURE §16.6), the PaymentIntent never sets `receipt_email`
+(which would make Stripe send one anyway), and the owner confirms the setting before the hold ships (deploy steps
+`docs/admin/deploy-steps/202612211900-signup-card-hold.md`). No template exists yet for the hold itself, so these are
+templates to add: **Card held, nothing charged yet**; **Finish your checklist, the hold ends on <date>**; **We
+couldn't review in time, the hold is released**; **Declined, the hold is released, you weren't charged**; and **Pay
+again, your hold ended before we could charge it** (approved, hold lapsed).
 
 ##### The hold, in order
 
@@ -2649,8 +2664,8 @@ A sign-up is approved automatically at Submit only when all of these are true; t
 transaction that approves it:
 1. `signup_auto_approve_live` is on (new switch, off by default, `NN-3`).
 2. **No risk flags:** no match of any level (a low name match included), `strong` false, no `existing_owner_of`, no
-   `staff_at`. A free email domain alone (gmail.com and the like) is a note for the reviewer, not a flag: most small
-   businesses use one (for the owner to confirm).
+   `staff_at`. A free email domain alone (gmail.com and the like) never blocks it: it stays a low, visible note for
+   the admin on the review page ("Free email address") (owner, 21 Dec 2026).
 3. **An industry open to self sign-up** and not regulated (BIZ-8), checked again now.
 4. **The ID is uploaded** (a document for this business in `business_verification_documents`); a person checks it
    afterwards.
@@ -2721,9 +2736,9 @@ Dashboard (Developers, Webhooks): **`payment_intent.amount_capturable_updated`**
   hand only if the owners decide so.
 - **Prices change between the hold and approval:** the held amount is captured as is, and the subscription uses the
   recurring prices made at Payment from the same quote, so both match what the owner agreed to.
-- **No first-period invoice from Stripe:** our own invoice record and Stripe's charge receipt stand in for it; to
-  confirm with the owner that this is enough for the books (Stripe's paid out of band invoice is the fallback, as a
-  record only).
+- **No first-period invoice from Stripe:** our own invoice record in Billing and Zella Voice's own A1 email with our
+  receipt document stand in for it (owner, 21 Dec 2026). If Stripe's customer emails were on, the owner would get two
+  receipts; the deploy steps check they are off.
 - **Not proven yet:** every Stripe behaviour above is from the documentation; each is listed in PAYMENTS_ARCHITECTURE
   §16.8 for test mode before anything is built on it.
 

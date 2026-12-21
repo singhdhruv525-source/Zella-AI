@@ -14,5 +14,8 @@
   the real deadline. Extended holds (30 days) need IC+ pricing and are meant for amounts not known in advance.
 - Owner task before it ships: add `payment_intent.amount_capturable_updated` and `payment_intent.canceled` to the live
   webhook destination (it has 25 events and neither of these).
+- Owner's answers the same day: a free email domain doesn't block automatic approval (a low note for the admin); the
+  first period's receipt is Zella Voice's own A1 email with our receipt document, Stripe's receipt emails stay off.
+  Five hold emails have no template yet (held, finish the checklist, released after 6 days, declined, pay again).
 - Nothing was built, applied, deployed or changed at Stripe; every Stripe behaviour is from the documentation and is
   listed for test mode in PAYMENTS_ARCHITECTURE §16.8.

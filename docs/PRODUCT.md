@@ -466,11 +466,12 @@ sign-up is refunded in full, setup fee included, with the reason (D-323).
   to refund). If nobody decides within 6 days, the hold is released and the owner is told, in the app and by email
   when emails are on, that Zella Voice couldn't review in time and they can pay again; the Zella Voice owners are
   alerted a day before. Cards, Apple Pay and Google Pay only. Automatic payment and its approved words (D-329) are
-  unchanged; the subscription starts at approval with its first renewal one period later.
+  unchanged; the subscription starts at approval with its first renewal one period later. When the hold is charged the business
+  gets Zella Voice's own "Welcome, payment received" email with our receipt (never Stripe's).
 - **Clean sign-ups are approved automatically.** With no risk flags, an industry open to self sign-up, the ID
   uploaded, a valid hold and a quiet Stripe fraud check, the sign-up is approved at Submit with the platform default AI
   model, the hold is charged and setup starts. A person checks the ID afterwards and can pause the business. Anything
-  flagged waits for a person. The admin review shows "Approved automatically". Behind a new switch,
+  flagged waits for a person; a free email address alone doesn't count as a flag. The admin review shows "Approved automatically". Behind a new switch,
   `signup_auto_approve_live`, off. An unpaid draft gets reminders on day 1 and
 day 3 and is removed after 30 days with no activity (D-332). A sign-up with the same name, website, phone, address or
 email domain as another business is flagged for the reviewer, never blocked or shown (D-333). Behind a new live switch,
