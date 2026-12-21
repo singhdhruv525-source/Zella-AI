@@ -196,7 +196,7 @@ export function TeachCardsPanel({ status, saved, onSaved, locked }) {
   return (
     <section aria-labelledby="teach-panel-title" className="tw:grid tw:min-w-0 tw:gap-4">
       <div className="tw:grid tw:gap-2">
-        <h2 id="teach-panel-title" className="tw:text-lg tw:font-semibold">Teach Ava the rest</h2>
+        <h2 id="teach-panel-title" tabIndex={-1} data-panel-heading className="tw:text-lg tw:font-semibold tw:outline-none">Teach Ava the rest</h2>
         <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:font-medium"><Icon name="school" size="sm" />Ava knows {known} of {TEACH.length} things. The more she knows, the fewer calls she passes to you.</p>
         <Progress value={(known / TEACH.length) * 100} aria-label={`Ava knows ${known} of ${TEACH.length} things`} />
         {t.failedNames.length ? (
