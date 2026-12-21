@@ -439,8 +439,8 @@ keep the slim icon rail and desktops keep the sidebar, unchanged.
 
 ### 8.10 The Zella Voice app and self sign-up (planned)
 
-**Self sign-up on the web: designed and approved; database part, screens 1 to 7, payment, and the setup checklist with
-Submit and Waiting built, not deployed; behind `self_signup_live` (off)** (architecture §10.21; the screens are
+**Self sign-up on the web: designed and approved; database part, screens 1 to 7, payment, the setup checklist with
+Submit and Waiting, and the admin approval built, not deployed; behind `self_signup_live` (off)** (architecture §10.21; the screens are
 `web/src/signup/` at `/signup` to `/signup/pay`, `/signup/checklist` and `/signup/status`, and
 the `signup-check` function; mock-ups
 approved 21 Dec 2026, D-333, on the mock-up branch, routes `web-su*`, `auth-*` and `admin-signup*`; part 1 is
@@ -505,6 +505,20 @@ codebase (owner, 4 Dec 2026, D-59 closed).
 | Activate | Sees the go live checklist; the receptionist goes live only when every check passes | Planned |
 | Daily work | Today, calls handled (summaries and recordings where allowed), missed calls to call back, customers and their history, calendar and check-ins, notifications | Planned; same data as the web CRM |
 | Settings | Automations, plan and billing (change plan or add-ons: upgrades at once with a prorated charge, downgrades next period, Custom by approval), security and devices, integrations (email, calendar), help, legal | Planned |
+
+**New signups in the platform admin (built 21 Dec 2026, not deployed; `sql/zella_signup_approval.sql`, not applied):** a
+New signups item in the sidebar (`/signups`, for anyone with businesses.view) lists the businesses that signed
+themselves up and paid: waiting for review (oldest first, a likely duplicate of a live business first), changes asked,
+approved, declined, with four counts on top, how long each has waited (red from 10 minutes), the risk flags in words
+and the owner's email and phone masked. Review opens one signup: the business, the owner, the photo ID (opened for a
+minute through the Verification desk, each opening recorded), the receptionist and what Ava was taught, the plan and
+payment, the phone choice, the test call and the risk flags. Only a Zella Voice owner decides, each time with a new
+code from their authenticator app: Approve (three checks and the AI model for this business, required, from the
+approved list; the setup job is recorded and waits for setup on approval, part 6), Ask for changes (1 to 10 things to
+fix and a message; the business sees them on its checklist, fixes them and sends the signup back) or Decline (a
+reason; everything paid is refunded in full, the setup fee included, and the subscription ends at once). The business
+is told in the app and by email (sent only while email_live is on). Others with businesses.view can read but not
+decide.
 
 **In the platform admin (owner, 4 Dec 2026, REQ-MOB-15):** app and self sign-up businesses are controlled like any other.
 Added for them: a label showing how the business started and a New sign-ups list, blocking a suspicious sign-up, seeing and

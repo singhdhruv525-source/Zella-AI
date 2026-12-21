@@ -21,8 +21,8 @@ import { Icon } from "@/Icon";
 import { DOCUMENT_MAX_BYTES, DOCUMENT_TYPES } from "../onboardingConfig";
 import { CARRIERS } from "../wizard/forwardingCodes";
 import { checklistStatus, requestTestCall, reserveNumber, saveNotifications, submitSignup, uploadIdPhoto } from "./signupApi";
-import { FORWARD_WHEN, NOTIFY_DEFAULT, NOTIFY_EVENTS, REVIEW_MINUTES, areaCodeFrom, checklistDone, checklistRows, notificationProblem, phoneDigits,
-  signupError, validAreaCode, validPhone } from "./signupModel";
+import { CHANGE_WORDS, FORWARD_WHEN, NOTIFY_DEFAULT, NOTIFY_EVENTS, REVIEW_MINUTES, areaCodeFrom, askedAreas, checklistDone, checklistRows, notificationProblem,
+  phoneDigits, signupError, validAreaCode, validPhone } from "./signupModel";
 import { SignupFrame, SignupMessage, TAP } from "./SignupFrame";
 
 const BADGE = { required: <StatusBadge tone="neutral">Required</StatusBadge>, recommended: <StatusBadge tone="info">Recommended</StatusBadge> };
@@ -253,6 +253,38 @@ export function SignupNotifications({ item, email, onBack, onSaved }) {
   );
 }
 
+/* ---------------- what Zella Voice asked to change (sql/zella_signup_approval.sql) ---------------- */
+
+// each item with where to fix it: the business, Teach Ava and the receptionist reopen their own step (the server opens
+// them only while they are asked); the ID photo, phone, notifications and test call are rows of this list
+function ChangesAsked({ changes, go, onFix }) {
+  const items = Array.isArray(changes?.items) ? changes.items : [];
+  return (
+    <Alert>
+      <Icon name="edit_note" size="sm" />
+      <AlertTitle>Zella Voice asked for a few changes</AlertTitle>
+      <AlertDescription className="tw:grid tw:gap-3">
+        {changes?.message ? <p className="tw:m-0">{changes.message}</p> : <p className="tw:m-0">Update what's listed, then send it back. Nothing is charged again.</p>}
+        {items.length ? (
+          <ul className="tw:m-0 tw:grid tw:list-none tw:gap-2 tw:p-0">
+            {items.map((x, i) => {
+              const w = CHANGE_WORDS[x?.area];
+              return (
+                <li key={i} className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
+                  <span><span className="tw:font-medium tw:text-foreground">{w?.label ?? "Something else"}</span>{x?.note ? <span className="tw:block tw:text-sm">{x.note}</span> : null}</span>
+                  {w?.step ? <Button variant="outline" className={TAP} onClick={() => go(w.step)}>Change</Button>
+                    : w?.row ? <Button variant="outline" className={TAP} onClick={() => onFix(w.row)}>Fix</Button> : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        <p className="tw:m-0 tw:text-sm">When it's done, press Send back for review. Nothing is charged again.</p>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 /* ---------------- the checklist ---------------- */
 
 export function SignupChecklist({ status, go, session }) {
@@ -297,6 +329,7 @@ export function SignupChecklist({ status, go, session }) {
   const done = checklistDone(rows);
   const ready = items.ready === true;
   const changes = data.application?.status === "changes_requested";
+  const asked = changes ? askedAreas(data.changes) : [];
   const act = (key) => {
     setSaved(null);
     if (key === "phone" || key === "notifications") { setView(key); return; }
@@ -314,9 +347,7 @@ export function SignupChecklist({ status, go, session }) {
       next={changes ? "Send back for review" : "Submit for approval"} onNext={submit} busy={busy} error={error}
       hint={ready ? undefined : "Opens when your ID, phone and notifications are done."}>
       <div className="tw:grid tw:gap-4">
-        {changes ? (
-          <Alert><Icon name="edit_note" size="sm" /><AlertTitle>Zella Voice asked for a few changes</AlertTitle><AlertDescription>We emailed you what to change. Update it here, then send it back. Nothing is charged again.</AlertDescription></Alert>
-        ) : null}
+        {changes ? <ChangesAsked changes={data.changes} go={go} onFix={act} /> : null}
         <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span className="tw:text-sm tw:text-muted-foreground">{done} of {rows.length} done</span>{ready ? <StatusBadge tone="success">Ready to submit</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</div>
         <Progress value={(done / rows.length) * 100} aria-label="Setup progress" className="tw:[&>*]:duration-500" />
         <ol className="tw:divide-y tw:divide-border tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border">
@@ -325,6 +356,7 @@ export function SignupChecklist({ status, go, session }) {
               <span className={`tw:grid tw:size-8 tw:shrink-0 tw:place-items-center tw:rounded-full ${DOT[s]}`}><Icon name={s === "done" ? "check" : icon} size="sm" /></span>
               <span className="tw:min-w-0 tw:flex-1"><span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-medium">{t}{s !== "done" && s !== "review" && badge ? BADGE[badge] : null}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
               {key === "payment" ? <StatusBadge tone="success">Done</StatusBadge>
+                : s === "review" && key === "id" && asked.includes("id") ? <Button className={TAP} onClick={() => act("id")} aria-expanded={open === "id"}>Send a new photo</Button>
                 : s === "review" ? <StatusBadge tone="info">Being checked</StatusBadge>
                 : s === "now" ? <StatusBadge tone="info">Requested</StatusBadge>
                 : s === "done" && key === "id" ? <StatusBadge tone="success">Done</StatusBadge>
@@ -333,7 +365,7 @@ export function SignupChecklist({ status, go, session }) {
           ))}
         </ol>
         <p className="tw:text-sm tw:text-muted-foreground">{ready ? `Zella Voice usually reviews a business in about ${REVIEW_MINUTES} minutes.` : "The test call is recommended, not required."}</p>
-        {open === "id" ? <IdPanel businessId={data.application?.business_id} needsNew={items.id?.state === "needs_new"} onSaved={take} /> : null}
+        {open === "id" ? <IdPanel businessId={data.application?.business_id} needsNew={items.id?.state === "needs_new" || asked.includes("id")} onSaved={take} /> : null}
         {open === "call" ? <TestCallPanel open={data.test_calls_open === true} item={items.test_call} businessPhone={businessPhone} onSaved={take} /> : null}
       </div>
     </SignupFrame>

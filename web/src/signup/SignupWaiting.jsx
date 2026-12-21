@@ -1,7 +1,8 @@
 // After Submit (ARCHITECTURE §10.21.13; the approved mock-ups SuWaiting, SuChanges and SuDeclined): "We're looking
 // over your business", the four step track and "This usually takes about 10 minutes". It reads the server again every
 // 15 seconds while the page is in view (zella_signup_checklist_status) and opens what comes next: changes asked (back
-// to the checklist), approved or declined. Approved and declined are placeholders until approval (a later part) is built.
+// to the checklist), approved ("Ava is getting ready") or declined (the reason and the refund's state,
+// sql/zella_signup_approval.sql).
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,7 +11,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { viewerZone } from "../lib/time";
 import { checklistStatus } from "./signupApi";
-import { REFUND_PROMISE, REVIEW_MINUTES, signupError, usTime, waitingState } from "./signupModel";
+import { REFUND_PROMISE, REVIEW_MINUTES, refundStatusWords, signupError, usTime, waitingState } from "./signupModel";
 import { TalkLink, TAP, TopBar } from "./SignupFrame";
 
 export const POLL_MS = 15_000;
@@ -106,7 +107,7 @@ export function SignupWaiting({ go, session }) {
   if (state === "approved") {
     return (
       <Outcome burst icon="celebration" tone="tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" badge={<StatusBadge tone="success">Approved</StatusBadge>}
-        title="You're approved" lead={<p>Welcome to Zella Voice. We're getting your number and Ava ready{email ? `, and we'll email ${email} when she's live` : ""}. Your next steps open here soon.</p>}>
+        title="Ava is getting ready" lead={<p>Zella Voice approved your business. We're connecting your number and Ava now{email ? `, and we'll email ${email} when she's live` : ""}. You can close this page.</p>}>
         <div className="tw:flex tw:justify-center">{help}</div>
       </Outcome>
     );
@@ -114,7 +115,9 @@ export function SignupWaiting({ go, session }) {
   if (state === "declined") {
     return (
       <Outcome icon="block" tone="tw:bg-[var(--zella-danger-bg)] tw:text-[var(--zella-danger)]" badge={<StatusBadge tone="danger">Not approved</StatusBadge>}
-        title="We can't approve your business" lead={<p>We emailed you the reason. {REFUND_PROMISE.replace(/^No free trial\. /, "")}</p>}>
+        title="We can't approve your business" lead={<p>{data.decided?.reason ? "Here's why, from the Zella Voice team." : "We emailed you the reason."}</p>}>
+        {data.decided?.reason ? <p className="tw:mx-auto tw:max-w-[520px] tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:p-4">{data.decided.reason}</p> : null}
+        <p className="tw:mx-auto tw:flex tw:max-w-[520px] tw:items-start tw:gap-2 tw:text-sm"><Icon name="payments" size="sm" />{data.decided?.refund ? refundStatusWords(data.decided.refund) : REFUND_PROMISE.replace(/^No free trial\. /, "")}</p>
         <div className="tw:flex tw:justify-center">{help}</div>
       </Outcome>
     );

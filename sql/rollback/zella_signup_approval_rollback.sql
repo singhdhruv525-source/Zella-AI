@@ -1,0 +1,91 @@
+-- Zella Voice: undo sql/zella_signup_approval.sql exactly: zella_signup_checklist_status() and zella_signup_gate(text,
+-- integer) come back from zella_function_archive as they were, then this file's functions, its trigger on
+-- billing_refunds and the signup_provision_jobs table go. Refuses, changing nothing:
+--   ROLLBACK_DRIFT   one of this file's functions is not this file's version (someone changed it since)
+--   ROLLBACK_IN_USE  self_signup_live is on, or a provisioning job exists, or an application waits for changes
+--                    (a person decides what happens to them first)
+--   ROLLBACK_ARCHIVE a replaced function's archived definition is missing
+-- Decisions already made stay in signup_applications and the audit log; refunds and emails already queued stay (the
+-- billing and email outboxes own them). Read committed only, under the zella_schema_change lock. Safe to run twice.
+-- Verify: tests/signup_approval/run.sh.
+begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '2s';
+set local client_min_messages = warning;
+do $$
+declare v_busy boolean;
+begin
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'self_signup_live'), false) then
+    raise exception 'ROLLBACK_IN_USE: self_signup_live is on; switch it off first';
+  end if;
+  if to_regclass('public.signup_provision_jobs') is not null then
+    execute 'select exists (select 1 from public.signup_provision_jobs)' into v_busy;
+    if v_busy then raise exception 'ROLLBACK_IN_USE: a provisioning job exists; a person decides what happens to it first'; end if;
+  end if;
+  if to_regprocedure('public.zella_admin_signup_decide(uuid,text,text,jsonb,text)') is not null
+     and exists (select 1 from public.signup_applications where status = 'changes_requested') then
+    raise exception 'ROLLBACK_IN_USE: an application waits for changes asked here; a person decides what happens to it first';
+  end if;
+end $$;
+do $$
+declare f record;
+  owned constant jsonb := '{
+    "public.zella_signup_fresh_code()": "b904baf0bd9085d361291e0ed67e3e55",
+    "public.zella_signup_mask_email(text)": "669d412a6304516a3fb750955f1e7e32",
+    "public.zella_signup_html(text)": "afcdb7826c85e5e53c2537fe7487b3d4",
+    "public.zella_signup_risk_words(jsonb)": "d042f1c0fff93b0d24fb2bd93498cbc1",
+    "public.zella_signup_refund_state(uuid)": "ba93830feace99ddcccc85d16ab6560f",
+    "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
+    "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
+    "public.zella_admin_signup_get(uuid)": "df18d213624181bb6dd81021726a95dc",
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6bd54a573b2b9eb6fedd2a12bf87381c",
+    "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e",
+    "public.zella_signup_checklist_status()": "8577d06905137ff91841ab800037f5d0",
+    "public.zella_signup_gate(text,integer)": "9e2235816d681eeefa2ad34ee32f70e6"
+  }';
+begin
+  for f in select key, value from jsonb_each_text(owned) loop
+    -- a replaced function already back at the archived version is fine (a second run)
+    continue when to_regprocedure(f.key) is not null and f.key in ('public.zella_signup_checklist_status()', 'public.zella_signup_gate(text,integer)')
+      and md5(pg_get_functiondef(f.key::regprocedure)) in ('a92478e36a04ed9486c94df98be046ee', '16891fbb5d9d5fd174196df31989fcac');
+    if to_regprocedure(f.key) is not null and md5(pg_get_functiondef(f.key::regprocedure)) <> f.value then
+      raise exception 'ROLLBACK_DRIFT: % changed since (md5 %)', f.key, md5(pg_get_functiondef(f.key::regprocedure));
+    end if;
+  end loop;
+end $$;
+-- the replaced functions, as they were
+do $$
+declare a record; v_n int := 0;
+begin
+  if md5(pg_get_functiondef('public.zella_signup_checklist_status()'::regprocedure)) = 'a92478e36a04ed9486c94df98be046ee'
+     and md5(pg_get_functiondef('public.zella_signup_gate(text,integer)'::regprocedure)) = '16891fbb5d9d5fd174196df31989fcac' then
+    return;   -- already restored (a second run)
+  end if;
+  for a in select signature, definition, definition_md5 from public.zella_function_archive where migration = 'zella_signup_approval' loop
+    execute a.definition;
+    if md5(pg_get_functiondef(a.signature::regprocedure)) <> a.definition_md5 then
+      raise exception 'ROLLBACK_ARCHIVE: % did not come back as archived', a.signature;
+    end if;
+    v_n := v_n + 1;
+  end loop;
+  if v_n <> 2 then raise exception 'ROLLBACK_ARCHIVE: % of 2 archived definitions found', v_n; end if;
+end $$;
+delete from public.zella_function_archive where migration = 'zella_signup_approval';
+drop trigger if exists zella_signup_refund_settled on public.billing_refunds;
+drop function if exists public.zella_signup_refund_settled_trg();
+drop function if exists public.zella_admin_signup_decide(uuid,text,text,jsonb,text);
+drop function if exists public.zella_admin_signup_get(uuid);
+drop function if exists public.zella_admin_signup_list(text,text,integer);
+drop function if exists public.zella_admin_signup_row(public.signup_applications);
+drop function if exists public.zella_signup_refund_state(uuid);
+drop function if exists public.zella_signup_risk_words(jsonb);
+drop function if exists public.zella_signup_html(text);
+drop function if exists public.zella_signup_mask_email(text);
+drop function if exists public.zella_signup_fresh_code();
+drop table if exists public.signup_provision_jobs;
+commit;
