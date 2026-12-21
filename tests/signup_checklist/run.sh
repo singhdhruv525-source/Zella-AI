@@ -72,6 +72,11 @@ r=$(as "$A2" "select (x -> 'items' -> 'phone' ->> 'number_masked') || ':' || (x 
 [ "$(q "select forward_number_e164 from public.signup_applications where user_id = '$A2'")" = "+15125550142" ] && ok "the number is stored in E.164, server only" || bad "stored number"
 r=$(as "$A2" "select forward_number_e164 from public.signup_applications"); [[ "$r" == *"permission denied"* ]] && ok "the applicant can't read the stored number column" || bad "column read: $r"
 [ "$(q "select count(*) from public.audit_logs where action = 'signup.phone_chosen' and new_data::text like '%5550142%'")" = "0" ] && ok "the audit never holds the number" || bad "number in audit"
+# keep my number, changed later: a new phone company or forwarding choice saves without typing the number again (the
+# applicant never gets it back); the stored number stays
+r=$(as "$A2" "select (x -> 'items' -> 'phone' ->> 'carrier') || ':' || (x -> 'items' -> 'phone' ->> 'forward_when') from (select public.zella_signup_number_reserve('keep', '{\"keep_number\": true, \"carrier\": \"att\", \"forward_when\": \"always\"}') x) s")
+[ "$r" = "att:always" ] && [ "$(q "select forward_number_e164 from public.signup_applications where user_id = '$A2'")" = "+15125550142" ] && ok "keep my number: the phone company and forwarding change, the number stays" || bad "keep change: $r"
+r=$(as "$A1" "select public.zella_signup_number_reserve('keep', '{\"keep_number\": true, \"carrier\": \"att\"}')"); [ "$r" = "BAD_PHONE" ] && ok "keep_number with no stored number: refused" || bad "keep none: $r"
 r=$(as "$A2" "select coalesce(public.zella_signup_number_reserve('new', '{\"area_code\": \"737\"}') -> 'items' -> 'phone' ->> 'number_masked', 'none')")
 [ "$r" = "none" ] && [ "$(q "select coalesce(forward_number_e164, 'none') from public.signup_applications where user_id = '$A2'")" = "none" ] && ok "switching to a new number clears the stored number" || bad "switch: $r"
 
@@ -102,12 +107,13 @@ r=$(srv "select (x -> 'items' -> 'id' ->> 'state') || ':' || (x ->> 'status') fr
 [ "$(q "select status from public.business_verification_documents where business_id = '$B1' and kind = 'owner_identity'")" = "pending_review" ] && ok "it waits on the Verification desk" || bad "doc row"
 
 # the test call (recommended)
-r=$(as "$A1" "select public.zella_signup_test_call_request('5125550199')"); [ "$r" = "TEST_CALLS_OFF" ] && ok "test calls off: refused, never faked" || bad "test off: $r"
+r=$(as "$A1" "select public.zella_signup_test_call_request()"); [ "$r" = "TEST_CALLS_OFF" ] && ok "test calls off: refused, never faked" || bad "test off: $r"
 q "update public.platform_settings set value = 'true'::jsonb where key = 'setup_test_calls_live'" > /dev/null
-r=$(as "$A1" "select public.zella_signup_test_call_request('55')"); [ "$r" = "BAD_PHONE" ] && ok "a bad phone: refused" || bad "test phone: $r"
-r=$(as "$A1" "select public.zella_signup_test_call_request('5125550199') -> 'items' -> 'test_call' ->> 'state'"); [ "$r" = "requested" ] && ok "a test call request is recorded" || bad "test: $r"
-as "$A1" "select public.zella_signup_test_call_request('5125550199')" > /dev/null; as "$A1" "select public.zella_signup_test_call_request('5125550199')" > /dev/null
-r=$(as "$A1" "select public.zella_signup_test_call_request('5125550199')"); [ "$r" = "TEST_CALL_LIMIT" ] && ok "at most 3 test calls a day" || bad "test limit: $r"
+# the owner calls Ava from their own phone: the request takes no number and stores none
+r=$(q "select pronargs from pg_proc where proname = 'zella_signup_test_call_request'"); [ "$r" = "0" ] && ok "the test call asks for no phone number" || bad "test args: $r"
+r=$(as "$A1" "select public.zella_signup_test_call_request() -> 'items' -> 'test_call' ->> 'state'"); [ "$r" = "requested" ] && ok "a test call request is recorded" || bad "test: $r"
+as "$A1" "select public.zella_signup_test_call_request()" > /dev/null; as "$A1" "select public.zella_signup_test_call_request()" > /dev/null
+r=$(as "$A1" "select public.zella_signup_test_call_request()"); [ "$r" = "TEST_CALL_LIMIT" ] && ok "at most 3 test calls a day" || bad "test limit: $r"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'setup_test_calls_live'" > /dev/null
 
 # Submit
@@ -134,6 +140,14 @@ r=$(as "$A1" "select coalesce(x ->> 'application', 'none') || ':' || (x -> 'deci
 q "update public.signup_applications set updated_at = now() - interval '40 days' where user_id = '$A1'" > /dev/null
 r=$(as "$A1" "select coalesce(public.zella_signup_checklist_status() ->> 'decided', 'none')"); [ "$r" = "none" ] && ok "an old decision is not shown" || bad "old decided: $r"
 q "update public.signup_applications set status = 'submitted', updated_at = now() where user_id = '$A1'" > /dev/null
+
+# changes requested: the owner sees what to change on the checklist and Waiting screens, and sends it back for review
+r=$(as "$A1" "select coalesce(public.zella_signup_checklist_status() -> 'application' ->> 'changes_requested', 'none')"); [ "$r" = "none" ] && ok "no changes asked: none shown" || bad "no changes: $r"
+q "update public.signup_applications set status = 'changes_requested', changes_requested = '[\"Add your Saturday hours\"]', decision_reason = 'Please add your weekend hours.', updated_at = now() where user_id = '$A1'" > /dev/null
+r=$(as "$A1" "select (x -> 'application' -> 'changes_requested' ->> 0) || '|' || (x -> 'application' ->> 'changes_message') || '|' || (x -> 'application' ->> 'status') from (select public.zella_signup_checklist_status() x) s")
+[ "$r" = "Add your Saturday hours|Please add your weekend hours.|changes_requested" ] && ok "changes requested: the list and the message reach the owner" || bad "changes: $r"
+r=$(as "$A2" "select coalesce(public.zella_signup_checklist_status() -> 'application' ->> 'changes_message', 'none')"); [ "$r" = "none" ] && ok "another applicant never sees them" || bad "changes cross: $r"
+r=$(as "$A1" "select public.zella_signup_submit() ->> 'status'"); [ "$r" = "submitted" ] && ok "Send back for review: submitted again" || bad "resubmit after changes: $r"
 
 # rollback
 r=$("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR | sed -E 's/^.*ERROR: +([A-Z_]+).*/\1/'); [ "$r" = "ROLLBACK_IN_USE" ] && ok "the rollback refuses while sign-up is on" || bad "rollback on: $r"

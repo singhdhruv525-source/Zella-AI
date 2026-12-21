@@ -66,11 +66,11 @@ declare d text; s constant text := 'public.zella_stripe_grant_subscription_creat
     "public.zella_signup_refund_promise()": "b81436b240e24876743ac851f4d0e3c3",
     "public.zella_signup_checkout_quote(public.signup_applications)": "1dcfcc334b9bbf2890d171198506e9d9",
     "public.zella_signup_checkout_start(text,bigint)": "8f8ee346c15ecafcd6b0fd4069b06ecd",
-    "public.zella_signup_checkout_continue(uuid,boolean)": "8a55d9d44d19dbc341b4a59671203e47",
+    "public.zella_signup_checkout_continue(uuid,boolean)": "a5a01add7c11336234e4cf7d49009107",
     "public.zella_signup_checkout_status()": "cdf204d1ebb7e3df325a9e1ebc3c45a6",
-    "public.zella_signup_checkout_preview()": "a0cb422adf9c4fda2b81c96079e38753",
+    "public.zella_signup_checkout_preview()": "93ba6d2311c1833494296a05c2b87b3d",
     "public.zella_signup_checkout_agree(text,bigint)": "cfebc7cf8c0fd46d5ce2ce481e1c56bc",
-    "public.zella_signup_on_checkout_paid()": "da1761258bb0ef065d356cd89e38a5fa"
+    "public.zella_signup_on_checkout_paid()": "34273e2a218ede1e3af7695864a67686"
   }';
 begin
   foreach d in array array['public.zella_signup_gate(text,integer)', 'public.zella_signup_audit(public.signup_applications,text,jsonb)',
@@ -201,7 +201,8 @@ begin
   if auth.uid() is null then raise exception 'NOT_SIGNED_IN'; end if;
   select * into a from public.signup_applications where user_id = auth.uid() and status = any (public.zella_signup_open_states());
   if a.id is null then raise exception 'NO_APPLICATION'; end if;
-  if a.status = 'reviewed' then
+  -- Review (plan chosen) and Payment (reviewed) both show the server's own total, never a sum made in the browser
+  if a.status in ('plan_chosen', 'reviewed') then
     q := public.zella_signup_checkout_quote(a);
     if q is null then raise exception 'PLAN_CHANGED'; end if;
   elsif a.status in ('paid', 'checklist_done', 'submitted', 'changes_requested') then
@@ -403,6 +404,8 @@ begin
         -- method needs a redirect, and the return proves nothing: the server confirms from Stripe's events
         'ui_mode', 'custom', 'return_url', v_back || 'return&session_id={CHECKOUT_SESSION_ID}',
         'payment_method_collection', 'always',
+        -- cards only (Apple Pay and Google Pay carry a card): the approved autopay words say "saved card" (D-329)
+        'payment_method_types', jsonb_build_array('card'),
         'metadata', jsonb_build_object('business_id', c.business_id, 'checkout_id', c.id, 'plan_version_id', c.business_plan_id,
           'signup_application_id', s.application_id),
         'subscription_data', jsonb_build_object('metadata', jsonb_build_object('business_id', c.business_id, 'checkout_id', c.id)))), 'signup_checkout', c.id);
@@ -452,7 +455,7 @@ begin
          and k.payment_id = new.id and k.consent_sha256 = s.consent_sha256) then
       update public.signup_checkouts set held_at = now(), held_reason = 'no_agreement' where checkout_id = new.id;
       select * into a from public.signup_applications where id = s.application_id;
-      perform public.zella_platform_alert('signup_payment_review', 'A sign-up was paid without a recorded agreement', null, 'urgent',
+      perform public.zella_platform_alert('signup_payment_review', 'A signup was paid without a recorded agreement', null, 'urgent',
         new.business_id, 'signup_paid_no_agreement:' || new.id, jsonb_build_object('checkout_id', new.id));
       if a.id is not null then
         perform public.zella_signup_audit(a, 'payment_held', jsonb_build_object('checkout_id', new.id, 'reason', 'no_agreement'));
@@ -509,11 +512,11 @@ declare f record;
     "public.zella_signup_refund_promise()": "b81436b240e24876743ac851f4d0e3c3",
     "public.zella_signup_checkout_quote(public.signup_applications)": "1dcfcc334b9bbf2890d171198506e9d9",
     "public.zella_signup_checkout_start(text,bigint)": "8f8ee346c15ecafcd6b0fd4069b06ecd",
-    "public.zella_signup_checkout_continue(uuid,boolean)": "8a55d9d44d19dbc341b4a59671203e47",
+    "public.zella_signup_checkout_continue(uuid,boolean)": "a5a01add7c11336234e4cf7d49009107",
     "public.zella_signup_checkout_status()": "cdf204d1ebb7e3df325a9e1ebc3c45a6",
-    "public.zella_signup_checkout_preview()": "a0cb422adf9c4fda2b81c96079e38753",
+    "public.zella_signup_checkout_preview()": "93ba6d2311c1833494296a05c2b87b3d",
     "public.zella_signup_checkout_agree(text,bigint)": "cfebc7cf8c0fd46d5ce2ce481e1c56bc",
-    "public.zella_signup_on_checkout_paid()": "da1761258bb0ef065d356cd89e38a5fa"
+    "public.zella_signup_on_checkout_paid()": "34273e2a218ede1e3af7695864a67686"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop

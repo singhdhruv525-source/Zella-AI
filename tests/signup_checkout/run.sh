@@ -96,7 +96,11 @@ r=$(anon "$START"); [[ "$r" == *"permission denied"* ]] && ok "anon can't start"
 PREV="select (x -> 'quote' ->> 'total_minor') || ':' || (x -> 'quote' ->> 'setup_minor') || ':' || jsonb_array_length(x -> 'quote' -> 'addons') || ':' || (x ->> 'refund_promise' like 'No free trial.%') from (select public.zella_signup_checkout_preview() x) s"
 r=$(as "$A1" "$PREV"); [ "$r" = "$EXP:$FEE:1:true" ] && ok "the preview: the server's total, setup fee and add-on line, before any checkout" || bad "preview: $r (want $EXP)"
 [ "$(q "select count(*) from public.billing_checkouts k join public.signup_checkouts s on s.checkout_id = k.id")" = "0" ] && ok "the preview makes nothing" || bad "preview wrote"
-r=$(as "$A2" "select public.zella_signup_checkout_preview()"); [ "$r" = "STEP_NOT_READY" ] && ok "the preview: only a reviewed application" || bad "preview not reviewed: $r"
+# Review (plan chosen) shows the same server total before the review is confirmed; the checkout itself still waits for it
+r=$(as "$A2" "select (public.zella_signup_checkout_preview() -> 'quote' ->> 'total_minor') ~ '^[0-9]+$'"); [ "$r" = "t" ] && ok "the preview at plan chosen: the server's total for Review" || bad "preview plan_chosen: $r"
+q "update public.signup_applications set status = 'receptionist_saved' where user_id = '$A2'" > /dev/null
+r=$(as "$A2" "select public.zella_signup_checkout_preview()"); [ "$r" = "STEP_NOT_READY" ] && ok "the preview: not before a plan is chosen" || bad "preview no plan: $r"
+q "update public.signup_applications set status = 'plan_chosen' where user_id = '$A2'" > /dev/null
 r=$(anon "select public.zella_signup_checkout_preview()"); [[ "$r" == *"permission denied"* ]] && ok "anon can't preview" || bad "anon preview: $r"
 r=$(as "$A1" "select public.zella_signup_checkout_start('key-one-123', $((EXP + 100)))"); [ "$r" = "PRICE_CHANGED" ] && ok "a total other than the server's now: PRICE_CHANGED" || bad "price changed: $r"
 r=$(as "$A1" "select public.zella_signup_checkout_start('key-one-123', null)"); [ "$r" = "PRICE_CHANGED" ] && ok "no total shown: refused" || bad "no total: $r"
@@ -143,8 +147,10 @@ r=$(send price price_addon1 '{}'); [ "$r" = "price" ] && ok "5: sent" || bad "ad
 [ "$(q "select local_kind from public.billing_stripe_links where stripe_id = 'price_addon1'")" = "plan_addon_price" ] && ok "the add-on price is linked to its line" || bad "addon link"
 NX=$(q "select public.zella_signup_checkout_continue('$C', false)"); SB=$(q "select body::text from public.billing_outbox where id = '$NX'")
 r=$(q "select (b ->> 'mode') || ':' || (b ->> 'ui_mode') || ':' || jsonb_array_length(b -> 'line_items') || ':' || (b ->> 'return_url' like 'https://app.zellavoice.test/signup/pay?checkout=return&session_id=%')
-         || ':' || (b #>> '{subscription_data,trial_end}' is null) || ':' || (b #>> '{metadata,signup_application_id}' is not null) from (select '$SB'::jsonb b) x")
-[ "$r" = "subscription:custom:3:true:true:true" ] && ok "6: the session: subscription, our page, plan + setup fee + add-on, the sign-up return, no trial" || bad "session body: $r"
+         || ':' || (b #>> '{subscription_data,trial_end}' is null) || ':' || (b #>> '{metadata,signup_application_id}' is not null)
+         || ':' || (b -> 'payment_method_types')::text from (select '$SB'::jsonb b) x")
+# cards only (wallets carry a card): the approved autopay words say "saved card" (D-329), so no bank account is offered
+[ "$r" = 'subscription:custom:3:true:true:true:["card"]' ] && ok "6: the session: subscription, our page, plan + setup fee + add-on, the sign-up return, no trial, cards only" || bad "session body: $r"
 r=$(send checkout_session cs_test_signup1 '{"status": "open", "expires_at": 4102444800, "amount_total": '"$EXP"'}'); [ "$r" = "checkout_session" ] && ok "6: sent" || bad "session: $r"
 [ "$(q "select status from public.billing_checkouts where id = '$C'")" = "open" ] && ok "the checkout is open" || bad "open"
 [ "$(q "select coalesce(public.zella_billing_checkout_continue('$C', false)::text, 'none')")" = "none" ] && ok "the onboarding continue never touches it" || bad "onboarding continue"

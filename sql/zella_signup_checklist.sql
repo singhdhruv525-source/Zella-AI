@@ -45,13 +45,13 @@ declare d text; f record;
     "public.zella_signup_checklist_gate(text)": "76a3dec751fb1bf0bba5fc362f79922a",
     "public.zella_signup_checklist_items(public.signup_applications)": "e7557dcaa71f93a3d4602a8d434617df",
     "public.zella_signup_checklist_advance(uuid)": "9945690a7df81b3ae6cb3fcc225155e8",
-    "public.zella_signup_checklist_status()": "a92478e36a04ed9486c94df98be046ee",
+    "public.zella_signup_checklist_status()": "266e39bdea3fe54e5f9d3ba008fbdb1b",
     "public.zella_signup_identity_upload_check(uuid,text)": "c755455cb6d0884bb593d44821ad580e",
     "public.zella_signup_identity_document_add(uuid,uuid,text,text,text,text,integer)": "f3c30c4cd2c2beeafcacaabd263c9f85",
-    "public.zella_signup_number_reserve(text,jsonb)": "36df7a526a00cdd5078ea96c1431761f",
+    "public.zella_signup_number_reserve(text,jsonb)": "c97e822440380176e08c64ac67bddd65",
     "public.zella_signup_notifications_save(jsonb)": "be21b9999fb63ccab7b8289d7b19b9b4",
-    "public.zella_signup_test_call_request(text)": "4b77509e6e31037f00180a59a6f33b84",
-    "public.zella_signup_submit()": "cf47450590f5f813d3785c5add6db443"
+    "public.zella_signup_test_call_request()": "cd3ced3f45c760f7fa86086dfd57acd3",
+    "public.zella_signup_submit()": "19364814a1c23863e7eb34192d0d2e0b"
   }';
 begin
   foreach d in array array['public.zella_signup_rank(text)', 'public.zella_signup_open_states()',
@@ -166,8 +166,11 @@ begin
     return jsonb_build_object('available', v_on, 'application', null,
       'decided', case when a.id is not null then jsonb_build_object('status', a.status) end);
   end if;
+  -- changes asked: what Zella Voice asked the owner to change, shown on the checklist and Waiting screens
   return jsonb_build_object('available', v_on, 'application', jsonb_build_object('id', a.id, 'status', a.status,
-      'business_id', a.business_id, 'submitted_at', a.submitted_at),
+      'business_id', a.business_id, 'submitted_at', a.submitted_at,
+      'changes_requested', case when a.status = 'changes_requested' then a.changes_requested end,
+      'changes_message', case when a.status = 'changes_requested' then a.decision_reason end),
     'items', case when a.status in ('paid', 'checklist_done', 'changes_requested', 'submitted') then public.zella_signup_checklist_items(a) end,
     'number_search_open', coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false),
     'test_calls_open', coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'setup_test_calls_live'), false),
@@ -234,9 +237,16 @@ begin
            forward_number_e164 = null, forward_carrier = null, draft = draft #- '{checklist,phone}', updated_at = now()
      where id = a.id;
   elsif p_choice = 'keep' then
-    v_num := public.zella_signup_norm_phone(p ->> 'number');   -- the last 10 digits
-    if v_num is null or v_num !~ '^[2-9][0-9]{9}$' then raise exception 'BAD_PHONE'; end if;
-    v_num := '+1' || v_num;
+    -- keep_number: the phone company or the forwarding choice changes and the number stored before stays (the
+    -- applicant never gets it back, so they can't send it again); a typed number always replaces it
+    if coalesce(p ->> 'keep_number', '') = 'true' and btrim(coalesce(p ->> 'number', '')) = ''
+       and a.phone_choice = 'keep' and a.forward_number_e164 is not null then
+      v_num := a.forward_number_e164;
+    else
+      v_num := public.zella_signup_norm_phone(p ->> 'number');   -- the last 10 digits
+      if v_num is null or v_num !~ '^[2-9][0-9]{9}$' then raise exception 'BAD_PHONE'; end if;
+      v_num := '+1' || v_num;
+    end if;
     v_carrier := coalesce(p ->> 'carrier', 'other');
     if v_carrier not in ('verizon', 'att', 'tmobile', 'other') then raise exception 'BAD_CARRIER'; end if;
     v_when := coalesce(p ->> 'forward_when', 'always');
@@ -283,16 +293,16 @@ begin
 end $$;
 
 -- 10. one test call of up to 2 minutes, recommended: the request only, behind setup_test_calls_live (3 a day)
-create or replace function public.zella_signup_test_call_request(p_phone text) returns jsonb
+-- the OWNER calls Ava from their own phone (owner, 21 Dec 2026; ARCHITECTURE §10.21 step 10): no owner number is asked
+-- for or stored; this records the intent only, until the test line is connected
+create or replace function public.zella_signup_test_call_request() returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare a public.signup_applications; v_num text;
+declare a public.signup_applications;
 begin
   a := public.zella_signup_checklist_gate('test_call');
   if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'setup_test_calls_live'), false) then
     raise exception 'TEST_CALLS_OFF';
   end if;
-  v_num := public.zella_signup_norm_phone(p_phone);   -- the last 10 digits
-  if v_num is null or v_num !~ '^[2-9][0-9]{9}$' then raise exception 'BAD_PHONE'; end if;
   if not public.zella_rate_limit('signup:testcall:' || a.user_id, 3, 86400) then raise exception 'TEST_CALL_LIMIT'; end if;
   update public.signup_applications
      set test_call_at = now(),
@@ -300,7 +310,7 @@ begin
                    || jsonb_build_object('test_call', jsonb_build_object('state', 'requested', 'max_seconds', 120,
                         'requested_at', now()))), updated_at = now()
    where id = a.id;
-  perform public.zella_signup_audit(a, 'test_call_requested', '{}'::jsonb);   -- never the number itself
+  perform public.zella_signup_audit(a, 'test_call_requested', '{}'::jsonb);
   select * into a from public.signup_applications where id = a.id;
   return jsonb_build_object('items', public.zella_signup_checklist_items(a), 'status', a.status);
 end $$;
@@ -318,8 +328,8 @@ begin
   if cardinality(v_missing) > 0 then raise exception 'CHECKLIST_INCOMPLETE: %', array_to_string(v_missing, ','); end if;
   update public.signup_applications set status = 'submitted', submitted_at = now(), updated_at = now() where id = a.id;
   select name into v_name from public.businesses where id = a.business_id;
-  perform public.zella_platform_alert('signup_submitted', 'A new sign-up is ready for review',
-    coalesce(v_name, 'A business') || ' finished its checklist. Review it in New sign-ups.', 'warning',
+  perform public.zella_platform_alert('signup_submitted', 'A new signup is ready for review',
+    coalesce(v_name, 'A business') || ' finished its checklist. Review it in New signups.', 'warning',
     a.business_id, a.id::text, jsonb_build_object('application_id', a.id, 'test_call', v #>> '{test_call,state}'));
   perform public.zella_signup_audit(a, 'submitted', jsonb_build_object('test_call', v #>> '{test_call,state}'));
   return jsonb_build_object('status', 'submitted', 'review_minutes', 10);
@@ -332,12 +342,12 @@ begin
   foreach f in array array['zella_signup_checklist_gate(text)', 'zella_signup_checklist_items(public.signup_applications)',
       'zella_signup_checklist_advance(uuid)', 'zella_signup_checklist_status()', 'zella_signup_identity_upload_check(uuid,text)',
       'zella_signup_identity_document_add(uuid,uuid,text,text,text,text,integer)', 'zella_signup_number_reserve(text,jsonb)',
-      'zella_signup_notifications_save(jsonb)', 'zella_signup_test_call_request(text)', 'zella_signup_submit()'] loop
+      'zella_signup_notifications_save(jsonb)', 'zella_signup_test_call_request()', 'zella_signup_submit()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
   foreach f in array array['zella_signup_checklist_status()', 'zella_signup_identity_upload_check(uuid,text)',
-      'zella_signup_number_reserve(text,jsonb)', 'zella_signup_notifications_save(jsonb)', 'zella_signup_test_call_request(text)',
+      'zella_signup_number_reserve(text,jsonb)', 'zella_signup_notifications_save(jsonb)', 'zella_signup_test_call_request()',
       'zella_signup_submit()'] loop
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
@@ -350,13 +360,13 @@ declare f record;
     "public.zella_signup_checklist_gate(text)": "76a3dec751fb1bf0bba5fc362f79922a",
     "public.zella_signup_checklist_items(public.signup_applications)": "e7557dcaa71f93a3d4602a8d434617df",
     "public.zella_signup_checklist_advance(uuid)": "9945690a7df81b3ae6cb3fcc225155e8",
-    "public.zella_signup_checklist_status()": "a92478e36a04ed9486c94df98be046ee",
+    "public.zella_signup_checklist_status()": "266e39bdea3fe54e5f9d3ba008fbdb1b",
     "public.zella_signup_identity_upload_check(uuid,text)": "c755455cb6d0884bb593d44821ad580e",
     "public.zella_signup_identity_document_add(uuid,uuid,text,text,text,text,integer)": "f3c30c4cd2c2beeafcacaabd263c9f85",
-    "public.zella_signup_number_reserve(text,jsonb)": "36df7a526a00cdd5078ea96c1431761f",
+    "public.zella_signup_number_reserve(text,jsonb)": "c97e822440380176e08c64ac67bddd65",
     "public.zella_signup_notifications_save(jsonb)": "be21b9999fb63ccab7b8289d7b19b9b4",
-    "public.zella_signup_test_call_request(text)": "4b77509e6e31037f00180a59a6f33b84",
-    "public.zella_signup_submit()": "cf47450590f5f813d3785c5add6db443"
+    "public.zella_signup_test_call_request()": "cd3ced3f45c760f7fa86086dfd57acd3",
+    "public.zella_signup_submit()": "19364814a1c23863e7eb34192d0d2e0b"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop

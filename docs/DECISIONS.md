@@ -327,6 +327,7 @@ Not found (no record anywhere).
 | [D-335](#d-335) | 21 Dec 2026 | Decided (built, not applied) | Cartesia voices only, never ElevenLabs; Katie is the default voice; voice cards get preview lines and Write your own | `sql/zella_cartesia_only_voices.sql`, `voice-sample` |
 | [D-336](#d-336) | 21 Dec 2026 | Decided (designed, not built) | On approval, one provisioning job connects everything on its own: Stripe, Telnyx, Vapi, n8n, Resend, then the go-live checks; each step behind its live switch |
 | [D-337](#d-337) | 21 Dec 2026 | Decided (mock-ups updated, not built) | Self sign-up: two-step sign-in is optional for owners (replaces D-334's "required"); a Zella Voice admin chooses the AI model for each business when approving its sign-up |
+| [D-339](#d-339) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up: after payment the owner can still edit the business, Teach Ava, the receptionist and the consents until approval; the plan stays locked; the owner calls Ava for the test call | `sql/zella_self_signup.sql`, `sql/zella_signup_checklist.sql`, `web/src/signup/` |
 
 ## Each decision
 
@@ -2421,6 +2422,21 @@ ARCHITECTURE §10.21.6. (D-335 is left for the Cartesia only voices change being
    with the platform default preselected; the confirm dialog repeats it, and provisioning creates the receptionist with
    it. Built in step 5 (admin approval) and step 6 (provisioning). The owner approved the provisioning mock-ups
    otherwise.
+
+### D-339
+
+**Self sign-up: editing after payment, and who places the test call (owner, 21 Dec 2026).** (D-338 is left for the
+approval step being built in parallel.)
+1. **After paying, the owner can still edit the earlier steps** ("they can do it and they can also do it from the
+   settings will be designed at the time we design the crm"): the business, Teach Ava, the receptionist's voice, name
+   and greeting, and the consents, while the application is paid, checklist done or changes requested, until approval.
+   The plan and its price are paid for and stay locked ("Your plan is paid. You can change it from Billing once you're
+   live."; the server refuses with `STEP_CLOSED`), and so does the review. After Submit, while the application is
+   submitted, nothing changes (`UNDER_REVIEW`, "We're reviewing your business") unless Zella Voice asks for changes.
+   Later these edits also live in CRM Settings, designed with the CRM.
+2. **The owner calls Ava for the test call** (the owner chose "Owner calls Ava"; it matches ARCHITECTURE §10.21 step
+   10): the screens say "Call Ava from your phone"; no owner number is asked for or stored; the request records the
+   intent only, behind `setup_test_calls_live`.
 
 ## Needs a number or conflicts
 

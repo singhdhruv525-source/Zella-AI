@@ -34,13 +34,13 @@ declare f record;
     "public.zella_signup_checklist_gate(text)": "76a3dec751fb1bf0bba5fc362f79922a",
     "public.zella_signup_checklist_items(public.signup_applications)": "e7557dcaa71f93a3d4602a8d434617df",
     "public.zella_signup_checklist_advance(uuid)": "9945690a7df81b3ae6cb3fcc225155e8",
-    "public.zella_signup_checklist_status()": "a92478e36a04ed9486c94df98be046ee",
+    "public.zella_signup_checklist_status()": "266e39bdea3fe54e5f9d3ba008fbdb1b",
     "public.zella_signup_identity_upload_check(uuid,text)": "c755455cb6d0884bb593d44821ad580e",
     "public.zella_signup_identity_document_add(uuid,uuid,text,text,text,text,integer)": "f3c30c4cd2c2beeafcacaabd263c9f85",
-    "public.zella_signup_number_reserve(text,jsonb)": "36df7a526a00cdd5078ea96c1431761f",
+    "public.zella_signup_number_reserve(text,jsonb)": "c97e822440380176e08c64ac67bddd65",
     "public.zella_signup_notifications_save(jsonb)": "be21b9999fb63ccab7b8289d7b19b9b4",
-    "public.zella_signup_test_call_request(text)": "4b77509e6e31037f00180a59a6f33b84",
-    "public.zella_signup_submit()": "cf47450590f5f813d3785c5add6db443"
+    "public.zella_signup_test_call_request()": "cd3ced3f45c760f7fa86086dfd57acd3",
+    "public.zella_signup_submit()": "19364814a1c23863e7eb34192d0d2e0b"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop
@@ -50,7 +50,7 @@ begin
   end loop;
 end $$;
 drop function if exists public.zella_signup_submit();
-drop function if exists public.zella_signup_test_call_request(text);
+drop function if exists public.zella_signup_test_call_request();
 drop function if exists public.zella_signup_notifications_save(jsonb);
 drop function if exists public.zella_signup_number_reserve(text,jsonb);
 drop function if exists public.zella_signup_identity_document_add(uuid,uuid,text,text,text,text,integer);

@@ -1884,12 +1884,22 @@ marks the review stale, and payment needs a fresh review.
   (`identity_upload_url` / `_confirm`). Checked by hand on the admin Verification desk. Persona (an automatic ID
   check) later, behind `IDENTITY_WEBHOOK_ENABLED`.
 - **Phone number:** choose one:
-  - get a new local number: the owner picks an area code and a number; it is **reserved, not bought**, and is bought
-    at approval (D-320);
+  - get a new local number: only the owner's **area code is noted**; nothing is held or bought. The number itself is
+    picked and bought when Zella Voice approves the business (D-320). The screen says: "We note your area code. Your
+    number is picked and bought when Zella Voice approves your business.";
   - keep my number: forwarding guide (`ForwardingGuide.jsx`), with moving the number to Zella Voice later (D-322).
 - **Notifications:** email address and in-app notices for new calls, bookings and messages; texts to the owner later.
-- **One test call (2 minutes):** the owner calls the receptionist from their own phone. It runs only after payment,
-  at most 2 minutes and 3 a day, using a temporary test line or a web call. It needs `setup_test_calls_live`.
+- **One test call (2 minutes):** the owner calls the receptionist from their own phone ("Call Ava from your phone";
+  owner, 21 Dec 2026). No number of the owner's is asked for or stored. It runs only after payment, at most 2 minutes
+  and 3 a day, using a temporary test line or a web call. It needs `setup_test_calls_live`; the request
+  (`zella_signup_test_call_request()`, no arguments) records the intent only until the test line is connected.
+- **Editing after payment (D-339, owner 21 Dec 2026):** while the application is paid, checklist done or changes
+  requested, until approval, the owner can still change the business, Teach Ava, the receptionist's voice, name and
+  greeting, and re-read the consents (the checklist's "Your answers"). The plan and the price are paid for and stay
+  locked ("Your plan is paid. You can change it from Billing once you're live."; the server refuses with
+  `STEP_CLOSED`), and so does the review. After Submit, while submitted, nothing changes (`UNDER_REVIEW`, "We're
+  reviewing your business") until Zella Voice decides or asks for changes. Later these edits also live in CRM
+  Settings, designed with the CRM.
 - **Submit for approval:** enabled when ID, phone choice and notifications are done; the test call is recommended,
   not required (owner, 21 Dec 2026, D-332), and the reviewer sees whether it was made.
 
@@ -1897,7 +1907,8 @@ marks the review stale, and payment needs a fresh review.
 - Waiting screen: "We're reviewing your business. This usually takes about 10 minutes." at any hour (owner, 21 Dec
   2026, D-334; updates D-332). The owner can still edit receptionist settings. To keep that promise, a new sign-up
   alerts the Zella Voice owners at once (in-app and email), and the queue shows how long each sign-up has waited.
-- Ask for changes: the owner sees what to fix, fixes it, and submits again.
+- Ask for changes: the owner sees what to fix (the list and message from `zella_signup_checklist_status`, on the
+  checklist and the Waiting screen), fixes it, and uses "Send back for review" (`zella_signup_submit` again).
 - Approved: the number is bought, the assistant is created, test calls run on the real line, then Welcome with
   "Finish setting up" cards (texting registration, integrations, common questions) and Open my CRM.
 - Declined: the full refund starts automatically, and the email says why and what happens to the data.
@@ -2416,23 +2427,32 @@ flowchart LR
    for live businesses today, so Teach Ava says so and the owner types), "Try it" (it needs a live receptionist, so it
    opens after approval; no answer is ever made up). The receptionist's name (1 to 40 characters) and greeting (up to 300), and the locations
    choice (one or several), are saved in the application's draft (`zella_signup_voice_save`, `zella_signup_business_save`).
-3. **Payment:** `billing-api` `self_signup` mode (no trial, no ID lock, consent), screen 8.
-4. **Checklist (built 21 Dec 2026, not applied or deployed; `sql/zella_signup_checklist.sql`):** screen 9 at
+3. **Payment (built 21 Dec 2026, not applied or deployed; `sql/zella_signup_checkout.sql`, #922):** `billing-api`
+   `signup_checkout_*` (no trial, no ID lock, the D-329 consent), screen 8. Review and Payment both show the server's
+   own quote (`zella_signup_checkout_preview`, from plan chosen on), never a sum made in the browser. Cards only, Apple
+   Pay and Google Pay included (the session's `payment_method_types`), because the approved autopay words say "saved
+   card" (D-329).
+4. **Checklist (built 21 Dec 2026, not applied or deployed; `sql/zella_signup_checklist.sql`; audit fixes 21 Dec 2026,
+   D-339):** screen 9 at
    `/signup/checklist` (`web/src/signup/SignupChecklist.jsx`) and the Waiting screen at `/signup/status`
    (`SignupWaiting.jsx`), for a paid applicant only (paid, checklist_done, changes_requested). Five rows from the approved
    mock-up: payment (done), the ID photo (required; through owner-onboarding's upload path with `signup: true`, into the
-   private bucket and the admin Verification queue, 10 a day), the phone (required: a new local number holds only the
+   private bucket and the admin Verification queue, 10 a day), the phone (required: a new local number notes only the
    area code, nothing is bought, "Number search opens soon" while `number_orders_enabled` is off, the number is picked and
    bought at approval; or keep my number by forwarding, the number stored server only in `forward_number_e164` and shown
-   as its last four, the phone company and when to forward kept, the forwarding steps shown after approval when the
+   as its last four, the phone company and when to forward kept (changing either saves without typing the number again:
+   `keep_number`), the forwarding steps shown after approval when the
    Zella Voice number exists), notifications (required: email and the app; texts "Coming soon"; new calls, bookings,
-   urgent calls and messages; stored in the draft and copied at approval, step 6) and one test call (recommended: up to
-   2 minutes, 3 a day, behind `setup_test_calls_live`, "Test calls open soon" while off; this part records the request
-   only, placing the call is a later part, and no transcript is ever shown before a real call has one). Submit
+   urgent calls and messages; stored in the draft and copied at approval, step 6) and one test call (recommended: the owner calls
+   Ava from their own phone, no number asked for; up to 2 minutes, 3 a day, behind `setup_test_calls_live`, "Test calls
+   open soon" while off; this part records the request only, connecting the test line is a later part, and no
+   transcript is ever shown before a real call has one). Submit
    (`zella_signup_submit`) checks the ID is sent and the phone and notifications are done, moves the application to
    submitted and raises one urgent platform alert to the owners. Waiting: "This usually takes about 10 minutes", a four
-   step track, the server read again every 15 seconds while the page is in view, then changes asked (back to the
-   checklist), approved or declined (placeholders until parts 5 and 6). Tests: SQL 54 (fail first 9 of 54 pass), a load
+   step track, the server read again every 15 seconds while the page is in view, then changes asked (the list, with
+   "Send back for review"), approved or declined (placeholders until parts 5 and 6). No screen says an email was sent:
+   the sign-up emails are part 7, and until then the pages say where to look (Billing for the receipt, this page for
+   the answer). Tests: SQL 54 (fail first 9 of 54 pass), a load
    test of 301 applicants and 50 parallel Submits, Deno 35, web 13.
 5. **Admin approval:** queue and review pages, decide function, automatic refund on decline.
 6. **Provisioning on approval** (§10.21.6, D-336) and the Welcome screen: the one job `zella_signup_provision` and its
@@ -2441,7 +2461,9 @@ flowchart LR
    n8n, the automation workers (plan automations); Resend, the email service (sender, Welcome); Stripe, the payment
    service (subscription confirmed, automatic payment on); the go-live checks, with two-step sign-in offered (optional). Each step behind
    its live switch, with its state on the admin review.
-7. **Abuse and emails:** captcha, limits, risk flags, reminders, all emails.
+7. **Abuse and emails:** captcha, limits, risk flags, reminders, all emails. The Welcome page's voice sample (Katie,
+   the answer line) is deferred to here: the sample service (`voice-sample`) needs a signed in person, and opening it
+   to anonymous visitors needs its own limits and bot check (Welcome voice sample: deferred, audit 21 Dec 2026).
 8. **Docs and rules:** update REQ-LC-03/14/21, REQ-BIL-12/29, BIZ-9 (D-320), PRODUCT §8.10, MEMORY.
 
 Nothing goes to production without the owner's approval of each deploy and each switch.

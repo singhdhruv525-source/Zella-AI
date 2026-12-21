@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 
 // The live call on the sign-in panel (owner, 21 Dec 2026): a made-up call where the caller's words and Ava's replies
-// appear line by line, then the booking drops into a small calendar, and it starts again after a pause. Made-up data
-// only. With reduced motion it shows the finished call as a still picture. Decorative: the panel around it is hidden
+// appear line by line, then the booking drops into a small calendar. It plays once and stops on the booking (WCAG
+// 2.2.2); AuthSplit offers Play again (run counts the plays). Made-up data only. With reduced motion it shows the
+// finished call as a still picture and never plays. Decorative: the panel around it is hidden
 // from screen readers (AuthSplit gives them one sentence instead).
 const CALL = [
   ["caller", "Hi, my kitchen sink is completely blocked."],
@@ -12,8 +13,7 @@ const CALL = [
   ["caller", "Perfect, thanks."],
   ["ava", "You're booked for drain cleaning on Tuesday at 10:00 AM. You'll get a text to confirm."],
 ];
-const BOOKED = CALL.length;       // the frame where the booking card drops in
-const FRAMES = CALL.length + 3;          // then a short pause before it starts again
+const BOOKED = CALL.length;       // the frame where the booking card drops in, and where it stops
 const DAYS = [["Mon", "22"], ["Tue", "23"], ["Wed", "24"], ["Thu", "25"], ["Fri", "26"]];
 
 function prefersStill() {
@@ -21,15 +21,24 @@ function prefersStill() {
   catch { return false; }
 }
 
-// frame: one fixed frame (screenshots, tests); otherwise it plays, or stays finished for reduced motion
-export function LiveCallDemo({ frame }) {
+export const prefersStillMotion = prefersStill;
+
+// frame: one fixed frame (screenshots, tests); otherwise it plays once from the start each time run changes and calls
+// onDone at the booking, or stays finished for reduced motion
+export function LiveCallDemo({ frame, run = 0, onDone }) {
   const [step, setStep] = useState(frame ?? 0);
   const [still] = useState(prefersStill);
   useEffect(() => {
     if (frame !== undefined || still) return undefined;
-    const t = setInterval(() => setStep((s) => (s + 1) % FRAMES), 1400);
+    let n = 0;
+    setStep(0);
+    const t = setInterval(() => {
+      n += 1;
+      setStep(n);
+      if (n >= BOOKED) { clearInterval(t); onDone?.(); }
+    }, 1400);
     return () => clearInterval(t);
-  }, [frame, still]);
+  }, [frame, still, run, onDone]);
   const shown = frame ?? (still ? BOOKED : step);
   const lines = CALL.slice(0, Math.min(shown + 1, CALL.length));
   const booked = shown >= BOOKED;
