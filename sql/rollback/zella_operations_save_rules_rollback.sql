@@ -18,12 +18,12 @@ begin
   v_now := md5(pg_get_functiondef(to_regprocedure('public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)')));
   v_rule := md5(pg_get_functiondef(to_regprocedure('public.zella_service_problem(jsonb)')));
   -- the rule function is exactly this file's, or absent only while the save is still the version before it
-  if v_now is null or v_now not in ('e45c1bba3ccbbe1776b94e8d72c39a92', '6d265d47a6e26af9ad0e260ea80117e1')
-     or (v_now = '6d265d47a6e26af9ad0e260ea80117e1' and v_rule is null)
+  if v_now is null or v_now not in ('e45c1bba3ccbbe1776b94e8d72c39a92', '53195e265769191c0285f31bd018c175')
+     or (v_now = '53195e265769191c0285f31bd018c175' and v_rule is null)
      or coalesce(v_rule, '16d81728f51e71f70616b180fc72aee6') <> '16d81728f51e71f70616b180fc72aee6' then
     raise exception 'ROLLBACK_DRIFT: the hours and services save or its rule changed after zella_operations_save_rules; nothing was undone';
   end if;
-  if v_now = '6d265d47a6e26af9ad0e260ea80117e1' then
+  if v_now = '53195e265769191c0285f31bd018c175' then
     select * into a from public.zella_function_archive where migration = 'zella_operations_save_rules' and signature = 'public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)';
     if not found then raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived zella_setup_save_operations is gone; nothing was undone'; end if;
     if md5(a.definition) <> a.definition_md5 or a.definition_md5 <> 'e45c1bba3ccbbe1776b94e8d72c39a92' then

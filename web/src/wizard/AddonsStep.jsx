@@ -75,7 +75,7 @@ export function QuotePanel({ quote, state, planName, names, onRetry }) {
   }
   return (
     <Card id="addons-total" className="tw:lg:sticky tw:lg:top-4" aria-label="Live total">
-      <CardHeader><CardTitle>Each month</CardTitle><CardDescription>From the price list. Nothing is charged: payments are off.</CardDescription></CardHeader>
+      <CardHeader><CardTitle><h3 className="tw:m-0 tw:text-base tw:font-semibold">Each month</h3></CardTitle><CardDescription>From the price list. Nothing is charged: payments are off.</CardDescription></CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-3">{body}</CardContent>
       <CardFooter><p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Add ons can be changed later from the business page.</p></CardFooter>
     </Card>
@@ -206,7 +206,7 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
         <div className="tw:flex tw:flex-col tw:gap-6">
           {groups.map((g) => (
             <Card key={g.key} aria-label={g.title}>
-              <CardHeader><CardTitle>{g.title}</CardTitle><CardDescription>{g.oneOff ? g.note || "Paid once." : "Monthly."}</CardDescription></CardHeader>
+              <CardHeader><CardTitle><h3 className="tw:m-0 tw:text-base tw:font-semibold">{g.title}</h3></CardTitle><CardDescription>{g.oneOff ? g.note || "Paid once." : "Monthly."}</CardDescription></CardHeader>
               <CardContent>
                 <ItemGroup className="tw:gap-0">
                   {g.items.map((i) => {
