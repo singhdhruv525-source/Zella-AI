@@ -253,3 +253,12 @@ export function renewalAsPayment(r) {
 
 // Who may do what: only the business's owner renews and pays (TEN-9, D-271); everyone else reads a short note
 export const canRenew = (role) => role === "owner";
+
+// D-350, CodeAnt on #934: the state of Stripe's exact total for the choice shown. Asking (no quote for this choice yet),
+// failed (the words to show, and the page offers Try again), or nothing to ask (exact already). A failure is only this
+// choice's: another tier or interval asks again.
+export function quoteView(base, quote, key) {
+  if (!base || base.exact) return { needsQuote: false, failed: false, words: null };
+  if (quote?.for === key && quote.words) return { needsQuote: false, failed: true, words: quote.words };
+  return { needsQuote: true, failed: false, words: null };
+}

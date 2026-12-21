@@ -694,11 +694,17 @@ export async function handle(req: Request): Promise<Response> {
           || typeof product !== "string" || !/^prod_[A-Za-z0-9_]{1,250}$/.test(product)) {
         throw Object.assign(new Error("renewal quote binding failed"), { binding: true });
       }
-      const preview = await stripe.post("/v1/invoices/create_preview", {
+      const previewBody = {
         customer: need.customer, subscription: subId,
         subscription_details: { billing_cycle_anchor: "now", proration_behavior: "always_invoice",
           items: [{ id: itemId, price_data: { currency: "usd", product, unit_amount: Number(need.plan_minor), recurring: { interval: String(need.interval) } } }] },
-      }, `renewal-quote:${business}:${tier}:${interval}:${Math.floor(Date.now() / 60000)}`) as Record<string, any>;
+      };
+      // the key carries a hash of what is asked (CodeAnt on #934): a second quote in the same minute for another price,
+      // item or customer is a new request, never Stripe's stored reply to the first
+      const bodyHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(previewBody)))))
+        .map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 32);
+      const preview = await stripe.post("/v1/invoices/create_preview", previewBody,
+        `renewal-quote:${business}:${tier}:${interval}:${Math.floor(Date.now() / 60000)}:${bodyHash}`) as Record<string, any>;
       const total = Number(preview.total);
       if (!Number.isSafeInteger(total) || String(preview.currency) !== "usd") throw Object.assign(new Error("renewal quote answer unreadable"), { binding: true });
       return await rpc("zella_renewal_quote_record", { p_business_id: business, p_tier: tier, p_interval: interval, p_total_minor: total, p_livemode: stripe.livemode }) as Record<string, any>;

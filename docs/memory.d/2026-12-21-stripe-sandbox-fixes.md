@@ -19,3 +19,10 @@
 - **Decision number:** D-350 (D-349 went to the Help assistant page, #931).
 - **Kind of test:** Stripe's sandbox API with our bodies (not our worker running against it); the isolated database
   suites and the billing-api unit tests cover our side.
+
+**CodeAnt on #934 (21 Dec 2026).** Money paths: the switch's few cents are credited to the Stripe balance only when the
+invoice proves where they are (a draft, or paid with `ending_balance` equal to the gap); an invoice still owing more,
+paid by the card, void, or with another balance is an urgent `renewal_switch_rounding_unproven` alert and no credit,
+because a credit there would count the cents twice. A renewal change invoice line with no amount is BINDING (a null had
+made the sum null and the check never raise). Lesson: in a money check, compare with `is distinct from` and refuse a
+missing field outright; and never pick the "else" branch of a money decision by elimination, prove the case.

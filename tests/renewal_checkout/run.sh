@@ -452,7 +452,26 @@ q "delete from public.billing_outbox where kind = 'renewal_rounding' and local_i
 swdone "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_bal\",\"status\":\"paid\",\"total\":$((PAIDP + 47)),\"amount_remaining\":0,\"ending_balance\":47}}"
 [ "$(q "select path || ' ' || (body ->> 'amount') from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")" = "/v1/customers/cus_renew8/balance_transactions -47" ] \
   && ok "D-350: the few cents left owing on the customer's balance instead: credited back" || bad "balance gap: $(q "select path, body from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")"
-q "delete from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'; update public.renewal_checkouts set change_status = 'done' where id = '$CE'" > /dev/null
+q "delete from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'" > /dev/null
+# CodeAnt on #934 (5005962697): the balance credit only for a proven case; anything else is an urgent alert, never a credit
+swdone "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_draft\",\"status\":\"draft\",\"total\":$((PAIDP + 6)),\"amount_remaining\":$((PAIDP + 6)),\"ending_balance\":null}}"
+[ "$(q "select path || ' ' || (body ->> 'amount') from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")" = "/v1/customers/cus_renew8/balance_transactions -6" ] \
+  && ok "#934: a draft switch invoice (the balance is applied when Stripe finalizes it, sandbox 21 Dec): the 6 cents credited" || bad "draft gap: $(q "select path, body from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")"
+q "delete from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'" > /dev/null
+unproven() { swdone "$1"; [ "$(q "select count(*) from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")|$(q "select count(*) from public.platform_alerts where kind = 'renewal_switch_rounding_unproven' and business_id = '$E' and severity = 'urgent' and resolved_at is null")" = "0|1" ] \
+  && ok "$2" || bad "$2: $(q "select count(*) from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'") commands, $(q "select count(*) from public.platform_alerts where kind = 'renewal_switch_rounding_unproven' and business_id = '$E'") alerts"
+  q "delete from public.platform_alerts where kind = 'renewal_switch_rounding_unproven' and business_id = '$E'; delete from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'" > /dev/null; }
+unproven "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_owed\",\"status\":\"open\",\"total\":$((PAIDP + 47)),\"amount_remaining\":$((PAIDP + 47))}}" \
+  "#934: an open invoice still owing more than the few cents (the credit not applied): no balance credit (it would count twice), an urgent alert"
+unproven "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_paid\",\"status\":\"paid\",\"total\":$((PAIDP + 47)),\"amount_remaining\":0,\"ending_balance\":0}}" \
+  "#934: paid with nothing left on the balance (the card paid the cents): no credit, an urgent alert"
+unproven "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_paid\",\"status\":\"paid\",\"total\":$((PAIDP + 47)),\"amount_remaining\":0}}" \
+  "#934: paid with no balance shown: no credit, an urgent alert"
+unproven "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_void\",\"status\":\"void\",\"total\":$((PAIDP + 47)),\"amount_remaining\":0}}" \
+  "#934: a void switch invoice: no credit, an urgent alert"
+unproven "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_bal2\",\"status\":\"paid\",\"total\":$((PAIDP + 47)),\"amount_remaining\":0,\"ending_balance\":30}}" \
+  "#934: paid with a balance that isn't the gap: no credit, an urgent alert"
+q "update public.renewal_checkouts set change_status = 'done' where id = '$CE'" > /dev/null
 E2=$(ev evt_change2 | head -1)
 [ "$(pay "$E2" pi_changeE "$AMT" cus_renew8 "$CE")" = applied ] && [ "$(q "select count(*) from public.business_plans where business_id = '$E'")|$(q "select count(*) from public.business_addons where business_id = '$E'")|$(q "select count(*) from public.billing_outbox where kind in ('renewal_price', 'renewal_credit', 'renewal_switch') and local_id = '$CE'")|$(q "select count(*) from public.payments where external_payment_id = 'pi_changeE'")" = "2|1|3|1" ] \
   && ok "the same payment again: nothing charged, credited, granted or switched twice" || bad "upgrade idempotent"
@@ -536,6 +555,13 @@ GWE=$(invev evt_changeG9)
 GS=$(inv in_changeG8 sub_0000b0 cus_renew13 49900 "jsonb_build_array($(line price_novaG 40000))")
 GSE=$(invev evt_changeG8)
 [ "$(paidinverr "$GSE" "$GS")" = BINDING ] && ok "lines that don't add up to the total: BINDING" || bad "G sum"
+# CodeAnt on #934 (5005962679): a line with no amount made the sum null, so the check never raised; now BINDING
+GN=$(inv in_changeG7 sub_0000b0 cus_renew13 49900 "jsonb_build_array($(line price_novaG 49900) - 'amount')")
+GNE=$(invev evt_changeG7)
+[ "$(paidinverr "$GNE" "$GN")|$(q "select count(*) from public.renewal_change_invoices where stripe_invoice_id = 'in_changeG7'")" = "BINDING|0" ] && ok "#934: a line with no amount: BINDING, nothing granted" || bad "G no amount: $(paidinverr "$GNE" "$GN")"
+GN2=$(inv in_changeG6 sub_0000b0 cus_renew13 49900 "jsonb_build_array($(line price_novaG 49900) || jsonb_build_object('amount', null))")
+GNE2=$(invev evt_changeG6)
+[ "$(paidinverr "$GNE2" "$GN2")|$(q "select count(*) from public.renewal_change_invoices where stripe_invoice_id = 'in_changeG6'")" = "BINDING|0" ] && ok "#934: a line whose amount is null: BINDING, nothing granted" || bad "G null amount: $(paidinverr "$GNE2" "$GN2")"
 # a subscription_update with none of a renewal checkout's Prices still goes the old way (the plan change grant)
 [ "$(q "select public.zella_renewal_change_invoice($(inv in_other1 sub_0000a8 cus_renew8 100 "jsonb_build_array($(line price_old_0000a8 100))"), jsonb_build_object('business_id', '$E', 'subscription', 'sub_0000a8'))")" = f ] \
   && ok "an update invoice with no renewal Price is not a renewal plan change (the old path decides)" || bad "not ours"

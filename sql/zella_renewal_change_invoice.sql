@@ -108,10 +108,14 @@ begin
          where k.stripe_id = v_price and k.kind = 'price' and k.business_id = v_biz and k.local_kind = 'plan_price')) then
       raise exception 'BINDING: renewal plan change invoice % has a line that is not the new or the old plan Price', o ->> 'id';
     end if;
+    -- a line with no amount is refused: a null would make the sum null and the check below never raise (CodeAnt on #934)
+    if jsonb_typeof(x -> 'amount') is distinct from 'number' then
+      raise exception 'BINDING: renewal plan change invoice % has a line with no amount', o ->> 'id';
+    end if;
     v_sum := v_sum + (x ->> 'amount')::bigint;
   end loop;
   if coalesce((o #>> '{lines,has_more}')::boolean, false) then raise exception 'BINDING: invoice lines not complete'; end if;
-  if v_total is null or v_sum <> v_total then raise exception 'BINDING: lines add up to % but the total is %', v_sum, o ->> 'total'; end if;
+  if v_total is null or v_sum is distinct from v_total then raise exception 'BINDING: lines add up to % but the total is %', v_sum, o ->> 'total'; end if;
   -- the total: what the owner paid for the plan, within the drift the switch absorbs; at the renewal moment, exactly
   if c.change_when = 'now' then
     v_expect := c.plan_amount_minor - c.prorate_minor;

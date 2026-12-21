@@ -617,7 +617,8 @@ credit is the plan's part only; add-ons are granted from our own record (`busine
    no `proration_date`) gives the total the owner is shown and charged; `renewal_switch` with the new Price, the same
    anchor and proration and no `proration_date` (Stripe refuses it with `billing_cycle_anchor: now`) produces exactly
    ONE invoice, equal to the preview's total but for the seconds between the two (a few cents, absorbed: an open
-   remainder paid outside Stripe or a balance credited back), settled by the customer credit queued before it (never
+   remainder paid outside Stripe, or a balance credited back only when the invoice proves it, a draft or a paid
+   invoice whose cents moved to the balance; anything else is an urgent alert and no credit, CodeAnt on #934), settled by the customer credit queued before it (never
    charged to the card); the subscription's new period starts now (the due date moves), and that invoice's
    `invoice.paid` grants the new plan's allowances for the new period (check the current period's allowances are not
    granted twice, and say what happens to the old plan's unused allowance).
@@ -2203,7 +2204,9 @@ How each was fixed: (1) `zella_stripe_after_renewal_schedule` sends `duration: {
 asks Stripe's invoice preview, `zella_renewal_quote_record` keeps it (a sanity bound against our whole days), the start
 takes the credit from a quote at most 10 minutes old (`QUOTE_REQUIRED` otherwise), the switch sends no
 `proration_date` and expands its invoice, and `zella_stripe_after_renewal_switch` absorbs a few cents of drift (urgent
-alert above $1 or 1%); (3) billing-api sets the billing email on the Stripe customer before Auto pay goes off
+alert above $1 or 1%; a balance credit only in a proven case, CodeAnt on #934); the page offers Try again after a failed
+quote, says the failure as an alert, and shows the getting and failed words on phones and tablets too, tied to the
+disabled Pay; the preview's idempotency key carries a hash of what is asked; (3) billing-api sets the billing email on the Stripe customer before Auto pay goes off
 (`zella_billing_customer_email`, in `sql/zella_autopay_consent.sql`); the Stripe test fake now refuses `send_invoice`
 without an email, as Stripe does.
 

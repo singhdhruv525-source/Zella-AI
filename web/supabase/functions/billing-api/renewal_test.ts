@@ -16,7 +16,7 @@ type Pi = { id: string; object: string; amount: number; currency: string; custom
 type World = {
   start?: Record<string, unknown> | Error; starts?: Record<string, unknown>[]; status?: Record<string, unknown> | Error; options?: Record<string, unknown>;
   row?: Record<string, unknown> | null; pi?: Pi; piStatus?: string; piMeta?: Record<string, string>; piAmount?: number; noCommand?: boolean;
-  calls: { fn: string; args: Record<string, unknown>; as: string }[]; stripe: { method: string; path: string; body: string }[];
+  calls: { fn: string; args: Record<string, unknown>; as: string }[]; stripe: { method: string; path: string; body: string; key: string }[];
   // D-350 and check 11
   need?: Record<string, unknown> | null; sub?: Record<string, unknown>; preview?: Record<string, unknown>; quoteRec?: Record<string, unknown>;
   customer?: Record<string, unknown>; email?: string | null;
@@ -29,7 +29,7 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   const url = String(input instanceof Request ? input.url : input);
   if (url.startsWith(STRIPE)) {
     const path = url.slice(STRIPE.length).split("?")[0];
-    w.stripe.push({ method: init?.method ?? "GET", path, body: String(init?.body ?? "") });
+    w.stripe.push({ method: init?.method ?? "GET", path, body: String(init?.body ?? ""), key: new Headers(init?.headers).get("idempotency-key") ?? "" });
     if (path === "/v1/payment_intents" && init?.method === "POST") {
       const b = new URLSearchParams(String(init.body));
       w.pi = { id: "pi_renew_1", object: "payment_intent", amount: Number(b.get("amount")), currency: b.get("currency") ?? "", customer: b.get("customer") ?? "",
@@ -230,6 +230,20 @@ Deno.test("renewal_quote: Stripe's preview of the very switch (same item, new pr
   assert(![...b.keys()].some((k) => k.includes("proration_date")), "never proration_date with billing_cycle_anchor now");
   const rec = w.calls.find((c) => c.fn === "zella_renewal_quote_record")!;
   assertEquals([rec.as, rec.args.p_total_minor, rec.args.p_livemode], ["server", 103200, false]);
+});
+
+// CodeAnt on #934 (nitpick at index.ts:701): the preview's idempotency key carries a hash of what is asked, so a second
+// quote in the same minute for another price (or item, or customer) is never answered with Stripe's stored first reply
+Deno.test("renewal_quote: the preview's idempotency key changes with the body, not only with the minute", async () => {
+  const keyFor = async (need: Record<string, unknown>) => {
+    w = fresh({ need, sub: SUB, preview: { id: "upcoming_in_q", object: "invoice", total: 103200, currency: "usd" } });
+    await post({ action: "renewal_quote", business_id: BIZ, tier: "apex", interval: "monthly" });
+    return w.stripe.find((s) => s.path === "/v1/invoices/create_preview")!.key;
+  };
+  const a = await keyFor(NEED), a2 = await keyFor(NEED), b = await keyFor({ ...NEED, plan_minor: 119900 });
+  assert(a.length > 0 && a.length <= 255, "a key is sent");
+  assertEquals(a, a2, "the same body in the same minute: the same key");
+  assert(a !== b, "another price: another key");
 });
 
 Deno.test("renewal_quote: a choice with no credit asks Stripe nothing", async () => {

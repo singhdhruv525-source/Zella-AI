@@ -108,7 +108,7 @@ test("an upgrade renewing early is not exact until Stripe's quote is in; then th
     assert.equal(summaryOf(c, apex, bad).exact, false, JSON.stringify(bad));
   }
   // the page asks for the quote, keeps Pay off without it, and goes back to the choice when the total moved
-  assert.match(PAGE, /api\.renewalQuote\(businessId, choice\.tier, choice\.interval\)/);
+  assert.match(PAGE, /api\.renewalQuote\(businessId, quoteTier, quoteInterval\)/);
   assert.match(PAGE, /disabled=\{paying \|\| !c\.paymentsLive \|\| !summary\.exact\}/);
   assert.match(PAGE, /err\?\.code === "PRICE_CHANGED" && err\.quote/);
   assert.match(PAGE, /Getting the exact total from Stripe, the payment service\./);

@@ -24,7 +24,7 @@ import { Icon } from "@/Icon";
 import { formatDate } from "../lib/format.js";
 import { getBillingApi } from "./billingApi.js";
 import { consentHash } from "./addons.js";
-import { addonCodes, addonRows, canRenew, choiceProblem, choiceSignature, firstChoice, priceOf, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
+import { addonCodes, addonRows, canRenew, choiceProblem, choiceSignature, firstChoice, priceOf, quoteView, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
 import { autopayConsentText } from "../../supabase/functions/_shared/paymentConsent.js";
 
 const GlassCheckout = lazy(() => import("./GlassCheckout.jsx"));
@@ -135,7 +135,18 @@ function ChangeNote({ c, summary }) {
   return <p className={`tw:flex tw:gap-2 tw:rounded-[var(--zella-radius-note)] tw:p-3 tw:text-sm ${now ? "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" : "tw:bg-[var(--zella-subtle)] tw:text-foreground"}`}><Icon name={change === "downgrade" ? "schedule" : "bolt"} size="sm" />{words}</p>;
 }
 
-function Summary({ c, summary, interval, onPay, onAutopay, paying }) {
+// D-350, CodeAnt on #934: Stripe's exact total while it is asked for (a polite status) or after it failed (an alert, with
+// Try again); shown in the Summary and in the phone and tablet bar, each tied to its disabled Pay
+function QuoteNote({ id, summary, onRetry, compact = false }) {
+  return (
+    <div id={id} role={summary.quoteFailed ? "alert" : "status"} className={`tw:grid tw:gap-2 tw:text-sm ${summary.quoteFailed ? "tw:text-destructive" : "tw:text-muted-foreground"}`}>
+      <p>{summary.quoteWords ?? (compact ? "Getting the exact total" : "Getting the exact total from Stripe, the payment service.")}</p>
+      {summary.quoteFailed && onRetry && <Button variant="outline" className={TAP} onClick={onRetry}>Try again</Button>}
+    </div>
+  );
+}
+
+function Summary({ c, summary, interval, onPay, onAutopay, paying, onRetryQuote }) {
   const { plan, planMinor, lines, stops, totalMinor, unit, creditMinor, creditDays, currentName } = summary;
   const now = summary.starts === "now";
   const starts = now ? (c.kind === "resume" ? "As soon as you pay" : "Today") : day(summary.startsAt);
@@ -156,7 +167,7 @@ function Summary({ c, summary, interval, onPay, onAutopay, paying }) {
         )}
         <Separator />
         <div className="tw:flex tw:items-baseline tw:justify-between tw:gap-3"><span className="tw:text-base tw:font-semibold">Total today</span><span className="tw:text-[length:var(--zella-text-xl)] tw:font-semibold tw:tabular-nums">{summary.exact ? usd(totalMinor) : "–"}</span></div>
-        {!summary.exact && <p role="status" className="tw:text-sm tw:text-muted-foreground">{summary.quoteWords ?? "Getting the exact total from Stripe, the payment service."}</p>}
+        {!summary.exact && <QuoteNote id="renew-quote-summary" summary={summary} onRetry={onRetryQuote} />}
         <ChangeNote c={c} summary={summary} />
         <dl className="tw:grid tw:grid-cols-[auto_1fr] tw:gap-x-3 tw:gap-y-1 tw:text-sm">
           <dt className="tw:text-muted-foreground">Starts</dt><dd className="tw:text-right">{starts}</dd>
@@ -164,7 +175,7 @@ function Summary({ c, summary, interval, onPay, onAutopay, paying }) {
         </dl>
       </CardContent>
       <CardFooter className="tw:grid tw:gap-3">
-        <Button className={`tw:w-full ${TAP}`} disabled={paying || !c.paymentsLive || !summary.exact} onClick={onPay}>{summary.exact ? `Pay ${usd(totalMinor)}` : "Pay"}</Button>
+        <Button className={`tw:w-full ${TAP}`} disabled={paying || !c.paymentsLive || !summary.exact} aria-describedby={summary.exact ? undefined : "renew-quote-summary"} onClick={onPay}>{summary.exact ? `Pay ${usd(totalMinor)}` : "Pay"}</Button>
         {!c.paymentsLive && <p className="tw:text-sm tw:text-muted-foreground">Paying online isn&apos;t on yet. Nothing is charged here.</p>}
         <div className="tw:flex tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-note)] tw:border tw:border-border tw:p-3">
           <span className={`tw:grid ${TAP} tw:place-items-center`}><Switch id="renew-autopay" checked={false} onCheckedChange={onAutopay} aria-label="Automatic payment" /></span>
@@ -326,6 +337,8 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const [replacing, setReplacing] = useState(null);   // null, "waiting" (asking again) or "stuck" (still closing)
   // D-350: Stripe's exact total for an upgrade renewing early ({ for: "tier|interval", quote } or { for, words } on a failure)
   const [quote, setQuote] = useState(null);
+  const [quoteTries, setQuoteTries] = useState(0);
+  const retryQuote = useCallback(() => { setQuote(null); setQuoteTries((t) => t + 1); }, []);
   const checkoutId = useRef(null);
 
   useEffect(() => { if (!given) getBillingApi().then(setApi); }, [given]);
@@ -349,16 +362,18 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const c = load.status === "ok" ? load.c : null;
   const quoteKey = choice ? `${choice.tier}|${choice.interval}` : null;
   const base = useMemo(() => (c && choice ? summaryOf(c, choice, quote?.for === quoteKey ? quote.quote : null) : null), [c, choice, quote, quoteKey]);
-  const summary = base && !base.exact && quote?.for === quoteKey && quote.words ? { ...base, quoteWords: quote.words } : base;
-  const needsQuote = Boolean(base && !base.exact && !(quote?.for === quoteKey && quote.words));
+  const qv = quoteView(base, quote, quoteKey);
+  const summary = qv.failed ? { ...base, quoteWords: qv.words, quoteFailed: true } : base;
+  const { needsQuote } = qv;
+  const quoteTier = choice?.tier, quoteInterval = choice?.interval;
   useEffect(() => {
     if (!needsQuote || !api?.renewalQuote) return undefined;
     let alive = true;
     const forKey = quoteKey;
-    api.renewalQuote(businessId, choice.tier, choice.interval).then((q) => { if (alive) setQuote(q ? { for: forKey, quote: q } : { for: forKey, words: "We couldn't get the exact total right now. You weren't charged. Try again in a minute." }); },
+    api.renewalQuote(businessId, quoteTier, quoteInterval).then((q) => { if (alive) setQuote(q ? { for: forKey, quote: q } : { for: forKey, words: "We couldn't get the exact total right now. You weren't charged." }); },
       (err) => { if (alive) setQuote({ for: forKey, words: SERVER_WORDS(err) }); });
     return () => { alive = false; };
-  }, [needsQuote, api, businessId, quoteKey, choice]);
+  }, [needsQuote, api, businessId, quoteKey, quoteTier, quoteInterval, quoteTries]);
   const consent = summary ? renewalConsent(summary.totalMinor) : null;
 
   // A waiting checkout of an earlier choice is cancelled with Stripe first ("replacing"): asked again a few times, then
@@ -589,7 +604,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
 
         <div className="tw:hidden tw:lg:block">
           {summary
-            ? <Summary c={c} summary={summary} interval={interval} onPay={() => setStep("pay")} onAutopay={() => setDialog("on")} paying={false} />
+            ? <Summary c={c} summary={summary} interval={interval} onPay={() => setStep("pay")} onAutopay={() => setDialog("on")} paying={false} onRetryQuote={retryQuote} />
             : <Note icon="error" title={`${shownPlan?.name ?? "This plan"}, ${interval}`} body={problem} />}
         </div>
       </div>
@@ -601,9 +616,10 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
         style={{ bottom: "calc(var(--pn-bar-h, 0px) + var(--pn-safe, 0px) + var(--pn-strip-h, 0px))",
           paddingBottom: "calc(16px + max(0px, env(safe-area-inset-bottom, 0px) - var(--pn-safe, 0px)))" }}>
         {summary
-          ? <span><span className="tw:block tw:text-sm tw:text-muted-foreground">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{usd(summary.totalMinor)}</span></span>
+          ? <span className="tw:grid tw:min-w-0 tw:gap-1"><span className="tw:block tw:text-sm tw:text-muted-foreground">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{summary.exact ? usd(summary.totalMinor) : "–"}</span>
+            {!summary.exact && <QuoteNote id="renew-quote-bar" summary={summary} onRetry={retryQuote} compact />}</span>
           : <span className="tw:text-sm tw:text-muted-foreground">{problem}</span>}
-        <Button className={TAP} disabled={!c.paymentsLive || !summary?.exact} onClick={() => setStep("pay")}>{summary?.exact ? `Pay ${usd(summary.totalMinor)}` : "Pay"}</Button>
+        <Button className={TAP} disabled={!c.paymentsLive || !summary?.exact} aria-describedby={summary && !summary.exact ? "renew-quote-bar" : undefined} onClick={() => setStep("pay")}>{summary?.exact ? `Pay ${usd(summary.totalMinor)}` : "Pay"}</Button>
       </div>
       {autopayDialog}
     </div>

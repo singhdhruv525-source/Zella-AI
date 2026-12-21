@@ -826,13 +826,24 @@ begin
     -- the invoice waits for the few cents: marked paid outside Stripe (no card, no email asking for it)
     perform public.zella_billing_outbox_add(r.business_id, 'renewal_rounding', 'renewal-rounding:' || c.id, 'POST', '/v1/invoices/' || (inv ->> 'id') || '/pay',
       jsonb_build_object('paid_out_of_band', true), 'renewal', c.id);
-  else
-    -- the few cents were left owing on the customer's balance: credited back
+  elsif inv ->> 'status' = 'draft'
+     or (inv ->> 'status' = 'paid' and coalesce((inv ->> 'amount_remaining')::bigint, -1) = 0
+         and (inv ->> 'ending_balance') is not null and (inv ->> 'ending_balance')::bigint = v_gap) then
+    -- proven balance cases only (CodeAnt on #934): a draft (Stripe applies the customer's balance when it finalizes it,
+    -- sandbox 21 Dec 2026), or a paid invoice whose few cents were moved to the customer's balance as owing
+    -- (ending_balance = the gap): credited back. Anything else (an invoice still owing more, paid by the card, void, a
+    -- balance that isn't the gap) is never credited: a credit there would count the cents twice, so a person checks it
     v_cus := public.zella_stripe_customer(r.business_id);
     if v_cus is null then return; end if;
     perform public.zella_billing_outbox_add(r.business_id, 'renewal_rounding', 'renewal-rounding:' || c.id, 'POST', '/v1/customers/' || v_cus || '/balance_transactions',
       jsonb_build_object('amount', -v_gap, 'currency', 'usd', 'description', 'Zella Voice rounding on your plan change',
         'metadata', jsonb_build_object('renewal_checkout_id', c.id, 'business_id', r.business_id)), 'renewal', c.id);
+  else
+    perform public.zella_platform_alert('renewal_switch_rounding_unproven', 'A renewal''s plan change left a few cents to check',
+      'Stripe''s invoice for the plan change is ' || public.zella_minor_to_amount(v_gap, 'usd') || ' more than the owner paid, but the invoice doesn''t show where those cents are (status ' || coalesce(inv ->> 'status', 'unknown') || '). Nothing was credited or marked paid automatically: check the invoice in Stripe.',
+      'urgent', r.business_id, 'renewal_switch_rounding:' || c.id, jsonb_build_object('checkout_id', c.id, 'gap_minor', v_gap, 'invoice', inv ->> 'id',
+        'status', inv ->> 'status', 'amount_remaining', inv ->> 'amount_remaining', 'ending_balance', inv ->> 'ending_balance'));
+    return;
   end if;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   values (r.business_id, null, 'billing.renewal_rounding_absorbed', 'renewal_checkout', c.id,
