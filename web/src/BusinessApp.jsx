@@ -92,6 +92,11 @@ function readPage(path, base) {
   if (rest[0] === "settings" && rest[1] === "billing" && (rest[2] === "pay" || rest[2] === "pack") && rest[3]) {
     return { key: "settings", section: "billing", sub: "invoices", pay: { kind: rest[2], id: rest[3] }, extra: rest.length > 4 };
   }
+  // Renew plan (D-217, D-218; owner approved the screen 21 Dec 2026): its own page in the CRM shell, where the renewal
+  // reminder and the paused banner's Renew plan button lead
+  if (rest[0] === "settings" && rest[1] === "billing" && rest[2] === "renew") {
+    return { key: "settings", section: "billing", sub: "plan", renew: true, extra: rest.length > 3 };
+  }
   if (rest[0] === "settings") return { key: "settings", section: rest[1] ?? null, sub: rest[2] ?? null, extra: rest.length > 3 };
   return { key: rest[0], section: null, sub: null, extra: rest.length > 1 };
 }
@@ -464,7 +469,10 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "settings" && route.pay && (
         <Suspense fallback={<Loading text="Loading…" />}><BillingPayRoute workspace={workspace} kind={route.pay.kind} id={route.pay.id} base={base} /></Suspense>
       )}
-      {key === "settings" && !route.pay && <BusinessSettingsPage workspace={workspace} email={email} userId={userId} records={records} onSignOut={signOut} signOutError={signOutError} section={route.section} sub={route.sub} onGo={setPage} onReload={onReload} onOpenPerson={openPerson} onNotice={setNotice} />}
+      {key === "settings" && route.renew && (
+        <Suspense fallback={<Loading text="Loading…" />}><RenewPlanPage workspace={workspace} onGo={setPage} /></Suspense>
+      )}
+      {key === "settings" && !route.pay && !route.renew && <BusinessSettingsPage workspace={workspace} email={email} userId={userId} records={records} onSignOut={signOut} signOutError={signOutError} section={route.section} sub={route.sub} onGo={setPage} onReload={onReload} onOpenPerson={openPerson} onNotice={setNotice} />}
     </>
   );
 
@@ -1025,6 +1033,7 @@ const OwnerOnboarding = lazy(() => import("./onboarding/OwnerOnboarding"));
 const PayPage = lazy(() => import("./billing/PayPage"));
 // Paying an invoice or buying a pack: its own page inside the CRM shell (owner, 27 Nov 2026), loaded when opened.
 const BillingPayRoute = lazy(() => import("./billing/BillingPayRoute"));
+const RenewPlanPage = lazy(() => import("./billing/RenewPlanPage.jsx"));
 // For an owner who left the journey part way: a way back to the same step. Shows nothing until the server says so.
 const OnboardingResumeBanner = lazy(() => import("./onboarding/ResumeBanner"));
 

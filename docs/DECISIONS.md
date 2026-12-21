@@ -315,10 +315,16 @@ Not found (no record anywhere).
 | [D-323](#d-323) | 20 Dec 2026 | Decided (order updated by D-324; mock-up only, not built) | Self sign-up: no call costs money before payment (review, payment, then the checklist: photo ID, one test call of up to 2 minutes, the Zella Voice review); features a plan lacks show with a plan label, never hidden; declining a paid sign-up refunds everything, setup fee included, and sends the reason | the self sign-up mock-up |
 | [D-324](#d-324) | 20 Dec 2026 | Decided (mock-up only, not built) | The sign-up order, the same on the app and the website: welcome (see how it works), account (Apple, Google or an emailed code, no password), a consent screen about calls, business, a quick AI receptionist, plan, review, payment, then the checklist (ID, phone setup, one test call, the review); messaging, integrations and common questions become "Finish setting up" cards after go live; updates D-323 | the self sign-up mock-up |
 | [D-325](#d-325) | 20 Dec 2026 | Decided | Design sources: the web app's screens come from the owner's shadcn UI Kit; the Zella Voice app's screens are designed from UXKIN references, with the owner's Stitch file as their own reference | every screen from now on |
+| [D-326](#d-326) | 20 Dec 2026 | Decided (updated by D-330 for upgrades; built, not applied) | Another plan or interval in the renewal checkout starts at the renewal date, paid at the new plan's price for the next period, no proration, nothing charged twice; while stopped it starts at once, a downgrade included | `sql/zella_renewal_checkout.sql` |
+| [D-327](#d-327) | 20 Dec 2026 | Decided (built, not applied) | The renewal stop treats a paid renewal checkout that covers now as paid, so a late Stripe event never stops a business that paid | `sql/zella_payment_stop_renewal.sql` |
 | [D-328](#d-328) | 20 Dec 2026 | Decided | The Zella Voice app keeps the Zella Voice colours, tokens and Geist with a modern interface; answers D-58 | the app's screens |
+| [D-329](#d-329) | 20 Dec 2026 | Decided (built, not applied) | Automatic payment is on by default for every business; turning it off or back on happens only through a consent pop up the owner agrees to, recorded with who, when, the words and the direction | `sql/zella_autopay_consent.sql`, billing-api |
+| [D-330](#d-330) | 20 Dec 2026 | Decided (built, not applied) | An upgrade in the renewal checkout starts at once with a new period (the due date moves), the unused days of the old plan credited against the new price | `sql/zella_renewal_checkout.sql` |
+| [D-331](#d-331) | 21 Dec 2026 | Decided (built, not applied) | With automatic payment off, an add-on that keeps running is paid in the renewal with the plan, switched on by default; switched off, it stops at the end of the period already paid for | `sql/zella_renewal_checkout.sql`, the Renew plan page |
 | [D-332](#d-332) | 21 Dec 2026 | Decided (architecture written, not built) | Self sign-up on the web: the complete architecture (ARCHITECTURE §10.21) and the owner's four answers: the review "usually takes 5 to 10 minutes" with an instant alert to the owners; the test call is recommended, not required; unpaid drafts get reminders on day 1 and day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding and moved in later (updates D-322) | ARCHITECTURE §10.21, REQ-LC-03, REQ-LC-10, `BIZ-9` |
 | [D-333](#d-333) | 21 Dec 2026 | Decided (mock-ups approved; database part built, not applied) | Self sign-up mock-ups approved after rounds 2 to 4 (Teach Ava step, the existing voice carousel, Stripe's Payment Element with Apple Pay and Google Pay and a brand-only card picture, one split sign-in design for everyone, smooth steps and warm wording, the industry as a dropdown); an email that already has an account is told so at once (the owner's explicit choice, knowing it shows which emails are customers) and then gets "Add another business" (staff of another business too, roles separate); duplicates of name, website, phone, address or email domain are flagged for the reviewer, never blocked or shown; many sign-ups at once must work (no global lock, constraints, load test) | ARCHITECTURE §10.21, `sql/zella_self_signup.sql`, `BIZ-8`, `BIZ-14`, `SEC-12`, `PRV-6` |
 | [D-334](#d-334) | 21 Dec 2026 | Decided (recorded, not built) | Self sign-up: review within 10 minutes at any hour; owners set up two-step sign-in (an authenticator code) before using a live business; the call-handling consent and legal texts approved with counsel (owner's statement); the sign-in code email wording |
+| [D-336](#d-336) | 21 Dec 2026 | Decided (designed, not built) | On approval, one provisioning job connects everything on its own: Stripe, Telnyx, Vapi, n8n, Resend, then the go-live checks; each step behind its live switch |
 
 ## Each decision
 
@@ -2216,6 +2222,27 @@ citing the references used; the owner's Stitch file is their own reference for l
 colours, fonts, trials, badges or providers it shows. Both use the Zella Voice palette, tokens and Geist; the app's own
 look (D-58) is answered by D-328. _(20 Dec 2026; Decided)_
 
+### D-326
+
+**A plan change in the renewal checkout starts at the renewal date (owner, 20 Dec 2026).** The owner chose "At the
+renewal date". When an owner renewing early (automatic payment off, D-218) picks another plan or interval, they pay the
+new plan's price for the next period; the new plan starts at the renewal date, with no proration and nothing charged
+twice. While the business is stopped (D-217), the chosen plan, a downgrade included, starts at once and paying ends the
+stop. Add-ons chosen in the checkout are charged for the period paid for and granted for it. A Custom plan renews only as
+agreed (D-318). Built in `sql/zella_renewal_checkout.sql`: the new plan's version is written at payment, in effect from the
+period paid for, so the plan, limits and entitlements change on the period change, not before; Stripe moves to the new
+Price at the renewal moment through a subscription schedule (renewing early) or at once with a new cycle (stopped), each
+through the billing outbox with its own key.
+
+### D-327
+
+**A paid renewal checkout counts as paid for the renewal stop (owner, 20 Dec 2026).** The owner answered "Yes, check our
+record". Stripe's events can arrive a few minutes late; until then a business that already paid its renewal checkout could
+look unpaid. `zella_payment_stop` gives `renewal_unpaid` only when no renewal checkout of that subscription is paid and
+covers now; an expired, unpaid or failed checkout still stops service. Built by changing the pending
+`sql/zella_payment_stop_renewal.sql` in place (the gate also needs the `renewal_checkouts` table);
+`tests/payment_stop_renewal/run.sh`.
+
 ### D-328
 
 **The app's look (owner, 20 Dec 2026), answering D-58.** "I never meant to update the colors, I meant modern UI, not
@@ -2226,6 +2253,39 @@ capsule buttons, large titles, soft depth) and Android Material 3 Expressive, on
 progress rings and sheets. No other palette (the Stitch colours or new gradients). Mock-ups at `/dev/mockups/mod-*`.
 _(20 Dec 2026; Decided; rules: UX-13)_
 
+### D-329
+
+**Automatic payment is on by default; changing it needs the owner's consent (owner, 20 Dec 2026).** Owner's words:
+"automatic payment should be on for everyone they have to turn it off", "with a pop up consent". Every path that makes a
+Stripe subscription already charges automatically unless the owner turns it off (the onboarding checkout's choice is in its
+agreement words). Turning it off, or back on, happens only through a consent pop up: the active owner only, the pop up's
+exact words (one sentence per direction, `autopayConsentText` and `zella_billing_autopay_consent_text`) checked by sha256,
+and the consent recorded with who, when, the direction and the words (audit `billing.autopay_consent`). The old switch
+without words is no longer open to signed in people. The words are a draft for the owner to approve. Built in
+`sql/zella_autopay_consent.sql`, billing-api `autopay_set` and Pay now, `web/src/billing`.
+
+### D-330
+
+**An upgrade in the renewal checkout starts at once (owner, 20 Dec 2026).** Owner's words: "the new plan will start
+instantly", "his due date will also change accordingly", "if they upgrade the plan before the 7 days of renewal the prorata
+rates will pay", and the example answer "New date: Jan 23": on Nova, due Dec 27, upgrading to Apex on Dec 23, Apex starts
+Dec 23, the next due date is Jan 23, and the 4 unused Nova days are credited against Apex's price. An upgrade is a higher
+price a month than the plan in force (a change of interval included). The credit is for the unused whole days (a part day
+counts as a day) at the old plan's price over its period, so the total the owner agrees to stays the same all day; Stripe
+switches to the new Price with a new cycle from now and is told the same moment (`proration_date`), so its one invoice is
+the new price less that credit, settled by the customer credit: nothing is charged twice. A downgrade, or a switch that
+lowers the price, still starts at the renewal date (D-160, D-326); while stopped any choice starts at once. Updates D-326.
+
+### D-331
+
+**With automatic payment off, an add-on that keeps running is paid in the renewal (owner, 21 Dec 2026).** Asked how an
+add-on that keeps running (an extra phone number at $15 a month, say) is paid when automatic payment is off and the owner
+renews on the Renew plan page, the owner chose "In the renewal": it is in the renewal total with the plan, switched on by
+default, one payment and one bill. The owner can switch it off before paying; it then stops at the end of the period
+already paid for, and only once the renewal is paid (an unpaid or abandoned checkout changes nothing). Running means
+active with no stop asked for (open ended, or paid to the period's end). It renews at the price it was chosen at (O5),
+for its quantity; on a new plan that includes it, it is not charged (the plan change's own rule stops paying for it); on a
+plan that doesn't sell it, it is listed as ending. Automatic payment on is unchanged.
 ### D-332
 
 **Self sign-up on the web: architecture and the owner's four answers (21 Dec 2026).** Before any sign-up screen is
@@ -2302,6 +2362,20 @@ answered the four points left open by D-332 and D-333:
      ask you for this code by phone, text or email." Signed "The Zella Voice team". The code lifetime is set to 10
      minutes in Supabase Auth.
 Recorded in ARCHITECTURE §10.21 and the self sign-up deploy steps.
+
+### D-336
+
+**On approval, everything connects on its own (owner, 21 Dec 2026, relayed by the PR session).** The owner: "on the
+backend of it everything should work automatically like vapi creates agent for that business telnyx and everything
+resend and everything should get connected". Approving a self sign-up starts one provisioning job,
+`zella_signup_provision`, that runs in order and on its own: payment confirmed with automatic payment on (Stripe); the
+draft copied into the real business; the number bought, the messaging profile made and the texting registration
+started (Telnyx); the receptionist created with its Cartesia voice and the number linked (Vapi); the plan's automations
+on (n8n); the sender and the Welcome email (Resend); the go-live checks, with two-step sign-in (D-334). Every step is
+idempotent and retryable, records Done, Waiting or Failed in words in `provisioning_steps`, shows on the admin's sign-up
+review with Try again, and sits behind its existing live switch: with the switch off it waits and says so, and nothing
+real happens (`NN-3`). It reuses what Create Business already has; only the job that joins them is new. Design:
+ARCHITECTURE §10.21.6. (D-335 is left for the Cartesia only voices change being built in parallel.)
 
 ## Needs a number or conflicts
 

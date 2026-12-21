@@ -5,7 +5,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { startFakeStripe } from "../../../../tests/stripe_fake/fake_stripe.ts";
 import { stripeClient } from "../_shared/stripe.ts";
-import { consentHash, consentText } from "../_shared/paymentConsent.js";
+import { autopayConsentText, consentHash, consentText } from "../_shared/paymentConsent.js";
 import { fetchEventObject } from "../_shared/billingWorker.ts";
 
 const BACKEND = "http://supabase.test.local";
@@ -74,7 +74,7 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   if (fn === "zella_owner_onboarding_payment_status") return json(db.payment);
   const ap = db.autopay;
   if (ap && fn === "zella_owner_autopay_status") return ap.owner ? json({ on: ap.on, desired: ap.desired ?? ap.on, pending: ap.desired !== null && ap.desired !== ap.on }) : json({ message: "NOT_ALLOWED" }, 400);
-  if (ap && fn === "zella_owner_autopay_set") {
+  if (ap && (fn === "zella_owner_autopay_set" || fn === "zella_owner_autopay_set_consent")) {
     if (!ap.owner) return json({ message: "NOT_ALLOWED" }, 400);
     if (ap.keys.has(args.p_idempotency_key) || (ap.desired ?? ap.on) === args.p_on) return json({});
     if (args.p_on && !ap.card) return json({ message: "NO_SAVED_CARD" }, 400);
@@ -384,13 +384,15 @@ async function subscribed() {
   const sub = fake.objects.get(fake.objects.get(s0.id)!.subscription)!;
   return sub;
 }
+// D-329: the consent pop up's words for a direction, agreed
+const apc = async (on: boolean) => ({ consent: true, consent_hash: await consentHash(autopayConsentText(on)) });
 const autopayDb = (sub: Record<string, any>, extra: Partial<AutoPay> = {}): Db => ({ checkout: null, payment: {}, refs: { customer: sub.customer, subscription: sub.id },
   autopay: { owner: true, card: true, sub: sub.id, on: true, desired: null, version: 0, keys: new Set(), outbox: [], applied: new Set(fake.events.map((e) => e.id)), ...extra } });
 
 Deno.test("Auto pay off: the database records the choice, Stripe's subscription is updated with the stored body, and our record follows Stripe's event", async () => {
   const sub = await subscribed();
   db = autopayDb(sub);
-  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0001" });
+  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0001", ...(await apc(false)) });
   assertEquals(r.status, 200, JSON.stringify(r.body));
   const req = fake.requests.findLast((x) => x.path === `/v1/subscriptions/${sub.id}` && x.method === "POST")!;
   assertEquals([req.key, req.body.collection_method, req.body.days_until_due], [`autopay:${sub.id}:1:1`, "send_invoice", "3"]);
@@ -399,14 +401,14 @@ Deno.test("Auto pay off: the database records the choice, Stripe's subscription 
   assertEquals(r.body.autopay, { on: false, desired: false, pending: false });
   // a double submit: the same key changes nothing at Stripe
   const posts = fake.requests.filter((x) => x.method === "POST").length;
-  const again = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0001" });
+  const again = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0001", ...(await apc(false)) });
   assertEquals([again.status, fake.requests.filter((x) => x.method === "POST").length], [200, posts]);
 });
 
 Deno.test("Auto pay: our record never changes from the browser or our own command; until Stripe's event is applied it stays as it was", async () => {
   const sub = await subscribed();
   db = autopayDb(sub, { hold: true });
-  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0002" });
+  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0002", ...(await apc(false)) });
   assertEquals(r.status, 200, JSON.stringify(r.body));
   assertEquals(fake.objects.get(sub.id)!.collection_method, "send_invoice", "Stripe has it");
   assertEquals(r.body.autopay, { on: true, desired: false, pending: true }, "still on in our record, the change pending");
@@ -416,7 +418,7 @@ Deno.test("Auto pay: another business's owner is refused, nothing reaches Stripe
   const sub = await subscribed();
   db = autopayDb(sub, { owner: false });
   const posts = fake.requests.filter((x) => x.method === "POST").length;
-  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0003" });
+  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0003", ...(await apc(false)) });
   assertEquals([r.status, r.body.code], [400, "NOT_ALLOWED"]);
   assertEquals(fake.requests.filter((x) => x.method === "POST").length, posts);
 });
@@ -425,11 +427,11 @@ Deno.test("Auto pay on: refused with no usable saved card (checked with Stripe),
   const sub = await subscribed();
   db = autopayDb(sub, { on: false });
   fake.objects.get(sub.id)!.default_payment_method = null;
-  const r = await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "autopay-key-0004" });
+  const r = await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "autopay-key-0004", ...(await apc(true)) });
   assertEquals([r.status, r.body.code], [409, "NO_SAVED_CARD"]);
   assertEquals(db.autopay!.outbox.length, 0, "nothing queued");
   assertEquals((await act({ action: "autopay_set", business_id: BIZ, on: "yes", idempotency_key: "autopay-key-0005" })).body.code, "INVALID_INPUT");
-  assertEquals((await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "bad key" })).body.code, "INVALID_INPUT");
+  assertEquals((await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "bad key", ...(await apc(true)) })).body.code, "INVALID_INPUT");
 });
 
 Deno.test("Auto pay: an expired card isn't a usable card", async () => {
@@ -601,9 +603,9 @@ Deno.test("review: Pay now turning Auto pay on runs the same usable card check f
   db = { checkout: null, payment: {}, invoiceStart: invRow(inv, { autopay: true }), refs: { customer, subscription: sub },
     autopay: { owner: true, card: true, sub, on: false, desired: null, version: 0, keys: new Set(), outbox: [], applied: new Set() } };
   calls.length = 0;
-  const r = await act({ action: "invoice_pay_start", invoice_id: INVOICE, autopay: true, autopay_key: "autopay-pay-key-1" });
+  const r = await act({ action: "invoice_pay_start", invoice_id: INVOICE, autopay: true, autopay_key: "autopay-pay-key-1", autopay_consent_hash: (await apc(true)).consent_hash });
   assertEquals([r.status, r.body.status, r.body.autopay_error], [200, "open", "NO_SAVED_CARD"]);
-  assert(!calls.some((c) => c.fn === "zella_owner_autopay_set"), "the Auto pay change isn't attempted without a usable card");
+  assert(!calls.some((c) => c.fn.startsWith("zella_owner_autopay_set")), "the Auto pay change isn't attempted without a usable card");
 });
 
 Deno.test("review: turning Auto pay on records the card billing-api checked with Stripe (the database needs it)", async () => {
@@ -612,7 +614,7 @@ Deno.test("review: turning Auto pay on records the card billing-api checked with
   const sub = fake.objects.get(fake.objects.get(s.id)!.subscription)!;
   db = { checkout: null, payment: {}, refs: { customer: sub.customer, subscription: sub.id },
     autopay: { owner: true, card: true, sub: sub.id, on: false, desired: null, version: 0, keys: new Set(), outbox: [], applied: new Set(), hold: true } };
-  await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "autopay-card-0001" });
+  await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "autopay-card-0001", ...(await apc(true)) });
   const pm = typeof sub.default_payment_method === "string" ? sub.default_payment_method : sub.default_payment_method?.id;
   assertEquals(db.cardChecks?.map((c) => [c.p_business_id, c.p_payment_method]), [[BIZ, pm]]);
 });
@@ -821,5 +823,31 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
   assert(!calls.some((c) => c.fn === "zella_billing_checkout_release"), "an open checkout is left as it is");
 });
 
+
+Deno.test("D-329: Auto pay changes only with the pop up's words agreed; other words or none reach neither the database nor Stripe", async () => {
+  const sub = await subscribed();
+  db = autopayDb(sub);
+  calls.length = 0;
+  const posts = fake.requests.filter((x) => x.method === "POST").length;
+  assertEquals((await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0101" })).body.code, "CONSENT_REQUIRED");
+  assertEquals((await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0102", ...(await apc(true)) })).body.code, "CONSENT_MISMATCH");
+  assert(!calls.some((c) => c.fn.startsWith("zella_owner_autopay_set")), "the database's switch isn't called");
+  assertEquals(fake.requests.filter((x) => x.method === "POST").length, posts, "nothing at Stripe");
+  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0103", ...(await apc(false)) });
+  assertEquals(r.status, 200, JSON.stringify(r.body));
+  const call = calls.find((c) => c.fn === "zella_owner_autopay_set_consent")!;
+  assertEquals([call.args.p_on, call.args.p_consent_hash], [false, (await apc(false)).consent_hash], "the consent version, with the words' sha256");
+  assert(!calls.some((c) => c.fn === "zella_owner_autopay_set"), "never the old switch without words");
+});
+
+Deno.test("D-329: Pay now with an Auto pay change but without its pop up's words: the payment opens, Auto pay stays as it was", async () => {
+  const { customer, sub, inv } = await pastDue();
+  db = { checkout: null, payment: {}, invoiceStart: invRow(inv, { autopay: false }), refs: { customer, subscription: sub },
+    autopay: { owner: true, card: true, sub, on: true, desired: null, version: 0, keys: new Set(), outbox: [], applied: new Set() } };
+  calls.length = 0;
+  const r = await act({ action: "invoice_pay_start", invoice_id: INVOICE, autopay: false, autopay_key: "autopay-pay-key-2" });
+  assertEquals([r.status, r.body.status, r.body.autopay_error], [200, "open", "CONSENT_REQUIRED"]);
+  assert(!calls.some((c) => c.fn.startsWith("zella_owner_autopay_set")), "no Auto pay change without the words");
+});
 
 Deno.test({ name: "cleanup", sanitizeResources: false, sanitizeOps: false, fn: async () => { globalThis.fetch = realFetch; await fake.stop(); } });

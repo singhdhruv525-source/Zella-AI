@@ -34,12 +34,12 @@ begin
   end if;
   -- read only when the table is there (a second rollback finds it gone)
   if to_regclass('public.renewal_checkouts') is not null then
-    execute 'select exists (select 1 from public.renewal_checkouts where status in (''paid'', ''pending''))' into v_busy;
+    execute 'select exists (select 1 from public.renewal_checkouts where status in (''paid'', ''pending'', ''cancelling''))' into v_busy;
     if v_busy then raise exception 'ROLLBACK_IN_USE: a renewal checkout is paid or waiting; a person decides what happens to it first'; end if;
   end if;
   -- the renewal stop's version of zella_payment_stop names the renewal checkout: roll it back first
   if to_regprocedure('public.zella_payment_stop(uuid)') is not null
-     and md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure)) = '111f117d6e3234b8a24e717a730b7efc' then
+     and md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure)) = '36a01986d367e6cae1eb0b62d7be2f29' then
     raise exception 'ROLLBACK_IN_USE: sql/zella_payment_stop_renewal.sql is applied; roll it back first';
   end if;
   if v_live = 'e23581f356b3bf09c0f116b2cee6b1f3' then
@@ -55,8 +55,26 @@ drop function if exists public.zella_owner_renewal_checkout(uuid);
 drop function if exists public.zella_billing_renewal_paid(public.billing_events,jsonb,public.billing_stripe_links);
 drop function if exists public.zella_stripe_after_renewal_payment(public.billing_outbox);
 drop function if exists public.zella_stripe_failed_renewal_payment(public.billing_outbox);
+drop function if exists public.zella_stripe_after_renewal_price(public.billing_outbox);
+drop function if exists public.zella_stripe_after_renewal_schedule(public.billing_outbox);
+drop function if exists public.zella_stripe_after_renewal_phases(public.billing_outbox);
+drop function if exists public.zella_stripe_after_renewal_switch(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_renewal_price(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_renewal_schedule(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_renewal_phases(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_renewal_switch(public.billing_outbox);
+drop function if exists public.zella_renewal_change_failed(public.billing_outbox);
 drop function if exists public.zella_renewal_link_due(integer);
 drop function if exists public.zella_renewal_price(uuid,text,text);
+drop function if exists public.zella_renewal_unused(uuid);
+drop function if exists public.zella_renewal_checkout_retire(uuid);
+drop function if exists public.zella_renewal_plan_limits(text,text);
+drop function if exists public.zella_renewal_choice(jsonb,jsonb,jsonb,text,text,bigint);
+drop function if exists public.zella_renewal_addon_on_plan(public.business_addons,text);
+drop function if exists public.zella_renewal_running_addons(uuid,timestamptz);
+drop function if exists public.zella_stripe_after_renewal_cancel(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_renewal_cancel(public.billing_outbox);
+drop function if exists public.zella_renewal_plan_values(text,text,text);
 drop function if exists public.zella_renewal_window(uuid);
 drop function if exists public.zella_renewal_current(uuid);
 drop function if exists public.zella_renewal_custom_plan(uuid);
