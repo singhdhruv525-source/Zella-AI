@@ -433,6 +433,7 @@ const PAGES = {
   "admin-provision-working": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview provision="working" />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-provision-waiting": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview provision="waiting" />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-provision-failed": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview provision="failed" />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-signup-review-model": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview modelOpen />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-changes": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview changes />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   // the built admin Settings (owner, 20 Dec 2026), each section with the server's answers faked for screenshots
   ...Object.fromEntries(["platform", "rules", "data", "legal", "system", "account"].map((k) => [`set-built-${k}`,

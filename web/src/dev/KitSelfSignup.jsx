@@ -897,7 +897,7 @@ export function SuDeclined() {
   );
 }
 
-/* ---------------- 10b. Almost ready, then two step sign in (D-336, D-334) ---------------- */
+/* ---------------- 10b. Almost ready, then two step sign in, optional (D-336; owner 21 Dec 2026, replacing D-334's "required") ---------------- */
 
 const READY = [["call", "Number", "done", "(512) 555 0188 is yours"], ["support_agent", "Receptionist", "now", "Ava is learning your business"], ["sms", "Texting", "next", "Your texting profile"], ["fact_check", "Final checks", "next", "Test calls on your new line"]];
 
@@ -938,7 +938,7 @@ function QrPicture() {
 
 export function SuTwoStep() {
   return (
-    <AuthSplit eyebrow="One last thing" title="Protect your account" lead="Set up two step sign in before you open your CRM. It keeps your calls and customers safe.">
+    <AuthSplit eyebrow="One last thing" title="Protect your account" lead="Add two step sign in to keep your calls and customers safe. It's optional and takes a minute.">
       <ol className="tw:grid tw:gap-4 tw:text-sm">
         <li className="tw:grid tw:gap-3"><span><span className="tw:font-semibold">1. Scan this with your authenticator app.</span> Google Authenticator, Microsoft Authenticator or 1Password all work.</span><QrPicture /><span className="tw:text-center tw:text-muted-foreground">Can't scan it? <a href="#key" className="tw:font-semibold tw:text-foreground tw:underline">Show the setup key</a></span></li>
         <li className="tw:grid tw:gap-3"><span className="tw:font-semibold">2. Type the 6 digit code it shows.</span>
@@ -949,8 +949,11 @@ export function SuTwoStep() {
           </div>
         </li>
       </ol>
-      <Button className={`tw:w-full ${TAP}`} disabled>Turn on and open my CRM</Button>
-      <p className="tw:text-center tw:text-sm tw:text-muted-foreground">You'll enter a code from the app when you sign in on a new device.</p>
+      <div className="tw:grid tw:gap-2">
+        <Button className={`tw:w-full ${TAP}`} disabled>Turn on and open my CRM</Button>
+        <Button variant="outline" className={`tw:w-full ${TAP}`}>Skip for now</Button>
+      </div>
+      <p className="tw:text-center tw:text-sm tw:text-muted-foreground">You can turn this on any time in Settings, Security. When it's on, you enter a code from the app when you sign in on a new device.</p>
     </AuthSplit>
   );
 }

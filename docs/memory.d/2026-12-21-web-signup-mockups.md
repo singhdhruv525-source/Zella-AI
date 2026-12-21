@@ -70,3 +70,15 @@
 - Owner: "Almost ready" (`su-25b-almost-ready`) with four steps (Number, Receptionist, Texting, Final checks), then
   "Protect your account" (`su-25c-two-step`) on the split layout: scan a QR code (a made up picture) and type the
   6 digit code before Open my CRM.
+
+## AI model chosen at approval; two step sign in optional (owner, 21 Dec 2026)
+
+- The Zella Voice owner chooses the business's AI model when approving: a required "AI model for this business" select
+  in the decision card, labelled the way the Create Business wizard labels models (business/aiModel.js), with the
+  platform default preselected and "Ava uses this model to understand callers and decide what to do." The approve
+  dialog repeats the choice in words, and the "Create the receptionist" step names it. Production's approved voice list
+  (read only) has one model, the platform default; the mock-up adds one example model whose test calls haven't run
+  (it can't be chosen). The mock-up shows labels only; the build reads the list from the server.
+- Two step sign in is optional for owners (replacing D-334's "required"): "Protect your account" has Skip for now, with
+  "You can turn this on any time in Settings, Security.", and the admin's last setup step is "Owner offered two step
+  sign in (optional)", which never holds up going live.

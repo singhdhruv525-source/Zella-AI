@@ -17,6 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Spinner } from "@/components/ui/spinner";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Icon } from "@/Icon";
 import { TAP } from "./signup/SignupParts.jsx";
 
@@ -104,33 +105,65 @@ function IdCard() {
   );
 }
 
+// The AI model the business gets (owner, 21 Dec 2026): the Zella Voice owner chooses it when approving, from the same
+// approved list the Create Business wizard uses, labelled the same way (business/aiModel.js modelRows). Production's list
+// (read only, 21 Dec 2026) has one voice model, the platform default; the last row is an example of a model whose test
+// calls haven't run yet (it can't be chosen). Labels only here: the build reads the list from the server.
+const DEFAULT_MODEL = "Claude Sonnet 5 by Anthropic";
+const MODEL_ROWS = [
+  { value: "", label: `Platform default (${DEFAULT_MODEL})`, badge: "Default", selectable: true },
+  { value: "sonnet", label: DEFAULT_MODEL, badge: "Passed Dec 12, 2026", selectable: true },
+  { value: "example", label: "Claude Opus 5 by Anthropic", badge: "Test calls not run yet", selectable: false },
+];
+const MODEL_PICKED = MODEL_ROWS[0];
+
+function ModelSelect({ open = false }) {
+  return (
+    <Field>
+      <FieldLabel htmlFor="ai-model">AI model for this business</FieldLabel>
+      <Select defaultValue="default" defaultOpen={open}>
+        <SelectTrigger id="ai-model" className="tw:h-11 tw:w-full" aria-required="true"><SelectValue /></SelectTrigger>
+        <SelectContent position="popper">
+          {MODEL_ROWS.map((r) => (
+            <SelectItem key={r.value || "default"} value={r.value || "default"} disabled={!r.selectable} className="tw:min-h-[var(--zella-tap-min)]">
+              <span className="tw:grid"><span>{r.label}</span><span className="tw:text-xs tw:text-muted-foreground">{r.badge}</span></span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <FieldDescription>Ava uses this model to understand callers and decide what to do. Required.</FieldDescription>
+    </Field>
+  );
+}
+
 // After Approve (D-336, ARCHITECTURE §10.21.6): one provisioning job runs every step in order, and the review shows each
 // step's state in words. Done has a check, Working a spinner, Waiting names the switch that is off (neutral, never red,
 // picked up again by itself when the switch is turned on), Failed is red with the reason and Try again.
 const PROVISION = [
   ["content_copy", "Copy the details into the business", "Business, Teach Ava cards, voice and plan"],
   ["call", "Buy the phone number", "Telnyx, the phone carrier: (512) 555 0188"],
-  ["support_agent", "Create the receptionist", "Vapi, the voice provider, with the Cartesia voice Marissa"],
+  ["support_agent", "Create the receptionist", `Vapi, the voice provider, with the Cartesia voice Marissa and ${DEFAULT_MODEL}`],
   ["link", "Link the number to the receptionist", "So calls to (512) 555 0188 reach Ava"],
   ["sms", "Texting profile and registration", "Telnyx: the business's own texting profile, registration started"],
   ["bolt", "Turn on the automations for the plan", "n8n, the automation workers: Nova's 12 automations"],
   ["payments", "Confirm the subscription and automatic payment", "Stripe, the payment service: Nova monthly, automatic payment on"],
   ["mail", "Welcome email", "Resend, the email service, to a•••@example.com"],
   ["fact_check", "Go live checks and test calls", "Two test calls on the real line"],
-  ["shield_lock", "Owner sets up two step sign in", "Asked before the owner first opens the CRM"],
+  ["shield_lock", "Owner offered two step sign in (optional)", "Offered before the owner first opens the CRM. Never holds up going live"],
 ];
 
 // variant: "working" (mid way), "waiting" (a step waits for a switch), "failed" (a step failed, Try again)
 function stepStates(variant) {
-  if (variant === "working") return ["done", "done", "done", "working", "queued", "queued", "queued", "queued", "queued", "queued"];
-  if (variant === "waiting") return ["done", "waiting:phone number buying", "done", "queued", "queued", "done", "done", "waiting:sending emails", "queued", "queued"];
-  return ["done", "done", "failed", "queued", "done", "done", "done", "done", "queued", "queued"];
+  if (variant === "working") return ["done", "done", "done", "working", "queued", "queued", "queued", "queued", "queued", "optional"];
+  if (variant === "waiting") return ["done", "waiting:phone number buying", "done", "queued", "queued", "done", "done", "waiting:sending emails", "queued", "optional"];
+  return ["done", "done", "failed", "queued", "done", "done", "done", "done", "queued", "optional"];
 }
 
 function StepState({ state }) {
   if (state === "done") return <StatusBadge tone="success"><Icon name="check" size="sm" />Done</StatusBadge>;
   if (state === "working") return <StatusBadge tone="info"><Spinner />Working</StatusBadge>;
   if (state === "queued") return <StatusBadge tone="neutral">Next</StatusBadge>;
+  if (state === "optional") return <StatusBadge tone="neutral">Optional</StatusBadge>;
   if (state === "failed") return <StatusBadge tone="danger"><Icon name="error" size="sm" />Failed</StatusBadge>;
   return <StatusBadge tone="neutral"><Icon name="schedule" size="sm" />Waiting</StatusBadge>;
 }
@@ -174,7 +207,7 @@ export function ProvisionPanel({ variant = "working" }) {
 }
 
 // changes: the Ask for changes panel open; decline: the Decline panel open; approve: the authenticator code dialog open
-export function AdminSignupReview({ changes = false, decline = false, approve = false, provision }) {
+export function AdminSignupReview({ changes = false, decline = false, approve = false, provision, modelOpen = false }) {
   return (
     <>
       <div className="tw:mb-6 tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3">
@@ -199,7 +232,7 @@ export function AdminSignupReview({ changes = false, decline = false, approve = 
           </Card>
           {provision ? (
             <Card className="tw:gap-3">
-              <CardHeader><CardTitle>Decision</CardTitle><CardDescription>Approved by you today at 3:02 PM, with your authenticator code.</CardDescription></CardHeader>
+              <CardHeader><CardTitle>Decision</CardTitle><CardDescription>Approved by you today at 3:02 PM, with your authenticator code. AI model: {DEFAULT_MODEL}, the platform default.</CardDescription></CardHeader>
               <CardContent className="tw:text-sm">The business goes live by itself when every step is done.</CardContent>
             </Card>
           ) : null}
@@ -210,6 +243,7 @@ export function AdminSignupReview({ changes = false, decline = false, approve = 
                 <label key={c} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3"><Checkbox defaultChecked />{c}</label>
               ))}
             </CardContent>
+            <CardContent className="tw:border-t tw:pt-4"><ModelSelect open={modelOpen} /></CardContent>
             <CardFooter className="tw:grid tw:gap-2">
               <Button className={TAP}><Icon name="check_circle" size="sm" />Approve</Button>
               <Button variant="outline" className={TAP}><Icon name="edit_note" size="sm" />Ask for changes</Button>
@@ -220,7 +254,7 @@ export function AdminSignupReview({ changes = false, decline = false, approve = 
       </div>
       <Dialog open={approve}>
         <DialogContent className="tw:sm:max-w-[440px]">
-          <DialogHeader><DialogTitle>Approve Example Pipe Pros?</DialogTitle><DialogDescription>Enter the 6 digit code from your authenticator app. Approving buys the number and turns Ava on.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Approve Example Pipe Pros?</DialogTitle><DialogDescription>Ava will use {MODEL_PICKED.label}. Approving buys the number and turns Ava on. Enter the 6 digit code from your authenticator app.</DialogDescription></DialogHeader>
           <div className="tw:flex tw:justify-center tw:gap-2" role="group" aria-label="Authenticator code">
             {["2", "9", "1", "4", "", ""].map((d, i) => (
               <span key={i} className={`tw:grid tw:h-14 tw:w-12 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:border tw:bg-card tw:text-2xl tw:font-semibold ${i === 4 ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-[var(--zella-border-strong)]"}`}>{d}</span>
