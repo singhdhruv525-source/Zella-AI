@@ -259,3 +259,21 @@ Deno.test("the setup read loads the active team up to its bound and says when th
   const low = await loadOnboarding(read(600, 400).admin, B, {});
   assertEquals([low.team.length, low.teamMore], [400, true]);
 });
+// CodeAnt on #852 (onboarding.ts:135): a refused service is named by its place on the screen's list, though wholly empty
+// rows before it are skipped on the way; and a service that isn't an object reaches the database (which refuses it,
+// SERVICE_NAME_REQUIRED), never silently dropped
+Deno.test("hours and services: a refusal names the screen's row, and a service that isn't an object is not dropped", async () => {
+  const sent: unknown[][] = [];
+  const refusing = { ...kit, save: async (_a: string, args: unknown) => {
+    const services = ((args as { p_input: { knowledge: { services: unknown[] } } }).p_input.knowledge.services);
+    sent.push(services);
+    throw Object.assign(new Error("SERVICE_NAME_REQUIRED"), { service: 1 });
+  } } as unknown as OnboardingKit;
+  const e = await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services: [{ name: "" }, { name: "Cut" }, { name: "", price: "$5" }] } }, "u", refusing)
+    .handlers.setup_save_operations()) as { service?: number };
+  assertEquals(sent[0].length, 2, "the wholly empty first row is skipped");
+  assertEquals(e.service, 2, "the database's place 1 is the screen's row 2");
+  await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services: [{ name: "Cut" }, "free text", 7, null, ["x"], true] } }, "u", refusing)
+    .handlers.setup_save_operations());
+  assertEquals(sent[1], [{ name: "Cut", description: "", price: "", duration: "" }, "free text", 7, null, ["x"], true]);
+});

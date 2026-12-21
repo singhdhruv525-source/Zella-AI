@@ -129,10 +129,17 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     // first rows (CodeAnt on #852).
     const rawServices = Array.isArray(input.services) ? input.services : [];
     if (rawServices.length > 1000) throw new InputError("A business can list up to 100 services. Remove some to save. Nothing was saved.");
-    const services = rawServices.map((item) => {
+    // Each kept with its place on the screen's list, so a refusal names the screen's row though empty rows were skipped;
+    // a service that isn't an object goes as sent, so the database refuses it (SERVICE_NAME_REQUIRED) and nothing is
+    // saved, never dropped on the way (CodeAnt on #852).
+    const kept: { entry: unknown; at: number }[] = [];
+    rawServices.forEach((item, at) => {
+      if (item === null || typeof item !== "object" || Array.isArray(item)) { kept.push({ entry: item ?? null, at }); return; }
       const s = obj(item);
-      return { name: text(s.name, 2000), description: text(s.description, 5000), price: text(s.price, 2000), duration: text(s.duration, 2000) };
-    }).filter((s) => s.name || s.description || s.price || s.duration);
+      const entry = { name: text(s.name, 2000), description: text(s.description, 5000), price: text(s.price, 2000), duration: text(s.duration, 2000) };
+      if (entry.name || entry.description || entry.price || entry.duration) kept.push({ entry, at });
+    });
+    const services = kept.map((k) => k.entry);
 
     // Industry questions arrive as [{ key, label, value }]; only short, plain facts are kept.
     const details = (Array.isArray(input.details) ? input.details : []).slice(0, 30).map((item) => {
@@ -168,7 +175,8 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
 
     // hours, the business's description, its setup answers and what the receptionist knows (merged, so the receptionist
     // step's own answers stay): one database transaction, which refuses a business without a receptionist first
-    return await kit.save("setup_save_operations", { p_business_id: businessId, p_input: {
+    try {
+      return await kit.save("setup_save_operations", { p_business_id: businessId, p_input: {
       hours: rows,
       setup: { details, booking: bookingRules, appointments: bookingRules !== null },
       about,
@@ -179,6 +187,15 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
       },
       booking: bookingRules,
     } });
+    } catch (e) {
+      // the database names the refused service's place in what was sent; the screen gets its place in its own list
+      const service = (e as { service?: unknown }).service;
+      if (typeof service === "number") {
+        const sent = kept[service];
+        if (sent) (e as { service?: number }).service = sent.at; else delete (e as { service?: unknown }).service;
+      }
+      throw e;
+    }
   };
 
   const saveTeam = async () => {
