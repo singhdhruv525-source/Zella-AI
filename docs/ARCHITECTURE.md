@@ -1644,7 +1644,7 @@ All are computed in the business time zone, DST-safe, and visible only to permit
 
 ---
 
-### 10.21 Self sign-up on the web: the complete flow (designed; mock-ups approved 21 Dec 2026, D-333; part 1, the database, built, not applied)
+### 10.21 Self sign-up on the web: the complete flow (designed; mock-ups approved 21 Dec 2026, D-333; part 1, the database, and part 2, screens 1 to 7, built, not deployed)
 
 Scope: the **web app only** (shadcn UI Kit screens, Supabase backend); the mobile app follows later in the same order
 (D-325). This section is the full design of REQ-LC-03(b) for the web: the journey, states, data, server functions,
@@ -2319,7 +2319,16 @@ flowchart LR
 1. **Database 1 (built 21 Dec 2026, not applied):** `signup_applications`, `businesses.origin`, `self_signup_live`,
    the start, consent, business, Teach Ava, voice, plan, review and status functions, the email check. Tests and a load
    test on the isolated copy.
-2. **Sign-up screens 1 to 8** on the kit, behind `self_signup_live`, against those functions.
+2. **Sign-up screens 1 to 7 (built 21 Dec 2026, not deployed):** `web/src/signup/` (welcome, account, how Ava handles
+   your calls, business, Teach Ava, voice, plan, review) on the kit, behind `self_signup_live`, against those functions;
+   the route `/signup` (`publicRoute.js`); the edge function `signup-check` (is sign-up open; the existing-email check
+   after Cloudflare Turnstile, the bot check, with the secret `TURNSTILE_SECRET_KEY`; and the voices, the calls consent
+   text, the industries and the current price list for a signed in person); `voice-sample` lets someone with an open
+   sign-up hear samples, and the voice cards offer a preview line menu (Answering calls, Customer service, Booking,
+   Sales, Emergency, After hours, "Write your own", 5 custom previews a day). Not in this part: reading the website (only
+   for live businesses today, so Teach Ava says so and the owner types), "Try it" (it needs a live receptionist, so it
+   opens after approval; no answer is ever made up), and saving the receptionist's name and greeting (the step shows the
+   greeting Ava will use; both change in Settings once live).
 3. **Payment:** `billing-api` `self_signup` mode (no trial, no ID lock, consent), screen 8.
 4. **Checklist:** number reserve, owner test call (2 minutes), notifications, submit. Screen 9.
 5. **Admin approval:** queue and review pages, decide function, automatic refund on decline.
@@ -5868,7 +5877,7 @@ stable error codes (§38).
 | Engine (*server*) | `event_ingest`, `work_claim(queue, limit)`, `work_prepare`, `work_complete`, `work_fail`, `work_unknown`, `work_reconcile`, `contact_policy_check`, `dispatch_due` |
 | Messaging (*server*) | `message_inbound`, `message_status`, `ai_reply_prepare`, `ai_reply_commit` |
 | Owner onboarding | `zella_owner_onboarding_list`, `_get`, `_complete_step`, `_section`, `_plan_accept`, `_identity_status`, `_payment_status`, `_finish_later`, `_resume` (active owner of that business; `aal2` from step 3); *platform admin*: `zella_admin_onboarding_overview`, `_progress`, `_change_done`; *server*: `zella_owner_identity_document_add`, `zella_identity_provider_event` |
-| Self sign-up (§10.21.5; part 1 built, not applied) | built: `zella_signup_start`, `zella_signup_consent`, `zella_signup_business_save`, `zella_signup_teach_save`, `zella_signup_voice_save`, `zella_signup_plan_choose`, `zella_signup_review_confirm`, `zella_signup_status`; *server*: `zella_signup_email_exists`; proposed: `zella_signup_number_reserve`, `zella_signup_test_call_request`, `zella_signup_submit`; *platform admin*: `zella_admin_signup_list`, `zella_admin_signup_decide`; *server*: `zella_signup_on_declined`, `zella_signup_abandon_sweep`; edge: `billing-api` `checkout_start` mode `self_signup` |
+| Self sign-up (§10.21.5; part 1 built, not applied) | edge (built, not deployed): `signup-check` (`available`, `email_exists` after the bot check, `catalog`); built: `zella_signup_start`, `zella_signup_consent`, `zella_signup_business_save`, `zella_signup_teach_save`, `zella_signup_voice_save`, `zella_signup_plan_choose`, `zella_signup_review_confirm`, `zella_signup_status`; *server*: `zella_signup_email_exists`; proposed: `zella_signup_number_reserve`, `zella_signup_test_call_request`, `zella_signup_submit`; *platform admin*: `zella_admin_signup_list`, `zella_admin_signup_decide`; *server*: `zella_signup_on_declined`, `zella_signup_abandon_sweep`; edge: `billing-api` `checkout_start` mode `self_signup` |
 | Platform admin | `admin_me`, `admin_business_list`, `admin_business_get`, `admin_business_create_*` (one per wizard step), `admin_business_set_status`, `admin_number_assign`, `admin_number_release`, `admin_queue_overview`, `admin_dead_letter_retry`, `admin_setting_set`, `admin_audit_list` |
 
 <!-- coderabbit-ai-generated:v1 -->

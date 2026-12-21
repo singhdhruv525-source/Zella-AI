@@ -1,0 +1,176 @@
+// Self sign-up screens 1 to 7 (ARCHITECTURE §10.21, D-324, D-333, D-334): the page rules, the words, and the wiring
+// read from the source. node --test web/tests/selfSignup.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { publicRoute } from "../src/publicRoute.js";
+import {
+  STEPS, TEACH, cleanContent, cleanWebsite, contentEmpty, decidePage, knownCount, languageList, languageValue, minutesLeft,
+  money, nameFromWebsite, nextStep, pathOf, planAddons, planLines, sha256Hex, signupError, stepFromPath, teachSummary, totals,
+  yearlySaving, zoneForState,
+} from "../src/signup/signupModel.js";
+
+const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
+const files = (dir) => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? files(p) : [p]; });
+const SRC = new URL("../src/", import.meta.url).pathname;
+
+test("the sign-up addresses open the sign-up, and nothing else does", () => {
+  for (const p of ["/signup", "/signup/", "/signup/account", "/signup/consent", "/signup/business", "/signup/teach", "/signup/voice", "/signup/plan", "/signup/review", "/signup/pay"]) {
+    assert.equal(publicRoute(p, "app.example.test"), "signup", p);
+  }
+  for (const p of ["/signup/admin", "/signupx", "/signup/account/x"]) assert.equal(publicRoute(p, "app.example.test"), "unknown", p);
+  assert.equal(stepFromPath("/signup/teach/"), "teach");
+  assert.equal(stepFromPath("/signup"), "welcome");
+  assert.equal(stepFromPath("/app"), null);
+  assert.equal(pathOf("voice"), "/signup/voice");
+});
+
+test("the steps are the approved order, numbered 1 to 9, with minutes counting down", () => {
+  assert.deepEqual(STEPS.map((s) => s.label), ["Account", "Your calls", "Business", "Teach Ava", "Receptionist", "Plan", "Review", "Payment", "Setup"]);
+  const left = STEPS.map((s) => minutesLeft(s.key));
+  assert.deepEqual([...left].sort((a, b) => b - a), left);
+});
+
+test("self sign-up off: every page is the calm closed page", () => {
+  for (const step of ["welcome", "account", "consent", "plan"]) {
+    assert.deepEqual(decidePage(step, { signedIn: false, status: { available: false } }), { page: "closed" });
+    assert.deepEqual(decidePage(step, { signedIn: true, status: { available: false, application: null } }), { page: "closed" });
+  }
+  assert.match(src("signup/SignupApp.jsx"), /Signups open soon/);
+  assert.match(src("signup/SignupApp.jsx"), /Talk to Zella Voice to get started/);
+});
+
+test("resume: the server's furthest step opens, a later step is never skipped to", () => {
+  const status = { available: true, application: { status: "business_saved" }, next: "teach" };
+  assert.deepEqual(decidePage("plan", { signedIn: true, status }), { page: "teach", redirect: "/signup/teach" });
+  assert.deepEqual(decidePage("consent", { signedIn: true, status }), { page: "consent" });
+  assert.deepEqual(decidePage("account", { signedIn: true, status }), { page: "teach", redirect: "/signup/teach" });
+  assert.deepEqual(decidePage("teach", { signedIn: false, status: { available: true } }), { page: "account", redirect: "/signup/account" });
+  assert.deepEqual(decidePage("review", { signedIn: true, status: { available: true, application: null, has_business: true } }), { page: "account", redirect: "/signup/account" });
+  assert.equal(nextStep("payment"), "pay");
+  assert.equal(nextStep("wait"), "pay");
+});
+
+test("refusals are words, never codes", () => {
+  assert.match(signupError(new Error("SELF_SIGNUP_OFF")), /aren't open yet/);
+  assert.match(signupError(new Error("INDUSTRY_NEEDS_TEAM")), /Talk to Zella Voice/);
+  assert.match(signupError(new Error("ADDON_NOT_OFFERED: recordings")), /isn't available on this plan/);
+  assert.match(signupError(new Error("something odd")), /try again/i);
+  for (const w of [signupError("RATE_LIMITED"), signupError("CONSENT_CHANGED"), signupError("ADMIN_ACCOUNT")]) assert.doesNotMatch(w, /[A-Z]{3,}_[A-Z]/);
+});
+
+test("the consent hash is the sha256 of the exact text, the same as the server's", async () => {
+  const text = "I understand how Zella Voice answers, records and summarizes my business's calls.";
+  assert.equal(await sha256Hex(text), createHash("sha256").update(text, "utf8").digest("hex"));
+  const s = src("signup/SignupSteps.jsx");
+  assert.match(s, /saveConsent\(kind, version, await sha256Hex\(text\), true\)/);
+  assert.match(s, /legalCurrent\("terms"\)/);
+});
+
+test("only the sign-up's account step may create an account with an email code", () => {
+  const hits = files(SRC).filter((f) => /\.(jsx?|mjs)$/.test(f) && /shouldCreateUser:\s*true/.test(readFileSync(f, "utf8")));
+  assert.deepEqual(hits.map((f) => f.slice(SRC.length)), ["signup/signupApi.js"]);
+  assert.match(src("signup/signupApi.js"), /emailRedirectTo: `\$\{window\.location\.origin\}\/signup\/account`/);
+  assert.match(src("BusinessAuth.jsx"), /shouldCreateUser: false/);
+});
+
+test("an existing email is said at once, after the bot check", () => {
+  const s = src("signup/SignupAccount.jsx");
+  assert.match(s, /This email already has a Zella Voice account/);
+  assert.match(s, /Sign in instead/);
+  assert.match(s, /emailExists\(email\.trim\(\), token\)/);
+  assert.match(s, /You already use Zella Voice/);
+  assert.match(s, /Add another business/);
+  assert.match(s, /VITE_TURNSTILE_SITE_KEY/);
+});
+
+test("the plan cards come from the server's limits, nothing guessed", () => {
+  assert.deepEqual(planLines({ minutes: 600, texts: 800, emails: 2500, users: 5, phone_numbers_included: 1, locations_included: 1, concurrent_calls: 5 }),
+    ["600 AI call minutes a month", "800 texts and 2,500 emails a month", "1 phone number and 1 location", "5 team members", "5 calls at the same time"]);
+  assert.deepEqual(planLines({ users: "unlimited" }), ["Unlimited team members"]);
+  assert.deepEqual(planLines({}), []);
+});
+
+test("totals today: plan, setup and the chosen add-ons, from the server's prices", () => {
+  const nova = { tier: "nova", name: "Nova", monthly_cents: 49900, yearly_cents: 499000, setup_cents: 34900,
+    addons: [{ code: "rec", name: "Recordings", availability: "price", price_cents: 1900 }, { code: "web", name: "Web leads", availability: "included", price_cents: 0 }] };
+  assert.equal(totals(nova, "monthly", ["rec"]).today, 49900 + 34900 + 1900);
+  assert.equal(totals(nova, "yearly", []).today, 499000 + 34900);
+  assert.equal(totals(nova, "monthly", ["web"]).today, 49900 + 34900);   // an included add-on is never charged
+  assert.deepEqual(planAddons(nova).included.map((a) => a.code), ["web"]);
+  assert.equal(money(88600), "$886");
+  assert.equal(money(103247), "$1,032.47");
+  assert.equal(yearlySaving([nova]), 17);
+});
+
+test("Teach Ava: the seven parts, services required, a summary for Review", () => {
+  assert.deepEqual(TEACH.map((s) => s.key), ["services", "hours", "service_area", "questions", "emergencies", "transfers", "never_say"]);
+  const services = TEACH[0];
+  assert.equal(services.required, true);
+  assert.equal(contentEmpty(services, { items: [{ name: " ", price: "" }] }), true);
+  assert.deepEqual(cleanContent(services, { items: [{ name: " Drain cleaning ", price: "From $149" }, { name: "", price: "" }] }), { items: [{ name: "Drain cleaning", price: "From $149" }] });
+  assert.equal(teachSummary(services, { items: [{ name: "A" }, { name: "B" }] }), "2 services");
+  assert.equal(teachSummary(TEACH[4], { items: [], then: "Put through to on call" }), "None yet. Put through to on call");
+  assert.equal(knownCount({ services: { confirmed: true }, hours: { confirmed: false } }), 1);
+  assert.doesNotMatch(src("signup/SignupTeach.jsx"), /CHAT = |made up answer/);   // never a fake answer from Ava
+  assert.match(src("signup/SignupTeach.jsx"), /Try Ava after approval/);
+});
+
+test("small helpers: website, name, time zone, languages", () => {
+  assert.equal(cleanWebsite("https://www.ExamplePipePros.com/about"), "examplepipepros.com");
+  assert.equal(cleanWebsite(""), "");
+  assert.equal(cleanWebsite("not a site"), null);
+  assert.equal(nameFromWebsite("example-pipe-pros.com"), "Example Pipe Pros");
+  assert.equal(zoneForState("tx"), "America/Chicago");
+  assert.equal(zoneForState("AZ"), "America/Phoenix");
+  assert.deepEqual(languageList("en+es"), ["en", "es"]);
+  assert.equal(languageValue(["es"]), "es");
+});
+
+test("the screens use only the server's applicant functions and the signup-check function", () => {
+  const api = src("signup/signupApi.js");
+  for (const fn of ["zella_signup_status", "zella_signup_start", "zella_signup_consent", "zella_signup_business_save", "zella_signup_teach_save",
+    "zella_signup_voice_save", "zella_signup_plan_choose", "zella_signup_review_confirm"]) assert.match(api, new RegExp(`"${fn}"`));
+  assert.match(api, /functions\.invoke\("signup-check"/);
+  assert.doesNotMatch(api, /\.from\(/);   // never a table read from the browser
+  const cfg = readFileSync(new URL("../supabase/config.toml", import.meta.url), "utf8");
+  assert.match(cfg, /\[functions\.signup-check\]\nenabled = true\nverify_jwt = false/);
+});
+
+test("no dashes or raw codes in the sign-up's screen words", () => {
+  for (const f of ["SignupApp.jsx", "SignupWelcome.jsx", "SignupAccount.jsx", "SignupSteps.jsx", "SignupTeach.jsx", "SignupPlan.jsx", "SignupFrame.jsx"]) {
+    const s = src(`signup/${f}`);
+    assert.doesNotMatch(s, />[^<{]*\s[-\u2014]\s[^<{]*</, f);
+  }
+});
+
+test("voice preview lines: the owner's order, the business's name, your own words at most 120 characters", async () => {
+  const { PREVIEW_LINES, lineText, lineLabel, sampleRequest, cleanCustom, CUSTOM_MAX, CUSTOM_PER_DAY } = await import("../src/settings/voicePreview.js");
+  assert.deepEqual(PREVIEW_LINES.map((l) => l.label), ["Answering calls", "Customer service", "Booking", "Sales", "Emergency", "After hours"]);
+  assert.equal(lineText("answering", "Example Pipe Pros"), "Thanks for calling Example Pipe Pros, this is Ava. How can I help you today?");
+  assert.match(lineText("after_hours", ""), /^your business is closed/);
+  assert.equal(lineLabel("custom"), "Write your own");
+  assert.deepEqual(sampleRequest("sales", ""), { line: "sales" });
+  assert.deepEqual(sampleRequest("nonsense", ""), { line: "answering" });
+  assert.equal(sampleRequest("custom", "   "), null);
+  assert.deepEqual(sampleRequest("custom", "  Hello   there "), { line: "custom", text: "Hello there" });
+  assert.equal(cleanCustom("x".repeat(200)).length, CUSTOM_MAX);
+  assert.equal(CUSTOM_PER_DAY, 5);
+});
+
+test("voice preview: the sixth custom preview is refused in words; the menu is off unless asked for", async () => {
+  const { answerToAction, playbackReducer, buttonFor, initialPlayback } = await import("../src/settings/voicePlayback.js");
+  const action = answerToAction("v1", { ok: false, error: "custom_limit" }, null);
+  assert.equal(action.kind, "custom_limit");
+  const s = playbackReducer(playbackReducer(initialPlayback, { type: "press", voiceId: "v1" }), action);
+  assert.equal(buttonFor(s, "v1", "Marissa").note, "You've used your 5 custom previews for today.");
+  const vs = src("settings/VoiceSelect.jsx");
+  assert.match(vs, /\{preview && items\[centre\]/);
+  assert.match(vs, /loadVoiceSample\(choice\.id, request \?\? \{\}\)/);
+  for (const f of ["settings/VoicePanel.jsx", "wizard/ReceptionistStep.jsx"]) assert.doesNotMatch(src(f), /preview=\{/, f);   // off there
+  assert.match(src("signup/SignupSteps.jsx"), /preview=\{\{ business:/);
+  assert.match(src("settings/VoicePreviewMenu.jsx"), /DropdownMenuRadioGroup/);
+  assert.match(src("settings/VoicePreviewMenu.jsx"), /Playing your own words is available soon/);
+});

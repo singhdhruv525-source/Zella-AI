@@ -4,7 +4,8 @@
 
 export const initialPlayback = { status: "idle", voiceId: null, notes: {} };
 
-const NOTE = { not_available: "Sample not available yet", try_again: "Sample didn't load. Try again." };
+const NOTE = { not_available: "Sample not available yet", try_again: "Sample didn't load. Try again.",
+  custom_limit: "You've used your 5 custom previews for today." };
 export const noteText = (kind) => NOTE[kind] ?? NOTE.try_again;
 
 export function playbackReducer(state, action) {
@@ -21,7 +22,7 @@ export function playbackReducer(state, action) {
     case "stop": return { ...s, status: "idle", voiceId: null };                             // stop whatever plays
     case "failed": {
       if (s.voiceId !== id) return s;   // a late answer for a voice no longer asked for
-      return { status: "idle", voiceId: null, notes: { ...s.notes, [id]: action.kind === "not_available" ? "not_available" : "try_again" } };
+      return { status: "idle", voiceId: null, notes: { ...s.notes, [id]: ["not_available", "custom_limit"].includes(action.kind) ? action.kind : "try_again" } };
     }
     default: return s;
   }
@@ -39,5 +40,5 @@ export function buttonFor(state, voiceId, name) {
 // The function's answer as an action: a link to play, or why there isn't one
 export function answerToAction(voiceId, data, error) {
   if (!error && data?.ok && typeof data.url === "string") return { type: "url", voiceId, url: data.url };
-  return { type: "failed", voiceId, kind: !error && data?.state === "not_available" ? "not_available" : "try_again" };
+  return { type: "failed", voiceId, kind: !error && data?.state === "not_available" ? "not_available" : !error && data?.error === "custom_limit" ? "custom_limit" : "try_again" };
 }

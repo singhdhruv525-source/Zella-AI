@@ -18,7 +18,7 @@ const CHOICES = [
 ];
 const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
 type Call = { url: string; method: string; headers: Record<string, string>; body: string };
-type World = { signDown?: boolean; admin?: string | null; spaces?: unknown[]; stored?: Set<string>; limit?: boolean | null; settings?: Record<string, unknown>;
+type World = { signup?: unknown; signDown?: boolean; admin?: string | null; spaces?: unknown[]; stored?: Set<string>; limit?: boolean | null; settings?: Record<string, unknown>;
   provider?: (c: Call) => Response; userStatus?: number };
 const j = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
 
@@ -33,6 +33,7 @@ function mock(w: World, fn: (calls: Call[]) => Promise<void>) {
       if (url === "http://db.test/auth/v1/user") return w.userStatus ? j({}, w.userStatus) : j({ id: "u1" });
       if (url.endsWith("/rpc/zella_admin_role")) return j(w.admin ?? null);
       if (url.endsWith("/rpc/zella_my_workspaces")) return j(w.spaces ?? []);
+      if (url.endsWith("/rpc/zella_signup_status")) return w.signup === undefined ? j({ message: "NOT_SIGNED_IN" }, 400) : j(w.signup);
       if (url.endsWith("/rpc/zella_rate_limit")) return j(w.limit === undefined ? true : w.limit);
       if (url.endsWith("/rpc/zella_voice_choices")) return j(CHOICES);
       if (url.endsWith("/rpc/zella_setting")) { const k = JSON.parse(c.body).p_key; return j(({ voice_samples_live: true, ...(w.settings ?? { voice_cartesia_model: "cm" }) } as Record<string, unknown>)[k] ?? null); }
@@ -205,4 +206,16 @@ Deno.test("method and body checks", mock({ ...MEMBER }, async () => {
   assertEquals((await handle(new Request("http://fn/voice-sample", { method: "GET" }))).status, 405);
   assertEquals((await handle(new Request("http://fn/voice-sample", { method: "POST", body: "{", headers: { authorization: "Bearer u" } }))).status, 400);
   assertEquals((await handle(new Request("http://fn/voice-sample", { method: "POST", body: "x".repeat(5000), headers: { authorization: "Bearer u" } }))).status, 413);
+}));
+
+Deno.test("someone signing up (an open application, no business yet) may hear a sample", mock({ signup: { available: true, application: { status: "business_saved" } }, stored: new Set() }, async (calls) => {
+  const r = await call({ voice_id: "Elliot" });
+  assertEquals(r.status, 200);
+  assertEquals((await r.json()).state, "not_available");   // a Vapi voice: no sample, but the person was let through
+  assert(calls.some((c) => c.url.endsWith("/rpc/zella_signup_status") && c.headers.Authorization === "Bearer user-jwt"));
+}));
+
+Deno.test("no business, no admin and no open sign-up: still not allowed", mock({ signup: { available: true, application: null } }, async () => {
+  const r = await call({ voice_id: KATIE });
+  assertEquals(r.status, 403);
 }));

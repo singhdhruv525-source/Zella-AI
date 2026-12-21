@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { loadVoiceSample } from "./voiceApi";
 import { canSample, cardLook, carouselItems, dotsModel, nearestIndex, providerName, providerOf, providersPresent, selectedAnnouncement, voiceTraits } from "./voiceChoices";
 import { answerToAction, buttonFor, initialPlayback, playbackReducer } from "./voicePlayback";
+import { sampleRequest } from "./voicePreview";
+import { VoicePreviewMenu } from "./VoicePreviewMenu";
 
 // The voice picker both Settings > Voice and the admin create business wizard use: a carousel of voice cards. The
 // centred card is the choice: swiping, the arrows, the dots or the arrow keys move it, and moving selects (onChange
@@ -71,8 +73,14 @@ function CardBody({ item, defaultName, checked, note }) {
   );
 }
 
-export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy }) {
+// preview (optional, off unless given): { business, custom: "on" | "soon" } adds the preview line menu under the centred
+// card (VoicePreviewMenu): Play then reads the chosen line, or the person's own words while custom is "on".
+export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, preview }) {
   const current = value ?? "";
+  const [line, setLine] = useState("answering");
+  const [ownText, setOwnText] = useState("");
+  const request = preview ? sampleRequest(line, ownText) : {};
+  const blocked = Boolean(preview) && (request === null || (request.line === "custom" && preview.custom !== "on"));
   const [provider, setProvider] = useState("all");
   const providers = useMemo(() => providersPresent(choices), [choices]);
   const items = useMemo(() => carouselItems(choices, languages, provider), [choices, languages, provider]);
@@ -201,7 +209,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
 
   async function play(item) {
     const choice = sampleOf(item);
-    if (!choice) return;
+    if (!choice || blocked) return;
     const key = item.id;
     const wasMine = playback.voiceId === key && playback.status !== "idle";
     const mine = ++token.current;
@@ -209,7 +217,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
     dispatch({ type: "press", voiceId: key });
     if (wasMine) return;
     let data = null, error = null;
-    try { ({ data, error } = await loadVoiceSample(choice.id)); } catch (e) { error = e; }
+    try { ({ data, error } = await loadVoiceSample(choice.id, request ?? {})); } catch (e) { error = e; }
     if (mine !== token.current) return;   // pressed again, or another card, meanwhile
     const action = answerToAction(key, data, error);
     if (action.type === "failed") { dispatch(action); return; }
@@ -235,6 +243,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
     const b = buttonFor(playback, item.id, item.isDefault ? `the Zella Voice default, ${choice.name ?? choice.id}` : choice.name ?? choice.id);
     return (
       <button type="button" className={`zs-vc-play ${b.mode}`} aria-label={b.label} tabIndex={i === undefined || i === centre ? 0 : -1} aria-pressed={b.mode !== "play"} title={b.label}
+        disabled={blocked && b.mode === "play"}
         onClick={(e) => { e.stopPropagation(); play(item); }} onKeyDown={(e) => e.stopPropagation()}>
         <PlayIcon mode={b.mode} />
       </button>
@@ -290,6 +299,9 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
           })}
         </div>
       </div>
+      {preview && items[centre] && canSample(sampleOf(items[centre])) ? (
+        <VoicePreviewMenu line={line} onLine={setLine} custom={ownText} onCustom={setOwnText} business={preview.business} mode={preview.custom} />
+      ) : null}
       <div className="zs-vc-foot">
         <button type="button" className="zs-vc-arrow prev" aria-label="Previous voice" disabled={centre <= 0} onClick={() => goTo(centre - 1)}><Chevron left /></button>
         <div className="zs-vc-dots">

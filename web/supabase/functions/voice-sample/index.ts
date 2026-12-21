@@ -1,6 +1,6 @@
 // Zella Voice - a short sample of an approved receptionist voice, for the voice picker (Settings > Voice and the admin
 // create business wizard).
-//   POST { voice_id }   a signed in member of a business, or an active Zella Voice admin
+//   POST { voice_id }   a signed in member of a business, an active Zella Voice admin, or someone with an open sign-up
 // Answers { ok: true, url, expires_in } (a signed link to an MP3 that lives 5 minutes), or { ok: false, state:
 // "not_available" } when there is no sample to give yet (a Vapi voice, a provider key or model not set, or a sample
 // not made yet while voice_samples_live is off): the picker
@@ -56,7 +56,13 @@ async function route(req: Request): Promise<Response> {
     const spaces = await rpc("zella_my_workspaces", {}, asUser);
     if (!spaces.ok) return tryAgain();
     const list = await spaces.json().catch(() => null);
-    if (!Array.isArray(list) || list.length === 0) return json({ ok: false, error: "not_allowed" }, 403);
+    if (!Array.isArray(list) || list.length === 0) {
+      // someone signing up (ARCHITECTURE §10.21, D-333): their own open sign-up application lets them hear the samples
+      // on the "Give Ava a voice" step, before their business exists (zella_signup_status answers only their own)
+      const signup = await rpc("zella_signup_status", {}, asUser);
+      const status = signup.ok ? await signup.json().catch(() => null) : null;
+      if (!status || typeof status !== "object" || !status.application) return json({ ok: false, error: "not_allowed" }, 403);
+    }
   }
 
   const limited = await checkLimits(base, server, [[`voice-sample:user:${user.id}`, USER_LIMIT.max, USER_LIMIT.seconds],

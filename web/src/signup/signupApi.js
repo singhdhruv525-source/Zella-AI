@@ -1,0 +1,55 @@
+// The self sign-up's calls to the server (ARCHITECTURE §10.21): the applicant functions of sql/zella_self_signup.sql
+// (signed in only; each checks the caller and works only on their own application) and the signup-check function
+// (is sign-up open, does an email have an account, and the voices, consent text, industries and price list).
+import { supabase } from "../supabase";
+
+const rpc = async (fn, args = {}) => {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) throw new Error(error.message || "request failed");
+  return data;
+};
+
+// the signup-check function: { ok, ... } or { ok: false, state: "not_available" }; a refusal or a failed call throws
+async function check(body) {
+  const { data, error } = await supabase.functions.invoke("signup-check", { body });
+  if (error) {
+    let detail = null;
+    try { detail = await error.context?.json?.(); } catch { detail = null; }
+    const e = new Error(detail?.error === "rate_limited" ? "RATE_LIMITED" : detail?.error || "request failed");
+    e.code = detail?.error ?? null;
+    throw e;
+  }
+  return data;
+}
+
+export const signupAvailable = async () => (await check({ action: "available" }))?.available === true;
+export const emailExists = (email, captchaToken) => check({ action: "email_exists", email, captcha_token: captchaToken ?? "" });
+export const loadCatalog = () => check({ action: "catalog" });
+
+export const signupStatus = () => rpc("zella_signup_status");
+export const signupStart = () => rpc("zella_signup_start");
+export const saveConsent = (kind, version, hash, accept = true) => rpc("zella_signup_consent", { p_kind: kind, p_version: version, p_hash: hash, p_accept: accept });
+export const saveBusiness = (fields, key) => rpc("zella_signup_business_save", { p: fields, p_key: key });
+export const saveTeach = (section, content, confirmed) => rpc("zella_signup_teach_save", { p_section: section, p_content: content, p_confirmed: confirmed });
+export const saveVoice = (voiceId, languages) => rpc("zella_signup_voice_save", { p_voice_id: voiceId, p_languages: languages });
+export const choosePlan = (tier, interval, addons) => rpc("zella_signup_plan_choose", { p_tier: tier, p_interval: interval, p_addons: addons });
+export const confirmReview = (hashes) => rpc("zella_signup_review_confirm", { p_hashes: hashes });
+
+// Terms and Privacy: the current published text (anyone may read it), { id, version, body, draft }
+export const legalCurrent = (kind) => rpc("zella_legal_current", { p_kind: kind });
+
+// Self sign-up is the ONLY place an email code may create an account (D-324); the business sign-in never does.
+export async function sendSignupCode(email, captchaToken) {
+  const options = { shouldCreateUser: true, emailRedirectTo: `${window.location.origin}/signup/account` };
+  if (captchaToken) options.captchaToken = captchaToken;
+  const { error } = await supabase.auth.signInWithOtp({ email, options });
+  if (error) throw error;
+}
+export async function verifySignupCode(email, token) {
+  const { error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
+  if (error) throw error;
+}
+export async function signUpWith(provider) {
+  const { error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo: `${window.location.origin}/signup/account` } });
+  if (error) throw error;
+}

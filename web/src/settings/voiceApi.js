@@ -10,7 +10,16 @@ export async function loadVoice(businessId) {
   return data;
 }
 
-// A short sample of an approved voice (the voice-sample edge function): { ok, url } or { ok: false, state: "not_available" }
-export async function loadVoiceSample(voiceId) {
-  return supabase.functions.invoke("voice-sample", { body: { voice_id: voiceId } });
+// A short sample of an approved voice (the voice-sample edge function): { ok, url } or { ok: false, state: "not_available" }.
+// extra: { line } (a preview line, see voicePreview.js) or { line: "custom", text } (your own words, 5 a day). A
+// function that doesn't know `line` yet plays its usual sample. Its refusal of a sixth custom preview comes back as
+// { ok: false, error: "custom_limit" }.
+export async function loadVoiceSample(voiceId, extra = {}) {
+  const answer = await supabase.functions.invoke("voice-sample", { body: { voice_id: voiceId, ...extra } });
+  if (answer.error && extra.line === "custom") {
+    let detail = null;
+    try { detail = await answer.error.context?.json?.(); } catch { detail = null; }
+    if (detail?.error === "custom_limit" || detail?.error === "rate_limited") return { data: { ok: false, error: "custom_limit" }, error: null };
+  }
+  return answer;
 }
