@@ -8,7 +8,7 @@ import { uploadImage } from "./PersonalPanels";
 import OauthAppsPanel from "./panels/OauthApps";
 import N8nStatus from "./panels/N8nStatus";
 import AlertRulesPanel from "./panels/AlertRules";
-import { GO_LIVE_PATH } from "../admin/GoLiveChecklist";
+import { GO_LIVE_PATH } from "../admin/opsKit/opsWords.js";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, MissingSettings, Needs, Pill, SaveBar, SectionSaveBar, SettingRow, Table, Toggle, money, useAsync, useForm, when, words } from "./SettingsKit";
 import { settingLabel } from "../copy/settingLabels";
 import RecordingPolicy from "./panels/RecordingPolicy";
@@ -749,7 +749,7 @@ export function OauthApps() {
 // switches. Here it is a link; the scheduled jobs table stays where the page doesn't list the jobs already.
 function GoLiveLink() {
   return (
-    <Card title="Go live checklist" sub="Secrets, settings, scheduled jobs and live switches are in one list on Platform operations.">
+    <Card title="Go live checklist" sub="Secrets, settings, scheduled jobs and live switches are in one list on Operations, Go live.">
       <button type="button" className="zs-link" onClick={() => navigate(GO_LIVE_PATH)}>Open the go live checklist</button>
     </Card>
   );

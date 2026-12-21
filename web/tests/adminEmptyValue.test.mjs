@@ -13,8 +13,9 @@ const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 
 // The admin dashboard's pages: everything in src/admin, and the top level pages only the admin dashboard opens.
 // Not the business app or the CRM, and not the shared settings kit (its Facts keeps "None").
-const TOP = ["OwnerDashboard.jsx", "OwnerOverview.jsx", "BusinessesPage.jsx", "BusinessDetails.jsx", "IntegrationsPage.jsx",
-  "OffersPage.jsx", "PlansPage.jsx", "PlatformOperations.jsx", "PlatformMonitoring.jsx", "SecurityAbuse.jsx", "AuditLogs.jsx",
+// (Integrations, Platform operations and monitoring are tabs of the Operations page in src/admin/opsKit now)
+const TOP = ["OwnerDashboard.jsx", "OwnerOverview.jsx", "BusinessesPage.jsx", "BusinessDetails.jsx",
+  "OffersPage.jsx", "PlansPage.jsx", "SecurityAbuse.jsx", "AuditLogs.jsx",
   "SupportTickets.jsx", "UsersAccess.jsx", "AdminAlertsBell.jsx", "ownerFormat.js", "CreateBusinessWizard.jsx"];
 // the Create business wizard's own modules (it opens only in the admin dashboard); not those the business app shares
 const WIZARD_SHARED = new Set(["fields.jsx", "teamStep.js", "api.js"]);
@@ -40,7 +41,8 @@ const RETURNED = /\breturn\s+["'`](None|Not set|n\/a|N\/A|\u2014|\u2013|-)["'`]/
 
 // Real states, not empty values (file: the text around the words, and why)
 const ALLOWED = [
-  ["admin/AutomationsPage.jsx", 'h.n8n_address_set ? "Set" : "Not set"', "a switch the server reports as set or not"],
+  ["admin/opsKit/HealthTab.jsx", 'h.n8n_address_set ? "Set" : "Not set"', "a switch the server reports as set or not"],
+  ["admin/opsKit/kit.jsx", 'export function Facts({ rows, empty = "Not set" })', "the spoken name of Facts' EmptyValue"],
   ["admin/ContactLookup.jsx", '.join("; ") : "None"],', "no customer records: a count of zero"],
   ["admin/ContactLookup.jsx", 'words(result.last_blocked.reason)}` : ""}` : "None"],', "no message was ever blocked: a real state"],
   ["admin/aiphone/CallsView.jsx", '.length}` : "None"', "no tool calls: a count of zero (its note says so)"],
@@ -142,11 +144,14 @@ test("each waiver is specific and still matches a real line", () => {
   assert.deepEqual(scanText("admin/priceList.js", 'const z = y ?? "Not set";'), ['admin/priceList.js:1: ?? "Not set"']);
 });
 
-// CodeAnt on #898 (20 Dec): a connection with no error message isn't said to have no error; its name stays "None"
-test("Integrations: an empty error message is spoken as None, never No error", () => {
-  const page = readFileSync(join(SRC, "IntegrationsPage.jsx"), "utf8");
-  assert.match(page, /\{c\.error_message \|\| <EmptyValue label="None" \/>\}/);
-  assert.doesNotMatch(page, /No error/);
+// CodeAnt on #898 (20 Dec): a connection with no problem isn't said to have no error; on the Operations page's
+// Integrations tab (it was IntegrationsPage.jsx) an empty problem is the dash, spoken "None", and a connection that
+// never synced says Never
+test("Integrations: no problem is the dash spoken as None; never synced says Never", () => {
+  const tab = readFileSync(join(SRC, "admin/opsKit/IntegrationsTab.jsx"), "utf8");
+  assert.match(tab, /: <EmptyValue label="None" \/>\)\]/);
+  assert.match(tab, /\["Last sync", \(c\) => \(c\.last_synced_at \? formatDateTime\(c\.last_synced_at\) : <span className="tw:text-muted-foreground">Never<\/span>\)\]/);
+  assert.doesNotMatch(tab, /No error/);
 });
 
 // CodeAnt on #898 (20 Dec): the admin's own format helpers (ownerFormat.js) gave the word "None" for a missing time

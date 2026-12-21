@@ -15,7 +15,7 @@ export const NEEDS_YOU = Object.freeze({
   deletion_requested: { label: "Account deletions to confirm", page: "Settings", path: "/settings/security/retention" },
   export_requested: { label: "Data exports to approve", page: "Settings", path: "/settings/tenants/data" },
   retention_requested: { label: "Retention runs to approve", page: "Settings", path: "/settings/security/retention" },
-  dead_letter: { label: "Automations that stopped after failing", page: "Automations", path: "/automations/failed" },
+  dead_letter: { label: "Automations that stopped after failing", page: "Automations", path: "/operations/automations/failed" },
   spam_review: { label: "Spam incidents to review", page: "Security & abuse", path: "/security-abuse" },
   email_held: { label: "Emails to businesses held", page: "Messaging", path: "/messaging/business-emails" },
   message_failed: { label: "Texts and emails that failed in the last 24 hours", page: "Messaging", path: "/messaging/sms" },

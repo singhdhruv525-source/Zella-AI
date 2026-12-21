@@ -32,6 +32,7 @@ import "./business/businessDetail.css";
 import { CloseButton, Popup, Saving } from "./ui/Popup";
 import { Alert, BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
 import { inviteEmailsLive as switchOf, ownerResendBody, ownerResendNext } from "./copy/inviteOutcome";
+import { confirmLeave } from "./router";
 
 const TAB_COMPONENTS = {
   overview: OverviewTab, billing: BillingTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
@@ -73,7 +74,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const [error, setError] = useState("");
   const [ownTab, setOwnTab] = useState(DEFAULT_TAB);
   const tab = routeTab ?? ownTab;
-  const setTab = onTab ?? setOwnTab;
+  // with an address a tab change is a navigate(), which asks first while an editor has unsaved changes (router.js);
+  // without one it asks here the same way. False when the person stays, so the tab row keeps focus where it was.
+  const setTab = onTab ?? ((slug) => { if (!confirmLeave()) return false; setOwnTab(slug); return true; });
   const [pending, setPending] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
