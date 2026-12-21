@@ -23,7 +23,7 @@ import { viewerZone } from "../../lib/time";
 import { usTime } from "../../signup/signupModel";
 import { chatChip } from "./drafts.js";
 import { codeOf, planWords, signupRefusal } from "./signups.js";
-import { STATUS_TABS, bucketBadge, holdWords, listEmpty, signupPath, stageWords, statusTabOf, whereWords } from "./signupsList.js";
+import { STATUS_TABS, answerFor, bucketBadge, holdWords, listEmpty, pageRange, signupPath, stageWords, statusTabOf, whereWords } from "./signupsList.js";
 import { listAllSignups } from "./signupsApi.js";
 import { SignupPage } from "./SignupPage.jsx";
 
@@ -65,7 +65,7 @@ function SignupsList({ onOpenBusiness }) {
   useEffect(() => {
     const mine = ++request.current;
     setLoading(true); setError(null);
-    listAllSignups(status, query, PAGE, offset).then((a) => { if (mine === request.current) { setAnswer(a); setLoading(false); } })
+    listAllSignups(status, query, PAGE, offset).then((a) => { if (mine === request.current) { setAnswer({ ...a, asked: { status, query, offset } }); setLoading(false); } })
       .catch((e) => { if (mine === request.current) { setError(e); setLoading(false); } });
   }, [status, query, offset, tick]);
   const retry = useCallback(() => setTick((n) => n + 1), []);
@@ -75,13 +75,15 @@ function SignupsList({ onOpenBusiness }) {
   };
 
   const denied = codeOf(error) === "NOT_ALLOWED";
-  const rows = answer?.rows ?? [];
-  const counts = answer?.counts ?? {};
+  // only the answer for the current tab, search and page is shown (PR 935, thread 5006758393)
+  const shown = answerFor(answer, { status, query, offset });
+  const rows = shown?.rows ?? [];
+  const counts = shown?.counts ?? {};
   const zone = viewerZone();
   const open = (r) => navigate(signupPath(r.id));
   const approvedTab = status === "approved";
   const [emptyTitle, emptyText] = listEmpty(status, Boolean(query));
-  const first = rows.length ? offset + 1 : 0, last = offset + rows.length;
+  const { first, last } = pageRange(shown);
 
   return (
     <section className="owner-page zv tw:flex tw:flex-col tw:gap-4">
@@ -121,9 +123,9 @@ function SignupsList({ onOpenBusiness }) {
                 <Button variant="outline" className={TAP} onClick={retry} disabled={loading}><Icon name="refresh" size="sm" />Refresh</Button>
               </CardAction>
             </CardHeader>
-            {loading && !answer ? (
+            {loading && !shown ? (
               <div role="status" aria-label="Loading signups" className="tw:grid tw:gap-3 tw:px-5 tw:pb-5">{[0, 1, 2].map((i) => <Skeleton key={i} className="tw:h-14 tw:w-full" />)}</div>
-            ) : error && !answer ? (
+            ) : error && !shown ? (
               <div className="tw:px-5 tw:pb-5"><StateView state="error" title="We couldn't load signups" detail={signupRefusal(error)} onRetry={retry} retrying={loading} /></div>
             ) : rows.length === 0 ? (
               <Empty>
@@ -211,7 +213,7 @@ function SignupsList({ onOpenBusiness }) {
               <span className="tw:text-sm tw:text-muted-foreground tw:tabular-nums">{rows.length ? `Showing ${first} to ${last}` : loading ? "Loading signups" : "None shown"}</span>
               <div className="tw:flex tw:items-center tw:gap-1">
                 <Button type="button" variant="outline" size="icon" disabled={loading || offset === 0} onClick={() => setOffset((o) => Math.max(0, o - PAGE))} aria-label="Previous page"><Icon name="chevron_left" size="sm" /></Button>
-                <Button type="button" variant="outline" size="icon" disabled={loading || !answer?.more} onClick={() => setOffset((o) => o + PAGE)} aria-label="Next page"><Icon name="chevron_right" size="sm" /></Button>
+                <Button type="button" variant="outline" size="icon" disabled={loading || !shown?.more} onClick={() => setOffset((o) => o + PAGE)} aria-label="Next page"><Icon name="chevron_right" size="sm" /></Button>
               </div>
             </div>
           </Card>

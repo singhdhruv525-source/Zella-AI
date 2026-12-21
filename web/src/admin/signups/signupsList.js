@@ -180,3 +180,17 @@ export function staleProblem({ draft, draftError, review, reviewError }) {
   const failed = (draft && draftError) || (review && reviewError);
   return failed ? "We couldn't refresh this signup. What you see may be out of date." : null;
 }
+
+// PR 935, thread 5006758393: an answer is shown only for the tab, search and page it was asked for, so switching the
+// tab or the page never shows the old rows under the new heading (the skeleton or the error shows instead).
+export function answerFor(answer, { status, query, offset }) {
+  const a = answer?.asked;
+  return a && a.status === status && a.query === query && a.offset === offset ? answer : null;
+}
+
+// the "Showing x to y" range from the answer's own page, never from the page just asked for
+export function pageRange(answer) {
+  const n = answer?.rows?.length ?? 0;
+  const start = answer?.asked?.offset ?? 0;
+  return n ? { first: start + 1, last: start + n } : { first: 0, last: 0 };
+}

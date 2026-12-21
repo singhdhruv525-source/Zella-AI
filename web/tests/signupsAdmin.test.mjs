@@ -99,9 +99,9 @@ test("a page of the list shows only for the request it was asked for (#928 revie
   // the Signups list (D-348 layout) pages with Previous and Next: one request guard for every read, so an answer for an
   // older tab, search or page is dropped, never shown; the page buttons are off while a read is on its way
   assert.match(page, /const mine = \+\+request\.current;\n\s+setLoading\(true\); setError\(null\);/);
-  assert.match(page, /listAllSignups\(status, query, PAGE, offset\)\.then\(\(a\) => \{ if \(mine === request\.current\) \{ setAnswer\(a\)/);
+  assert.match(page, /listAllSignups\(status, query, PAGE, offset\)\.then\(\(a\) => \{ if \(mine === request\.current\) \{ setAnswer\(\{ \.\.\.a, asked: \{ status, query, offset \} \}\)/);
   assert.match(page, /\.catch\(\(e\) => \{ if \(mine === request\.current\) \{ setError\(e\)/);
-  assert.match(page, /disabled=\{loading \|\| !answer\?\.more\}/);
+  assert.match(page, /disabled=\{loading \|\| !shown\?\.more\}/);
 });
 
 test("approve needs the three checks, the model and a six digit code in the dialog", () => {
