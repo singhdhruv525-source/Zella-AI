@@ -42,6 +42,7 @@ import { US_NUMBER_WORDS, usDestinationProblem } from "./us_number.ts";
 import { LIFECYCLE_PERMISSIONS, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
 import { approverStatus, withApprover } from "./approvers.ts";
 import { liveSync, setupSave } from "./setup_saves.ts";
+import { loadAiTexting, saveAiTexting } from "./ai_texting.ts";
 import { accessRole, platformOwner } from "./owner_flag.ts";
 
 const corsHeaders = {
@@ -3416,6 +3417,12 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),
       setup_save_integrations: () => saveIntegrations(adminClient, fields, save),
       setup_save_automations: () => saveAutomations(fields, save),
+      // two way AI texting on the Automations step (ai_texting.ts, sql/zella_ai_texting.sql)
+      setup_load_ai_texting: () => loadAiTexting(adminClient, user.id, requireId(fields.businessId), InputError),
+      setup_save_ai_texting: () => {
+        const businessId = requireId(fields.businessId);
+        return saveAiTexting({ ...fields, businessId }, save, () => loadAiTexting(adminClient, user.id, businessId, InputError), InputError);
+      },
       setup_finish: () => finishSetup(adminClient, fields, user.id),
       // what still blocks finishing, from the database (finish_check.ts); the Review step shows it
       setup_finish_check: () => finishCheck(adminClient, requireId(fields.businessId)),

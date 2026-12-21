@@ -102,8 +102,8 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
                     const next = tabKeyTarget(event.key, i, tabs.length, "horizontal");
                     if (next === null) return;
                     event.preventDefault();
-                    onSelect(tabs[next].slug);
-                    refs.current[next]?.focus();
+                    // focus moves only when the tab changed: a person who chose to stay keeps it here (CodeAnt on #899)
+                    if (onSelect(tabs[next].slug) !== false) refs.current[next]?.focus();
                   }}
                   className={cn(
                     "tw:-mb-px tw:inline-flex tw:h-12 tw:items-center tw:gap-1.5 tw:border-b-2 tw:px-3 tw:text-sm tw:whitespace-nowrap tw:outline-none tw:focus-visible:rounded-[var(--zella-radius-control)] tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:ring-inset",

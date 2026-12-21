@@ -31,7 +31,7 @@ test("known routes open the same page as before, on every host", () => {
       [`/r/${R64}`]: "reschedule", [`/u/${U32}/`]: "unsubscribe", [`/w/${R64}`]: "waitlist",
       "/r/": "broken-link", "/r": "broken-link", "/u/abc": "broken-link", [`/w/${R64}/x`]: "broken-link",
       "/businesses": "admin", "/businesses/new": "admin", "/settings/profile/appearance": "admin", "/voice/numbers": "admin", "/agents": "admin", "/ai-phone": "admin", "/ai-phone/calls": "admin",
-      "/audit-logs": "admin", "/security-abuse": "admin",
+      "/audit-logs": "admin", "/security-abuse": "admin", "/automations/failed": "admin", "/integrations": "admin", "/operations/go-live": "admin",
     };
     for (const [path, want] of Object.entries(cases)) assert.equal(publicRoute(path, host), want, `${host}${path}`);
   }
@@ -40,7 +40,8 @@ test("known routes open the same page as before, on every host", () => {
 test("ADMIN_PAGES matches the admin dashboard's own pages (NAVIGATION in OwnerDashboard.jsx)", () => {
   const src = readFileSync(new URL("./OwnerDashboard.jsx", import.meta.url), "utf8");
   const nav = src.slice(src.indexOf("const NAVIGATION = ["), src.indexOf("];", src.indexOf("const NAVIGATION = [")));
-  const paths = [...nav.matchAll(/path: "\/([^"]*)"/g)].map((m) => m[1]).filter(Boolean);
+  // a page inside another page's address (/operations/automations) counts once, by its first part
+  const paths = [...new Set([...nav.matchAll(/path: "\/([^"/]*)/g)].map((m) => m[1]).filter(Boolean))];
   assert.ok(paths.length > 10);
   assert.deepEqual([...paths].sort(), [...ADMIN_PAGES].sort());
 });

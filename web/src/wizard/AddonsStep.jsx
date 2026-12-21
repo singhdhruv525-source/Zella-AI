@@ -243,7 +243,7 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
         <QuotePanel quote={shown} state={dirty ? qState : "ready"} planName={planName} names={names} onRetry={dirty ? retryDraft : load} />
       </div>
       {/* on a phone the summary is below the list, so the monthly total stays in view at the bottom */}
-      <div className="tw:sticky tw:bottom-0 tw:z-10 tw:-mx-4 tw:flex tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:bg-card tw:px-4 tw:py-3 tw:lg:hidden">
+      <div className="tw:sticky tw:bottom-[var(--ao-bar-bottom,0px)] tw:z-10 tw:-mx-4 tw:flex tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:bg-card tw:px-4 tw:py-3 tw:lg:hidden">
         <span className="tw:text-sm">Each month <b>{monthly ?? (dirty && qState === "loading" ? "Working it out…" : "Not worked out")}</b></span>
         <Button type="button" variant="outline" size="sm" asChild><a href="#addons-total">See the total</a></Button>
       </div>

@@ -1133,3 +1133,7 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 
 /* step 5's Yes or No (approved mock-up create-hours): the chosen one is coral, as the palette says */
 .wiz-yesno [role="radio"][aria-checked="true"] { background: var(--zella-primary-soft); box-shadow: inset 0 0 0 2px var(--zella-live); color: var(--zella-text); }
+/* the add ons step's monthly total bar (wizard/AddonsStep.jsx, phones only): the builder's footer is not pinned, so it
+   rests on the screen's bottom, above the phone's tab bar; with the keyboard open the tab bar hides (CodeAnt on #855) */
+.wiz-builder { --ao-bar-bottom: 0px; }
+html.pn-phone:not(.pn-kb) .wiz-builder { --ao-bar-bottom: calc(var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h)); }

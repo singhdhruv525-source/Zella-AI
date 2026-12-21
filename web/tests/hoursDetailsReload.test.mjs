@@ -4,7 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { detailsFromSaved, rangeWords } from "../src/wizard/hoursSummary.js";
+import { rangeWords } from "../src/wizard/hoursSummary.js";
+// the read and the save are the shared ones since #857 (stepSaves.js: setup and a live business's edit screen alike)
+import { detailsFromSaved, operationsBody } from "../src/wizard/stepSaves.js";
 
 const FIELDS = [
   { key: "takeaway_delivery", label: "Takeout or delivery", type: "select", options: [["none", "Neither"], ["takeaway", "Takeout"], ["delivery", "Delivery"], ["both", "Both"]] },
@@ -12,11 +14,11 @@ const FIELDS = [
 ];
 
 test("a saved select answer reads back as its option's key; other answers stay as saved", () => {
-  assert.deepEqual(detailsFromSaved([{ key: "takeaway_delivery", label: "Takeout or delivery", value: "Both" }, { key: "seats", label: "Seats", value: 40 }], FIELDS),
+  assert.deepEqual(detailsFromSaved([{ key: "takeaway_delivery", label: "Takeout or delivery", value: "Both" }, { key: "seats", label: "Seats", value: 40 }], { details: FIELDS }),
     { takeaway_delivery: "both", seats: 40 });
-  assert.deepEqual(detailsFromSaved([{ key: "takeaway_delivery", value: "delivery" }], FIELDS), { takeaway_delivery: "delivery" }, "a key saved as a key stays");
-  assert.deepEqual(detailsFromSaved([{ key: "takeaway_delivery", value: "Sometimes" }], FIELDS), { takeaway_delivery: "Sometimes" }, "unknown words are kept, never dropped");
-  assert.deepEqual(detailsFromSaved(undefined, FIELDS), {});
+  assert.deepEqual(detailsFromSaved([{ key: "takeaway_delivery", value: "delivery" }], { details: FIELDS }), { takeaway_delivery: "delivery" }, "a key saved as a key stays");
+  assert.deepEqual(detailsFromSaved([{ key: "takeaway_delivery", value: "Sometimes" }], { details: FIELDS }), { takeaway_delivery: "Sometimes" }, "unknown words are kept, never dropped");
+  assert.deepEqual(detailsFromSaved(undefined, { details: FIELDS }), {});
 });
 
 test("each range's opening and closing time is named apart", () => {
@@ -26,12 +28,13 @@ test("each range's opening and closing time is named apart", () => {
   assert.match(step, /label=\{rangeWords\(label, i\)\[0\]\}/);
   assert.match(step, /label=\{rangeWords\(label, i\)\[1\]\}/);
   const data = readFileSync(new URL("../src/wizard/setupData.js", import.meta.url), "utf8");
-  assert.match(data, /details: detailsFromSaved\(saved\.details, cfg\.details\)/);
+  assert.match(data, /details: detailsFromSaved\(saved\.details, cfg\),/);
 });
 
 // CodeAnt on #852 (Impeccable): a saved select answer no current option has stays visible in the select and is saved
 // again as it was, never shown as Not set and silently cleared by the next save
-import { detailsForSave, selectChoices } from "../src/wizard/hoursSummary.js";
+import { selectChoices } from "../src/wizard/hoursSummary.js";
+const detailsForSave = (fields, values) => operationsBody("b1", { details: values }, { details: fields }).operations.details;
 test("a saved answer no option has stays in the select and survives the next save", () => {
   const field = { key: "callout", label: "Call out area", type: "select", options: [["local", "Local only"], ["both", "Both"]] };
   assert.deepEqual(selectChoices(field, "Old wording").map(([k]) => k), ["local", "both", "Old wording"]);
@@ -46,6 +49,6 @@ test("a saved answer no option has stays in the select and survives the next sav
 test("the wizard builds the save and the select from those helpers", () => {
   const wiz = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
   const step = readFileSync(new URL("../src/wizard/OperationsStep.jsx", import.meta.url), "utf8");
-  assert.match(wiz, /detailsForSave\(config\.details, o\.details\)/);
+  assert.match(wiz, /operationsBody\(businessId, setup\.operations, config\)/);
   assert.match(step, /selectChoices\(field, value\)/);
 });

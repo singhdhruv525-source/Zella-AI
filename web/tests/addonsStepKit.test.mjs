@@ -25,7 +25,7 @@ test("the step's own screen uses no old page styles (the business page's Stepper
 });
 
 test("on a phone the monthly total stays in a bar at the bottom", () => {
-  assert.match(render, /tw:sticky tw:bottom-0[^"]*tw:lg:hidden/);
+  assert.match(render, /tw:sticky tw:bottom-\[var\(--ao-bar-bottom,0px\)\][^"]*tw:lg:hidden/);
   assert.match(render, /<a href="#addons-total">See the total<\/a>/);
 });
 
@@ -55,4 +55,14 @@ test("the add on groups and the summary have h3 headings", () => {
   assert.match(s, /<CardTitle><h3 className="tw:m-0 tw:text-base tw:font-semibold">\{g\.title\}<\/h3><\/CardTitle>/);
   assert.match(s, /<CardTitle><h3 className="tw:m-0 tw:text-base tw:font-semibold">Each month<\/h3><\/CardTitle>/);
   assert.doesNotMatch(s, /<CardTitle>\{g\.title\}<\/CardTitle>/);
+});
+
+// CodeAnt on #855 (AddonsStep.jsx:246): on a phone the monthly total bar rests above the phone's fixed tab bar, as the
+// plan step's total bar does (plan/planStep.css), never under it; with the keyboard open it goes back to the bottom
+test("the phone total bar sits above the phone's tab bar", () => {
+  assert.match(step, /tw:sticky tw:bottom-\[var\(--ao-bar-bottom,0px\)\]/);
+  assert.doesNotMatch(step, /tw:sticky tw:bottom-0/);
+  const css = src("CreateBusinessWizard.css");
+  assert.match(css, /\.wiz-builder \{ --ao-bar-bottom: 0px; \}/);
+  assert.match(css, /html\.pn-phone:not\(\.pn-kb\) \.wiz-builder \{ --ao-bar-bottom: calc\(var\(--pn-bar-h\) \+ var\(--pn-safe\) \+ var\(--pn-strip-h\)\); \}/);
 });
