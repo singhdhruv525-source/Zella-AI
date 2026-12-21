@@ -1,30 +1,8 @@
-// Development only: the self sign-up mock-ups for the owner's approval (/dev/mockups/sua-*), in the order the owner
-// approved on 20 Dec 2026 (D-324, updating D-323), the same on the app and the website (D-319). Phone first (390 wide,
-// the app); steps 1, 3, 5 and 7 also at desktop width:
-//   0 Welcome (see how it works: the demo workspace and its guided tour)
-//   1 account (Apple, Google, or email with a one time code; no password on the first screen)
-//   2 "What Zella Voice does with your calls" (one calm consent screen; replaces the tick box)
-//   3 your business (location and time zone from the device)   4 the AI receptionist, quick (name, voice, hours, services)
-//   5 plan   6 review   7 payment with add ons
-//   8 the setup checklist: verify ID (D-321), the phone (the four options, one question per screen, a big keypad, the
-//     transfer tracker; D-322), one 2 minute test call, the Zella Voice review (D-320)
-//   then the welcome after approval, and the app's home with "Finish setting up" cards (messaging, integrations, common
-//   questions and service area), each with sensible defaults.
-// Built from the owner's shadcn UI Kit (auth, onboarding, pricing and checkout patterns), following the sign-up
-// patterns the owner named. The app screens follow UXKIN references (decision 325), with the owner's Stitch file as
-// their own reference; the desktop versions stay on the owner's shadcn UI Kit:
-//   account     1Password sign up  https://uxkin.com/apps/a_wwwgkMLlSx-E?platform=ios&screen=s_tYRYIfC7au1Q
-//               Around sign up     https://uxkin.com/apps/a_kqcFHUuQDYCW?platform=ios&screen=s_5j_IKEoFruJ4
-//               DailyArt signing up https://uxkin.com/apps/a_1iREufVGR7zX?platform=ios&journey=j_aX8QfHQHtRXB
-//   consent     Kin welcome         https://uxkin.com/apps/a_zHmg6Gz6TKTD?platform=ios&screen=s_EyIw0jJUHUyb
-//   voice       Gemini voice picker https://uxkin.com/apps/a_M1F-KUaZfWNG?platform=ios&journey=j_XWmP5a3eDKOV
-//   plan        1Password plans     https://uxkin.com/apps/a_wwwgkMLlSx-E?platform=ios&journey=j_9BG8B03MymqE
-//   payment     Revolut add a card  https://uxkin.com/apps/a_lPGm_qNq1W5o?platform=ios&journey=j_AQUkeZpa5t_g
-//   checklist   Andante account setup https://uxkin.com/apps/a_0aiWivNZX2Rj?platform=ios&screen=s_9C2nM5SK-65i
-//   phone       Mozi verify a phone number https://uxkin.com/apps/a_K7-gFEJejDOV?platform=ios&journey=j_XKRRKbbMMwys
-// Plans, add-ons,
-// industries and voices are production's (read only); the example business and the demo are made up and live only in
-// the web app and the app (BIZ-9). Nothing is saved.
+// Development only: the WEB self sign-up mock-ups for the owner's approval (/dev/mockups/su-*), matching the Zella Voice
+// architecture §10.21 (D-324 order, D-320, D-321, D-79, D-323, D-332; owner answers of 21 Dec 2026). Built from the
+// owner's shadcn UI Kit (auth, onboarding, pricing and checkout patterns) in the Zella Voice palette and Geist. Plans,
+// add-ons, industries and voices are production's (read only); the example business is made up (BIZ-9). Nothing is
+// saved and nothing calls a server. Notes for the owner live only on the notes page (su-notes).
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -35,15 +13,15 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { ADDONS, EXAMPLE, INDUSTRIES, PLANS, VOICES, money } from "./signup/signupData.js";
-import { OwnerNote, PlanLabel, SectionLabel, SignupFrame, TAP } from "./signup/SignupParts.jsx";
+import { PlanLabel, SectionLabel, SignupFrame, TAP } from "./signup/SignupParts.jsx";
 import { Textarea } from "@/components/ui/textarea";
 
-const EMPTY = "\u2013";   // an empty value (decision 317)
 
 // a choice card: a whole card is the target, with a radio mark
 function Choice({ id, value, title, icon, children, badge, checked }) {
@@ -106,7 +84,6 @@ export function SuDemo() {
           </Card>
         </div>
       </div>
-      <OwnerNote>The demo uses made up sample data inside the web app and the app only; no demo data ever goes into production (BIZ-9). The tour has four stops: Today, a call and what the AI did, the calendar, and urgent calls. Its last stop ends with Get started, which opens step 1.</OwnerNote>
     </SignupFrame>
   );
 }
@@ -134,8 +111,8 @@ export function SuAccount({ code = false }) {
         ) : (
           <>
             <div className="tw:grid tw:gap-3">
+              <Button variant="outline" className={`tw:w-full ${TAP}`}><Icon name="account_circle" size="sm" />Continue with Google</Button>
               <Button className={`tw:w-full ${TAP}`}><Icon name="ios" size="sm" />Continue with Apple</Button>
-              <Button variant="outline" className={`tw:w-full ${TAP}`}><Icon name="mail" size="sm" />Continue with Google</Button>
             </div>
             <div className="tw:flex tw:items-center tw:gap-3 tw:text-sm tw:text-muted-foreground"><Separator className="tw:flex-1" />or<Separator className="tw:flex-1" /></div>
             <FieldGroup>
@@ -143,6 +120,7 @@ export function SuAccount({ code = false }) {
             </FieldGroup>
             <Button variant="outline" className={`tw:w-full ${TAP}`}>Continue with email</Button>
             <p className="tw:text-center tw:text-sm tw:text-muted-foreground">Already have an account? <a href="#signin" className="tw:font-semibold tw:text-foreground tw:underline">Sign in</a></p>
+            <p className="tw:flex tw:items-center tw:justify-center tw:gap-1 tw:text-xs tw:text-muted-foreground"><Icon name="verified_user" size="sm" />Protected by a bot check</p>
           </>
         )}
       </div>
@@ -150,88 +128,91 @@ export function SuAccount({ code = false }) {
   );
 }
 
-/* ---------------- 2. What Zella Voice does with your calls (Gemini pattern) ---------------- */
+/* ---------------- 2. Consent: Terms, Privacy, how calls are handled, product emails ---------------- */
 
 const CONSENT = [
   ["support_agent", "Your AI receptionist answers for you", "It listens to each caller, answers from what you tell it, books or takes a message, and writes you a short summary."],
-  ["mic", "What is recorded and kept", "Recordings and transcripts only if your plan includes them: kept 30 days on Nova and 90 days on Apex, then deleted. Call summaries stay while your account is open."],
+  ["mic", "What is recorded and kept", "Recordings and transcripts only if your plan includes them, kept 30 days on Nova and 90 days on Apex, then deleted."],
   ["campaign", "Callers hear a notice", "Before anything is recorded, every caller hears a short notice that the call may be recorded."],
   ["lock", "Your data stays yours", "We never sell it or use it to advertise. You can download it or delete your account at any time."],
 ];
 
+function Agree({ id, checked, required, children }) {
+  return (
+    <label htmlFor={id} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:p-4">
+      <Checkbox id={id} defaultChecked={checked} className="tw:mt-0.5" />
+      <span className="tw:flex-1 tw:text-sm">{children}</span>
+      {required ? <StatusBadge tone="neutral">Required</StatusBadge> : <StatusBadge tone="info">Optional</StatusBadge>}
+    </label>
+  );
+}
+
 export function SuConsent() {
   return (
-    <SignupFrame step="consent" back={false} next={null}>
-      <div className="tw:mx-auto tw:grid tw:max-w-[520px] tw:gap-5">
-        <div>
-          <h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">What Zella Voice does with your calls</h1>
-          <p className="tw:mt-2 tw:text-muted-foreground">A quick look before we set things up.</p>
-        </div>
+    <SignupFrame step="consent" title="What Zella Voice does with your calls" lead="A quick look before we set things up." next={["Agree and continue", "arrow_forward"]}>
+      <div className="tw:grid tw:gap-3 tw:sm:grid-cols-2">
         {CONSENT.map(([icon, t, d]) => (
           <div key={t} className="tw:flex tw:gap-4 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:p-4">
             <span className="tw:grid tw:size-10 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-primary-soft)]"><Icon name={icon} size="sm" /></span>
             <span><span className="tw:block tw:font-semibold">{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
           </div>
         ))}
-        <p className="tw:text-sm tw:text-muted-foreground">By continuing you agree to the Zella Voice <a href="#terms" className="tw:font-semibold tw:text-foreground tw:underline">Terms of Service</a> and <a href="#privacy" className="tw:font-semibold tw:text-foreground tw:underline">Privacy Policy</a>.</p>
-        <div className="tw:grid tw:gap-2"><Button className={`tw:w-full ${TAP}`}>Agree and continue</Button><Button variant="ghost" className={`tw:w-full ${TAP}`}>Not now</Button></div>
       </div>
-      <OwnerNote>Replaces the tick box on the account screen (decision 324). "Not now" saves the account and signs out; nothing is set up until they agree. Blocker: Terms (0.1) and Privacy (0.2) are drafts on production, and the recording notice wording is empty and not legally reviewed, so this screen can't go live until both are published.</OwnerNote>
+      <div className="tw:mt-6 tw:grid tw:gap-3">
+        <Agree id="c-terms" checked required>I agree to the Zella Voice <a href="#terms" className="tw:font-semibold tw:underline">Terms of Service</a> and <a href="#privacy" className="tw:font-semibold tw:underline">Privacy Policy</a>.</Agree>
+        <Agree id="c-calls" checked required>I understand how Zella Voice answers, records and summarizes my business's calls, and that callers hear a recording notice. <a href="#calls" className="tw:font-semibold tw:underline">Read the details</a></Agree>
+        <Agree id="c-news">Send me product news and tips by email. You can stop them at any time.</Agree>
+      </div>
+      <p className="tw:mt-3 tw:text-sm tw:text-muted-foreground">We save which version you agreed to and when.</p>
     </SignupFrame>
   );
 }
 
 /* ---------------- 3. Your business ---------------- */
 
-// the most common industries as tiles (production's names); the rest, and the six not yet open, in "More industries"
-const TILES = [["Plumbing", "plumbing"], ["HVAC", "mode_fan"], ["Electrical", "electrical_services"], ["Home Services", "home_repair_service"],
-  ["Beauty & Salon", "content_cut"], ["Spa & Wellness", "spa"], ["Automotive", "directions_car"], ["Cleaning Services", "cleaning_services"]];
-const GREETING = { Plumbing: "Thanks for calling Example Pipe Pros. Is this a plumbing emergency, or can I help you book a visit?" };
+// owner, 21 Dec 2026: the industry is a simple dropdown (A to Z), not tiles. The six regulated industries are listed but
+// can't be chosen; they say "Talk to Zella Voice" (BIZ-8).
+const SORTED = [...INDUSTRIES].sort((x, y) => x.name.localeCompare(y.name));
+const REGULATED = INDUSTRIES.filter((i) => i.regulated).map((i) => i.name);
 
-export function SuBusiness() {
+// open: the industry list is shown open (to see the regulated industries that can't be chosen)
+export function SuBusiness({ open = false }) {
   const [several, setSeveral] = useState("one");
-  const [industry, setIndustry] = useState("Plumbing");
+  const [industry, setIndustry] = useState(open ? undefined : "Plumbing");
   return (
-    <SignupFrame step="business" title="Tell us about your business" lead="We use this to personalize your Zella Voice workspace.">
+    <SignupFrame step="business" title="Tell us about your business" lead="We use this to set up your Zella Voice workspace.">
       <div className="tw:grid tw:gap-5">
-        <Card className="tw:gap-3 tw:rounded-[var(--zella-radius-panel)]">
-          <CardContent className="tw:grid tw:gap-3">
-            <SectionLabel>Import from your website</SectionLabel>
-            <p className="tw:text-sm tw:text-muted-foreground">We fill in your name, services and hours from your site. Optional.</p>
-            <div className="tw:flex tw:gap-2"><Input defaultValue={EXAMPLE.website} inputMode="url" aria-label="Website" className="tw:h-12" /><Button className="tw:h-12"><Icon name="download" size="sm" />Fetch</Button></div>
-            <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-[var(--zella-success)]"><Icon name="check_circle" size="sm" />Found your name, 5 services and your hours.</p>
-          </CardContent>
-        </Card>
         <div>
           <SectionLabel>Business name</SectionLabel>
           <Input defaultValue={EXAMPLE.business} aria-label="Business name" className="tw:h-12" />
         </div>
         <div>
           <SectionLabel>Industry</SectionLabel>
-          <div className="tw:grid tw:grid-cols-2 tw:gap-3 tw:lg:grid-cols-4" role="radiogroup" aria-label="Industry">
-            {TILES.map(([name, icon]) => (
-              <button key={name} type="button" role="radio" aria-checked={industry === name} onClick={() => setIndustry(name)}
-                className={`tw:flex tw:min-h-[88px] tw:flex-col tw:items-start tw:justify-between tw:gap-2 tw:rounded-[var(--zella-radius-panel)] tw:border tw:bg-card tw:p-3 tw:text-left ${industry === name ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-border"}`}>
-                <Icon name={icon} /><span className="tw:text-sm tw:font-semibold">{name}</span>
-              </button>
-            ))}
-          </div>
-          <NativeSelect defaultValue="" className="tw:mt-3 tw:w-full" aria-label="More industries">
-            <NativeSelectOption value="">More industries</NativeSelectOption>
-            {INDUSTRIES.filter((i) => !TILES.some(([t]) => t === i.name)).map((i) => <NativeSelectOption key={i.name} value={i.name} disabled={i.regulated}>{i.regulated ? `${i.name} (opening after legal review)` : i.name}</NativeSelectOption>)}
-          </NativeSelect>
-          <div className="tw:mt-3 tw:rounded-[var(--zella-radius-panel)] tw:bg-[var(--zella-primary-soft)] tw:p-4">
-            <div className="tw:mb-1 tw:flex tw:items-center tw:gap-2 tw:text-xs tw:font-semibold tw:uppercase tw:tracking-wider"><Icon name="graphic_eq" size="sm" />Live greeting preview</div>
-            <p className="tw:text-sm">"{GREETING[industry] ?? `Thanks for calling Example Pipe Pros. How can I help with your ${industry.toLowerCase()} needs today?`}"</p>
-          </div>
+          <Select value={industry} onValueChange={setIndustry} defaultOpen={open}>
+            <SelectTrigger aria-label="Industry" className="tw:h-12 tw:w-full tw:text-base"><SelectValue placeholder="Choose your industry" /></SelectTrigger>
+            <SelectContent position="popper" className="tw:max-h-[360px]">
+              {SORTED.map((i) => (
+                <SelectItem key={i.name} value={i.name} disabled={i.regulated} className="tw:min-h-[var(--zella-tap-min)]">
+                  {i.name}{i.regulated ? <span className="tw:ml-2 tw:text-xs tw:text-muted-foreground">Talk to Zella Voice</span> : null}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="tw:mt-2 tw:flex tw:flex-wrap tw:items-center tw:gap-x-1 tw:text-sm tw:text-muted-foreground">
+            <Icon name="info" size="sm" />{REGULATED.join(", ")} need a few extra checks, so our team sets them up with you.
+            <Button variant="link" className={`tw:h-auto tw:px-0 ${TAP}`}>Talk to Zella Voice</Button>
+          </p>
         </div>
-        <div>
-          <SectionLabel>Location and time zone</SectionLabel>
-          <div className="tw:flex tw:min-h-[var(--zella-tap-primary)] tw:items-center tw:justify-between tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:bg-[var(--zella-alt)] tw:px-3">
-            <span className="tw:flex tw:items-center tw:gap-2"><Icon name="near_me" size="sm" />{EXAMPLE.city}, {EXAMPLE.zone}</span>
-            <Button variant="link" className={`tw:px-0 ${TAP}`}>Change</Button>
+        <div className="tw:grid tw:gap-5 tw:sm:grid-cols-2">
+          <div>
+            <SectionLabel>Address</SectionLabel>
+            <Input defaultValue="100 Example Street, Austin, TX 78701" aria-label="Address" className="tw:h-12" />
+            <p className="tw:mt-1 tw:text-sm tw:text-muted-foreground">Time zone: {EXAMPLE.zone}</p>
           </div>
-          <p className="tw:mt-1 tw:text-sm tw:text-muted-foreground">Filled in from your device.</p>
+          <div>
+            <SectionLabel>Website, optional</SectionLabel>
+            <Input defaultValue={EXAMPLE.website} inputMode="url" aria-label="Website" className="tw:h-12" />
+          </div>
         </div>
         <div>
           <SectionLabel>Locations</SectionLabel>
@@ -241,175 +222,74 @@ export function SuBusiness() {
           </RadioGroup>
         </div>
       </div>
-      <OwnerNote>Ideas from your Stitch reference: industry tiles with a live greeting preview, and Import from your website with Fetch. The six regulated industries (Healthcare, Dental, Legal, Financial Services, Insurance, Childcare) are listed under More industries but can't be chosen until their legal review (BIZ-8). The business phone number is asked later, in phone setup on the checklist (decision 324).</OwnerNote>
     </SignupFrame>
   );
 }
 
-/* ---------------- 4. Your AI receptionist, quick ---------------- */
+/* ---------------- 4. Your AI receptionist ---------------- */
 
-const TONES = [["Professional", "workspace_premium", "Polite, clear and formal."], ["Friendly", "sentiment_satisfied", "Warm, natural and helpful."],
-  ["Warm", "favorite", "Caring, patient and reassuring."], ["Casual", "chat", "Relaxed and direct."], ["Premium", "diamond", "Poised and polished."]];
+const LANGS = [["en", "English"], ["es", "Spanish"], ["both", "English and Spanish"]];
+const QUESTIONS = [["Do you charge for a quote?", "No. Quotes are free for jobs in Austin and 25 miles around."], ["Do you handle emergencies at night?", "Yes. Urgent calls go straight to the plumber on call."], ["Which payment methods do you take?", "Card, cash and bank transfer."]];
+const SERVICES = ["Drain cleaning", "Water heater repair", "Leak detection", "Toilet repair", "Emergency plumbing"];
 
 export function SuReceptionist() {
   const [voice, setVoice] = useState("Marissa");
-  const [tone, setTone] = useState("Friendly");
+  const [lang, setLang] = useState("en");
   return (
-    <SignupFrame step="receptionist" title="Your AI receptionist" lead="The basics now. Common questions and your service area come after you're live.">
+    <SignupFrame step="receptionist" title="Your AI receptionist" lead="How it sounds and what it knows. You can change all of it later.">
       <div className="tw:grid tw:gap-5">
-        <div>
-          <SectionLabel>Name</SectionLabel>
-          <Input defaultValue="Ava" aria-label="Receptionist's name" className="tw:h-12" />
-        </div>
-        <div>
-          <SectionLabel>Tone</SectionLabel>
-          <RadioGroup value={tone} onValueChange={setTone} className="tw:grid tw:gap-2">
-            {TONES.map(([t, icon, d]) => (
-              <label key={t} htmlFor={`tone-${t}`} className={`tw:flex tw:min-h-[var(--zella-tap-primary)] tw:cursor-pointer tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-panel)] tw:border tw:bg-card tw:px-3 tw:py-2 ${tone === t ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-border"}`}>
-                <span className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-subtle)]"><Icon name={icon} size="sm" /></span>
-                <span className="tw:flex-1"><span className="tw:flex tw:items-center tw:gap-2 tw:font-semibold">{t}{t === "Friendly" ? <StatusBadge tone="info">Suggested for plumbing</StatusBadge> : null}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
-                <RadioGroupItem id={`tone-${t}`} value={t} />
-              </label>
-            ))}
-          </RadioGroup>
+        <Card className="tw:gap-3 tw:rounded-[var(--zella-radius-panel)]">
+          <CardContent className="tw:grid tw:gap-3">
+            <SectionLabel>Import from your website</SectionLabel>
+            <div className="tw:flex tw:gap-2"><Input defaultValue={EXAMPLE.website} inputMode="url" aria-label="Website" className="tw:h-12" /><Button className="tw:h-12"><Icon name="download" size="sm" />Import</Button></div>
+            <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-[var(--zella-success)]"><Icon name="check_circle" size="sm" />Found 5 services and 3 common questions. Check them below.</p>
+          </CardContent>
+        </Card>
+        <div className="tw:grid tw:gap-5 tw:sm:grid-cols-2">
+          <div><SectionLabel>Name</SectionLabel><Input defaultValue="Ava" aria-label="Receptionist's name" className="tw:h-12" /></div>
+          <div>
+            <SectionLabel>Languages</SectionLabel>
+            <NativeSelect value={lang} onChange={(e) => setLang(e.target.value)} className="tw:w-full" aria-label="Languages">
+              {LANGS.map(([v, l]) => <NativeSelectOption key={v} value={v}>{l}</NativeSelectOption>)}
+            </NativeSelect>
+            <p className="tw:mt-1 tw:text-sm tw:text-muted-foreground">Included in every plan.</p>
+          </div>
         </div>
         <div>
           <SectionLabel>Voice</SectionLabel>
-          {/* one voice at a time with arrows and dots, as Google Gemini's voice picker */}
-          <div className="tw:rounded-[var(--zella-radius-panel)] tw:bg-primary tw:px-4 tw:pb-4 tw:pt-6 tw:text-center tw:text-primary-foreground">
-            {(() => { const i = VOICES.findIndex(([n]) => n === voice); const [name, feel] = VOICES[i]; const go = (d) => setVoice(VOICES[(i + d + VOICES.length) % VOICES.length][0]); return (
-              <>
-                <div className="tw:text-[length:var(--zella-text-kpi)] tw:font-semibold">{name}</div>
-                <div className="tw:text-sm tw:opacity-80">{feel}{i >= 2 ? ", Nova and up" : ""}</div>
-                <div className="tw:mt-4 tw:flex tw:items-center tw:justify-between">
-                  <Button variant="ghost" size="icon" aria-label="Previous voice" onClick={() => go(-1)} className="tw:text-primary-foreground"><Icon name="chevron_left" /></Button>
-                  <span className="tw:flex tw:gap-1.5" aria-hidden="true">{VOICES.map(([n]) => <span key={n} className={`tw:h-1.5 tw:rounded-full ${n === voice ? "tw:w-5 tw:bg-[var(--zella-live)]" : "tw:w-1.5 tw:bg-[var(--zella-on-primary)] tw:opacity-40"}`} />)}</span>
-                  <Button variant="ghost" size="icon" aria-label="Next voice" onClick={() => go(1)} className="tw:text-primary-foreground"><Icon name="chevron_right" /></Button>
-                </div>
-              </>
-            ); })()}
+          <div className="tw:grid tw:gap-2 tw:sm:grid-cols-3" role="radiogroup" aria-label="Voice">
+            {VOICES.map(([n, feel], k) => (
+              <button key={n} type="button" role="radio" aria-checked={voice === n} onClick={() => setVoice(n)}
+                className={`tw:flex tw:min-h-[var(--zella-tap-primary)] tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-panel)] tw:border tw:bg-card tw:px-3 tw:py-2 tw:text-left ${voice === n ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-border"}`}>
+                <span className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-subtle)]"><Icon name={voice === n ? "graphic_eq" : "play_arrow"} size="sm" /></span>
+                <span className="tw:min-w-0"><span className="tw:block tw:font-semibold">{n}</span><span className="tw:text-sm tw:text-muted-foreground">{feel}</span>{k >= 2 ? <span className="tw:mt-1 tw:block"><PlanLabel>Nova and up</PlanLabel></span> : null}</span>
+              </button>
+            ))}
           </div>
-          <div className="tw:mt-3 tw:rounded-[var(--zella-radius-panel)] tw:bg-[var(--zella-primary-soft)] tw:p-4">
-            <div className="tw:mb-2 tw:flex tw:items-center tw:justify-between tw:gap-2"><span className="tw:flex tw:items-center tw:gap-2 tw:text-xs tw:font-semibold tw:uppercase tw:tracking-wider"><span className="tw:size-2 tw:rounded-full tw:bg-[var(--zella-live)]" />Live sample</span><StatusBadge tone="neutral">{voice}, {tone}</StatusBadge></div>
-            <p className="tw:text-sm">"Thanks for calling Example Pipe Pros, this is Ava. How can I help today?"</p>
-            <div className="tw:mt-3 tw:flex tw:items-center tw:gap-3">
-              <Button size="icon" aria-label="Play the sample" className="tw:rounded-full"><Icon name="play_arrow" size="sm" /></Button>
-              <Progress value={30} aria-label="Sample played" className="tw:flex-1" /><span className="tw:text-xs tw:text-muted-foreground">0:04</span>
-            </div>
-          </div>
-          <p className="tw:mt-2 tw:text-sm tw:text-muted-foreground">Core includes 2 voices, Nova 6, Apex 12.</p>
+          <p className="tw:mt-2 tw:text-sm tw:text-muted-foreground">Tap a voice to hear it. Core includes 2 voices, Nova 6, Apex 12.</p>
         </div>
         <div>
-          <SectionLabel>Custom instructions, optional</SectionLabel>
-          <Textarea rows={3} placeholder="For example: always offer the earliest visit, and never quote a price." aria-label="Custom instructions" />
-          <p className="tw:mt-1 tw:text-right tw:text-xs tw:text-muted-foreground">0 of 500 characters</p>
+          <SectionLabel>Greeting</SectionLabel>
+          <Textarea rows={2} defaultValue="Thanks for calling Example Pipe Pros, this is Ava. Is this an emergency, or can I help you book a visit?" aria-label="Greeting" />
         </div>
-        <Card className="tw:gap-3 tw:rounded-[var(--zella-radius-panel)]">
-          <CardHeader><SectionLabel>Hours, suggested for plumbing</SectionLabel><CardAction><Button variant="ghost" className={TAP}><Icon name="edit" size="sm" />Edit</Button></CardAction></CardHeader>
-          <CardContent className="tw:grid tw:gap-1 tw:text-sm">
-            {[["Monday to Friday", "8:00 AM to 6:00 PM"], ["Saturday", "9:00 AM to 1:00 PM"], ["Sunday", "Closed"], ["Urgent calls after hours", "To the person on call"]].map(([d, h]) => <div key={d} className="tw:flex tw:justify-between tw:gap-3"><span className="tw:text-muted-foreground">{d}</span><span>{h}</span></div>)}
-          </CardContent>
-        </Card>
         <div>
           <SectionLabel>Services, from your website</SectionLabel>
           <div className="tw:flex tw:flex-wrap tw:gap-2">
-            {["Drain cleaning", "Water heater repair", "Leak detection", "Toilet repair", "Emergency plumbing"].map((x) => (
+            {SERVICES.map((x) => (
               <span key={x} className="tw:inline-flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-1 tw:rounded-full tw:border tw:border-border tw:bg-card tw:pl-3 tw:pr-1 tw:text-sm">{x}<Button variant="ghost" size="icon-sm" aria-label={`Remove ${x}`}><Icon name="close" size="sm" /></Button></span>
             ))}
             <Button variant="outline" className={`tw:rounded-full ${TAP}`}><Icon name="add" size="sm" />Add</Button>
           </div>
         </div>
-      </div>
-      <OwnerNote>Ideas from your Stitch reference: the five tones with a live sample and optional custom instructions. Voices past a plan's count say "Nova and up" (decision 323).</OwnerNote>
-    </SignupFrame>
-  );
-}
-
-/* ---------------- 8b. Phone setup, on the checklist (one question per screen) ---------------- */
-
-const PHONE = [
-  ["new", "add_call", "Get a new number", "A local number in your area code. Calls to it go straight to your AI receptionist."],
-  ["forward", "phone_forwarded", "Keep my number and forward calls", "Your number stays with your phone company. You turn on forwarding there; we show you how."],
-  ["transfer", "swap_horiz", "Transfer my number to Zella Voice", "Your number moves to Zella Voice for good. We file it for you; about 1 to 3 weeks."],
-  ["help", "help", "I'm not sure, help me choose", "Two quick questions and we'll suggest one."],
-];
-
-export function SuPhone() {
-  const [pick, setPick] = useState("forward");
-  return (
-    <SignupFrame step="setup" back next={["Continue", "arrow_forward"]}>
-      <div className="tw:mx-auto tw:grid tw:max-w-[520px] tw:gap-5">
-        <div><SectionLabel>Phone setup, 1 of 2</SectionLabel><h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">How should callers reach your AI receptionist?</h1></div>
-        <Card className="tw:gap-4 tw:rounded-[var(--zella-radius-panel)]">
-          <CardHeader className="tw:flex tw:items-center tw:gap-3">
-            <span className="tw:grid tw:size-8 tw:place-items-center tw:rounded-full tw:bg-primary tw:text-sm tw:font-semibold tw:text-primary-foreground">1</span>
-            <span><CardTitle>Choose your phone setup</CardTitle><CardDescription>You can change it later.</CardDescription></span>
-          </CardHeader>
-          <CardContent>
-            <RadioGroup value={pick} onValueChange={setPick} className="tw:grid tw:gap-3">
-              {PHONE.map(([v, icon, t, d]) => <Choice key={v} id={`ph-${v}`} value={v} icon={icon} title={t} checked={pick === v} badge={v === "forward" ? <StatusBadge tone="info">Most chosen</StatusBadge> : null}>{d}</Choice>)}
-            </RadioGroup>
-          </CardContent>
-        </Card>
-        <Card className="tw:gap-3 tw:rounded-[var(--zella-radius-panel)]">
-          <CardHeader className="tw:flex tw:items-center tw:gap-3">
-            <span className="tw:grid tw:size-8 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-subtle)] tw:text-sm tw:font-semibold">?</span>
-            <CardTitle>Forwarding or transferring?</CardTitle>
-          </CardHeader>
-          <CardContent className="tw:grid tw:gap-3 tw:text-sm tw:text-muted-foreground">
-            <p><span className="tw:font-semibold tw:text-foreground">Forwarding:</span> your number stays with your phone company and calls are passed on. Quick, easy to undo, and you keep paying them.</p>
-            <p><span className="tw:font-semibold tw:text-foreground">Transferring:</span> your number leaves your phone company and Zella Voice looks after it, through Telnyx, the phone carrier. Takes 1 to 3 weeks; your old line and its bill end.</p>
-          </CardContent>
-        </Card>
-      </div>
-      <OwnerNote>Card layout from your Stitch telephony screen, with our four options, inside the checklist after payment (decision 324). Transfer is offered at launch and done by hand (decision 322); nothing is bought, forwarded or transferred until a Zella Voice owner approves (decision 320).</OwnerNote>
-    </SignupFrame>
-  );
-}
-
-// the Mozi style number entry: a large number and a big keypad
-export function SuPhoneNumber() {
-  const keys = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"], ["", ""], ["0", "+"], ["back", ""]];
-  return (
-    <SignupFrame step="setup" back next={["Continue", "arrow_forward"]}>
-      <div className="tw:mx-auto tw:grid tw:max-w-[420px] tw:gap-6">
-        <div><SectionLabel>Phone setup, 2 of 2</SectionLabel><h1 className="tw:mt-1 tw:text-[length:var(--zella-text-page)] tw:font-semibold">What's your business number?</h1><p className="tw:mt-1 tw:text-muted-foreground">The number your customers call today.</p></div>
-        <div className="tw:text-center tw:text-[length:var(--zella-text-kpi)] tw:font-semibold tw:tracking-wide" aria-live="polite">(512) 555 01<span className="tw:animate-pulse tw:text-[var(--zella-live)]">|</span></div>
-        <div className="tw:-mx-4 tw:grid tw:grid-cols-3 tw:gap-2 tw:bg-[var(--zella-subtle)] tw:p-2 tw:sm:mx-0 tw:sm:rounded-[var(--zella-radius-panel)]">
-          {keys.map(([k, l], i) => k === "" ? <span key={i} /> : (
-            <button key={i} type="button" aria-label={k === "back" ? "Delete" : k} className={`tw:grid tw:h-14 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:text-2xl tw:font-semibold ${k === "back" ? "" : "tw:bg-card tw:shadow-[var(--zella-shadow-sm)]"} tw:active:bg-[var(--zella-border)]`}>
-              {k === "back" ? <Icon name="backspace" /> : <span className="tw:flex tw:flex-col tw:items-center tw:leading-none">{k}{l ? <span className="tw:mt-1 tw:text-[10px] tw:font-medium tw:tracking-widest tw:text-muted-foreground">{l}</span> : null}</span>}
-            </button>
-          ))}
-        </div>
-        <p className="tw:text-center tw:text-sm tw:text-muted-foreground">We'll show the forwarding steps for your phone company after approval.</p>
-      </div>
-    </SignupFrame>
-  );
-}
-
-const PHONE_STATES = [["Submitted", "Dec 20, 2:14 PM", "done"], ["Under review", "Our team is checking it with your phone company", "now"], ["Action needed", EMPTY, "next"], ["Completed", EMPTY, "next"]];
-
-export function SuPhoneStatus() {
-  return (
-    <SignupFrame step="setup" back={false} next={["Back to setup", null]}>
-      <div className="tw:mx-auto tw:grid tw:max-w-[520px] tw:gap-5">
-        <div><h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">Your number transfer</h1><p className="tw:mt-1 tw:text-muted-foreground">We'll email you at each step. Setup carries on meanwhile.</p></div>
-        <Card>
-          <CardHeader><CardTitle>(512) 555 0142</CardTitle><CardDescription>Moving to Zella Voice. Calls keep working the whole time.</CardDescription><CardAction><StatusBadge tone="info">Under review</StatusBadge></CardAction></CardHeader>
-          <CardContent>
-            <ol className="tw:grid tw:gap-0">
-              {PHONE_STATES.map(([t, d, s], i) => (
-                <li key={t} className="tw:flex tw:gap-3">
-                  <span className="tw:flex tw:flex-col tw:items-center">
-                    <span className={`tw:grid tw:size-7 tw:place-items-center tw:rounded-full ${s === "done" ? "tw:bg-[var(--zella-success)] tw:text-[var(--zella-on-success)]" : s === "now" ? "tw:bg-[var(--zella-live)] tw:text-[var(--zella-on-primary)]" : "tw:border tw:border-border tw:text-muted-foreground"}`}>{s === "done" ? <Icon name="check" size="sm" /> : i + 1}</span>
-                    {i < PHONE_STATES.length - 1 ? <span aria-hidden="true" className="tw:my-1 tw:w-px tw:flex-1 tw:bg-border" /> : null}
-                  </span>
-                  <span className="tw:pb-5"><span className={`tw:block ${s === "now" ? "tw:font-semibold" : ""}`}>{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
-                </li>
-              ))}
-            </ol>
-            <Alert className="tw:mt-2"><Icon name="info" size="sm" /><AlertTitle>If we need something from you</AlertTitle><AlertDescription>The status changes to Action needed and we tell you what is missing, for example the account number on your phone bill.</AlertDescription></Alert>
+        <Card className="tw:gap-3">
+          <CardHeader><CardTitle>Common questions</CardTitle><CardDescription>What callers ask most, and what Ava should say.</CardDescription><CardAction><Button variant="ghost" className={TAP}><Icon name="add" size="sm" />Add</Button></CardAction></CardHeader>
+          <CardContent className="tw:divide-y tw:divide-border">
+            {QUESTIONS.map(([q, a]) => (
+              <div key={q} className="tw:flex tw:items-start tw:justify-between tw:gap-3 tw:py-3">
+                <span><span className="tw:block tw:font-medium">{q}</span><span className="tw:text-sm tw:text-muted-foreground">{a}</span></span>
+                <Button variant="ghost" size="icon" aria-label={`Edit ${q}`}><Icon name="edit" size="sm" /></Button>
+              </div>
+            ))}
           </CardContent>
         </Card>
       </div>
@@ -417,7 +297,7 @@ export function SuPhoneStatus() {
   );
 }
 
-/* ---------------- 5. Choose a plan ---------------- */
+/* ---------------- 5. Choose a plan, with add-ons as a compact list ---------------- */
 
 function Interval({ yearly, setYearly }) {
   return (
@@ -431,10 +311,39 @@ function Interval({ yearly, setYearly }) {
 }
 
 const tint = (k) => ({ background: `var(--zella-plan-${k}-tint)`, color: `var(--zella-plan-${k}-ink)` });
+const MONTHLY_ADDONS = ADDONS.filter((a) => a.per === "month");
+const ADDON_ICON = { recordings: "graphic_eq", texting: "sms", "web-leads": "language", "social-leads": "campaign", "extra-number": "call", "extra-user": "person_add", followup: "bolt" };
+const CHOSEN = { recordings: true, "web-leads": true };
+const unit = (yearly) => (yearly ? "yr" : "mo");
 
-export function SuPlan() {
-  const [yearly, setYearly] = useState(false);
+function AddonList({ plan, yearly, on, setOn }) {
+  const included = plan === "apex" ? MONTHLY_ADDONS.filter((a) => a.key === "texting") : [];
+  const rows = MONTHLY_ADDONS.filter((a) => !included.includes(a));
+  return (
+    <section aria-labelledby="su-addons" className="tw:grid tw:gap-3">
+      <div><h2 id="su-addons" className="tw:text-lg tw:font-semibold">Add-ons</h2><p className="tw:text-sm tw:text-muted-foreground">Optional extras, charged with your plan. Turn them on or off any time.</p></div>
+      <Card className="tw:gap-0 tw:overflow-hidden tw:py-0">
+        {rows.map((a, k) => (
+          <div key={a.key}>
+            {k > 0 ? <Separator /> : null}
+            <div className={`tw:flex tw:min-h-[64px] tw:items-center tw:gap-3 tw:px-4 tw:py-3 ${on[a.key] ? "tw:bg-[var(--zella-primary-soft)]" : ""}`}>
+              <span aria-hidden="true" className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-subtle)]"><Icon name={ADDON_ICON[a.key] ?? "add"} size="sm" /></span>
+              <label htmlFor={`ad-${a.key}`} className="tw:grid tw:min-w-0 tw:flex-1 tw:cursor-pointer"><span className="tw:font-medium">{a.name}</span>{a.note ? <span className="tw:text-sm tw:text-muted-foreground">{a.note}</span> : null}</label>
+              <span className="tw:shrink-0 tw:text-sm tw:font-medium tw:tabular-nums">+{money(yearly ? a.price * 12 : a.price)}/{unit(yearly)}</span>
+              <span className={`tw:grid ${TAP} tw:shrink-0 tw:place-items-center`}><Switch id={`ad-${a.key}`} checked={Boolean(on[a.key])} onCheckedChange={(v) => setOn({ ...on, [a.key]: v })} aria-label={a.name} /></span>
+            </div>
+          </div>
+        ))}
+        {included.length ? <div className="tw:flex tw:items-center tw:gap-2 tw:border-t tw:bg-[var(--zella-subtle)] tw:px-4 tw:py-3 tw:text-sm tw:text-muted-foreground"><Icon name="check_circle" size="sm" />Included in Apex: {included.map((a) => a.name).join(", ")}</div> : null}
+      </Card>
+    </section>
+  );
+}
+
+export function SuPlan({ initialYearly = false }) {
+  const [yearly, setYearly] = useState(initialYearly);
   const [plan, setPlan] = useState("nova");
+  const [on, setOn] = useState(CHOSEN);
   return (
     <SignupFrame step="plan" title="Choose your plan" lead="Every plan includes your AI receptionist and your CRM. Prices are plus applicable sales tax." wide>
       <div className="tw:mb-6"><Interval yearly={yearly} setYearly={setYearly} /></div>
@@ -443,144 +352,159 @@ export function SuPlan() {
           <Card key={p.key} className={`tw:relative tw:gap-4 ${plan === p.key ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : ""}`}>
             <CardHeader>
               <span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2"><span className="tw:w-fit tw:rounded-full tw:px-2 tw:py-0.5 tw:text-xs tw:font-semibold" style={tint(p.tint)}>{p.name}</span>{p.popular ? <StatusBadge tone="info">Most chosen</StatusBadge> : null}</span>
-              <CardTitle className="tw:mt-2 tw:text-[length:var(--zella-text-kpi)]">{money(yearly ? p.yearly : p.monthly)}<span className="tw:text-base tw:font-normal tw:text-muted-foreground"> a {yearly ? "year" : "month"}</span></CardTitle>
-              <CardDescription>{yearly ? `${money(p.monthly * 12 - p.yearly)} less than paying monthly. ` : ""}One time setup {money(p.setup)}. {p.pitch}</CardDescription>
+              <CardTitle className="tw:mt-2 tw:text-[length:var(--zella-text-kpi)]">{money(yearly ? p.yearly : p.monthly)}<span className="tw:text-base tw:font-normal tw:text-muted-foreground">/{unit(yearly)}</span></CardTitle>
+              <CardDescription>One time setup {money(p.setup)}. {p.pitch}</CardDescription>
             </CardHeader>
-            <CardContent className="tw:grid tw:gap-4">
-              <div><div className="tw:mb-2 tw:text-sm tw:font-semibold">Includes</div><ul className="tw:grid tw:gap-1.5 tw:text-sm">{p.includes.map((x) => <li key={x} className="tw:flex tw:gap-2"><Icon name="check" size="sm" className="tw:text-[var(--zella-success)]" />{x}</li>)}</ul></div>
-              {p.lacks.length ? <div><div className="tw:mb-2 tw:text-sm tw:font-semibold">Not included</div><ul className="tw:grid tw:gap-1.5 tw:text-sm tw:text-muted-foreground">{p.lacks.map((x) => <li key={x} className="tw:flex tw:gap-2"><Icon name="remove" size="sm" />{x}</li>)}</ul></div> : null}
+            <CardContent className="tw:grid tw:gap-2">
+              <ul className="tw:grid tw:gap-1.5 tw:text-sm">{p.includes.slice(0, 6).map((x) => <li key={x} className="tw:flex tw:gap-2"><Icon name="check" size="sm" className="tw:text-[var(--zella-success)]" />{x}</li>)}</ul>
+              {p.key === "core"
+                ? <p className="tw:flex tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="smartphone" size="sm" />Runs in the Zella Voice app. The web CRM comes with Nova and Apex.</p>
+                : <p className="tw:flex tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="computer" size="sm" />The Zella Voice app and the web CRM.</p>}
             </CardContent>
-            <CardFooter className="tw:mt-auto"><Button className={`tw:w-full ${TAP}`} variant={plan === p.key ? "default" : "outline"} onClick={() => setPlan(p.key)}>{plan === p.key ? "Selected" : `Choose ${p.name}`}</Button></CardFooter>
+            <CardFooter className="tw:mt-auto"><Button className={`tw:w-full ${TAP}`} variant={plan === p.key ? "default" : "outline"} onClick={() => setPlan(p.key)}>{plan === p.key ? "Chosen" : `Choose ${p.name}`}</Button></CardFooter>
           </Card>
         ))}
-        <Card className="tw:gap-4" style={{ background: "var(--zella-plan-custom-tint)" }}>
+        <Card className="tw:gap-4 tw:border-dashed" style={{ background: "var(--zella-plan-custom-tint)" }}>
           <CardHeader>
             <span className="tw:w-fit tw:rounded-full tw:border tw:border-[var(--zella-plan-custom-deep)] tw:bg-card tw:px-2 tw:py-0.5 tw:text-xs tw:font-semibold tw:text-[var(--zella-plan-custom-ink)]">Enterprise</span>
             <CardTitle className="tw:mt-2 tw:text-[length:var(--zella-text-xl)]">For enterprise needs, contact Zella Voice</CardTitle>
-            <CardDescription>Many locations, high call volumes or your own integrations. We build a plan with you.</CardDescription>
+            <CardDescription>Many locations, large teams or high call volume. We agree a plan with you; there is nothing to pay here.</CardDescription>
           </CardHeader>
-          <CardFooter className="tw:mt-auto"><Button variant="outline" className={`tw:w-full ${TAP}`}><Icon name="support_agent" size="sm" />Contact Zella Voice</Button></CardFooter>
+          <CardFooter className="tw:mt-auto"><Button variant="outline" className={`tw:w-full ${TAP}`}><Icon name="mail" size="sm" />Contact Zella Voice</Button></CardFooter>
         </Card>
       </div>
-      <p className="tw:mt-6 tw:text-sm tw:text-muted-foreground">No free trial. You pay after reviewing your setup, and nothing goes live until our team has checked it.</p>
-      <OwnerNote>
-        <p>Prices, setup fees and allowances are production's price list v11. Yearly is production's yearly price (two months free).</p>
-        <p>The relayed notes said "Custom from $2,499". Your newer answer (20 Dec) removed it: Custom shows no price and no starting amount, only "For enterprise needs, contact Zella Voice" (decision 318, drafted with the renewal checkout).</p>
-      </OwnerNote>
+      <div className="tw:mt-8 tw:max-w-[880px]"><AddonList plan={plan} yearly={yearly} on={on} setOn={setOn} /></div>
+      <p className="tw:mt-6 tw:text-sm tw:text-muted-foreground">No free trial. You pay after reviewing your setup, and nothing goes live until Zella Voice approves it.</p>
     </SignupFrame>
   );
 }
 
-/* ---------------- 6. Review (no call before payment) ---------------- */
+/* ---------------- 6. Review ---------------- */
 
-const REVIEW = [["Your business", [["Name", EXAMPLE.business], ["Industry", EXAMPLE.industry], ["Location", `${EXAMPLE.city}, ${EXAMPLE.zone}`], ["Website", EXAMPLE.website]]],
-  ["AI receptionist", [["Name and voice", "Ava, Marissa's voice"], ["Hours", "Mon to Fri 8 AM to 6 PM, Sat 9 AM to 1 PM"], ["Services", "5, from your website"], ["Urgent calls", "To the person on call"]]],
-  ["Plan", [["Plan", "Nova, monthly"], ["Price", "$499 a month plus $349 one time setup"]]],
-  ["After payment", [["Phone", "Set up on the checklist"], ["Test call", "One call, up to 2 minutes"], ["Messaging and integrations", "Finish once you're live"]]]];
+const NOVA = PLANS[1];
+const CHOSEN_ADDONS = MONTHLY_ADDONS.filter((a) => CHOSEN[a.key]);
+const ADDONS_MONTHLY = CHOSEN_ADDONS.reduce((n, a) => n + a.price, 0);
+const TOTAL = NOVA.monthly + NOVA.setup + ADDONS_MONTHLY;
+
+const REVIEW = [["Your business", [["Name", EXAMPLE.business], ["Industry", EXAMPLE.industry], ["Address", "100 Example Street, Austin, TX 78701"], ["Time zone", EXAMPLE.zone], ["Website", EXAMPLE.website]]],
+  ["AI receptionist", [["Name and voice", "Ava, Marissa's voice"], ["Languages", "English"], ["Services", "5, from your website"], ["Common questions", "3 answers"]]],
+  ["Plan and add-ons", [["Plan", `Nova, monthly, ${money(NOVA.monthly)}/mo`], ["Add-ons", CHOSEN_ADDONS.map((a) => a.name).join(", ")]]]];
+
+function TotalCard() {
+  return (
+    <Card className="tw:gap-3">
+      <CardHeader><CardTitle>Total today</CardTitle><CardDescription>Then {money(NOVA.monthly + ADDONS_MONTHLY)}/mo from Jan 21, 2027.</CardDescription></CardHeader>
+      <CardContent className="tw:grid tw:gap-2 tw:text-sm">
+        <div className="tw:flex tw:justify-between"><span>Nova, monthly</span><span className="tw:tabular-nums">{money(NOVA.monthly)}</span></div>
+        <div className="tw:flex tw:justify-between"><span>One time setup</span><span className="tw:tabular-nums">{money(NOVA.setup)}</span></div>
+        {CHOSEN_ADDONS.map((a) => <div key={a.key} className="tw:flex tw:justify-between"><span>{a.name}</span><span className="tw:tabular-nums">+{money(a.price)}/mo</span></div>)}
+        <Separator className="tw:my-1" />
+        <div className="tw:flex tw:justify-between tw:text-base tw:font-semibold"><span>Total today</span><span className="tw:tabular-nums">{money(TOTAL)}</span></div>
+        <div className="tw:text-muted-foreground">Plus applicable sales tax.</div>
+      </CardContent>
+    </Card>
+  );
+}
 
 export function SuReview() {
   return (
-    <SignupFrame step="review" title="Review your setup" lead="Check everything before you pay. You can test your receptionist with a call right after payment." next={["Continue to payment", "arrow_forward"]}>
+    <SignupFrame step="review" title="Review your setup" lead="Check everything before you pay. Edit any part and come back here." next={["Continue to payment", "arrow_forward"]} wide aside={<div className="tw:sticky tw:top-24"><TotalCard /></div>}>
       <div className="tw:grid tw:gap-4">
         {REVIEW.map(([t, rows]) => (
           <Card key={t} className="tw:gap-3">
-            <CardHeader><CardTitle>{t}</CardTitle>{t === "After payment" ? null : <CardAction><Button variant="ghost" className={TAP}><Icon name="edit" size="sm" />Edit</Button></CardAction>}</CardHeader>
+            <CardHeader><CardTitle>{t}</CardTitle><CardAction><Button variant="ghost" className={TAP}><Icon name="edit" size="sm" />Edit</Button></CardAction></CardHeader>
             <CardContent><dl className="tw:grid tw:gap-2 tw:text-sm">{rows.map(([k, v]) => <div key={k} className="tw:grid tw:grid-cols-[150px_minmax(0,1fr)] tw:gap-2"><dt className="tw:text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}</dl></CardContent>
           </Card>
         ))}
+        <div className="tw:lg:hidden"><TotalCard /></div>
+        <p className="tw:text-sm tw:text-muted-foreground">After payment: verify your ID, set up your phone, choose your notifications, and make one test call. Then Zella Voice reviews your business.</p>
       </div>
-      <OwnerNote>No call costs money before payment (decisions 323 and 324): phone setup and the test call are on the checklist after payment.</OwnerNote>
     </SignupFrame>
   );
 }
 
-/* ---------------- 7. Payment, with add-ons ---------------- */
+/* ---------------- 7. Payment ---------------- */
 
-export function SuPayment() {
-  const [yearly, setYearly] = useState(false);
-  const [on, setOn] = useState({ texting: true, recordings: true });
-  const plan = PLANS[1];
-  const planPrice = yearly ? plan.yearly : plan.monthly;
-  const addons = ADDONS.filter((a) => on[a.key]);
-  const addonTotal = addons.reduce((s, a) => s + (a.per === "month" && yearly ? a.price * 12 : a.price), 0);
-  const total = planPrice + plan.setup + addonTotal;
-  const summary = (
-    <Card className="tw:gap-4 tw:lg:sticky tw:lg:top-24">
-      <CardHeader><CardTitle>Summary</CardTitle><CardDescription>Paid today. Renews {yearly ? "Dec 20, 2027" : "Jan 20, 2027"}.</CardDescription></CardHeader>
-      <CardContent className="tw:grid tw:gap-2 tw:text-sm">
-        <div className="tw:flex tw:justify-between"><span>Nova, {yearly ? "yearly" : "monthly"}</span><span>{money(planPrice)}</span></div>
-        <div className="tw:flex tw:justify-between"><span>One time setup</span><span>{money(plan.setup)}</span></div>
-        {addons.map((a) => <div key={a.key} className="tw:flex tw:justify-between"><span>{a.name}</span><span>{money(a.per === "month" && yearly ? a.price * 12 : a.price)}</span></div>)}
-        <Separator className="tw:my-1" />
-        <div className="tw:flex tw:justify-between tw:text-base tw:font-semibold"><span>Total today</span><span>{money(total)}</span></div>
-        <div className="tw:text-muted-foreground">Plus applicable sales tax.</div>
-      </CardContent>
-      <CardFooter className="tw:flex-col tw:gap-2"><Button className={`tw:w-full ${TAP}`}><Icon name="lock" size="sm" />Pay {money(total)}</Button><span className="tw:text-center tw:text-xs tw:text-muted-foreground">Nothing goes live until our team approves your setup.</span></CardFooter>
-    </Card>
-  );
+// the automatic payment words the owner approved on 21 Dec 2026 (D-329)
+const AUTOPAY_WORDS = "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge my saved card for my plan on each renewal date, until I turn automatic payment off or cancel.";
+
+export function SuPayment({ declined = false }) {
   const bar = (
     <div className="tw:mx-auto tw:flex tw:items-center tw:justify-between tw:gap-3 tw:lg:hidden">
-      <span><span className="tw:block tw:text-xs tw:text-muted-foreground">Total today, plus tax</span><span className="tw:text-lg tw:font-semibold">{money(total)}</span></span>
+      <span><span className="tw:block tw:text-xs tw:text-muted-foreground">Total today, plus tax</span><span className="tw:text-lg tw:font-semibold">{money(TOTAL)}</span></span>
       <Button className={TAP}><Icon name="lock" size="sm" />Pay</Button>
     </div>
   );
+  const aside = (
+    <div className="tw:sticky tw:top-24 tw:grid tw:gap-3">
+      <TotalCard />
+      <Button className={`tw:h-12 tw:w-full ${TAP}`}><Icon name="lock" size="sm" />Pay {money(TOTAL)}</Button>
+      <p className="tw:flex tw:items-center tw:justify-center tw:gap-1 tw:text-center tw:text-xs tw:text-muted-foreground"><Icon name="lock" size="sm" />Paid securely with Stripe, the payment service.</p>
+    </div>
+  );
   return (
-    <SignupFrame step="payment" title="Payment" lead="Your plan, any add ons, and your card." wide aside={summary} footer={bar} back>
+    <SignupFrame step="payment" title="Payment" lead="Pay for your plan and setup. Nothing goes live until Zella Voice approves your business." wide footer={bar} aside={aside}>
       <div className="tw:grid tw:gap-6">
+        {declined ? (
+          <Alert className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]">
+            <Icon name="error" size="sm" />
+            <AlertTitle>Your card was declined. You weren't charged.</AlertTitle>
+            <AlertDescription><p>Your bank didn't approve the payment. Try again, or use another card.</p><Button className={`tw:mt-3 ${TAP}`}><Icon name="refresh" size="sm" />Try again</Button></AlertDescription>
+          </Alert>
+        ) : null}
         <Card>
-          <CardHeader><CardTitle>Your plan</CardTitle><CardAction><Button variant="ghost" className={TAP}>Change plan</Button></CardAction></CardHeader>
-          <CardContent className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-4">
-            <span><span className="tw:rounded-full tw:px-2 tw:py-0.5 tw:text-xs tw:font-semibold" style={tint("nova")}>Nova</span><span className="tw:ml-2 tw:font-semibold">{money(planPrice)} a {yearly ? "year" : "month"}</span></span>
-            <Interval yearly={yearly} setYearly={setYearly} />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle>Add ons</CardTitle><CardDescription>Optional. Add or remove them any time from Billing.</CardDescription></CardHeader>
-          <CardContent className="tw:divide-y tw:divide-border">
-            {ADDONS.map((a) => (
-              <label key={a.key} htmlFor={`ad-${a.key}`} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3 tw:py-3">
-                <Checkbox id={`ad-${a.key}`} checked={Boolean(on[a.key])} onCheckedChange={(v) => setOn({ ...on, [a.key]: Boolean(v) })} />
-                <span className="tw:flex-1"><span className="tw:font-medium">{a.name}</span>{a.popular ? <span className="tw:ml-2"><StatusBadge tone="info">Popular</StatusBadge></span> : null}{a.note ? <span className="tw:block tw:text-sm tw:text-muted-foreground">{a.note}</span> : null}</span>
-                <span className="tw:text-sm">{money(a.price)} {a.per === "month" ? "a month" : "once"}</span>
-              </label>
-            ))}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle>Card</CardTitle><CardDescription>Paid securely through Stripe, the payment service. Zella Voice never sees your full card number.</CardDescription></CardHeader>
+          <CardHeader><CardTitle>Card</CardTitle><CardDescription>Stripe, the payment service, holds your card. Card details never reach Zella Voice.</CardDescription></CardHeader>
           <CardContent>
-            <FieldGroup>
-              <Field><FieldLabel htmlFor="card-no">Card number</FieldLabel><Input id="card-no" placeholder="1234 1234 1234 1234" inputMode="numeric" autoComplete="cc-number" /></Field>
-              <div className="tw:grid tw:grid-cols-2 tw:gap-4"><Field><FieldLabel htmlFor="card-exp">Expiry</FieldLabel><Input id="card-exp" placeholder="MM / YY" autoComplete="cc-exp" /></Field><Field><FieldLabel htmlFor="card-cvc">Security code</FieldLabel><Input id="card-cvc" placeholder="123" inputMode="numeric" autoComplete="cc-csc" /></Field></div>
-              <Field orientation="horizontal"><Switch id="autopay" defaultChecked /><FieldLabel htmlFor="autopay" className="tw:font-normal">Pay automatically each {yearly ? "year" : "month"}</FieldLabel></Field>
-            </FieldGroup>
+            <div className="tw:grid tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:bg-[var(--zella-alt)] tw:p-4">
+              <span className="tw:text-xs tw:font-semibold tw:uppercase tw:tracking-wider tw:text-muted-foreground">Stripe card form</span>
+              <FieldGroup>
+                <Field><FieldLabel htmlFor="card-no">Card number</FieldLabel><Input id="card-no" placeholder="1234 1234 1234 1234" inputMode="numeric" autoComplete="cc-number" aria-invalid={declined || undefined} /></Field>
+                <div className="tw:grid tw:grid-cols-2 tw:gap-4"><Field><FieldLabel htmlFor="card-exp">Expiry</FieldLabel><Input id="card-exp" placeholder="MM / YY" autoComplete="cc-exp" /></Field><Field><FieldLabel htmlFor="card-cvc">Security code</FieldLabel><Input id="card-cvc" placeholder="123" inputMode="numeric" autoComplete="cc-csc" /></Field></div>
+              </FieldGroup>
+            </div>
           </CardContent>
         </Card>
-        <div className="tw:lg:hidden">{summary}</div>
+        <Card>
+          <CardHeader><CardTitle>Automatic payment</CardTitle><CardDescription>On for everyone. Your card is charged on each renewal date, so your receptionist never stops. You can turn it off later in Billing.</CardDescription><CardAction><Switch checked aria-label="Automatic payment, on" /></CardAction></CardHeader>
+          <CardContent>
+            <label htmlFor="autopay-consent" className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4">
+              <Checkbox id="autopay-consent" defaultChecked className="tw:mt-0.5" />
+              <span className="tw:text-sm">{AUTOPAY_WORDS}</span>
+            </label>
+          </CardContent>
+        </Card>
+        <div className="tw:grid tw:gap-3 tw:lg:hidden"><TotalCard /><p className="tw:text-center tw:text-xs tw:text-muted-foreground">Paid securely with Stripe, the payment service.</p></div>
+        <p className="tw:text-sm tw:text-muted-foreground">No free trial. If Zella Voice can't approve your business, you get everything back, setup fee included.</p>
       </div>
-      <OwnerNote>Same layout as the planned renewal checkout: one page, plan and add ons on the left, the summary on the right, a total bar at the bottom on a phone. No trial is ever started here.</OwnerNote>
     </SignupFrame>
   );
 }
 
-/* ---------------- 8. The setup checklist: ID, phone, a test call, then the review (decisions 323, 324) ---------------- */
+/* ---------------- 8. The setup checklist after payment ---------------- */
 
-const CHECKS = [
-  ["Payment received", "$886 paid. A receipt is in your email.", "done", null, "check"],
-  ["Verify your identity", "A photo of your driver's license or passport. Needed before we can approve.", "action", "Verify now", "badge"],
-  ["Set up your phone", "Choose how callers reach your AI receptionist.", "next", "Set up", "call_split"],
-  ["Test your AI receptionist", "One test call of up to 2 minutes to your own phone. You can test more once you're live.", "next", "Call me", "call"],
-  ["Zella Voice review", "A Zella Voice owner checks your setup and approves it. Usually the same business day.", "wait", null, "schedule"],
-];
+const REQUIRED = <StatusBadge tone="neutral">Required</StatusBadge>;
+const RECOMMENDED = <StatusBadge tone="info">Recommended</StatusBadge>;
+
+// stage: "start" just paid, "id" the ID panel open, "call" a test call running, "ready" everything required is done
+function checklistRows(stage) {
+  const after = stage === "call" || stage === "ready";
+  return [
+    ["Payment received", `${money(TOTAL)} paid. A receipt is in your email.`, "done", null, "payments", null],
+    ["Verify your identity", after ? "Sent. Zella Voice checks it by hand." : "A photo of your driver's license, state ID or passport.", after ? "done" : "action", "Add photo", "badge", REQUIRED],
+    ["Set up your phone", after ? "Keep my number and forward calls." : "A new local number, or keep your number and forward calls.", after ? "done" : "next", "Set up", "call_split", REQUIRED],
+    ["Notifications", after ? "Email and in the app, for new calls, bookings and urgent calls." : "How we tell you about new calls and bookings.", after ? "done" : "next", "Choose", "notifications", REQUIRED],
+    ["Test your AI receptionist", stage === "call" ? "Ava is on the line." : stage === "ready" ? "1 call, 1:12." : "One call of up to 2 minutes from your own phone.", stage === "call" ? "now" : stage === "ready" ? "done" : "next", "Call Ava", "call", RECOMMENDED],
+  ];
+}
 
 function TestCall() {
   return (
     <Card className="tw:mt-6">
-      <CardHeader><CardTitle>Test your AI receptionist</CardTitle><CardDescription>One call of up to 2 minutes to your own phone. You can test more once you're live.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Test your AI receptionist</CardTitle><CardDescription>One call of up to 2 minutes. Call (512) 555 0100 from your own phone and talk to Ava like a customer would.</CardDescription></CardHeader>
       <CardContent className="tw:grid tw:gap-3">
         <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-primary-soft)] tw:p-3">
           <span className="tw:relative tw:flex tw:size-3"><span className="tw:absolute tw:inline-flex tw:size-full tw:animate-ping tw:rounded-full tw:bg-[var(--zella-live)] tw:opacity-60" /><span className="tw:relative tw:inline-flex tw:size-3 tw:rounded-full tw:bg-[var(--zella-live)]" /></span>
-          <span className="tw:flex-1"><span className="tw:block tw:font-semibold">Ava is on the line</span><span className="tw:text-sm tw:text-muted-foreground">Calling {EXAMPLE.phone}, 0:42 of 2:00</span></span>
+          <span className="tw:flex-1"><span className="tw:block tw:font-semibold">Ava is on the line</span><span className="tw:text-sm tw:text-muted-foreground">0:42 of 2:00</span></span>
         </div>
         <Progress value={35} aria-label="Call time used" />
         <div className="tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:p-3 tw:text-sm">
@@ -589,62 +513,239 @@ function TestCall() {
           <p className="tw:mt-1"><span className="tw:font-semibold">You:</span> My kitchen sink is blocked.</p>
         </div>
       </CardContent>
-      <CardFooter className="tw:justify-end"><Button variant="outline" className={TAP}><Icon name="call_end" size="sm" />End call</Button></CardFooter>
     </Card>
   );
 }
 
-// id: the photo ID panel is open; call: the ID is sent and the test call is running
-export function SuChecklist({ id = false, call = false }) {
-  const rows = CHECKS.map(([t, d, s, act, icon]) => {
-    if (call && t === "Verify your identity") return [t, "Sent. A Zella Voice team member checks it by hand.", "done", null, "check"];
-    if (call && t === "Set up your phone") return [t, "Keep my number and forward calls, (512) 555 0142.", "done", null, "check"];
-    if (call && t === "Test your AI receptionist") return [t, d, "now", null, icon];
-    return [t, d, s, act, icon];
-  });
-  const done = rows.filter((r) => r[2] === "done").length;
+function IdPanel() {
   return (
-    <SignupFrame step="setup" title="Setting up Example Pipe Pros" lead="This takes about 5 to 10 minutes. You can close this page; we email you when it is ready." back={false} next={null}>
+    <Card className="tw:mt-6">
+      <CardHeader><CardTitle>Verify your identity</CardTitle><CardDescription>Zella Voice checks it by hand. It is stored privately and only used to confirm who owns the business.</CardDescription></CardHeader>
+      <CardContent className="tw:grid tw:gap-4 tw:sm:grid-cols-2">
+        {["Front of your ID", "Back of your ID"].map((t) => (
+          <button key={t} type="button" className="tw:flex tw:min-h-[160px] tw:flex-col tw:items-center tw:justify-center tw:gap-2 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:bg-[var(--zella-alt)] tw:p-4 tw:text-sm">
+            <Icon name="photo_camera" /><span className="tw:font-semibold">{t}</span><span className="tw:text-muted-foreground">Take a photo or upload a file</span>
+          </button>
+        ))}
+        <p className="tw:text-sm tw:text-muted-foreground tw:sm:col-span-2">A driver's license, state ID or passport. JPG, PNG or PDF, up to 10 MB.</p>
+      </CardContent>
+      <CardFooter className="tw:justify-end"><Button className={TAP} disabled>Send</Button></CardFooter>
+    </Card>
+  );
+}
+
+export function SuChecklist({ stage = "start" }) {
+  const rows = checklistRows(stage);
+  const done = rows.filter((r) => r[2] === "done").length;
+  const ready = stage === "ready" || stage === "call";
+  return (
+    <SignupFrame step="setup" title="Finish setting up Example Pipe Pros" lead="A few steps, then Zella Voice reviews your business. Your answers save as you go." back={false} next={null}>
       <Card>
-        <CardHeader><CardTitle>Setup progress</CardTitle><CardDescription>{done} of {rows.length} done</CardDescription><CardAction>{call ? <StatusBadge tone="info">Testing</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</CardAction></CardHeader>
+        <CardHeader><CardTitle>Setup</CardTitle><CardDescription>{done} of {rows.length} done</CardDescription><CardAction>{ready ? <StatusBadge tone="success">Ready to submit</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</CardAction></CardHeader>
         <CardContent>
           <Progress value={(done / rows.length) * 100} aria-label="Setup progress" className="tw:mb-4" />
           <ol className="tw:divide-y tw:divide-border">
-            {rows.map(([t, d, s, act, icon]) => (
+            {rows.map(([t, d, s, act, icon, badge]) => (
               <li key={t} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:flex-wrap tw:items-center tw:gap-3 tw:py-3">
                 <span className={`tw:grid tw:size-8 tw:shrink-0 tw:place-items-center tw:rounded-full ${s === "done" ? "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" : s === "action" ? "tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]" : s === "now" ? "tw:bg-[var(--zella-primary-soft)]" : "tw:bg-[var(--zella-subtle)] tw:text-muted-foreground"}`}>
                   <Icon name={s === "done" ? "check" : icon} size="sm" />
                 </span>
-                <span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:font-medium">{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
-                {act ? <Button className={TAP} variant={s === "action" ? "default" : "outline"} disabled={s === "next"}>{act}</Button>
-                  : s === "now" ? <StatusBadge tone="info">In progress</StatusBadge> : s === "wait" ? <StatusBadge tone="neutral">Waiting</StatusBadge> : <StatusBadge tone="success">Done</StatusBadge>}
+                <span className="tw:min-w-0 tw:flex-1"><span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-medium">{t}{s !== "done" ? badge : null}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
+                {s === "done" ? <StatusBadge tone="success">Done</StatusBadge> : s === "now" ? <StatusBadge tone="info">In progress</StatusBadge> : <Button className={TAP} variant={s === "action" ? "default" : "outline"}>{act}</Button>}
               </li>
             ))}
           </ol>
         </CardContent>
+        <CardFooter className="tw:flex-col tw:items-stretch tw:gap-2 tw:border-t tw:pt-4">
+          <Button className={`tw:h-12 ${TAP}`} disabled={!ready}><Icon name="send" size="sm" />Submit for approval</Button>
+          <span className="tw:text-center tw:text-sm tw:text-muted-foreground">{ready ? "Zella Voice usually reviews a business in 5 to 10 minutes." : "Opens when your ID, phone and notifications are done. The test call is recommended."}</span>
+        </CardFooter>
       </Card>
-      {id ? (
-        <Card className="tw:mt-6">
-          <CardHeader><CardTitle>Verify your identity</CardTitle><CardDescription>A Zella Voice team member checks it by hand. It is stored securely and only used to confirm who owns the business.</CardDescription></CardHeader>
-          <CardContent className="tw:grid tw:gap-4 tw:sm:grid-cols-2">
-            {[["Front of your ID", "photo_camera"], ["Back of your ID", "photo_camera"]].map(([t, icon]) => (
-              <button key={t} type="button" className="tw:flex tw:min-h-[160px] tw:flex-col tw:items-center tw:justify-center tw:gap-2 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:bg-[var(--zella-alt)] tw:p-4 tw:text-sm">
-                <Icon name={icon} /><span className="tw:font-semibold">{t}</span><span className="tw:text-muted-foreground">Take a photo or upload a file</span>
-              </button>
-            ))}
-            <p className="tw:text-sm tw:text-muted-foreground tw:sm:col-span-2">A driver's license, state ID or passport. JPG, PNG or PDF, up to 10 MB.</p>
-          </CardContent>
-          <CardFooter className="tw:justify-end"><Button className={TAP} disabled>Send for review</Button></CardFooter>
-        </Card>
-      ) : null}
-      {call ? <TestCall /> : null}
-      <OwnerNote>Order after payment (decision 324): verify identity (decision 321), set up the phone (decision 322), one test call of up to 2 minutes, then the Zella Voice review (decision 320). Each step opens once the one before is done. The business sees the welcome screen only after a Zella Voice owner approves.</OwnerNote>
+      {stage === "id" ? <IdPanel /> : null}
+      {stage === "call" ? <TestCall /> : null}
     </SignupFrame>
   );
 }
 
+/* ---------------- 8b. Phone: a new local number, or keep my number by forwarding ---------------- */
+
+export function SuPhone({ pick: initial = "new" }) {
+  const [pick, setPick] = useState(initial);
+  return (
+    <SignupFrame step="setup" title="How should callers reach your AI receptionist?" lead="You can change this later." next={["Save", "check"]}>
+      <RadioGroup value={pick} onValueChange={setPick} className="tw:grid tw:gap-3 tw:sm:grid-cols-2">
+        <Choice id="ph-new" value="new" icon="add_call" title="Get a new local number" checked={pick === "new"}>We hold a number in your area code for you. It is bought when Zella Voice approves your business.</Choice>
+        <Choice id="ph-keep" value="keep" icon="phone_forwarded" title="Keep my number" checked={pick === "keep"} badge={<StatusBadge tone="info">Most chosen</StatusBadge>}>Your number stays with your phone company and you forward calls to Zella Voice. Moving your number to Zella Voice comes later, from your CRM.</Choice>
+      </RadioGroup>
+      {pick === "new" ? (
+        <Card className="tw:mt-6">
+          <CardHeader><CardTitle>Choose your number</CardTitle><CardDescription>Area code 512, near Austin, Texas.</CardDescription><CardAction><NativeSelect defaultValue="512" aria-label="Area code"><NativeSelectOption value="512">512</NativeSelectOption><NativeSelectOption value="737">737</NativeSelectOption></NativeSelect></CardAction></CardHeader>
+          <CardContent>
+            <RadioGroup defaultValue="0188" className="tw:grid tw:gap-2 tw:sm:grid-cols-3">
+              {["0188", "0137", "0164", "0121", "0175", "0199"].map((n) => (
+                <label key={n} htmlFor={`num-${n}`} className="tw:flex tw:min-h-[var(--zella-tap-primary)] tw:cursor-pointer tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:bg-card tw:px-3 tw:font-semibold tw:tabular-nums">
+                  <RadioGroupItem id={`num-${n}`} value={n} />(512) 555 {n}
+                </label>
+              ))}
+            </RadioGroup>
+            <p className="tw:mt-3 tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="schedule" size="sm" />Held for you while Zella Voice reviews your business. Nothing is charged for it now.</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="tw:mt-6">
+          <CardHeader><CardTitle>Your business number</CardTitle><CardDescription>The number your customers call today.</CardDescription></CardHeader>
+          <CardContent className="tw:grid tw:gap-4">
+            <Input defaultValue={EXAMPLE.phone} inputMode="tel" autoComplete="tel" aria-label="Your business number" className="tw:h-12 tw:text-lg" />
+            <Field><FieldLabel htmlFor="carrier">Your phone company</FieldLabel><NativeSelect id="carrier" defaultValue="att" className="tw:w-full"><NativeSelectOption value="att">AT&amp;T</NativeSelectOption><NativeSelectOption value="vz">Verizon</NativeSelectOption><NativeSelectOption value="sp">Spectrum</NativeSelectOption><NativeSelectOption value="other">Another company</NativeSelectOption></NativeSelect><FieldDescription>We show the forwarding steps for your phone company once your business is approved.</FieldDescription></Field>
+          </CardContent>
+        </Card>
+      )}
+    </SignupFrame>
+  );
+}
+
+/* ---------------- 8c. Notifications ---------------- */
+
+const WHERE = [["mail", "Email", EXAMPLE.email, true, false], ["notifications", "In the Zella Voice app and CRM", "On your phone and computer", true, false], ["sms", "Text messages to you", "Coming soon", false, true]];
+const WHAT = [["New calls", "A summary after each call.", true], ["New bookings", "When Ava books a visit.", true], ["Urgent calls", "Right away, when a caller has an emergency.", true], ["Messages", "When a customer texts or emails back.", false]];
+
+export function SuNotifications() {
+  return (
+    <SignupFrame step="setup" title="How should we tell you about calls?" lead="You can change this any time in Settings." next={["Save", "check"]}>
+      <div className="tw:grid tw:gap-4">
+        <Card className="tw:gap-3">
+          <CardHeader><CardTitle>Where</CardTitle></CardHeader>
+          <CardContent className="tw:grid tw:gap-2">
+            {WHERE.map(([icon, t, d, on, off]) => (
+              <div key={t} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3">
+                <span className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-subtle)]"><Icon name={icon} size="sm" /></span>
+                <span className="tw:flex-1"><span className="tw:block tw:font-medium">{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
+                <Switch defaultChecked={on} disabled={off} aria-label={t} />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+        <Card className="tw:gap-3">
+          <CardHeader><CardTitle>What</CardTitle></CardHeader>
+          <CardContent className="tw:grid tw:gap-2">
+            {WHAT.map(([t, d, on]) => (
+              <label key={t} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3"><Checkbox defaultChecked={on} /><span><span className="tw:block tw:font-medium">{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span></label>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+    </SignupFrame>
+  );
+}
+
+/* ---------------- 9. Waiting, changes requested, declined ---------------- */
+
+const TRACK = [["Paid", "Today, 2:31 PM", "done"], ["Submitted", "Today, 2:49 PM", "done"], ["Zella Voice review", "Usually 5 to 10 minutes", "now"], ["Live", "We buy your number and turn Ava on", "next"]];
+
+function Track({ rows }) {
+  return (
+    <ol className="tw:grid">
+      {rows.map(([t, d, s], k) => (
+        <li key={t} className="tw:flex tw:gap-3">
+          <span className="tw:flex tw:flex-col tw:items-center">
+            <span className={`tw:grid tw:size-7 tw:place-items-center tw:rounded-full ${s === "done" ? "tw:bg-[var(--zella-success)] tw:text-[var(--zella-on-success)]" : s === "now" ? "tw:bg-[var(--zella-live)] tw:text-[var(--zella-on-primary)]" : "tw:border tw:border-border tw:text-muted-foreground"}`}>{s === "done" ? <Icon name="check" size="sm" /> : k + 1}</span>
+            {k < rows.length - 1 ? <span aria-hidden="true" className="tw:my-1 tw:w-px tw:flex-1 tw:bg-border" /> : null}
+          </span>
+          <span className="tw:pb-5"><span className={`tw:block ${s === "now" ? "tw:font-semibold" : ""}`}>{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function SuWaiting({ afterHours = false }) {
+  const rows = afterHours ? TRACK.map((r) => (r[0] === "Zella Voice review" ? [r[0], "Starts at 9 AM Central", "now"] : r)) : TRACK;
+  return (
+    <SignupFrame step="waiting" back={false} next={null}>
+      <div className="tw:mx-auto tw:grid tw:max-w-[560px] tw:gap-6">
+        <div className="tw:text-center">
+          <span className="tw:mx-auto tw:grid tw:size-14 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-primary-soft)]"><Icon name={afterHours ? "bedtime" : "hourglass_top"} /></span>
+          <h1 className="tw:mt-3 tw:text-[length:var(--zella-text-page)] tw:font-semibold">We're reviewing your business</h1>
+          {afterHours ? (
+            <>
+              <p className="tw:mt-2 tw:text-muted-foreground">We review signups from 9 AM to 6 PM Central. We'll start yours at 9 AM, and email you at {EXAMPLE.email} as soon as it's done.</p>
+              <span className="tw:mt-2 tw:inline-block tw:rounded-full tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:px-2 tw:py-0.5 tw:text-xs tw:text-muted-foreground">Placeholder hours for the owner to set</span>
+            </>
+          ) : <p className="tw:mt-2 tw:text-muted-foreground">This usually takes 5 to 10 minutes. We'll email you at {EXAMPLE.email} as soon as it's done.</p>}
+        </div>
+        <Card><CardContent><Track rows={rows} /></CardContent></Card>
+        <Card className="tw:gap-3">
+          <CardHeader><CardTitle>While you wait</CardTitle><CardDescription>You can still change how Ava answers. Changes are saved and checked with your review.</CardDescription></CardHeader>
+          <CardFooter className="tw:flex-wrap tw:gap-2"><Button variant="outline" className={TAP}><Icon name="support_agent" size="sm" />Edit your receptionist</Button><Button variant="ghost" className={TAP}><Icon name="help" size="sm" />Help</Button></CardFooter>
+        </Card>
+      </div>
+    </SignupFrame>
+  );
+}
+
+const FIX = [["AI receptionist answers", "Add what Ava says about emergencies after 6 PM."], ["Your business", "Use the business name on your registration: Example Pipe Pros LLC."]];
+
+export function SuChanges() {
+  return (
+    <SignupFrame step="waiting" back={false} next={null}>
+      <div className="tw:mx-auto tw:grid tw:max-w-[600px] tw:gap-6">
+        <div>
+          <StatusBadge tone="warning">Changes asked</StatusBadge>
+          <h1 className="tw:mt-2 tw:text-[length:var(--zella-text-page)] tw:font-semibold">A few changes, then we approve</h1>
+          <p className="tw:mt-2 tw:text-muted-foreground">Zella Voice reviewed your business and needs two things. Nothing is charged again.</p>
+        </div>
+        <Alert><Icon name="chat" size="sm" /><AlertTitle>Message from Zella Voice</AlertTitle><AlertDescription>Thanks for signing up. Please add your after hours emergency answer and the legal name of your business, then send it back.</AlertDescription></Alert>
+        <Card className="tw:gap-3">
+          <CardHeader><CardTitle>What to fix</CardTitle><CardDescription>0 of {FIX.length} done</CardDescription></CardHeader>
+          <CardContent className="tw:divide-y tw:divide-border">
+            {FIX.map(([t, d]) => (
+              <div key={t} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:py-3">
+                <span className="tw:grid tw:size-8 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]"><Icon name="edit" size="sm" /></span>
+                <span className="tw:flex-1"><span className="tw:block tw:font-medium">{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
+                <Button variant="outline" className={TAP}>Fix</Button>
+              </div>
+            ))}
+          </CardContent>
+          <CardFooter className="tw:flex-col tw:items-stretch tw:gap-2 tw:border-t tw:pt-4"><Button className={`tw:h-12 ${TAP}`} disabled><Icon name="send" size="sm" />Send back for review</Button><span className="tw:text-center tw:text-sm tw:text-muted-foreground">Opens when both are fixed.</span></CardFooter>
+        </Card>
+      </div>
+    </SignupFrame>
+  );
+}
+
+export function SuDeclined() {
+  return (
+    <SignupFrame step="waiting" back={false} next={null}>
+      <div className="tw:mx-auto tw:grid tw:max-w-[600px] tw:gap-6">
+        <div>
+          <StatusBadge tone="danger">Not approved</StatusBadge>
+          <h1 className="tw:mt-2 tw:text-[length:var(--zella-text-page)] tw:font-semibold">We can't approve Example Pipe Pros</h1>
+        </div>
+        <Card className="tw:gap-3">
+          <CardHeader><CardTitle>Why</CardTitle></CardHeader>
+          <CardContent className="tw:text-sm">We couldn't confirm that the photo ID matches the business owner. You're welcome to sign up again with a matching ID.</CardContent>
+        </Card>
+        <Card className="tw:gap-3 tw:border-[var(--zella-success-border)]">
+          <CardHeader><CardTitle>Your full refund has started</CardTitle><CardDescription>Everything you paid, the {money(NOVA.setup)} setup fee included.</CardDescription><CardAction><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{money(TOTAL)}</span></CardAction></CardHeader>
+          <CardContent className="tw:text-sm tw:text-muted-foreground">Back to your card ending 4242. It usually shows in 5 to 10 business days.</CardContent>
+        </Card>
+        <Card className="tw:gap-3">
+          <CardHeader><CardTitle>Your information</CardTitle></CardHeader>
+          <CardContent className="tw:grid tw:gap-2 tw:text-sm">
+            <p>No phone number was bought and your receptionist was never turned on.</p>
+            <p>Your ID photo and signup details are deleted after 30 days. You can ask us to delete them sooner.</p>
+          </CardContent>
+          <CardFooter className="tw:flex-wrap tw:gap-2"><Button variant="outline" className={TAP}><Icon name="mail" size="sm" />Contact Zella Voice</Button><Button variant="ghost" className={TAP}>Delete my information now</Button></CardFooter>
+        </Card>
+      </div>
+    </SignupFrame>
+  );
+}
+
+/* ---------------- 10. Welcome after approval ---------------- */
+
 const FINISH = [
-  ["sms", "Messaging", "Callbacks on and a text summary to you after each call. Two way AI texting is off.", "Review"],
+  ["sms", "Messaging", "Callbacks on and a text summary to you after each call.", "Review"],
   ["hub", "Integrations", "Connect Google Calendar to book jobs straight into it.", "Connect"],
   ["quiz", "Common questions and service area", "5 suggested answers for plumbing, and Austin plus 25 miles.", "Review"],
   ["group_add", "Invite your team", "Nova includes 5 team members.", "Invite"],
@@ -652,7 +753,7 @@ const FINISH = [
 
 function FinishCards() {
   return (
-    <div className="tw:grid tw:gap-3">
+    <div className="tw:grid tw:gap-3 tw:sm:grid-cols-2">
       {FINISH.map(([icon, t, d, act]) => (
         <div key={t} className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:p-4">
           <span className="tw:grid tw:size-10 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-primary-soft)]"><Icon name={icon} size="sm" /></span>
@@ -666,49 +767,43 @@ function FinishCards() {
 
 export function SuWelcome() {
   return (
-    <SignupFrame step="welcome" back={false} next={null}>
-      <div className="tw:mx-auto tw:grid tw:max-w-[560px] tw:gap-5">
+    <SignupFrame step="welcome" back={false} next={null} wide>
+      <div className="tw:mx-auto tw:grid tw:max-w-[760px] tw:gap-6">
         <div className="tw:text-center">
           <span className="tw:mx-auto tw:grid tw:size-14 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]"><Icon name="celebration" /></span>
-          <h1 className="tw:mt-3 tw:text-[length:var(--zella-text-page)] tw:font-semibold">Welcome to Zella Voice</h1>
+          <h1 className="tw:mt-3 tw:text-[length:var(--zella-text-page)] tw:font-semibold">You're live</h1>
           <p className="tw:mt-1 tw:text-muted-foreground">Example Pipe Pros is approved. Ava is answering your calls now.</p>
         </div>
-        <div><div className="tw:mb-2 tw:font-semibold">Finish setting up</div><FinishCards /></div>
-        <Button className={`tw:w-full ${TAP}`}>Go to my home<Icon name="arrow_forward" size="sm" /></Button>
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:bg-primary tw:p-5 tw:text-primary-foreground">
+          <span><span className="tw:block tw:text-sm tw:opacity-80">Your Zella Voice number</span><span className="tw:text-[length:var(--zella-text-kpi)] tw:font-semibold tw:tabular-nums">(512) 555 0188</span></span>
+          <span className="tw:flex tw:items-center tw:gap-2 tw:text-sm"><span className="tw:size-2 tw:rounded-full tw:bg-[var(--zella-live)]" />Ava is answering</span>
+        </div>
+        <Button className={`tw:h-12 tw:w-full ${TAP}`}>Open my CRM<Icon name="arrow_forward" size="sm" /></Button>
+        <div><div className="tw:mb-2 tw:flex tw:items-center tw:justify-between"><span className="tw:font-semibold">Finish setting up</span><span className="tw:text-sm tw:text-muted-foreground">0 of 4 done</span></div><FinishCards /></div>
       </div>
     </SignupFrame>
   );
 }
 
-// the app's home screen after approval, with the "Finish setting up" cards (decision 324)
-export function SuHome() {
+/* ---------------- The notes page for the owner (the only place notes appear) ---------------- */
+
+const NOTES = [
+  "Order and rules follow the Zella Voice architecture §10.21 (D-324, D-320, D-321, D-79, D-323, D-332).",
+  "Sign-in is Google, Apple, or an emailed 6 digit code. No password. The code request has a bot check.",
+  "The industry is a simple dropdown, A to Z (owner, 21 Dec 2026). The six regulated industries are listed with \"Talk to Zella Voice\" and can't be chosen (BIZ-8). A likely duplicate isn't blocked; it is flagged for the reviewer.",
+  "Plans, prices, setup fees, add-ons, industries and voices are production's price list v11, read only. Everything about Example Pipe Pros is made up.",
+  "Add-ons use the same compact list with switches you approved on Renew plan. Packs aren't sold at signup.",
+  "Payment: no trial, automatic payment on, with the words you approved on 21 Dec 2026.",
+  "The number is held at signup and bought only when a Zella Voice owner approves (D-320). Keep my number is forwarding; moving the number comes later.",
+  "The test call is recommended, not required. Submit opens when ID, phone and notifications are done.",
+  "Waiting says 5 to 10 minutes. The after hours wording and the review hours (9 AM to 6 PM Central) are placeholders for you to set.",
+  "Declined: the refund wording and \"deleted after 30 days\" are drafts for you and counsel to confirm.",
+];
+
+export function SuNotes() {
   return (
-    <div className="zv tw:min-h-screen tw:bg-[var(--zella-bg)] tw:text-foreground">
-      <header className="tw:flex tw:items-center tw:justify-between tw:gap-3 tw:border-b tw:border-border tw:bg-card tw:px-4 tw:py-3">
-        <span><span className="tw:block tw:text-sm tw:text-muted-foreground">Good morning, Alex</span><span className="tw:font-semibold">Example Pipe Pros</span></span>
-        <Button variant="ghost" size="icon" aria-label="Notifications"><Icon name="notifications" size="sm" /></Button>
-      </header>
-      <main className="tw:mx-auto tw:grid tw:max-w-[560px] tw:gap-5 tw:px-4 tw:pb-28 tw:pt-5">
-        <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:bg-primary tw:p-4 tw:text-primary-foreground">
-          <span className="tw:relative tw:flex tw:size-3"><span className="tw:relative tw:inline-flex tw:size-3 tw:rounded-full tw:bg-[var(--zella-live)]" /></span>
-          <span className="tw:flex-1"><span className="tw:block tw:font-semibold">Ava is answering</span><span className="tw:text-sm tw:opacity-80">Forwarding from (512) 555 0142</span></span>
-        </div>
-        <div className="tw:grid tw:grid-cols-3 tw:gap-3">
-          {[["Calls today", "0"], ["Booked", "0"], ["To call back", "0"]].map(([l, v]) => (
-            <Card key={l} className="tw:gap-1 tw:py-3"><CardContent className="tw:px-3"><div className="tw:text-xs tw:text-muted-foreground">{l}</div><div className="tw:text-2xl tw:font-semibold">{v}</div></CardContent></Card>
-          ))}
-        </div>
-        <div>
-          <div className="tw:mb-2 tw:flex tw:items-center tw:justify-between"><span className="tw:font-semibold">Finish setting up</span><span className="tw:text-sm tw:text-muted-foreground">0 of 4 done</span></div>
-          <Progress value={0} aria-label="Finish setting up, 0 of 4 done" className="tw:mb-3" />
-          <FinishCards />
-        </div>
-      </main>
-      <nav aria-label="App menu" className="tw:fixed tw:inset-x-0 tw:bottom-0 tw:grid tw:grid-cols-4 tw:border-t tw:border-border tw:bg-card">
-        {[["home", "Home", true], ["call", "Calls"], ["calendar_month", "Calendar"], ["menu", "More"]].map(([icon, l, on]) => (
-          <span key={l} className={`tw:flex tw:min-h-[56px] tw:flex-col tw:items-center tw:justify-center tw:gap-0.5 tw:text-xs ${on ? "tw:font-semibold" : "tw:text-muted-foreground"}`}><Icon name={icon} size="sm" />{l}</span>
-        ))}
-      </nav>
-    </div>
+    <SignupFrame step="notes" title="Notes for the owner" lead="Not part of the product. What each signup screen follows, and what is still yours to decide." back={false} next={null}>
+      <Card><CardContent><ul className="tw:grid tw:gap-3 tw:text-sm">{NOTES.map((n) => <li key={n} className="tw:flex tw:gap-2"><Icon name="sticky_note_2" size="sm" className="tw:text-[var(--zella-info)]" />{n}</li>)}</ul></CardContent></Card>
+    </SignupFrame>
   );
 }

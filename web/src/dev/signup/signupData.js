@@ -8,8 +8,8 @@
 export const STEPS = [
   { n: 1, key: "account", label: "Account" },
   { n: 2, key: "consent", label: "Your calls" },
-  { n: 3, key: "business", label: "Your business" },
-  { n: 4, key: "receptionist", label: "AI receptionist" },
+  { n: 3, key: "business", label: "Business" },
+  { n: 4, key: "receptionist", label: "Receptionist" },
   { n: 5, key: "plan", label: "Plan" },
   { n: 6, key: "review", label: "Review" },
   { n: 7, key: "payment", label: "Payment" },

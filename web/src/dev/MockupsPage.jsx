@@ -11,7 +11,7 @@
 //   /dev/mockups/mod-*, mod-android-*, mod-dark-*  the app's sign-up, modern interface in the Zella Voice colours
 //   /dev/mockups/app-ios-*, app-android-*  the app's sign-up, modern iOS and Android (D-324); notes at sua-notes
 //   /dev/mockups/sua-1-account, sua-3-business, sua-5-plan, sua-7-payment  the website's sign-up at desktop width
-//   /dev/mockups/admin-signup*   the admin's New sign-ups list, the approval review and Ask for changes
+//   /dev/mockups/admin-signup*   the admin's New signups list, the approval review and Ask for changes
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,7 +33,7 @@ import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
-import { SuAccount, SuBusiness, SuPayment, SuPlan } from "./KitSelfSignup.jsx";
+import { SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
 import { AppNotes, AppRoute } from "./KitAppSignup.jsx";
 import { ModernRoute } from "./KitAppModern.jsx";
@@ -346,6 +346,23 @@ const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.se
 // self sign-up: the customer's screens are full pages (no admin shell)
 // the website's sign-up at desktop width (the owner's UI Kit, D-325); the app's screens are app-ios-* and app-android-*
 const SIGNUP = {
+  "su-00-welcome": SuDemo,
+  "su-01-account": SuAccount, "su-02-account-code": () => <SuAccount code />,
+  "su-03-consent": SuConsent,
+  "su-04-business": SuBusiness, "su-05-business-industries": () => <SuBusiness open />,
+  "su-06-receptionist": SuReceptionist,
+  "su-07-plan": SuPlan, "su-08-plan-yearly": () => <SuPlan initialYearly />,
+  "su-09-review": SuReview,
+  "su-10-payment": SuPayment, "su-11-payment-declined": () => <SuPayment declined />,
+  "su-12-checklist": SuChecklist, "su-13-checklist-id": () => <SuChecklist stage="id" />,
+  "su-14-phone-new": SuPhone, "su-15-phone-keep": () => <SuPhone pick="keep" />,
+  "su-16-notifications": SuNotifications,
+  "su-17-test-call": () => <SuChecklist stage="call" />, "su-18-checklist-ready": () => <SuChecklist stage="ready" />,
+  "su-19-waiting": SuWaiting, "su-20-waiting-after-hours": () => <SuWaiting afterHours />,
+  "su-21-changes": SuChanges, "su-22-declined": SuDeclined,
+  "su-23-welcome": SuWelcome,
+  "su-notes": SuNotes,
+  // the earlier keys, kept so old links still open
   "sua-1-account": SuAccount, "sua-3-business": SuBusiness, "sua-5-plan": SuPlan, "sua-7-payment": SuPayment,
 };
 
@@ -353,6 +370,7 @@ const PAGES = {
   "admin-signups": { crumbs: ["Platform", "Businesses", "New signups"], body: AdminSignups, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-review": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: AdminSignupReview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-decline": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview decline />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-signup-approve": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview approve />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-changes": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview changes />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
