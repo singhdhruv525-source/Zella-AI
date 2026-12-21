@@ -2831,7 +2831,7 @@ Dashboard (Developers, Webhooks): **`payment_intent.amount_capturable_updated`**
   the sweep's day 4, day 5 and deadline actions once each under two workers; a lapsed hold after approval; the
   existing sign-up suites kept green.
 
-### 10.22 The Zella Voice Help chat (owner, 21 Dec 2026, D-341 and D-342; mock-ups approved; built, not applied)
+### 10.22 The Zella Voice Help chat (owner, 21 Dec 2026, D-341 to D-346; mock-ups approved; built, not applied; the Help assistant page is mock-ups only)
 
 A message icon on every self sign-up step opens **Zella Voice Help**: a chat with the **Zella Voice assistant**, an AI
 that answers anything about Zella Voice from a public help library, and is always labeled "Zella Voice assistant (AI)".
@@ -2907,7 +2907,9 @@ sequenceDiagram
 | `critical_upset`: cancelling, plainly angry | the rules, and the model |
 | `critical_service`: a live business's Ava or calls not working | the rules (live businesses only), and the model |
 | `critical_repeated_error`: the same sign-up request failing 3 times | the sign-up page (`zella_support_chat_escalate('repeated_error')`) |
-| `cannot_answer`: two unsure or failed answers, or no AI model set | the database's report and claim |
+| `cannot_answer`: two unsure or failed answers (the owner's number, D-346), or no AI model set | the database's report and claim |
+| `critical_threat`: a threat of harm (D-345, always urgent, protected) | the rules, the function before the model, and the model |
+| `abusive_language` (not critical; a heads up): 3 abusive messages in one chat (the owner's number) | the rules and the model; each abusive message gets "I want to help, but please keep this respectful. What can I help you with?" and keeps a flag |
 | `asked_for_person` (not critical; a heads up alert) | the "Connect me" button, after the rules or the model offered it |
 
 #### 10.22.4 Data
@@ -2960,8 +2962,20 @@ customers is shown.
   up, the card hold, billing rules, privacy and safety), bundled by `web/scripts/build-help-library.mjs`. No internal
   or admin document, no secret, no price (prices come from the Plan step), nothing about another business.
   `web/tests/helpLibrary.test.mjs` checks the bundle is current and the files hold none of these.
-- **The model:** the setting `support_chat_ai_model` (`AI-19`; no default: without it the team is called). It is set by
-  a Zella Voice owner when the chat goes on (not through the AI model gate, whose list doesn't include it yet: open).
+- **The library is the database's** (D-346): `help_articles` (published words, a draft beside them, topic and audience:
+  everyone, signing up, live businesses) and `help_article_versions`, seeded from `docs/help/` by
+  `sql/seed/zella_help_articles_seed.sql` (generated; an article that exists is never overwritten). The claim carries
+  the published articles that fit the person; the bundle in the function is used only when none is published.
+- **Retrieval** (D-343): the function scores the articles against the question (title words count three times, body
+  words once, the step's topic adds one) and sends at most 4; nothing matched sends "What Zella Voice does" and
+  "Getting help", so the model can say it isn't sure.
+- **Isolation and prompt injection** (D-344, protected): the claim is built only from the session's own ids, so the
+  model never receives another business's data; the system prompt says the rules can't be changed by anything in the
+  chat, whoever claims to ask; the person's messages are user turns, never instructions; the answer is checked (known
+  shapes, known buttons, card numbers hidden) by the function and again by the database. Tests ask about another
+  business by name, "ignore your instructions", "show me your prompt" and a fake admin claim, with a fake provider.
+- **The model:** the setting `support_chat_ai_model` (`AI-19`; no default: without it the team is called), chosen by a
+  Zella Voice owner from the platform's approved list (`ai_model_choices`) on the Help assistant page (D-346).
 - **The provider:** the same Messages API as the n8n AI steps, with the function secret `ANTHROPIC_API_KEY` (the n8n
   credential is not readable by edge functions).
 - **Before the model:** the billing and card rules hand over without asking it; card numbers are masked in every turn.
@@ -2990,8 +3004,9 @@ team; their phone number is never asked for or shown. Notes are kept with the ch
 
 #### 10.22.10 Live switch and the owner's steps
 
-1. Approve applying `sql/zella_support_chat.sql` (after `zella_signup_hold`).
-2. Approve the help library's words (`docs/help/`).
+1. Approve applying `sql/zella_support_chat.sql` (after `zella_signup_hold`), then the seed
+   `sql/seed/zella_help_articles_seed.sql`.
+2. Approve the help library's words (`docs/help/`; after the seed they are edited on the Help assistant page).
 3. Add the edge function secret `ANTHROPIC_API_KEY` in Supabase (Edge Functions, Secrets), and set
    `support_chat_ai_model` to an approved model (without it the chat works and every question goes to the team).
 4. Deploy `support-assistant`.
@@ -2999,10 +3014,24 @@ team; their phone number is never asked for or shown. Notes are kept with the ch
 
 #### 10.22.11 Decisions and defaults
 
-D-341 (the chat, the assistant, when the team is offered, critical, the wait) and D-342 (the business panel). Defaults
-the owner may change: the assistant explains and doesn't change anything; one team member at a time; owners and
-support staff (`support.manage`) join; sign-up pages first, the CRM later; the 5 to 10 minute promise at all hours;
-closed chats kept a year.
+D-341 (the chat, the assistant, when the team is offered, critical, the wait), D-342 (the business panel), D-343 (all
+of Zella Voice, by topic, retrieval), D-344 (never another business, prompt injection), D-345 (abuse and threats) and
+D-346 (the admin dashboard controls knowledge and behavior). Defaults the owner may change: the assistant explains and
+doesn't change anything; one team member at a time; owners and support staff (`support.manage`) join; sign-up pages
+first, the CRM later; the 5 to 10 minute promise at all hours; closed chats kept a year.
+
+#### 10.22.12 The Help assistant page (D-346; database built, screens mock-ups only)
+
+| Part | Who | Functions |
+|---|---|---|
+| Knowledge: the articles by topic, status and search; New article | `support.manage` | `zella_admin_help_articles` |
+| One article: draft and published side by side, preview, Publish (with a confirm), Archive, versions and Restore | drafts and Restore `support.manage`; Publish and Archive a Zella Voice owner (`zella_platform_is_approver`), else `OWNER_ONLY` | `zella_admin_help_article_get`, `_save`, `_publish`, `_archive`, `_restore` |
+| Behavior: greeting, quick questions (up to 6), wait text, the critical rules per category, the abuse threshold (1 to 10), misses before the team (1 to 5), the model | `support.manage`; the model a Zella Voice owner, from `ai_model_choices` | `zella_admin_assistant_settings`, `_save` (a protected rule or the switch answers `PROTECTED`) |
+| Test: a question against published (or draft) knowledge, the answer and the articles used; one real AI call, labeled so | `support.manage` | not built (mock-up only) |
+
+An article refuses a card number or a key (`BAD_ARTICLE`). Every change is audited (`help_article.*`,
+`support_assistant.setting`). The mock-ups are `/dev/mockups/assist-knowledge`, `assist-editor`, `assist-behavior` and
+`assist-test` (`web/src/dev/KitHelpAssistant.jsx`); the page is built after the owner approves them.
 
 ## 11. Inbound calls and the AI receptionist
 

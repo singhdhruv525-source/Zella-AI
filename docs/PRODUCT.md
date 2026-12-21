@@ -575,7 +575,19 @@ with a fake AI provider only; no real AI provider has been called (architecture 
 - Card numbers are hidden before they are stored: "That looked like a card number, so I hid it and didn't keep it."
 - A person from the team joins ("Priya S. from Zella Voice joined the chat"); the assistant then stays silent. A closed
   chat asks "Was this helpful?" and offers "Start a new chat".
-- Needs from the owner before it goes on: applying the database file, the help library's words, the provider key
+- **It knows how all of Zella Voice works** (D-343): what Ava does, the CRM, plans and add ons, numbers, texting
+  registration, integrations, billing, signing up and the card hold, privacy, sign in, team roles, the app and getting
+  help, from articles by topic; only the articles that fit a question are used.
+- **It never shares anything about another business** (D-344), even asked by name or by someone claiming to be an owner
+  or admin, and messages can't change its rules or show its instructions.
+- **Abuse** (D-345): an abusive message gets "I want to help, but please keep this respectful. What can I help you
+  with?" and is flagged; after 3 in a chat the assistant pauses and the team gets the chat as "Abusive language"; a
+  threat of harm calls the team at once, urgent.
+- **Controlled from the admin dashboard** (D-346): the articles (drafts, published by a Zella Voice owner, versions)
+  and the behavior (greeting, quick questions, wait text, which issues are critical, limits, the model) live in the
+  database; the Help assistant page is mock-ups for the owner's approval. The "AI" label, the no-other-business rule and
+  the abuse and card number handling can't be switched off.
+- Needs from the owner before it goes on: applying the database file and its seed, the help library's words, the provider key
   (`ANTHROPIC_API_KEY`), the model setting (`support_chat_ai_model`), deploying `support-assistant`, then the switch.
   The CRM for live businesses gets the same icon later.
 
