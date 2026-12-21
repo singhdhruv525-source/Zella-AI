@@ -31,7 +31,7 @@ test("known routes open the same page as before, on every host", () => {
       [`/r/${R64}`]: "reschedule", [`/u/${U32}/`]: "unsubscribe", [`/w/${R64}`]: "waitlist",
       "/r/": "broken-link", "/r": "broken-link", "/u/abc": "broken-link", [`/w/${R64}/x`]: "broken-link",
       "/businesses": "admin", "/businesses/new": "admin", "/settings/profile/appearance": "admin", "/voice/numbers": "admin", "/agents": "admin", "/ai-phone": "admin", "/ai-phone/calls": "admin",
-      "/audit-logs": "admin", "/security-abuse": "admin", "/automations/failed": "admin", "/integrations": "admin", "/operations/go-live": "admin",
+      "/audit-logs": "admin", "/security-abuse": "admin", "/help-assistant": "admin", "/automations/failed": "admin", "/integrations": "admin", "/operations/go-live": "admin",
     };
     for (const [path, want] of Object.entries(cases)) assert.equal(publicRoute(path, host), want, `${host}${path}`);
   }

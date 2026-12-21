@@ -15,7 +15,8 @@ export const ADMIN_SECTIONS = [
   { key: "Providers", icon: "hub", group: "AI & communications", pages: ["Providers"] },
   // one screen with four tabs (owner, 20 Dec 2026): Health, Go live, Automations and Integrations, so no row of links
   { key: "Operations", icon: "monitor_heart", group: "Operations", pages: ["Platform operations", "Automations", "Integrations"], oneScreen: true },
-  { key: "Support", icon: "support_agent", group: "Operations", pages: ["Support"] },
+  // the Help assistant page sits with Support (D-346): the chats and what the assistant knows, one row of links apart
+  { key: "Support", icon: "support_agent", group: "Operations", pages: ["Support", "Help assistant"] },
   { key: "Security", icon: "gpp_maybe", group: "Administration", pages: ["Security & abuse", "Users & access", "Audit logs"] },
   { key: "Settings", icon: "settings", group: "Administration", pages: ["Settings"] },
 ];

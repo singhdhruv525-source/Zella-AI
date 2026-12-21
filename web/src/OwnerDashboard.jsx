@@ -28,6 +28,7 @@ import ProvidersPage from "./admin/ProvidersPage";
 import ModulesKit from "./admin/industries/ModulesKit";
 import VerificationDesk from "./admin/VerificationDesk.jsx";
 import SignupsPage from "./admin/signups/SignupsPage.jsx";
+import HelpAssistantPage from "./admin/helpAssistant/HelpAssistantPage.jsx";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
@@ -79,6 +80,8 @@ const NAVIGATION = [
   { label: "Automations", icon: "bolt", path: "/operations/automations", group: "Operations", perm: "businesses.view" },
   { label: "Integrations", icon: "hub", path: "/operations/integrations", group: "Operations", perm: "businesses.view" },
   { label: "Support", icon: "support_agent", path: "/support", group: "Operations", perm: "support.manage" },
+  // the Zella Voice assistant's knowledge and behavior in the Help chat (D-346, ARCHITECTURE §10.22.12)
+  { label: "Help assistant", icon: "smart_toy", path: "/help-assistant", group: "Operations", perm: "support.manage" },
   { label: "Security & abuse", icon: "gpp_maybe", path: "/security-abuse", group: "Operations", perm: "security.view" },
   { label: "Users & access", icon: "group", path: "/users", group: "Administration", perm: "security.view" },
   { label: "Audit logs", icon: "history", path: "/audit-logs", group: "Administration", perm: "audit.view" },
@@ -411,6 +414,7 @@ export default function OwnerDashboard({ onSignOut }) {
       : label === "Platform operations" ? <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
         : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
         : label === "New signups" ? <SignupsPage itemId={itemId} onOpenBusiness={setDetailId} />
+          : label === "Help assistant" ? <HelpAssistantPage />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
   );
   const sheetRow = bizSheet ? businessList.list?.rows?.find((r) => r.id === bizSheet) : null;
@@ -640,6 +644,8 @@ export default function OwnerDashboard({ onSignOut }) {
             <ModulesKit />
           ) : activePage === "Users & access" ? (
             <UsersAccess me={me} />
+          ) : activePage === "Help assistant" ? (
+            <HelpAssistantPage />
           ) : activePage === "Support" ? (
             <SupportPage onOpenBusiness={setDetailId} onOpenSignup={(id) => navigate(`/signups/${id}`)} myEmail={email} statusReset={supportReset} openChat={chatToOpen} />
           ) : activePage === "Plans & subscriptions" || activePage === "Offers & promotions" ? (

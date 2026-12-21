@@ -33,6 +33,9 @@ test("the links at the top of a page list only pages the admin may open, and onl
   assert.deepEqual(sectionLinks("Businesses", (p) => p !== "Verification"), ["Businesses", "New signups"]);
   assert.deepEqual(sectionLinks("Users & access", (p) => p !== "Security & abuse"), ["Users & access", "Audit logs"]);
   assert.deepEqual(sectionLinks("Nope", all), []);
+  // the Help assistant page is with Support (D-346)
+  assert.deepEqual(sectionLinks("Help assistant", all), ["Support", "Help assistant"]);
+  assert.deepEqual(sectionLinks("Support", (p) => p !== "Help assistant"), []);
   assert.equal(sectionOf("Verification").key, "Businesses");
   // Providers is its own item, right after Messaging (owner, 14 Dec 2026)
   assert.equal(sectionOf("Providers").key, "Providers");
