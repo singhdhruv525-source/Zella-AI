@@ -8,4 +8,4 @@ sql: sql/zella_payment_stop_renewal.sql
 after: zella_payment_stop_notice
 after: zella_renewal_checkout
 after: zella_renewal_checkout_part2
-skip: held until the CRM checkout screen exists (with the CRM rebuild); the server side is sql/zella_renewal_checkout.sql and sql/zella_renewal_checkout_part2.sql
+# Released for the one payments go-live (owner, 21 Dec 2026): the CRM Renew plan screen exists (#905), and owners can pay.
