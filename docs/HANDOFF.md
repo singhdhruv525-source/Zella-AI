@@ -7,6 +7,19 @@ This file says what is live, what is open, and what to do next. If it disagrees 
 
 ## 0. Start here (16 Dec 2026)
 
+**Self sign-up, 21 Dec 2026:** the complete web design is `docs/ARCHITECTURE.md` §10.21 (D-332), with diagrams. It is
+waiting on the owner's approval of the design; nothing is built. Once approved, build in the order of §10.21.13, one
+pull request each, tests failing first, every outside action behind its switch:
+1. database: `signup_applications`, `businesses.origin`, `self_signup_live`, the step functions;
+2. sign-up screens 1 to 7 on the shadcn UI Kit, behind `self_signup_live`;
+3. payment: `billing-api` `self_signup` mode (no trial, no ID lock, consent);
+4. the checklist: number reserve, the owner's 2-minute test call, notifications, submit;
+5. admin approval: the New sign-ups queue, the decide function, the automatic full refund on decline;
+6. provisioning on approval and the welcome screen;
+7. abuse checks and the sign-up emails;
+8. docs and rules.
+The owner's outside-the-code tasks are §10.21.10.
+
 Three sessions work at once: a builder, a deploy session and a pull request session. Where each one stands, what was
 merged and applied today, the owner's newest decisions (D-313 to D-315) and what is open are in
 `docs/memory.d/2026-12-16-three-sessions-state.md`. Read it before sections 2 to 6 below, which describe the state on

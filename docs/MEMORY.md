@@ -342,6 +342,10 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **Self sign-up (21 Dec 2026):** the web design is ARCHITECTURE §10.21, waiting on the owner's approval of the design
+  before any build. Outside the code the owner must turn on Google and Apple sign-in, create the bot check keys, set
+  the sign-in email and approve the legal texts with counsel (§10.21.10).
+
 - **The build list (owner, 8 Dec 2026):** close the open pull requests first (#728, #288, #729; #731 merged on 8 Dec; #739 was superseded by #288 and #729 and closed without merging; their
   state and merge order on 8 Dec are in the archived `docs/archive/admin/handoff/HANDOFF.md`, not kept up to date; the
   current state is `docs/HANDOFF.md`). Then, grouped in that 8 Dec HANDOFF's "Build list": 1. deploy
@@ -694,6 +698,20 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
   their links. Not moved: `docs/handoff/2026-12-10/`, which `docs/HANDOFF.md` still points to.
 
 ## 5. Decisions
+
+- **Self sign-up on the web: the complete architecture (owner, 20 and 21 Dec 2026; D-319 to D-325, D-328, D-332):**
+  written into `docs/ARCHITECTURE.md` §10.21 with diagrams (the owner wants all architecture in that one file, not a
+  separate document); designed, not built; mock-ups on the local branch `claude/self-signup-mockup`. The order (D-324):
+  welcome and demo, account (Google, Apple or an emailed code, no password), consent, business, receptionist, plan,
+  review, payment (never a trial, D-79), then the checklist (ID after payment, D-321; phone; notifications; one 2-minute
+  test call, recommended), submit, and a Zella Voice owner's approval (D-320: the number is bought only then; a decline
+  refunds everything with the reason, D-323). The owner's answers on 21 Dec (D-332): the review "usually takes 5 to 10
+  minutes" with an instant alert to the owners; the test call is recommended; unpaid drafts get reminders on day 1 and
+  day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding, moved in later. New switch
+  `self_signup_live` (off). Read from production for it (21 Dec, read only): `zella_mfa_satisfied()` lets an owner with
+  no authenticator factor through, so a passwordless owner isn't blocked by the data rules. Open: the wording outside
+  review hours, and whether an authenticator code becomes required after go live. Rulebook `BIZ-9` and "Who the owner
+  is" updated to D-320.
 
 - **Dedicated receptionist, step 3 part 5: `assistant-sync` is event-based, with a 15-minute safety sweep (owner
   direction, 9 Dec 2026):** built, not applied (`sql/zella_assistant_sync_wake.sql`). Marking a business wanted or
@@ -1066,7 +1084,7 @@ most often needed:
   (such as Persona) later, only with the owner's approval as a new sub-processor (`PRV-8`, `VEN-6`). Self sign-up, when
   that phase opens, is for all 28 industries; dependency: `BIZ-8` keeps the regulated six closed until their legal
   review. Self sign-up never starts a trial on its own. App sign-in: email and password plus Sign in with Apple and
-  Google (each a sub-processor). Closes D-60 and D-62; D-58, D-59 and D-61 stay open.
+  Google (each a sub-processor); for self sign-up replaced by D-324 (Google, Apple or an emailed code, no password). Closes D-60 and D-62; D-58, D-59 and D-61 stay open.
 - **Auto reload cap from the plan (owner, 5 Dec 2026, PL4, D-106):** the highest monthly auto reload limit is the
   plan's cap from the price list (Core $100, Nova $300, Apex $600, `default_spend_cap_cents`); only either Zella Voice
   owner raises it for one business (`zella_admin_set_auto_reload_cap_max`, two step sign in, a reason, audited).
@@ -1419,9 +1437,10 @@ most often needed:
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
-  business's first number is bought at once after payment and the ID check, with no separate approval by an owner
-  (REQ-LC-03, REQ-LC-10, rulebook "Who the owner is"); it applies once payments and the ID check are live (`BIZ-9`);
-  extra numbers and number moves keep their approvals. Data is deleted 30 days after cancelling, after an export offer
+  business's first number ~~is bought at once after payment and the ID check, with no separate approval by an owner~~
+  is reserved at sign-up and bought only when a Zella Voice owner approves the sign-up (D-320, 20 Dec 2026, replaced
+  the 4 Dec rule; REQ-LC-03, REQ-LC-10, rulebook "Who the owner is", `BIZ-9`); extra numbers and number moves keep
+  their approvals. Data is deleted 30 days after cancelling, after an export offer
   (`PRV-4` stands; the price list's "kept until asked" is replaced).
 - **Standing order (owner, 4 Dec 2026):** every owner decision is recorded in `docs/ARCHITECTURE.md` §23.1f, in this
   section, and in every section, rule or PRD row it affects, in the same pull request. Rulebook `BIZ-9`, `UX-24`, `BIL-8`,
@@ -1612,8 +1631,8 @@ most often needed:
     switched off.
 
 - **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
-  owner or the owner's partner. Only they approve live switches, number orders (not a self signed-up business's first
-  number, owner 4 Dec 2026), anything that costs money (discounts, Custom prices and trials
+  owner or the owner's partner. Only they approve live switches, number orders (a self signed-up business's first
+  number is bought when an owner approves the sign-up, D-320), anything that costs money (discounts, Custom prices and trials
   are approved by an approver since 4 Dec 2026, D-79), and a number move between businesses; turning a switch on needs both of them (also when another admin
   asks); turning one off is an owner (either of the two owners), other admins ask. Architecture §23.1e.
 - **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
