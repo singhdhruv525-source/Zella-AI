@@ -34,7 +34,7 @@ begin
   end if;
   -- read only when the table is there (a second rollback finds it gone)
   if to_regclass('public.renewal_checkouts') is not null then
-    execute 'select exists (select 1 from public.renewal_checkouts where status in (''paid'', ''pending''))' into v_busy;
+    execute 'select exists (select 1 from public.renewal_checkouts where status in (''paid'', ''pending'', ''cancelling''))' into v_busy;
     if v_busy then raise exception 'ROLLBACK_IN_USE: a renewal checkout is paid or waiting; a person decides what happens to it first'; end if;
   end if;
   -- the renewal stop's version of zella_payment_stop names the renewal checkout: roll it back first
@@ -67,6 +67,9 @@ drop function if exists public.zella_renewal_change_failed(public.billing_outbox
 drop function if exists public.zella_renewal_link_due(integer);
 drop function if exists public.zella_renewal_price(uuid,text,text);
 drop function if exists public.zella_renewal_unused(uuid);
+drop function if exists public.zella_renewal_checkout_retire(uuid);
+drop function if exists public.zella_stripe_after_renewal_cancel(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_renewal_cancel(public.billing_outbox);
 drop function if exists public.zella_renewal_window(uuid);
 drop function if exists public.zella_renewal_current(uuid);
 drop function if exists public.zella_renewal_custom_plan(uuid);

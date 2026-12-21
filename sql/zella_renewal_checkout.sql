@@ -121,7 +121,7 @@ create table if not exists public.renewal_checkouts (
   currency text not null default 'usd' check (currency = 'usd'),
   period_start timestamptz not null,
   period_end timestamptz not null check (period_end > period_start),
-  status text not null default 'pending' check (status in ('pending', 'paid', 'failed', 'expired')),
+  status text not null default 'pending' check (status in ('pending', 'cancelling', 'paid', 'failed', 'expired')),   -- cancelling: its PaymentIntent's cancel is with Stripe
   payment_intent text check (payment_intent is null or payment_intent ~ '^pi_[A-Za-z0-9_]{1,250}$'),
   idempotency_key text not null check (idempotency_key ~ '^[A-Za-z0-9_-]{8,100}$'),
   consent_sha256 text not null check (consent_sha256 ~ '^[0-9a-f]{64}$'),
@@ -133,7 +133,7 @@ create table if not exists public.renewal_checkouts (
 );
 -- at most one checkout waiting per subscription: a second start while one waits answers that one (by key, or the same
 -- plan, interval and amount) or is refused
-create unique index if not exists renewal_checkouts_one_pending on public.renewal_checkouts (subscription_id) where status = 'pending';
+create unique index if not exists renewal_checkouts_one_pending on public.renewal_checkouts (subscription_id) where status in ('pending', 'cancelling');
 create index if not exists renewal_checkouts_business_idx on public.renewal_checkouts (business_id, created_at desc);
 alter table public.renewal_checkouts enable row level security;
 revoke all on public.renewal_checkouts from anon, authenticated;
@@ -361,27 +361,28 @@ begin
   -- an upgrade renewing early starts a new period now (the period is set again from the payment's moment)
   v_start := case when v_when = 'now' then now() else coalesce((w ->> 'period_start')::timestamptz, now()) end;
   v_end := v_start + case p_interval when 'yearly' then interval '1 year' else interval '1 month' end;
-  -- a checkout already waiting (its PaymentIntent not paid yet, e.g. the owner left the page): the same plan, interval
-  -- and amount answer it, so it can still be paid and the owner is never locked out, and never a second payment
-  -- (CodeAnt on #894). Its kind and period are brought up to now (a resume's period starts when it is paid for, so the
-  -- owner gets the whole period); its PaymentIntent and amount stay. One for another amount (the price changed since)
-  -- is never replaced blind: CHECKOUT_WAITING
-  select * into r from public.renewal_checkouts rc where rc.subscription_id = s.id and rc.status = 'pending' for update;
+  -- a checkout already waiting (its PaymentIntent not paid yet, e.g. the owner left the page): the same plan, interval,
+  -- add-on set and amount, started within a day (the quote's validity), answer it, so it can still be paid and never a
+  -- second payment (CodeAnt on #894). Its kind and period are brought up to now; its PaymentIntent and amount stay.
+  -- Anything else (another choice, or a stale quote: older than a day or another amount at today's prices) replaces it,
+  -- but only safely: zella_renewal_checkout_retire expires it at once when its PaymentIntent was never sent, otherwise
+  -- asks Stripe to cancel that PaymentIntent and answers 'replacing' (billing-api sends the cancel and starts again);
+  -- only Stripe's confirmed cancel expires it, and a payment that already went through makes it paid, never expired
+  select * into r from public.renewal_checkouts rc where rc.subscription_id = s.id and rc.status in ('pending', 'cancelling') for update;
   if r.id is not null then
-    -- "the same" (D-326): the same plan, interval, add-on set and amount; any other choice is never replaced blind
-    -- (an upgrade renewing early, D-330: its credit was priced at prorate_at, the moment Stripe is told, so a later start
-    -- in the same window answers it with its own figures; Stripe's switch invoice still equals what it charges)
-    if r.tier <> p_tier or r.billing_interval <> p_interval
-       or (case when r.change_when = 'now' and r.kind = 'renew_early' and v_when = 'now' and w ->> 'kind' = 'renew_early'
-                then r.plan_amount_minor <> v_plan or r.amount_minor + r.prorate_minor <> v_plan + v_addons
-                else r.amount_minor <> v_amount end)
-       or (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(r.addons) a)
-          is distinct from (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(v_lines) a) then
-      raise exception 'CHECKOUT_WAITING';
+    if r.status = 'pending' and r.tier = p_tier and r.billing_interval = p_interval and r.amount_minor = v_amount and r.created_at > now() - interval '1 day'
+       and (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(r.addons) a)
+           is not distinct from (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(v_lines) a) then
+      update public.renewal_checkouts set kind = w ->> 'kind', period_start = v_start, period_end = v_end where id = r.id returning * into r;
+      return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'plan_amount_minor', r.plan_amount_minor,
+        'addons', r.addons, 'plan_change', r.plan_change, 'change_when', r.change_when, 'unused_credit_minor', r.prorate_minor,
+        'period_start', r.period_start, 'period_end', r.period_end);
     end if;
-    update public.renewal_checkouts set kind = w ->> 'kind', period_start = v_start, period_end = v_end where id = r.id returning * into r;
-    return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'plan_amount_minor', r.plan_amount_minor,
-      'addons', r.addons, 'plan_change', r.plan_change, 'period_start', r.period_start, 'period_end', r.period_end);
+    u := public.zella_renewal_checkout_retire(r.id);
+    if u ->> 'result' = 'busy' then raise exception 'CHECKOUT_WAITING'; end if;
+    if u ->> 'result' <> 'expired' then
+      return jsonb_build_object('status', 'replacing', 'replacing_checkout_id', r.id, 'command_id', u -> 'command_id');
+    end if;
   end if;
   c := public.zella_renewal_custom_plan(p_business_id);
   insert into public.renewal_checkouts (business_id, subscription_id, kind, tier, billing_interval, catalog_version, business_plan_id, amount_minor,
@@ -403,6 +404,62 @@ begin
       'addons', (select coalesce(jsonb_agg(a ->> 'code'), '[]') from jsonb_array_elements(v_lines) a)));
   return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'plan_amount_minor', r.plan_amount_minor,
     'addons', r.addons, 'plan_change', r.plan_change, 'change_when', r.change_when, 'unused_credit_minor', r.prorate_minor, 'period_start', r.period_start, 'period_end', r.period_end, 'command_id', o.id);
+end $$;
+
+-- A waiting checkout replaced or stale, retired safely (server only, the business's subscription lock held by the caller):
+-- its PaymentIntent never sent (the command still pending, never tried): the command is cancelled and the checkout
+-- expired at once ('expired'); sent, with Stripe's PaymentIntent known: the checkout is 'cancelling' and ONE cancel goes
+-- through the outbox (kind renewal_cancel, its own key) ('cancelling', with its command); anything uncertain (being sent,
+-- tried before, held, the PaymentIntent not linked yet) is left as it is ('busy')
+create or replace function public.zella_renewal_checkout_retire(p_checkout_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.renewal_checkouts; b public.billing_outbox; o public.billing_outbox;
+begin
+  select * into r from public.renewal_checkouts where id = p_checkout_id for update;
+  if r.id is null or r.status not in ('pending', 'cancelling') then return jsonb_build_object('result', 'gone'); end if;
+  select * into o from public.billing_outbox x where x.kind = 'renewal_cancel' and x.local_kind = 'renewal' and x.local_id = r.id order by x.created_at desc limit 1;
+  if r.status = 'cancelling' then return jsonb_build_object('result', 'cancelling', 'command_id', o.id); end if;
+  select * into b from public.billing_outbox x where x.kind = 'renewal_payment' and x.local_kind = 'renewal' and x.local_id = r.id for update;
+  if b.id is not null and b.status in ('pending', 'retry_wait') and b.attempts = 0 and b.stripe_id is null then
+    update public.billing_outbox set status = 'cancelled', updated_at = now() where id = b.id;
+    update public.renewal_checkouts set status = 'expired', failure_reason = 'replaced' where id = r.id;
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+    values (r.business_id, auth.uid(), 'billing.renewal_checkout_expired', 'renewal_checkout', r.id, jsonb_build_object('how', 'never_sent'));
+    return jsonb_build_object('result', 'expired');
+  end if;
+  if b.id is null or b.status <> 'sent' or coalesce(r.payment_intent, '') = '' then return jsonb_build_object('result', 'busy'); end if;
+  update public.renewal_checkouts set status = 'cancelling' where id = r.id;
+  o := public.zella_billing_outbox_add(r.business_id, 'renewal_cancel', 'renewal-cancel:' || r.id, 'POST', '/v1/payment_intents/' || r.payment_intent || '/cancel',
+    jsonb_build_object('cancellation_reason', 'abandoned'), 'renewal', r.id);
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (r.business_id, auth.uid(), 'billing.renewal_checkout_cancelling', 'renewal_checkout', r.id, jsonb_build_object('payment_intent', r.payment_intent));
+  return jsonb_build_object('result', 'cancelling', 'command_id', o.id);
+end $$;
+
+-- Stripe confirmed the cancel: the checkout is expired (only now; nothing was charged). Its answer must say canceled
+create or replace function public.zella_stripe_after_renewal_cancel(b public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if b.response ->> 'status' is distinct from 'canceled' or b.response ->> 'id' is distinct from (select payment_intent from public.renewal_checkouts where id = b.local_id) then
+    -- not a confirmed cancel of this PaymentIntent: the checkout goes back to waiting (a payment, if any, still applies)
+    update public.renewal_checkouts set status = 'pending' where id = b.local_id and status = 'cancelling';
+    return;
+  end if;
+  update public.renewal_checkouts set status = 'expired', failure_reason = 'replaced' where id = b.local_id and status = 'cancelling';
+  insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+  values (b.business_id, 'billing.renewal_checkout_expired', 'renewal_checkout', b.local_id, jsonb_build_object('how', 'cancelled_at_stripe'));
+end $$;
+
+-- Stripe refused the cancel (most often: the payment already went through, payment_intent_unexpected_state): the
+-- checkout is never expired; it waits again and Stripe's payment_intent.succeeded makes it paid
+create or replace function public.zella_stripe_failed_renewal_cancel(b public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.renewal_checkouts set status = 'pending' where id = b.local_id and status = 'cancelling';
+  insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+  values (b.business_id, 'billing.renewal_checkout_cancel_refused', 'renewal_checkout', b.local_id,
+          jsonb_build_object('code', left(coalesce(b.response ->> 'code', 'refused'), 80)));
+  update public.billing_outbox set status = 'cancelled', updated_at = now() where id = b.id;
 end $$;
 
 -- 5. the outbox's after steps
@@ -528,7 +585,7 @@ begin
   if o ->> 'customer' is distinct from v_cus then raise exception 'BINDING: customer is not this business''s'; end if;
   if o #>> '{metadata,renewal_checkout_id}' is distinct from r.id::text then raise exception 'BINDING: the payment names another checkout'; end if;
   if r.status = 'paid' then return 'applied'; end if;   -- the same event again, or another event for the same payment
-  if r.status <> 'pending' then raise exception 'BINDING: renewal checkout is %', r.status; end if;
+  if r.status not in ('pending', 'cancelling') then raise exception 'BINDING: renewal checkout is %', r.status; end if;   -- a cancel that lost the race: paid
   -- the period paid for, from the later of its planned start and the payment: an early renewal paid in time starts at
   -- the renewal moment; a resume (or a renewal paid after the renewal moment) runs its whole period from the payment,
   -- however long after the start it was paid (CodeAnt on #894); an upgrade renewing early (D-330) planned its start at the
@@ -676,7 +733,8 @@ end $$;
 
 -- grants: the owner functions to signed in people (each checks the owner itself); everything else server only
 revoke all on function public.zella_renewal_catalog(), public.zella_renewal_custom_plan(uuid), public.zella_renewal_current(uuid), public.zella_renewal_window(uuid),
-  public.zella_renewal_price(uuid,text,text), public.zella_renewal_unused(uuid), public.zella_stripe_after_renewal_payment(public.billing_outbox), public.zella_stripe_failed_renewal_payment(public.billing_outbox),
+  public.zella_renewal_price(uuid,text,text), public.zella_renewal_unused(uuid), public.zella_renewal_checkout_retire(uuid), public.zella_stripe_after_renewal_cancel(public.billing_outbox),
+  public.zella_stripe_failed_renewal_cancel(public.billing_outbox), public.zella_stripe_after_renewal_payment(public.billing_outbox), public.zella_stripe_failed_renewal_payment(public.billing_outbox),
   public.zella_billing_renewal_paid(public.billing_events,jsonb,public.billing_stripe_links), public.zella_renewal_link_due(integer),
   public.zella_owner_renewal_checkout(uuid), public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text),
   public.zella_stripe_after_renewal_price(public.billing_outbox), public.zella_stripe_after_renewal_schedule(public.billing_outbox),

@@ -6,6 +6,7 @@ import { assert, assertEquals } from "jsr:@std/assert@1";
 import { consentHash, consentText } from "../_shared/paymentConsent.js";
 
 const BACKEND = "http://supabase.renewal.test", STRIPE = "http://stripe.renewal.test";
+const CANCEL = "66666666-6666-4666-8666-666666666666";
 const BIZ = "11111111-1111-4111-8111-111111111111", CK = "33333333-3333-4333-8333-333333333333", OTHER = "44444444-4444-4444-8444-444444444444";
 for (const [k, v] of Object.entries({ SUPABASE_URL: BACKEND, SUPABASE_ANON_KEY: "anon-test", ZELLA_SERVER_SECRET_KEY: "server-test",
   STRIPE_SECRET_KEY: "sk_test_renewal", STRIPE_API_BASE: STRIPE, STRIPE_PUBLISHABLE_KEY: "pk_test_renewal01" })) Deno.env.set(k, v);
@@ -13,7 +14,7 @@ const { handle, resetApplyThrottle } = await import("./index.ts");
 
 type Pi = { id: string; object: string; amount: number; currency: string; customer: string; status: string; client_secret: string; livemode: boolean; metadata: Record<string, string> };
 type World = {
-  start?: Record<string, unknown> | Error; status?: Record<string, unknown> | Error; options?: Record<string, unknown>;
+  start?: Record<string, unknown> | Error; starts?: Record<string, unknown>[]; status?: Record<string, unknown> | Error; options?: Record<string, unknown>;
   row?: Record<string, unknown> | null; pi?: Pi; piStatus?: string; piMeta?: Record<string, string>; piAmount?: number; noCommand?: boolean;
   calls: { fn: string; args: Record<string, unknown>; as: string }[]; stripe: { method: string; path: string; body: string }[];
 };
@@ -33,6 +34,7 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
         metadata: { renewal_checkout_id: b.get("metadata[renewal_checkout_id]") ?? "", business_id: b.get("metadata[business_id]") ?? "" } };
       return json(w.pi);
     }
+    if (path === "/v1/payment_intents/pi_old_1/cancel") return json({ id: "pi_old_1", object: "payment_intent", status: "canceled" });
     if (path === "/v1/payment_intents/pi_renew_1" && w.pi) {
       return json({ ...w.pi, status: w.piStatus ?? w.pi.status, metadata: w.piMeta ?? w.pi.metadata, amount: w.piAmount ?? w.pi.amount });
     }
@@ -45,10 +47,13 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   w.calls.push({ fn, args, as: auth.endsWith("server-test") ? "server" : "owner" });
   if (fn === "zella_rate_limit") return json(true);
   if (fn === "zella_owner_renewal_checkout") return json(w.options ?? { open: true, kind: "renew_early" });
+  if (fn === "zella_owner_renewal_checkout_start" && w.starts?.length) return json(w.starts.shift());
   if (fn === "zella_owner_renewal_checkout_start") return w.start instanceof Error ? refused(w.start.message)
     : json(w.start ?? { checkout_id: CK, status: "pending", amount_minor: 49900 });
   if (fn === "zella_owner_renewal_checkout_status") return w.status instanceof Error ? refused(w.status.message) : json(w.status ?? { status: "pending" });
   if (fn === "zella_billing_renewal_next_command") return json(w.noCommand ? null : "55555555-5555-4555-8555-555555555555");
+  if (fn === "zella_billing_outbox_claim" && args.p_id === CANCEL) return json([{ id: CANCEL, idempotency_key: `renewal-cancel:${OTHER}`, method: "POST",
+    path: "/v1/payment_intents/pi_old_1/cancel", body: { cancellation_reason: "abandoned" }, attempts: 1 }]);
   if (fn === "zella_billing_outbox_claim") return json([{ id: args.p_id, idempotency_key: `renewal:${CK}`, method: "POST", path: "/v1/payment_intents",
     body: { amount: 49900, currency: "usd", customer: "cus_renew", automatic_payment_methods: { enabled: true }, metadata: { renewal_checkout_id: CK, business_id: BIZ } }, attempts: 1 }]);
   if (fn === "zella_billing_outbox_result") return json("sent");
@@ -175,4 +180,22 @@ Deno.test("renewal_checkout_start: add-ons that aren't a list of codes, or the s
     const r = await post({ action: "renewal_checkout_start", business_id: BIZ, tier: "nova", interval: "monthly", addons, idempotency_key: "renew-key-0010", consent: true, consent_hash: "a".repeat(64) });
     assertEquals([r.status, w.calls.filter((c) => c.fn === "zella_owner_renewal_checkout_start").length], [400, 0]);
   }
+});
+
+Deno.test("renewal_checkout_start: a waiting checkout being replaced: its PaymentIntent's cancel is sent first, then the new choice starts", async () => {
+  resetApplyThrottle(); w = fresh({ starts: [{ status: "replacing", replacing_checkout_id: OTHER, command_id: CANCEL }, { checkout_id: CK, status: "pending", amount_minor: 49900 }] });
+  const r = await post({ action: "renewal_checkout_start", business_id: BIZ, tier: "nova", interval: "monthly", idempotency_key: "renew-key-0001", consent: true, consent_hash: await hashFor(49900) });
+  const b = await r.json();
+  assertEquals([r.status, b.status], [200, "open"]);
+  const cancelAt = w.stripe.findIndex((x) => x.path === "/v1/payment_intents/pi_old_1/cancel");
+  const createAt = w.stripe.findIndex((x) => x.path === "/v1/payment_intents" && x.method === "POST");
+  assert(cancelAt >= 0 && createAt > cancelAt, "the old PaymentIntent is cancelled before the new one is made");
+  assertEquals(w.calls.filter((c) => c.fn === "zella_owner_renewal_checkout_start").length, 2);
+});
+
+Deno.test("renewal_checkout_start: still replacing after the cancel was sent: CHECKOUT_REPLACING, no new PaymentIntent", async () => {
+  resetApplyThrottle(); w = fresh({ starts: [{ status: "replacing", command_id: CANCEL }, { status: "replacing", command_id: CANCEL }] });
+  const r = await post({ action: "renewal_checkout_start", business_id: BIZ, tier: "nova", interval: "monthly", idempotency_key: "renew-key-0001", consent: true, consent_hash: await hashFor(49900) });
+  assertEquals(r.status, 409);
+  assert(!w.stripe.some((x) => x.path === "/v1/payment_intents" && x.method === "POST"), "no new PaymentIntent");
 });

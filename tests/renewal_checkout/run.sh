@@ -147,23 +147,49 @@ RC1=$(sed -n 's/^ *first:\(.*\)$/\1/p' "$RACE1"); RC2=$(sed -n 's/^ *second:\(.*
 [ -n "$RC1" ] && [ "$RC1" = "$RC2" ] && [ "$(q "select count(*) from public.renewal_checkouts where business_id = '$S'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_payment' and business_id = '$S'")" = "1|1" ] \
   && ok "two starts at once with the same key: the second answers the first's checkout, one payment" || bad "same key race: first=$RC1 second=$(grep -m1 ERROR <<< "$SECOND")"
 rm -f "$RACE1"
-# a waiting checkout for another amount (the price changed since) still refuses a new one: it is never replaced blind
+# A waiting checkout is replaced only safely (D-326, the stale waiting checkout fix): never sent to Stripe, it is expired
+# at once; sent, its PaymentIntent is cancelled through the outbox first and only Stripe's confirmed cancel expires it; a
+# cancel Stripe refuses (the payment went through) leaves it waiting, and the payment makes it paid, never expired
+sst() { q "select string_agg(status, ',' order by created_at) from public.renewal_checkouts where business_id = '$S'"; }
+srun() { as "$O" "select public.zella_owner_renewal_checkout_start('$S', '$1', '$2', '[]'::jsonb, '$3', '$4')"; }
+# another amount at today's prices (the price changed since), never sent: expired at once, the new choice starts
 q "update public.renewal_checkouts set amount_minor = 22900 where business_id = '$S'" > /dev/null
-[ "$(starterr $S core monthly key-race-0002 "$HS")" = CHECKOUT_WAITING ] && ok "a waiting checkout of another amount: refused, CHECKOUT_WAITING" || bad "other amount: $(starterr $S core monthly key-race-0002 "$HS")"
-q "update public.renewal_checkouts set amount_minor = 23900 where business_id = '$S'" > /dev/null
-# "the same" (D-326): the same plan, interval, add-on set and amount; another plan, interval or add-ons also refuse
-# (Core to Nova renewing early is an upgrade, D-330: its total is Nova less the unused Core days, priced now)
-SUP=$(q "select 49900 - round(23900 * (4 * 86400.0) / extract(epoch from (current_period_end - current_period_start)))::bigint from public.subscriptions where business_id = '$S'")
-[ "$(starterr $S nova monthly key-race-0003 "$(hash $SUP)")|$(starterr $S core yearly key-race-0004 "$(hash 239000)")" = "CHECKOUT_WAITING|CHECKOUT_WAITING" ] \
-  && ok "a waiting checkout and another plan or interval: refused, CHECKOUT_WAITING (never replaced blind)" || bad "other plan: $(starterr $S nova monthly key-race-0003 "$(hash $SUP)")"
-read -r SADD SADDP <<< "$(q "select ad.addon_code || ' ' || coalesce(ap.price_cents, ad.price_cents) from public.pricing_addons ad join public.pricing_addon_plans ap on ap.catalog_version = ad.catalog_version and ap.addon_code = ad.addon_code
-   and ap.plan_code = (select plan_code from public.pricing_plans where catalog_version = public.zella_renewal_catalog() and tier = 'core')
-   where ad.catalog_version = public.zella_renewal_catalog() and ad.billing = 'monthly' and ap.availability = 'price' and coalesce(ap.price_cents, ad.price_cents) > 0 order by 1 limit 1")"
-[ -n "$SADD" ] && [ "$(starterr $S core monthly key-race-0005 "$(hash $((23900 + SADDP)))" "'[{\"code\":\"$SADD\"}]'::jsonb")" = CHECKOUT_WAITING ] \
-  && ok "a waiting checkout and another add-on set: refused, CHECKOUT_WAITING" || bad "other add-ons: $SADD $(starterr $S core monthly key-race-0005 "$(hash $((23900 + SADDP)))" "'[{\"code\":\"$SADD\"}]'::jsonb")"
-[ "$(q "select count(*) from public.renewal_checkouts where business_id = '$S'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_payment' and business_id = '$S'")" = "1|1" ] \
-  && ok "still one checkout and one payment" || bad "S counts"
-
+S2=$(srun core monthly key-race-0002 "$HS" | jq -r '.checkout_id // empty')
+[ -n "$S2" ] && [ "$(sst)" = "expired,pending" ] && [ "$(q "select string_agg(status, ',' order by created_at) from public.billing_outbox where kind = 'renewal_payment' and business_id = '$S'")" = "cancelled,pending" ] \
+  && ok "a stale quote (another amount today), never sent: its command cancelled, expired at once, the new one starts" || bad "stale amount: $(sst) $(starterr $S core monthly key-race-0002 "$HS")"
+# older than a day (the quote's validity), the same choice, never sent: replaced the same way
+q "update public.renewal_checkouts set created_at = now() - interval '2 days' where id = '$S2'" > /dev/null
+S3=$(srun core monthly key-race-0003 "$HS" | jq -r '.checkout_id // empty')
+[ -n "$S3" ] && [ "$S3" != "$S2" ] && [ "$(sst)" = "expired,expired,pending" ] && ok "a waiting checkout older than a day: replaced the same safe way" || bad "stale age: $(sst)"
+# sent (Stripe has its PaymentIntent): another choice asks Stripe to cancel it first; nothing new starts yet
+O3=$(q "select id from public.billing_outbox where local_id = '$S3' and kind = 'renewal_payment'")
+q "update public.billing_outbox set stripe_id = 'pi_S3', response = '{\"id\":\"pi_S3\",\"livemode\":false}'::jsonb, status = 'sent', attempts = 1 where id = '$O3';
+   select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$O3'" > /dev/null
+ANS=$(srun core yearly key-race-0004 "$(hash 239000)")
+CX=$(q "select id from public.billing_outbox where kind = 'renewal_cancel' and local_id = '$S3'")
+[ "$(jq -r '.status + "|" + .replacing_checkout_id + "|" + (.command_id // "")' <<< "$ANS")" = "replacing|$S3|$CX" ] && [ "$(sst)" = "expired,expired,cancelling" ] \
+  && [ "$(q "select path || '|' || (body ->> 'cancellation_reason') from public.billing_outbox where id = '$CX'")" = "/v1/payment_intents/pi_S3/cancel|abandoned" ] \
+  && ok "sent: the old PaymentIntent's cancel goes through the outbox first, the answer says replacing, nothing new starts" || bad "replacing: $ANS $(sst)"
+[ "$(srun core yearly key-race-0004 "$(hash 239000)" | jq -r '.status')|$(q "select count(*) from public.billing_outbox where kind = 'renewal_cancel' and business_id = '$S'")" = "replacing|1" ] \
+  && ok "asked again while Stripe cancels: still replacing, one cancel" || bad "second replacing"
+# Stripe confirms the cancel: only now is it expired, and the new choice starts
+q "update public.billing_outbox set status = 'sent', stripe_id = 'pi_S3', response = '{\"id\":\"pi_S3\",\"status\":\"canceled\"}'::jsonb where id = '$CX';
+   select public.zella_stripe_after_renewal_cancel(b) from public.billing_outbox b where b.id = '$CX'" > /dev/null
+S4=$(srun core yearly key-race-0004 "$(hash 239000)" | jq -r '.checkout_id // empty')
+[ -n "$S4" ] && [ "$(sst)" = "expired,expired,expired,pending" ] && ok "Stripe confirmed the cancel: the old one expired, the new choice starts" || bad "after cancel: $(sst)"
+# sent again, then another choice; Stripe refuses the cancel because the payment already went through
+O4=$(q "select id from public.billing_outbox where local_id = '$S4' and kind = 'renewal_payment'")
+q "update public.billing_outbox set stripe_id = 'pi_S4', response = '{\"id\":\"pi_S4\",\"livemode\":false}'::jsonb, status = 'sent', attempts = 1 where id = '$O4';
+   select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$O4'" > /dev/null
+[ "$(srun core monthly key-race-0005 "$HS" | jq -r '.status')" = replacing ] || bad "S4 replacing"
+CX4=$(q "select id from public.billing_outbox where kind = 'renewal_cancel' and local_id = '$S4'")
+q "update public.billing_outbox set response = '{\"type\":\"invalid_request_error\",\"code\":\"payment_intent_unexpected_state\"}'::jsonb where id = '$CX4';
+   select public.zella_stripe_failed_renewal_cancel(b) from public.billing_outbox b where b.id = '$CX4'" > /dev/null
+[ "$(q "select status from public.renewal_checkouts where id = '$S4'")" = pending ] && ok "Stripe refused the cancel (already paid): the checkout waits again, never expired" || bad "refused cancel: $(sst)"
+EVS=$(q "insert into public.billing_events (provider, external_event_id, type, data, status, event_created_at) values ('stripe', 'evt_S4', 'payment_intent.succeeded', '{}'::jsonb, 'received', now()) returning id" | head -1)
+q "select public.zella_stripe_on_payment_intent_succeeded(e, jsonb_build_object('id', 'pi_S4', 'status', 'succeeded', 'amount', 239000, 'currency', 'usd', 'customer', 'cus_renew10',
+     'metadata', jsonb_build_object('renewal_checkout_id', '$S4'))) from public.billing_events e where e.id = '$EVS'" > /dev/null
+[ "$(sst)" = "expired,expired,expired,paid" ] && ok "its payment then applies: paid, never expired" || bad "S4 paid: $(sst)"
 # the outbox's after step links the PaymentIntent (as Stripe's answer would)
 OB=$(q "select id from public.billing_outbox where local_id = '$CK'")
 q "update public.billing_outbox set stripe_id = 'pi_renewR1', response = '{\"id\":\"pi_renewR1\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$OB';
@@ -185,7 +211,7 @@ END0=$(q "select current_period_end from public.subscriptions where business_id 
 [ "$(q "select status from public.renewal_checkouts where id = '$CK'")|$(q "select current_period_end = (select period_end from public.renewal_checkouts where id = '$CK') from public.subscriptions where business_id = '$R'")" = "paid|t" ] && ok "paid: the subscription runs to the end of the period paid for" || bad "period not moved"
 [ "$(q "select count(*) from public.payments where external_payment_id = 'pi_renewR1'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_credit' and local_id = '$CK' and body ->> 'amount' = '-49900' and path = '/v1/customers/cus_renew1/balance_transactions'")" = "1|1" ] && ok "the payment and ONE customer credit recorded (the renewal invoice is settled from it, never charged again)" || bad "payment or credit"
 E2=$(ev evt_r1b | head -1)
-[ "$(pay "$E2" pi_renewR1 49900 cus_renew1 "$CK")" = applied ] && [ "$(q "select count(*) from public.payments where external_payment_id = 'pi_renewR1'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_credit'")" = "1|1" ] && ok "the same payment again changes nothing" || bad "not idempotent"
+[ "$(pay "$E2" pi_renewR1 49900 cus_renew1 "$CK")" = applied ] && [ "$(q "select count(*) from public.payments where external_payment_id = 'pi_renewR1'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_credit' and local_id = '$CK'")" = "1|1" ] && ok "the same payment again changes nothing" || bad "not idempotent"
 [ "$(as "$O" "select public.zella_owner_renewal_checkout('$R') ->> 'open'")" = false ] && ok "paid: the checkout closes until the next window" || bad "still open"
 # CodeAnt on #894: a payment missing its status, currency or amount is a BINDING error (fails closed), never applied
 for drop in status currency amount; do

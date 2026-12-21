@@ -100,6 +100,7 @@ const WORDS: Record<string, string> = {
   ADDON_INCLUDED: "That add on is already included in this plan. You weren't charged.",
   ADDON_ACTIVE: "You already have that add on for this period. You weren't charged.",
   CHECKOUT_WAITING: "A renewal payment is already in progress. Wait a moment, then reload this page.",
+  CHECKOUT_REPLACING: "Your earlier renewal payment is being cancelled with the payment provider. Try again in a moment. You weren't charged twice.",
   NOT_OFFERED: "That plan can't be renewed here. Contact Zella Voice. You weren't charged.",
 };
 // per person, per minute (§9): starting a payment or a change, and the confirming polls
@@ -631,8 +632,18 @@ export async function handle(req: Request): Promise<Response> {
       if (!Array.isArray(addons) || addons.length > 30 || !addons.every((a) => typeof a === "string" && ADDON_CODE.test(a)) || new Set(addons).size !== addons.length) {
         return refuse("INVALID_INPUT");
       }
-      const started = await asOwner(url, anon, jwt, "zella_owner_renewal_checkout_start", { p_business_id: business, p_tier: tier, p_interval: interval,
+      const startOnce = async () => await asOwner(url, anon, jwt, "zella_owner_renewal_checkout_start", { p_business_id: business, p_tier: tier, p_interval: interval,
         p_addons: (addons as string[]).map((code) => ({ code })), p_idempotency_key: key, p_consent_hash: String(body.consent_hash) }) as Record<string, any>;
+      let started = await startOnce();
+      // a waiting checkout of another choice, or a stale one, whose PaymentIntent Stripe has: the database queued that
+      // PaymentIntent's cancel; it is sent now and the start asked once more. Only Stripe's confirmed cancel lets the new
+      // choice start; a cancel Stripe refuses (the payment went through) keeps the old one, which then applies as paid
+      if (started?.status === "replacing") {
+        const cancel = String(started.command_id ?? "");
+        if (UUID.test(cancel)) await sendOutboxNow(rpc, stripe, cancel);
+        started = await startOnce();
+        if (started?.status === "replacing") return refuse("CHECKOUT_REPLACING", 409);
+      }
       // the words again, from the figures the database answered: automatic payment is off, so nothing recurs
       if (!(await consentMatches(String(body.consent_hash), { kind: "plan", todayMinor: started?.amount_minor, autopay: false }))) return refuse("CONSENT_MISMATCH", 409);
       const publishable = await browserKey();   // after the owner check
