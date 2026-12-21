@@ -327,6 +327,7 @@ Not found (no record anywhere).
 | [D-335](#d-335) | 21 Dec 2026 | Decided (built, not applied) | Cartesia voices only, never ElevenLabs; Katie is the default voice; voice cards get preview lines and Write your own | `sql/zella_cartesia_only_voices.sql`, `voice-sample` |
 | [D-336](#d-336) | 21 Dec 2026 | Decided (designed, not built) | On approval, one provisioning job connects everything on its own: Stripe, Telnyx, Vapi, n8n, Resend, then the go-live checks; each step behind its live switch |
 | [D-337](#d-337) | 21 Dec 2026 | Decided (mock-ups updated, not built) | Self sign-up: two-step sign-in is optional for owners (replaces D-334's "required"); a Zella Voice admin chooses the AI model for each business when approving its sign-up |
+| [D-340](#d-340) | 21 Dec 2026 | Decided (designed, not built) | Self sign-up redesign: a quick Teach Ava before payment (the seven cards move to the checklist); a card hold captured only at approval instead of charge and refund, released on decline or after 6 days without a decision (the owner told, can pay again); clean sign-ups approved automatically | ARCHITECTURE §10.21.15, PAYMENTS_ARCHITECTURE §16.5 and §16.8, PRODUCT §8.10; replaces D-323's refund on decline |
 
 ## Each decision
 
@@ -2421,6 +2422,34 @@ ARCHITECTURE §10.21.6. (D-335 is left for the Cartesia only voices change being
    with the platform default preselected; the confirm dialog repeats it, and provisioning creates the receptionist with
    it. Built in step 5 (admin approval) and step 6 (provisioning). The owner approved the provisioning mock-ups
    otherwise.
+
+### D-340
+
+**Self sign-up redesign: a shorter path, a card hold, automatic approval of clean sign-ups (owner, 21 Dec 2026,
+relayed by the builder session; "go ahead with these suggestion", "Auto-approve clean ones", "Release and tell
+them").**
+1. **Shorter path before payment.** Before paying: account, consent, business, a quick Teach Ava (the website read when
+   that is on, and the top 3 questions callers ask with answers), voice, plan, review, payment. After payment, on the
+   checklist: the seven Teach Ava cards beside ID, phone, notifications and the test call. Submit needs all seven
+   cards confirmed.
+2. **A card hold, not charge and refund** (replaces D-323's full refund on decline). Payment authorizes the plan's
+   first period, the setup fee and add-ons and charges nothing. The hold is captured when the application is approved,
+   by a person or automatically. A decline releases it. With no decision 6 days after the hold, it is released and the
+   owner is told in the app (and by email when `email_live` is on) that Zella Voice couldn't review in time and they
+   can pay again; the Zella Voice owners are alerted at day 5. Stripe pattern (from Stripe's documentation through the
+   connector): a Checkout Session in payment mode with `capture_method: manual` and `setup_future_usage: off_session`,
+   then at approval the capture and a subscription with the saved card, its first renewal one period later and no
+   invoice now. Stripe can't hold a subscription's first invoice. The D-329 agreement and its words are unchanged.
+   Needs two webhook events on the live destination, added by the owner: `payment_intent.amount_capturable_updated`
+   and `payment_intent.canceled`.
+3. **Clean sign-ups are approved automatically.** No risk flags, an industry open to self sign-up (not regulated), the
+   ID uploaded, a valid hold and Radar's risk normal with a US card: approved at Submit with the platform default AI
+   model, the hold captured and provisioning started. A person checks the ID afterwards and can pause the business
+   (`zella_suspend_business`). Anything flagged waits for a person. The audit records the automatic decision and the
+   admin review shows "Approved automatically". Behind a new switch, `signup_auto_approve_live`, off by default
+   (`NN-3`). Open for the owner: whether a free email domain alone (gmail.com) should block it (designed: it doesn't).
+
+Design: ARCHITECTURE §10.21.15.
 
 ## Needs a number or conflicts
 

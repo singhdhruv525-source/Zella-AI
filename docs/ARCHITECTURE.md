@@ -1700,9 +1700,12 @@ flowchart LR
 
 1. **Nothing reaches a real caller until a Zella Voice owner approves.** A self sign-up business is a draft: no
    phone number is bought, no assistant answers, no text or email goes to its customers until approval (D-320).
-2. **Pay before setup work that costs money; refund in full on decline.** Payment comes before ID, the number and the
-   test call. A decline refunds everything, setup fee included, and says why (D-323).
-3. **No trial.** First payment is the plan plus setup fee (D-79). The `trial_with_card` path is closed for self
+2. **Hold the card before setup work that costs money; charge only on approval (D-340, replacing D-323's charge and
+   refund).** The card is authorized (a hold, nothing charged) before the setup checklist, the number and the test call.
+   The hold is captured only when the application is approved, by a person or automatically. A decline, or no review
+   within 6 days, releases the hold: nothing was charged, so nothing is refunded and no Stripe fee is lost.
+3. **No trial.** The first payment is the plan's first period plus the setup fee and add-ons (D-79), held at Payment
+   and captured at approval. The `trial_with_card` path is closed for self
    sign-up.
 4. **Save as you go, resume anywhere.** Every step saves on the server. Closing the tab and signing in again lands on
    the same step with everything kept.
@@ -1733,13 +1736,13 @@ flowchart LR
 | 2 | Account | Continue with Google, Apple, or email code; an email that already has an account is told so at once (D-333) | Supabase Auth user; the application (`zella_signup_start`) | Verified email (the code or the provider proves it) |
 | 3 | How Ava handles your calls (consent) | Agrees to Terms, Privacy and how calls are handled; product emails optional | Version and sha256 of each text (`zella_signup_consent`) | The three required ones |
 | 4 | Business ("First, the basics") | Name, industry (a dropdown, A to Z), address, website | Draft business, `origin = 'self_signup'`, inactive; no membership yet (`zella_signup_business_save`) | Industry open to self sign-up (BIZ-8) |
-| 5 | Teach Ava ("Show Ava the ropes") | Ava reads the website; the owner checks seven cards and tries a short chat | Each card with its hash (`zella_signup_teach_save`) | All seven confirmed, at least one service |
+| 5 | Teach Ava, quick ("Show Ava the ropes") | Ava reads the website when that is on; the owner writes the top 3 questions callers ask, with answers (D-340) | The three answers, into the "what callers ask" card (`zella_signup_teach_save`, section `top_questions`) | Three questions, each with an answer |
 | 6 | Give Ava a voice | Picks a voice in the carousel and its languages | Approved voice and languages (`zella_signup_voice_save`) | An approved voice |
 | 7 | Plan ("Choose how much Ava does") | Core, Nova or Apex, monthly or yearly, add-on switches; Enterprise is "Contact Zella Voice" | Plan, interval, add-ons, price list version (`zella_signup_plan_choose`) | A valid choice |
 | 8 | Review ("One last look") | Checks everything, edits any section | The sections' hashes (`zella_signup_review_confirm`) | Every section current |
-| 9 | Payment ("Pay and start setup") | Pays plan + setup fee in Stripe's form; automatic payment on by default | Stripe customer, subscription, consent | Payment confirmed by Stripe's webhook |
-| 10 | Checklist ("Almost there") | ID check, phone number, notifications, one test call (recommended), then Submit | Each item's status | ID, phone and notifications done |
-| 11 | Waiting, then Welcome | "This usually takes about 10 minutes"; on approval "Ava is live. Your phone is in good hands." | Decision and go-live | Approval |
+| 9 | Payment ("Hold and start setup") | Authorizes plan + setup fee + add-ons in Stripe's form: a hold, nothing charged yet (D-340); automatic payment on by default | Stripe customer, the held PaymentIntent, consent | The hold confirmed by Stripe's webhook (`held`) |
+| 10 | Checklist ("Almost there") | The full Teach Ava cards (services and prices, hours, service area, common questions, emergencies, transfers, never-say), ID check, phone number, notifications, one test call (recommended), then Submit, within 6 days of the hold | Each card and item's status | All seven cards confirmed (at least one service), ID, phone and notifications done |
+| 11 | Waiting, then Welcome | "This usually takes about 10 minutes"; a clean sign-up is approved automatically (D-340); on approval the hold is charged and "Ava is live. Your phone is in good hands." | Decision, the capture, go-live | Approval and the capture confirmed by Stripe |
 
 ##### 10.21.2.1 Step details
 
@@ -1796,14 +1799,19 @@ texts are drafts awaiting counsel: the switch stays off until they are approved.
   approval, so the applicant has no CRM access to it.
 - Duplicates never block and never show to the applicant: see §10.21.7.
 
-**5. Teach Ava ("Show Ava the ropes"; owner, 21 Dec 2026, D-333).** How Zella Voice learns the business so the
-receptionist (Vapi, the voice provider) answers well.
+**5. Teach Ava, quick ("Show Ava the ropes"; owner, 21 Dec 2026, D-333; made shorter by D-340).** How Zella Voice
+learns the business so the receptionist (Vapi, the voice provider) answers well. Before payment only the light part
+runs, so the path to payment stays short; the seven cards move to the checklist (step 10).
 - Import from the website ("Reading examplepipepros.com… Found your services. Found your hours.") through
-  `website-fetch` (`website_crawl_live`, off today; while off the owner types instead).
-- Seven cards, each editable and confirmed with "That's right": what you do and what it costs, when you're open,
-  where you work, what callers ask, when it's an emergency (and what Ava does), who Ava passes calls to, things Ava
-  never says. Saved per card with its hash; the step is done when all seven are confirmed and there is at least one
-  service.
+  `website-fetch` (`website_crawl_live`, off today; while off the owner types instead). What it finds is kept as
+  draft cards for the checklist.
+- "The top 3 questions callers ask you", each with its answer (prefilled from the website when it was read). Saved as
+  the `top_questions` section with its hash; they seed the "what callers ask" card. The step is done when three
+  questions each have an answer.
+- After payment, on the checklist: the seven cards, each editable and confirmed with "That's right": what you do and
+  what it costs, when you're open, where you work, what callers ask (starting from the three answers), when it's an
+  emergency (and what Ava does), who Ava passes calls to, things Ava never says. Saved per card with its hash; Submit
+  needs all seven confirmed and at least one service.
 - "Try it": a short chat where the owner asks Ava what a caller would; she answers only from the cards.
 - If the website can't be read: "We couldn't read your website, but no problem. Tell Ava in your own words below."
 
@@ -1823,7 +1831,16 @@ receptionist (Vapi, the voice provider) answers well.
 Total today = plan + setup fee + add-ons, from the server. An edit after the review never moves the step back; it
 marks the review stale, and payment needs a fresh review.
 
-**9. Payment ("Pay and start setup").**
+**9. Payment ("Hold and start setup").**
+- **Redesigned by D-340 (owner, 21 Dec 2026; designed, not built): a card hold, charged only at approval.** The
+  session below changes from subscription mode to payment mode with `capture_method: manual`, and the subscription is
+  made at approval; everything else on this page (the total first, the agreement at Pay, `PRICE_CHANGED`, the layout)
+  stays. Stripe can't hold a subscription's first invoice, so the hold is a one-time payment and the subscription
+  follows it. On the page, Pay reads "Authorize $892.00" and one plain line under the total says "Your card is held,
+  not charged. We charge it only when your business is approved. If it isn't approved, or we can't review it within 6
+  days, the hold is released and you pay nothing." (it replaces the refund promise line; the D-329 agreement words are
+  unchanged). Cards, Apple Pay and Google Pay only (a bank account can't be held). The full design is §10.21.15; the
+  bullets below describe what is built today.
 - **Built, not applied** (`sql/zella_signup_checkout.sql`, billing-api `signup_checkout_start` and
   `signup_checkout_return`, `web/src/signup/SignupPay.jsx`; 21 Dec 2026). The Stripe path, chosen from Stripe's own
   documentation (read through the Stripe connector): a Checkout Session in subscription mode with the setup fee as a one
@@ -1849,8 +1866,9 @@ marks the review stale, and payment needs a fresh review.
   unticks "I agree" and opens a new form for the new price), then the consent record for this checkout (the words, the
   amount today, the renewal, the add-ons). A refusal stops the payment before anything reaches Stripe. A wallet's sheet
   opens only once "I agree" is ticked.
-- **Never paid without it:** when Stripe's first invoice marks a sign-up checkout paid and no agreement is recorded for
-  that checkout, the database holds it (`signup_checkouts.held_at`, reason `no_agreement`): the application stays
+- **Never paid without it:** with the hold (D-340) a hold without a recorded agreement is released at once and never
+  captured, so nothing has to be refunded (§10.21.15). Built today, before the hold: when Stripe's first invoice marks a
+  sign-up checkout paid and no agreement is recorded for that checkout, the database holds it (`signup_checkouts.held_at`, reason `no_agreement`): the application stays
   reviewed, never moves to paid or the checklist, the payment shows "needs review" to the applicant ("Please don't pay
   again"), a second checkout is refused (`PAYMENT_HELD`), and Zella Voice's owners get an urgent platform alert
   (`signup_payment_review`) to review it (refund or record it by hand).
@@ -1872,14 +1890,19 @@ marks the review stale, and payment needs a fresh review.
   the name on the card and dots: the number and expiry stay inside Stripe's form and never reach Zella Voice. The last
   4 digits appear after payment, from the server.
 - The identity lock before checkout is removed for this mode (D-321 puts ID after payment).
-- Paid only from Stripe's verified first invoice: `zella_stripe_grant_subscription_create` (now also accepting this
+- With the hold (D-340): **held** only from Stripe's `payment_intent.amount_capturable_updated` for our own
+  PaymentIntent, the held amount equal to the quote; **paid** only from `payment_intent.succeeded` after the capture at
+  approval (§10.21.15). Built today, before the hold: paid only from Stripe's verified first invoice: `zella_stripe_grant_subscription_create` (now also accepting this
   checkout's add-on lines, `plan_addon_price`) marks the checkout paid, and a trigger then moves the application to
   `paid`; `checkout.session.completed` alone is not paid. The page asks billing-api `signup_checkout_return` (which
   applies waiting events) and shows "Paid. Thank you." only when the server says paid. A failed card shows "You
   weren't charged" with the bank's reason in words and Try again; an unknown result says "Please don't pay again".
 - Gated by `payments_live` (on) and the new `self_signup_live`.
 
-**10. Checklist ("Almost there")** (after payment, any order, each saved):
+**10. Checklist ("Almost there")** (after the hold, any order, each saved; a line at the top says "Finish by <date> so
+we can review it while your card is held", the hold's deadline, D-340):
+- **Teach Ava, the full cards (moved here by D-340):** the seven cards of step 5, each confirmed with "That's right",
+  at least one service. Required for Submit. They stay editable after Submit only when changes are asked for.
 - **ID check:** photo of a government ID, uploaded to the private `business-documents` bucket
   (`identity_upload_url` / `_confirm`). Checked by hand on the admin Verification desk. Persona (an automatic ID
   check) later, behind `IDENTITY_WEBHOOK_ENABLED`.
@@ -1890,17 +1913,24 @@ marks the review stale, and payment needs a fresh review.
 - **Notifications:** email address and in-app notices for new calls, bookings and messages; texts to the owner later.
 - **One test call (2 minutes):** the owner calls the receptionist from their own phone. It runs only after payment,
   at most 2 minutes and 3 a day, using a temporary test line or a web call. It needs `setup_test_calls_live`.
-- **Submit for approval:** enabled when ID, phone choice and notifications are done; the test call is recommended,
-  not required (owner, 21 Dec 2026, D-332), and the reviewer sees whether it was made.
+- **Submit for approval:** enabled when the seven Teach Ava cards are confirmed and ID, phone choice and notifications
+  are done; the test call is recommended, not required (owner, 21 Dec 2026, D-332), and the reviewer sees whether it
+  was made. Submit runs the automatic approval check at once (D-340, §10.21.15): a clean sign-up is approved without
+  waiting; anything flagged waits for a person.
 
 **11. Waiting and Welcome.**
 - Waiting screen: "We're reviewing your business. This usually takes about 10 minutes." at any hour (owner, 21 Dec
   2026, D-334; updates D-332). The owner can still edit receptionist settings. To keep that promise, a new sign-up
   alerts the Zella Voice owners at once (in-app and email), and the queue shows how long each sign-up has waited.
 - Ask for changes: the owner sees what to fix, fixes it, and submits again.
-- Approved: the number is bought, the assistant is created, test calls run on the real line, then Welcome with
-  "Finish setting up" cards (texting registration, integrations, common questions) and Open my CRM.
-- Declined: the full refund starts automatically, and the email says why and what happens to the data.
+- Approved (by a person, or automatically for a clean sign-up, D-340): the hold is charged first, then the number is
+  bought, the assistant is created, test calls run on the real line, then Welcome with "Finish setting up" cards
+  (texting registration, integrations, common questions) and Open my CRM.
+- Declined: the hold is released at once ("You weren't charged"), and the email says why and what happens to the
+  data. Nothing is refunded because nothing was charged (D-340, replacing D-323's refund).
+- Not reviewed within 6 days of the hold: the hold is released and the owner is told, in the app and by email when
+  `email_live` is on: "We couldn't review your business in time, so we released the hold on your card. You weren't
+  charged. You can pay again to continue." Pay again places a new hold and keeps everything else (§10.21.15).
 
 
 ##### The journey at a glance
@@ -1912,41 +1942,57 @@ flowchart TD
   ACC --> CON["3 Consent<br/>Terms · Privacy · how calls are handled"]
   CON --> BIZ["4 Business details"]
   BIZ -->|regulated industry| TALK(["Talk to Zella Voice<br/>team creates it"])
-  BIZ --> TEACH["5 Teach Ava<br/>website import · seven cards · Try it"]
+  BIZ --> TEACH["5 Teach Ava, quick<br/>website import · top 3 questions"]
   TEACH --> REC["6 Give Ava a voice<br/>voice carousel · languages"]
   REC --> PLAN["7 Plan<br/>Core · Nova · Apex · add-ons"]
   PLAN -->|Enterprise or Custom| TALK
   PLAN --> REV["8 Review<br/>confirm each section"]
-  REV --> PAY["9 Payment<br/>Stripe form · Apple Pay · Google Pay<br/>no trial · automatic payment on"]
+  REV --> PAY["9 Payment: a card hold<br/>Stripe form · Apple Pay · Google Pay<br/>nothing charged yet · automatic payment on"]
   PAY -->|card declined| PAY
-  PAY --> CL["10 Checklist<br/>ID · phone · notifications<br/>test call recommended"]
+  PAY --> CL["10 Checklist, within 6 days<br/>Teach Ava cards · ID · phone · notifications<br/>test call recommended"]
   CL --> SUB["Submit for approval"]
-  SUB --> WAIT["Waiting<br/>usually about 10 minutes"]
-  WAIT -->|approved| LIVE["11 Welcome<br/>Open my CRM"]
+  SUB --> AUTO{"Clean sign-up?<br/>no flags · open industry<br/>ID uploaded · hold valid"}
+  AUTO -->|yes| CAP["Approved automatically<br/>hold charged"]
+  AUTO -->|no| WAIT["Waiting for a person<br/>usually about 10 minutes"]
+  WAIT -->|approved| CAP
+  CAP --> LIVE["11 Welcome<br/>Open my CRM"]
   WAIT -->|changes requested| FIX["Fix what was asked"] --> SUB
-  WAIT -->|declined| REF(["Full refund<br/>with the reason"])
+  WAIT -->|declined| REL(["Hold released<br/>not charged, with the reason"])
+  CL -.->|6 days, no decision| TO(["Hold released<br/>owner told, can pay again"])
+  WAIT -.->|6 days, no decision| TO
+  TO -.->|pay again| PAY
 ```
 
 #### 10.21.3 Sign-up states
+
+With the card hold and automatic approval (D-340; designed, not built):
 
 ```mermaid
 stateDiagram-v2
   [*] --> started: account created
   started --> consented
   consented --> business_saved
-  business_saved --> teach_saved
+  business_saved --> teach_saved: top 3 questions answered
   teach_saved --> receptionist_saved
   receptionist_saved --> plan_chosen
   plan_chosen --> reviewed
-  reviewed --> paid: Stripe confirms
-  paid --> checklist_done
+  reviewed --> held: Stripe confirms the hold
+  held --> checklist_done: Teach Ava cards, ID, phone, notifications
   checklist_done --> submitted
-  submitted --> approved: owner approves
-  submitted --> changes_requested: owner asks for changes
+  submitted --> approved: clean, approved automatically
+  submitted --> approved: a person approves
+  submitted --> changes_requested: a person asks for changes
   changes_requested --> submitted: owner fixes and resubmits
-  submitted --> declined: owner declines
-  declined --> refunded: full refund settles
-  approved --> live: provisioning and go-live checks pass
+  submitted --> declined: a person declines
+  declined --> hold_released: hold cancelled, nothing charged
+  held --> hold_released: 6 days, or no agreement recorded
+  checklist_done --> hold_released: 6 days
+  submitted --> hold_released: 6 days, nobody decided
+  changes_requested --> hold_released: 6 days
+  hold_released --> held: owner pays again
+  approved --> paid: Stripe confirms the capture
+  approved --> hold_released: capture refused, the hold had lapsed
+  paid --> live: provisioning and go-live checks pass
   started --> abandoned: 30 days, unpaid
   consented --> abandoned
   business_saved --> abandoned
@@ -1954,18 +2000,27 @@ stateDiagram-v2
   receptionist_saved --> abandoned
   plan_chosen --> abandoned
   reviewed --> abandoned
+  hold_released --> abandoned: 30 days, no new hold
   abandoned --> [*]: data removed
-  refunded --> [*]
   live --> [*]
 ```
 
-
 Rules:
-- Only the server moves the state, and only forward, except `changes_requested -> submitted`.
-- Steps 3 to 8 can be edited until `paid` (an edit never moves the state back; after the review it marks the review
-  stale); after `paid`, those steps are closed here (`STEP_CLOSED`) and the plan changes only through billing.
-- Built in part 1 (`sql/zella_self_signup.sql`): `started` to `reviewed`. The rest come with the later parts.
-- `approved` triggers provisioning (section 6). `live` is set when the go-live checks pass (REQ-LC-14).
+- Only the server moves the state, and only forward, except `changes_requested -> submitted` and
+  `hold_released -> held` (pay again: a new hold; the checklist, cards and answers are kept, and a checklist that was
+  complete returns to `checklist_done` so one Submit sends it again).
+- Steps 3 to 8 can be edited until `held` (an edit never moves the state back; after the review it marks the review
+  stale); after `held`, those steps are closed here (`STEP_CLOSED`) and the plan changes only through billing (or by
+  paying again after a release, which reopens Review). The Teach Ava cards stay editable on the checklist until Submit,
+  and again while changes are asked for.
+- `approved` starts provisioning (§10.21.6), whose first step is the capture; `paid` is set only from Stripe's
+  `payment_intent.succeeded` for our held PaymentIntent. No outside action that costs money runs before `paid`.
+- `declined` ends at `hold_released` when Stripe confirms the cancel (`payment_intent.canceled`); `refunded` is no
+  longer reached by a sign-up (it stays for a business already charged, through the normal refund path, §6.7).
+- Built in part 1 (`sql/zella_self_signup.sql`): `started` to `reviewed`. Built today on main and the branches (before
+  D-340): `paid` (first invoice), `checklist_done`, `submitted`, `approved`, `changes_requested`, `declined`,
+  `refunded`. `held` and `hold_released` come with the hold (§10.21.15).
+- `live` is set when the go-live checks pass (REQ-LC-14).
 
 
 #### 10.21.4 Data (new and reused)
@@ -2064,11 +2119,15 @@ writes an audit row (`signup.<step>`).
 | `zella_signup_checkout_status()` via billing-api `signup_checkout_return` | applicant | Their payment: not started, open, processing or paid (paid only from the first invoice's binding). **Built** |
 | `zella_signup_number_reserve(area_code)` | applicant, after paid | Reserves a number, buys nothing |
 | `zella_signup_test_call_request()` | applicant, after paid | One 2-minute test, capped |
-| `zella_signup_submit()` | applicant | Checks the checklist, moves to `submitted`, notifies admins |
-| `zella_admin_signup_list(filter, after)` | admin `businesses.view` | The New sign-ups queue, keyset pages, strong matches first |
-| `zella_admin_signup_decide(business_id, decision, reason, changes)` | admin, aal2 | Approve, ask for changes, or decline |
-| `zella_signup_on_declined` | server | Starts the full refund (plan + setup fee) through `billing_refunds` |
-| `zella_signup_abandon_sweep` | cron | Marks unpaid drafts abandoned after 30 days and removes their data per retention |
+| `zella_signup_submit()` | applicant | Checks the checklist (with D-340: the seven Teach Ava cards too, and a hold still valid), moves to `submitted`, runs `zella_signup_auto_decide`, notifies admins when it waits |
+| `zella_admin_signup_list(filter, after)` | admin `businesses.view` | The New sign-ups queue, keyset pages, strong matches first; with D-340 also the hold's deadline ("Hold ends in 30 hours") and "Approved automatically" |
+| `zella_admin_signup_decide(business_id, decision, reason, changes)` | admin, aal2 | Approve, ask for changes, or decline. With D-340: approve queues the capture (provisioning step 1); decline queues the release, no refund |
+| `zella_signup_on_declined` | server | Before D-340: starts the full refund through `billing_refunds`. With D-340: replaced by `zella_signup_hold_release(application, reason)` |
+| `zella_signup_hold_recorded(payment_intent)` (D-340) | server, from `payment_intent.amount_capturable_updated` | Our own PaymentIntent (metadata and stored id), `requires_capture`, amount equal to the quote, agreement recorded: the application moves to `held` with `hold_expires_at` (Stripe's `capture_before`) and `hold_deadline` (the earlier of 6 days and `capture_before` minus 12 hours). No agreement: the release is queued at once |
+| `zella_signup_auto_decide(application)` (D-340) | server, inside submit | The automatic approval rules (§10.21.15); approves with the platform default AI model and an audit row `signup.auto_approved`, or leaves it waiting with the reasons for the reviewer |
+| `zella_signup_hold_release(application, reason)` (D-340) | server | Queues the PaymentIntent cancel in the outbox (`decline`, `review_timeout`, `no_agreement`), idempotent; `hold_released` only when Stripe confirms (`payment_intent.canceled`) |
+| `zella_signup_hold_sweep()` (D-340) | cron, every 15 minutes | The hold timeout job: alerts the owners at day 5, reminds the applicant to finish the checklist, releases at the deadline (§10.21.15) |
+| `zella_signup_abandon_sweep` | cron | Marks unpaid drafts abandoned after 30 days and removes their data per retention (with D-340: also a released hold with no new hold for 30 days) |
 
 ##### Sequences
 
@@ -2102,16 +2161,16 @@ sequenceDiagram
   W->>D: zella_signup_checkout_preview: the total on arrival (read only)
   W->>B: signup_checkout_start (key, the total shown), on arrival
   B->>D: zella_signup_checkout_start: own reviewed application, server price (PRICE_CHANGED if it moved), no agreement yet
-  B->>S: customer, product, prices, add-on prices, Checkout Session (subscription, setup fee, no trial)
+  B->>S: customer, product, prices, add-on prices, Checkout Session (with D-340: payment mode, manual capture, card saved for renewals)
   B-->>W: client secret (after checking the session is ours and the amount is ours)
   O->>W: card or wallet in Stripe's own frames (never reach Zella Voice), ticks I agree, presses Pay
   W->>B: signup_checkout_agree (sha256 of the words, the total shown)
   B->>D: zella_signup_checkout_agree: words, price again (PRICE_CHANGED), consent recorded for this checkout
   W->>S: confirm (only after the agreement is recorded)
-  S-->>B: webhooks: session completed, then invoice paid
-  B->>D: first invoice bound, checkout paid, application paid (held for review if no agreement was recorded)
+  S-->>B: webhooks: session completed, then the hold (amount capturable)
+  B->>D: hold recorded, application held (released at once if no agreement was recorded)
   W->>B: signup_checkout_return
-  B-->>W: paid, show the checklist
+  B-->>W: held, show the checklist
 ```
 
 **Submit, review and approve**
@@ -2128,15 +2187,19 @@ sequenceDiagram
   W->>D: zella_signup_submit
   D->>N: alert the Zella Voice owners now
   N-->>Z: New sign-up to review
-  Z->>D: zella_admin_signup_decide approve (authenticator code)
+  alt clean sign-up (D-340)
+    D->>D: zella_signup_auto_decide approves, platform default AI model, audited
+  else flagged
+    Z->>D: zella_admin_signup_decide approve (authenticator code)
+  end
   D->>P: start provisioning
-  P->>P: buy number, create receptionist, link, go-live checks
+  P->>P: capture the hold, make the subscription, then buy number, create receptionist, link, go-live checks
   P->>D: business live
   D->>N: Approved email
   N-->>O: You're live
 ```
 
-**Decline and full refund**
+**Decline and release (D-340, replacing the full refund)**
 
 ```mermaid
 sequenceDiagram
@@ -2144,16 +2207,16 @@ sequenceDiagram
   participant D as Database
   participant B as billing-api
   participant S as Stripe
-  participant N as Email
+  participant N as Notices and email
   actor O as Owner
   Z->>D: decline with a reason
-  D->>D: state declined, refund row (plan + setup fee)
-  D->>B: refund command
-  B->>S: refund the payment
-  S-->>B: refund succeeded
-  B->>D: state refunded
-  D->>N: Declined email with the reason
-  N-->>O: refund started, what happens to your data
+  D->>D: state declined, release command in the outbox
+  D->>B: cancel the held PaymentIntent
+  B->>S: cancel (nothing was captured)
+  S-->>B: payment_intent.canceled
+  B->>D: state hold_released
+  D->>N: Declined notice and email with the reason
+  N-->>O: you weren't charged, what happens to your data
 ```
 
 Edge functions: `billing-api` (new mode), `owner-onboarding` (ID upload, reused), `owner-provision-business` (called
@@ -2191,7 +2254,7 @@ Create Business already uses; only the joining is new.
 
 | # | Step | Provider | What it does | Live switch | Exists today / to build |
 |---|---|---|---|---|---|
-| 1 | Payment confirmed | Stripe, the payment service | The subscription from the sign-up payment is active; automatic payment on with the owner's consent recorded (D-329) | `payments_live` (on) | Checkout and webhook exist and are applied (`sql/zella_stripe_checkout.sql`, `billing-api`, `billing-webhook`); the consent version (D-329) is built in the renewal pull requests. To build: the `self_signup` checkout mode (build order step 3) |
+| 1 | Payment confirmed | Stripe, the payment service | With D-340: captures the held PaymentIntent (idempotency key per application), waits for `payment_intent.succeeded`, then creates the subscription with the saved card, its first renewal one period after the capture and no invoice now (§10.21.15); automatic payment on with the owner's consent recorded (D-329). Every later step waits for this one | `payments_live` (on) | Checkout and webhook exist and are applied (`sql/zella_stripe_checkout.sql`, `billing-api`, `billing-webhook`); the consent version (D-329) is built in the renewal pull requests. To build: the `self_signup` checkout mode (build order step 3) |
 | 2 | Draft becomes real | Zella Voice | The approved draft (business, Teach Ava cards, voice, plan) is copied into the real business, knowledge, hours, services and voice tables; the owner's membership is made; consents are copied to `legal_acceptances` | none (internal) | To build. Reuses the save functions the admin setup uses (`owner-provision-business/setup_saves.ts`) |
 | 3 | Phone number | Telnyx, the phone carrier | Buys the number reserved at sign-up, or, for "Keep my number", buys the Zella Voice number the owner forwards to (D-320); assigns it to the business | `number_orders_enabled` (off) | Number orders exist and are applied (`sql/zella_number_orders.sql`, `zella_number_order_assign`, `owner-provision-business/providers.ts`). To build: the order is placed by the approval itself (the sign-up approval is the owner approval D-320 asks for), not by a second request |
 | 4 | Texting profile | Telnyx | Creates the business's own messaging profile (D-293) and links the number | `number_orders_enabled` to create; sending texts waits for `sms_live` (off) | Exists and is applied (`sql/zella_messaging_profiles.sql`, `messaging_profile_create` in `providers.ts`). To build: call it from the job |
@@ -2206,7 +2269,7 @@ Create Business already uses; only the joining is new.
 ```mermaid
 flowchart TD
   AP["Approved by a Zella Voice owner"] --> J["One provisioning job<br/>zella_signup_provision"]
-  J --> S1["1 Payment confirmed<br/>Stripe, the payment service"]
+  J --> S1["1 Payment confirmed<br/>capture the hold, then the subscription<br/>Stripe, the payment service"]
   S1 --> S2["2 Draft becomes the real business"]
   S2 --> S3["3 Phone number<br/>Telnyx, the phone carrier"]
   S3 --> S4["4 Texting profile and<br/>5 registration started"]
@@ -2311,12 +2374,17 @@ for the first and then flags both. Owners and staff of other businesses are flag
 | When | To | Via |
 |---|---|---|
 | Code to sign in: "Here is your Zella Voice code: 123456. It works for 10 minutes. If you didn't try to sign in, you can ignore this email. Your account is safe." (the Supabase Auth email template, set by the owner) | Applicant | Supabase Auth email (Resend, the email service) |
-| Payment received | Applicant | `platform-emails` (`email_live`) |
+| Card held, nothing charged yet (D-340) | Applicant | In-app + `platform-emails` (`email_live`) |
+| Finish your checklist: the hold ends on <date> (day 4 after the hold, only if not submitted, D-340) | Applicant | In-app + `platform-emails` |
+| A held sign-up is still waiting: the hold ends in 24 hours (day 5, D-340) | Zella Voice owners | Urgent in-app alert + email |
+| Approved automatically (D-340) | Zella Voice owners | In-app notice: check the ID now |
+| Payment received (the capture, after approval) | Applicant | `platform-emails` (`email_live`) |
+| We couldn't review in time; the hold is released, you weren't charged, you can pay again (D-340) | Applicant | In-app + `platform-emails` |
 | Submitted, we're reviewing | Applicant | `platform-emails` |
 | New sign-up to review | Zella Voice owners | In-app notice + email |
 | Changes requested | Applicant | `platform-emails` |
 | Approved, you're live | Applicant | `platform-emails` |
-| Declined, refund started | Applicant | `platform-emails` |
+| Declined, the hold is released, you weren't charged (D-340) | Applicant | In-app + `platform-emails` |
 | Unfinished sign-up reminder (day 1 and day 3, before payment) | Applicant | `platform-emails` (opt-out link) |
 
 While `email_live` is off, emails are recorded but not sent, and the screens never claim an email was sent.
@@ -2370,6 +2438,7 @@ flowchart LR
 | Switch | Today | Needed for |
 |---|---|---|
 | `self_signup_live` (new) | off | the whole `/signup` flow |
+| `signup_auto_approve_live` (new, D-340) | off | approving clean sign-ups automatically; while off every sign-up waits for a person |
 | `payments_live` | on | payment |
 | `voice_samples_live` | on | voice samples |
 | `website_crawl_live` | off | "Import from your website" |
@@ -2391,12 +2460,12 @@ flowchart LR
 | Receptionist | Admin wizard only | Owner screen, draft settings |
 | Plan | Owner can only accept | Owner choice from the price list |
 | Review | Admin review, owner "Looks right" | Owner review with Edit |
-| Payment | Checkout locked until ID; trial option | `self_signup` mode, no trial, no ID lock |
+| Payment | Checkout locked until ID; trial option | `self_signup` mode, no trial, no ID lock; with D-340 a card hold (payment mode, manual capture) and the subscription made at approval |
 | ID check | Upload and manual desk | Reused, after payment |
 | Phone number | Admin order with approval | Owner reserves; bought at approval |
 | Test call | Admin only, 5 a day | Owner, 2 minutes, after payment |
-| Approval | Missing | Queue, decide functions, admin pages |
-| Refund on decline | Manual refunds | Automatic full refund on decline |
+| Approval | Missing | Queue, decide functions, admin pages; automatic approval of clean sign-ups (D-340) |
+| Refund on decline | Manual refunds | With D-340: no refund; the hold is released on decline and after 6 days without a decision |
 | Welcome | Invite flow finish screen | After approval, "Finish setting up" cards |
 | Abuse prevention | None for sign-up | Captcha, limits, flags |
 
@@ -2427,6 +2496,9 @@ flowchart LR
    its live switch, with its state on the admin review.
 7. **Abuse and emails:** captcha, limits, risk flags, reminders, all emails.
 8. **Docs and rules:** update REQ-LC-03/14/21, REQ-BIL-12/29, BIZ-9 (D-320), PRODUCT §8.10, MEMORY.
+9. **The redesign (D-340), on top of 3 to 6:** the card hold (payment mode, manual capture, the hold events, the
+   release, the capture and subscription at approval), the light Teach Ava before payment and the full cards on the
+   checklist, automatic approval, the hold timeout job. Which file changes where: §10.21.15.
 
 Nothing goes to production without the owner's approval of each deploy and each switch.
 
@@ -2458,6 +2530,232 @@ flowchart LR
    shows which emails are customers; then "Add another business". Staff of another business may sign up their own.
 7. **Still open:** owner sign-in security (an authenticator code optional or required after go-live); the review
    hours and the wording outside them; the final legal texts with counsel.
+8. **The redesign (D-340):** a shorter path before payment (a quick Teach Ava; the full cards on the checklist), a
+   card hold charged only at approval instead of charge and refund, released after 6 days without a decision (the
+   owner is told and can pay again), and automatic approval of clean sign-ups (§10.21.15).
+
+#### 10.21.15 Card hold, automatic approval and the hold timeout (owner, 21 Dec 2026, D-340; designed, not built)
+
+The owner approved three changes on 21 Dec 2026: a shorter path before payment (§10.21.2, steps 5 and 10), a card hold
+charged only at approval instead of charge and refund, and automatic approval of clean sign-ups. Built today on main
+and the branches is the charge and refund design; this section is what replaces it.
+
+##### What Stripe supports (Stripe's documentation, read through the Stripe connector, 21 Dec 2026)
+
+- **A hold** is a PaymentIntent with `capture_method: manual`, set on a Checkout Session through
+  `payment_intent_data.capture_method`. After the customer confirms, the PaymentIntent is `requires_capture` and Stripe
+  sends `payment_intent.amount_capturable_updated`; a capture takes the money, a cancel releases the hold
+  ([Place a hold on a payment method](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)).
+- **How long a hold lasts:** usually 7 days for an online card payment. The charge's
+  `payment_method_details.card.capture_before` is the exact deadline for each payment; an authorization not captured by
+  then is cancelled and the PaymentIntent becomes `canceled`
+  ([Extended authorizations](https://docs.stripe.com/payments/extended-authorization)).
+- **Extended holds (up to 30 days)** need IC+ pricing, cost Visa's extra 0.08% outside travel and rental, and the
+  networks mean them for amounts not known in advance. Not used: our amount is known and 6 days fit inside 7.
+- **Capture before expiry, automatically** (`capture_method: automatic_delayed`) is a private preview and would charge
+  without an approval. Not used.
+- **A subscription's first invoice can't be held:** Stripe doesn't support separate authorization and capture on
+  subscriptions or invoices (Stripe's own guidance, through the connector). So the hold must be a one-time payment, and
+  the subscription is made after it is captured.
+- **Wallets:** Apple Pay and Google Pay are card payments and take a manual capture like a card; Checkout can limit
+  manual capture to cards (`payment_method_options.card.capture_method`,
+  [changelog 2025-09-30](https://docs.stripe.com/changelog/clover/2025-09-30/checkout-capture-method-per-payment-method)).
+  The only wallet case Stripe lists as failing is eftpos Apple Pay in Australia; Zella Voice charges in USD in the
+  United States. US bank account (ACH) can't be held, so the sign-up form offers cards, Apple Pay and Google Pay only.
+- **A subscription that starts paid:** with `billing_cycle_anchor` one period ahead and `proration_behavior: none`,
+  Stripe makes no invoice until that date ([Set the subscription billing renewal date](https://docs.stripe.com/billing/subscriptions/billing-cycle)).
+
+##### The options weighed
+
+| Option | What it is | Verdict |
+|---|---|---|
+| A. Checkout in setup mode, charge at approval | Saves the card, holds nothing | Rejected: no funds are checked, and a card can fail at approval after the setup work |
+| **B. Checkout in payment mode with a hold, then the subscription at approval** | One PaymentIntent for the first period + setup fee + add-ons, `capture_method: manual`, the card saved for renewals; at approval, capture, then a subscription whose first renewal is one period later | **Chosen** |
+| C. Hold the subscription's first invoice | `payment_settings` or the invoice's PaymentIntent with manual capture | Not possible: Stripe doesn't hold subscription or invoice payments |
+| D. A subscription on trial until approval, plus a separate hold | Two objects for one payment | Rejected: a trial is not allowed (D-79), it sends trial emails, and two objects describe one payment |
+
+Why B: "paid only when Stripe confirms" stays (held only from `payment_intent.amount_capturable_updated`, paid only
+from `payment_intent.succeeded`, both for our own stored PaymentIntent); the D-329 agreement is recorded at Pay exactly
+as today and its words are unchanged (they cover the saved card on each renewal date); and the chain is reused: the
+outbox and its idempotency keys, billing-api's session and return actions, billing-webhook, the customer and the
+recurring prices (made for the subscription), the renewal path from the first `subscription_cycle` invoice on.
+
+##### The Stripe objects, step by step
+
+| When | Call (through the billing outbox, each with an idempotency key) | What it carries |
+|---|---|---|
+| Payment opens | `POST /v1/customers`, the product, the recurring plan and add-on prices (as today) | The recurring prices wait for the subscription at approval |
+| Payment opens | `POST /v1/checkout/sessions` | `mode: payment`, `ui_mode: custom` (as today), `customer`, `return_url`; one-time `line_items` through `price_data` on our product: "<plan>, first month" (or year), "Setup fee", each add-on's first period; `payment_method_types: [card]`; `payment_intent_data`: `capture_method: manual`, `setup_future_usage: off_session`, `metadata` (business, checkout, application), a plain `description`; the session's `metadata` as today |
+| Owner presses Authorize | Stripe's confirm in our page, after `signup_checkout_agree` (as today) | The card or wallet in Stripe's frames |
+| The hold | Events `checkout.session.completed` and `payment_intent.amount_capturable_updated` | We read the PaymentIntent with `expand[]=latest_charge`: `status requires_capture`, `amount_capturable` equal to the quote, our customer and metadata, `capture_before`, Radar's `outcome.risk_level`, the card's country |
+| Approval | `POST /v1/payment_intents/{id}/capture` (key `signup-capture:<application>`) | The full held amount; event `payment_intent.succeeded` |
+| After the capture | `POST /v1/subscriptions` (key `signup-subscription:<application>`) | `customer`; `items`: the plan's and each add-on's recurring price; `default_payment_method`: the PaymentIntent's card; `billing_cycle_anchor`: the capture time plus one interval (stored); `proration_behavior: none`; `metadata` (business, checkout, `first_period_payment_intent`). Event `customer.subscription.created` |
+| Decline, timeout, no agreement | `POST /v1/payment_intents/{id}/cancel` (key `signup-release:<application>`, `cancellation_reason: abandoned`) | Event `payment_intent.canceled`; Stripe's own expiry sends the same event |
+
+**How the first period is reconciled.** Stripe has no invoice for the first period: the captured PaymentIntent pays it.
+A new binding, `zella_stripe_grant_signup_capture`, runs on `payment_intent.succeeded` for our stored PaymentIntent and
+checks the amount received equals the quote (plan + setup fee + add-ons) in USD and the customer is ours. It then marks
+the checkout paid, records the first period from the capture time to the anchor with the plan's allowances and the
+add-ons (what the `subscription_create` invoice grants today), and keeps our own invoice record for it, linked to the
+PaymentIntent and its charge (the receipt is Stripe's charge receipt). `customer.subscription.created` links the new
+subscription to that period through `first_period_payment_intent`; a subscription status alone grants nothing, and an
+event that arrives before its parent is kept and applied later (the existing rule). The first Stripe invoice is the
+first renewal at the anchor (`billing_reason: subscription_cycle`), handled by the normal renewal path (§6.3). The
+setup fee is only in the captured amount. Any amount that doesn't match is held for a person with an alert, never
+granted.
+
+##### The hold, in order
+
+```mermaid
+sequenceDiagram
+  actor O as Owner
+  participant W as Web app
+  participant B as billing-api
+  participant D as Database
+  participant S as Stripe
+  participant K as billing-webhook
+  W->>B: signup_checkout_start (key, total shown)
+  B->>S: Checkout Session, payment mode, manual capture, card saved
+  B-->>W: client secret
+  O->>W: ticks I agree, presses Authorize
+  W->>B: signup_checkout_agree (words' sha256, total shown)
+  B->>D: consent recorded for this checkout
+  W->>S: confirm (card, Apple Pay or Google Pay)
+  S-->>K: payment_intent.amount_capturable_updated
+  K->>D: zella_signup_hold_recorded: ours, amount equals quote, agreement recorded
+  D-->>W: held, the checklist opens, "Finish by" date
+  Note over D: no agreement recorded: release queued at once, never captured
+  O->>W: checklist done, Submit
+  W->>D: zella_signup_submit, then zella_signup_auto_decide
+  alt approved (automatically or by a person)
+    D->>B: provisioning step 1: capture
+    B->>S: capture the PaymentIntent
+    S-->>K: payment_intent.succeeded
+    K->>D: zella_stripe_grant_signup_capture: first period paid
+    B->>S: create the subscription, first renewal one period later, no invoice now
+    S-->>K: customer.subscription.created
+    K->>D: subscription linked, provisioning continues
+  else declined, or 6 days without a decision
+    D->>B: release
+    B->>S: cancel the PaymentIntent
+    S-->>K: payment_intent.canceled
+    K->>D: hold_released, owner told, nothing charged
+  end
+```
+
+##### Automatic approval rules (`zella_signup_auto_decide`)
+
+A sign-up is approved automatically at Submit only when all of these are true; they are checked again inside the same
+transaction that approves it:
+1. `signup_auto_approve_live` is on (new switch, off by default, `NN-3`).
+2. **No risk flags:** no match of any level (a low name match included), `strong` false, no `existing_owner_of`, no
+   `staff_at`. A free email domain alone (gmail.com and the like) is a note for the reviewer, not a flag: most small
+   businesses use one (for the owner to confirm).
+3. **An industry open to self sign-up** and not regulated (BIZ-8), checked again now.
+4. **The ID is uploaded** (a document for this business in `business_verification_documents`); a person checks it
+   afterwards.
+5. **The hold is good:** the application is `held` with its PaymentIntent `requires_capture`, the amount equal to the
+   quote, the agreement recorded, and at least 24 hours before the hold's deadline.
+6. **Stripe's fraud check is quiet:** Radar's `outcome.risk_level` is `normal` (elevated or highest waits for a person)
+   and the card's country is the United States, the business's country.
+7. **It is a first submission:** a resubmission after a person asked for changes goes back to that person.
+
+Then the decision is `approve` with `decision_source = 'auto'`, no `decided_by`, the platform default AI model (D-337's
+default, `ai_model` null), and an audit row `signup.auto_approved` with each rule's result. Provisioning starts with
+the capture. The admin queue and review page show "Approved automatically" and an "ID to check" marker; the owners get
+an in-app notice. If the ID turns out bad, an admin pauses the business with the existing path
+(`zella_suspend_business`: calls, texts and automations stop, the owner is told) and decides any refund by hand through
+the normal refund path (§6.7). If any rule fails, the sign-up waits for a person and the review page lists the reasons
+in words ("Waiting for a person: name like Live Plumb").
+
+##### The hold timeout job (`zella_signup_hold_sweep`)
+
+Every 15 minutes (pg_cron, like the other sweeps), in batches of 100, each application locked on its own row
+(`skip locked`), each action once (idempotent markers on the application):
+- **The deadline** is the earlier of 6 days after the hold and Stripe's `capture_before` minus 12 hours.
+- **Day 4** (48 hours before the deadline), not submitted yet: the applicant is reminded to finish the checklist.
+- **Day 5** (24 hours before), submitted or changes asked, nobody decided: an urgent alert to the Zella Voice owners
+  (`signup_hold_ending`, in-app and email); the queue sorts by the deadline, "Hold ends in 23 hours".
+- **The deadline**, still not approved: the release is queued (reason `review_timeout`). When Stripe confirms, the
+  application is `hold_released` and the owner is told in the app and by email when `email_live` is on: "We couldn't
+  review your business in time, so we released the hold on your card. You weren't charged. You can pay again to
+  continue." Pay again opens Review and a new hold; everything else is kept.
+- **Approved but not yet captured** is never released by the job: the capture retries. If Stripe refuses it because
+  the hold lapsed, the application is `hold_released` (reason `hold_lapsed`), the approval is kept, and the owner is
+  asked to pay again; the new hold is captured at once.
+- **Stripe's own expiry** (`payment_intent.canceled`) lands in `hold_released` too, whatever the job did.
+
+```mermaid
+flowchart LR
+  H["Hold placed<br/>day 0"] --> D4{"Day 4<br/>submitted?"}
+  D4 -->|no| R1["Remind the applicant<br/>finish by the deadline"]
+  D4 -->|yes| D5
+  R1 --> D5{"Day 5<br/>decided?"}
+  D5 -->|no| AL["Urgent alert to<br/>Zella Voice owners"]
+  D5 -->|approved| CAP["Captured<br/>never released by the job"]
+  AL --> D6{"Deadline<br/>approved?"}
+  D6 -->|no| REL["Release the hold<br/>owner told, can pay again"]
+  D6 -->|yes| CAP
+```
+
+##### Webhook events the owner adds to the live destination
+
+The live destination (billing-webhook) has 25 events today. Two more are needed, added by the owner in Stripe's
+Dashboard (Developers, Webhooks): **`payment_intent.amount_capturable_updated`** (the hold) and
+**`payment_intent.canceled`** (the release, or Stripe's own expiry). Already there and reused:
+`checkout.session.completed`, `payment_intent.succeeded`, `payment_intent.payment_failed`,
+`customer.subscription.created`, `invoice.paid` (from the first renewal on).
+
+##### Risks
+
+- **The 7-day window is the card network's, not ours.** Some issuers end holds sooner; `capture_before` is read for
+  each hold and the deadline is never later than it minus 12 hours.
+- **A hold looks like a charge** on some banking apps. The page says "held, not charged" and the email repeats it;
+  the statement descriptor names Zella Voice.
+- **Capture after approval can fail** (a lapsed or cancelled authorization): approval is kept, nothing is provisioned,
+  and the owner is asked to pay again.
+- **Captured but the subscription create fails:** money taken without renewals. The step retries with its idempotency
+  key and alerts the owners after three tries; provisioning doesn't continue until it is done.
+- **Automatic approval lets a bad applicant go live** before a person sees the ID. Limited by the rules above (no flags,
+  Radar normal, US card), the "ID to check" marker and the pause path; the first period's money is then refunded by
+  hand only if the owners decide so.
+- **Prices change between the hold and approval:** the held amount is captured as is, and the subscription uses the
+  recurring prices made at Payment from the same quote, so both match what the owner agreed to.
+- **No first-period invoice from Stripe:** our own invoice record and Stripe's charge receipt stand in for it; to
+  confirm with the owner that this is enough for the books (Stripe's paid out of band invoice is the fallback, as a
+  record only).
+- **Not proven yet:** every Stripe behaviour above is from the documentation; each is listed in PAYMENTS_ARCHITECTURE
+  §16.8 for test mode before anything is built on it.
+
+##### Build plan (which files change where)
+
+- **On main (pending, not applied, so changed in a new version-guarded file or in place before it is applied):**
+  `sql/zella_signup_checkout.sql` (`zella_signup_checkout_continue`: the session in payment mode with `price_data`
+  lines, `payment_intent_data` manual capture and `setup_future_usage`; `zella_signup_on_checkout_paid` replaced by
+  `zella_signup_hold_recorded`; `zella_signup_checkout_status` answers held; `zella_signup_refund_promise` words);
+  `sql/zella_self_signup.sql` (the `held` and `hold_released` states, `teach_saved` from the `top_questions` section,
+  `STEP_CLOSED` after `held`, the gate); a new `sql/zella_signup_hold.sql` (`zella_stripe_grant_signup_capture`,
+  `zella_signup_hold_release`, `zella_signup_hold_sweep` and its cron, `signup_auto_approve_live`, the columns
+  `hold_payment_intent`, `held_at`, `hold_expires_at`, `hold_deadline`, `decision_source`) with its rollback, deploy
+  order, schema status and deploy steps files; `billing-webhook` (the two events for `local_kind` signup_checkout);
+  `billing-api` (`signup_checkout_return` answers held; the capture, subscription and cancel commands in the worker);
+  `web/src/signup/SignupPay.jsx` and `signupStripe.js` (Authorize, "held, not charged", cards and wallets only),
+  `SignupTeach.jsx` and `signupModel.js` (the quick step: three questions), `SignupWaiting.jsx` (hold released, pay
+  again).
+- **On the checklist branch (#925, `claude/self-signup-checklist`):** `sql/zella_signup_checklist.sql`
+  (`zella_signup_checklist_items` adds the seven Teach Ava cards; `zella_signup_submit` requires them and a valid hold,
+  then calls `zella_signup_auto_decide`; the gate opens the checklist from `held`), `web/src/signup/SignupChecklist.jsx`
+  (the cards panel reusing `SignupTeach`'s cards, the "Finish by" line).
+- **On the approval branch (`claude/self-signup-approval`):** `sql/zella_signup_approval.sql`
+  (`zella_admin_signup_decide`: approve queues the capture as provisioning step 1, decline queues the release; the
+  refund-on-decline trigger `zella_signup_refund_settled_trg` and `zella_signup_refund_state` removed for sign-ups;
+  `zella_signup_auto_decide` lives here; `zella_admin_signup_list` and `_get` show the deadline, "Approved
+  automatically" and "ID to check"), `signup_provision_jobs` step 1, `web/src/admin/signups/` (the badge, the
+  countdown, sort by deadline).
+- **Tests first, on the isolated copy:** a hold recorded only for our own PaymentIntent and the quoted amount; no
+  agreement releases; capture then grant then subscription in any event order; each automatic rule refusing on its own;
+  the sweep's day 4, day 5 and deadline actions once each under two workers; a lapsed hold after approval; the
+  existing sign-up suites kept green.
 
 ## 11. Inbound calls and the AI receptionist
 
