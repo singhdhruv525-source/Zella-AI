@@ -1,10 +1,10 @@
 // Development only: mock-ups for the owner's approval (owner, 21 Dec 2026): "if a customer faces issues while signing up
 // they can reach us, and every business that starts signing up should show on the admin dashboard as a draft so we can
 // continue it from our side". Static screens with example data, built from the owner's shadcn UI Kit and the real
-// sign-up frame's look (signup/SignupFrame.jsx). Nothing here is wired to the server.
-//   /dev/mockups/draft-help, draft-help-finish, draft-help-sent   the customer's Help panel on a sign-up step
-//   /dev/mockups/draft-admin-list                                the admin's Sign-ups page, Drafts tab
-//   /dev/mockups/draft-admin-continue[-reveal|-delete|-sent]      the admin's draft page, "Continue this sign-up"
+// signup frame's look (signup/SignupFrame.jsx). Nothing here is wired to the server.
+//   /dev/mockups/draft-help, draft-help-finish, draft-help-sent   the customer's Help panel on a signup step
+//   /dev/mockups/draft-admin-list                                the admin's Signups page, Drafts tab
+//   /dev/mockups/draft-admin-continue[-reveal|-delete|-sent]      the admin's draft page, "Continue this signup"
 //   /dev/mockups/draft-customer-filled                           the customer after our team filled in some steps
 // Rules kept: no phone numbers on the admin list (the callback number shows only inside a draft, behind Show, and the
 // reveal is logged); things only the business may do stay locked for our team (Terms and consent, ID, card, test call).
@@ -33,7 +33,7 @@ const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const EMPTY = "\u2013";   // an empty value (decision 317)
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The customer's side: the real sign-up frame's top bar, with Help opening a panel instead of an email link
+// The customer's side: the real signup frame's top bar, with Help opening a panel instead of an email link
 
 function Tracker({ n }) {
   return (
@@ -161,7 +161,7 @@ export function DraftHelp({ state = "form" }) {
           {state === "sent" ? <HelpSent kind="finish" /> : <HelpForm kind={kind} />}
           <SheetFooter>
             {state === "sent"
-              ? <Button className={TAP}>Back to my sign-up</Button>
+              ? <Button className={TAP}>Back to my signup</Button>
               : <><Button className={TAP}>{kind === "finish" ? "Ask Zella Voice to finish" : "Send"}</Button><Button variant="outline" className={TAP}>Cancel</Button></>}
           </SheetFooter>
         </SheetContent>
@@ -171,7 +171,7 @@ export function DraftHelp({ state = "form" }) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The admin side: Sign-ups with a Drafts tab, and the draft page
+// The admin side: Signups with a Drafts tab, and the draft page
 
 // [business, industry, email, step n, last active, chips [tone, word], help]
 const DRAFTS = [
@@ -197,7 +197,7 @@ export function DraftAdminList() {
   return (
     <>
       <div className="tw:mb-4 tw:flex tw:flex-wrap tw:items-end tw:justify-between tw:gap-3">
-        <div><h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">Sign-ups</h1><p className="tw:mt-1 tw:text-muted-foreground">Every business that has started signing up. Help requests come first.</p></div>
+        <div><h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">Signups</h1><p className="tw:mt-1 tw:text-muted-foreground">Every business that has started signing up. Help requests come first.</p></div>
       </div>
       <Tabs defaultValue="drafts" className="tw:mb-4">
         <TabsList><TabsTrigger value="review" className={TAP}>Waiting for review (2)</TabsTrigger><TabsTrigger value="drafts" className={TAP}>Drafts (5)</TabsTrigger><TabsTrigger value="done" className={TAP}>Decided</TabsTrigger></TabsList>
@@ -301,7 +301,7 @@ function HelpPanel({ reveal }) {
         </div>
         <p className="tw:text-xs tw:text-muted-foreground">Showing the number is recorded in the activity log.</p>
         <Separator />
-        <Field><FieldLabel htmlFor="reply">Reply to the business</FieldLabel><Textarea id="reply" rows={3} placeholder="They see this on their sign-up, and by email while emails are on." /></Field>
+        <Field><FieldLabel htmlFor="reply">Reply to the business</FieldLabel><Textarea id="reply" rows={3} placeholder="They see this on their signup, and by email while emails are on." /></Field>
       </CardContent>
       <CardFooter className="tw:flex-wrap tw:gap-2"><Button className={TAP}>Send reply</Button><Button variant="outline" className={TAP}>Mark help done</Button></CardFooter>
     </Card>
@@ -337,7 +337,7 @@ function DeleteDialog() {
         </AlertDialogHeader>
         <Field>
           <FieldLabel htmlFor="del-reason">Reason</FieldLabel>
-          <NativeSelect id="del-reason" defaultValue="asked" className="tw:w-full"><NativeSelectOption value="asked">The business asked us to</NativeSelectOption><NativeSelectOption value="dupe">Duplicate of another sign-up</NativeSelectOption><NativeSelectOption value="fake">Spam or not a real business</NativeSelectOption><NativeSelectOption value="other">Something else</NativeSelectOption></NativeSelect>
+          <NativeSelect id="del-reason" defaultValue="asked" className="tw:w-full"><NativeSelectOption value="asked">The business asked us to</NativeSelectOption><NativeSelectOption value="dupe">Duplicate of another signup</NativeSelectOption><NativeSelectOption value="fake">Spam or not a real business</NativeSelectOption><NativeSelectOption value="other">Something else</NativeSelectOption></NativeSelect>
           <FieldDescription>Recorded in the audit log.</FieldDescription>
         </Field>
         <AlertDialogFooter><AlertDialogCancel className={TAP}>Keep draft</AlertDialogCancel><AlertDialogAction variant="destructive" className={TAP}>Delete draft</AlertDialogAction></AlertDialogFooter>
@@ -352,7 +352,7 @@ export function DraftAdminContinue({ variant }) {
     <>
       <div className="tw:mb-4 tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3">
         <div>
-          <h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">Continue this sign-up</h1>
+          <h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">Continue this signup</h1>
           <p className="tw:mt-1 tw:text-muted-foreground">Example Pipe Pros, Plumbing. Started Today, 2:10 PM. Step 4 of 9, Teach Ava.</p>
           <div className="tw:mt-2 tw:flex tw:flex-wrap tw:gap-1"><StatusBadge tone="danger">Finish for me</StatusBadge><StatusBadge tone="neutral">Not paid</StatusBadge><StatusBadge tone="info">Taken by Priya S.</StatusBadge></div>
         </div>
