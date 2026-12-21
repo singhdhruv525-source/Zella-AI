@@ -59,7 +59,8 @@ test("Support is tickets only; the waiting toast opens the Help assistant page",
   assert.match(page, /<LiveChat\b/);
   const dash = read("../src/OwnerDashboard.jsx");
   const toast = dash.slice(dash.indexOf("<ChatWaitingToast"), dash.indexOf("/>", dash.indexOf("<ChatWaitingToast")));
-  assert.match(toast, /goTo\("Help assistant"\)/);
+  assert.match(toast, /navigate\(chatPath\(id\)\)/, "Join opens /help-assistant/chat/<id>");
+  assert.match(toast, /navigate\(chatPath\(\)\)/, "Open Live chat opens /help-assistant/chat");
   assert.doesNotMatch(toast, /goTo\("Support"\)/);
   assert.match(dash, /supportChatRedirect\(/);
 });

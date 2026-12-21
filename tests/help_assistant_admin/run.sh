@@ -38,7 +38,7 @@ SNAP="select md5(string_agg(x, E'\n' order by x)) from (
 BEFORE_SNAP=$(q "$SNAP")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "passed $passes, failed $fails"; exit 1; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again" || bad "second apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
-[ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_help_assistant_admin'")" = "2" ] && ok "the two replaced functions are archived" || bad "archive"
+[ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_help_assistant_admin'")" = "3" ] && ok "the three replaced functions are archived" || bad "archive"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "the rollback is exact (functions, grants, settings, archive)" || bad "rollback not exact"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back twice" || bad "second rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
@@ -54,9 +54,21 @@ r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_ARCHIVE" ] && ok "rollba
 # put the archive back the way the file made it (the originals are the support chat file's versions)
 "${P[@]}" -c "begin" -c "$(sed -n '/^create or replace function public.zella_admin_assistant_settings()/,/^end \$\$;/p' "$REPO/sql/zella_support_chat.sql")" \
   -c "$(sed -n '/^create or replace function public.zella_admin_assistant_settings_save(p jsonb)/,/^end \$\$;/p' "$REPO/sql/zella_support_chat.sql")" \
+  -c "$(sed -n '/^create or replace function public.zella_admin_help_article_save(/,/^end \$\$;/p' "$REPO/sql/zella_support_chat.sql")" \
   -c "drop function public.zella_admin_assistant_test_begin(text,text,text)" -c "drop function public.zella_assistant_model_keys()" -c "commit" > /dev/null 2>&1
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_help_assistant_admin'")" = "2" ] \
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_help_assistant_admin'")" = "3" ] \
   && ok "applies again over the originals" || bad "re-apply over originals: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+# the archive gone AND this file's own functions already dropped, while the replaced functions are still this file's
+# versions: the rollback must refuse, not commit without bringing them back (CodeAnt 5005766031 on #931)
+q "delete from public.zella_function_archive where migration = 'zella_help_assistant_admin';
+   drop function public.zella_admin_assistant_test_begin(text,text,text); drop function public.zella_assistant_model_keys()" > /dev/null
+r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_ARCHIVE" ] && ok "rollback refused: no archive, own functions gone, replaced ones still this file's" || bad "rollback archive gone and dropped: $r"
+"${P[@]}" -c "begin" -c "$(sed -n '/^create or replace function public.zella_admin_assistant_settings()/,/^end \$\$;/p' "$REPO/sql/zella_support_chat.sql")" \
+  -c "$(sed -n '/^create or replace function public.zella_admin_assistant_settings_save(p jsonb)/,/^end \$\$;/p' "$REPO/sql/zella_support_chat.sql")" \
+  -c "$(sed -n '/^create or replace function public.zella_admin_help_article_save(/,/^end \$\$;/p' "$REPO/sql/zella_support_chat.sql")" -c "commit" > /dev/null 2>&1
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "with the originals back, the rollback has nothing to undo" || bad "rollback no-op: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+[ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "and the database is as before the file" || bad "not as before after the no-op rollback"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again" || bad "re-apply after no-op rollback: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 
 # --- fixtures
 U=5c000000-0000-0000-0000-0000000000; OWNER=${U}0a; SUP=${U}0b; BILL=${U}0c; A1=${U}a1
@@ -78,6 +90,15 @@ r=$(as "$SUP" "select public.zella_admin_assistant_settings_save('{\"ai_label\":
 r=$(as "$SUP" "select public.zella_admin_assistant_settings_save('{\"abuse_threshold\": 4}') ->> 'abuse_threshold'"); [ "$r" = "4" ] && ok "support saves a limit" || bad "limit: $r"
 r=$(as "$BILL" "select public.zella_admin_assistant_settings()"); [ "$r" = "NOT_ALLOWED" ] && ok "no support.manage: no settings" || bad "bill settings: $r"
 [ "$(q "select count(*) from public.audit_logs where action = 'support_assistant.setting'")" = "2" ] && ok "each saved setting is audited" || bad "settings audit"
+
+# --- a help article's title: the library is public, so no card number or key in the title either (CodeAnt 5005766042)
+r=$(as "$SUP" "select public.zella_admin_help_article_save(null, 'card-in-title', 'plans', 'everyone', 'Pay with 4242 4242 4242 4242', 'Plain words')")
+[ "$r" = "BAD_ARTICLE" ] && ok "a card number in the title is refused" || bad "card title: $r"
+r=$(as "$SUP" "select public.zella_admin_help_article_save(null, 'key-in-title', 'plans', 'everyone', 'Use sk_live_abc123', 'Plain words')")
+[ "$r" = "BAD_ARTICLE" ] && ok "a key in the title is refused" || bad "key title: $r"
+r=$(as "$SUP" "select public.zella_admin_help_article_save(null, 'plain-title', 'plans', 'everyone', 'Plans for 2027', 'Plain words') -> 'article' ->> 'slug'")
+[ "$r" = "plain-title" ] && ok "a plain title still saves" || bad "plain title: $r"
+q "delete from public.help_article_versions where article_id in (select id from public.help_articles where slug = 'plain-title'); delete from public.help_articles where slug = 'plain-title'" > /dev/null 2>&1
 
 # --- the Test step
 SLUG=$(q "select slug from public.help_articles where status = 'published' order by slug limit 1")

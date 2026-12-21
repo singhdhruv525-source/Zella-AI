@@ -29,7 +29,7 @@ import ModulesKit from "./admin/industries/ModulesKit";
 import VerificationDesk from "./admin/VerificationDesk.jsx";
 import SignupsPage from "./admin/signups/SignupsPage.jsx";
 import HelpAssistantPage from "./admin/helpAssistant/HelpAssistantPage.jsx";
-import { supportChatRedirect } from "./admin/helpAssistant/helpAssistantNav.js";
+import { supportChatRedirect, chatPath, openChatOf } from "./admin/helpAssistant/helpAssistantNav.js";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
@@ -296,14 +296,13 @@ export default function OwnerDashboard({ onSignOut }) {
     navigate("/businesses", { replace: true, force: true });
   }, [path, clearListFilters, setListFilters]);
   const [supportReset, setSupportReset] = useState(0);
-  const [chatToOpen, setChatToOpen] = useState(null);   // the waiting toast's Join chat (D-341)
   const [ticketToStart, setTicketToStart] = useState(null);   // Live chat's "Create ticket from this chat" opens Support
-  // the chat a /help-assistant/chat/<id> address opens (the toast's own choice wins while it is newer)
-  const chatFromRoute = activePage === "Help assistant" && sub === "chat" && itemId ? { id: itemId, key: itemId } : null;
+  // the chat Live chat opens comes from the address only: the waiting toast goes to /help-assistant/chat[/<id>] (#931)
+  const chatFromRoute = activePage === "Help assistant" ? openChatOf(sub, itemId) : null;
   const helpAssistantProps = {
     sub: activePage === "Help assistant" ? sub ?? undefined : undefined,
     onTab: (key) => navigate(`/help-assistant/${key}`, { replace: true, force: true }),   // the page already asked about unsaved words
-    openChat: chatToOpen ?? chatFromRoute,
+    openChat: chatFromRoute,
     onOpenBusiness: setDetailId,
     onOpenSignup: (id) => navigate(`/signups/${id}`),
     onCreateTicket: (t) => { setTicketToStart({ ...t, key: Date.now() }); goTo("Support"); },
@@ -552,7 +551,7 @@ export default function OwnerDashboard({ onSignOut }) {
               <kbd>⌘ K</kbd>
             </div>}
             {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
-            {can("support.manage") && <ChatWaitingToast onJoin={(id) => { setChatToOpen({ id, key: Date.now() }); goTo("Help assistant"); }} onOpenList={() => { setChatToOpen({ list: true, key: Date.now() }); goTo("Help assistant"); }} />}
+            {can("support.manage") && <ChatWaitingToast onJoin={(id) => navigate(chatPath(id))} onOpenList={() => navigate(chatPath())} />}
             <button className="owner-icon-button" type="button" aria-label="Appearance and theme" title="Appearance and theme"
               onClick={() => navigate("/settings/account")}>
               <Icon name="palette" />

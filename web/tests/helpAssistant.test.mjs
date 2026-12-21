@@ -105,7 +105,8 @@ test("settings: defaults for what was never saved, and only changes are sent", (
   const f = settingsForm(saved);
   assert.equal(f.greeting, "Hi, I'm the Zella Voice assistant. Ask me anything about Zella Voice.");
   assert.equal(f.wait_text, "Usually 5 to 10 minutes.");
-  assert.equal(f.chips.length, 4);
+  assert.deepEqual(f.chips, [], "a saved empty list stays empty (the chat shows none); never saved shows the defaults (#931)");
+  assert.equal(settingsForm({ ...saved, chips: null }).chips.length, 4);
   assert.deepEqual(f.critical_rules, { billing: false, upset: true, service: true, repeated_error: true });
   assert.deepEqual(settingsChanges(saved, f), {});
   assert.deepEqual(settingsChanges(saved, { ...f, abuse_threshold: "4", critical_rules: { ...f.critical_rules, billing: true } }),

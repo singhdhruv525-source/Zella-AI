@@ -106,7 +106,7 @@ export function articleProblem(form, isNew) {
   if (body.length > 20000) return "Keep the words to 20,000 characters.";
   if (!form?.topic || !/^[a-z][a-z_]{1,30}$/.test(form.topic)) return "Pick a topic.";
   if (!AUDIENCE[form?.audience ?? "everyone"]) return "Pick who sees it.";
-  if (CARD.test(body) || KEY.test(body)) return "Take out the long number or key: the library is public.";
+  if (CARD.test(title) || KEY.test(title) || CARD.test(body) || KEY.test(body)) return "Take out the long number or key: the library is public.";
   if (isNew && !slugFrom(title)) return "Use letters or numbers in the title.";
   return null;
 }
@@ -159,7 +159,8 @@ export function settingsForm(s) {
   const rules = s?.critical_rules && typeof s.critical_rules === "object" ? s.critical_rules : {};
   return {
     greeting: str(s?.greeting) ?? DEFAULT_GREETING,
-    chips: Array.isArray(s?.chips) && s.chips.length ? s.chips.filter((c) => typeof c === "string") : [...DEFAULT_CHIPS],
+    // a saved list is kept as it is, an empty one too (the server accepts [] and the chat then shows none)
+    chips: Array.isArray(s?.chips) ? s.chips.filter((c) => typeof c === "string") : [...DEFAULT_CHIPS],
     wait_text: str(s?.wait_text) ?? DEFAULT_WAIT,
     abuse_threshold: Number(s?.abuse_threshold ?? 3),
     max_misses: Number(s?.max_misses ?? 2),

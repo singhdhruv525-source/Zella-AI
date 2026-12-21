@@ -16,9 +16,13 @@
 --      never its words), and answers the question as masked, the model setting, and the articles: published only, or
 --      published plus the drafts (a draft's words in place of the published ones). Nothing is stored as a chat; no
 --      business, sign-up or person's data is read, so a test can't reach another business (D-344).
+--   4. zella_admin_help_article_save(...), replaced (CodeAnt on #931): the title is checked like the words. A card
+--      number (the chat's rule, D-347) or a key in the title is refused with BAD_ARTICLE, as in the words; the library
+--      is public. Everything else is as it was.
 -- Rules: NN-3 (nothing here turns a switch on), NN-9 (card numbers never kept or sent), TEN-2 (each function checks
 -- its caller), AI-19 (no model is named or set here), DB-3 (version guards).
--- Replaces (archived in zella_function_archive, restored by the rollback): the two settings functions above.
+-- Replaces (archived in zella_function_archive, restored by the rollback): the two settings functions above and the
+-- article save.
 -- Version guard (DB-3): every function this file owns is absent or exactly this file's version; each replaced one is
 -- the version it was written against or this file's; otherwise VERSION_MISMATCH and nothing changes. Read committed
 -- only, under the zella_schema_change lock. Safe to run twice.
@@ -44,7 +48,8 @@ declare d text; f record;
   }';
   replaced constant jsonb := '{
     "public.zella_admin_assistant_settings()": ["dc0510861e02fa8fe981b138e2fcc899", "a12dc6a86f3ae3e0f1a6f24575406321"],
-    "public.zella_admin_assistant_settings_save(jsonb)": ["0677030534784f11ae4983f4e4be1ee2", "a8d36c7ce7d7b8022d16dd851e5709c3"]
+    "public.zella_admin_assistant_settings_save(jsonb)": ["0677030534784f11ae4983f4e4be1ee2", "a8d36c7ce7d7b8022d16dd851e5709c3"],
+    "public.zella_admin_help_article_save(uuid,text,text,text,text,text,text)": ["ebfa78da3790b70342163a98c3b72cc8", "d5d85980a39a7a9bfddc850b4168a5e8"]
   }';
 begin
   foreach d in array array['public.zella_admin_can(text)', 'public.zella_setting(text,jsonb)', 'public.zella_platform_is_approver(uuid)',
@@ -79,7 +84,8 @@ insert into public.zella_function_archive (migration, signature, definition, def
 select 'zella_help_assistant_admin', s.sig, pg_get_functiondef(s.sig::regprocedure), md5(pg_get_functiondef(s.sig::regprocedure))
   from (select key as sig, value ->> 0 as want from jsonb_each('{
     "public.zella_admin_assistant_settings()": ["dc0510861e02fa8fe981b138e2fcc899"],
-    "public.zella_admin_assistant_settings_save(jsonb)": ["0677030534784f11ae4983f4e4be1ee2"]
+    "public.zella_admin_assistant_settings_save(jsonb)": ["0677030534784f11ae4983f4e4be1ee2"],
+    "public.zella_admin_help_article_save(uuid,text,text,text,text,text,text)": ["ebfa78da3790b70342163a98c3b72cc8"]
   }'::jsonb)) s
  where md5(pg_get_functiondef(s.sig::regprocedure)) = s.want
 on conflict (migration, signature) do nothing;
@@ -172,6 +178,36 @@ begin
 end $$;
 
 -- grants: the page's functions for signed in people (each checks the caller); the key list for everyone in the server
+-- 4. an article's draft: the title is checked for a card number or a key like the words (the library is public)
+create or replace function public.zella_admin_help_article_save(p_id uuid, p_slug text, p_topic text, p_audience text, p_title text, p_body text,
+  p_source_note text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare h public.help_articles; v_title text := btrim(coalesce(p_title, '')); v_body text := btrim(coalesce(p_body, ''));
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if length(v_title) not between 1 and 120 or length(v_body) not between 1 and 20000 then raise exception 'BAD_ARTICLE'; end if;
+  if coalesce(p_audience, 'everyone') not in ('everyone', 'signup', 'business') or coalesce(p_topic, '') !~ '^[a-z][a-z_]{1,30}$' then raise exception 'BAD_ARTICLE'; end if;
+  -- the library is public: a card number or a key never goes in, in the title or the words (NN-9, SEC-4)
+  if (public.zella_support_mask_cards(v_title) ->> 'masked')::boolean or (public.zella_support_mask_cards(v_body) ->> 'masked')::boolean
+     or v_title ~ '(sk|rk|pk)_(live|test)_[A-Za-z0-9]|whsec_[A-Za-z0-9]' or v_body ~ '(sk|rk|pk)_(live|test)_[A-Za-z0-9]|whsec_[A-Za-z0-9]' then
+    raise exception 'BAD_ARTICLE';
+  end if;
+  if p_id is null then
+    if coalesce(p_slug, '') !~ '^[a-z0-9][a-z0-9-]{1,60}$' then raise exception 'BAD_ARTICLE'; end if;
+    if exists (select 1 from public.help_articles where slug = p_slug) then raise exception 'SLUG_TAKEN'; end if;
+    insert into public.help_articles (slug, topic, audience, status, draft_title, draft_body, source_note, updated_by)
+    values (p_slug, p_topic, coalesce(p_audience, 'everyone'), 'draft', v_title, v_body, left(p_source_note, 300), auth.uid()) returning * into h;
+  else
+    update public.help_articles set topic = p_topic, audience = coalesce(p_audience, audience), draft_title = v_title, draft_body = v_body,
+      source_note = coalesce(left(p_source_note, 300), source_note), updated_by = auth.uid(), updated_at = now(),
+      status = case when status = 'archived' then 'draft' else status end
+     where id = p_id returning * into h;
+    if h.id is null then raise exception 'NOT_FOUND'; end if;
+  end if;
+  perform public.zella_help_article_log(h, 'draft_saved');
+  return public.zella_admin_help_article_get(h.id);
+end $$;
+
 revoke all on function public.zella_assistant_model_keys() from public, anon, authenticated;
 grant execute on function public.zella_assistant_model_keys() to authenticated, service_role;
 revoke all on function public.zella_admin_assistant_test_begin(text,text,text) from public, anon;
@@ -188,7 +224,8 @@ declare f record;
     "public.zella_assistant_model_keys()": "d98589e14178779b283225658fbc13c3",
     "public.zella_admin_assistant_test_begin(text,text,text)": "5588d6f730337baa284b533017a053dc",
     "public.zella_admin_assistant_settings()": "a12dc6a86f3ae3e0f1a6f24575406321",
-    "public.zella_admin_assistant_settings_save(jsonb)": "a8d36c7ce7d7b8022d16dd851e5709c3"
+    "public.zella_admin_assistant_settings_save(jsonb)": "a8d36c7ce7d7b8022d16dd851e5709c3",
+    "public.zella_admin_help_article_save(uuid,text,text,text,text,text,text)": "d5d85980a39a7a9bfddc850b4168a5e8"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop
