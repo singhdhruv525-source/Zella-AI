@@ -2111,31 +2111,68 @@ on approval to buy the number and create the assistant, reusing the admin path),
 section 8).
 
 
-#### 10.21.6 On approval: provisioning
+#### 10.21.6 On approval: provisioning (automatic, end to end; owner, 21 Dec 2026, D-336)
 
-Order, each step recorded in `provisioning_steps` and safe to retry:
-1. Buy the reserved number (Telnyx, the phone carrier). This needs `number_orders_enabled`.
-2. Create the assistant (Vapi, the voice provider) from the draft settings (`dedicated_receptionist_live`).
-3. Link the number to the assistant.
-4. Run the go-live checks (`activation_tests`, `zella_activation_report`).
-5. Set the business live and send the Welcome email.
+The owner's requirement: once a Zella Voice owner approves a sign-up, everything connects on its own: "vapi creates
+agent for that business telnyx and everything resend and everything should get connected". Approval starts **one
+provisioning job**, `zella_signup_provision`, and nobody has to click anything else. The job reuses what the admin's
+Create Business already uses; only the joining is new.
 
+**How the job runs.**
+- Approval (`zella_admin_signup_decide`, approve) writes the job and wakes a worker, the same queue, worker and wake
+  pattern as the receptionist sync (`sql/zella_assistant_sync_queue.sql`, `_worker.sql`, `_wake.sql`, applied 20 Dec
+  2026). The worker calls the edge functions that already talk to each provider (`owner-provision-business`,
+  `assistant-sync`, `billing-api`, `platform-emails`).
+- The steps run in a fixed order. Each one is **idempotent** (a key per business and step, so a retry never buys a
+  second number, makes a second receptionist or sends a second email) and **retryable**.
+- Each step writes its state to `provisioning_steps` (the table the admin setup already writes, SET-ONB-RETRY in
+  `owner-provision-business/lifecycle.ts`) as one of: **Done**, **Waiting**, **Failed**, in words, with the reason.
+- **Behind its existing live switch (`NN-3`).** A step whose switch is off does nothing real and shows
+  **"Waiting for <the switch in words>"** (for example "Waiting for number buying to be turned on"), never Failed. When
+  the owner turns the switch on, the job picks the step up again by itself.
+- **Failure:** a failed step stops the steps that depend on it, keeps the ones already done, and raises one alert to
+  the Zella Voice owners. Try again on the admin's sign-up review reruns that step and continues. Three automatic
+  retries with growing waits come first for provider timeouts.
+- **What people see:** the admin's New sign-ups review shows every step with its state and Try again. The business
+  owner sees "Almost ready. We're connecting your number and Ava." with a simple progress list, and the Welcome screen
+  ("Ava is live") only when every step is Done.
+
+**The steps, in order.**
+
+| # | Step | Provider | What it does | Live switch | Exists today / to build |
+|---|---|---|---|---|---|
+| 1 | Payment confirmed | Stripe, the payment service | The subscription from the sign-up payment is active; automatic payment on with the owner's consent recorded (D-329) | `payments_live` (on) | Checkout and webhook exist and are applied (`sql/zella_stripe_checkout.sql`, `billing-api`, `billing-webhook`); the consent version (D-329) is built in the renewal pull requests. To build: the `self_signup` checkout mode (build order step 3) |
+| 2 | Draft becomes real | Zella Voice | The approved draft (business, Teach Ava cards, voice, plan) is copied into the real business, knowledge, hours, services and voice tables; the owner's membership is made; consents are copied to `legal_acceptances` | none (internal) | To build. Reuses the save functions the admin setup uses (`owner-provision-business/setup_saves.ts`) |
+| 3 | Phone number | Telnyx, the phone carrier | Buys the number reserved at sign-up, or, for "Keep my number", buys the Zella Voice number the owner forwards to (D-320); assigns it to the business | `number_orders_enabled` (off) | Number orders exist and are applied (`sql/zella_number_orders.sql`, `zella_number_order_assign`, `owner-provision-business/providers.ts`). To build: the order is placed by the approval itself (the sign-up approval is the owner approval D-320 asks for), not by a second request |
+| 4 | Texting profile | Telnyx | Creates the business's own messaging profile (D-293) and links the number | `number_orders_enabled` to create; sending texts waits for `sms_live` (off) | Exists and is applied (`sql/zella_messaging_profiles.sql`, `messaging_profile_create` in `providers.ts`). To build: call it from the job |
+| 5 | Texting registration (10DLC) | Telnyx | Starts the business's carrier registration with the sign-up details prefilled; the team checks and submits it (D-93, COM-10) | none to start; texts wait for approval and `sms_live` | Exists and is applied (`sql/zella_texting_registration.sql`, `owner-provision-business/texting.ts`). To build: prefill and start from the job |
+| 6 | Receptionist | Vapi, the voice provider | Creates or syncs the business's own receptionist from its settings and knowledge, with the Cartesia voice it chose (Katie by default) | `dedicated_receptionist_live` (off) | Exists and is applied 20 Dec 2026 (`sql/zella_dedicated_receptionist*.sql`, `assistant-sync`). The Cartesia only change is being built. To check: whether Vapi uses its own Cartesia access or needs a Cartesia credential added in Vapi (not verified) |
+| 7 | Number linked | Vapi and Telnyx | Links the number to the receptionist so calls reach Ava | `dedicated_receptionist_live` and `number_orders_enabled` | Exists in the receptionist sync and number import; to build: call it from the job |
+| 8 | Automations | n8n, the automation workers | Turns on the automations the plan includes | `n8n_dispatch_enabled` (on); anything they send waits for `calls_live`, `sms_live`, `email_live` (off) | The plan rules are built, not applied (`sql/zella_automation_plan_rules.sql`, `owner-provision-business/automation_plan.ts`). To build: call them from the job |
+| 9 | Emails | Resend, the email service | Sets up the business's sender and sends the Welcome email | `email_live` (off): recorded, not sent, while off | Platform emails exist and are applied (`sql/zella_platform_emails.sql`, `platform-emails`, `business-email`). To build: the sign-up emails (§10.21.8) |
+| 10 | Go-live checks | Zella Voice | Runs the go-live checklist (`activation_tests`, `zella_activation_report`, `zella_request_activation`, REQ-LC-14), including test calls on the real line, and checks the owner has set up two-step sign-in (D-334) | `setup_test_calls_live` (off) for the test calls | The checklist exists (applied); test calls exist (`sql/zella_setup_test_calls.sql`). To build: the two-step sign-in check and running the checklist from the job |
+| 11 | Live | Zella Voice | Sets the business live and shows Welcome | the business's own go-live | Exists (`zella_request_activation`); the self sign-up guard (`zella_signup_live_guard_trg`, step 1) allows it only after approval |
 
 ```mermaid
-flowchart LR
-  AP["Approved"] --> N1["1 Buy the reserved number<br/>Telnyx, the phone carrier"]
-  N1 --> N2["2 Create the receptionist<br/>Vapi, the voice provider"]
-  N2 --> N3["3 Link number to receptionist"]
-  N3 --> N4["4 Go-live checks<br/>test calls on the real line"]
-  N4 --> N5["5 Business live<br/>Welcome email"]
-  N1 -. fails .-> RT["Shown on the admin's business page<br/>Try again, step by step"]
-  N2 -. fails .-> RT
-  N3 -. fails .-> RT
-  N4 -. fails .-> RT
+flowchart TD
+  AP["Approved by a Zella Voice owner"] --> J["One provisioning job<br/>zella_signup_provision"]
+  J --> S1["1 Payment confirmed<br/>Stripe, the payment service"]
+  S1 --> S2["2 Draft becomes the real business"]
+  S2 --> S3["3 Phone number<br/>Telnyx, the phone carrier"]
+  S3 --> S4["4 Texting profile and<br/>5 registration started"]
+  S2 --> S6["6 Receptionist<br/>Vapi, the voice provider, Cartesia voice"]
+  S3 --> S7["7 Number linked to Ava"]
+  S6 --> S7
+  S2 --> S8["8 Automations<br/>n8n, the automation workers"]
+  S2 --> S9["9 Sender and Welcome email<br/>Resend, the email service"]
+  S7 --> S10["10 Go-live checks<br/>test calls, two-step sign-in"]
+  S4 --> S10
+  S8 --> S10
+  S9 --> S10
+  S10 --> LIVE["11 Live: Welcome, Ava is live"]
+  SW{{"A step's live switch is off"}} -. shows .-> WT["Waiting for the switch, in words<br/>picked up again when it turns on"]
+  ER{{"A step fails"}} -. shows .-> RT["Admin review: the step, the reason, Try again<br/>Owner sees: Almost ready"]
 ```
-
-A failed step shows on the admin's business page with Try again. The owner sees "Almost ready".
-
 
 #### 10.21.7 Security and abuse
 
@@ -2323,7 +2360,12 @@ flowchart LR
 3. **Payment:** `billing-api` `self_signup` mode (no trial, no ID lock, consent), screen 8.
 4. **Checklist:** number reserve, owner test call (2 minutes), notifications, submit. Screen 9.
 5. **Admin approval:** queue and review pages, decide function, automatic refund on decline.
-6. **Provisioning on approval** and the Welcome screen.
+6. **Provisioning on approval** (§10.21.6, D-336) and the Welcome screen: the one job `zella_signup_provision` and its
+   worker, joining what exists: the draft copied into the real business; Telnyx, the phone carrier (number at approval,
+   messaging profile, 10DLC started); Vapi, the voice provider (receptionist with the Cartesia voice, number linked);
+   n8n, the automation workers (plan automations); Resend, the email service (sender, Welcome); Stripe, the payment
+   service (subscription confirmed, automatic payment on); the go-live checks with two-step sign-in. Each step behind
+   its live switch, with its state on the admin review.
 7. **Abuse and emails:** captcha, limits, risk flags, reminders, all emails.
 8. **Docs and rules:** update REQ-LC-03/14/21, REQ-BIL-12/29, BIZ-9 (D-320), PRODUCT §8.10, MEMORY.
 

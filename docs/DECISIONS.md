@@ -319,6 +319,7 @@ Not found (no record anywhere).
 | [D-332](#d-332) | 21 Dec 2026 | Decided (architecture written, not built) | Self sign-up on the web: the complete architecture (ARCHITECTURE §10.21) and the owner's four answers: the review "usually takes 5 to 10 minutes" with an instant alert to the owners; the test call is recommended, not required; unpaid drafts get reminders on day 1 and day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding and moved in later (updates D-322) | ARCHITECTURE §10.21, REQ-LC-03, REQ-LC-10, `BIZ-9` |
 | [D-333](#d-333) | 21 Dec 2026 | Decided (mock-ups approved; database part built, not applied) | Self sign-up mock-ups approved after rounds 2 to 4 (Teach Ava step, the existing voice carousel, Stripe's Payment Element with Apple Pay and Google Pay and a brand-only card picture, one split sign-in design for everyone, smooth steps and warm wording, the industry as a dropdown); an email that already has an account is told so at once (the owner's explicit choice, knowing it shows which emails are customers) and then gets "Add another business" (staff of another business too, roles separate); duplicates of name, website, phone, address or email domain are flagged for the reviewer, never blocked or shown; many sign-ups at once must work (no global lock, constraints, load test) | ARCHITECTURE §10.21, `sql/zella_self_signup.sql`, `BIZ-8`, `BIZ-14`, `SEC-12`, `PRV-6` |
 | [D-334](#d-334) | 21 Dec 2026 | Decided (recorded, not built) | Self sign-up: review within 10 minutes at any hour; owners set up two-step sign-in (an authenticator code) before using a live business; the call-handling consent and legal texts approved with counsel (owner's statement); the sign-in code email wording |
+| [D-336](#d-336) | 21 Dec 2026 | Decided (designed, not built) | On approval, one provisioning job connects everything on its own: Stripe, Telnyx, Vapi, n8n, Resend, then the go-live checks; each step behind its live switch |
 
 ## Each decision
 
@@ -2301,6 +2302,20 @@ answered the four points left open by D-332 and D-333:
      ask you for this code by phone, text or email." Signed "The Zella Voice team". The code lifetime is set to 10
      minutes in Supabase Auth.
 Recorded in ARCHITECTURE §10.21 and the self sign-up deploy steps.
+
+### D-336
+
+**On approval, everything connects on its own (owner, 21 Dec 2026, relayed by the PR session).** The owner: "on the
+backend of it everything should work automatically like vapi creates agent for that business telnyx and everything
+resend and everything should get connected". Approving a self sign-up starts one provisioning job,
+`zella_signup_provision`, that runs in order and on its own: payment confirmed with automatic payment on (Stripe); the
+draft copied into the real business; the number bought, the messaging profile made and the texting registration
+started (Telnyx); the receptionist created with its Cartesia voice and the number linked (Vapi); the plan's automations
+on (n8n); the sender and the Welcome email (Resend); the go-live checks, with two-step sign-in (D-334). Every step is
+idempotent and retryable, records Done, Waiting or Failed in words in `provisioning_steps`, shows on the admin's sign-up
+review with Try again, and sits behind its existing live switch: with the switch off it waits and says so, and nothing
+real happens (`NN-3`). It reuses what Create Business already has; only the job that joins them is new. Design:
+ARCHITECTURE §10.21.6. (D-335 is left for the Cartesia only voices change being built in parallel.)
 
 ## Needs a number or conflicts
 

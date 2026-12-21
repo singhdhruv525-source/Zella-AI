@@ -30,3 +30,11 @@
 - The owner says counsel approved the call-handling consent, Terms and Privacy texts; the stored texts must match the
   approved wording before the switch goes on.
 - The sign-in code email wording is recorded in D-334 and the deploy steps.
+
+## Provisioning on approval (D-336)
+- The owner wants everything to connect on its own after approval. Designed in ARCHITECTURE §10.21.6 as one job
+  (`zella_signup_provision`) joining what exists: Stripe, Telnyx (number, messaging profile, 10DLC started), Vapi
+  (receptionist with the Cartesia voice, number linked), n8n (plan automations), Resend (sender, Welcome) and the
+  go-live checks. Most pieces exist and are applied; the plan automation rules are built, not applied; the job itself,
+  the draft copy, the auto order at approval and the two-step sign-in check are new. Not verified: whether Vapi needs
+  its own Cartesia credential.
