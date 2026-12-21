@@ -4,10 +4,12 @@
 // right Stripe's Express Checkout (Apple Pay, Google Pay), "or pay by card" and the Payment Element, styled to our
 // tokens; then Automatic payment with the approved words and "I agree"; then Pay. The picture shows only what the page
 // may know: the brand once Stripe says it, the name typed here, dots, and the last 4 digits after payment (server).
-// Never a trial; automatic payment on; the refund promise. Ticking the agreement opens the payment form: billing-api
+// Never a trial; automatic payment on; a card hold (D-340): Authorize holds the amount, charged only when Zella Voice
+// approves the business, released if not (the server's promise words). Ticking the agreement opens the payment form: billing-api
 // prices again (PRICE_CHANGED with the new total when it moved), records the agreement with the checkout, and only then
 // does Stripe's form get its client secret (a Checkout Session's form can't exist before the session). A declined card says so in words with Try again. Paid only when OUR server says so
-// (Stripe's verified first invoice), then "Paid. Thank you." and on to the setup checklist (the next part).
+// (Stripe's payment_intent.amount_capturable_updated for our own PaymentIntent: "Card held. Thank you."), then on to the
+// setup checklist. A released hold comes back here to pay again, everything else kept.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -25,7 +27,7 @@ import { declineOf } from "../billing/declines.js";
 import { consentHash } from "../../supabase/functions/_shared/paymentConsent.js";
 import { signupPayAgree, signupPayPreview, signupPayReturn, signupPayStart } from "./signupApi";
 import { mountSignupPayment } from "./signupStripe";
-import { AUTOPAY_WORDS, REFUND_PROMISE, paymentState, quoteLines, signupError } from "./signupModel";
+import { AUTOPAY_WORDS, REFUND_PROMISE, payKind, paymentState, quoteLines, signupError } from "./signupModel";
 import { SignupFrame, TAP } from "./SignupFrame";
 
 const BRAND = { visa: "VISA", mastercard: "Mastercard", amex: "AMEX", discover: "Discover" };
@@ -61,8 +63,8 @@ function SummaryLines({ q }) {
         {q.lines.map(([k, v]) => <div key={k} className="tw:flex tw:justify-between tw:gap-3"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:font-medium tw:tabular-nums">{v}</dd></div>)}
       </dl>
       <Separator />
-      <div className="tw:flex tw:items-center tw:justify-between"><span className="tw:font-semibold">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{q.total}</span></div>
-      <p className="tw:text-sm tw:text-muted-foreground">Then {q.renewal} on each renewal date. Plus applicable sales tax.</p>
+      <div className="tw:flex tw:items-center tw:justify-between"><span className="tw:font-semibold">Held today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{q.total}</span></div>
+      <p className="tw:text-sm tw:text-muted-foreground">Charged only when Zella Voice approves your business. Then {q.renewal} on each renewal date. Plus applicable sales tax.</p>
     </>
   );
 }
@@ -91,8 +93,8 @@ function SummaryFolded({ q }) {
   );
 }
 
-// a check that bursts once after payment; still with reduced motion
-function PaidBurst({ total, last4 }) {
+// a check that bursts once after payment (or the hold); still with reduced motion
+function PaidBurst({ total, last4, held }) {
   return (
     <div className="tw:flex tw:items-center tw:gap-4 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-[var(--zella-success-border)] tw:bg-[var(--zella-success-bg)] tw:p-4" role="status">
       <span className="tw:relative tw:grid tw:size-12 tw:place-items-center">
@@ -100,8 +102,10 @@ function PaidBurst({ total, last4 }) {
         <span className="tw:relative tw:grid tw:size-12 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-success)] tw:text-[var(--zella-on-success)]"><Icon name="check" /></span>
       </span>
       <span>
-        <span className="tw:block tw:font-semibold">Payment received</span>
-        <span className="tw:text-sm tw:text-[var(--zella-text-2)]">{total ? `${total} paid` : "Your payment went through"}{last4 ? ` on the card ending ${last4}` : ""}. You'll see the receipt in Billing.</span>
+        <span className="tw:block tw:font-semibold">{held ? "Card held, not charged" : "Payment received"}</span>
+        {held
+          ? <span className="tw:text-sm tw:text-[var(--zella-text-2)]">{total ? `${total} held` : "The amount is held"}{last4 ? ` on the card ending ${last4}` : " on your card"}. Nothing is charged until Zella Voice approves your business.</span>
+          : <span className="tw:text-sm tw:text-[var(--zella-text-2)]">{total ? `${total} paid` : "Your payment went through"}{last4 ? ` on the card ending ${last4}` : ""}. You'll see the receipt in Billing.</span>}
       </span>
     </div>
   );
@@ -109,7 +113,10 @@ function PaidBurst({ total, last4 }) {
 
 export function SignupPay({ status, refresh, go, catalog }) {
   const app = status?.application ?? {};
-  const already = ["paid", "checklist_done", "submitted", "changes_requested"].includes(app.status);
+  const kind = payKind(app);   // the server's hold or payment state
+  const already = kind !== "released" && ["paid", "held", "checklist_done", "submitted", "changes_requested"].includes(app.status);
+  const payAgain = app.status === "hold_released" || kind === "released";
+  const [held, setHeld] = useState(kind !== "paid");   // D-340: from the server's hold or payment state, not the status
   const planName = (catalog?.catalog?.plans ?? []).find((p) => p.tier === app.plan?.tier)?.name;
   const [agreed, setAgreed] = useState(false);
   // opening, ready, confirming, checking, unconfirmed (the checks ran out), paid, held, error
@@ -144,8 +151,9 @@ export function SignupPay({ status, refresh, go, catalog }) {
         if (r?.signup?.quote) setQuote(r.signup.quote);
         const st = paymentState(r?.signup);
         if (st === "held") { setProblem({ title: "Your payment needs a quick check", body: signupError("PAYMENT_HELD") }); setPhase("held"); return; }
-        if (st === "paid") {
+        if (st === "paid" || st === "authorized") {
           if (r.card) setCard(r.card);
+          setHeld(st === "authorized");
           setPhase("paid");
           await refresh().catch(() => null);
           return;
@@ -164,7 +172,7 @@ export function SignupPay({ status, refresh, go, catalog }) {
     if (e.type === "brand") setBrand(e.brand);
     else if (e.type === "complete") setComplete(e.complete);
     else if (e.type === "wallets") setWallets(e.available);
-    else if (e.type === "blocked") setProblem({ title: "Tick I agree first", body: "Tick I agree under Automatic payment, then pay. You weren't charged." });
+    else if (e.type === "blocked") setProblem({ title: "Tick I agree first", body: "Tick I agree under Automatic payment, then authorize. You weren't charged." });
     else if (e.type === "confirming") { setProblem(null); setPhase("confirming"); }
     else if (e.type === "confirmed") check();
     else if (e.type === "failed") {
@@ -243,10 +251,10 @@ export function SignupPay({ status, refresh, go, catalog }) {
   };
   if (phase === "paid") {
     return (
-      <SignupFrame step="pay" title="Paid. Thank you." lead="Your payment went through. Next: a few quick things before we go live." next="Continue to setup"
+      <SignupFrame step="pay" title={held ? "Card held. Thank you." : "Paid. Thank you."} lead={held ? "We charge it only when Zella Voice approves your business. Next: a few quick things before we go live." : "Your payment went through. Next: a few quick things before we go live."} next="Continue to setup"
         onNext={continueToSetup} busy={continuing} error={continueError}>
         <div className="tw:grid tw:gap-4">
-          <PaidBurst total={quote ? quoteLines(quote, planName)?.total : null} last4={card?.last4} />
+          <PaidBurst total={quote ? quoteLines(quote, planName)?.total : null} last4={card?.last4} held={held} />
           <p className="tw:text-sm tw:text-muted-foreground">{REFUND_PROMISE}</p>
         </div>
       </SignupFrame>
@@ -257,23 +265,31 @@ export function SignupPay({ status, refresh, go, catalog }) {
   const canPay = phase === "ready" && complete && agreed;
   const hint = phase === "opening" ? "Opening the secure payment form." : phase === "checking" ? "Checking your payment." : phase === "held" ? "Zella Voice is checking your payment."
     : phase === "unconfirmed" ? "We're still confirming your payment. Please don't pay again."
-    : !complete && !agreed ? "Enter your card and tick I agree to pay." : !complete ? "Enter your card details to pay." : !agreed ? "Tick I agree to pay." : null;
+    : !complete && !agreed ? "Enter your card and tick I agree to authorize." : !complete ? "Enter your card details to authorize." : !agreed ? "Tick I agree to authorize." : null;
   const payButton = (sticky) => (
     <div className="tw:grid tw:gap-2">
       <Button size="lg" className={`tw:h-12 tw:w-full ${TAP} ${!canPay && !busy ? "tw:opacity-60" : ""}`} disabled={busy}
         aria-disabled={!canPay && !busy ? "true" : undefined} aria-busy={busy || undefined} aria-describedby={hint ? `pay-hint-${sticky}` : undefined} onClick={pay}>
-        {busy ? <Spinner /> : <Icon name="lock" size="sm" />}{phase === "checking" ? "Checking your payment" : q ? `Pay ${q.total}` : "Pay"}
+        {busy ? <Spinner /> : <Icon name="lock" size="sm" />}{phase === "checking" ? "Checking your card" : q ? `Authorize ${q.total}` : "Authorize"}
       </Button>
       {hint ? <p id={`pay-hint-${sticky}`} role={nudge ? "alert" : undefined} className={`tw:text-center tw:text-xs ${nudge ? "tw:font-medium tw:text-[var(--zella-danger)]" : "tw:text-muted-foreground"}`}>{hint}</p> : null}
-      {sticky ? null : <p className="tw:text-center tw:text-xs tw:text-muted-foreground"><Icon name="lock" size="sm" className="tw:mr-1 tw:align-[-3px]" />Paid securely with Stripe, the payment service.</p>}
+      {sticky ? null : <p className="tw:text-center tw:text-xs tw:text-muted-foreground"><Icon name="lock" size="sm" className="tw:mr-1 tw:align-[-3px]" />Held securely by Stripe, the payment service.</p>}
     </div>
   );
   return (
-    <SignupFrame step="pay" title="Pay and start setup" lead="Pay for your plan and setup. Nothing goes live until Zella Voice approves your business."
+    <SignupFrame step="pay" title={payAgain ? "Pay again to continue" : "Authorize payment and start setup"}
+      lead="We hold the amount on your card now and charge it only when Zella Voice approves your business. If we can't approve it, we release the hold and you aren't charged."
       wide footer={false}
       above={busy ? null : <Button variant="ghost" size="sm" className={`tw:-ml-3 tw:mb-2 ${TAP}`} onClick={() => go("review")}><Icon name="arrow_back" size="sm" />Back to review</Button>}>
       <div className="tw:grid tw:max-w-[1100px] tw:items-start tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="tw:grid tw:min-w-0 tw:gap-6">
+          {payAgain && !problem ? (
+            <Alert className="tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)]">
+              <Icon name="info" size="sm" />
+              <AlertTitle>The earlier hold ended</AlertTitle>
+              <AlertDescription>You weren't charged. Authorize again to continue; everything you entered is kept.</AlertDescription>
+            </Alert>
+          ) : null}
           {problem ? (
             <Alert className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]" role="alert">
               <Icon name="error" size="sm" />

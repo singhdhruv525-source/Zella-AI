@@ -52,14 +52,14 @@ test("changes asked: the list reaches the checklist and the Waiting screen, with
 
 test("after payment the earlier steps stay open, the plan is locked and the review is closed (D-339)", () => {
   const status = (st) => ({ available: true, application: { status: st }, next: "wait" });
-  for (const st of ["paid", "checklist_done", "changes_requested"]) {
+  for (const st of ["paid", "held", "checklist_done", "changes_requested"]) {
     for (const step of ["consent", "business", "teach", "voice", "plan"]) assert.deepEqual(decidePage(step, { signedIn: true, status: status(st) }), { page: step });
     assert.deepEqual(decidePage("review", { signedIn: true, status: status(st) }), { page: "setup", redirect: "/signup/checklist" });
   }
   assert.deepEqual(decidePage("business", { signedIn: true, status: status("submitted") }), { page: "waiting", redirect: "/signup/status" });
-  assert.match(src("signup/SignupPlan.jsx"), /Your plan is paid\. You can change it from Billing once you're live\./);
+  assert.match(src("signup/SignupPlan.jsx"), /Your plan is set\. You can change it from Billing once you're live\./);
   assert.match(signupError({ message: "UNDER_REVIEW" }), /We're reviewing your business/);
-  assert.match(signupError({ message: "STEP_CLOSED" }), /Your plan is paid/);
+  assert.match(signupError({ message: "STEP_CLOSED" }), /Your plan is set/);
   // the checklist links back to the answers that can still change
   const ck = src("signup/SignupChecklist.jsx");
   for (const step of ["business", "teach", "voice"]) assert.match(ck, new RegExp(`go\\("${step}"\\)`));

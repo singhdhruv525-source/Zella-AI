@@ -475,7 +475,25 @@ Zella Voice owners at once; Waiting checks again every 15 seconds and shows appr
 (placeholders until approval is built). The sign-in panel's example call plays once and offers Play again. A Zella Voice owner
 approves, asks for changes or declines (D-320); the waiting screen says it usually takes about 10 minutes (D-334) and the owners
 are alerted at once (D-332). Only at approval is the number bought and the receptionist created; a declined paid
-sign-up is refunded in full, setup fee included, with the reason (D-323). An unpaid draft gets reminders on day 1 and
+sign-up is refunded in full, setup fee included, with the reason (D-323).
+
+**Redesign approved 21 Dec 2026 (D-340; ARCHITECTURE §10.21.15; built on `claude/self-signup-hold`, not applied, every switch off).** Three changes to the above:
+- **A shorter path before payment.** Teach Ava before payment is quick: Ava reads the website (when that is on) and the
+  owner writes the top 3 questions callers ask, with answers. The seven Teach Ava cards (services and prices, hours,
+  service area, common questions, emergencies, transfers, things Ava never says) move to the checklist after payment,
+  beside ID, phone, notifications and the test call; Submit needs all seven confirmed.
+- **A card hold, not a charge and refund.** Payment places a hold for the plan's first period, the setup fee and
+  add-ons; nothing is charged. The hold is charged only when the business is approved. A decline releases it (nothing
+  to refund). If nobody decides within 6 days, the hold is released and the owner is told, in the app and by email
+  when emails are on, that Zella Voice couldn't review in time and they can pay again; the Zella Voice owners are
+  alerted a day before. Cards, Apple Pay and Google Pay only. Automatic payment and its approved words (D-329) are
+  unchanged; the subscription starts at approval with its first renewal one period later. When the hold is charged the business
+  gets Zella Voice's own "Welcome, payment received" email with our receipt (never Stripe's).
+- **Clean sign-ups are approved automatically.** With no risk flags, an industry open to self sign-up, the ID
+  uploaded, a valid hold and a quiet Stripe fraud check, the sign-up is approved at Submit with the platform default AI
+  model, the hold is charged and setup starts. A person checks the ID afterwards and can pause the business. Anything
+  flagged waits for a person; a free email address alone doesn't count as a flag. The admin review shows "Approved automatically". Behind a new switch,
+  `signup_auto_approve_live`, off. An unpaid draft gets reminders on day 1 and
 day 3 and is removed after 30 days with no activity (D-332). A sign-up with the same name, website, phone, address or
 email domain as another business is flagged for the reviewer, never blocked or shown (D-333). Behind a new live switch,
 `self_signup_live`, off. The regulated industries

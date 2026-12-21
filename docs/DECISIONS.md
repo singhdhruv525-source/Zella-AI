@@ -329,6 +329,7 @@ Not found (no record anywhere).
 | [D-337](#d-337) | 21 Dec 2026 | Decided (mock-ups updated, not built) | Self sign-up: two-step sign-in is optional for owners (replaces D-334's "required"); a Zella Voice admin chooses the AI model for each business when approving its sign-up |
 | [D-338](#d-338) | 21 Dec 2026 | Decided (owner, 21 Dec 2026; built, not applied) | Self sign-up approval: a Zella Voice owner decides each sign-up with a fresh authenticator code; reasons are picked from a list, never typed; while changes are asked only the steps named reopen; a decline refunds everything and cancels the subscription | `sql/zella_signup_approval.sql`, `web/src/admin/signups/` |
 | [D-339](#d-339) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up: after payment the owner can still edit the business, Teach Ava, the receptionist and the consents until approval; the plan stays locked; the owner calls Ava for the test call | `sql/zella_self_signup.sql`, `sql/zella_signup_checklist.sql`, `web/src/signup/` |
+| [D-340](#d-340) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up redesign: a quick Teach Ava before payment (the seven cards move to the checklist); a card hold captured only at approval instead of charge and refund, released on decline or after 6 days without a decision (the owner told, can pay again); clean sign-ups approved automatically | ARCHITECTURE §10.21.15, PAYMENTS_ARCHITECTURE §16.5 and §16.8, PRODUCT §8.10; replaces D-323's refund on decline; built in `sql/zella_signup_hold.sql`, tests `tests/signup_hold/run.sh` |
 
 ## Each decision
 
@@ -2467,6 +2468,40 @@ approval step being built in parallel.)
 2. **The owner calls Ava for the test call** (the owner chose "Owner calls Ava"; it matches ARCHITECTURE §10.21 step
    10): the screens say "Call Ava from your phone"; no owner number is asked for or stored; the request records the
    intent only, behind `setup_test_calls_live`.
+
+### D-340
+
+**Self sign-up redesign: a shorter path, a card hold, automatic approval of clean sign-ups (owner, 21 Dec 2026,
+relayed by the builder session; "go ahead with these suggestion", "Auto-approve clean ones", "Release and tell
+them").**
+1. **Shorter path before payment.** Before paying: account, consent, business, a quick Teach Ava (the website read when
+   that is on, and the top 3 questions callers ask with answers), voice, plan, review, payment. After payment, on the
+   checklist: the seven Teach Ava cards beside ID, phone, notifications and the test call. Submit needs all seven
+   cards confirmed.
+2. **A card hold, not charge and refund** (replaces D-323's full refund on decline). Payment authorizes the plan's
+   first period, the setup fee and add-ons and charges nothing. The hold is captured when the application is approved,
+   by a person or automatically. A decline releases it. With no decision 6 days after the hold, it is released and the
+   owner is told in the app (and by email when `email_live` is on) that Zella Voice couldn't review in time and they
+   can pay again; the Zella Voice owners are alerted at day 5. Stripe pattern (from Stripe's documentation through the
+   connector): a Checkout Session in payment mode with `capture_method: manual` and `setup_future_usage: off_session`,
+   then at approval the capture and a subscription with the saved card, its first renewal one period later and no
+   invoice now. Stripe can't hold a subscription's first invoice. The D-329 agreement and its words are unchanged.
+   Needs two webhook events on the live destination, added by the owner: `payment_intent.amount_capturable_updated`
+   and `payment_intent.canceled`.
+3. **Clean sign-ups are approved automatically.** No risk flags, an industry open to self sign-up (not regulated), the
+   ID uploaded, a valid hold and Radar's risk normal with a US card: approved at Submit with the platform default AI
+   model, the hold captured and provisioning started. A person checks the ID afterwards and can pause the business
+   (`zella_suspend_business`). Anything flagged waits for a person. The audit records the automatic decision and the
+   admin review shows "Approved automatically". Behind a new switch, `signup_auto_approve_live`, off by default
+   (`NN-3`). A free email domain (gmail.com and the like) doesn't block it; it stays a low, visible note for the admin
+   (owner, 21 Dec 2026).
+4. **The first period's invoice and receipt are Zella Voice's own** (owner, 21 Dec 2026: "we have designed email
+   templates for zella voice for every scenario; business will receive that from our end"). The capture sends A1
+   "Welcome, payment received" (`docs/BILLING_EMAILS.md`) linking our own receipt document, backed by our invoice
+   record in Billing; Stripe's receipt emails stay off and are never relied on. The hold's own emails (held, finish
+   the checklist, released, declined, pay again) have no template yet and are to be added.
+
+Design: ARCHITECTURE §10.21.15.
 
 ## Needs a number or conflicts
 

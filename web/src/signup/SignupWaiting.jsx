@@ -1,8 +1,8 @@
 // After Submit (ARCHITECTURE §10.21.13; the approved mock-ups SuWaiting, SuChanges and SuDeclined): "We're looking
 // over your business", the four step track and "This usually takes about 10 minutes". It reads the server again every
 // 15 seconds while the page is in view (zella_signup_checklist_status) and opens what comes next: changes asked (back
-// to the checklist), approved ("Ava is getting ready") or declined (the reason and the refund's state,
-// sql/zella_signup_approval.sql).
+// to the checklist), approved ("Ava is getting ready") or declined (the reason, and the hold released or the refund's
+// state, sql/zella_signup_approval.sql), or a hold released before a decision (D-340: pay again).
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,7 +11,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { viewerZone } from "../lib/time";
 import { checklistStatus, submitSignup } from "./signupApi";
-import { REFUND_PROMISE, REVIEW_MINUTES, changesList, refundStatusWords, signupError, usTime, waitingState } from "./signupModel";
+import { REFUND_PROMISE, REVIEW_MINUTES, changesList, holdWords, refundStatusWords, signupError, usTime, waitingState } from "./signupModel";
 import { TalkLink, TAP, TopBar } from "./SignupFrame";
 
 export const POLL_MS = 15_000;
@@ -141,10 +141,23 @@ export function SignupWaiting({ refresh, go }) {
       </Outcome>
     );
   }
+  if (state === "released") {
+    return (
+      <Outcome icon="credit_card_off" tone="tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]" badge={<StatusBadge tone="warning">Hold released</StatusBadge>}
+        title="Pay again to continue" lead={<p>{holdWords({ ...(data.application?.hold ?? {}), state: "released" }, viewerZone())}</p>}>
+        <p className="tw:text-center tw:text-sm tw:text-muted-foreground">Everything you entered is kept.</p>
+        {moveError ? <p role="alert" className="tw:text-center tw:text-sm tw:text-[var(--zella-danger)]">{moveError}</p> : null}
+        <div className="tw:flex tw:flex-wrap tw:justify-center tw:gap-2">
+          <Button className={TAP} onClick={async () => { setMoveError(""); try { await refresh(); go("pay"); } catch (e) { setMoveError(signupError(e)); } }}><Icon name="credit_card" size="sm" />Pay again</Button>
+          {help}
+        </div>
+      </Outcome>
+    );
+  }
   if (state === "approved") {
     return (
       <Outcome burst icon="celebration" tone="tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" badge={<StatusBadge tone="success">Approved</StatusBadge>}
-        title="Ava is getting ready" lead={<p>Zella Voice approved your business. We're connecting your number and Ava now. You can close this page.</p>}>
+        title="Ava is getting ready" lead={<p>Zella Voice approved your business{data.decided?.automatic ? " right away" : ""}. We're charging the amount we held, then connecting your number and Ava. You can close this page.</p>}>
         <div className="tw:flex tw:justify-center">{help}</div>
       </Outcome>
     );
@@ -154,7 +167,7 @@ export function SignupWaiting({ refresh, go }) {
       <Outcome icon="block" tone="tw:bg-[var(--zella-danger-bg)] tw:text-[var(--zella-danger)]" badge={<StatusBadge tone="danger">Not approved</StatusBadge>}
         title="We can't approve your business" lead={<p>{data.decided?.reason ? "Here's why, from the Zella Voice team." : "Use Help if you have a question."}</p>}>
         {data.decided?.reason ? <p className="tw:mx-auto tw:max-w-[520px] tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:p-4">{data.decided.reason}</p> : null}
-        <p className="tw:mx-auto tw:flex tw:max-w-[520px] tw:items-start tw:gap-2 tw:text-sm"><Icon name="payments" size="sm" />{data.decided?.refund ? refundStatusWords(data.decided.refund) : REFUND_PROMISE.replace(/^No free trial\. /, "")}</p>
+        <p className="tw:mx-auto tw:flex tw:max-w-[520px] tw:items-start tw:gap-2 tw:text-sm"><Icon name="payments" size="sm" />{data.decided?.hold_released ? "We released the hold on your card. You weren't charged." : data.decided?.refund ? refundStatusWords(data.decided.refund) : REFUND_PROMISE.replace(/^No free trial\. /, "")}</p>
         <div className="tw:flex tw:justify-center">{help}</div>
       </Outcome>
     );
@@ -167,7 +180,8 @@ export function SignupWaiting({ refresh, go }) {
     );
   }
   const submitted = usTime(data.application?.submitted_at, viewerZone());
-  const rows = [["Paid", "Your payment went through", "done"], ["Submitted", submitted ?? "Sent for review", "done"],
+  const hold = data.application?.hold;
+  const rows = [hold ? ["Card held", "Charged only when we approve your business", "done"] : ["Paid", "Your payment went through", "done"], ["Submitted", submitted ?? "Sent for review", "done"],
     ["Zella Voice review", `Usually about ${REVIEW_MINUTES} minutes`, "now"], ["Live", "We get your number and turn Ava on", "next"]];
   return (
     <Outcome icon="hourglass_top" tone="tw:bg-[var(--zella-primary-soft)]" title="We're looking over your business"

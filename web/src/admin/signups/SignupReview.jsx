@@ -28,6 +28,7 @@ import { usTime } from "../../signup/signupModel";
 import {
   APPROVE_CHECKS, NOTE_MAX, changeOptions, chosenModelOf, changesProblem, checksDone, codeOf, declineOptions, declineProblem, decidedElsewhere, jobRows, modelLabel,
   modelOptions, money, needsFreshCode, planWords, refundWords, signupRefusal, statusBadge, stepBadge, validCode, waitBadge,
+  AUTO_BADGE, ID_CHECK_BADGE, holdBadge, holdLine,
 } from "./signups.js";
 import { decideSignup, getSignup } from "./signupsApi.js";
 
@@ -131,8 +132,10 @@ function ProvisionPanel({ name, job, decision, models }) {
   );
 }
 
-function Decided({ d, refund, models, job }) {
-  const words = d.decision === "approved"
+function Decided({ d, refund, models, job, hold }) {
+  const words = d.decision === "approved" && d.automatic
+    ? `Approved automatically ${usTime(d.decided_at, viewerZone()) ?? ""}: every check passed. AI model: the platform default. Check the ID photo.`
+    : d.decision === "approved"
     ? `Approved${d.by_me ? " by you" : ""} ${usTime(d.decided_at, viewerZone()) ?? ""}, with an authenticator code. AI model: ${job?.ai_model_default ? modelLabel(models, "default") : modelLabel(models, job?.ai_model) || dash(job?.ai_model)}.`
     : d.decision === "declined" ? `Declined${d.by_me ? " by you" : ""} ${usTime(d.decided_at, viewerZone()) ?? ""}.`
       : `Changes asked${d.by_me ? " by you" : ""} ${usTime(d.decided_at, viewerZone()) ?? ""}. The signup waits until the business sends it back.`;
@@ -144,7 +147,7 @@ function Decided({ d, refund, models, job }) {
         {d.decision === "changes_requested" && Array.isArray(d.changes?.items) ? (
           <ul className="tw:m-0 tw:list-disc tw:pl-5">{d.changes.items.map((x, i) => <li key={i}>{x.words ?? x.code}</li>)}</ul>
         ) : null}
-        {d.decision === "declined" ? <p className="tw:m-0">{refundWords(refund)}</p> : null}
+        {d.decision === "declined" ? <p className="tw:m-0">{hold ? holdLine(hold) : refundWords(refund)}</p> : null}
       </CardContent>
     </Card>
   );
@@ -234,7 +237,9 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
           <h1 className="tw:mt-1 tw:text-[length:var(--zella-text-page)] tw:font-semibold">{r.business_name}</h1>
           <p className="tw:mt-1 tw:mb-0 tw:text-muted-foreground">Submitted {usTime(r.submitted_at, zone) ?? EMPTY}.{r.industry ? ` ${r.industry}.` : ""}</p>
         </div>
-        <span className="tw:flex tw:flex-wrap tw:gap-2">{wait ? <StatusBadge tone={wait.tone}>{wait.label}</StatusBadge> : null}<StatusBadge tone={st.tone}>{st.label}</StatusBadge></span>
+        <span className="tw:flex tw:flex-wrap tw:gap-2">{wait ? <StatusBadge tone={wait.tone}>{wait.label}</StatusBadge> : null}
+          {r.automatic ? <StatusBadge tone={AUTO_BADGE.tone}>{AUTO_BADGE.label}</StatusBadge> : null}{r.id_to_check ? <StatusBadge tone={ID_CHECK_BADGE.tone}>{ID_CHECK_BADGE.label}</StatusBadge> : null}
+          <StatusBadge tone={st.tone}>{st.label}</StatusBadge></span>
       </div>
       {notice ? <Alert className="tw:mb-4" role="status"><Icon name="info" size="sm" /><AlertTitle>{notice}</AlertTitle></Alert> : null}
       {error ? <div className="tw:mb-4"><StateView state="stale" detail={signupRefusal(error)} onRetry={reload} retrying={loading} /></div> : null}
@@ -253,6 +258,7 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
             ...teach.map(([k, v]) => [k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, " "), `${typeof v.items === "number" ? `${v.items} ${v.items === 1 ? "item" : "items"}, ` : ""}${v.confirmed ? "confirmed" : "not confirmed yet"}`])]} />
           <Section title="Plan and payment" rows={[["Plan", [planWords(p), money(p.plan_minor)].filter(Boolean).join(", ")], ["Setup fee", money(p.setup_minor)],
             ["Add-ons", Array.isArray(p.addons) && p.addons.length ? p.addons.map((a) => a.name).join(", ") : null],
+            ["Held", pay.hold && pay.hold.state !== "captured" ? holdLine(pay.hold) : null],
             ["Paid", pay.paid_minor ? `${money(pay.paid_minor)}${pay.card_last4 ? `, card ending ${pay.card_last4}` : ""}${pay.paid_at ? `, ${usTime(pay.paid_at, zone)}` : ""}` : "Nothing recorded yet"],
             ["Automatic payment", pay.autopay_agreed_at ? `On, agreed ${usTime(pay.autopay_agreed_at, zone)}` : null]]} />
           <Section title="Phone" rows={[["Choice", PHONE_WORDS[ph.choice]], ["Area code", ph.area_code], ["Their number", ph.number_masked], ["Phone company", CARRIER[ph.carrier]],
@@ -266,11 +272,29 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
               {Array.isArray(data.risk) && data.risk.length ? <span className="tw:flex tw:flex-wrap tw:gap-1">{data.risk.map((f) => <StatusBadge key={f} tone="warning">{f}</StatusBadge>)}</span> : "None found."}
             </CardContent>
           </Card>
-          {data.decision && r.status !== "submitted" ? <Decided d={data.decision} refund={data.refund} models={data.models} job={data.job} /> : null}
+          {pay.hold ? (
+            <Card className="tw:gap-3">
+              <CardHeader><CardTitle className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">Card hold{holdBadge({ ...pay.hold, hours_left: r.hold?.hours_left }) ? <StatusBadge tone={holdBadge({ ...pay.hold, hours_left: r.hold?.hours_left }).tone}>{holdBadge({ ...pay.hold, hours_left: r.hold?.hours_left }).label}</StatusBadge> : null}</CardTitle>
+                <CardDescription>{holdLine(pay.hold)}</CardDescription></CardHeader>
+              <CardContent className="tw:grid tw:gap-1 tw:text-sm">
+                <p className="tw:m-0"><span className="tw:text-muted-foreground">Decide by: </span>{usTime(pay.hold.deadline, zone) ?? EMPTY}</p>
+                <p className="tw:m-0"><span className="tw:text-muted-foreground">Fraud check by Stripe, the payment service: </span>{pay.hold.fraud_check ?? "Not checked"}</p>
+                <p className="tw:m-0"><span className="tw:text-muted-foreground">Card from the United States: </span>{pay.hold.card_us ? "Yes" : "No"}</p>
+              </CardContent>
+            </Card>
+          ) : null}
+          {data.auto_check && !data.auto_check.approved && !data.auto_check.switch_off && Array.isArray(data.auto_check.reasons) && data.auto_check.reasons.length ? (
+            <Card className="tw:gap-3">
+              <CardHeader><CardTitle>Why this waits for a person</CardTitle><CardDescription>Automatic approval checked it at Submit.</CardDescription></CardHeader>
+              <CardContent className="tw:text-sm"><ul className="tw:m-0 tw:list-disc tw:pl-5">{data.auto_check.reasons.map((x) => <li key={x}>{x}</li>)}</ul></CardContent>
+            </Card>
+          ) : null}
+          {data.auto_check?.free_email ? <p className="tw:m-0 tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="mail" size="sm" />Free email address. A note only; it doesn't block approval.</p> : null}
+          {data.decision && r.status !== "submitted" ? <Decided d={data.decision} refund={data.refund} models={data.models} job={data.job} hold={pay.hold} /> : null}
           {canDecide ? (
             <Card>
               <CardHeader><CardTitle>Decision</CardTitle>
-                <CardDescription>{waitingForChanges ? "Waiting for the business to make the changes asked. You can still decline." : "Approving starts the setup: the number, Ava, the go live checks. Nothing is bought before you approve."}</CardDescription></CardHeader>
+                <CardDescription>{waitingForChanges ? "Waiting for the business to make the changes asked. You can still decline." : "Approving charges the card hold, then starts the setup: the number, Ava, the go live checks. Nothing is bought before you approve. Declining releases the hold."}</CardDescription></CardHeader>
               {waitingForChanges ? null : (
                 <>
                   <CardContent className="tw:grid tw:gap-2 tw:text-sm">

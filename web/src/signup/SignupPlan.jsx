@@ -13,7 +13,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Icon } from "@/Icon";
 import { choosePlan, confirmReview, signupPayPreview } from "./signupApi";
-import { CHECKLIST_STATES, LANGUAGE_CHOICES, TEACH, languageValue, money, planAddons, planLines, quoteLines, signupError, teachSummary, yearlySaving, zoneLabel } from "./signupModel";
+import { CHECKLIST_STATES, LANGUAGE_CHOICES, TEACH, TOP_QUESTIONS, languageValue, money, planAddons, planLines, quoteLines, signupError, teachSummary, yearlySaving, zoneLabel } from "./signupModel";
 import { SignupFrame, TalkLink, TAP } from "./SignupFrame";
 
 const TINTS = {
@@ -92,7 +92,7 @@ export function SignupPlan({ status, refresh, go, catalog }) {
     <SignupFrame step="plan" title={locked ? "Your plan" : "Choose how much Ava does"} lead={locked ? undefined : "Change it any time from your CRM. Every plan includes Ava and your CRM; prices are plus applicable sales tax."} wide
       onBack={() => go("voice")} onNext={locked ? () => go("setup") : save} next={locked ? "Back to setup" : "Continue"} busy={busy} error={error} saved={saved && !locked ? "stored" : undefined}
       hint={locked ? undefined : !catalog ? "Loading…" : !plan ? "Choose a plan to continue." : undefined}>
-      {locked ? <Alert className="tw:mb-6"><Icon name="lock" size="sm" /><AlertDescription>Your plan is paid. You can change it from Billing once you're live.</AlertDescription></Alert> : null}
+      {locked ? <Alert className="tw:mb-6"><Icon name="lock" size="sm" /><AlertDescription>Your plan is set. You can change it from Billing once you're live.</AlertDescription></Alert> : null}
       <div className="tw:mb-6"><Interval yearly={yearly} setYearly={setYearly} saving={yearlySaving(plans)} disabled={locked} /></div>
       {!catalog ? <div className="tw:flex tw:justify-center tw:p-8" role="status" aria-label="Loading plans"><Spinner /></div> : (
         <div className="tw:grid tw:gap-4 tw:md:grid-cols-2 tw:xl:grid-cols-4">
@@ -178,7 +178,8 @@ export function SignupReview({ status, refresh, go, catalog }) {
   const address = [b.address_line_1, b.city, [b.state, b.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const sections = [
     ["Your business", "business", [["Name", b.name], ["Industry", industry], ["Address", address], ["Time zone", b.timezone ? zoneLabel(b.timezone) : null], ["Website", b.website], ["Phone", b.phone], ["Locations", app.locations === "several" ? "Several locations" : "One location"]]],
-    ["What Ava knows", "teach", TEACH.map((s) => [s.title, teachSummary(s, app.teach?.[s.key]?.content)])],
+    // D-340: before payment Ava knows the top questions; the seven parts follow on the checklist (shown here once started)
+    ["What Ava knows", "teach", [TOP_QUESTIONS, ...TEACH.filter((s) => app.teach?.[s.key])].map((s) => [s.title, teachSummary(s, app.teach?.[s.key]?.content)])],
     ["How Ava sounds", "voice", [["Her name", app.voice?.receptionist_name], ["Voice", voice], ["Languages", langs], ["Greeting", app.voice?.greeting ? `"${app.voice.greeting}"` : null]]],
     ["Plan and add-ons", "plan", [["Plan", plan ? `${plan.name}, ${app.plan?.interval === "yearly" ? "yearly" : "monthly"}` : null], ["Add-ons", addonNames.join(", ") || "None"]]],
   ];

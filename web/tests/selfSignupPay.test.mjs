@@ -16,7 +16,9 @@ const pay = src("signup/SignupPay.jsx"), stripe = src("signup/signupStripe.js"),
 test("the agreement is the owner's approved automatic payment words, the same text the server checks", () => {
   assert.equal(AUTOPAY_WORDS, "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge my saved card for my plan on each renewal date, until I turn automatic payment off or cancel.");
   assert.equal(AUTOPAY_WORDS, autopayConsentText(true));
-  assert.equal(REFUND_PROMISE, "No free trial. If Zella Voice can't approve your business, you get everything back, setup fee included.");
+  // D-340: a card hold, charged only at approval; the same words as zella_signup_refund_promise() in sql/zella_signup_hold.sql
+  assert.equal(REFUND_PROMISE, "No free trial. We hold this amount on your card and charge it only when Zella Voice approves your business. If we can't approve it, we release the hold and you aren't charged.");
+  assert.ok(readFileSync(new URL("../../sql/zella_signup_hold.sql", import.meta.url), "utf8").includes(REFUND_PROMISE.replace("can't", "can''t").replace("aren't", "aren''t")), "the server's words");
   assert.match(pay, /\{AUTOPAY_WORDS\}/);
   assert.match(pay, /consentHash\(AUTOPAY_WORDS\)/);
 });
@@ -138,7 +140,7 @@ test("the layout: one Payment card (picture left, wallets and card fields right,
   assert.doesNotMatch(body, /border-dashed|FieldDescription/);          // no stray dashed boxes, no helper under the name
   // Pay waits for the agreement and Stripe's complete form, and says why
   assert.match(pay, /const canPay = phase === "ready" && complete && agreed;/);
-  assert.match(pay, /Tick I agree to pay\./);
+  assert.match(pay, /Tick I agree to authorize\./);   // D-340: a hold, Authorize
 });
 
 test("never a trial, automatic payment on and the refund promise on the page", () => {
@@ -190,4 +192,32 @@ test("Stripe's form uses the same Appearance base as the existing Checkout, neve
   assert.equal(a.variables.colorPrimary, base.variables.colorPrimary);
   assert.doesNotMatch(stripe, /colorPrimary: v\("--zella-live"/);
   assert.match(stripe, /fieldAppearance\(root\)/, "built on the shared helper");
+});
+
+test("D-340: the page holds the card (Authorize), and only the server's word moves it on", async () => {
+  assert.equal(paymentState({ payment: "held" }), "authorized");
+  assert.equal(paymentState({ payment: "released" }), "released");
+  assert.equal(paymentState({ payment: "needs_review" }), "held", "a payment needing a check is still its own state");
+  assert.match(pay, /`Authorize \$\{q\.total\}`/);
+  assert.match(pay, /Held today/);
+  assert.match(pay, /Card held\. Thank you\./);
+  assert.match(pay, /if \(st === "paid" \|\| st === "authorized"\)/);
+  assert.match(pay, /The earlier hold ended/);
+  assert.doesNotMatch(pay, /`Pay \$\{q\.total\}`/);
+});
+
+test("D-340: the quick Teach Ava step is the top questions, one to three, each with its answer", async () => {
+  const m = await import("../src/signup/signupModel.js");
+  assert.equal(m.TOP_QUESTIONS.key, "top_questions");
+  assert.equal(m.TOP_QUESTIONS.max, 3);
+  assert.equal(m.TOP_QUESTIONS.both, true);
+  assert.equal(m.quickDone({ top_questions: { confirmed: true } }), true);
+  assert.equal(m.quickDone({ services: { confirmed: true } }), false);
+  assert.equal(m.teachSummary(m.TOP_QUESTIONS, { items: [{ question: "Do you fix heaters?", answer: "Yes" }] }), "1 question");
+  const teach = readFileSync(new URL("../src/signup/SignupTeach.jsx", import.meta.url), "utf8");
+  assert.match(teach, /export function TeachCardsPanel/);
+  assert.match(teach, /useTeach\(\[TOP_QUESTIONS\], stored\)/);
+  assert.match(teach, /useTeach\(TEACH, teachSeed\(status, saved\), onSaved\)/);
+  const ck = readFileSync(new URL("../src/signup/SignupChecklist.jsx", import.meta.url), "utf8");
+  assert.match(ck, /<TeachCardsPanel status=\{status\}/);
 });

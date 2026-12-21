@@ -20,7 +20,7 @@ import { viewerZone } from "../../lib/time";
 import { usTime } from "../../signup/signupModel";
 import { EMPTY } from "../../lib/format";
 import { EmptyValue } from "../adminOps.jsx";
-import { EMPTY_WORDS, FILTERS, filterOf, mergePage, pageState, planWords, riskWords, signupRefusal, statusBadge, waitBadge } from "./signups.js";
+import { AUTO_BADGE, EMPTY_WORDS, FILTERS, filterOf, holdBadge, mergePage, pageState, planWords, riskWords, signupRefusal, statusBadge, waitBadge } from "./signups.js";
 import { listSignups } from "./signupsApi.js";
 import { SignupReview } from "./SignupReview.jsx";
 
@@ -146,7 +146,8 @@ function SignupQueue() {
                               <TableCell>{usTime(r.submitted_at, zone) ?? EMPTY}</TableCell>
                               <TableCell><Waiting minutes={r.waiting_minutes} /></TableCell>
                               <TableCell><Flags list={r.risk} /></TableCell>
-                              <TableCell><StatusBadge tone={st.tone}>{st.label}</StatusBadge></TableCell>
+                              <TableCell><span className="tw:flex tw:flex-wrap tw:gap-1"><StatusBadge tone={st.tone}>{st.label}</StatusBadge>{r.automatic ? <StatusBadge tone={AUTO_BADGE.tone}>{AUTO_BADGE.label}</StatusBadge> : null}
+                                {holdBadge(r.hold) && ["submitted", "changes_requested"].includes(r.status) ? <StatusBadge tone={holdBadge(r.hold).tone}>{holdBadge(r.hold).label}</StatusBadge> : null}</span></TableCell>
                               <TableCell className="tw:text-right"><Button variant="outline" className={TAP} onClick={() => open(r)} aria-label={`Review ${r.business_name}`}>Review</Button></TableCell>
                             </TableRow>
                           );
@@ -161,7 +162,8 @@ function SignupQueue() {
                         <li key={r.id} className="tw:grid tw:gap-2 tw:py-3">
                           <div className="tw:flex tw:items-start tw:justify-between tw:gap-2">
                             <div><div className="tw:font-medium">{r.business_name}</div><div className="tw:text-sm tw:text-muted-foreground">{[r.industry, planWords(r.plan)].filter(Boolean).join(", ")}</div></div>
-                            <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                            <span className="tw:flex tw:flex-wrap tw:justify-end tw:gap-1"><StatusBadge tone={st.tone}>{st.label}</StatusBadge>{r.automatic ? <StatusBadge tone={AUTO_BADGE.tone}>{AUTO_BADGE.label}</StatusBadge> : null}
+                              {holdBadge(r.hold) && ["submitted", "changes_requested"].includes(r.status) ? <StatusBadge tone={holdBadge(r.hold).tone}>{holdBadge(r.hold).label}</StatusBadge> : null}</span>
                           </div>
                           <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2"><span className="tw:text-sm tw:text-muted-foreground">{usTime(r.submitted_at, zone)}</span>{waitBadge(r.waiting_minutes) ? <Waiting minutes={r.waiting_minutes} /> : null}</div>
                           {riskWords(r.risk).length ? <Flags list={r.risk} /> : null}

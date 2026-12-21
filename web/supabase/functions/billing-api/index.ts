@@ -44,9 +44,10 @@
 //        (checkout, business, customer, amount, mode) before the browser gets its client secret
 //   POST { action: "renewal_checkout_status", business_id, checkout_id } -> { renewal }: pending, paid or failed
 //   POST { action: "signup_checkout_start", idempotency_key, expected_total_minor } (self sign-up, ARCHITECTURE §10.21
-//        step 8; sql/zella_signup_checkout.sql): no business_id; the database finds the caller's own REVIEWED application,
-//        prices the plan, the setup fee and the add-ons, never a trial, automatic payment on, the refund promise kept
-//        (D-323); the same choice reloaded gets the same checkout. No agreement yet (Stripe's form shows when the page
+//        step 8; sql/zella_signup_checkout.sql, sql/zella_signup_hold.sql): no business_id; the database finds the caller's
+//        own REVIEWED application (or one whose hold was released: Pay again), prices the plan, the setup fee and the
+//        add-ons, never a trial, automatic payment on; the session is in payment mode with a manual capture (a hold,
+//        charged only at approval, D-340); the same choice reloaded gets the same checkout. No agreement yet (Stripe's form shows when the page
 //        opens). The Stripe commands are sent from the
 //        outbox one after the other, then the session is checked against our record (ours, this checkout, this draft
 //        business, the amount, ui_mode custom) before the browser gets its client secret:
@@ -59,8 +60,9 @@
 //        with the new quote), then the agreement recorded for the open checkout. A checkout paid without it is held by
 //        the database (payment needs review, the owners alerted), never paid
 //        | { status: "processing" } when Stripe already took the payment
-//   POST { action: "signup_checkout_return" } -> { signup: { payment: not_started|preparing|open|processing|paid, ... },
-//        card? } after applying any events; paid only from Stripe's verified first invoice (never from the return)
+//   POST { action: "signup_checkout_return" } -> { signup: { payment: not_started|preparing|open|processing|held|released|paid,
+//        hold?, ... }, card? } after applying any events; held only from Stripe's payment_intent.amount_capturable_updated
+//        and paid only from the capture's payment_intent.succeeded (sql/zella_signup_hold.sql, D-340), never from the return
 //   POST { action: "pack_buy", business_id, pack_code, idempotency_key, consent, consent_hash, invoice_id? } -> { purchase_id, status }
 //        (charged on the saved card; with invoice_id, an add on agreed with Pay now, bought only once that invoice is paid;
 //                                                                    the pack is added when Stripe confirms the payment)
@@ -789,11 +791,13 @@ export async function handle(req: Request): Promise<Response> {
       await asOwner(url, anon, jwt, "zella_signup_checkout_status", {});   // the applicant check first
       await applyEventsSoon(rpc, stripe, 20, 8);   // the worker's own step (throttled); nothing here trusts the return
       const signup = await asOwner(url, anon, jwt, "zella_signup_checkout_status", {}) as Record<string, any>;
-      // once Stripe's first invoice confirmed it: the saved card's brand and last 4, only as Stripe returns them
+      // once Stripe confirmed the hold (D-340) or the payment: the saved card's brand and last 4, only as Stripe returns
+      // them. A hold's card is its PaymentIntent's; a sign-up paid before the hold had a subscription's
       let card = null;
-      if (signup?.payment === "paid" && UUID.test(String(signup.business_id ?? "")) && UUID.test(String(signup.checkout_id ?? ""))) {
-        card = await ourSession(rpc, stripe, String(signup.business_id), String(signup.checkout_id), { expand: ["subscription.default_payment_method"] })
-          .then(({ row, session }) => (row && ["paid", "completed"].includes(row.status) ? cardSummary(session?.subscription?.default_payment_method) : null))
+      if ((signup?.payment === "held" || signup?.payment === "paid") && UUID.test(String(signup.business_id ?? "")) && UUID.test(String(signup.checkout_id ?? ""))) {
+        card = await ourSession(rpc, stripe, String(signup.business_id), String(signup.checkout_id), { expand: ["payment_intent.payment_method", "subscription.default_payment_method"] })
+          .then(({ row, session }) => (row && ["paid", "completed"].includes(row.status)
+            ? cardSummary(session?.mode === "payment" ? session?.payment_intent?.payment_method : session?.subscription?.default_payment_method) : null))
           .catch(() => null);
       }
       return reply(card ? { signup, card } : { signup });
