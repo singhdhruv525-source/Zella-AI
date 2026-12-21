@@ -623,6 +623,9 @@ credit is the plan's part only; add-ons are granted from our own record (`busine
     checkout then waits again and its `payment_intent.succeeded` makes it paid).
 11. Automatic payment off and on with the consent pop up (D-329): one `collection_method` update each, and
     `customer.subscription.updated` records it.
+12. Running add-ons in the renewal (D-331): a renewal paid with a running add-on charges it in the same PaymentIntent
+    (the plan's part alone goes to the customer credit), Stripe's renewal invoice carries no add-on line, and an add-on
+    switched off stops at the period end with no Stripe call.
 
 ### 6.4 Packs and auto-reload, race-free (`REQ-BIL-23`)
 

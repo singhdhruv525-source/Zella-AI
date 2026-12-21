@@ -637,7 +637,8 @@ export async function handle(req: Request): Promise<Response> {
       if (!consentGiven(body)) return refuse("CONSENT_REQUIRED");
       const tier = String(body.tier ?? ""), interval = String(body.interval ?? ""), key = String(body.idempotency_key ?? "");
       if (!RENEW_TIERS.has(tier) || !RENEW_INTERVALS.has(interval) || !ATTEMPT_KEY.test(key)) return refuse("INVALID_INPUT");
-      // the add-ons chosen, by code only (the database prices each for the chosen plan and refuses any it doesn't sell)
+      // the add-ons chosen, by code only (the database prices each for the chosen plan and refuses any it doesn't sell);
+      // an add-on that keeps running is renewed when named and stops at the period end when left out (D-331)
       const addons = body.addons ?? [];
       if (!Array.isArray(addons) || addons.length > 30 || !addons.every((a) => typeof a === "string" && ADDON_CODE.test(a)) || new Set(addons).size !== addons.length) {
         return refuse("INVALID_INPUT");
