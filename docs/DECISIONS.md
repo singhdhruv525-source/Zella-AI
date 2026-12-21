@@ -76,7 +76,7 @@ Not found (no record anywhere).
 | [D-55](#d-55) | n/a | Not found | No record on any branch | none |
 | [D-56](#d-56) | 25 Nov 2026 | Decided (later work) | Owners choosing their own phone tabs | main (merged), ARCHITECTURE §23.1d |
 | [D-57](#d-57) | 25 Nov 2026 | Decided (later work) | Live call strip and unread counts | main (merged), ARCHITECTURE §23.1d |
-| [D-58](#d-58) | 4 Dec 2026 | Decided (by D-328) | The Zella Voice app's look | open question (ARCHITECTURE §23.2) |
+| [D-58](#d-58) | 4 Dec 2026 | Decided (by D-328, 20 Dec 2026) | The Zella Voice app's look: the Zella Voice colours, tokens and Geist with a modern interface | ARCHITECTURE §23.2 (answered) |
 | [D-59](#d-59) | 4 Dec 2026 | Decided | How the app is built | main (merged), ARCHITECTURE §23.2 |
 | [D-60](#d-60) | 4 Dec 2026 | Decided | Sign-in methods | main (merged), ARCHITECTURE §10.3 |
 | [D-61](#d-61) | 4 Dec 2026 | Open | Store accounts | open question (ARCHITECTURE §23.2) |
