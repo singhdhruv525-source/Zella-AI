@@ -2139,6 +2139,8 @@ business have custom plan he wil renew that amount which we have decided".
 
 ### D-319
 
+> **Partly superseded by D-332 (21 Dec 2026): the web flow, the review time and the checklist follow ARCHITECTURE §10.21.**
+
 **Self sign-up on the website and in the app (owner, 20 Dec 2026, relayed by the PR session).** A business can sign
 itself up on the website and in the Zella Voice app, with the same steps in both: get ready (a demo workspace with a
 guided tour, made up data in the web app and the app only, `BIZ-9`), account, business, AI receptionist, phone,
@@ -2171,6 +2173,8 @@ mock-up only, not built)_
 
 ### D-323
 
+> **Partly superseded by D-332 (21 Dec 2026): the test call is recommended, not required, and the review usually takes 5 to 10 minutes.**
+
 **Self sign-up: the order after the plan, plan labels and declining (owner, 20 Dec 2026).** Asked about the test call
 and the approval, the owner answered "rearrange the order according to you". The order, so that no call costs money
 before payment: 6 plan, 7 review (summaries with Edit, no test call), 8 payment, 9 the setup checklist: (a) verify
@@ -2182,6 +2186,8 @@ a paid sign-up refunds everything, the setup fee included, and the reason is sen
 _(20 Dec 2026; Decided; mock-up only, not built)_
 
 ### D-324
+
+> **Partly superseded by D-332 (21 Dec 2026): the test call is recommended, not required; keeping a number at sign-up is by forwarding, moving it comes later; unpaid drafts are removed after 30 days with no activity (ARCHITECTURE §10.21).**
 
 **The sign-up order, phone first (owner, 20 Dec 2026).** Approved for the Zella Voice app and the website alike (D-319
 stays: the same steps): 0 welcome, "See how it works" (the demo and its guided tour); 1 create account with Apple, with
