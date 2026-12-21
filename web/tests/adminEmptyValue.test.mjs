@@ -66,7 +66,7 @@ const ALLOWED = [
   ["admin/plansHome.js", 'discount: `Discount: ${parts.length ? parts.join(", ") : "None"}`', "inside a sentence (Discount: None)"],
   ["admin/voiceView.js", '"not set": "Not set"', "the stored auth mode named not set"],
   ["wizard/OperationsStep.jsx", '<NativeSelectOption value="">Not set</NativeSelectOption>', "a choice in a picker"],
-  ["wizard/OperationsStep.jsx", '[[0, "None"], [5, "5 min"]', "a gap of zero between bookings: a real choice"],
+  ["wizard/hoursSummary.js", '[[0, "None"], [5, "5 min"]', "a gap of zero between bookings: a real choice"],
   ["admin/industries/IndustryDetail.jsx", '<NativeSelectOption value="">Not set</NativeSelectOption>', "a choice in a picker"],
   ["admin/adminOps.jsx", 'empty = "Not set"', "EmptyValue's spoken name"],
   ["OffersPage.jsx", 'n < 0 ? "-" : ""', "a minus sign"],

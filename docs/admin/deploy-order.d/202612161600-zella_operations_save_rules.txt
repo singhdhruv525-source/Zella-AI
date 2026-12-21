@@ -1,0 +1,5 @@
+# Owner, 16 Dec 2026 ("build it", Hours and services, layout B): the step's service, hours, description and booking
+# rules move into the database. It replaces the hours and services save; the hours' own rules (at most 3 a day, no
+# overlap) stay in zella_hours_ranges. Deploy with owner-provision-business (the refusals in words).
+after: zella_hours_ranges
+sql: sql/zella_operations_save_rules.sql

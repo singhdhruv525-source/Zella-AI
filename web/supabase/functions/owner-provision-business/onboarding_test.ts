@@ -36,6 +36,46 @@ Deno.test("hours and services go to their one database save, built from the requ
   const failing = { ...kit, save: async () => { throw new Error("insert failed"); } } as unknown as OnboardingKit;
   await assertRejects(onboardingHandlers(noWrites, { operations: {} }, "u", failing).handlers.setup_save_operations, Error, "insert failed");
 });
+// sql/zella_operations_save_rules.sql: services and booking choices reach the database as typed, so it decides and
+// says why; nothing is cut short or swapped for a default without a word
+Deno.test("hours and services: services and booking choices are passed on as typed, not cut or swapped", async () => {
+  const saves: [string, { p_input: Record<string, unknown> }][] = [];
+  const saving = { ...kit, save: async (action: string, args: unknown) => { saves.push([action, args as { p_input: Record<string, unknown> }]); return {}; } } as unknown as OnboardingKit;
+  const long = "n".repeat(130);
+  const many = Array.from({ length: 101 }, (_, i) => ({ name: `Service ${i}` }));
+  await onboardingHandlers(noWrites, { operations: { hours: {}, about: "Hi", services: [{ name: long }, { name: "", price: "$20" }, { name: "" }, ...many],
+    booking: { defaultMinutes: 1000, arrivalWindowMinutes: 45 } } }, "u", saving).handlers.setup_save_operations();
+  const input = saves[0][1].p_input;
+  const services = (input.knowledge as { services: { name: string; price: string }[] }).services;
+  assertEquals(services[0].name, long, "a long name reaches the database whole");
+  assertEquals([services[1].name, services[1].price], ["", "$20"], "a service without a name but with a price reaches the database");
+  assertEquals(services.length, 103, "only the wholly empty row is skipped; over 100 reach the database");
+  const booking = input.booking as Record<string, number>;
+  assertEquals([booking.default_minutes, booking.arrival_window_minutes, booking.buffer_minutes, booking.min_notice_hours, booking.max_days_ahead], [1000, 45, 0, 2, 60]);
+});
+// CodeAnt on #852: a list longer than the request bound is refused in words, never cut to its first rows; a booking
+// choice that isn't a number (a list, an object, true, a word) is passed on as refused (-1), never read as 0
+Deno.test("hours and services: an over long services list is refused whole, and a booking choice must be a number", async () => {
+  const saves: { p_input: Record<string, unknown> }[] = [];
+  const saving = { ...kit, save: async (_a: string, args: unknown) => { saves.push(args as { p_input: Record<string, unknown> }); return {}; } } as unknown as OnboardingKit;
+  const huge = Array.from({ length: 1001 }, (_, i) => ({ name: `Service ${i}` }));
+  await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services: huge } }, "u", saving).handlers.setup_save_operations(),
+    Error, "A business can list up to 100 services. Remove some to save. Nothing was saved.");
+  assertEquals(saves.length, 0, "nothing reached the database");
+  await onboardingHandlers(noWrites, { operations: { hours: {}, services: [],
+    booking: { defaultMinutes: [], bufferMinutes: {}, minNoticeHours: true, maxDaysAhead: "sixty", arrivalWindowMinutes: [60] } } }, "u", saving).handlers.setup_save_operations();
+  const b = saves[0].p_input.booking as Record<string, number>;
+  assertEquals([b.default_minutes, b.buffer_minutes, b.min_notice_hours, b.max_days_ahead, b.arrival_window_minutes], [-1, -1, -1, -1, -1]);
+  saves.length = 0;
+  await onboardingHandlers(noWrites, { operations: { hours: {}, services: [], booking: { defaultMinutes: "45", bufferMinutes: 5 } } }, "u", saving).handlers.setup_save_operations();
+  const c = saves[0].p_input.booking as Record<string, number>;
+  assertEquals([c.default_minutes, c.buffer_minutes], [45, 5], "a number, or a number as digits, is passed on");
+  // a choice sent as null or empty is refused (-1), never swapped for the default; only one not sent at all takes it
+  saves.length = 0;
+  await onboardingHandlers(noWrites, { operations: { hours: {}, services: [], booking: { defaultMinutes: null, bufferMinutes: "", maxDaysAhead: 30 } } }, "u", saving).handlers.setup_save_operations();
+  const d = saves[0].p_input.booking as Record<string, number>;
+  assertEquals([d.default_minutes, d.buffer_minutes, d.min_notice_hours, d.max_days_ahead, d.arrival_window_minutes], [-1, -1, 2, 30, 0]);
+});
 Deno.test("the team and spam saves go to their database save with the palette, the days and clamped settings", async () => {
   const saves: [string, Record<string, unknown>][] = [];
   const saving = { ...kit, EMAIL_RE: /@/, optionalPhone: () => "", save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
@@ -218,4 +258,53 @@ Deno.test("the setup read loads the active team up to its bound and says when th
   assertEquals([one.team.length, one.teamMore], [KNOWN_LIMIT, true]);
   const low = await loadOnboarding(read(600, 400).admin, B, {});
   assertEquals([low.team.length, low.teamMore], [400, true]);
+});
+// CodeAnt on #852 (onboarding.ts:135): a refused service is named by its place on the screen's list, though wholly empty
+// rows before it are skipped on the way; and a service that isn't an object reaches the database (which refuses it,
+// SERVICE_NAME_REQUIRED), never silently dropped
+Deno.test("hours and services: a refusal names the screen's row, and a service that isn't an object is not dropped", async () => {
+  const sent: unknown[][] = [];
+  const refusing = { ...kit, save: async (_a: string, args: unknown) => {
+    const services = ((args as { p_input: { knowledge: { services: unknown[] } } }).p_input.knowledge.services);
+    sent.push(services);
+    throw Object.assign(new Error("SERVICE_NAME_REQUIRED"), { service: 1 });
+  } } as unknown as OnboardingKit;
+  const e = await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services: [{ name: "" }, { name: "Cut" }, { name: "", price: "$5" }] } }, "u", refusing)
+    .handlers.setup_save_operations()) as { service?: number };
+  assertEquals(sent[0].length, 2, "the wholly empty first row is skipped");
+  assertEquals(e.service, 2, "the database's place 1 is the screen's row 2");
+  await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services: [{ name: "Cut" }, "free text", 7, null, ["x"], true] } }, "u", refusing)
+    .handlers.setup_save_operations());
+  assertEquals(sent[1], [{ name: "Cut", description: "", price: "", duration: "" }, "free text", 7, null, ["x"], true]);
+});
+// CodeAnt on #852 (onboarding.ts:140, :146): a service whose name, description, price or length isn't text ({ price:
+// 123 }, { name: "Cut", duration: 30 }) is refused (INVALID_INPUT, naming the screen's row), nothing saved: the database
+// would read a number as its digits and keep it, so it is refused here, never skipped as blank nor stored as a number
+Deno.test("hours and services: a service with fields that aren't text is refused, naming its row", async () => {
+  const sent: unknown[] = [];
+  const saving = { ...kit, save: async (_a: string, args: unknown) => { sent.push(args); return {}; } } as unknown as OnboardingKit;
+  for (const bad of [{ price: 123 }, { name: "Cut", duration: 30 }, { name: 7 }]) {
+    const e = await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services: [{ name: "" }, { name: "Trim" }, bad] } }, "u", saving)
+      .handlers.setup_save_operations(), InputError) as { code?: string; service?: number };
+    assertEquals([e.code, e.service], ["INVALID_INPUT", 2]);
+  }
+  assertEquals(sent.length, 0, "nothing reached the database");
+});
+// CodeAnt on #852 (onboarding.ts:130, :155): services sent but not a list, or a booking sent but not an object, is a
+// malformed request, refused in words with nothing saved; never read as no services or the default booking
+Deno.test("hours and services: services that aren't a list, or a booking that isn't an object, are refused", async () => {
+  const saves: unknown[] = [];
+  const saving = { ...kit, save: async (_a: string, args: unknown) => { saves.push(args); return {}; } } as unknown as OnboardingKit;
+  for (const services of ["Cut", 3, { name: "Cut" }, true]) {
+    const e = await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services } }, "u", saving).handlers.setup_save_operations(), InputError);
+    assertEquals((e as { code?: string }).code, "INVALID_INPUT");
+  }
+  for (const booking of ["yes", 60, [30], true]) {
+    await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services: [], booking } }, "u", saving).handlers.setup_save_operations(), InputError);
+  }
+  assertEquals(saves.length, 0, "nothing reached the database");
+  // absent (or null) stays as before: no services, and the step's default booking
+  await onboardingHandlers(noWrites, { operations: { hours: {}, services: null, booking: null } }, "u", saving).handlers.setup_save_operations();
+  await onboardingHandlers(noWrites, { operations: { hours: {} } }, "u", saving).handlers.setup_save_operations();
+  assertEquals(saves.length, 2);
 });

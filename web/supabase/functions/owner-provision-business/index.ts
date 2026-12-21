@@ -3538,9 +3538,10 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         const addon = (error as { addon?: unknown }).addon;
         // a refused team member is named by their place in the screen's list (onboarding.ts saveTeam)
         const member = (error as { member?: unknown }).member;
+        const service = (error as { service?: unknown }).service;
         // an automation the database refused, by its name or kind (setup_saves.ts), so the automations step marks its row
         const automation = (error as { automation?: unknown }).automation;
-        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}), ...(typeof automation === "string" ? { automation } : {}) } : { error: error.message }, error.status);
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}), ...(typeof service === "number" ? { service } : {}), ...(typeof automation === "string" ? { automation } : {}) } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, errorTag(error));
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);

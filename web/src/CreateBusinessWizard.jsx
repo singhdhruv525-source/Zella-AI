@@ -114,6 +114,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [error, setError] = useState("");
   // the team step's person the staff rule refused ({ member, message }), from the save's answer or the step's check
   const [teamRefused, setTeamRefused] = useState(null);
+  const [serviceRefused, setServiceRefused] = useState(null);
   // the automations step: what the plan includes (its read), and an automation the save refused ({ automation, message })
   const automationPlan = useRef(null);
   const [automationRefused, setAutomationRefused] = useState(null);
@@ -319,7 +320,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   }, [error]);
 
   // Changing an answer clears the last "fix this" message, so it never describes a problem that's gone.
-  const update = (key) => (value) => { setError(""); if (key === "team") setTeamRefused(null); if (key === "automations" || key === "industryRules") setAutomationRefused(null); setSetup((current) => ({ ...current, [key]: value })); };
+  const update = (key) => (value) => { setError(""); if (key === "team") setTeamRefused(null); if (key === "operations") setServiceRefused(null); if (key === "automations" || key === "industryRules") setAutomationRefused(null); setSetup((current) => ({ ...current, [key]: value })); };
 
   // Picking an industry also picks that industry's usual automations. The wording
   // (terminology) follows from the industry on the next save.
@@ -593,6 +594,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       const outcome = saveOutcome(err, wrote.current);
       setSaveFailed(outcome);
       if (key === "team" && Number.isInteger(err?.member)) setTeamRefused({ member: err.member, message: err.message });
+      if (key === "operations" && Number.isInteger(err?.service)) setServiceRefused({ service: err.service, message: err.message });
       if (key === "automations" && typeof err?.automation === "string") setAutomationRefused({ automation: err.automation, message: err.message });
       setError(saveProblem(friendlyError(err), { partly: wrote.current, unconfirmed: !refusedAnswer(err) }));
     } finally {
@@ -849,7 +851,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                 <DocumentsSection businessId={businessId} documents={setup.documents} available={setup.documentsAvailable} onChange={update("documents")} onRefresh={refreshDocuments} />
               </>
             )}
-            {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} timezone={setup.business.timezone} businessId={businessId} showErrors={showErrors} />}
+            {STEPS[step].key === "operations" && <OperationsStep value={setup.operations} onChange={update("operations")} config={config} terminology={terminology} industryName={industry?.name} timezone={setup.business.timezone} businessId={businessId} showErrors={showErrors} refused={serviceRefused} />}
             {STEPS[step].key === "team" && <TeamStep value={setup.team} onChange={update("team")} config={config} terminology={terminology} saved={saved?.team ?? null} more={setup.teamMore === true} refused={teamRefused} saving={saving} />}
             {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} businessId={businessId} callerGreeting={setup.callerGreeting} greetingStale={greetingStale} onModelDirty={setModelDirty} onGoTo={(k) => request(STEP[k])} />}
             {STEPS[step].key === "integrations" && (
