@@ -124,7 +124,7 @@ function KnowledgeList({ onOpen, onNew }) {
 }
 
 // ---- Knowledge: one article ----------------------------------------------------------------------------------------
-function ArticleEditor({ id, onBack, onSaved }) {
+function ArticleEditor({ id, onBack, onSaved, focusHeading = true }) {
   const isNew = !id;
   const [data, setData] = useState(null);            // { article, versions, can_publish }
   const [loadError, setLoadError] = useState(null);
@@ -140,7 +140,8 @@ function ArticleEditor({ id, onBack, onSaved }) {
     try { const d = await api.getArticle(id); setData(d); setForm(editorForm(d?.article)); } catch (e) { setLoadError(errorWords(e)); }
   }, [id, isNew]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { headRef.current?.focus(); }, [data?.article?.id]);
+  // opened from the list: the heading takes focus, so a screen reader starts at the article (as the sign-up panels do)
+  useEffect(() => { if (focusHeading) headRef.current?.focus({ preventScroll: true }); }, [data?.article?.id, focusHeading]);
   const article = data?.article ?? null, owner = Boolean(data?.can_publish);
   const head = editorHeading(article);
   const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setNotice(null); };
@@ -433,10 +434,12 @@ function TestTab() {
 }
 
 // ---- the page ------------------------------------------------------------------------------------------------------
-export default function HelpAssistantPage() {
-  const [tab, setTab] = useState("knowledge");
-  const [article, setArticle] = useState(undefined);   // undefined: the list; null: a new article; an id: that article
+// initialTab and initialArticle only open a view directly (the screenshots' dev page); the dashboard opens the list
+export default function HelpAssistantPage({ initialTab = "knowledge", initialArticle = undefined } = {}) {
+  const [tab, setTab] = useState(initialTab);
+  const [article, setArticle] = useState(initialArticle);   // undefined: the list; null: a new article; an id: that article
   const [listKey, setListKey] = useState(0);
+  const [opened, setOpened] = useState(false);          // the editor was opened from the list (not directly)
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
       <div className="tw:grid tw:gap-4">
@@ -453,8 +456,8 @@ export default function HelpAssistantPage() {
       </div>
       {tab === "knowledge" ? (
         article === undefined
-          ? <KnowledgeList key={listKey} onOpen={(id) => setArticle(id)} onNew={() => setArticle(null)} />
-          : <ArticleEditor key={article ?? "new"} id={article} onBack={() => { setArticle(undefined); setListKey((k) => k + 1); }}
+          ? <KnowledgeList key={listKey} onOpen={(id) => { setOpened(true); setArticle(id); }} onNew={() => { setOpened(true); setArticle(null); }} />
+          : <ArticleEditor key={article ?? "new"} id={article} focusHeading={opened} onBack={() => { setArticle(undefined); setListKey((k) => k + 1); }}
               onSaved={(id) => { if (article === null && id) setArticle(id); }} />
       ) : tab === "behavior" ? <Behavior /> : <TestTab />}
     </div>
