@@ -285,6 +285,82 @@ q "update public.billing_refunds set status = 'processed' where business_id = '$
 [ "$(q "select status from public.signup_applications where id = '$IC'")" = "refunded" ] && ok "the mix: refunded once its refund is processed" || bad "mix settle"
 r=$(DECL "$I9"); [ "$r" = "refunded:processed:20000" ] && ok "a second decline click changes nothing" || bad "repeat: $r"
 
+# an earlier refund that later fails or is rejected (#928 review): the decline skipped what it reserved, so the freed
+# amount gets its own decline refund (one per failed refund, never two, even under two workers), and the application is
+# refunded only once processed refunds cover everything paid. A decline refund that fails is never retried on its own:
+# the Zella Voice owners get an urgent alert (the cap; no loop) and the application stays declined.
+RF() { q "select string_agg(amount_minor || ':' || status, ',' order by amount_minor, status) from public.billing_refunds where business_id = '$1' and idempotency_key like 'signup_decline:%'"; }
+ST() { q "select status from public.signup_applications where business_id = '$1'"; }
+FAIL1() { q "update public.billing_refunds set status = '$2', settled_at = now() where business_id = '$1' and idempotency_key = '$3' and status not in ('processed', 'failed', 'rejected')" > /dev/null; }
+mk() { # business, user, payment id, amount, earlier refunds "amount:status:key ..."
+  q "insert into auth.users (id, email, invited_at) values ('$2', 'x' || substr('$2', 30) || '@refundpipe.test', now());
+     insert into public.businesses (id, name, industry_id, onboarding_status, is_active, timezone, origin) values ('$1', 'Refund Pipe ' || substr('$1', 31), '$IND', 'started', false, 'America/Chicago', 'self_signup');
+     insert into public.signup_applications (user_id, business_id, status, submitted_at, risk_flags, phone_choice, reserved_area_code, draft) values ('$2', '$1', 'submitted', now(), '{}', 'new', '512', '{}');
+     insert into public.payments (id, business_id, amount, currency, status, provider, external_payment_id, amount_minor, paid_at) values ('$3', '$1', $4 / 100.0, 'usd', 'succeeded', 'stripe', 'pi_' || substr('$3', 25), $4, now())" > /dev/null || bad "fixture $1"
+  local e a s k; for e in $5; do IFS=: read -r a s k <<< "$e"
+    q "insert into public.billing_refunds (business_id, payment_id, kind, amount_minor, status, idempotency_key) values ('$1', '$3', 'error', $a, '$s', '$k')" > /dev/null || bad "refund fixture $1 $k"; done; }
+BD=${BB}d1; AD=${U}d1; PD=5e000000-0000-0000-0000-000000000dd1
+mk "$BD" "$AD" "$PD" 20000 "20000:sending:earlier:20"
+r=$(DECL "$(APP "$AD")"); [ "$r" = "declined:sending:20000" ] && ok "failed earlier refund: decline first reserves nothing new" || bad "fe decline: $r"
+FAIL1 "$BD" failed earlier:20
+[ "$(RF "$BD")" = "20000:sending" ] && ok "an earlier refund fails after the decline: one decline refund for the freed amount" || bad "fe replacement: $(RF "$BD")"
+r=$(q "select count(*) from public.billing_outbox o join public.billing_refunds r on o.local_id = r.id where r.business_id = '$BD' and r.idempotency_key like 'signup_decline:%' and o.kind = 'refund'")
+[ "$r" = "1" ] && ok "the replacement goes to Stripe through the billing outbox" || bad "fe outbox: $r"
+[ "$(ST "$BD")" = "declined" ] && ok "still declined while the replacement is on its way" || bad "fe early settle: $(ST "$BD")"
+q "update public.billing_refunds set status = 'failed' where business_id = '$BD' and idempotency_key = 'earlier:20'" > /dev/null
+q "update public.billing_refunds set status = 'rejected' where business_id = '$BD' and idempotency_key = 'earlier:20'" > /dev/null
+[ "$(RF "$BD")" = "20000:sending" ] && ok "the same failure seen again (failed again, then rejected): no second replacement" || bad "fe dupe: $(RF "$BD")"
+q "update public.billing_refunds set status = 'processed' where business_id = '$BD' and idempotency_key like 'signup_decline:%'" > /dev/null
+[ "$(ST "$BD")" = "refunded" ] && ok "the replacement processed: refunded in full" || bad "fe settle: $(ST "$BD")"
+
+BE=${BB}e1; AE=${U}e1; PE=5e000000-0000-0000-0000-000000000ee1
+mk "$BE" "$AE" "$PE" 20000 "20000:sending:earlier:21"
+DECL "$(APP "$AE")" > /dev/null; FAIL1 "$BE" failed earlier:21
+q "update public.billing_refunds set status = 'failed', settled_at = now() where business_id = '$BE' and idempotency_key like 'signup_decline:%'" > /dev/null
+[ "$(RF "$BE")" = "20000:failed" ] && ok "a decline refund that fails is not retried on its own (no loop)" || bad "rf retry: $(RF "$BE")"
+r=$(q "select count(*) || ':' || min(severity) from public.platform_alerts where kind = 'signup_refund_failed' and business_id = '$BE'")
+[ "$r" = "1:urgent" ] && ok "the owners get one urgent alert instead" || bad "rf alert: $r"
+r=$(q "select (public.zella_signup_refund_state(id) ->> 'state') || ':' || status from public.signup_applications where business_id = '$BE'")
+[ "$r" = "failed:declined" ] && ok "the applicant's refund shows failed; still declined, never refunded on paper" || bad "rf state: $r"
+q "insert into public.billing_refunds (business_id, payment_id, kind, amount_minor, status, idempotency_key) values ('$BE', '$PE', 'error', 20000, 'sending', 'owner_fix:21')" > /dev/null
+q "update public.billing_refunds set status = 'processed' where business_id = '$BE' and idempotency_key = 'owner_fix:21'" > /dev/null
+[ "$(ST "$BE")" = "refunded" ] && ok "an owner's own refund covering it, processed: refunded" || bad "rf owner fix: $(ST "$BE")"
+
+BF=${BB}f1; AF=${U}f1; PF=5e000000-0000-0000-0000-000000000ff1
+mk "$BF" "$AF" "$PF" 20000 "20000:sending:earlier:22"
+DECL "$(APP "$AF")" > /dev/null
+for i in 1 2; do "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "update public.billing_refunds set status = 'failed', settled_at = now() where business_id = '$BF' and idempotency_key = 'earlier:22' and status not in ('processed', 'failed', 'rejected')" -c "select pg_sleep(0.6)" -c "commit" > /dev/null 2>&1 & done; wait
+[ "$(RF "$BF")" = "20000:sending" ] && ok "two workers report the same failure at once: one replacement" || bad "race same: $(RF "$BF")"
+
+BG=${BB}f2; AG=${U}f2; PG=5e000000-0000-0000-0000-000000000ff2
+mk "$BG" "$AG" "$PG" 20000 "8000:sending:earlier:23 12000:sending:earlier:24"
+DECL "$(APP "$AG")" > /dev/null
+for k in earlier:23 earlier:24; do "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "update public.billing_refunds set status = 'failed', settled_at = now() where business_id = '$BG' and idempotency_key = '$k'" -c "select pg_sleep(0.6)" -c "commit" > /dev/null 2>&1 & done; wait
+r=$(q "select count(*) || ':' || sum(amount_minor) || ':' || public.zella_refund_reserved('$PG') from public.billing_refunds where business_id = '$BG' and idempotency_key like 'signup_decline:%'")
+[ "$r" = "2:20000:20000" ] && ok "two earlier refunds fail at once: their replacements add up to what was paid, never more" || bad "race two: $r"
+
+BH=${BB}f3; AH=${U}f3; PH=5e000000-0000-0000-0000-000000000ff3
+mk "$BH" "$AH" "$PH" 30000 "10000:sending:earlier:25"
+r=$(DECL "$(APP "$AH")"); [ "$r" = "declined:sending:20000" ] && ok "partly reserved: the decline refunds what is free" || bad "part decline: $r"
+FAIL1 "$BH" failed earlier:25
+[ "$(RF "$BH")" = "10000:sending,20000:sending" ] && ok "partly reserved: the freed part gets its own refund" || bad "part replacement: $(RF "$BH")"
+q "update public.billing_refunds set status = 'processed' where business_id = '$BH' and idempotency_key = 'signup_decline:$PH'" > /dev/null
+[ "$(ST "$BH")" = "declined" ] && ok "partly reserved: not refunded while the freed part is still on its way" || bad "part early: $(ST "$BH")"
+q "update public.billing_refunds set status = 'processed' where business_id = '$BH' and idempotency_key like 'signup_decline:%'" > /dev/null
+[ "$(ST "$BH")" = "refunded" ] && ok "partly reserved: refunded once everything paid is covered" || bad "part settle: $(ST "$BH")"
+
+BI=${BB}f4; AI=${U}f4; PI=5e000000-0000-0000-0000-000000000ff4
+mk "$BI" "$AI" "$PI" 20000 "20000:requested:earlier:26"
+DECL "$(APP "$AI")" > /dev/null
+[ "$(RF "$BI")" = "" ] && ok "a refund waiting for approval reserves its amount at the decline" || bad "rej before: $(RF "$BI")"
+FAIL1 "$BI" rejected earlier:26
+[ "$(RF "$BI")" = "20000:sending" ] && ok "that refund rejected: the freed amount gets a decline refund" || bad "rej replacement: $(RF "$BI")"
+
+BJ=${BB}f5; AJ=${U}f5; PJ=5e000000-0000-0000-0000-000000000ff5
+mk "$BJ" "$AJ" "$PJ" 20000 "20000:sending:earlier:27"
+FAIL1 "$BJ" failed earlier:27
+[ "$(RF "$BJ")" = "" ] && ok "a failed refund of a sign-up not declined: nothing is created" || bad "not declined: $(RF "$BJ")"
+
 # rollback
 r=$("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR | sed -E 's/^.*ERROR: +([A-Z_]+).*/\1/'); [ "$r" = "ROLLBACK_IN_USE" ] && ok "the rollback refuses while sign-up is on" || bad "rollback on: $r"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'self_signup_live'" > /dev/null
