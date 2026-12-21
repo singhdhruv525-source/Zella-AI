@@ -48,6 +48,8 @@ import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { SuAlmostReady, SuTwoStep, SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuTeach, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
+import { DraftAdminContinue, DraftAdminList, DraftCustomerFilled } from "./KitSignupDrafts.jsx";
+import { ChatAdminList, ChatAdminOpen, ChatCustomer } from "./KitSupportChat.jsx";
 import { AppNotes, AppRoute } from "./KitAppSignup.jsx";
 import { AuthAdmin, AuthAdminCode, AuthCode, AuthForgot, AuthInvite, AuthPassword, AuthReset, AuthSignIn } from "./KitAuthScreens.jsx";
 import { ModernRoute } from "./KitAppModern.jsx";
@@ -418,6 +420,10 @@ const SIGNUP = {
   "su-22-waiting": SuWaiting, "su-23-waiting-after-hours": () => <SuWaiting afterHours />,
   "su-24-changes": SuChanges, "su-25-declined": SuDeclined,
   "su-26-welcome": SuWelcome,
+  // the Zella Voice Help chat and signup drafts (owner, 21 Dec 2026), KitSupportChat.jsx and KitSignupDrafts.jsx
+  "chat-bubble": () => <ChatCustomer />,
+  ...Object.fromEntries(["open", "answer", "plans", "ask", "critical", "handoff", "card", "closed"].map((k) => [`chat-${k}`, () => <ChatCustomer state={k} />])),
+  "chat-customer-filled": DraftCustomerFilled,
   "su-25b-almost-ready": SuAlmostReady, "su-25c-two-step": SuTwoStep,
   "su-notes": SuNotes,
   // the earlier keys, kept so old links still open
@@ -512,6 +518,15 @@ const PAGES = {
   "industry-v2-words": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryWords, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-ai": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustryAi, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-modules": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryModules, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "chat-admin-list": { crumbs: ["Platform", "Support"], body: ChatAdminList, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-alert": { crumbs: ["Platform", "Support"], body: () => <ChatAdminList alert />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-open": { crumbs: ["Platform", "Support", "Live chat"], body: ChatAdminOpen, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-joined": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen joined />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-context-signup": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen kind="signup" />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-context-live": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen kind="live" />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-drafts-list": { crumbs: ["Platform", "Businesses", "Signups"], body: DraftAdminList, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  ...Object.fromEntries([["", undefined], ["-delete", "delete"], ["-sent", "sent"]].map(([k, v]) => [`chat-drafts-continue${k}`,
+    { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <DraftAdminContinue variant={v} />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
   "signups-built": { crumbs: ["Platform", "New signups"], body: SignupsBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "industries-built": { crumbs: ["Platform", "Industries"], body: IndustriesBuilt, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "modules-built": { crumbs: ["Platform", "Industries", "Modules & features"], body: ModulesKit, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
