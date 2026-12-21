@@ -11,6 +11,7 @@ import { changesGo, decidePage, pathOf, signupError, stepFromPath } from "./sign
 import { loadCatalog, signupAvailable, signupStatus } from "./signupApi";
 import { SignupMessage, TalkLink, TAP } from "./SignupFrame";
 import HelpChat from "./HelpChat";
+import { TeamMarksProvider } from "./TeamFilled";
 import { SignupWelcome } from "./SignupWelcome";
 import { SignupAccount } from "./SignupAccount";
 import { SignupConsent, SignupBusiness, SignupVoice } from "./SignupSteps";
@@ -116,8 +117,15 @@ export default function SignupApp() {
   // Zella Voice asked for changes (sql/zella_signup_approval.sql): a reopened step returns to the checklist when saved
   const stepProps = { ...props, go: changesGo(go, status?.application?.status === "changes_requested") };
   const page = signupPage(decision.page, { props, stepProps, go });
+  // D-348: the steps the Zella Voice team filled in, shown on every step until the business checks them
+  const appStatus = status?.application?.status;
+  const marksOn = Boolean(session && appStatus && !["submitted", "approved", "live", "declined", "refunded", "abandoned"].includes(appStatus));
   // Zella Voice Help on every step once signed in (D-341); it shows nothing while support_chat_live is off
-  return session && decision.page !== "welcome" ? <>{page}<HelpChat step={decision.page} go={go} /></> : page;
+  return (
+    <TeamMarksProvider enabled={marksOn} go={go}>
+      {session && decision.page !== "welcome" ? <>{page}<HelpChat step={decision.page} go={go} /></> : page}
+    </TeamMarksProvider>
+  );
 }
 
 function signupPage(name, { props, stepProps, go }) {

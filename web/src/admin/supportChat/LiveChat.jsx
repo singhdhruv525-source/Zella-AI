@@ -306,6 +306,63 @@ function ChatView({ id, onBack, onOpenBusiness, onOpenSignup, onCreateTicket }) 
   );
 }
 
+// The same chat, compact, beside a signup draft ("Continue this signup", D-348): the transcript, Join chat, replies,
+// Leave and Close. The Live chat page keeps the full view with the business panel and notes.
+export function ChatThread({ id, title = "Help chat" }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [reply, setReply] = useState("");
+  const box = useRef(null);
+  const load = useCallback(async () => {
+    try { setData(await getChat(id)); setError(""); } catch (e) { setError(adminChatError(e)); }
+  }, [id]);
+  useEffect(() => { load(); const t = setInterval(load, POLL_MS); return () => clearInterval(t); }, [load]);
+  const count = data?.messages?.length ?? 0;
+  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [count]);
+  const act = async (fn) => {
+    setBusy(true); setError("");
+    try { const d = await fn(); if (d) setData(d); return true; } catch (e) { setError(adminChatError(e)); return false; } finally { setBusy(false); }
+  };
+  const chat = data?.chat ?? {}, team = data?.team ?? {};
+  const mine = chat.status === "team" && team.assigned_to_me;
+  const taken = chat.status === "team" && !team.assigned_to_me;
+  const why = data ? reasonChip({ reason: chat.reason, critical: chat.critical, reason_words: team.reason_words }) : null;
+  return (
+    <Card className="tw:gap-0 tw:py-0">
+      <CardHeader className="tw:border-b tw:border-border tw:py-4">
+        <CardTitle>{title}</CardTitle>
+        {data ? <CardDescription>Started {dateUS(chat.created_at)}, {timeUS(chat.created_at)}</CardDescription> : null}
+        {data ? (
+          <div className="tw:mt-1 tw:flex tw:flex-wrap tw:gap-1">
+            {why ? <StatusBadge tone={why.tone}>{why.text}</StatusBadge> : null}
+            {mine ? <StatusBadge tone="info">You joined</StatusBadge> : <StatusBadge tone={statusChip(chat).tone}>{statusChip(chat).text}</StatusBadge>}
+          </div>
+        ) : null}
+      </CardHeader>
+      <CardContent ref={box} className="tw:max-h-[420px] tw:overflow-y-auto tw:p-4">
+        {!data ? (error ? <ErrorLine text={error} onRetry={load} /> : <div role="status" aria-label="Loading the chat" className="tw:grid tw:place-items-center tw:py-6"><Spinner /></div>)
+          : <div className="tw:grid tw:content-start tw:gap-4">{(data.messages ?? []).map((m) => <Line key={m.id} m={m} name="The business" />)}</div>}
+      </CardContent>
+      {data && chat.status !== "closed" ? (mine ? (
+        <form className="tw:grid tw:gap-2 tw:border-t tw:border-border tw:p-4" onSubmit={async (e) => { e.preventDefault(); if (reply.trim() && await act(() => postChat(id, reply.trim(), false))) setReply(""); }}>
+          <Field><Textarea aria-label="Reply" rows={2} maxLength={4000} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Reply to the business. They see it in the chat." /></Field>
+          <div className="tw:flex tw:flex-wrap tw:justify-between tw:gap-2">
+            <Button type="button" variant="outline" className={TAP} disabled={busy} onClick={() => act(() => leaveChat(id))}>Leave chat</Button>
+            <Button type="submit" className={TAP} disabled={busy || !reply.trim()}><Icon name="send" size="sm" />Send</Button>
+          </div>
+        </form>
+      ) : (
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:border-t tw:border-border tw:p-4">
+          <span className="tw:text-sm tw:text-muted-foreground">{taken ? `${chat.with} is in this chat.` : "Joining stops the assistant and tells the business a person is here."}</span>
+          <Button className={TAP} disabled={busy} onClick={() => act(() => joinChat(id, taken))}><Icon name="support_agent" size="sm" />{taken ? "Take over" : "Join chat"}</Button>
+        </div>
+      )) : data ? <div className="tw:border-t tw:border-border tw:p-4 tw:text-sm tw:text-muted-foreground">This chat is closed.</div> : null}
+      {data ? <div className="tw:px-4 tw:pb-2"><ErrorLine text={error} onRetry={load} /></div> : null}
+    </Card>
+  );
+}
+
 // openId: a chat to open (the toast's Join chat); onCounts: the counts for the tab's badge
 export default function LiveChat({ openId, onOpenBusiness, onOpenSignup, onCreateTicket, onCounts }) {
   const [id, setId] = useState(openId ?? null);   // a new openId remounts this (SupportPage's key)

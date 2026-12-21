@@ -13,7 +13,8 @@ import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 //   /dev/mockups/create-automations  Create a business, the Automations step
 //   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
 //   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
-//   /dev/mockups/signups-built[?id=<id>]  the built New signups queue and review, for screenshots with faked answers
+//   /dev/mockups/signups-built[?id=<id>|?show=drafts]  the built New signups tabs, review and drafts (id=draft-<id>), faked answers
+//   /dev/mockups/drafts-customer-built  the business's real "Filled in by Zella Voice" banner on the real step frame, faked answers
 //   /dev/mockups/livechat-built[?id=<id>] the built Support page with Live chat (D-341), for screenshots with faked answers
 //   /dev/mockups/assistant-built[?tab=<tab>&article=<id|new>] the built Help assistant page (D-346), for screenshots with faked answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
@@ -90,6 +91,8 @@ import { KitIndustriesList, KitIndustryAi, KitIndustryHealthcare, KitIndustryLau
 import ProvidersPage from "../admin/ProvidersPage.jsx";
 import MessagingPage from "../admin/MessagingPage.jsx";
 import AiPhonePage from "../admin/aiphone/AiPhonePage.jsx";
+import { TeamMarksProvider } from "../signup/TeamFilled.jsx";
+import { SignupFrame } from "../signup/SignupFrame.jsx";
 // the built AI and phone page for screenshots next to the mock-up: ?v=<view> opens one view
 const AiPhoneBuilt = () => <AiPhonePage me={{ permissions: ["businesses.view", "telephony.manage"] }} sub={new URLSearchParams(window.location.search).get("v")} onOpenBusiness={() => {}} />;
 
@@ -433,6 +436,14 @@ const SIGNUP = {
   "chat-bubble": () => <ChatCustomer />,
   ...Object.fromEntries(["open", "answer", "plans", "ask", "critical", "handoff", "card", "closed"].map((k) => [`chat-${k}`, () => <ChatCustomer state={k} />])),
   "chat-customer-filled": DraftCustomerFilled,
+  // the built banner on the real step frame (D-348), with faked answers for zella_signup_draft_marks
+  "drafts-customer-built": () => (
+    <TeamMarksProvider enabled go={() => {}}>
+      <SignupFrame step="setup" title="Almost there" lead="A few quick things before we go live. Your answers save as you go." next="Submit" hint="Check the steps Zella Voice filled in first." onNext={() => {}}>
+        <p className="tw:m-0 tw:text-muted-foreground">Your checklist shows here.</p>
+      </SignupFrame>
+    </TeamMarksProvider>
+  ),
   "su-25b-almost-ready": SuAlmostReady, "su-25c-two-step": SuTwoStep,
   "su-notes": SuNotes,
   // the earlier keys, kept so old links still open

@@ -36,6 +36,9 @@ export const saveTeach = (section, content, confirmed) => rpc("zella_signup_teac
 export const saveVoice = (voiceId, languages, name, greeting) => rpc("zella_signup_voice_save", { p_voice_id: voiceId, p_languages: languages, p_name: name, p_greeting: greeting });
 export const choosePlan = (tier, interval, addons) => rpc("zella_signup_plan_choose", { p_tier: tier, p_interval: interval, p_addons: addons });
 export const confirmReview = (hashes) => rpc("zella_signup_review_confirm", { p_hashes: hashes });
+// D-348: the steps the Zella Voice team filled in, and confirming them (one, or "all")
+export const draftMarks = () => rpc("zella_signup_draft_marks");
+export const confirmDraftMark = (key) => rpc("zella_signup_draft_confirm", { p_key: key });
 
 // Terms and Privacy: the current published text (anyone may read it), { id, version, body, draft }
 export const legalCurrent = (kind) => rpc("zella_legal_current", { p_kind: kind });

@@ -1,5 +1,7 @@
 // New signups (/signups), the admin's queue of businesses that signed themselves up and paid (ARCHITECTURE §10.21.13
-// step 5; the owner approved the mock-up, 21 Dec 2026, KitSignupAdmin). Built from the shadcn UI Kit's list pattern
+// step 5; the owner approved the mock-up, 21 Dec 2026, KitSignupAdmin), in three tabs (D-348): Waiting for review,
+// Drafts (every business still signing up, SignupDrafts.jsx; /signups/draft-<id> opens DraftContinue.jsx) and
+// Decided. Built from the shadcn UI Kit's list pattern
 // (tables14: status tabs with a select on a phone, a card over the table, stacked rows on a phone) with four count
 // cards on top. The rows come from zella_admin_signup_list one page at a time (keyset: "Show more" asks for the next);
 // contact details are masked by the server, and risk flags arrive in words. /signups/<id> opens the review.
@@ -23,6 +25,9 @@ import { EmptyValue } from "../adminOps.jsx";
 import { AUTO_BADGE, EMPTY_WORDS, FILTERS, filterOf, holdBadge, mergePage, pageState, planWords, riskWords, signupRefusal, statusBadge, waitBadge } from "./signups.js";
 import { listSignups } from "./signupsApi.js";
 import { SignupReview } from "./SignupReview.jsx";
+import { GROUPS, groupOf } from "./drafts.js";
+import { SignupDrafts } from "./SignupDrafts.jsx";
+import { DraftContinue } from "./DraftContinue.jsx";
 
 export const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const signupPath = (id) => (id ? `/signups/${id}` : "/signups");
@@ -59,12 +64,39 @@ function Counts({ counts }) {
 }
 
 export default function SignupsPage({ itemId, onOpenBusiness }) {
+  if (itemId && String(itemId).startsWith("draft-")) {
+    const id = String(itemId).slice(6);
+    return <DraftContinue key={id} id={id} onBack={() => navigate("/signups?show=drafts")} />;
+  }
   if (itemId) return <SignupReview key={itemId} id={itemId} onBack={() => navigate(signupPath(null))} onOpenBusiness={onOpenBusiness} />;
-  return <SignupQueue />;
+  return <SignupsHome />;
 }
 
-function SignupQueue() {
-  const [filter, setFilter] = useState(() => filterOf(new URLSearchParams(window.location.search).get("show")));
+// the three tabs; the address keeps the tab (?show=drafts, or one of the queue's filters)
+function SignupsHome() {
+  const show = new URLSearchParams(window.location.search).get("show");
+  const [group, setGroup] = useState(() => groupOf(show));
+  const pick = (key) => {
+    setGroup(key);
+    const g = GROUPS.find((x) => x.key === key);
+    window.history.replaceState({}, "", key === "drafts" ? "/signups?show=drafts" : `/signups?show=${g?.filters?.[0] ?? "waiting"}`);
+  };
+  return (
+    <section className="zv">
+      <PageHeader title="New signups"
+        summary="Every business that signs itself up: drafts while they fill it in, then the review. Nothing goes live and no number is bought until a Zella Voice owner approves." />
+      <Tabs value={group} onValueChange={pick} className="tw:mb-4">
+        <TabsList>{GROUPS.map((g) => <TabsTrigger key={g.key} value={g.key} className={TAP}>{g.label}</TabsTrigger>)}</TabsList>
+      </Tabs>
+      {group === "drafts" ? <SignupDrafts /> : <SignupQueue key={group} allowed={GROUPS.find((g) => g.key === group)?.filters} />}
+    </section>
+  );
+}
+
+function SignupQueue({ allowed }) {
+  const shown = FILTERS.filter((f) => !allowed || allowed.includes(f.key));
+  const first = (key) => (shown.some((f) => f.key === key) ? key : shown[0].key);
+  const [filter, setFilter] = useState(() => first(filterOf(new URLSearchParams(window.location.search).get("show"))));
   const [answer, setAnswer] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -80,7 +112,7 @@ function SignupQueue() {
       .catch((e) => { if (mine === request.current) { setError(e); setLoading(false); } });
   }, [filter, tick]);
   const retry = useCallback(() => setTick((n) => n + 1), []);
-  const pick = (key) => { setAnswer(null); setFilter(filterOf(key)); };
+  const pick = (key) => { setAnswer(null); setFilter(first(filterOf(key))); };
 
   // the same request guard as the list: a page that answers after the tab changed or the list was refreshed belongs to
   // the old list, so it is dropped and never merged in (#928 review)
@@ -99,9 +131,7 @@ function SignupQueue() {
   const zone = viewerZone();
   const open = (r) => navigate(signupPath(r.id));
   return (
-    <section className="zv">
-      <PageHeader title="New signups"
-        summary="Businesses that signed themselves up and paid. Nothing goes live and no number is bought until a Zella Voice owner approves. Owners get an alert at once." />
+    <>
       {state === "denied" ? (
         <Card><CardContent><StateView state="denied" title="You can't see new signups" detail="Your role doesn't include businesses. Ask a Zella Voice owner if you need it." /></CardContent></Card>
       ) : (
@@ -111,10 +141,10 @@ function SignupQueue() {
             <CardContent className="tw:grid tw:gap-4">
               <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
                 <Tabs value={filter} onValueChange={pick} className="tw:hidden tw:md:flex">
-                  <TabsList>{FILTERS.map((f) => <TabsTrigger key={f.key} value={f.key} className={TAP}>{f.label}</TabsTrigger>)}</TabsList>
+                  <TabsList>{shown.map((f) => <TabsTrigger key={f.key} value={f.key} className={TAP}>{f.label}</TabsTrigger>)}</TabsList>
                 </Tabs>
                 <NativeSelect value={filter} onChange={(e) => pick(e.target.value)} aria-label="Show" className="tw:md:hidden">
-                  {FILTERS.map((f) => <NativeSelectOption key={f.key} value={f.key}>{f.label}</NativeSelectOption>)}
+                  {shown.map((f) => <NativeSelectOption key={f.key} value={f.key}>{f.label}</NativeSelectOption>)}
                 </NativeSelect>
                 <Button variant="outline" className={TAP} onClick={retry} disabled={loading}><Icon name="refresh" size="sm" />Refresh</Button>
               </div>
@@ -184,6 +214,6 @@ function SignupQueue() {
           </Card>
         </>
       )}
-    </section>
+    </>
   );
 }
