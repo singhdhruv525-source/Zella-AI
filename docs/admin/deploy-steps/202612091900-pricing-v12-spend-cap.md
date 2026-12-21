@@ -17,6 +17,8 @@ both in the same release, and nobody adds the `ai_texting` add-on to a business 
      `v11 | published | t`, and no `draft` or `scheduled` row (the owner publishes or discards a draft first).
    - Apply. It refuses (`VERSION_MISMATCH`, nothing changed) unless v11 is current with exactly the rows it was written
      against (content md5 `a2a61f10`), and while a draft exists.
+     The content md5 sorts rows with `collate "C"`: before 21 Dec 2026 it used the database's collation, and production
+     refused the file for that reason alone (its v11 rows were the right ones). Use the file from after that fix.
    - Read only, after: `v11 | superseded | f`, `v12 | published | t`;
      `select plan_code, value, unlimited from pricing_plan_limits where catalog_version = 'v12' and limit_key = 'pack_minutes_per_month_max';`
      gives Core 500, Nova and Apex null and true;

@@ -57,6 +57,10 @@
 #   docs/admin/deploy-order.d's layout, the default), ZRR_BEFORE_BASELINE, ZRR_MANIFEST (default $ZRR_SQL/MANIFEST),
 #   ZRR_BASE=empty (an empty database instead of production's), ZRR_SECURITY=0 (security suite not run; 1, the default,
 #   runs it), ZRR_SECURITY_SUITE (another suite). Any other value, or a path that isn't there, stops the run (exit 2).
+# ZPG_COLLATION=icu:<locale> (for example icu:und; default C) builds the base with that default collation
+# (sql/baseline/restore.sh), as production sorts text, so a check that depends on how text sorts fails here as it would
+# there (sql/zella_pricing_v12.sql's VERSION_MISMATCH, 21 Dec 2026). Production base only; printed as NOTE, and the
+# base's collation is checked.
 set -uo pipefail
 export LC_ALL=C   # one sort order for sort, comm and diff
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
@@ -79,6 +83,13 @@ BASE=${ZRR_BASE:-production}; SECURITY=${ZRR_SECURITY-1}
 [ -d "$SQL" ] || { echo "ZRR_SQL: $SQL is not a directory" >&2; exit 2; }
 for f in ${ORDER:+"$ORDER"} "$BEFORE" "$MANIFEST"; do [ -f "$f" ] || { echo "ZRR_ORDER, ZRR_BEFORE_BASELINE, ZRR_MANIFEST: $f is not a file" >&2; exit 2; }; done
 [ -n "$ORDER" ] || [ -d "$ORDER_DIR" ] || { echo "ZRR_ORDER_DIR: $ORDER_DIR is not a directory" >&2; exit 2; }
+COLL=${ZPG_COLLATION:-C}
+case "$COLL" in
+  C) ;;
+  icu:*) [[ "${COLL#icu:}" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "ZPG_COLLATION: '$COLL' is not icu:<locale>" >&2; exit 2; }
+         [ "$BASE" = production ] || { echo "ZPG_COLLATION applies to the production base only, not ZRR_BASE=$BASE" >&2; exit 2; };;
+  *) echo "ZPG_COLLATION must be C or icu:<locale> (got '$COLL')" >&2; exit 2;;
+esac
 if [ -n "${ZRR_SECURITY_SUITE+x}" ]; then [ -x "$ZRR_SECURITY_SUITE" ] || { echo "ZRR_SECURITY_SUITE: '$ZRR_SECURITY_SUITE' is not an executable file" >&2; exit 2; }; fi
 
 RID="zrr$$$(printf '%04d' $((RANDOM % 10000)))"
@@ -244,6 +255,9 @@ if [ "$BASE" = production ]; then
   [ -n "$w_oid" ] && made "$WORK"
   [ $code = 0 ] || { fail "base: the baseline plus MANIFEST does not build: $(grep -m1 -E 'ERROR|failed' "$TMP/base.log")"; result; exit 1; }
   mine=$("${P[@]}" -d "$WORK" -f "$REPO/sql/live/fingerprint.sql" | awk -F'|' '{print $1 " " substr($2, 1, 8)}')
+  have=$("${P[@]}" -d "$WORK" -c "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()")
+  [ "$COLL" = C ] || echo "NOTE ZPG_COLLATION=$COLL: the base sorts text by that collation, as production does"
+  if [ "$have" = "$COLL" ]; then pass "base: collation $COLL"; else fail "base: the collation is '$have', not $COLL"; result; exit 1; fi
   if [ "$mine" = "$(grep -v '^#' "$REPO/sql/live/production.fingerprint")" ]; then pass "base: production's structure (fingerprint matches sql/live/production.fingerprint)"
   else fail "base: the build's fingerprint differs from production's (run tests/lib/live_check.sh)"; result; exit 1; fi
 else
