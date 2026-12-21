@@ -10,4 +10,5 @@ after: zella_payment_stop_automations
 after: zella_payment_stop_notice
 after: zella_payment_stop_renewal
 # Released for the one payments go-live (owner, 21 Dec 2026): the Renew plan screen (#905) exists, and it goes in the same batch as
-# zella_payment_stop_renewal, after the Stripe test-mode checks pass. The switch payment_stop_live stays off until the owner turns it on.
+# zella_payment_stop_renewal, after the Stripe test-mode checks pass. It retires the 5-day pause, so apply it in the same window as
+# turning payment_stop_live on, or after, never long before (deploy step 202612202300-billing-stop-words.md).
