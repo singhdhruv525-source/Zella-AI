@@ -2211,7 +2211,7 @@ Asked what should happen, the owner chose **Cartesia only** and **Katie** (Engli
    listen too (their own open application). **Write your own** (owner: "Yes, with limits"): up to 120 characters of plain
    text, no links or phone numbers, a small blocklist, 5 a day and 1 a minute per person, only while `voice_samples_live`
    is on, the text never logged or stored, only its hash.
-Open: which Spanish voice (Daniela or Pedro) is the default for Spanish callers.
+**Spanish default (owner, 21 Dec 2026):** Daniela (Cartesia, Spanish, female) is the default voice for Spanish callers, paired with Katie for English. It takes effect when the language follows the caller (D-251, not built yet); no setting changes now.
 
 ## Needs a number or conflicts
 

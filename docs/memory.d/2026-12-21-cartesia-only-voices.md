@@ -12,4 +12,4 @@
   text never logged). People signing up may listen too.
 - Lesson: the isolated test server's default collation is C.UTF-8, so `sql/baseline/restore.sh` refuses its default C
   check; run the SQL suites with `ZPG_COLLATION=icu:und` (production's sort order) here.
-- Open: the Spanish default voice (Daniela or Pedro).
+- Spanish default: Daniela (owner, 21 Dec 2026), used once the language follows the caller (D-251).
