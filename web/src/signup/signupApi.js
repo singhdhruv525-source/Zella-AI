@@ -70,6 +70,34 @@ async function billing(action, payload) {
 // the form opens when the page loads (no agreement yet); the agreement is recorded when the applicant presses Pay
 export const signupPayStart = (key, shownTotal) => billing("signup_checkout_start", { idempotency_key: key, expected_total_minor: shownTotal });
 export const signupPayAgree = (consentHash, shownTotal) => billing("signup_checkout_agree", { consent: true, consent_hash: consentHash, expected_total_minor: shownTotal });
-// the price before anything is made: a read of the caller's own reviewed application, no Stripe
+// the price before anything is made: a read of the caller's own application once a plan is chosen (Review and Payment), no Stripe
 export const signupPayPreview = () => rpc("zella_signup_checkout_preview");
 export const signupPayReturn = () => billing("signup_checkout_return", {});
+
+// The setup checklist after payment (§10.21 step 9; sql/zella_signup_checklist.sql): each function finds the caller's
+// own paid application; none names a business. Each answer is { items, status }.
+export const checklistStatus = () => rpc("zella_signup_checklist_status");
+export const reserveNumber = (choice, details) => rpc("zella_signup_number_reserve", { p_choice: choice, p: details });
+export const saveNotifications = (prefs) => rpc("zella_signup_notifications_save", { p: prefs });
+// the owner calls Ava from their own phone: the request records the intent only and takes no number
+export const requestTestCall = () => rpc("zella_signup_test_call_request");
+export const submitSignup = () => rpc("zella_signup_submit");
+
+// The ID photo: the owner-onboarding function's upload path (signup: true makes it check the applicant's own paid
+// application instead of an owner's membership), a one time upload link into the private bucket, then the confirm.
+async function onboarding(action, payload) {
+  const { data, error } = await supabase.functions.invoke("owner-onboarding", { body: { action, signup: true, ...payload } });
+  if (error) {
+    let body = null;
+    try { body = await error.context?.json(); } catch { body = null; }
+    throw Object.assign(new Error(typeof body?.code === "string" ? body.code : "request failed"), { code: typeof body?.code === "string" ? body.code : null });
+  }
+  return data;
+}
+export async function uploadIdPhoto(businessId, file) {
+  const meta = { businessId, kind: "owner_identity", fileName: file.name || "id-photo", mimeType: file.type, size: file.size };
+  const { path, token } = await onboarding("identity_upload_url", meta);
+  const { error } = await supabase.storage.from("business-documents").uploadToSignedUrl(path, token, file, { contentType: file.type });
+  if (error) throw new Error("upload failed");
+  return onboarding("identity_upload_confirm", { ...meta, path });
+}

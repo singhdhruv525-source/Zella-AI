@@ -50,7 +50,7 @@ q "insert into auth.users (id, email, invited_at) values ('$A1','alex@examplepip
             ('$S3', 'Domain Co', '$IND', 'active', true, null, 'https://samepipe.test', null, null, null, null, 'America/Chicago');
    insert into public.business_members (business_id, user_id, role, status) values ('$L','$OW','owner','active'), ('$S2','$ST','staff','active');
    insert into public.legal_documents (kind, version, title, body, status) values ('terms', '1.0-draft', 'Terms', 'Made up terms for tests.', 'draft');
-   update public.platform_settings set value = '[{\"id\": \"v-katie\", \"name\": \"Katie\", \"gender\": \"female\", \"language\": \"en\", \"provider\": \"cartesia\"}]'::jsonb where key = 'voice_tts_choices'" > /dev/null || { echo "FAIL fixtures"; exit 1; }
+   update public.platform_settings set value = value || '[{\"id\": \"v-katie\", \"name\": \"Katie\", \"gender\": \"female\", \"language\": \"en\", \"provider\": \"cartesia\"}]'::jsonb where key = 'voice_tts_choices'" > /dev/null || { echo "FAIL fixtures"; exit 1; }
 
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again" || bad "second apply"
@@ -217,7 +217,24 @@ r=$(as "$A1" "select public.zella_signup_teach_save('hours', '{\"items\":[\"Mon 
 r2=$(as "$A1" "select public.zella_signup_status() -> 'application' ->> 'review_stale'")
 [ "$r" = "reviewed" ] && [ "$r2" = "true" ] && ok "an edit never moves back, and marks the review stale" || bad "back: $r $r2"
 q "update public.signup_applications set status = 'paid' where user_id = '$A1'" > /dev/null
-r=$(as "$A1" "select public.zella_signup_plan_choose('apex', 'monthly', null)"); [ "$r" = "STEP_CLOSED" ] && ok "after payment the steps here are closed" || bad "closed: $r"
+r=$(as "$A1" "select public.zella_signup_plan_choose('apex', 'monthly', null)"); [ "$r" = "STEP_CLOSED" ] && ok "after payment the plan is closed (Billing changes it)" || bad "closed: $r"
+r=$(as "$A1" "select public.zella_signup_review_confirm(public.zella_signup_status() -> 'hashes')"); [ "$r" = "STEP_CLOSED" ] && ok "after payment the review is closed" || bad "review closed: $r"
+# D-339: after payment, until approval, the owner can still edit the business, Teach Ava, the voice and the consents
+for st in paid checklist_done changes_requested; do
+  q "update public.signup_applications set status = '$st' where user_id = '$A1'" > /dev/null
+  r=$(as "$A1" "select public.zella_signup_teach_save('hours', '{\"items\":[\"Mon to Sat 8 AM to 6 PM\"]}', true) ->> 'status'")
+  r2=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en'], 'Rosa', 'Thanks for calling, this is Rosa.') ->> 'status'")
+  r3=$(as "$A1" "select public.zella_signup_status() -> 'application' -> 'voice' ->> 'greeting'")
+  [ "$r" = "$st" ] && [ "$r2" = "$st" ] && [ "$r3" = "Thanks for calling, this is Rosa." ] && ok "$st: Teach Ava and the voice still save, the status stays" || bad "edit $st: $r $r2 $r3"
+  r=$(as "$A1" "select public.zella_signup_plan_choose('apex', 'monthly', null)"); [ "$r" = "STEP_CLOSED" ] && ok "$st: the plan stays closed" || bad "plan $st: $r"
+done
+r=$(as "$A1" "select public.zella_signup_business_save('$B', gen_random_uuid()) ->> 'status'")
+[ "$r" = "changes_requested" ] && ok "changes requested: the business still saves" || bad "business after: $r"
+q "update public.signup_applications set status = 'submitted' where user_id = '$A1'" > /dev/null
+r=$(as "$A1" "select public.zella_signup_teach_save('hours', '{\"items\":[]}', true)"); r2=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en'], 'Ava', null)")
+[ "$r" = "UNDER_REVIEW" ] && [ "$r2" = "UNDER_REVIEW" ] && ok "while under review nothing changes" || bad "under review: $r $r2"
+r=$(as "$A1" "select public.zella_signup_status() -> 'application' ->> 'status'"); [ "$r" = "submitted" ] && ok "under review: the status still reads" || bad "status read: $r"
+q "update public.signup_applications set status = 'paid' where user_id = '$A1'" > /dev/null
 
 # the email check
 r=$(anon "select public.zella_signup_email_exists('alex@examplepipe.test', '1.2.3.4')"); [[ "$r" == *"permission denied"* ]] && ok "the email check is server only (the edge function checks the bot token)" || bad "anon email: $r"

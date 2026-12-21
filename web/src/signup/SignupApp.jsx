@@ -2,7 +2,7 @@
 // sits behind the self_signup_live switch (off): while it is off every page says "Signups open soon". Each page asks
 // the server where the person is (zella_signup_status) and opens the furthest step they may reach; every save goes
 // through the applicant functions in sql/zella_self_signup.sql, which check the caller and only move forward.
-// Payment (step 8) is SignupPay.jsx; the setup checklist comes in a later part.
+// Payment (step 8) is SignupPay.jsx; the setup checklist (step 9) SignupChecklist.jsx; after Submit, SignupWaiting.jsx.
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -16,6 +16,8 @@ import { SignupConsent, SignupBusiness, SignupVoice } from "./SignupSteps";
 import { SignupTeach } from "./SignupTeach";
 import { SignupPlan, SignupReview } from "./SignupPlan";
 import { SignupPay } from "./SignupPay";
+import { SignupChecklist } from "./SignupChecklist";
+import { SignupWaiting } from "./SignupWaiting";
 import "../settings/settings.css";
 
 
@@ -120,6 +122,8 @@ export default function SignupApp() {
     case "plan": return <SignupPlan {...props} />;
     case "review": return <SignupReview {...props} />;
     case "pay": return <SignupPay {...props} />;
+    case "setup": return <SignupChecklist {...props} />;
+    case "waiting": return <SignupWaiting {...props} />;
     default:
       return (
         <SignupMessage icon="explore" title="This page isn't part of signup" action={<Button variant="outline" className={TAP} onClick={() => go("welcome")}>Go to the start</Button>}>
