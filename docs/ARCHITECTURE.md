@@ -2592,7 +2592,7 @@ refund design is built; this section replaces it.
 `sql/zella_signup_hold.sql`, after `zella_signup_approval` (it replaces 22 functions of the four earlier sign-up files
 rather than editing them, archived for its exact rollback); the billing worker fetches the hold's PaymentIntent with its
 latest charge; billing-api answers held and released; the screens follow below. Differences from the plan below, as
-built: the hold emails are codes U1 to U5 (the billing catalogue already uses G4 to G8); the first period's grant
+built: the hold emails are codes Y1 to Y5 (G, U and J are taken by the billing, business and approval emails); the first period's grant
 records the payment, the ledger, our invoice record (`zv_signup_<payment intent>`, kind first, which queues A1) and a
 receipt document, and opens the first period from the capture to the first renewal; the queue keeps its order (oldest
 first) and shows the hold's deadline as a badge instead of sorting by it. Proven on the isolated copy only

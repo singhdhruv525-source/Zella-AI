@@ -51,24 +51,24 @@ do $$
 declare d text; f record;
   owned constant jsonb := '{
     "public.zella_signup_hold_state(public.signup_applications)": "56ee115e4411cd1300336c75441d5fd2",
-    "public.zella_signup_hold_notice(uuid,text)": "fa7a57e3596b73ac9283136af95b095b",
+    "public.zella_signup_hold_notice(uuid,text)": "3805011637a27a6c27fb908172f03f01",
     "public.zella_signup_hold_deadline(timestamp with time zone,timestamp with time zone)": "a2f88d0b4d2132d0e5f0e59f349e73b9",
     "public.zella_signup_hold_release(uuid,text)": "ea623bfbe068fcdd131bd97e257ffd95",
     "public.zella_signup_hold_link(jsonb,boolean)": "0c79c98ac880dcfd666bad26cc3fa841",
     "public.zella_signup_hold_session_completed(public.billing_events,jsonb,public.billing_stripe_links)": "31a33feb9e7763ba16d97d1943eb2072",
-    "public.zella_signup_hold_recorded(public.billing_events,jsonb,public.billing_stripe_links)": "65c4f2a73ddedacf87a93847ef5963b3",
+    "public.zella_signup_hold_recorded(public.billing_events,jsonb,public.billing_stripe_links)": "52d2942a70f1b6cd02f5c1784c2b8070",
     "public.zella_signup_provision_start(public.signup_applications,text,uuid)": "1877b936726485ad8d2a2d45808d277c",
     "public.zella_signup_job_step(uuid,text,text)": "3831b21b6dd74adc585b554d1d913428",
     "public.zella_stripe_grant_signup_capture(public.billing_events,jsonb,public.billing_stripe_links)": "ff1def611d212df1c840b121bef6428b",
-    "public.zella_signup_hold_canceled(public.billing_events,jsonb,public.billing_stripe_links)": "50cbca7a289a6f4ead58d4385a2fb8a9",
+    "public.zella_signup_hold_canceled(public.billing_events,jsonb,public.billing_stripe_links)": "3a4096fd7962b63eb2ae773f307c086f",
     "public.zella_stripe_on_payment_intent_amount_capturable_updated(public.billing_events,jsonb)": "a8f61b672bf5d589bb46fbdc1aeebc89",
     "public.zella_stripe_on_payment_intent_canceled(public.billing_events,jsonb)": "0caa3ccfc587f0dcaa74aff351c7ea08",
     "public.zella_stripe_after_signup_subscription(public.billing_outbox)": "9d1fb05420fdc2de62bd370fb73af514",
     "public.zella_stripe_failed_signup_subscription(public.billing_outbox)": "9c9e695a82774e02e76c867ecaca61aa",
-    "public.zella_stripe_failed_signup_capture(public.billing_outbox)": "a06926ac51bbfb0d5dfe795481459398",
+    "public.zella_stripe_failed_signup_capture(public.billing_outbox)": "698f66760ec1fba7cfee924d4ef8d071",
     "public.zella_stripe_failed_signup_release(public.billing_outbox)": "05df37f729fffb8222490515b867fd83",
-    "public.zella_signup_auto_decide(uuid)": "5a832987fc73af327e2d096a32dae0dc",
-    "public.zella_signup_hold_sweep()": "6733381040c84084eee7ecba06033cfa"
+    "public.zella_signup_auto_decide(uuid)": "fbad8cd8d2816472c4b90dfdcc38e448",
+    "public.zella_signup_hold_sweep()": "2de0d4da5f74ed2a3b1a103639788cce"
   }';
   -- replaced: [the version this file was written against, this file's version]
   replaced constant jsonb := '{
@@ -83,7 +83,7 @@ declare d text; f record;
     "public.zella_signup_checkout_agree(text,bigint)": ["cfebc7cf8c0fd46d5ce2ce481e1c56bc", "e8a32c6d6d3759a3928b22e07aa13e85"],
     "public.zella_signup_checkout_continue(uuid,boolean)": ["a5a01add7c11336234e4cf7d49009107", "7bafbc9d17c786d1b57f10967b77661a"],
     "public.zella_signup_checkout_status()": ["cdf204d1ebb7e3df325a9e1ebc3c45a6", "206e2cbb56b56a6bd5b0dac3ffe2aafc"],
-    "public.zella_signup_checklist_gate(text)": ["76a3dec751fb1bf0bba5fc362f79922a", "98efa5a11c88e0945f1e5dcf4a3210cf"],
+    "public.zella_signup_checklist_gate(text)": ["12ae65f90bfbdac4cc18e35f2e065ffd", "77d4231aa8cbf0797b8ec3ffaa44fc69"],
     "public.zella_signup_checklist_items(public.signup_applications)": ["e7557dcaa71f93a3d4602a8d434617df", "f975c29bcd191cc36cb8304987538b0c"],
     "public.zella_signup_checklist_advance(uuid)": ["9945690a7df81b3ae6cb3fcc225155e8", "65590cc194e2a35da8af236aebc1a7f0"],
     "public.zella_signup_checklist_status()": ["539063eb78fdbeb76d20dfa0edc12f13", "34e375d148fa864632d91f58f4735e25"],
@@ -91,7 +91,7 @@ declare d text; f record;
     "public.zella_signup_submit()": ["19364814a1c23863e7eb34192d0d2e0b", "55415ada3dd5d45d53219c824fd858d0"],
     "public.zella_admin_signup_row(public.signup_applications)": ["53161c6eb2b1b38d6f1a36ef7e2573f1", "2138e2caa803041149ce79ae4887098f"],
     "public.zella_admin_signup_get(uuid)": ["87e50d47bbfd5b028ce9e99a872c970d", "9c40f8d5eae2ecdad59c86834ab7296c"],
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["6d78958f7433b8e11ecd345734f5e7fc", "5c4ba0740a72b9a49f6c15d4b649367d"],
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["706bab3c378ca3c1f3e84b2061500cef", "9f98db98ab187ea0efd779175a8b5b86"],
     "public.zella_stripe_on_checkout_session_completed(public.billing_events,jsonb)": ["02e0e712449f8c36e35777ba760ea618", "9cef2f7621648dacf457f107350083e2"],
     "public.zella_stripe_on_payment_intent_succeeded(public.billing_events,jsonb)": ["e23581f356b3bf09c0f116b2cee6b1f3", "0562735611ceb2fa2eeb08052ad0cdcf"]
   }';
@@ -152,7 +152,7 @@ select 'zella_signup_hold', s.sig, pg_get_functiondef(s.sig::regprocedure), md5(
     "public.zella_signup_checkout_agree(text,bigint)": ["cfebc7cf8c0fd46d5ce2ce481e1c56bc", "e8a32c6d6d3759a3928b22e07aa13e85"],
     "public.zella_signup_checkout_continue(uuid,boolean)": ["a5a01add7c11336234e4cf7d49009107", "7bafbc9d17c786d1b57f10967b77661a"],
     "public.zella_signup_checkout_status()": ["cdf204d1ebb7e3df325a9e1ebc3c45a6", "206e2cbb56b56a6bd5b0dac3ffe2aafc"],
-    "public.zella_signup_checklist_gate(text)": ["76a3dec751fb1bf0bba5fc362f79922a", "98efa5a11c88e0945f1e5dcf4a3210cf"],
+    "public.zella_signup_checklist_gate(text)": ["12ae65f90bfbdac4cc18e35f2e065ffd", "77d4231aa8cbf0797b8ec3ffaa44fc69"],
     "public.zella_signup_checklist_items(public.signup_applications)": ["e7557dcaa71f93a3d4602a8d434617df", "f975c29bcd191cc36cb8304987538b0c"],
     "public.zella_signup_checklist_advance(uuid)": ["9945690a7df81b3ae6cb3fcc225155e8", "65590cc194e2a35da8af236aebc1a7f0"],
     "public.zella_signup_checklist_status()": ["539063eb78fdbeb76d20dfa0edc12f13", "34e375d148fa864632d91f58f4735e25"],
@@ -160,7 +160,7 @@ select 'zella_signup_hold', s.sig, pg_get_functiondef(s.sig::regprocedure), md5(
     "public.zella_signup_submit()": ["19364814a1c23863e7eb34192d0d2e0b", "55415ada3dd5d45d53219c824fd858d0"],
     "public.zella_admin_signup_row(public.signup_applications)": ["53161c6eb2b1b38d6f1a36ef7e2573f1", "2138e2caa803041149ce79ae4887098f"],
     "public.zella_admin_signup_get(uuid)": ["87e50d47bbfd5b028ce9e99a872c970d", "9c40f8d5eae2ecdad59c86834ab7296c"],
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["6d78958f7433b8e11ecd345734f5e7fc", "5c4ba0740a72b9a49f6c15d4b649367d"],
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["706bab3c378ca3c1f3e84b2061500cef", "9f98db98ab187ea0efd779175a8b5b86"],
     "public.zella_stripe_on_checkout_session_completed(public.billing_events,jsonb)": ["02e0e712449f8c36e35777ba760ea618", "9cef2f7621648dacf457f107350083e2"],
     "public.zella_stripe_on_payment_intent_succeeded(public.billing_events,jsonb)": ["e23581f356b3bf09c0f116b2cee6b1f3", "0562735611ceb2fa2eeb08052ad0cdcf"]
   }'::jsonb)) s
@@ -591,10 +591,13 @@ begin
     'quote', s.quote, 'refund_promise', public.zella_signup_refund_promise());
 end $$;
 
--- 12. the checklist (replaced): it opens from held; it needs the seven Teach Ava cards and a valid hold
+-- 12. the checklist (replaced): it opens from held; it needs the seven Teach Ava cards and a valid hold. While changes
+-- are asked it keeps sql/zella_signup_approval.sql's rule (the #928 review): a checklist row reopens only when its area
+-- was asked (the ID photo for an "id" item, the phone for a "phone" item, the test call for a Teach Ava or receptionist
+-- item); notifications are never a reason; Submit stays open so the owner can send it back.
 create or replace function public.zella_signup_checklist_gate(p_action text) returns public.signup_applications
 language plpgsql security definer set search_path = public as $$
-declare v_uid uuid := auth.uid(); a public.signup_applications;
+declare v_uid uuid := auth.uid(); a public.signup_applications; v_areas text[];
 begin
   if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'self_signup_live'), false) then
     raise exception 'SELF_SIGNUP_OFF';
@@ -609,6 +612,15 @@ begin
   if a.id is null then raise exception 'NO_APPLICATION'; end if;
   if a.status = 'submitted' then raise exception 'ALREADY_SUBMITTED'; end if;
   if a.status not in ('paid', 'held', 'checklist_done', 'changes_requested') then raise exception 'STEP_NOT_READY'; end if;
+  if a.status = 'changes_requested' and p_action is distinct from 'submit' then
+    v_areas := case p_action when 'identity_upload' then array['id'] when 'number' then array['phone']
+                             when 'test_call' then array['teach', 'voice'] else '{}'::text[] end;
+    if not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(a.changes_requested -> 'items') = 'array'
+                                                          then a.changes_requested -> 'items' else '[]'::jsonb end) x
+                    where x ->> 'area' = any (v_areas)) then
+      raise exception 'STEP_CLOSED';
+    end if;
+  end if;
   return a;
 end $$;
 
@@ -740,33 +752,33 @@ begin
 end 
 $$;
 
--- 13. the applicant's notices about the hold (recorded; emails sent only while email_live is on). Codes U1 to U5 are
--- the five hold templates (D-340), written here as G1 to G3 are in sql/zella_signup_approval.sql. U (sign-up), because
--- the billing catalogue already uses G4 to G8 (docs/BILLING_EMAILS.md).
+-- 13. the applicant's notices about the hold (recorded; emails sent only while email_live is on). Codes Y1 to Y5 are
+-- the five hold templates (D-340), written here as J1 to J3 are in sql/zella_signup_approval.sql. Y, because G, U and J
+-- are taken (docs/BILLING_EMAILS.md, docs/BUSINESS_EMAILS.md, sql/zella_email_must.sql, the approval file).
 create or replace function public.zella_signup_hold_notice(p_app uuid, p_code text) returns void
 language plpgsql security definer set search_path = public as $$
 declare a public.signup_applications; v_name text; v_email text; v_tz text; v_amount text; v_when text; v_subject text; v_text text;
 begin
   select * into a from public.signup_applications where id = p_app;
-  if a.id is null or p_code not in ('U1', 'U2', 'U3', 'U4', 'U5') then return; end if;
+  if a.id is null or p_code not in ('Y1', 'Y2', 'Y3', 'Y4', 'Y5') then return; end if;
   select name into v_name from public.businesses where id = a.business_id;
   select email into v_email from auth.users where id = a.user_id;
   v_tz := public.zella_subject_time_zone(a.business_id, null);
   v_amount := '$' || to_char(coalesce(a.hold_amount_minor, 0) / 100.0, 'FM999,999,990.00');
   v_when := public.zella_when_words(a.hold_deadline, v_tz, true);
-  if p_code = 'U1' then
+  if p_code = 'Y1' then
     v_subject := 'Card held, nothing charged yet';
     v_text := 'We placed a hold of ' || v_amount || ' on your card for ' || coalesce(v_name, 'your business')
       || '. Nothing is charged until Zella Voice approves your business. Finish your checklist by ' || v_when
       || ' so we can review it in time. If we can''t approve it, we release the hold and you aren''t charged.';
-  elsif p_code = 'U2' then
+  elsif p_code = 'Y2' then
     v_subject := 'Finish your checklist, the hold ends on ' || public.zella_when_words(a.hold_deadline, v_tz, false);
     v_text := 'Your checklist for ' || coalesce(v_name, 'your business') || ' isn''t finished yet. The hold of ' || v_amount
       || ' on your card ends on ' || v_when || '. Finish your checklist and send it for review before then. If the hold ends first, we release it and you can pay again.';
-  elsif p_code = 'U3' then
+  elsif p_code = 'Y3' then
     v_subject := 'We released the hold on your card';
     v_text := 'We couldn''t review ' || coalesce(v_name, 'your business') || ' in time, so we released the hold on your card. You weren''t charged. You can pay again to continue; everything you entered is kept.';
-  elsif p_code = 'U4' then
+  elsif p_code = 'Y4' then
     v_subject := 'About your Zella Voice signup';
     v_text := 'Zella Voice couldn''t approve ' || coalesce(v_name, 'your business') || E'.\n\n' || coalesce(a.decision_reason, '')
       || E'\n\nWe released the hold on your card. You weren''t charged.';
@@ -911,7 +923,7 @@ begin
     -- approved earlier, the earlier hold lapsed: this one is charged at once (D-340)
     v_job := public.zella_signup_provision_start(a, (select ai_model from public.signup_provision_jobs where application_id = a.id), null);
   else
-    perform public.zella_signup_hold_notice(a.id, 'U1');
+    perform public.zella_signup_hold_notice(a.id, 'Y1');
     perform public.zella_signup_checklist_advance(a.id);   -- a checklist finished before a released hold is done again
   end if;
   update public.billing_events set business_id = c.business_id where id = e.id;
@@ -1058,11 +1070,11 @@ begin
   perform public.zella_signup_audit(a, 'hold_released', jsonb_build_object('reason', v_reason));
   if v_reason = 'hold_lapsed' then
     perform public.zella_signup_job_step(a.id, 'payment', 'failed');
-    perform public.zella_signup_hold_notice(a.id, 'U5');
+    perform public.zella_signup_hold_notice(a.id, 'Y5');
     perform public.zella_platform_alert('signup_hold_lapsed', 'An approved signup''s card hold ended before it was charged',
       'The owner was asked to pay again.', 'urgent', a.business_id, 'signup_hold_lapsed:' || (o ->> 'id'), jsonb_build_object('application_id', a.id));
   elsif v_reason in ('review_timeout', 'stripe_expired') then
-    perform public.zella_signup_hold_notice(a.id, 'U3');
+    perform public.zella_signup_hold_notice(a.id, 'Y3');
   end if;
   perform public.zella_resolve_platform_alerts('signup_hold_ending', a.business_id, a.id::text, 'released');
   return 'applied';
@@ -1205,7 +1217,7 @@ begin
    where id = a.id returning * into a;
   update public.billing_checkouts set status = 'expired', updated_at = now() where id = a.hold_checkout_id and status = 'completed';
   perform public.zella_signup_job_step(a.id, 'payment', 'failed');
-  perform public.zella_signup_hold_notice(a.id, 'U5');
+  perform public.zella_signup_hold_notice(a.id, 'Y5');
   perform public.zella_signup_audit(a, 'hold_released', jsonb_build_object('reason', 'hold_lapsed'));
 end $$;
 
@@ -1273,7 +1285,7 @@ begin
   insert into public.notifications (business_id, user_id, type, title, message, action_url, metadata)
   values (a.business_id, a.user_id, 'signup_decision', v_subject, v_text, '/signup/status', jsonb_build_object('application_id', a.id, 'decision', 'approved', 'automatic', true));
   if v_email is not null then
-    perform public.zella_queue_platform_email(a.business_id, 'G1', 'email:G1:' || a.id, v_email, v_subject,
+    perform public.zella_queue_platform_email(a.business_id, 'J1', 'email:J1:' || a.id, v_email, v_subject,
       '<p>' || replace(public.zella_signup_html(v_text), E'\n', '<br>') || '</p>', v_text, true, a.user_id, '{}');
   end if;
   perform public.zella_resolve_platform_alerts('signup_submitted', a.business_id, a.id::text, 'approved');
@@ -1464,7 +1476,7 @@ begin
            decided_at = now(), decided_by = v_actor, updated_at = now() where id = a.id returning * into a;
     -- one job; with a hold, step 1 is its capture (D-340)
     v_job := public.zella_signup_provision_start(a, v_model, v_actor);
-    v_code := 'G1'; v_key := 'email:G1:' || a.id;
+    v_code := 'J1'; v_key := 'email:J1:' || a.id;
     v_subject := 'Your Zella Voice signup is approved';
     v_text := 'Good news: Zella Voice approved ' || coalesce(v_name, 'your business') || '. Ava is getting ready: we''re connecting your number and Ava now. We''ll tell you when Ava is live.';
   elsif p_decision = 'changes_requested' then
@@ -1483,7 +1495,7 @@ begin
            changes_requested = jsonb_strip_nulls(jsonb_build_object('items', v_items, 'note', v_reason, 'message', v_reason, 'at', now())),
            decided_at = now(), decided_by = v_actor, updated_at = now() where id = a.id returning * into a;
     select string_agg('- ' || (x ->> 'words'), E'\n' order by o) into v_words from jsonb_array_elements(v_items) with ordinality t(x, o);
-    v_code := 'G2'; v_key := 'email:G2:' || a.id || ':' || floor(extract(epoch from a.decided_at))::bigint;
+    v_code := 'J2'; v_key := 'email:J2:' || a.id || ':' || floor(extract(epoch from a.decided_at))::bigint;
     v_subject := 'Zella Voice needs a few changes';
     v_text := 'Zella Voice looked over ' || coalesce(v_name, 'your business') || E' and needs a few changes:\n' || v_words
       || coalesce(E'\n\n' || v_reason, '') || E'\n\nSign in to fix them, then send your signup back for review.';
@@ -1531,13 +1543,13 @@ begin
         '/v1/subscriptions/' || s.external_subscription_id, '{}'::jsonb, 'subscription', s.id);
     end loop;
     v_total := coalesce((public.zella_signup_refund_state(a.id) ->> 'amount_minor')::bigint, 0);
-    v_code := case when a.hold_payment_intent is not null and a.hold_captured_at is null then 'U4' else 'G3' end;
+    v_code := case when a.hold_payment_intent is not null and a.hold_captured_at is null then 'Y4' else 'J3' end;
     v_key := 'email:' || v_code || ':' || a.id;
     v_subject := 'About your Zella Voice signup';
     v_text := 'Zella Voice couldn''t approve ' || coalesce(v_name, 'your business') || E'.\n\n' || v_reason
       || case when v_total > 0 then E'\n\nWe started a full refund of $' || to_char(v_total / 100.0, 'FM999,999,990.00')
            || ', the setup fee included. It usually shows on your card in 5 to 10 business days.'
-           when v_code = 'U4' then E'\n\nWe released the hold on your card. You weren''t charged.' else '' end;
+           when v_code = 'Y4' then E'\n\nWe released the hold on your card. You weren''t charged.' else '' end;
   end if;
 
   -- the applicant: in the app and by email (recorded; sent only while email_live is on)
@@ -1554,7 +1566,7 @@ begin
     jsonb_strip_nulls(jsonb_build_object('status', a.status, 'reason', a.decision_reason, 'codes', v_codes, 'ai_model', v_model,
       'ai_model_default', case when p_decision = 'approve' then v_model is null end, 'job_id', v_job,
       'refunds', case when p_decision = 'decline' then v_refunds end, 'refund_minor', case when p_decision = 'decline' then v_total end,
-      'hold_release', case when p_decision = 'decline' and v_code = 'U4' then true end,
+      'hold_release', case when p_decision = 'decline' and v_code = 'Y4' then true end,
       'fresh_code', true)));
   return jsonb_build_object('status', a.status, 'decision', a.decision, 'changed', true, 'job_id', v_job,
     'refund', public.zella_signup_refund_state(a.id));
@@ -1587,7 +1599,7 @@ begin
         n_alert := n_alert + 1;
       end if;
     elsif a.hold_reminded_at is null then
-      perform public.zella_signup_hold_notice(a.id, 'U2');
+      perform public.zella_signup_hold_notice(a.id, 'Y2');
       update public.signup_applications set hold_reminded_at = now() where id = a.id;
       n_remind := n_remind + 1;
     end if;
@@ -1632,24 +1644,24 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_signup_hold_state(public.signup_applications)": "56ee115e4411cd1300336c75441d5fd2",
-    "public.zella_signup_hold_notice(uuid,text)": "fa7a57e3596b73ac9283136af95b095b",
+    "public.zella_signup_hold_notice(uuid,text)": "3805011637a27a6c27fb908172f03f01",
     "public.zella_signup_hold_deadline(timestamp with time zone,timestamp with time zone)": "a2f88d0b4d2132d0e5f0e59f349e73b9",
     "public.zella_signup_hold_release(uuid,text)": "ea623bfbe068fcdd131bd97e257ffd95",
     "public.zella_signup_hold_link(jsonb,boolean)": "0c79c98ac880dcfd666bad26cc3fa841",
     "public.zella_signup_hold_session_completed(public.billing_events,jsonb,public.billing_stripe_links)": "31a33feb9e7763ba16d97d1943eb2072",
-    "public.zella_signup_hold_recorded(public.billing_events,jsonb,public.billing_stripe_links)": "65c4f2a73ddedacf87a93847ef5963b3",
+    "public.zella_signup_hold_recorded(public.billing_events,jsonb,public.billing_stripe_links)": "52d2942a70f1b6cd02f5c1784c2b8070",
     "public.zella_signup_provision_start(public.signup_applications,text,uuid)": "1877b936726485ad8d2a2d45808d277c",
     "public.zella_signup_job_step(uuid,text,text)": "3831b21b6dd74adc585b554d1d913428",
     "public.zella_stripe_grant_signup_capture(public.billing_events,jsonb,public.billing_stripe_links)": "ff1def611d212df1c840b121bef6428b",
-    "public.zella_signup_hold_canceled(public.billing_events,jsonb,public.billing_stripe_links)": "50cbca7a289a6f4ead58d4385a2fb8a9",
+    "public.zella_signup_hold_canceled(public.billing_events,jsonb,public.billing_stripe_links)": "3a4096fd7962b63eb2ae773f307c086f",
     "public.zella_stripe_on_payment_intent_amount_capturable_updated(public.billing_events,jsonb)": "a8f61b672bf5d589bb46fbdc1aeebc89",
     "public.zella_stripe_on_payment_intent_canceled(public.billing_events,jsonb)": "0caa3ccfc587f0dcaa74aff351c7ea08",
     "public.zella_stripe_after_signup_subscription(public.billing_outbox)": "9d1fb05420fdc2de62bd370fb73af514",
     "public.zella_stripe_failed_signup_subscription(public.billing_outbox)": "9c9e695a82774e02e76c867ecaca61aa",
-    "public.zella_stripe_failed_signup_capture(public.billing_outbox)": "a06926ac51bbfb0d5dfe795481459398",
+    "public.zella_stripe_failed_signup_capture(public.billing_outbox)": "698f66760ec1fba7cfee924d4ef8d071",
     "public.zella_stripe_failed_signup_release(public.billing_outbox)": "05df37f729fffb8222490515b867fd83",
-    "public.zella_signup_auto_decide(uuid)": "5a832987fc73af327e2d096a32dae0dc",
-    "public.zella_signup_hold_sweep()": "6733381040c84084eee7ecba06033cfa"
+    "public.zella_signup_auto_decide(uuid)": "fbad8cd8d2816472c4b90dfdcc38e448",
+    "public.zella_signup_hold_sweep()": "2de0d4da5f74ed2a3b1a103639788cce"
   }';
   replaced constant jsonb := '{
     "public.zella_stripe_event_types()": ["1a4b6e49cbb33ef2925eb62e9405d29f", "4759b128a7ee61f1b9564baca806b3e6"],
@@ -1663,7 +1675,7 @@ declare f record;
     "public.zella_signup_checkout_agree(text,bigint)": ["cfebc7cf8c0fd46d5ce2ce481e1c56bc", "e8a32c6d6d3759a3928b22e07aa13e85"],
     "public.zella_signup_checkout_continue(uuid,boolean)": ["a5a01add7c11336234e4cf7d49009107", "7bafbc9d17c786d1b57f10967b77661a"],
     "public.zella_signup_checkout_status()": ["cdf204d1ebb7e3df325a9e1ebc3c45a6", "206e2cbb56b56a6bd5b0dac3ffe2aafc"],
-    "public.zella_signup_checklist_gate(text)": ["76a3dec751fb1bf0bba5fc362f79922a", "98efa5a11c88e0945f1e5dcf4a3210cf"],
+    "public.zella_signup_checklist_gate(text)": ["12ae65f90bfbdac4cc18e35f2e065ffd", "77d4231aa8cbf0797b8ec3ffaa44fc69"],
     "public.zella_signup_checklist_items(public.signup_applications)": ["e7557dcaa71f93a3d4602a8d434617df", "f975c29bcd191cc36cb8304987538b0c"],
     "public.zella_signup_checklist_advance(uuid)": ["9945690a7df81b3ae6cb3fcc225155e8", "65590cc194e2a35da8af236aebc1a7f0"],
     "public.zella_signup_checklist_status()": ["539063eb78fdbeb76d20dfa0edc12f13", "34e375d148fa864632d91f58f4735e25"],
@@ -1671,7 +1683,7 @@ declare f record;
     "public.zella_signup_submit()": ["19364814a1c23863e7eb34192d0d2e0b", "55415ada3dd5d45d53219c824fd858d0"],
     "public.zella_admin_signup_row(public.signup_applications)": ["53161c6eb2b1b38d6f1a36ef7e2573f1", "2138e2caa803041149ce79ae4887098f"],
     "public.zella_admin_signup_get(uuid)": ["87e50d47bbfd5b028ce9e99a872c970d", "9c40f8d5eae2ecdad59c86834ab7296c"],
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["6d78958f7433b8e11ecd345734f5e7fc", "5c4ba0740a72b9a49f6c15d4b649367d"],
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["706bab3c378ca3c1f3e84b2061500cef", "9f98db98ab187ea0efd779175a8b5b86"],
     "public.zella_stripe_on_checkout_session_completed(public.billing_events,jsonb)": ["02e0e712449f8c36e35777ba760ea618", "9cef2f7621648dacf457f107350083e2"],
     "public.zella_stripe_on_payment_intent_succeeded(public.billing_events,jsonb)": ["e23581f356b3bf09c0f116b2cee6b1f3", "0562735611ceb2fa2eeb08052ad0cdcf"]
   }';

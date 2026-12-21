@@ -11,8 +11,8 @@ off. Then the owner's settings at Stripe, each with its own approval, done befor
    "Refunds" off (PAYMENTS_ARCHITECTURE §16.6). Zella Voice sends its own A1 "Welcome, payment received" with our
    receipt document when the hold is captured, so Stripe's receipt would be a duplicate. Our PaymentIntent never sets
    `receipt_email`. Check in test mode that a captured hold sends no Stripe email.
-3. **The hold email templates** (U1 held, U2 finish the checklist, U3 released after 6 days, U4 declined, U5 pay again)
-   are in the file as plain text, like G1 to G3; the owner approves their words (and the designed versions, if any)
+3. **The hold email templates** (Y1 held, Y2 finish the checklist, Y3 released after 6 days, Y4 declined, Y5 pay again)
+   are in the file as plain text, like J1 to J3; the owner approves their words (and the designed versions, if any)
    before the switch goes on. While `email_live` is off they are recorded, not sent.
 4. **Prove it in a sandbox first** (PAYMENTS_ARCHITECTURE §16.8): a held session, the capture, the subscription with its
    anchor and no first invoice, a release, and Stripe's own expiry, on 2026-02-25.clover, before any live sign-up.

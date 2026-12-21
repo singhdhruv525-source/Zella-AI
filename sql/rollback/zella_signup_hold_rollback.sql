@@ -41,24 +41,24 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_signup_hold_state(public.signup_applications)": "56ee115e4411cd1300336c75441d5fd2",
-    "public.zella_signup_hold_notice(uuid,text)": "fa7a57e3596b73ac9283136af95b095b",
+    "public.zella_signup_hold_notice(uuid,text)": "3805011637a27a6c27fb908172f03f01",
     "public.zella_signup_hold_deadline(timestamp with time zone,timestamp with time zone)": "a2f88d0b4d2132d0e5f0e59f349e73b9",
     "public.zella_signup_hold_release(uuid,text)": "ea623bfbe068fcdd131bd97e257ffd95",
     "public.zella_signup_hold_link(jsonb,boolean)": "0c79c98ac880dcfd666bad26cc3fa841",
     "public.zella_signup_hold_session_completed(public.billing_events,jsonb,public.billing_stripe_links)": "31a33feb9e7763ba16d97d1943eb2072",
-    "public.zella_signup_hold_recorded(public.billing_events,jsonb,public.billing_stripe_links)": "65c4f2a73ddedacf87a93847ef5963b3",
+    "public.zella_signup_hold_recorded(public.billing_events,jsonb,public.billing_stripe_links)": "52d2942a70f1b6cd02f5c1784c2b8070",
     "public.zella_signup_provision_start(public.signup_applications,text,uuid)": "1877b936726485ad8d2a2d45808d277c",
     "public.zella_signup_job_step(uuid,text,text)": "3831b21b6dd74adc585b554d1d913428",
     "public.zella_stripe_grant_signup_capture(public.billing_events,jsonb,public.billing_stripe_links)": "ff1def611d212df1c840b121bef6428b",
-    "public.zella_signup_hold_canceled(public.billing_events,jsonb,public.billing_stripe_links)": "50cbca7a289a6f4ead58d4385a2fb8a9",
+    "public.zella_signup_hold_canceled(public.billing_events,jsonb,public.billing_stripe_links)": "3a4096fd7962b63eb2ae773f307c086f",
     "public.zella_stripe_on_payment_intent_amount_capturable_updated(public.billing_events,jsonb)": "a8f61b672bf5d589bb46fbdc1aeebc89",
     "public.zella_stripe_on_payment_intent_canceled(public.billing_events,jsonb)": "0caa3ccfc587f0dcaa74aff351c7ea08",
     "public.zella_stripe_after_signup_subscription(public.billing_outbox)": "9d1fb05420fdc2de62bd370fb73af514",
     "public.zella_stripe_failed_signup_subscription(public.billing_outbox)": "9c9e695a82774e02e76c867ecaca61aa",
-    "public.zella_stripe_failed_signup_capture(public.billing_outbox)": "a06926ac51bbfb0d5dfe795481459398",
+    "public.zella_stripe_failed_signup_capture(public.billing_outbox)": "698f66760ec1fba7cfee924d4ef8d071",
     "public.zella_stripe_failed_signup_release(public.billing_outbox)": "05df37f729fffb8222490515b867fd83",
-    "public.zella_signup_auto_decide(uuid)": "5a832987fc73af327e2d096a32dae0dc",
-    "public.zella_signup_hold_sweep()": "6733381040c84084eee7ecba06033cfa"
+    "public.zella_signup_auto_decide(uuid)": "fbad8cd8d2816472c4b90dfdcc38e448",
+    "public.zella_signup_hold_sweep()": "2de0d4da5f74ed2a3b1a103639788cce"
   }';
   replaced constant jsonb := '{
     "public.zella_stripe_event_types()": ["1a4b6e49cbb33ef2925eb62e9405d29f", "4759b128a7ee61f1b9564baca806b3e6"],
@@ -72,7 +72,7 @@ declare f record;
     "public.zella_signup_checkout_agree(text,bigint)": ["cfebc7cf8c0fd46d5ce2ce481e1c56bc", "e8a32c6d6d3759a3928b22e07aa13e85"],
     "public.zella_signup_checkout_continue(uuid,boolean)": ["a5a01add7c11336234e4cf7d49009107", "7bafbc9d17c786d1b57f10967b77661a"],
     "public.zella_signup_checkout_status()": ["cdf204d1ebb7e3df325a9e1ebc3c45a6", "206e2cbb56b56a6bd5b0dac3ffe2aafc"],
-    "public.zella_signup_checklist_gate(text)": ["76a3dec751fb1bf0bba5fc362f79922a", "98efa5a11c88e0945f1e5dcf4a3210cf"],
+    "public.zella_signup_checklist_gate(text)": ["12ae65f90bfbdac4cc18e35f2e065ffd", "77d4231aa8cbf0797b8ec3ffaa44fc69"],
     "public.zella_signup_checklist_items(public.signup_applications)": ["e7557dcaa71f93a3d4602a8d434617df", "f975c29bcd191cc36cb8304987538b0c"],
     "public.zella_signup_checklist_advance(uuid)": ["9945690a7df81b3ae6cb3fcc225155e8", "65590cc194e2a35da8af236aebc1a7f0"],
     "public.zella_signup_checklist_status()": ["539063eb78fdbeb76d20dfa0edc12f13", "34e375d148fa864632d91f58f4735e25"],
@@ -80,7 +80,7 @@ declare f record;
     "public.zella_signup_submit()": ["19364814a1c23863e7eb34192d0d2e0b", "55415ada3dd5d45d53219c824fd858d0"],
     "public.zella_admin_signup_row(public.signup_applications)": ["53161c6eb2b1b38d6f1a36ef7e2573f1", "2138e2caa803041149ce79ae4887098f"],
     "public.zella_admin_signup_get(uuid)": ["87e50d47bbfd5b028ce9e99a872c970d", "9c40f8d5eae2ecdad59c86834ab7296c"],
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["6d78958f7433b8e11ecd345734f5e7fc", "5c4ba0740a72b9a49f6c15d4b649367d"],
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["706bab3c378ca3c1f3e84b2061500cef", "9f98db98ab187ea0efd779175a8b5b86"],
     "public.zella_stripe_on_checkout_session_completed(public.billing_events,jsonb)": ["02e0e712449f8c36e35777ba760ea618", "9cef2f7621648dacf457f107350083e2"],
     "public.zella_stripe_on_payment_intent_succeeded(public.billing_events,jsonb)": ["e23581f356b3bf09c0f116b2cee6b1f3", "0562735611ceb2fa2eeb08052ad0cdcf"]
   }';

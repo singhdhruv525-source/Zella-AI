@@ -12,10 +12,10 @@
 - **Proven where:** the isolated copy only: `tests/signup_hold/run.sh` 93 passed, the release rehearsal passed; Deno
   tests 85 passed; web tests 2651 passed. Nothing has run against Stripe, Vapi, Telnyx or Resend.
 - **Lessons:** the email code must be one letter and one or two digits (`platform_emails.code`), and the billing
-  catalogue already uses G4 to G8, so the hold emails are U1 to U5. The sign-up approval file's own G1 to G3 share codes
-  with billing's G1 to G3 (Refund requested and the rest): a notification preference for one would apply to the other.
-  Not fixed here; noted for the approval pull request.
+  catalogue already uses G4 to G8 and U1 to U4 are business emails, so the hold emails are Y1 to Y5 (Y is used by no
+  email catalogue or doc). The sign-up approval emails moved from G1 to G3 to J1 to J3 in the #928 review; a test in
+  each suite checks that the sign-up codes reuse no business or billing email code.
 - **Still the owner's:** apply the file (NN-4); add `payment_intent.amount_capturable_updated` and
   `payment_intent.canceled` to the live and test webhook destinations; keep Stripe's customer receipt emails off;
-  approve the U1 to U5 words; prove the hold in a Stripe sandbox (PAYMENTS_ARCHITECTURE §16.8); then, each with its own
+  approve the Y1 to Y5 words; prove the hold in a Stripe sandbox (PAYMENTS_ARCHITECTURE §16.8); then, each with its own
   approval, `self_signup_live` and `signup_auto_approve_live`.

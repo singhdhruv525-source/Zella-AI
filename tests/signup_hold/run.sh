@@ -11,12 +11,12 @@
 # step (1 to 3 questions with answers); the checklist needs the seven cards and a valid hold; Submit; every automatic
 # approval rule refusing on its own (switch, matches, other roles, industry, ID, hold, fraud check, US card, first
 # submission, default model), a free email domain not blocking it; automatic approval (the default model, no approver,
-# the capture queued as step 1, G1, the audit row, the alert); the capture confirmed only by payment_intent.succeeded
+# the capture queued as step 1, J1, the audit row, the alert); the capture confirmed only by payment_intent.succeeded
 # (payment, ledger, our invoice record and receipt, A1, the first period and its allowances, the subscription queued
 # with its anchor one period later and no proration), once; the subscription linked; a person's approval and decline
-# (the hold released, nothing refunded, U4); Stripe's cancel (hold_released, U3); the sweep's day 4, day 5 and deadline
+# (the hold released, nothing refunded, Y4); Stripe's cancel (hold_released, Y3); the sweep's day 4, day 5 and deadline
 # actions once each, even with two workers at once; an approved hold never released by the sweep; a lapsed hold after
-# approval (U5, pay again, captured at once); the gate after the hold; rollback refuses while in use.
+# approval (Y5, pay again, captured at once); the gate after the hold; rollback refuses while in use.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -173,8 +173,8 @@ r=$(evt evt_h1 payment_intent.amount_capturable_updated "$PI_OK"); [ "$r" = "app
 r=$(q "select status, hold_payment_intent, hold_amount_minor, hold_risk_level, hold_card_country, abs(extract(epoch from hold_deadline - (held_at + interval '6 days'))) < 5,
           (select status from public.billing_checkouts where id = '$C') from public.signup_applications where id = '$AP1'" | tr '|' ' ')
 [ "$r" = "held pi_hold1 $EXP normal US t completed" ] && ok "held: the amount, the fraud check, the card's country, the deadline 6 days on" || bad "held: $r"
-[ "$(q "select count(*) from public.platform_emails where code = 'U1' and business_id = '$B1' and subject = 'Card held, nothing charged yet'")" = "1" ] && ok "U1 card held (recorded)" || bad "U1"
-r=$(evt evt_h2 payment_intent.amount_capturable_updated "$PI_OK"); [ "$r" = "applied" ] && [ "$(q "select count(*) from public.platform_emails where code = 'U1'")" = "1" ] \
+[ "$(q "select count(*) from public.platform_emails where code = 'Y1' and business_id = '$B1' and subject = 'Card held, nothing charged yet'")" = "1" ] && ok "Y1 card held (recorded)" || bad "Y1"
+r=$(evt evt_h2 payment_intent.amount_capturable_updated "$PI_OK"); [ "$r" = "applied" ] && [ "$(q "select count(*) from public.platform_emails where code = 'Y1'")" = "1" ] \
   && ok "the same hold again: nothing new" || bad "hold repeat: $r"
 r=$(as "$A1" "select public.zella_signup_checkout_status() ->> 'payment'"); [ "$r" = "held" ] && ok "the applicant sees held, not paid" || bad "status: $r"
 [ "$(q "select count(*) from public.payments where business_id = '$B1'")" = "0" ] && ok "a hold is no payment" || bad "payment at hold"
@@ -227,7 +227,7 @@ r=$(q "select a.status, a.decision_source, coalesce(a.decided_by::text, 'none'),
 r=$(q "select count(*) || ':' || min(path) || ':' || min(idempotency_key) from public.billing_outbox where kind = 'signup_capture' and local_id = '$AP1'")
 [ "$r" = "1:/v1/payment_intents/pi_hold1/capture:signup-capture:pi_hold1" ] && ok "the capture is queued once, with its own key" || bad "capture queued: $r"
 [ "$(q "select count(*) from public.audit_logs where action = 'signup.auto_approved' and entity_id = '$AP1'")" = "1" ] && ok "the audit records the automatic decision" || bad "audit"
-[ "$(q "select count(*) from public.platform_emails where code = 'G1' and business_id = '$B1'")" = "1" ] && ok "G1 approved (recorded)" || bad "G1"
+[ "$(q "select count(*) from public.platform_emails where code = 'J1' and business_id = '$B1'")" = "1" ] && ok "J1 approved (recorded)" || bad "J1"
 [ "$(q "select count(*) from public.platform_alerts where kind = 'signup_auto_approved' and business_id = '$B1'")" = "1" ] && ok "the owners are told to check the ID" || bad "auto alert"
 r=$(q "select (public.zella_admin_signup_row(a) ->> 'automatic') || ':' || (public.zella_admin_signup_row(a) ->> 'id_to_check') from public.signup_applications a where id = '$AP1'")
 [ "$r" = "true:true" ] && ok "the queue shows Approved automatically and ID to check" || bad "row: $r"
@@ -272,8 +272,8 @@ mkheld "$A2" "$B2" submitted pi_hold2 '5 days'
 AP2=$(APP "$A2")
 r=$(as "$OWNER" "select public.zella_admin_signup_decide('$AP2', 'decline', null, '{\"reason\": \"identity\"}', null) ->> 'status'" fresh); [ "$r" = "declined" ] && ok "decline" || bad "decline: $r"
 r=$(q "select (select count(*) from public.billing_outbox where kind = 'signup_release' and path = '/v1/payment_intents/pi_hold2/cancel'), (select count(*) from public.billing_refunds where business_id = '$B2'),
-          (select count(*) from public.platform_emails where code = 'U4' and business_id = '$B2' and text_body like '%You weren''t charged.%'), (select hold_release_reason from public.signup_applications where id = '$AP2')" | tr '|' ' ')
-[ "$r" = "1 0 1 decline" ] && ok "decline releases the hold, refunds nothing, U4" || bad "decline effects: $r"
+          (select count(*) from public.platform_emails where code = 'Y4' and business_id = '$B2' and text_body like '%You weren''t charged.%'), (select hold_release_reason from public.signup_applications where id = '$AP2')" | tr '|' ' ')
+[ "$r" = "1 0 1 decline" ] && ok "decline releases the hold, refunds nothing, Y4" || bad "decline effects: $r"
 CANCEL2='{"id": "pi_hold2", "object": "payment_intent", "status": "canceled", "livemode": false}'
 r=$(evt evt_x2 payment_intent.canceled "$CANCEL2"); [ "$r" = "applied" ] && ok "Stripe confirms the release" || bad "cancel: $r"
 r=$(q "select status || ':' || (hold_released_at is not null) from public.signup_applications where id = '$AP2'"); [ "$r" = "declined:true" ] && ok "a declined sign-up stays declined, the hold released" || bad "declined cancel: $r"
@@ -284,13 +284,13 @@ r=$(as "$OWNER" "select public.zella_admin_signup_decide('$AP3', 'approve', null
 r=$(q "select a.decision_source || ':' || (j.approved_by = '$OWNER') || ':' || (select count(*) from public.billing_outbox where idempotency_key = 'signup-capture:pi_hold3')
         from public.signup_applications a join public.signup_provision_jobs j on j.application_id = a.id where a.id = '$AP3'")
 [ "$r" = "person:true:1" ] && ok "a person's approval queues the capture too" || bad "person approve: $r"
-# the capture refused for good (the hold lapsed): approval kept, pay again (U5)
+# the capture refused for good (the hold lapsed): approval kept, pay again (Y5)
 CAP3=$(q "select id from public.billing_outbox where idempotency_key = 'signup-capture:pi_hold3'")
 q "update public.billing_outbox set status = 'sending', attempts = 1 where id = '$CAP3'" > /dev/null
 q "select public.zella_billing_outbox_result('$CAP3', false, null, '{}'::jsonb, 'invalid_request_error: charge_expired_for_capture', false, false, 1)" > /dev/null
 r=$(q "select status || ':' || decision || ':' || hold_release_reason from public.signup_applications where id = '$AP3'")
-[ "$r" = "hold_released:approved:hold_lapsed" ] && [ "$(q "select count(*) from public.platform_emails where code = 'U5' and business_id = '$B3'")" = "1" ] \
-  && ok "a lapsed hold after approval: the approval kept, pay again (U5)" || bad "lapsed: $r"
+[ "$r" = "hold_released:approved:hold_lapsed" ] && [ "$(q "select count(*) from public.platform_emails where code = 'Y5' and business_id = '$B3'")" = "1" ] \
+  && ok "a lapsed hold after approval: the approval kept, pay again (Y5)" || bad "lapsed: $r"
 r=$(q "select steps -> 0 ->> 'state' from public.signup_provision_jobs where application_id = '$AP3'"); [ "$r" = "failed" ] && ok "step 1 failed, nothing else runs" || bad "lapsed step: $r"
 r=$(as "$A3" "select public.zella_signup_checkout_status() ->> 'payment'"); [ "$r" = "released" ] && ok "the applicant sees the hold released" || bad "released status: $r"
 r=$(as "$A3" "select public.zella_signup_teach_save('hours', '{}', true)"); [ "$r" = "STEP_CLOSED" ] && ok "after a released hold only payment opens" || bad "released gate: $r"
@@ -303,12 +303,12 @@ mkheld "$A7" "$B7" approved pi_hold7 '-1 minutes'
 q "update public.signup_applications set decision = 'approved' where user_id = '$A7'" > /dev/null
 r=$(q "select public.zella_signup_hold_sweep()"); [ "$r" = '{"alerted": 1, "released": 1, "reminded": 1}' ] && ok "the sweep: one reminder, one alert, one release" || bad "sweep: $r"
 r=$(q "select public.zella_signup_hold_sweep()"); [ "$r" = '{"alerted": 0, "released": 0, "reminded": 0}' ] && ok "the sweep again: nothing twice" || bad "sweep twice: $r"
-r=$(q "select (select count(*) from public.platform_emails where code = 'U2' and business_id = '$B4'), (select count(*) from public.platform_alerts where kind = 'signup_hold_ending' and business_id = '$B5'),
+r=$(q "select (select count(*) from public.platform_emails where code = 'Y2' and business_id = '$B4'), (select count(*) from public.platform_alerts where kind = 'signup_hold_ending' and business_id = '$B5'),
           (select hold_release_reason from public.signup_applications where user_id = '$A6'), (select count(*) from public.billing_outbox where kind = 'signup_release' and path like '%pi_hold7%')" | tr '|' ' ')
-[ "$r" = "1 1 review_timeout 0" ] && ok "U2 reminder, the owners alerted, released at the deadline, the approved hold kept" || bad "sweep effects: $r"
+[ "$r" = "1 1 review_timeout 0" ] && ok "Y2 reminder, the owners alerted, released at the deadline, the approved hold kept" || bad "sweep effects: $r"
 r=$(evt evt_x6 payment_intent.canceled '{"id": "pi_hold6", "object": "payment_intent", "status": "canceled", "livemode": false}');
-r=$(q "select status || ':' || (select count(*) from public.platform_emails where code = 'U3' and business_id = '$B6') from public.signup_applications where user_id = '$A6'")
-[ "$r" = "hold_released:1" ] && ok "released for time: the owner told (U3), can pay again" || bad "timeout release: $r"
+r=$(q "select status || ':' || (select count(*) from public.platform_emails where code = 'Y3' and business_id = '$B6') from public.signup_applications where user_id = '$A6'")
+[ "$r" = "hold_released:1" ] && ok "released for time: the owner told (Y3), can pay again" || bad "timeout release: $r"
 AP6=$(APP "$A6"); q "update public.billing_checkouts set status = 'expired' where id = '$C'" > /dev/null
 r=$(as "$A6" "select public.zella_signup_checkout_start('pay-again-123', $EXP) ->> 'status'"); [ "$r" = "preparing" ] && ok "Pay again starts a new checkout" || bad "pay again: $r"
 # two workers at once: each action once
@@ -319,7 +319,7 @@ for i in 1 2 3 4 5 6; do
   mkheld "$u" "$b" held "pi_w$i" '30 hours'
 done
 ( q "select public.zella_signup_hold_sweep()" > /dev/null ) & ( q "select public.zella_signup_hold_sweep()" > /dev/null ) & wait
-r=$(q "select count(*) from public.platform_emails where code = 'U2' and dedupe_key like 'email:U2:%pi_w%'"); [ "$r" = "6" ] && ok "two workers at once: six reminders, each once" || bad "two workers: $r"
+r=$(q "select count(*) from public.platform_emails where code = 'Y2' and dedupe_key like 'email:Y2:%pi_w%'"); [ "$r" = "6" ] && ok "two workers at once: six reminders, each once" || bad "two workers: $r"
 
 # --- a hold whose checkout has no recorded agreement: released at once, never captured
 q "update public.signup_checkouts set consent_sha256 = null where checkout_id = '$C'" > /dev/null
@@ -329,6 +329,37 @@ r=$(evt evt_d1 payment_intent.amount_capturable_updated "$(echo "$PI_OK" | sed '
 # an object naming another business's checkout: refused
 r=$(evt evt_d2 payment_intent.amount_capturable_updated "$(echo "$PI_OK" | sed 's/pi_hold1/pi_other1/' | sed "s/$B1/$B2/")")
 [ "$r" = "quarantined" ] && ok "a hold naming our checkout for another business: refused" || bad "other business: $r"
+
+# --- asked for changes on a held sign-up: the hold's checklist gate keeps the approval file's rule (#928 review): a
+# checklist row reopens only when its area was asked; Submit stays open (the gate is server only: called with the
+# applicant's claims, without the authenticated role, as the checklist functions call it)
+su() { "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "select set_config('request.jwt.claims', $(claims "$1" plain), true)" -c "$2" -c "commit" 2>&1 | pick; }
+for i in 1 2; do
+  u=5d000000-0000-0000-0000-0000000004${i}0; b=5d000000-0000-0000-0000-0000000005${i}0
+  q "insert into auth.users (id, email, invited_at) values ('$u', 'c$i@pipes.test', now());
+     insert into public.businesses (id, name, industry_id, onboarding_status, is_active, timezone, origin) values ('$b', 'Changes Pipe $i', '$IND', 'started', false, 'America/Chicago', 'self_signup')" > /dev/null
+  mkheld "$u" "$b" submitted "pi_ch$i" '5 days'
+done
+AC1=5d000000-0000-0000-0000-000000000410; AC2=5d000000-0000-0000-0000-000000000420; BC1=5d000000-0000-0000-0000-000000000510
+r=$(as "$OWNER" "select public.zella_admin_signup_decide('$(APP "$AC1")', 'changes_requested', null, '[\"business_details\"]', null) ->> 'status'" fresh)
+[ "$r" = "changes_requested" ] && ok "a person asks a held sign-up for a business change" || bad "ask changes: $r"
+r=$(su "$AC1" "select (public.zella_signup_checklist_gate('identity_upload')).status"); [ "$r" = "STEP_CLOSED" ] && ok "held, business only: the ID photo can't be replaced" || bad "held business only id: $r"
+r=$(su "$AC1" "select (public.zella_signup_checklist_gate('number')).status"); [ "$r" = "STEP_CLOSED" ] && ok "held, business only: the phone can't be changed" || bad "held business only phone: $r"
+r=$(su "$AC1" "select (public.zella_signup_checklist_gate('notifications')).status"); [ "$r" = "STEP_CLOSED" ] && ok "held: notifications are never a reason" || bad "held notifications: $r"
+r=$(as "$AC1" "select public.zella_signup_identity_upload_check('$BC1', 'owner_identity')"); [ "$r" = "STEP_CLOSED" ] && ok "held, business only: the upload itself is refused" || bad "held upload: $r"
+r=$(su "$AC1" "select (public.zella_signup_checklist_gate('submit')).status"); [ "$r" = "changes_requested" ] && ok "held: Submit stays open while changes are asked" || bad "held submit gate: $r"
+r=$(as "$OWNER" "select public.zella_admin_signup_decide('$(APP "$AC2")', 'changes_requested', null, '[\"id_photo\"]', null) ->> 'status'" fresh)
+[ "$r" = "changes_requested" ] && ok "a person asks a held sign-up for a new ID photo" || bad "ask id: $r"
+r=$(su "$AC2" "select (public.zella_signup_checklist_gate('identity_upload')).status"); [ "$r" = "changes_requested" ] && ok "held, ID asked: the ID photo reopens" || bad "held id asked: $r"
+r=$(su "$AC2" "select (public.zella_signup_checklist_gate('number')).status"); [ "$r" = "STEP_CLOSED" ] && ok "held, ID asked: the phone stays closed" || bad "held id asked phone: $r"
+
+# --- the hold's email codes reuse no business, billing or sign-up approval email code (one code, one email)
+codes=$(grep -oE "p_code = '[A-Z][0-9]+'" "$F" | grep -oE "[A-Z][0-9]+" | sort -u | tr '\n' ' ')
+clash=""; for c in $codes; do
+  grep -qE "^\| *$c *\|" "$REPO/docs/BUSINESS_EMAILS.md" "$REPO/docs/BILLING_EMAILS.md" && clash="$clash $c"
+  grep -qE "'$c'" "$REPO/sql/zella_email_must.sql" "$REPO/sql/zella_signup_approval.sql" && clash="$clash $c"
+done
+[ "$codes" = "Y1 Y2 Y3 Y4 " ] && [ -z "$clash" ] && grep -q "'Y5'" "$F" && ok "the hold emails Y1 to Y5 reuse no other email code" || bad "hold codes: $codes clash:$clash"
 
 # --- isolation and rollback in use
 r=$("${P[@]}" -c "begin" -c "set local role anon" -c "select public.zella_signup_hold_sweep()" -c "commit" 2>&1 | sed -E 's/^.*ERROR: +(.*)/\1/' | tail -1)
