@@ -6,18 +6,19 @@ approval writes one provisioning job whose steps all wait (the runner is part 6)
 subscription's cancel in the billing outbox, which sends them to Stripe the way every refund is sent today.
 
 1. Apply after `sql/zella_signup_checklist.sql`, at read committed (it refuses otherwise). It refuses with
-   `VERSION_MISMATCH` if any of its functions exists in another version, or if `zella_signup_checklist_status()` or
-   `zella_signup_gate(text,integer)` is not the version it replaces (it archives both first).
+   `VERSION_MISMATCH` if any of its functions exists in another version, or if `zella_signup_checklist_status()`,
+   `zella_signup_gate(text,integer)` or `zella_signup_checklist_gate(text)` is not the version it replaces (it archives
+   all three first).
 2. Check:
    - `select to_regclass('public.signup_provision_jobs');` is not null;
    - `select md5(pg_get_functiondef('public.zella_admin_signup_decide(uuid,text,text,jsonb,text)'::regprocedure));` is
-     `6d78958f7433b8e11ecd345734f5e7fc`;
+     `706bab3c378ca3c1f3e84b2061500cef`, and `zella_signup_checklist_gate(text)` is `12ae65f90bfbdac4cc18e35f2e065ffd`;
    - `select has_function_privilege('anon', 'public.zella_admin_signup_decide(uuid,text,text,jsonb,text)', 'execute');` is `false`;
-   - `select count(*) from public.zella_function_archive where migration = 'zella_signup_approval';` is `2`.
+   - `select count(*) from public.zella_function_archive where migration = 'zella_signup_approval';` is `3`.
 3. Deploy the web app in the same window: the New sign-ups sidebar item (`/signups`) needs these functions; the
    applicant's checklist and Waiting screen read the new fields and keep working without them.
 4. Before `self_signup_live` goes on (its own approval): the Zella Voice owners who decide need an authenticator app
    (every decision needs a code entered in the last 5 minutes).
-5. Rollback: `sql/rollback/zella_signup_approval_rollback.sql` (exact: the two replaced functions come back from the
+5. Rollback: `sql/rollback/zella_signup_approval_rollback.sql` (exact: the three replaced functions come back from the
    archive; refuses while `self_signup_live` is on, while any provisioning job exists or while an application waits for
    changes asked here). Decisions, refunds and emails already recorded stay.

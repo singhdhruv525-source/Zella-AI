@@ -39,8 +39,8 @@ su() { "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "select se
 anon() { "${P[@]}" -c "begin" -c "set local role anon" -c "$1" -c "commit" 2>&1 | sed -E 's/^.*ERROR: +(.*)/\1/' | tail -1; }
 
 U=5e000000-0000-0000-0000-0000000000; OWNER=${U}0a; OPS=${U}0b; NOBODY=${U}0c
-A1=${U}a1; A2=${U}a2; A3=${U}a3; A4=${U}a4; A5=${U}a5; A6=${U}a6
-BB=5e000000-0000-0000-0000-0000000001; B1=${BB}b1; B2=${BB}b2; B3=${BB}b3; B4=${BB}b4; B5=${BB}b5; B6=${BB}b6
+A1=${U}a1; A2=${U}a2; A3=${U}a3; A4=${U}a4; A5=${U}a5; A6=${U}a6; A7=${U}a7; A8=${U}a8
+BB=5e000000-0000-0000-0000-0000000001; B1=${BB}b1; B2=${BB}b2; B3=${BB}b3; B4=${BB}b4; B5=${BB}b5; B6=${BB}b6; B7=${BB}b7; B8=${BB}b8
 IND=$(q "select id from public.industries where slug = 'plumbing'")
 q "insert into auth.users (id, email, invited_at) values ('$OWNER','owner@approval.test',now()), ('$OPS','ops@approval.test',now()), ('$NOBODY','nobody@approval.test',now()),
      ('$A1','alex@examplepipe.test',now()), ('$A2','sam@otherpipe.test',now()), ('$A3','kim@thirdpipe.test',now()), ('$A4','lee@fourthpipe.test',now()),
@@ -139,9 +139,9 @@ r=$(q "select status || ':' || jsonb_array_length(steps) || ':' || (select count
 [ "$(q "select count(*) from public.number_orders where business_id = '$B1'")" = "0" ] && ok "nothing is bought here (the runner is step 6)" || bad "bought"
 [ "$(q "select is_active::text || onboarding_status from public.businesses where id = '$B1'")" = "falsestarted" ] && ok "the business is not live yet" || bad "live"
 r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I1', 'approve', null, null, 'model-a') ->> 'changed'"); [ "$r" = "false" ] && ok "approve twice: nothing changes" || bad "approve twice: $r"
-[ "$(q "select count(*) from public.signup_provision_jobs where application_id = '$I1'")" = "1" ] && [ "$(q "select count(*) from public.platform_emails where business_id = '$B1' and code = 'G1'")" = "1" ] && ok "still one job and one email" || bad "dupes"
+[ "$(q "select count(*) from public.signup_provision_jobs where application_id = '$I1'")" = "1" ] && [ "$(q "select count(*) from public.platform_emails where business_id = '$B1' and code = 'J1'")" = "1" ] && ok "still one job and one email" || bad "dupes"
 r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I1', 'decline', null, '{\"reason\": \"identity\"}', null)"); [ "$r" = "ALREADY_DECIDED" ] && ok "a decline after approval: refused" || bad "decline approved: $r"
-r=$(q "select status || ':' || to_email || ':' || mandatory from public.platform_emails where business_id = '$B1' and code = 'G1'")
+r=$(q "select status || ':' || to_email || ':' || mandatory from public.platform_emails where business_id = '$B1' and code = 'J1'")
 [ "$r" = "queued:alex@examplepipe.test:true" ] && ok "the approved email is recorded (sent only while email_live is on)" || bad "email: $r"
 [ "$(q "select count(*) from public.notifications where user_id = '$A1' and type = 'signup_decision'")" = "1" ] && ok "the applicant gets the in-app notice" || bad "notice"
 [ "$(q "select count(*) from public.platform_alerts where kind = 'signup_submitted' and business_id = '$B1' and resolved_at is null")" = "0" ] && ok "the new sign-up alert is resolved" || bad "alert"
@@ -165,9 +165,9 @@ r=$(fresh "$OWNER" "$CH, repeat('x', 501), '[\"id_photo\"]', null)"); [ "$r" = "
 r=$(fresh "$OWNER" "$CH, 'Your trading name is on the website.', '[\"business_name\", \"id_photo\"]', null) ->> 'status'"); [ "$r" = "changes_requested" ] && ok "ask for changes: picked from the list, with a note" || bad "changes: $r"
 r=$(fresh "$OWNER" "$CH, 'Your trading name is on the website.', '[\"business_name\", \"id_photo\"]', null) ->> 'changed'"); [ "$r" = "false" ] && ok "asked twice: nothing changes" || bad "changes twice: $r"
 r=$(q "select new_data -> 'codes' from public.audit_logs where action = 'signup.changes_requested' and entity_id = '$I2'"); [ "$r" = '["business_name", "id_photo"]' ] && ok "the audit records the codes" || bad "audit codes: $r"
-r=$(q "select text_body ~ 'Your website or business name needs checking' and text_body ~ 'Your ID photo is hard to read' and text_body !~ 'business_name' from public.platform_emails where business_id = '$B2' and code = 'G2'")
-[ "$r" = "t" ] && ok "the email says the words, never the codes" || bad "G2 words: $r"
-[ "$(q "select count(*) from public.platform_emails where business_id = '$B2' and code = 'G2'")" = "1" ] && ok "one changes email recorded" || bad "G2"
+r=$(q "select text_body ~ 'Your website or business name needs checking' and text_body ~ 'Your ID photo is hard to read' and text_body !~ 'business_name' from public.platform_emails where business_id = '$B2' and code = 'J2'")
+[ "$r" = "t" ] && ok "the email says the words, never the codes" || bad "J2 words: $r"
+[ "$(q "select count(*) from public.platform_emails where business_id = '$B2' and code = 'J2'")" = "1" ] && ok "one changes email recorded" || bad "J2"
 r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I2', 'approve', null, null, 'model-a')"); [ "$r" = "WAITING_FOR_CHANGES" ] && ok "approve while waiting for changes: refused" || bad "approve during changes: $r"
 q "update public.platform_settings set value = 'true'::jsonb where key = 'self_signup_live'" > /dev/null
 r=$(as "$A2" "select (x -> 'changes' -> 'items' -> 0 ->> 'area') || ':' || (x -> 'changes' -> 'items' -> 0 ->> 'words') || ':' || (x -> 'changes' ->> 'message') from (select public.zella_signup_checklist_status() x) s")
@@ -175,6 +175,30 @@ r=$(as "$A2" "select (x -> 'changes' -> 'items' -> 0 ->> 'area') || ':' || (x ->
 r=$(su "$A2" "select (public.zella_signup_gate('business', 2)).status"); [ "$r" = "changes_requested" ] && ok "the business step reopens (asked)" || bad "gate business: $r"
 r=$(su "$A2" "select (public.zella_signup_gate('teach', 3)).status"); [ "$r" = "STEP_CLOSED" ] && ok "Teach Ava stays closed (not asked)" || bad "gate teach: $r"
 r=$(su "$A2" "select (public.zella_signup_gate('plan', 5)).status"); [ "$r" = "STEP_CLOSED" ] && ok "the plan stays closed" || bad "gate plan: $r"
+# the checklist rows follow the same rule (#928 review): only the rows asked reopen
+r=$(su "$A2" "select (public.zella_signup_checklist_gate('identity_upload')).status"); [ "$r" = "changes_requested" ] && ok "the ID photo reopens (asked)" || bad "checklist id asked: $r"
+r=$(su "$A2" "select (public.zella_signup_checklist_gate('number')).status"); [ "$r" = "STEP_CLOSED" ] && ok "the phone row stays closed (not asked)" || bad "checklist phone: $r"
+r=$(su "$A2" "select (public.zella_signup_checklist_gate('notifications')).status"); [ "$r" = "STEP_CLOSED" ] && ok "notifications stay closed (never a reason)" || bad "checklist notifications: $r"
+r=$(su "$A2" "select (public.zella_signup_checklist_gate('test_call')).status"); [ "$r" = "STEP_CLOSED" ] && ok "the test call stays closed (Teach Ava and the receptionist not asked)" || bad "checklist test call: $r"
+r=$(su "$A2" "select (public.zella_signup_checklist_gate('submit')).status"); [ "$r" = "changes_requested" ] && ok "Submit stays open to send it back" || bad "checklist submit: $r"
+r=$(su "$A2" "select (public.zella_signup_checklist_gate('anything')).status"); [ "$r" = "STEP_CLOSED" ] && ok "an unknown checklist action is closed" || bad "checklist unknown: $r"
+# a business only request: the ID photo and the phone can't be replaced
+q "insert into auth.users (id, email, invited_at) values ('$A7','ro@seventhpipe.test',now()), ('$A8','max@eighthpipe.test',now());
+   insert into public.businesses (id, name, industry_id, onboarding_status, is_active, timezone, origin, phone)
+     select b, n, '$IND', 'started', false, 'America/Chicago', 'self_signup', '(512) 555-0142' from (values ('$B7'::uuid, 'Seventh Pipe Co'), ('$B8', 'Eighth Pipe Co')) v(b, n);
+   insert into public.signup_applications (user_id, business_id, status, submitted_at, risk_flags, phone_choice, reserved_area_code, draft) values
+     ('$A7', '$B7', 'submitted', now(), '{}', 'new', '512', '{}'), ('$A8', '$B8', 'submitted', now(), '{}', 'new', '512', '{}')" > /dev/null || bad "fixtures 7 and 8"
+I7=$(APP "$A7"); I8=$(APP "$A8")
+fresh "$OWNER" "select public.zella_admin_signup_decide('$I7', 'changes_requested', null, '[\"business_details\"]', null)" > /dev/null
+r=$(su "$A7" "select (public.zella_signup_checklist_gate('identity_upload')).status"); [ "$r" = "STEP_CLOSED" ] && ok "business only: the ID photo can't be replaced" || bad "business only id: $r"
+r=$(su "$A7" "select (public.zella_signup_checklist_gate('number')).status"); [ "$r" = "STEP_CLOSED" ] && ok "business only: the phone can't be changed" || bad "business only phone: $r"
+r=$(as "$A7" "select public.zella_signup_identity_upload_check('$B7', 'owner_identity')"); [ "$r" = "STEP_CLOSED" ] && ok "business only: the upload itself is refused" || bad "business only upload: $r"
+# a phone request reopens the phone row and the test call follows a receptionist request
+fresh "$OWNER" "select public.zella_admin_signup_decide('$I8', 'changes_requested', null, '[\"phone\", \"greeting\"]', null)" > /dev/null
+r=$(su "$A8" "select (public.zella_signup_checklist_gate('number')).status"); [ "$r" = "changes_requested" ] && ok "a phone request reopens the phone row" || bad "phone asked: $r"
+r=$(su "$A8" "select (public.zella_signup_checklist_gate('test_call')).status"); [ "$r" = "changes_requested" ] && ok "a receptionist request reopens the test call" || bad "test call asked: $r"
+r=$(su "$A8" "select (public.zella_signup_checklist_gate('identity_upload')).status"); [ "$r" = "STEP_CLOSED" ] && ok "a phone request leaves the ID photo closed" || bad "phone asked id: $r"
+q "delete from public.signup_applications where id in ('$I7', '$I8')" > /dev/null   # out of the later counts
 r=$(su "$A1" "select (public.zella_signup_gate('business', 2)).status"); [ "$r" = "NO_APPLICATION" ] && ok "an approved applicant has nothing open" || bad "gate approved: $r"
 r=$(su "$A4" "select (public.zella_signup_gate('teach', 3)).status"); [ "$r" = "paid" ] && ok "paid, not submitted: the earlier steps still open (D-339)" || bad "gate paid: $r"
 r=$(su "$A4" "select (public.zella_signup_gate('plan', 5)).status"); [ "$r" = "STEP_CLOSED" ] && ok "paid: the plan stays closed (D-339)" || bad "gate paid plan: $r"
@@ -195,9 +219,9 @@ r=$(q "select string_agg(amount_minor || ':' || kind || ':' || status, ',' order
 r=$(q "select string_agg(kind || ':' || method || ':' || path, ',' order by kind, path) from public.billing_outbox where business_id = '$B5'")
 [ "$r" = "cancel:DELETE:/v1/subscriptions/sub_test_five,refund:POST:/v1/refunds,refund:POST:/v1/refunds" ] && ok "the refunds and the subscription's cancel go through the billing outbox" || bad "outbox: $r"
 r=$(fresh "$OWNER" "$DEC"); [ "$r" = "declined:sending:83800" ] && ok "decline twice: the same answer" || bad "decline twice: $r"
-r=$(q "select (select count(*) from public.billing_refunds where business_id = '$B5' and idempotency_key like 'signup_decline:%') || ':' || (select count(*) from public.billing_outbox where business_id = '$B5') || ':' || (select count(*) from public.platform_emails where business_id = '$B5' and code = 'G3')")
+r=$(q "select (select count(*) from public.billing_refunds where business_id = '$B5' and idempotency_key like 'signup_decline:%') || ':' || (select count(*) from public.billing_outbox where business_id = '$B5') || ':' || (select count(*) from public.platform_emails where business_id = '$B5' and code = 'J3')")
 [ "$r" = "2:3:1" ] && ok "never a second refund, cancel or email" || bad "decline dupes: $r"
-r=$(q "select text_body ~ 'full refund of \\\$838.00' from public.platform_emails where business_id = '$B5' and code = 'G3'"); [ "$r" = "t" ] && ok "the email gives the reason and the refund" || bad "G3 words: $r"
+r=$(q "select text_body ~ 'full refund of \\\$838.00' from public.platform_emails where business_id = '$B5' and code = 'J3'"); [ "$r" = "t" ] && ok "the email gives the reason and the refund" || bad "J3 words: $r"
 r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I5', 'approve', null, null, 'model-a')"); [ "$r" = "ALREADY_DECIDED" ] && ok "approve after decline: refused" || bad "approve declined: $r"
 r=$(as "$A5" "select (x -> 'decided' ->> 'status') || ':' || replace(x -> 'decided' ->> 'reason', E'\\n', '/') || ':' || (x -> 'decided' -> 'refund' ->> 'state') from (select public.zella_signup_checklist_status() x) s")
 [ "$r" = "declined:We couldn't verify your identity//The name on the ID is not the owner's.:sending" ] && ok "the applicant sees the reason's words, the note and the refund on its way" || bad "applicant declined: $r"
@@ -219,7 +243,7 @@ r=$(as "$A2" "select public.zella_signup_checklist_status() ->> 'decided'"); [[ 
 r=$(as "$A1" "select public.zella_admin_signup_get('$I5')"); [ "$r" = "NOT_ALLOWED" ] && ok "an applicant can't open another sign-up's review" || bad "cross get: $r"
 r=$(as "$OPS" "select public.zella_signup_refund_state('$I5')"); [[ "$r" == *"permission denied"* ]] && ok "the helpers are server only" || bad "helper: $r"
 r=$(q "select count(*) from public.audit_logs where entity_type = 'signup_application' and action in ('signup.approved', 'signup.changes_requested', 'signup.declined')")
-[ "$r" = "7" ] && ok "every decision audited once (4 approvals, 2 changes, 2 declines less the repeats: 7)" || bad "audit count: $r"
+[ "$r" = "9" ] && ok "every decision audited once (4 approvals, 4 changes, 2 declines less the repeats: 9)" || bad "audit count: $r"
 
 # rollback
 r=$("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR | sed -E 's/^.*ERROR: +([A-Z_]+).*/\1/'); [ "$r" = "ROLLBACK_IN_USE" ] && ok "the rollback refuses while sign-up is on" || bad "rollback on: $r"
@@ -229,13 +253,19 @@ q "delete from public.signup_provision_jobs" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "the rollback runs" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 r=$(q "select coalesce(to_regprocedure('public.zella_admin_signup_decide(uuid,text,text,jsonb,text)')::text, 'gone') || ':' || coalesce(to_regclass('public.signup_provision_jobs')::text, 'gone')
          || ':' || md5(pg_get_functiondef('public.zella_signup_checklist_status()'::regprocedure)) || ':' || md5(pg_get_functiondef('public.zella_signup_gate(text,integer)'::regprocedure))
+         || ':' || md5(pg_get_functiondef('public.zella_signup_checklist_gate(text)'::regprocedure))
          || ':' || (select count(*) from pg_trigger where tgname = 'zella_signup_refund_settled') || ':' || (select count(*) from public.zella_function_archive where migration = 'zella_signup_approval')")
-[ "$r" = "gone:gone:266e39bdea3fe54e5f9d3ba008fbdb1b:2c8d42ada78cc2955a78d48db2d6c756:0:0" ] && ok "the rollback is exact (the replaced functions back as they were)" || bad "rollback state: $r"
+[ "$r" = "gone:gone:266e39bdea3fe54e5f9d3ba008fbdb1b:2c8d42ada78cc2955a78d48db2d6c756:76a3dec751fb1bf0bba5fc362f79922a:0:0" ] && ok "the rollback is exact (the replaced functions back as they were)" || bad "rollback state: $r"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "the rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 q "create or replace function public.zella_signup_html(p text) returns text language sql as \$\$ select p \$\$" > /dev/null
 r=$("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR | sed -E 's/^.*ERROR: +([A-Z_]+).*/\1/'); [ "$r" = "VERSION_MISMATCH" ] && ok "a drifted function is refused" || bad "drift: $r"
 r=$("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR | sed -E 's/^.*ERROR: +([A-Z_]+).*/\1/'); [ "$r" = "ROLLBACK_DRIFT" ] && ok "the rollback refuses a drifted function" || bad "rollback drift: $r"
 
+# the sign-up email codes never reuse a code of the business or billing email catalogues (one code, one email: a
+# notification preference for one never applies to another; #928 review)
+codes=$(grep -oE "v_code := '[A-Z][0-9]+'" "$REPO/sql/zella_signup_approval.sql" | grep -oE "[A-Z][0-9]+" | sort -u | tr '\n' ' ')
+clash=""; for c in $codes; do grep -qE "^\| *$c *\|" "$REPO/docs/BUSINESS_EMAILS.md" "$REPO/docs/BILLING_EMAILS.md" && clash="$clash $c"; done
+[ "$codes" = "J1 J2 J3 " ] && [ -z "$clash" ] && ok "the sign-up emails J1 to J3 reuse no business or billing email code" || bad "email codes: $codes clash:$clash"
 echo "signup_approval: $passes passed, $fails failed"
 [ "$fails" = 0 ]

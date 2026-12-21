@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   APPROVE_CHECKS, EMPTY_WORDS, FILTERS, NOTE_MAX, changeOptions, changesProblem, checksDone, codeOf, declineOptions, declineProblem, decidedElsewhere,
-  filterOf, jobRows, modelLabel, modelOptions, money, needsFreshCode, pageState, planWords, refundWords, signupRefusal, statusBadge, stepBadge,
+  chosenModelOf, filterOf, jobRows, mergePage, modelLabel, modelOptions, money, needsFreshCode, pageState, planWords, refundWords, signupRefusal, statusBadge, stepBadge,
   validCode, waitBadge,
 } from "../src/admin/signups/signups.js";
 import { CHANGE_WORDS, askedAreas, changesGo, changesList, refundStatusWords, waitingState } from "../src/signup/signupModel.js";
@@ -75,6 +75,33 @@ test("the AI model is required and comes from the server's approved list (D-337)
   assert.match(review, /disabled=\{!o\.selectable\}/);
   assert.match(review, /!chosenModel \? "Choose the AI model for this business\."/);
   assert.match(review, /decide\("approve", \{ model, reason: null \}\)/);
+});
+
+test("with no platform default set, the default row can't be picked and Approve stays off (#928 review)", () => {
+  const none = { default: null, choices: [{ value: "claude-sample-5", eval_state: "passed", eval_at: "2026-12-12T00:00:00Z" }] };
+  const o = modelOptions(none);
+  assert.deepEqual(o.map((r) => [r.value, r.selectable]), [["default", false], ["claude-sample-5", true]]);
+  assert.equal(o[0].badge, "No platform default set");
+  assert.equal(chosenModelOf(none, "default"), null);
+  assert.equal(chosenModelOf(none, "claude-sample-5")?.value, "claude-sample-5");
+  assert.equal(chosenModelOf({ default: "claude-example-5", choices: [] }, "default")?.value, "default");
+  assert.equal(chosenModelOf(undefined, "default"), null);
+  assert.match(review, /const chosenModel = chosenModelOf\(data\.models, model\);/);
+});
+
+test("Show more joins only the page of the list it was asked for (#928 review)", () => {
+  const was = { rows: [{ id: "a" }, { id: "b" }], next: "c1", counts: { waiting: 3 } };
+  const m = mergePage(was, { rows: [{ id: "b" }, { id: "c" }], next: null, counts: { waiting: 3 } });
+  assert.deepEqual(m.rows.map((r) => r.id), ["a", "b", "c"]);
+  assert.equal(m.next, null);
+  assert.deepEqual(mergePage(null, { rows: [{ id: "x" }] }).rows.map((r) => r.id), ["x"]);
+  // the page answers only while it is still the same list request: a tab change or refresh drops it
+  const more = page.slice(page.indexOf("async function showMore()"), page.indexOf("const state = pageState"));
+  assert.match(more, /const mine = request\.current;/);
+  assert.match(more, /if \(mine === request\.current\) setAnswer\(\(was\) => mergePage\(was, a\)\)/);
+  assert.match(more, /if \(mine === request\.current\) setMoreError/);
+  assert.match(more, /\|\| loading\) return;/);
+  assert.match(page, /const mine = \+\+request\.current;\n\s+setLoading\(true\); setError\(null\); setMore\(false\); setMoreError\(""\);/);
 });
 
 test("approve needs the three checks, the model and a six digit code in the dialog", () => {

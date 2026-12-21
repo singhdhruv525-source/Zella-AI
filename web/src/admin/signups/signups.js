@@ -71,10 +71,16 @@ export const APPROVE_CHECKS = Object.freeze([
 export const checksDone = (c) => APPROVE_CHECKS.every(({ key }) => c?.[key] === true);
 
 // the AI model select (D-337): the server's approved list, labelled as the business page labels it; the platform
-// default is sent as "default", a model by its value. Only models whose test calls passed can be picked.
+// default is sent as "default", a model by its value. Only models whose test calls passed can be picked, and the
+// platform default only while one is set (with none, the server refuses MODEL_REQUIRED; #928 review).
 export function modelOptions(models) {
-  return modelRows(models ?? {}).map((r) => ({ ...r, value: r.value === "" ? "default" : r.value }));
+  const hasDefault = Boolean(models?.default);
+  return modelRows(models ?? {}).map((r) => (r.value === ""
+    ? { ...r, value: "default", selectable: hasDefault, ...(hasDefault ? {} : { badge: "No platform default set", tone: "warning" }) }
+    : r));
 }
+// the model the reviewer picked, only while it can still be picked (the list can change under the reviewer)
+export const chosenModelOf = (models, value) => modelOptions(models).find((o) => o.value === value && o.selectable) ?? null;
 export const modelLabel = (models, value) => modelOptions(models).find((r) => r.value === value)?.label ?? "";
 
 export const validCode = (c) => /^\d{6}$/.test(String(c ?? "").replace(/\s/g, ""));
@@ -154,6 +160,13 @@ export function signupRefusal(e) {
 }
 
 // what a list or review shows (UX-1): a first load that failed is an error, never empty; no permission is its own state
+// "Show more": the next page joins the rows already shown (a row already shown is never repeated); the counts and the
+// cursor come from the newer page
+export function mergePage(was, page) {
+  const seen = new Set((was?.rows ?? []).map((r) => r.id));
+  return { ...page, rows: [...(was?.rows ?? []), ...(page?.rows ?? []).filter((r) => !seen.has(r.id))] };
+}
+
 export function pageState({ answer, error, loading }) {
   if (codeOf(error) === "NOT_ALLOWED") return "denied";
   if (!answer) return error && !loading ? "error" : "loading";
