@@ -136,6 +136,9 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     rawServices.forEach((item, at) => {
       if (item === null || typeof item !== "object" || Array.isArray(item)) { kept.push({ entry: item ?? null, at }); return; }
       const s = obj(item);
+      // a field that isn't text ({ price: 123 }) isn't a blank row either: the service goes as sent, for the database to
+      // decide (CodeAnt on #852), never skipped
+      if (["name", "description", "price", "duration"].some((k) => s[k] !== undefined && s[k] !== null && typeof s[k] !== "string")) { kept.push({ entry: item, at }); return; }
       const entry = { name: text(s.name, 2000), description: text(s.description, 5000), price: text(s.price, 2000), duration: text(s.duration, 2000) };
       if (entry.name || entry.description || entry.price || entry.duration) kept.push({ entry, at });
     });

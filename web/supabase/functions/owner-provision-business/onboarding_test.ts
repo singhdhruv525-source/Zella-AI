@@ -277,3 +277,14 @@ Deno.test("hours and services: a refusal names the screen's row, and a service t
     .handlers.setup_save_operations());
   assertEquals(sent[1], [{ name: "Cut", description: "", price: "", duration: "" }, "free text", 7, null, ["x"], true]);
 });
+// CodeAnt on #852 (onboarding.ts:140): an object service whose fields aren't text ({ price: 123 }) isn't an empty row;
+// it goes as sent, so the database refuses it, never skipped as if left blank
+Deno.test("hours and services: an object service with fields that aren't text goes as sent", async () => {
+  const sent: unknown[][] = [];
+  const saving = { ...kit, save: async (_a: string, args: unknown) => {
+    sent.push((args as { p_input: { knowledge: { services: unknown[] } } }).p_input.knowledge.services); return {};
+  } } as unknown as OnboardingKit;
+  await onboardingHandlers(noWrites, { operations: { hours: {}, services: [{ name: "" }, { price: 123 }, { name: "Cut", duration: 30 }] } }, "u", saving)
+    .handlers.setup_save_operations();
+  assertEquals(sent[0], [{ price: 123 }, { name: "Cut", duration: 30 }]);
+});
