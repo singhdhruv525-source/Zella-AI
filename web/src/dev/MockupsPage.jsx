@@ -45,6 +45,8 @@ import { KitAuditEmpty, KitAuditEntry, KitAuditError, KitAuditList, KitSecCovera
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import { KitSupportList, KitSupportTicket, KitSupportAccess, KitSupportNew } from "./KitSupport.jsx";
 import { SupportBuilt } from "./SupportBuilt.jsx";
+import PlansOffersPage from "../admin/plansKit/PlansOffersPage.jsx";
+import { KitPlansOverview, KitPlansBusinesses, KitPlansPrice, KitPlansApprovals, KitOffers, KitOfferNew, KitOffersAutomation, KitOffersReports } from "./KitPlansOffers.jsx";
 import { KitOpsHealth, KitOpsGoLive, KitOpsAutomations, KitOpsIntegrations } from "./KitOperations.jsx";
 import OperationsPage from "../admin/opsKit/OperationsPage.jsx";
 // the built Operations page as a Zella Voice owner sees it (every button), for screenshots beside the mock-up
@@ -379,6 +381,15 @@ const PAGES = {
   "support-access": { crumbs: ["Platform", "Support"], body: KitSupportAccess, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "support-new": { crumbs: ["Platform", "Support"], body: KitSupportNew, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "support-built": { crumbs: ["Platform", "Support"], body: SupportBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "plans-built": { crumbs: ["Platform", "Plans and offers"], body: () => <PlansOffersPage onOpenBusiness={() => {}} />, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "plans-overview": { crumbs: ["Platform", "Plans and offers"], body: KitPlansOverview, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "plans-businesses": { crumbs: ["Platform", "Plans and offers", "Businesses"], body: KitPlansBusinesses, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "plans-price": { crumbs: ["Platform", "Plans and offers", "Price list"], body: KitPlansPrice, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "plans-approvals": { crumbs: ["Platform", "Plans and offers", "Approvals"], body: KitPlansApprovals, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  offers: { crumbs: ["Platform", "Plans and offers", "Offers"], body: KitOffers, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "offers-new": { crumbs: ["Platform", "Plans and offers", "New offer"], body: KitOfferNew, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "offers-automation": { crumbs: ["Platform", "Plans and offers", "Automation"], body: KitOffersAutomation, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "offers-reports": { crumbs: ["Platform", "Plans and offers", "Reports"], body: KitOffersReports, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "ops-health": { crumbs: ["Platform", "Operations"], body: KitOpsHealth, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   "ops-golive": { crumbs: ["Platform", "Operations"], body: KitOpsGoLive, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   "ops-automations": { crumbs: ["Platform", "Operations"], body: KitOpsAutomations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
