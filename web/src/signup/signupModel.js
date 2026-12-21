@@ -367,9 +367,11 @@ export function checklistRows(items = {}, timeZone) {
   const callLine = call.state === "requested" ? "Requested. Call Ava from your phone once the test line opens, up to 2 minutes." : "Call Ava from your phone, one call of up to 2 minutes.";
   const firstOpen = (s) => s !== "done" && s !== "review";
   const rows = [
-    // D-340: the card hold, not a payment; it must still be valid to submit
-    hold.state === "paid" ? ["payment", "Payment received", "Your payment went through. You'll see the receipt in Billing.", "done", null, "payments", null]
-      : ["payment", "Card held, not charged", holdLine, hold.state === "released" ? "action" : "done", hold.state === "released" ? "Pay again" : null, "credit_card", null],
+    // D-340: the card hold, not a payment; it must still be valid to submit. A released hold is required again: the
+    // row to do now, with Pay again (#929 review). The eighth field is the badge a done row shows instead of a button.
+    hold.state === "paid" ? ["payment", "Payment received", "Your payment went through. You'll see the receipt in Billing.", "done", null, "payments", null, { tone: "success", label: "Done" }]
+      : hold.state === "released" ? ["payment", "Hold released, pay again", holdLine, "todo", "Pay again", "credit_card", "required", null]
+      : ["payment", "Card held, not charged", holdLine, "done", null, "credit_card", null, { tone: hold.state === "ending" ? "warning" : "success", label: "Held" }],
     ...(items.teach ? [["teach", "Teach Ava the rest", teachLine, teach.state === "done" ? "done" : "todo", teach.state === "done" ? "Change" : "Teach Ava", "school", "required"]] : []),
     ["id", "Verify your identity", idLine, idState, id.state === "needs_new" ? "Add a new photo" : "Add photo", "badge", "required"],
     ["phone", "Set up your phone", phoneLine, phone.state === "done" ? "done" : "todo", phone.state === "done" ? "Change" : "Set up", "call_split", "required"],
@@ -378,8 +380,12 @@ export function checklistRows(items = {}, timeZone) {
   ];
   // the first open required row is the one to do now
   const next = rows.find((r) => r[6] === "required" && firstOpen(r[3]));
-  return rows.map((r) => (r === next ? [r[0], r[1], r[2], "action", r[4], r[5], r[6]] : r[3] === "action" ? [r[0], r[1], r[2], "todo", r[4], r[5], r[6]] : r));
+  return rows.map((r) => (r === next ? [...r.slice(0, 3), "action", ...r.slice(4)] : r[3] === "action" ? [...r.slice(0, 3), "todo", ...r.slice(4)] : r))
+    .map((r) => (r.length === 8 ? r : [...r, null]));
 }
+// The Teach Ava cards' starting answers: the stored ones, with every answer saved since laid on top. The checklist keeps
+// what was saved, so reopening the cards never shows the answers from before a save (#929 review).
+export const teachSeed = (status, saved) => ({ ...(status?.teach ?? status?.application?.teach ?? {}), ...(saved ?? {}) });
 // What Zella Voice asked the owner to change (zella_signup_checklist_status: changes_requested and changes_message):
 // a list of words, or { items, message }, items as words or { text | title | label }. Anything else is left out.
 export function changesList(app) {

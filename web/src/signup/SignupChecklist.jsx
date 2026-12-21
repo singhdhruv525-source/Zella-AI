@@ -311,6 +311,7 @@ export function SignupChecklist({ status, refresh, go, session }) {
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState("list");    // list, phone, notifications
   const [open, setOpen] = useState("");        // id, call: the panel under the list
+  const [teachSaved, setTeachSaved] = useState({});   // Teach Ava answers saved here, laid over the stored ones (#929 review)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(null);
@@ -379,11 +380,12 @@ export function SignupChecklist({ status, refresh, go, session }) {
         <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span id="ck-progress" tabIndex={-1} className="tw:text-sm tw:text-muted-foreground tw:outline-none">{done} of {rows.length} done</span>{ready ? <StatusBadge tone="success">Ready to submit</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</div>
         <Progress value={(done / rows.length) * 100} aria-label="Setup progress" className="tw:[&>*]:duration-500" />
         <ol className="tw:divide-y tw:divide-border tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border">
-          {rows.map(([key, t, d, s, label, icon, badge]) => (
+          {rows.map(([key, t, d, s, label, icon, badge, rowBadge]) => (
             <li key={key} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:flex-wrap tw:items-center tw:gap-3 tw:px-4 tw:py-3">
               <span className={`tw:grid tw:size-8 tw:shrink-0 tw:place-items-center tw:rounded-full ${DOT[s]}`}><Icon name={s === "done" ? "check" : icon} size="sm" /></span>
               <span className="tw:min-w-0 tw:flex-1"><span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-medium">{t}{s !== "done" && s !== "review" && badge ? BADGE[badge] : null}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
-              {key === "payment" ? <StatusBadge tone={items.hold?.state === "ending" ? "warning" : "success"}>{items.hold && items.hold.state !== "paid" ? "Held" : "Done"}</StatusBadge>
+              {key === "payment" && s !== "done" ? <Button id="ck-toggle-payment" className={TAP} onClick={() => go("pay")}>{label}</Button>
+                : key === "payment" ? <StatusBadge tone={rowBadge?.tone}>{rowBadge?.label}</StatusBadge>
                 : s === "review" && key === "id" && asked.includes("id") ? <Button id="ck-toggle-id" className={TAP} onClick={() => act("id")} aria-expanded={open === "id"}>Send a new photo</Button>
                 : s === "review" ? <StatusBadge tone="info">Being checked</StatusBadge>
                 : s === "now" ? <StatusBadge tone="info">Requested</StatusBadge>
@@ -395,7 +397,7 @@ export function SignupChecklist({ status, refresh, go, session }) {
         <p className="tw:text-sm tw:text-muted-foreground">{ready ? `Zella Voice usually reviews a business in about ${REVIEW_MINUTES} minutes.` : "The test call is recommended, not required."}</p>
         {open === "id" ? <IdPanel businessId={data.application?.business_id} needsNew={items.id?.state === "needs_new" || asked.includes("id")} onSaved={take} /> : null}
         {open === "call" ? <TestCallPanel open={data.test_calls_open === true} item={items.test_call} onSaved={take} /> : null}
-        {open === "teach" ? <TeachCardsPanel status={status} onSaved={() => setAttempt((n) => n + 1)} locked={busy} /> : null}
+        {open === "teach" ? <TeachCardsPanel status={status} saved={teachSaved} onSaved={(key, v) => { setTeachSaved((m) => ({ ...m, [key]: v })); setAttempt((n) => n + 1); }} locked={busy} /> : null}
         {/* D-339: until approval the answers before payment can still change; the plan is paid and locked. While changes
             are asked (D-338) only the steps asked reopen, and the list above links to them */}
         {changes ? null : <section aria-labelledby="ck-answers" className="tw:grid tw:gap-2 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4">

@@ -1845,7 +1845,7 @@ marks the review stale, and payment needs a fresh review.
   `signup_checkout_return`, `web/src/signup/SignupPay.jsx`; 21 Dec 2026). The Stripe path, chosen from Stripe's own
   documentation (read through the Stripe connector): a Checkout Session in subscription mode with the setup fee as a one
   time line and each chosen add-on as a recurring line, shown in our page (`ui_mode` custom, what our pinned API version
-  2025-09-30.clover calls the mode newer versions name elements). It is the path the onboarding Pay step already uses,
+  (2026-02-25.clover, like every clover version) calls the mode newer versions name elements). It is the path the onboarding Pay step already uses,
   and Stripe documents the Payment Element and the Express Checkout Element on one Checkout Session, so the whole applied
   billing chain is reused (the outbox, the after-send hooks, `checkout.session.completed`, the first invoice's binding).
 - The page shows the total first, on arrival: `zella_signup_checkout_preview()` (read only, the caller's own reviewed
