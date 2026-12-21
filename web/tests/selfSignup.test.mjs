@@ -166,7 +166,8 @@ test("voice preview: the sixth custom preview is refused in words; the menu is o
   assert.equal(buttonFor(s, "v1", "Marissa").note, "You've used your 5 custom previews for today.");
   const vs = src("settings/VoiceSelect.jsx");
   assert.match(vs, /\{preview && items\[centre\]/);
-  assert.match(vs, /loadVoiceSample\(choice\.id, \{ \.\.\.\(request \?\? \{\}\), businessId \}\)/);
+  assert.match(vs, /loadSample\(choice\.id, \{ \.\.\.\(request \?\? \{\}\), businessId \}\)/);   // loadSample defaults to loadVoiceSample
+  assert.match(vs, /loadSample = loadVoiceSample/);
   for (const f of ["settings/VoicePanel.jsx", "wizard/ReceptionistStep.jsx"]) assert.doesNotMatch(src(f), /preview=\{/, f);   // off there
   assert.match(src("signup/SignupSteps.jsx"), /preview=\{\{ business:/);
   assert.match(src("settings/VoicePreviewMenu.jsx"), /DropdownMenuRadioGroup/);

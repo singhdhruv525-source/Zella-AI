@@ -22,7 +22,7 @@
     key per payment, and cancels the subscription at once (the existing cancel path, DELETE). A trigger moves the
     application to refunded when every refund is processed.
   - Ask for changes may name the business, Teach Ava or the receptionist: while changes are asked only those steps
-    reopen (D-338, narrowing D-339 for that state; before Submit D-339's editing stays). `zella_signup_gate` and
+    reopen (D-338, decided by the owner 21 Dec 2026, narrowing D-339 for that state; before Submit D-339's editing stays). `zella_signup_gate` and
     `zella_signup_checklist_status` are replaced from their audit fix versions and archived; after saving, a step returns
     to the checklist. The plan and payment stay closed.
   - The ID photo's Open needs `businesses.manage`: the edge action `document_view` requires it (as on the Verification

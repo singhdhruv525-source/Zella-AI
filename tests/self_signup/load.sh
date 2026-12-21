@@ -20,7 +20,7 @@ q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
 "${P[@]}" -f "$REPO/sql/zella_self_signup.sql" > /dev/null 2>&1 || { echo "FAIL apply"; exit 1; }
 IND=$(q "select id from public.industries where slug = 'plumbing'")
 q "update public.platform_settings set value = 'true'::jsonb where key = 'self_signup_live';
-   update public.platform_settings set value = '[{\"id\": \"v-katie\", \"name\": \"Katie\", \"language\": \"en\", \"provider\": \"cartesia\"}]'::jsonb where key = 'voice_tts_choices';
+   update public.platform_settings set value = value || '[{\"id\": \"v-katie\", \"name\": \"Katie\", \"language\": \"en\", \"provider\": \"cartesia\"}]'::jsonb where key = 'voice_tts_choices';
    insert into public.legal_documents (kind, version, title, body, status) values ('terms', '1.0-load', 'Terms', 'Made up terms.', 'draft');
    insert into auth.users (id, email) select ('10ad0000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, 'load' || i || '@load' || (i % 37) || '.test'
      from generate_series(1, $USERS + 1) i" > /dev/null || { echo "FAIL fixtures"; exit 1; }

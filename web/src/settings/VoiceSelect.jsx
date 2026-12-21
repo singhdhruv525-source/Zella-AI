@@ -76,8 +76,9 @@ function CardBody({ item, defaultName, checked, note }) {
 // preview (optional, off unless given): { business, custom: "on" | "soon" } adds the preview line menu under the centred
 // card (VoicePreviewMenu): Play then reads the chosen line, or the person's own words while custom is "on". Without it,
 // sampleLine / sampleText set the line the play buttons say ("answer" when left out, or "custom" with the text).
-// businessId: the business whose name the line speaks (D-335)
-export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, preview, sampleLine, sampleText, businessId }) {
+// businessId: the business whose name the line speaks (D-335); loadSample: the sample loader, the voice-sample
+// function by default (mock-ups pass an inert one)
+export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, preview, sampleLine, sampleText, businessId, loadSample = loadVoiceSample }) {
   const current = value ?? "";
   const [line, setLine] = useState("answer");
   const [ownText, setOwnText] = useState("");
@@ -226,7 +227,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
     dispatch({ type: "press", voiceId: key });
     if (wasMine) return;
     let data = null, error = null;
-    try { ({ data, error } = await loadVoiceSample(choice.id, { ...(request ?? {}), businessId })); } catch (e) { error = e; }
+    try { ({ data, error } = await loadSample(choice.id, { ...(request ?? {}), businessId })); } catch (e) { error = e; }
     if (mine !== token.current) return;   // pressed again, or another card, meanwhile
     const action = answerToAction(key, data, error);
     if (action.type === "failed") { dispatch(action); return; }

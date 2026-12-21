@@ -327,7 +327,7 @@ Not found (no record anywhere).
 | [D-335](#d-335) | 21 Dec 2026 | Decided (built, not applied) | Cartesia voices only, never ElevenLabs; Katie is the default voice; voice cards get preview lines and Write your own | `sql/zella_cartesia_only_voices.sql`, `voice-sample` |
 | [D-336](#d-336) | 21 Dec 2026 | Decided (designed, not built) | On approval, one provisioning job connects everything on its own: Stripe, Telnyx, Vapi, n8n, Resend, then the go-live checks; each step behind its live switch |
 | [D-337](#d-337) | 21 Dec 2026 | Decided (mock-ups updated, not built) | Self sign-up: two-step sign-in is optional for owners (replaces D-334's "required"); a Zella Voice admin chooses the AI model for each business when approving its sign-up |
-| [D-338](#d-338) | 21 Dec 2026 | Proposed (built, not applied; for the owner to confirm) | Self sign-up approval: a Zella Voice owner decides each sign-up with a fresh authenticator code; while changes are asked only the steps named reopen; a decline refunds everything and cancels the subscription | `sql/zella_signup_approval.sql`, `web/src/admin/signups/` |
+| [D-338](#d-338) | 21 Dec 2026 | Decided (owner, 21 Dec 2026; built, not applied) | Self sign-up approval: a Zella Voice owner decides each sign-up with a fresh authenticator code; while changes are asked only the steps named reopen; a decline refunds everything and cancels the subscription | `sql/zella_signup_approval.sql`, `web/src/admin/signups/` |
 | [D-339](#d-339) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up: after payment the owner can still edit the business, Teach Ava, the receptionist and the consents until approval; the plan stays locked; the owner calls Ava for the test call | `sql/zella_self_signup.sql`, `sql/zella_signup_checklist.sql`, `web/src/signup/` |
 
 ## Each decision
@@ -2426,15 +2426,16 @@ ARCHITECTURE §10.21.6. (D-335 is left for the Cartesia only voices change being
 
 ### D-338
 
-**Self sign-up: how the admin approval decides (built 21 Dec 2026, proposed; for the owner to confirm).** Choices made
-while building step 5 (ARCHITECTURE §10.21.13), none of them a new owner instruction:
+**Self sign-up: how the admin approval decides (owner, 21 Dec 2026; built, not applied).** Step 5 (ARCHITECTURE
+§10.21.13). The owner confirmed point 2 ("Only the steps you named"); points 1 and 3 follow D-80, D-320, D-323 and D-337:
 1. **Who decides:** a Zella Voice owner (`zella_platform_is_approver`, D-80, D-320), with a code from the authenticator
    app entered in the last 5 minutes for every decision (approve, ask for changes, decline). Anyone with
    `businesses.view` reads the New signups queue and reviews. The ID photo opens only with `businesses.manage`, as on the
    Verification desk.
-2. **While changes are asked,** only the steps named in the request reopen (the business, Teach Ava or the
-   receptionist; the ID photo, phone, notifications and test call are checklist rows). This narrows D-339 item 1 for that
-   state only: before Submit, every step D-339 opens stays open.
+2. **While changes are asked, only the steps the admin named reopen** (owner, 21 Dec 2026: "Only the steps you named"):
+   the business, Teach Ava or the receptionist; the ID photo, phone, notifications and test call are checklist rows.
+   This narrows D-339 item 1 while the application is changes requested; before Submit (paid, checklist done) every
+   step D-339 opens stays open.
 3. **Decline** refunds every payment of the sign-up in full (plan, setup fee, add-ons) through the existing refund
    outbox, one refund per payment, and ends the subscription at once. Approve records the AI model (D-337) and one
    provisioning job whose steps wait for step 6.
@@ -2450,6 +2451,7 @@ approval step being built in parallel.)
    live."; the server refuses with `STEP_CLOSED`), and so does the review. After Submit, while the application is
    submitted, nothing changes (`UNDER_REVIEW`, "We're reviewing your business") unless Zella Voice asks for changes.
    Later these edits also live in CRM Settings, designed with the CRM.
+   While changes are requested, D-338 (owner, 21 Dec 2026) narrows this to the steps the admin named.
 2. **The owner calls Ava for the test call** (the owner chose "Owner calls Ava"; it matches ARCHITECTURE §10.21 step
    10): the screens say "Call Ava from your phone"; no owner number is asked for or stored; the request records the
    intent only, behind `setup_test_calls_live`.

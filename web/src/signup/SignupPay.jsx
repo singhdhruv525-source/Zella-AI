@@ -122,6 +122,8 @@ export function SignupPay({ status, refresh, go, catalog }) {
   const [complete, setComplete] = useState(false);
   const [wallets, setWallets] = useState(true);
   const [card, setCard] = useState(null);
+  const [continueError, setContinueError] = useState("");   // the status read before the checklist failed: say so and stay
+  const [continuing, setContinuing] = useState(false);
   const key = useRef(newKey());
   const form = useRef(null);
   const agreedNow = useRef(false);   // read by Stripe's wallet click, outside React's render
@@ -232,10 +234,17 @@ export function SignupPay({ status, refresh, go, catalog }) {
     setNudge(false); setProblem(null); form.current?.submit();
   };
 
+  // the app's status is read again before the checklist; a failed read is shown here, never skipped
+  const continueToSetup = async () => {
+    setContinueError(""); setContinuing(true);
+    try { await refresh(); go("setup"); }
+    catch (e) { setContinueError(signupError(e)); }
+    finally { setContinuing(false); }
+  };
   if (phase === "paid") {
     return (
       <SignupFrame step="pay" title="Paid. Thank you." lead="Your payment went through. Next: a few quick things before we go live." next="Continue to setup"
-        onNext={async () => { await refresh().catch(() => null); go("setup"); }}>
+        onNext={continueToSetup} busy={continuing} error={continueError}>
         <div className="tw:grid tw:gap-4">
           <PaidBurst total={quote ? quoteLines(quote, planName)?.total : null} last4={card?.last4} />
           <p className="tw:text-sm tw:text-muted-foreground">{REFUND_PROMISE}</p>

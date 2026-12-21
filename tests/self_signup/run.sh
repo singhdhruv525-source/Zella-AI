@@ -50,7 +50,7 @@ q "insert into auth.users (id, email, invited_at) values ('$A1','alex@examplepip
             ('$S3', 'Domain Co', '$IND', 'active', true, null, 'https://samepipe.test', null, null, null, null, 'America/Chicago');
    insert into public.business_members (business_id, user_id, role, status) values ('$L','$OW','owner','active'), ('$S2','$ST','staff','active');
    insert into public.legal_documents (kind, version, title, body, status) values ('terms', '1.0-draft', 'Terms', 'Made up terms for tests.', 'draft');
-   update public.platform_settings set value = '[{\"id\": \"v-katie\", \"name\": \"Katie\", \"gender\": \"female\", \"language\": \"en\", \"provider\": \"cartesia\"}]'::jsonb where key = 'voice_tts_choices'" > /dev/null || { echo "FAIL fixtures"; exit 1; }
+   update public.platform_settings set value = value || '[{\"id\": \"v-katie\", \"name\": \"Katie\", \"gender\": \"female\", \"language\": \"en\", \"provider\": \"cartesia\"}]'::jsonb where key = 'voice_tts_choices'" > /dev/null || { echo "FAIL fixtures"; exit 1; }
 
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again" || bad "second apply"

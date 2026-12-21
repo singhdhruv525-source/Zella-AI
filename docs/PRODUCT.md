@@ -532,7 +532,7 @@ is told in the app and by email (sent only while email_live is on). Others with 
 decide.
 
 **In the platform admin (owner, 4 Dec 2026, REQ-MOB-15):** app and self sign-up businesses are controlled like any other.
-Added for them: a label showing how the business started and a New sign-ups list, blocking a suspicious sign-up, seeing and
+Added for them: a label showing how the business started and a New sign-ups list where a Zella Voice owner reviews each sign-up, chooses its AI setup and approves, asks for changes or declines (D-320), blocking a suspicious sign-up, seeing and
 signing out a member's devices, and the app versions in use with a lowest allowed version. Planned.
 
 The app never shows a compliance claim, "Zella AI", AI medical or insurance decisions, card details beyond brand and last 4,

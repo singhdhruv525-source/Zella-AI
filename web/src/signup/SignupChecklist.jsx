@@ -35,7 +35,7 @@ function Panel({ title, description, action, children, id }) {
   return (
     <section id={id} aria-label={title} className="zv-step-in tw:grid tw:gap-4 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:p-4 tw:sm:p-5">
       <div className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3">
-        <div className="tw:grid tw:gap-1"><h2 className="tw:font-semibold">{title}</h2>{description ? <p className="tw:text-sm tw:text-muted-foreground">{description}</p> : null}</div>
+        <div className="tw:grid tw:gap-1"><h2 tabIndex={-1} data-panel-heading className="tw:font-semibold tw:outline-none">{title}</h2>{description ? <p className="tw:text-sm tw:text-muted-foreground">{description}</p> : null}</div>
         {action}
       </div>
       {children}
@@ -289,7 +289,22 @@ function ChangesAsked({ changes, message, go, onFix }) {
 
 /* ---------------- the checklist ---------------- */
 
-export function SignupChecklist({ status, go, session }) {
+// focus: an opened panel's heading takes it; after a save it comes back to that row's button, or to the progress line
+// when the row shows a badge instead (done, being checked)
+function focusPanel(id) {
+  requestAnimationFrame(() => {
+    const el = document.getElementById(id);
+    el?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    el?.querySelector?.("[data-panel-heading]")?.focus?.({ preventScroll: true });
+  });
+}
+function returnFocus(key) {
+  requestAnimationFrame(() => {
+    (document.getElementById(`ck-toggle-${key}`) ?? document.getElementById("ck-progress"))?.focus?.();
+  });
+}
+
+export function SignupChecklist({ status, refresh, go, session }) {
   const [data, setData] = useState(null);      // zella_signup_checklist_status
   const [problem, setProblem] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -298,6 +313,7 @@ export function SignupChecklist({ status, go, session }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(null);
+  const last = useRef("");                     // the row whose panel or page was open: focus goes back to it
 
   useEffect(() => {
     let live = true;
@@ -310,7 +326,7 @@ export function SignupChecklist({ status, go, session }) {
     if (out?.items) setData((d) => ({ ...d, items: out.items, application: { ...d.application, status: out.status ?? d.application.status } }));
     else setAttempt((n) => n + 1);   // the ID confirm answers its own shape: read the list again
     setSaved("saved"); setView("list"); setOpen("");
-    window.scrollTo?.({ top: 0 });
+    if (last.current) returnFocus(last.current);
   };
 
   if (problem) {
@@ -334,14 +350,21 @@ export function SignupChecklist({ status, go, session }) {
   const asked = changes ? askedAreas(data.changes ?? data.application?.changes_requested) : [];
   const act = (key) => {
     setSaved(null);
+    last.current = key === "call" ? "test_call" : key;
     if (key === "phone" || key === "notifications") { setView(key); return; }
-    setOpen((o) => (o === key ? "" : key));
-    requestAnimationFrame(() => document.getElementById(`ck-${key === "id" ? "id" : "call"}`)?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }));
+    const opening = open !== key;
+    setOpen(opening ? key : "");
+    if (opening) focusPanel(`ck-${key === "id" ? "id" : "call"}`);
   };
   async function submit() {
     setError(""); setBusy(true);
-    try { await submitSignup(); go("waiting"); }
-    catch (e) { setError(signupError(e)); if (String(e?.message).includes("ALREADY_SUBMITTED")) go("waiting"); }
+    // the status is read again first, so the stale "paid" never sends the owner back here from Waiting
+    try { await submitSignup(); await refresh(); go("waiting"); }
+    catch (e) {
+      if (String(e?.message).includes("ALREADY_SUBMITTED")) {
+        try { await refresh(); go("waiting"); } catch (e2) { setError(signupError(e2)); }
+      } else setError(signupError(e));
+    }
     finally { setBusy(false); }
   }
   return (
@@ -350,7 +373,7 @@ export function SignupChecklist({ status, go, session }) {
       hint={ready ? undefined : "Opens when your ID, phone and notifications are done."}>
       <div className="tw:grid tw:gap-4">
         {changes ? <ChangesAsked changes={data.changes} message={changesList(data.application).message} go={go} onFix={act} /> : null}
-        <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span className="tw:text-sm tw:text-muted-foreground">{done} of {rows.length} done</span>{ready ? <StatusBadge tone="success">Ready to submit</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</div>
+        <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span id="ck-progress" tabIndex={-1} className="tw:text-sm tw:text-muted-foreground tw:outline-none">{done} of {rows.length} done</span>{ready ? <StatusBadge tone="success">Ready to submit</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</div>
         <Progress value={(done / rows.length) * 100} aria-label="Setup progress" className="tw:[&>*]:duration-500" />
         <ol className="tw:divide-y tw:divide-border tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border">
           {rows.map(([key, t, d, s, label, icon, badge]) => (
@@ -358,11 +381,11 @@ export function SignupChecklist({ status, go, session }) {
               <span className={`tw:grid tw:size-8 tw:shrink-0 tw:place-items-center tw:rounded-full ${DOT[s]}`}><Icon name={s === "done" ? "check" : icon} size="sm" /></span>
               <span className="tw:min-w-0 tw:flex-1"><span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-medium">{t}{s !== "done" && s !== "review" && badge ? BADGE[badge] : null}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
               {key === "payment" ? <StatusBadge tone="success">Done</StatusBadge>
-                : s === "review" && key === "id" && asked.includes("id") ? <Button className={TAP} onClick={() => act("id")} aria-expanded={open === "id"}>Send a new photo</Button>
+                : s === "review" && key === "id" && asked.includes("id") ? <Button id="ck-toggle-id" className={TAP} onClick={() => act("id")} aria-expanded={open === "id"}>Send a new photo</Button>
                 : s === "review" ? <StatusBadge tone="info">Being checked</StatusBadge>
                 : s === "now" ? <StatusBadge tone="info">Requested</StatusBadge>
                 : s === "done" && key === "id" ? <StatusBadge tone="success">Done</StatusBadge>
-                : <Button className={TAP} variant={s === "action" ? "default" : "outline"} aria-expanded={key === "id" || key === "test_call" ? open === (key === "id" ? "id" : "call") : undefined} onClick={() => act(key === "test_call" ? "call" : key)}>{label}</Button>}
+                : <Button id={`ck-toggle-${key}`} className={TAP} variant={s === "action" ? "default" : "outline"} aria-expanded={key === "id" || key === "test_call" ? open === (key === "id" ? "id" : "call") : undefined} onClick={() => act(key === "test_call" ? "call" : key)}>{label}</Button>}
             </li>
           ))}
         </ol>
