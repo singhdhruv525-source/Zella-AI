@@ -46,7 +46,7 @@ import { Card } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import SetupStepper from "./wizard/SetupStepper.jsx";
 import { displayIdentity } from "./admin/spaces/identity.js";
-import { dayProblem } from "./wizard/hoursRanges.js";
+import { hoursProblem, operationsBody, receptionistBody, receptionistProblem } from "./wizard/stepSaves.js";
 
 // what each step is for, under its heading (owner-approved mock-up, 14 Dec 2026); a step without a line here shows its
 // own sections' words instead
@@ -357,16 +357,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (validatePhone(setup.owner.phone)) return `Owner phone: ${validatePhone(setup.owner.phone)}`;
     }
     if (key === "operations") {
-      const hours = setup.operations.hours;
-      const label = Object.fromEntries(DAYS);
-      for (const [day] of DAYS) {
-        const h = hours[day];
-        if (h.closed || (!h.open && !h.close && !(h.extra ?? []).length)) continue;
-        // the same rule the server applies (onboarding.ts cleanHours), breaks included (hoursRanges.js)
-        const problem = dayProblem(h);
-        if (problem) return `${label[day]}: ${problem.charAt(0).toLowerCase()}${problem.slice(1)}`;
-      }
-      if (!DAYS.some(([day]) => !hours[day].closed && hours[day].open)) return "Enter the opening hours for at least one day.";
+      // the same rule the server applies (onboarding.ts cleanHours), breaks included (stepSaves.js, hoursRanges.js)
+      const hoursIssue = hoursProblem(setup.operations.hours);
+      if (hoursIssue) return hoursIssue;
       const missing = missingDetails(config, setup.operations.details);
       if (missing.length) return `Fill in: ${missing.join(", ")}.`;
       const bad = config.details.find((d) => d.type === "number" && setup.operations.details[d.key] !== "" && setup.operations.details[d.key] !== undefined
@@ -395,9 +388,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (!setup.dailyReport.roles.length) return "Daily report: choose who receives it.";
     }
     if (key === "receptionist") {
-      if (String(setup.receptionist.name ?? "").trim().length > 80) return "Give the AI receptionist a name of up to 80 characters.";
-      if (validatePhone(setup.receptionist.escalation.transferTo.phone)) return `Transfer phone number: ${validatePhone(setup.receptionist.escalation.transferTo.phone)}`;
-      if (setup.receptionist.faqs.some((f) => f.question.trim() && !f.answer.trim())) return "Answer every FAQ, or remove the ones without an answer.";
+      const receptionistIssue = receptionistProblem(setup.receptionist);
+      if (receptionistIssue) return receptionistIssue;
     }
     if (key === "receptionist" && modelDirty) return "The AI model has unsaved changes. Select Save model to save it, or Cancel to keep the saved one.";
     if (key === "plan" && planDirty) return "The plan has unsaved changes. Select Save plan and continue to save them, or discard them.";
@@ -486,18 +478,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
 
     if (key === "operations") {
-      const o = setup.operations;
-      const details = config.details
-        .map((d) => {
-          const raw = o.details[d.key];
-          const value = d.type === "select" ? d.options.find(([v]) => v === raw)?.[1] ?? "" : raw;
-          return { key: d.key, label: d.label, value: value === undefined || value === null ? "" : value };
-        })
-        .filter((d) => d.value !== "");
-      await write("setup_save_operations", {
-        businessId,
-        operations: { hours: o.hours, about: o.about, services: o.services, details, booking: o.booking, appointments: config.appointments },
-      });
+      await write("setup_save_operations", operationsBody(businessId, setup.operations, config));
       return;
     }
 
@@ -520,21 +501,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     }
 
     if (key === "receptionist") {
-      const r = setup.receptionist;
-      // Hours, services and business facts are saved on the Hours and services step, not here.
-      const { hours: _h, services: _s, about: _a, serviceArea: _sa, voiceId, ...rest } = r;
-      // the voice goes only when it differs from what this screen last saved, so a stale screen never puts back an
-      // older voice over one chosen since (an explicit change, back to the default too, is always sent)
-      const voiceChanged = voiceId !== (saved?.receptionist?.voiceId ?? "");
-      notePending("receptionist", await write("setup_save_receptionist", {
-        businessId,
-        receptionist: {
-          ...rest,
-          ...(voiceChanged ? { voiceId } : {}),
-          faqs: r.faqs.filter((f) => f.question.trim() && f.answer.trim()),
-          restrictions: r.restrictions.split("\n").map((line) => line.trim()).filter(Boolean),
-        },
-      }));
+      // the whole step (stepSaves.js); the voice goes only when it differs from what this screen last saved
+      notePending("receptionist", await write("setup_save_receptionist", receptionistBody(businessId, setup.receptionist, saved?.receptionist?.voiceId)));
       // the greeting callers hear may have changed: never show the old one as current; read it again (CodeAnt on #837)
       setGreetingStale(true);
       refreshGreeting(businessId);
