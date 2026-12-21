@@ -13,7 +13,10 @@
 #     still calls it, keeps one it found, and drops one it made, exactly;
 #   - zella_prepare_sms's contact window and texting sender versions: apply, behavior, exact rollback;
 #   - the failed payment stop (#676) in either order: its list keeps its rows and this table's, and the rollback removes
-#     only this file's row.
+#     only this file's row; a list that was there before survives, list and row (on the state before this file only:
+#     a base that already has the list is reported, never tested as something else);
+#   - today's production (the full manifest): the behavior passes, and the rollback refuses (ROLLBACK_DRIFT, later files'
+#     versions), changing nothing, with this file's payment stop row as it made it.
 #   ZTEST_DB (default zsst_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/sms_stop_line"
@@ -268,18 +271,31 @@ done
 # list and row, exactly. Before, the rollback deleted any matching row and dropped an empty list it had not made. The
 # row and the list the file itself made are removed (the plain rollback above and the payment stop cases)
 V="${DB}_pre"; fresh "$V" && {
+  # this case needs the state before this file, with no list yet (the case makes #676's list itself). A base that already
+  # has one (today's production: this file and zella_payment_stop_writes.sql applied, 235 rows) is reported as such:
+  # before, the setup below failed silently there, the file's second run changed nothing, and its rollback refused
+  # (ROLLBACK_DRIFT, for later files' versions of zella_prepare_sms and zella_log_outbound_sms), which read as a rollback
+  # problem (20 Dec 2026). Today's production has its own case at the end
+  pre_list=$(q "$V" "select to_regclass('public.payment_stop_tables') is not null")
+  if [ "$pre_list" != f ]; then
+    bad "pre-existing list and row: the base is not the state before this file (payment_stop_tables already there: $(q "$V" "select to_regclass('public.payment_stop_tables')")); nothing tested"
+  else
+  se=$(mktemp)
   [ -z "$(err "$V" "$H")" ] || bad "helper apply on $V"
-  q "$V" "begin; create table public.payment_stop_tables (table_name text primary key, guarded boolean not null, why text not null);
+  "${P[@]}" -d "$V" -c "begin; create table public.payment_stop_tables (table_name text primary key, guarded boolean not null, why text not null);
     comment on table public.payment_stop_tables is 'Zella Voice failed payment stop: every table with a business''s rows, guarded or not and why (sql/zella_payment_stop_writes.sql)';
     alter table public.payment_stop_tables enable row level security;
     revoke all on table public.payment_stop_tables from public, anon, authenticated, service_role;
     grant select on table public.payment_stop_tables to service_role;
-    insert into public.payment_stop_tables values ('zella_sms_stop_line_days', false, 'written by the server, or a record of another write'); commit" > /dev/null
+    insert into public.payment_stop_tables values ('zella_sms_stop_line_days', false, 'written by the server, or a record of another write'); commit" > /dev/null 2> "$se" \
+    || bad "pre-existing list and row: the setup failed: $(grep -m1 ERROR "$se")"
+  rm -f "$se"
   b=$(fp "$V"); brow=$(q "$V" "select count(*) || ':' || string_agg(table_name || ':' || guarded || ':' || why, ',') from public.payment_stop_tables")
   [ "$(err "$V" "$M")" = "" ] && [ "$(err "$V" "$R")" = "" ] && [ "$(err "$V" "$R")" = "" ] && [ "$(fp "$V")" = "$b" ] \
     && [ "$(q "$V" "select count(*) || ':' || string_agg(table_name || ':' || guarded || ':' || why, ',') from public.payment_stop_tables")" = "$brow" ] \
     && ok "a payment stop list and its matching row that were there before survive the file and its rollback (twice), exactly" \
     || bad "pre-existing list and row: rollback [$(err "$V" "$R")] rows [$(q "$V" "select count(*) from public.payment_stop_tables")] (was ${brow%%:*})"
+  fi
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 }
 
@@ -311,6 +327,16 @@ done
 V="${DB}_now"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
 if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; then
   [ "$(behavior "$V")" = "ALL PASSED" ] && ok "on today's production (the full manifest) the behavior passes" || bad "on today's production: $(behavior "$V")"
+  # this file's rollback on today's production (zella_payment_stop_writes.sql applied after it, 20 Dec 2026): later files
+  # changed zella_prepare_sms and zella_log_outbound_sms, and zella_mfa_policy_gap.sql added a policy to the day table,
+  # so it refuses (ROLLBACK_DRIFT) and changes nothing. The payment stop's list is not part of that drift: this file's
+  # row in it is still exactly as the file made it, and the list keeps every row
+  b=$(fp "$V"); n=$(q "$V" "select count(*) from public.payment_stop_tables")
+  out=$("${P[@]}" -d "$V" -f "$R" 2>&1)
+  case "$out" in *ROLLBACK_DRIFT*"drift:public.zella_prepare_sms("*"drift:public.zella_log_outbound_sms("*"drift:table"*"applied:payment_stop_row"*) rf=1;; *) rf=0;; esac
+  [ "$rf" = 1 ] && [ "$(fp "$V")" = "$b" ] && [ "$(q "$V" "select count(*) from public.payment_stop_tables")" = "$n" ] && [ "${n:-0}" -gt 10 ] \
+    && ok "on today's production the rollback refuses (ROLLBACK_DRIFT: later versions of zella_prepare_sms and zella_log_outbound_sms, the day table's policy), changing nothing; its payment stop row is as it made it and the list keeps its $n rows" \
+    || bad "rollback on today's production: $(echo "$out" | grep -m1 ERROR | cut -c1-300) rows [$(q "$V" "select count(*) from public.payment_stop_tables")] (was $n)"
 else bad "build of today's production"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 
