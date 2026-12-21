@@ -27,7 +27,7 @@
     to the checklist. The plan and payment stay closed.
   - The ID photo's Open needs `businesses.manage`: the edge action `document_view` requires it (as on the Verification
     desk). The review says so to a businesses.view admin instead of offering a button that would be refused.
-  - Emails G1 (approved), G2 (changes) and G3 (declined) are recorded as mandatory platform emails and sent only while
+  - Emails J1 (approved), J2 (changes) and J3 (declined) are recorded as mandatory platform emails and sent only while
     `email_live` is on; the in-app notice goes to the applicant's own user.
   - Reasons are picked from a list, never typed (owner, 21 Dec 2026, D-338 point 4): eight changes, each reopening its
     place, and six decline reasons, kept in the server function `zella_signup_reasons()` that the decision validates;
@@ -37,3 +37,16 @@
   `load.sh` 50 decisions at once and 30 clicks on one signup, all passed; web `tests/signupsAdmin.test.mjs` 12, the web
   suite 2435; the sign-up suites self_signup 101, signup_checkout 78, signup_checklist 60 (after the audit fixes).
 - Lesson: a STABLE plpgsql function can't write to a temporary table; page with a window function instead.
+- #928 review fixes (21 Dec 2026):
+  - While changes are asked, the checklist rows follow the same rule as the draft steps: `zella_signup_checklist_gate`
+    is replaced (archived) so the ID photo reopens only for an "id" item, the phone only for a "phone" item, and the test
+    call only for a Teach Ava or receptionist item; notifications are never a reason and stay closed; Submit stays open.
+    Before, a business only request let the applicant replace the ID photo and the phone.
+  - The decision emails were G1 to G3, the codes of the refund emails in `docs/BUSINESS_EMAILS.md`, so one
+    notification preference would have covered both. They are J1 to J3 now (J was unused); a test checks the sign-up
+    codes against both email catalogues.
+  - The admin queue's "Show more" uses the list's request guard: a page answering after a tab change or refresh is
+    dropped. With no platform default model set, the "Platform default" row can't be picked, so Approve stays off
+    instead of the server refusing MODEL_REQUIRED.
+  - Tests: `tests/signup_approval/run.sh` 113 passed (the 9 new checks failed first against the old gate), `load.sh` all
+    passed; web 2649 passed (isolated copy, unit).

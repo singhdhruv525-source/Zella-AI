@@ -1,5 +1,5 @@
--- Zella Voice: undo sql/zella_signup_approval.sql exactly: zella_signup_checklist_status() and zella_signup_gate(text,
--- integer) come back from zella_function_archive as they were, then this file's functions, its trigger on
+-- Zella Voice: undo sql/zella_signup_approval.sql exactly: zella_signup_checklist_status(), zella_signup_gate(text,
+-- integer) and zella_signup_checklist_gate(text) come back from zella_function_archive as they were, then this file's functions, its trigger on
 -- billing_refunds and the signup_provision_jobs table go. Refuses, changing nothing:
 --   ROLLBACK_DRIFT   one of this file's functions is not this file's version (someone changed it since)
 --   ROLLBACK_IN_USE  self_signup_live is on, or a provisioning job exists, or an application waits for changes
@@ -44,16 +44,18 @@ declare f record;
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
     "public.zella_admin_signup_get(uuid)": "87e50d47bbfd5b028ce9e99a872c970d",
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6d78958f7433b8e11ecd345734f5e7fc",
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "706bab3c378ca3c1f3e84b2061500cef",
     "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e",
     "public.zella_signup_checklist_status()": "539063eb78fdbeb76d20dfa0edc12f13",
-    "public.zella_signup_gate(text,integer)": "6961ee2f725ea82c55b91b5e02946598"
+    "public.zella_signup_gate(text,integer)": "6961ee2f725ea82c55b91b5e02946598",
+    "public.zella_signup_checklist_gate(text)": "12ae65f90bfbdac4cc18e35f2e065ffd"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop
     -- a replaced function already back at the archived version is fine (a second run)
-    continue when to_regprocedure(f.key) is not null and f.key in ('public.zella_signup_checklist_status()', 'public.zella_signup_gate(text,integer)')
-      and md5(pg_get_functiondef(f.key::regprocedure)) in ('266e39bdea3fe54e5f9d3ba008fbdb1b', '2c8d42ada78cc2955a78d48db2d6c756');
+    continue when to_regprocedure(f.key) is not null and f.key in ('public.zella_signup_checklist_status()', 'public.zella_signup_gate(text,integer)',
+        'public.zella_signup_checklist_gate(text)')
+      and md5(pg_get_functiondef(f.key::regprocedure)) in ('266e39bdea3fe54e5f9d3ba008fbdb1b', '2c8d42ada78cc2955a78d48db2d6c756', '76a3dec751fb1bf0bba5fc362f79922a');
     if to_regprocedure(f.key) is not null and md5(pg_get_functiondef(f.key::regprocedure)) <> f.value then
       raise exception 'ROLLBACK_DRIFT: % changed since (md5 %)', f.key, md5(pg_get_functiondef(f.key::regprocedure));
     end if;
@@ -64,7 +66,8 @@ do $$
 declare a record; v_n int := 0;
 begin
   if md5(pg_get_functiondef('public.zella_signup_checklist_status()'::regprocedure)) = '266e39bdea3fe54e5f9d3ba008fbdb1b'
-     and md5(pg_get_functiondef('public.zella_signup_gate(text,integer)'::regprocedure)) = '2c8d42ada78cc2955a78d48db2d6c756' then
+     and md5(pg_get_functiondef('public.zella_signup_gate(text,integer)'::regprocedure)) = '2c8d42ada78cc2955a78d48db2d6c756'
+     and md5(pg_get_functiondef('public.zella_signup_checklist_gate(text)'::regprocedure)) = '76a3dec751fb1bf0bba5fc362f79922a' then
     return;   -- already restored (a second run)
   end if;
   for a in select signature, definition, definition_md5 from public.zella_function_archive where migration = 'zella_signup_approval' loop
@@ -74,7 +77,7 @@ begin
     end if;
     v_n := v_n + 1;
   end loop;
-  if v_n <> 2 then raise exception 'ROLLBACK_ARCHIVE: % of 2 archived definitions found', v_n; end if;
+  if v_n <> 3 then raise exception 'ROLLBACK_ARCHIVE: % of 3 archived definitions found', v_n; end if;
 end $$;
 delete from public.zella_function_archive where migration = 'zella_signup_approval';
 drop trigger if exists zella_signup_refund_settled on public.billing_refunds;

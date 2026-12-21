@@ -26,7 +26,7 @@ import { viewerZone } from "../../lib/time";
 import { EMPTY } from "../../lib/format";
 import { usTime } from "../../signup/signupModel";
 import {
-  APPROVE_CHECKS, NOTE_MAX, changeOptions, changesProblem, checksDone, codeOf, declineOptions, declineProblem, decidedElsewhere, jobRows, modelLabel,
+  APPROVE_CHECKS, NOTE_MAX, changeOptions, chosenModelOf, changesProblem, checksDone, codeOf, declineOptions, declineProblem, decidedElsewhere, jobRows, modelLabel,
   modelOptions, money, needsFreshCode, planWords, refundWords, signupRefusal, statusBadge, stepBadge, validCode, waitBadge,
   AUTO_BADGE, ID_CHECK_BADGE, holdBadge, holdLine,
 } from "./signups.js";
@@ -222,7 +222,7 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
   const wait = waitBadge(r.waiting_minutes);
   const zone = viewerZone();
   const options = modelOptions(data.models);
-  const chosenModel = options.find((o) => o.value === model && o.selectable);
+  const chosenModel = chosenModelOf(data.models, model);
   const canDecide = Boolean(data.can_decide) && ["submitted", "changes_requested"].includes(r.status);
   const waitingForChanges = r.status === "changes_requested";
   const p = data.plan ?? {}, pay = data.payment ?? {}, rc = data.receptionist ?? {}, ph = data.phone ?? {};

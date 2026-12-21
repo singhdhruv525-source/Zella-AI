@@ -11,7 +11,7 @@
 --   - Decline: one reason picked from the server's list (a note required only for "Other"); starts the FULL refund of every payment of the sign-up (plan, setup fee and add-ons) as
 --     error refunds through billing_refunds and the billing outbox (the existing refund path, one key per payment, so a
 --     second click never refunds twice) and cancels the subscription at once (the outbox again, one key).
---   Each decision is audited, tells the applicant in the app (notifications) and by email (platform_emails G1, G2, G3:
+--   Each decision is audited, tells the applicant in the app (notifications) and by email (platform_emails J1, J2, J3:
 --   recorded, sent only while email_live is on), and resolves the "new sign-up" alert. The applicant's Waiting screen
 --   reads the result (zella_signup_checklist_status, replaced): the changes asked, the reason and the refund's state.
 -- Who: reading needs businesses.view (zella_admin_signup_list, zella_admin_signup_get). Deciding needs a Zella Voice
@@ -23,8 +23,9 @@
 -- zella_admin_signup_get(uuid), zella_admin_signup_decide(uuid,text,text,jsonb,text), and a trigger on billing_refunds
 -- that moves a declined application to refunded once every refund of its decline is processed.
 -- Replaces (archived in zella_function_archive, restored by the rollback): zella_signup_checklist_status() (the
--- Waiting screen's answer gains the changes, the reason and the refund) and zella_signup_gate(text,integer) (the three
--- draft steps reopen while their change is asked).
+-- Waiting screen's answer gains the changes, the reason and the refund), zella_signup_gate(text,integer) (the three
+-- draft steps reopen while their change is asked) and zella_signup_checklist_gate(text) (the ID photo, phone and test
+-- call rows reopen only while their change is asked).
 -- Version guard (DB-3): every function this file owns is absent or exactly this file's version, each replaced one is
 -- the version it was written against or this file's; otherwise VERSION_MISMATCH and nothing changes. Read committed
 -- only, under the zella_schema_change lock. Safe to run twice.
@@ -55,13 +56,14 @@ declare d text; f record;
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
     "public.zella_admin_signup_get(uuid)": "87e50d47bbfd5b028ce9e99a872c970d",
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6d78958f7433b8e11ecd345734f5e7fc",
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "706bab3c378ca3c1f3e84b2061500cef",
     "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e"
   }';
   -- replaced: the version this file was written against, or this file's
   replaced constant jsonb := '{
     "public.zella_signup_checklist_status()": ["266e39bdea3fe54e5f9d3ba008fbdb1b", "539063eb78fdbeb76d20dfa0edc12f13"],
-    "public.zella_signup_gate(text,integer)": ["2c8d42ada78cc2955a78d48db2d6c756", "6961ee2f725ea82c55b91b5e02946598"]
+    "public.zella_signup_gate(text,integer)": ["2c8d42ada78cc2955a78d48db2d6c756", "6961ee2f725ea82c55b91b5e02946598"],
+    "public.zella_signup_checklist_gate(text)": ["76a3dec751fb1bf0bba5fc362f79922a", "12ae65f90bfbdac4cc18e35f2e065ffd"]
   }';
 begin
   foreach d in array array['public.zella_signup_open_states()', 'public.zella_signup_audit(public.signup_applications,text,jsonb)',
@@ -100,8 +102,8 @@ end $$;
 -- 0. the replaced functions, kept as they were (only the version this file was written against)
 insert into public.zella_function_archive (migration, signature, definition, definition_md5)
 select 'zella_signup_approval', s, pg_get_functiondef(s::regprocedure), md5(pg_get_functiondef(s::regprocedure))
-  from unnest(array['public.zella_signup_checklist_status()', 'public.zella_signup_gate(text,integer)']) s
- where md5(pg_get_functiondef(s::regprocedure)) in ('266e39bdea3fe54e5f9d3ba008fbdb1b', '2c8d42ada78cc2955a78d48db2d6c756')
+  from unnest(array['public.zella_signup_checklist_status()', 'public.zella_signup_gate(text,integer)', 'public.zella_signup_checklist_gate(text)']) s
+ where md5(pg_get_functiondef(s::regprocedure)) in ('266e39bdea3fe54e5f9d3ba008fbdb1b', '2c8d42ada78cc2955a78d48db2d6c756', '76a3dec751fb1bf0bba5fc362f79922a')
 on conflict (migration, signature) do nothing;
 
 -- 1. the provisioning job an approval writes (one per application). Its steps all wait here: the runner is build step 6.
@@ -386,7 +388,7 @@ begin
         from unnest(array['draft', 'number', 'receptionist', 'number_link', 'texting', 'automations', 'payment', 'welcome_email',
                           'go_live_checks', 'two_step_offer']) with ordinality t(k, o)), v_model, v_actor)
     on conflict (application_id) do nothing returning id into v_job;
-    v_code := 'G1'; v_key := 'email:G1:' || a.id;
+    v_code := 'J1'; v_key := 'email:J1:' || a.id;
     v_subject := 'Your Zella Voice signup is approved';
     v_text := 'Good news: Zella Voice approved ' || coalesce(v_name, 'your business') || '. Ava is getting ready: we''re connecting your number and Ava now. We''ll tell you when Ava is live.';
   elsif p_decision = 'changes_requested' then
@@ -405,7 +407,7 @@ begin
            changes_requested = jsonb_strip_nulls(jsonb_build_object('items', v_items, 'note', v_reason, 'message', v_reason, 'at', now())),
            decided_at = now(), decided_by = v_actor, updated_at = now() where id = a.id returning * into a;
     select string_agg('- ' || (x ->> 'words'), E'\n' order by o) into v_words from jsonb_array_elements(v_items) with ordinality t(x, o);
-    v_code := 'G2'; v_key := 'email:G2:' || a.id || ':' || floor(extract(epoch from a.decided_at))::bigint;
+    v_code := 'J2'; v_key := 'email:J2:' || a.id || ':' || floor(extract(epoch from a.decided_at))::bigint;
     v_subject := 'Zella Voice needs a few changes';
     v_text := 'Zella Voice looked over ' || coalesce(v_name, 'your business') || E' and needs a few changes:\n' || v_words
       || coalesce(E'\n\n' || v_reason, '') || E'\n\nSign in to fix them, then send your signup back for review.';
@@ -449,7 +451,7 @@ begin
         '/v1/subscriptions/' || s.external_subscription_id, '{}'::jsonb, 'subscription', s.id);
     end loop;
     v_total := coalesce((public.zella_signup_refund_state(a.id) ->> 'amount_minor')::bigint, 0);
-    v_code := 'G3'; v_key := 'email:G3:' || a.id;
+    v_code := 'J3'; v_key := 'email:J3:' || a.id;
     v_subject := 'About your Zella Voice signup';
     v_text := 'Zella Voice couldn''t approve ' || coalesce(v_name, 'your business') || E'.\n\n' || v_reason
       || case when v_total > 0 then E'\n\nWe started a full refund of $' || to_char(v_total / 100.0, 'FM999,999,990.00')
@@ -579,6 +581,39 @@ begin
   return a;
 end $$;
 
+-- 10. replaced (from sql/zella_signup_checklist.sql after D-339): while changes are asked, a checklist row reopens only
+-- when its area was asked (D-338, the #928 review): the ID photo for an "id" item, the phone for a "phone" item, the
+-- test call for a Teach Ava or receptionist item (what Ava says changed); notifications are never a reason, so they stay
+-- as they are. Submit and the status stay open so the owner can send it back.
+create or replace function public.zella_signup_checklist_gate(p_action text) returns public.signup_applications
+language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); a public.signup_applications; v_areas text[];
+begin
+  if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'self_signup_live'), false) then
+    raise exception 'SELF_SIGNUP_OFF';
+  end if;
+  if v_uid is null then raise exception 'NOT_SIGNED_IN'; end if;
+  if not public.zella_rate_limit('signup:u:' || v_uid, 30, 60) or not public.zella_rate_limit('signup:ud:' || v_uid, 600, 86400) then
+    raise exception 'RATE_LIMITED';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('zella_signup_user:' || v_uid::text, 0));
+  select * into a from public.signup_applications
+   where user_id = v_uid and status = any (public.zella_signup_open_states()) for update;
+  if a.id is null then raise exception 'NO_APPLICATION'; end if;
+  if a.status = 'submitted' then raise exception 'ALREADY_SUBMITTED'; end if;
+  if a.status not in ('paid', 'checklist_done', 'changes_requested') then raise exception 'STEP_NOT_READY'; end if;
+  if a.status = 'changes_requested' and p_action is distinct from 'submit' then
+    v_areas := case p_action when 'identity_upload' then array['id'] when 'number' then array['phone']
+                             when 'test_call' then array['teach', 'voice'] else '{}'::text[] end;
+    if not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(a.changes_requested -> 'items') = 'array'
+                                                          then a.changes_requested -> 'items' else '[]'::jsonb end) x
+                    where x ->> 'area' = any (v_areas)) then
+      raise exception 'STEP_CLOSED';
+    end if;
+  end if;
+  return a;
+end $$;
+
 -- grants: the admin's three functions for signed in users (each checks the caller); everything else server only
 do $$
 declare f text;
@@ -609,10 +644,11 @@ declare f record;
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
     "public.zella_admin_signup_get(uuid)": "87e50d47bbfd5b028ce9e99a872c970d",
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6d78958f7433b8e11ecd345734f5e7fc",
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "706bab3c378ca3c1f3e84b2061500cef",
     "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e",
     "public.zella_signup_checklist_status()": "539063eb78fdbeb76d20dfa0edc12f13",
-    "public.zella_signup_gate(text,integer)": "6961ee2f725ea82c55b91b5e02946598"
+    "public.zella_signup_gate(text,integer)": "6961ee2f725ea82c55b91b5e02946598",
+    "public.zella_signup_checklist_gate(text)": "12ae65f90bfbdac4cc18e35f2e065ffd"
   }';
 begin
   for f in select key, value from jsonb_each_text(mine) loop

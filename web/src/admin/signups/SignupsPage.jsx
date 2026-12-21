@@ -20,7 +20,7 @@ import { viewerZone } from "../../lib/time";
 import { usTime } from "../../signup/signupModel";
 import { EMPTY } from "../../lib/format";
 import { EmptyValue } from "../adminOps.jsx";
-import { AUTO_BADGE, EMPTY_WORDS, FILTERS, filterOf, holdBadge, pageState, planWords, riskWords, signupRefusal, statusBadge, waitBadge } from "./signups.js";
+import { AUTO_BADGE, EMPTY_WORDS, FILTERS, filterOf, holdBadge, mergePage, pageState, planWords, riskWords, signupRefusal, statusBadge, waitBadge } from "./signups.js";
 import { listSignups } from "./signupsApi.js";
 import { SignupReview } from "./SignupReview.jsx";
 
@@ -75,20 +75,23 @@ function SignupQueue() {
 
   useEffect(() => {
     const mine = ++request.current;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setMore(false); setMoreError("");
     listSignups(filter).then((a) => { if (mine === request.current) { setAnswer(a); setLoading(false); } })
       .catch((e) => { if (mine === request.current) { setError(e); setLoading(false); } });
   }, [filter, tick]);
   const retry = useCallback(() => setTick((n) => n + 1), []);
   const pick = (key) => { setAnswer(null); setFilter(filterOf(key)); };
 
+  // the same request guard as the list: a page that answers after the tab changed or the list was refreshed belongs to
+  // the old list, so it is dropped and never merged in (#928 review)
   async function showMore() {
-    if (!answer?.next || more) return;
+    if (!answer?.next || more || loading) return;
+    const mine = request.current;
     setMore(true); setMoreError("");
     try {
       const a = await listSignups(filter, answer.next);
-      setAnswer((was) => ({ ...a, rows: [...(was?.rows ?? []), ...(a.rows ?? [])] }));
-    } catch (e) { setMoreError(signupRefusal(e)); } finally { setMore(false); }
+      if (mine === request.current) setAnswer((was) => mergePage(was, a));
+    } catch (e) { if (mine === request.current) setMoreError(signupRefusal(e)); } finally { if (mine === request.current) setMore(false); }
   }
 
   const state = pageState({ answer, error, loading });
