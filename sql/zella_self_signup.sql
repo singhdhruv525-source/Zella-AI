@@ -60,12 +60,12 @@ declare f record;
     "public.zella_signup_open_states()": "fd515162289a5897f85adb0e14a5265c",
     "public.zella_signup_gate(text,integer)": "16891fbb5d9d5fd174196df31989fcac",
     "public.zella_signup_audit(public.signup_applications,text,jsonb)": "b88cca3cf52407a24a4cd988c8f4e366",
-    "public.zella_signup_flag(uuid)": "8faa477b779b8d580aa62bb2fb4b3be1",
+    "public.zella_signup_flag(uuid)": "4ffb65f7c6de3e5dc42d7c3c27cae596",
     "public.zella_signup_live_guard()": "e0146efc737b29e225f9abaa14b43cc7",
     "public.zella_signup_email_exists(text,text)": "736527f4b4c8d6b316584342d785da0a",
     "public.zella_signup_start()": "5158a111368bf8dffe3ba638b5c599d8",
     "public.zella_signup_consent(text,text,text,boolean)": "7a86794922875e7e7a19d1962c47437d",
-    "public.zella_signup_business_save(jsonb,uuid)": "028ffee440a4d55f071be31f31a68e3e",
+    "public.zella_signup_business_save(jsonb,uuid)": "48b4eb0ca0fd58cfdb9ea41382dd4b3d",
     "public.zella_signup_teach_save(text,jsonb,boolean)": "3bf3d8a3c05be21d440c00110078afa6",
     "public.zella_signup_voice_save(text,text[],text,text)": "c6f7c2d479fbe5ce720bf499179a7189",
     "public.zella_signup_plan_choose(text,text,text[])": "432a42c68ba0676d3e139c5fe61a63ac",
@@ -290,12 +290,14 @@ begin
              case when a.norm_domain is not null and o.norm_domain = a.norm_domain then 'website' end,
              case when a.norm_phone is not null and o.norm_phone = a.norm_phone then 'phone' end,
              case when a.norm_address is not null and o.norm_address = a.norm_address then 'address' end,
-             case when a.email_domain is not null and (o.email_domain = a.email_domain or o.norm_domain = a.email_domain) then 'email_domain' end
+             case when (a.email_domain is not null and (o.email_domain = a.email_domain or o.norm_domain = a.email_domain))
+                    or (a.norm_domain is not null and o.email_domain = a.norm_domain) then 'email_domain' end
            ], null) m
       from public.signup_applications o
      where o.id <> a.id and o.status = any (public.zella_signup_open_states())
        and (o.norm_name = a.norm_name or o.norm_domain = a.norm_domain or o.norm_phone = a.norm_phone
-            or o.norm_address = a.norm_address or o.email_domain = a.email_domain or o.norm_domain = a.email_domain)
+            or o.norm_address = a.norm_address or o.email_domain = a.email_domain or o.norm_domain = a.email_domain
+            or o.email_domain = a.norm_domain)
   )
   select coalesce(jsonb_agg(x order by x ->> 'kind', x ->> 'id'), '[]'::jsonb) into v_matches from (
     select jsonb_build_object('kind', 'business', 'id', id, 'live', live, 'matched', to_jsonb(m),
@@ -339,7 +341,7 @@ begin
   return new;
 end $$;
 drop trigger if exists zella_signup_live_guard_trg on public.businesses;
-create trigger zella_signup_live_guard_trg before update of is_active, onboarding_status, origin on public.businesses
+create trigger zella_signup_live_guard_trg before insert or update of is_active, onboarding_status, origin on public.businesses
   for each row execute function public.zella_signup_live_guard();
 
 -- 5. the email check for the Account step (server only: the edge function checks the bot-check token first)
@@ -451,8 +453,11 @@ begin
   if a.business_id is null then
     v_res := public.zella_create_business_draft(v_fields, p_key);
     v_biz := (v_res ->> 'business_id')::uuid;
-    if exists (select 1 from public.signup_applications s where s.business_id = v_biz and s.id <> a.id) then
-      raise exception 'KEY_USED';   -- a key another application used: never attach someone else's business
+    -- this application has no business yet, so a business already made with this key belongs to someone else (a team
+    -- draft or another application): never attach it or turn it into a self sign-up
+    if coalesce((v_res ->> 'existing')::boolean, false)
+       or exists (select 1 from public.signup_applications s where s.business_id = v_biz and s.id <> a.id) then
+      raise exception 'KEY_USED';
     end if;
     update public.businesses set origin = 'self_signup' where id = v_biz;
   else
@@ -644,12 +649,12 @@ declare f record;
     "public.zella_signup_open_states()": "fd515162289a5897f85adb0e14a5265c",
     "public.zella_signup_gate(text,integer)": "16891fbb5d9d5fd174196df31989fcac",
     "public.zella_signup_audit(public.signup_applications,text,jsonb)": "b88cca3cf52407a24a4cd988c8f4e366",
-    "public.zella_signup_flag(uuid)": "8faa477b779b8d580aa62bb2fb4b3be1",
+    "public.zella_signup_flag(uuid)": "4ffb65f7c6de3e5dc42d7c3c27cae596",
     "public.zella_signup_live_guard()": "e0146efc737b29e225f9abaa14b43cc7",
     "public.zella_signup_email_exists(text,text)": "736527f4b4c8d6b316584342d785da0a",
     "public.zella_signup_start()": "5158a111368bf8dffe3ba638b5c599d8",
     "public.zella_signup_consent(text,text,text,boolean)": "7a86794922875e7e7a19d1962c47437d",
-    "public.zella_signup_business_save(jsonb,uuid)": "028ffee440a4d55f071be31f31a68e3e",
+    "public.zella_signup_business_save(jsonb,uuid)": "48b4eb0ca0fd58cfdb9ea41382dd4b3d",
     "public.zella_signup_teach_save(text,jsonb,boolean)": "3bf3d8a3c05be21d440c00110078afa6",
     "public.zella_signup_voice_save(text,text[],text,text)": "c6f7c2d479fbe5ce720bf499179a7189",
     "public.zella_signup_plan_choose(text,text,text[])": "432a42c68ba0676d3e139c5fe61a63ac",

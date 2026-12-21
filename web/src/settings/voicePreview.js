@@ -4,13 +4,15 @@
 export const CUSTOM_MAX = 120;
 export const CUSTOM_PER_DAY = 5;
 
+// The keys and English words match the voice-sample function's own lines (logic.ts PRESET_LINES), so the line quoted on
+// the card is the line the voice says (CodeAnt #919)
 export const PREVIEW_LINES = [
-  { key: "answering", label: "Answering calls", text: "Thanks for calling {business}, this is Ava. How can I help you today?" },
-  { key: "customer_service", label: "Customer service", text: "I'm sorry about that. Let me look into it and make this right for you." },
-  { key: "booking", label: "Booking", text: "I have Tuesday at 10 AM or Wednesday at 2 PM open. Which works better for you?" },
-  { key: "sales", label: "Sales", text: "Great question. Our most popular option has everything you need to get started." },
-  { key: "emergency", label: "Emergency", text: "That sounds urgent. I'm putting you through to the person on call right now." },
-  { key: "after_hours", label: "After hours", text: "{business} is closed right now, but I can take a message or book you in for tomorrow." },
+  { key: "answer", label: "Answering calls", text: "Thanks for calling {business}, this is Ava. How can I help you today?" },
+  { key: "customer_service", label: "Customer service", text: "I'm sorry about that. Let me look into it and get this fixed for you right away." },
+  { key: "booking", label: "Booking", text: "I have an opening on Thursday at 2:30 PM, or Friday morning at 10. Which works better for you?" },
+  { key: "sales", label: "Sales", text: "Thanks for your interest in {business}. Can I ask a couple of quick questions so we can give you an exact quote?" },
+  { key: "emergency", label: "Emergency", text: "That sounds urgent. I'm putting you through to our on call team right now. Please stay on the line." },
+  { key: "after_hours", label: "After hours", text: "We're closed right now, but I can book you for first thing tomorrow or take a message for the team." },
 ];
 
 const fill = (text, business) => text.replaceAll("{business}", String(business || "").trim() || "your business");
@@ -25,7 +27,7 @@ export function cleanCustom(text) {
 
 // what one press asks the voice-sample function for: { line } for a preset line, { line: "custom", text } for your own
 export function sampleRequest(key, custom) {
-  if (key !== "custom") return { line: PREVIEW_LINES.some((l) => l.key === key) ? key : "answering" };
+  if (key !== "custom") return { line: PREVIEW_LINES.some((l) => l.key === key) ? key : "answer" };
   const text = cleanCustom(custom);
   return text ? { line: "custom", text } : null;
 }

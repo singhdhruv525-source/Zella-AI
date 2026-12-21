@@ -58,7 +58,7 @@ const ALLOWED = [
   ["admin/priceList.js", 'if (t !== "Not set") return', "reads the price list's own words"],
   ["admin/plans.js", 'if (price === "Not set") return "Price not set";', "reads the price list's own words"],
   ["admin/priceList.js", 'return { text: "Not set", muted: true', "the price list's own muted words for a cell (priceList tests)"],
-  ["admin/priceList.js", 'custom(p) ? "Quoted per business" : "Not set"', "the price list's own words for a yearly price (priceList tests)"],
+  ["admin/priceList.js", '${whole(p.yearly)} a year` : "Not set"', "the price list's own words for a yearly price (priceList tests)"],
   ["admin/priceList.js", '${whole(p.setup_fee)}, once` : "Not set"', "the price list's own words for a setup fee (priceList tests)"],
   ["admin/priceList.js", 'v === 365 ? "1 year" : v === 0 ? "None"', "a period of zero days"],
   ["admin/priceList.js", 'p.overage?.[r] ? "Not set" : custom(p)', "the price list's own words for an overage (priceList tests)"],

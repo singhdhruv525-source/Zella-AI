@@ -55,6 +55,7 @@ export function decidePage(requested, { signedIn, status }) {
 
 // The server's refusals, in words (never a code on screen). Anything unknown is a plain "try again".
 const WORDS = {
+  NOT_SAVED: "Some parts weren't saved yet. Use Try again, then continue.",
   SELF_SIGNUP_OFF: "Signups aren't open yet. Talk to Zella Voice to get started.",
   NOT_SIGNED_IN: "Your sign in ended. Sign in again to carry on.",
   RATE_LIMITED: "Too many tries in a short time. Wait a minute and try again.",

@@ -26,6 +26,7 @@
 # files before this one) instead of building one; the copy is this run's own and is dropped at the end.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/collation.sh"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 ZSFX="$$_$RANDOM"; DB=${DB:-zv12p_$ZSFX}; DB2=${DB}_v11only
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zv12p_tpl_$ZSFX}
@@ -49,7 +50,7 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 # both copies have the collation asked for (ZPG_COLLATION, default C): a run never claims ICU it didn't have
 for d in "$DB" "$DB2"; do
   coll=$("${P[@]}" -d "$d" -c "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()")
-  [ "$coll" = "${ZPG_COLLATION:-C}" ] && ok "$d has the collation ${ZPG_COLLATION:-C}" || bad "$d has the collation '$coll', not ${ZPG_COLLATION:-C}"
+  zella_collation_matches "${ZPG_COLLATION:-C}" "$coll" && ok "$d has the collation ${ZPG_COLLATION:-C}" || bad "$d has the collation '$coll', not ${ZPG_COLLATION:-C}"
 done
 q() { "${P[@]}" -d "${QDB:-$DB}" -c "$1"; }
 apply() { "${P[@]}" -d "${QDB:-$DB}" -f "$F" 2>&1; }

@@ -80,7 +80,7 @@ test("an existing email is said at once, after the bot check", () => {
   const s = src("signup/SignupAccount.jsx");
   assert.match(s, /This email already has a Zella Voice account/);
   assert.match(s, /Sign in instead/);
-  assert.match(s, /emailExists\(email\.trim\(\), token\)/);
+  assert.match(s, /emailExists\(email\.trim\(\), t1\)/);
   assert.match(s, /You already use Zella Voice/);
   assert.match(s, /Add another business/);
   assert.match(s, /VITE_TURNSTILE_SITE_KEY/);
@@ -149,11 +149,11 @@ test("no dashes or raw codes in the sign-up's screen words", () => {
 test("voice preview lines: the owner's order, the business's name, your own words at most 120 characters", async () => {
   const { PREVIEW_LINES, lineText, lineLabel, sampleRequest, cleanCustom, CUSTOM_MAX, CUSTOM_PER_DAY } = await import("../src/settings/voicePreview.js");
   assert.deepEqual(PREVIEW_LINES.map((l) => l.label), ["Answering calls", "Customer service", "Booking", "Sales", "Emergency", "After hours"]);
-  assert.equal(lineText("answering", "Example Pipe Pros"), "Thanks for calling Example Pipe Pros, this is Ava. How can I help you today?");
-  assert.match(lineText("after_hours", ""), /^your business is closed/);
+  assert.equal(lineText("answer", "Example Pipe Pros"), "Thanks for calling Example Pipe Pros, this is Ava. How can I help you today?");
+  assert.match(lineText("sales", ""), /interest in your business\./);
   assert.equal(lineLabel("custom"), "Write your own");
   assert.deepEqual(sampleRequest("sales", ""), { line: "sales" });
-  assert.deepEqual(sampleRequest("nonsense", ""), { line: "answering" });
+  assert.deepEqual(sampleRequest("nonsense", ""), { line: "answer" });
   assert.equal(sampleRequest("custom", "   "), null);
   assert.deepEqual(sampleRequest("custom", "  Hello   there "), { line: "custom", text: "Hello there" });
   assert.equal(cleanCustom("x".repeat(200)).length, CUSTOM_MAX);
@@ -168,7 +168,7 @@ test("voice preview: the sixth custom preview is refused in words; the menu is o
   assert.equal(buttonFor(s, "v1", "Marissa").note, "You've used your 5 custom previews for today.");
   const vs = src("settings/VoiceSelect.jsx");
   assert.match(vs, /\{preview && items\[centre\]/);
-  assert.match(vs, /loadVoiceSample\(choice\.id, request \?\? \{\}\)/);
+  assert.match(vs, /loadVoiceSample\(choice\.id, \{ \.\.\.\(request \?\? \{\}\), businessId \}\)/);
   for (const f of ["settings/VoicePanel.jsx", "wizard/ReceptionistStep.jsx"]) assert.doesNotMatch(src(f), /preview=\{/, f);   // off there
   assert.match(src("signup/SignupSteps.jsx"), /preview=\{\{ business:/);
   assert.match(src("settings/VoicePreviewMenu.jsx"), /DropdownMenuRadioGroup/);
@@ -190,4 +190,69 @@ test("the receptionist's name and greeting, and the locations choice, are saved 
   assert.match(sql, /zella_signup_voice_save\(p_voice_id text, p_languages text\[\], p_name text, p_greeting text\)/);
   assert.match(sql, /'receptionist_name', v_name, 'greeting', v_greeting/);
   assert.match(sql, /'\{locations\}'/);
+});
+
+// CodeAnt on #919
+test("the bot check: the email check and the code request each get their own fresh token", () => {
+  const s = src("signup/SignupAccount.jsx");
+  assert.match(s, /const t1 = await freshToken\(bot\)/);
+  assert.match(s, /const t2 = await freshToken\(bot\)/);
+  assert.match(s, /emailExists\(email\.trim\(\), t1\)/);
+  assert.match(s, /sendSignupCode\(email\.trim\(\), t2 \|\| undefined\)/);
+  assert.match(s, /turnstile\?\.reset\?\.\(widget\)/, "a used token is replaced by resetting the widget");
+  assert.equal((s.match(/<BotCheck control=\{bot\} \/>/g) ?? []).length, 2, "the code screen keeps the check for a new code");
+  assert.match(s, /focusKey="code"/, "a new stage moves focus to its heading");
+});
+
+test("a failed catalog load says so with Try again, never loads forever", () => {
+  const s = src("signup/SignupApp.jsx");
+  assert.match(s, /setCatalogProblem\(signupError\(e\)\)/);
+  assert.match(s, /We couldn't load this step/);
+  assert.match(s, /setCatalogAttempt\(\(n\) => n \+ 1\)/);
+});
+
+test("consent: a missing text is an error with Try again; a changed text unticks the boxes", () => {
+  const s = src("signup/SignupSteps.jsx");
+  assert.match(s, /aren't available right now/);
+  assert.match(s, /CONSENT_CHANGED"\) \{ setAgreeLegal\(false\); setAgreeCalls\(false\)/);
+  assert.doesNotMatch(s, /Refresh to try again/);
+});
+
+test("voice: a saved voice no longer offered is replaced and the owner is told", () => {
+  const s = src("signup/SignupSteps.jsx");
+  assert.match(s, /isn't offered any more, so we picked/);
+});
+
+test("Teach Ava: That's right waits for the save, a refused save stays unconfirmed, Continue waits for every save", () => {
+  const s = src("signup/SignupTeach.jsx");
+  assert.match(s, /const ok = await persist\(section, value\);\s*if \(!ok\) setValues/);
+  assert.match(s, /await Promise\.all\(\[\.\.\.pending\.current\]\)/);
+  assert.match(s, /anyFailed \? "failed"/, "Saved never hides another part's failure");
+  assert.match(s, /Not saved yet: /);
+  assert.match(s, /querySelector\("\[data-add\]"\)/, "focus moves after a row is removed");
+  assert.equal(signupError(new Error("NOT_SAVED")), "Some parts weren't saved yet. Use Try again, then continue.");
+});
+
+test("the hint for a Continue that's off is visible on phones too", () => {
+  const s = src("signup/SignupFrame.jsx");
+  assert.match(s, /id="zv-step-hint" className="tw:text-sm tw:text-muted-foreground tw:sm:hidden"/);
+  assert.match(s, /aria-describedby=\{hint \? "zv-step-hint" : undefined\}/);
+});
+
+test("voice preview: the client's line keys are the voice-sample function's keys; a playing card always stops", async () => {
+  const { PREVIEW_LINES, sampleRequest } = await import("../src/settings/voicePreview.js");
+  assert.deepEqual(PREVIEW_LINES.map((l) => l.key), ["answer", "customer_service", "booking", "sales", "emergency", "after_hours"]);
+  assert.deepEqual(sampleRequest("answer", ""), { line: "answer" });
+  const v = src("settings/VoiceSelect.jsx");
+  assert.match(v, /if \(!choice \|\| \(blocked && !wasMine\)\) return;/);
+  assert.match(v, /useState\("answer"\)/);
+});
+
+test("changing the preview line or the custom words while a sample loads drops that sample (CodeAnt #919)", () => {
+  const v = src("settings/VoiceSelect.jsx");
+  // a change of line or words bumps the token, so a sample still on its way finds itself out of date, and stops what plays
+  const effect = v.match(/useEffect\(\(\) => \{((?:(?!useEffect).)*?)\}, \[line, ownText\]\)/s);
+  assert.ok(effect, "an effect on [line, ownText]");
+  assert.match(effect[1], /token\.current \+= 1;/);
+  assert.match(effect[1], /releaseAudio\(owner\.current\);/);
 });

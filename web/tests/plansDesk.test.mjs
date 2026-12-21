@@ -249,7 +249,8 @@ test("M4 to M6: no locations in the plan step's review, the real setup fee, the 
   assert.match(p, /trialDays/);
   // the plan cards show the price list's own setup fee (planCards), never a made up 0
   assert.match(src("admin/plansKit/PlansTabs.jsx"), /c\.setup \? `Setup \$\{c\.setup\}` : ""/);
-  assert.match(src("admin/plansHome.js"), /setup: isAmount\(p\.setup_fee\) \? amountText\(p\.setup_fee, \{ whole: true \}\) : ""/);
+  // Custom shows no setup fee: its price is agreed per business (D-318, #896)
+  assert.match(src("admin/plansHome.js"), /setup: !from && isAmount\(p\.setup_fee\) \? amountText\(p\.setup_fee, \{ whole: true \}\) : ""/);
 });
 
 test("M7, M8: reports say payments are off instead of $0.00; offer settings have an empty state that teaches", () => {

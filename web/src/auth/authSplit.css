@@ -51,7 +51,8 @@
 .zv-call-line { max-width: 85%; padding: 8px 12px; border-radius: var(--zella-radius-lg); font-size: 14px; line-height: 1.4; }
 .zv-call-line.is-ava { background: var(--zella-on-primary); color: var(--zella-text); }
 .zv-call-line.is-caller { margin-left: auto; background: var(--zella-live); color: var(--zella-on-coral); }
-.zv-call-who { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 600; opacity: 0.7; }
+/* full strength, no fade: the label on the coral Caller bubble keeps WCAG AA contrast (CodeAnt #919) */
+.zv-call-who { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 600; }
 .zv-call-week { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 8px; border-radius: var(--zella-radius-md); background: var(--zella-sheen); text-align: center; font-size: 12px; }
 .zv-call-day { min-height: 52px; display: grid; align-content: start; gap: 2px; padding: 4px; border-radius: var(--zella-radius-sm); }
 .zv-call-day.is-booked { background: var(--zella-on-primary); color: var(--zella-text); }

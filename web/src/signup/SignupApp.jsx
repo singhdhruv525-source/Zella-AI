@@ -19,11 +19,16 @@ import { SignupPay } from "./SignupPay";
 import "../settings/settings.css";
 
 
+// the steps that read the catalog (voices, consent texts, industries, price list)
+const CATALOG_PAGES = ["consent", "business", "voice", "plan", "review"];
+
 export default function SignupApp() {
   const [path, setPath] = useState(() => window.location.pathname);
   const [session, setSession] = useState(undefined);   // undefined while reading, null signed out
   const [status, setStatus] = useState(null);          // zella_signup_status, or { available } before sign in
   const [catalog, setCatalog] = useState(null);
+  const [catalogProblem, setCatalogProblem] = useState("");
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [problem, setProblem] = useState("");
   const [attempt, setAttempt] = useState(0);
 
@@ -67,9 +72,11 @@ export default function SignupApp() {
   useEffect(() => {
     if (!session || !status?.available || catalog) return undefined;
     let live = true;
-    loadCatalog().then((c) => { if (live && c?.ok) setCatalog(c); }).catch(() => { /* each step says it couldn't load */ });
+    // a failed load is said in words with Try again (CodeAnt #919), never a page that waits forever
+    loadCatalog().then((c) => { if (!live) return; if (c?.ok) setCatalog(c); else setCatalogProblem(signupError(c)); })
+      .catch((e) => { if (live) setCatalogProblem(signupError(e)); });
     return () => { live = false; };
-  }, [session, status?.available, catalog]);
+  }, [session, status?.available, catalog, catalogAttempt]);
 
   const requested = stepFromPath(path);
   const decision = session === undefined || (!status && !problem) ? null : decidePage(requested, { signedIn: Boolean(session), status });
@@ -82,6 +89,13 @@ export default function SignupApp() {
     return (
       <SignupMessage icon="wifi_off" title="We couldn't load your signup" action={<Button className={TAP} onClick={() => { setProblem(""); setAttempt((n) => n + 1); }}>Try again</Button>}>
         {problem}
+      </SignupMessage>
+    );
+  }
+  if (catalogProblem && session && CATALOG_PAGES.includes(decision?.page)) {
+    return (
+      <SignupMessage icon="wifi_off" title="We couldn't load this step" action={<Button className={TAP} onClick={() => { setCatalogProblem(""); setCatalogAttempt((n) => n + 1); }}>Try again</Button>}>
+        {catalogProblem}
       </SignupMessage>
     );
   }

@@ -1770,9 +1770,10 @@ Sign in.
 - After sign-in the server opens the application (`zella_signup_start`), once per user; a second call answers the same
   one.
 - No password is asked (D-324). During sign-up no authenticator code is needed; `zella_mfa_satisfied()` lets a user
-  without a factor through, so the data rules don't block them. **After approval every owner sets up two-step sign-in
-  (an authenticator code) before using the live business** (owner, 21 Dec 2026, D-334): the Welcome screen asks for it
-  before Open my CRM, and the server refuses an owner's CRM session without aal2 once the business is live (step 6).
+  without a factor through, so the data rules don't block them. **After approval every owner is offered two-step sign-in
+  (an authenticator code); it is optional** (owner, 21 Dec 2026, D-337, replacing D-334's "required"): the Welcome screen
+  offers it before Open my CRM with "Skip for now", and it can be turned on any time in Settings, Security. It never
+  blocks go-live.
 
 **3. Consent.** One screen, three items, each with a link to the full text:
 - Terms of Service and Privacy Policy (the current text from `zella_legal_current`);
@@ -2199,7 +2200,7 @@ Create Business already uses; only the joining is new.
 | 7 | Number linked | Vapi and Telnyx | Links the number to the receptionist so calls reach Ava | `dedicated_receptionist_live` and `number_orders_enabled` | Exists in the receptionist sync and number import; to build: call it from the job |
 | 8 | Automations | n8n, the automation workers | Turns on the automations the plan includes | `n8n_dispatch_enabled` (on); anything they send waits for `calls_live`, `sms_live`, `email_live` (off) | The plan rules are built, not applied (`sql/zella_automation_plan_rules.sql`, `owner-provision-business/automation_plan.ts`). To build: call them from the job |
 | 9 | Emails | Resend, the email service | Sets up the business's sender and sends the Welcome email | `email_live` (off): recorded, not sent, while off | Platform emails exist and are applied (`sql/zella_platform_emails.sql`, `platform-emails`, `business-email`). To build: the sign-up emails (§10.21.8) |
-| 10 | Go-live checks | Zella Voice | Runs the go-live checklist (`activation_tests`, `zella_activation_report`, `zella_request_activation`, REQ-LC-14), including test calls on the real line, and checks the owner has set up two-step sign-in (D-334) | `setup_test_calls_live` (off) for the test calls | The checklist exists (applied); test calls exist (`sql/zella_setup_test_calls.sql`). To build: the two-step sign-in check and running the checklist from the job |
+| 10 | Go-live checks | Zella Voice | Runs the go-live checklist (`activation_tests`, `zella_activation_report`, `zella_request_activation`, REQ-LC-14), including test calls on the real line, and offers the owner two-step sign-in, optional (D-337) | `setup_test_calls_live` (off) for the test calls | The checklist exists (applied); test calls exist (`sql/zella_setup_test_calls.sql`). To build: the optional two-step sign-in offer and running the checklist from the job |
 | 11 | Live | Zella Voice | Sets the business live and shows Welcome | the business's own go-live | Exists (`zella_request_activation`); the self sign-up guard (`zella_signup_live_guard_trg`, step 1) allows it only after approval |
 
 ```mermaid
@@ -2214,7 +2215,7 @@ flowchart TD
   S6 --> S7
   S2 --> S8["8 Automations<br/>n8n, the automation workers"]
   S2 --> S9["9 Sender and Welcome email<br/>Resend, the email service"]
-  S7 --> S10["10 Go-live checks<br/>test calls, two-step sign-in"]
+  S7 --> S10["10 Go-live checks<br/>test calls, two-step sign-in offered"]
   S4 --> S10
   S8 --> S10
   S9 --> S10
@@ -2422,7 +2423,7 @@ flowchart LR
    worker, joining what exists: the draft copied into the real business; Telnyx, the phone carrier (number at approval,
    messaging profile, 10DLC started); Vapi, the voice provider (receptionist with the Cartesia voice, number linked);
    n8n, the automation workers (plan automations); Resend, the email service (sender, Welcome); Stripe, the payment
-   service (subscription confirmed, automatic payment on); the go-live checks with two-step sign-in. Each step behind
+   service (subscription confirmed, automatic payment on); the go-live checks, with two-step sign-in offered (optional). Each step behind
    its live switch, with its state on the admin review.
 7. **Abuse and emails:** captcha, limits, risk flags, reminders, all emails.
 8. **Docs and rules:** update REQ-LC-03/14/21, REQ-BIL-12/29, BIZ-9 (D-320), PRODUCT §8.10, MEMORY.
@@ -4870,7 +4871,7 @@ flowchart LR
 | Reviews | Google Business Profile | owner-approved replies |
 | AI model | Anthropic (through Vapi for voice; direct for drafts and insights) | caps per business; never trains on customer data |
 | Payments | **Stripe** (D-34), pending the account check in D-51 | Stripe hosted Checkout, embedded in our Pay page in Stripe's iframe (owner, 27 Nov 2026), and saved cards; from inside the CRM "auto charge plus Pay now" (owner, 27 Nov 2026): the saved card is charged on the renewal date, an open invoice can be paid now in Stripe's Payment Element on its own payment (also from the emailed link `/pay/invoice/<id>`, owner only), the card is updated in Stripe's Customer Portal, and packs are bought on the saved card, also as add ons charged separately right after Pay now, each Pay behind a required "I agree" box recorded by the server (`docs/PAYMENTS_ARCHITECTURE.md` §6.11, §6.12); signed, idempotent webhooks; no card data in Zella Voice. The existing billing webhook already verifies Stripe signatures and stays off; switching payments on needs the owner's approval |
-| Speech (through Vapi) | voices and transcription chosen in settings (AI-19), e.g. ElevenLabs, Deepgram | reached only through Vapi; listed as sub-processors |
+| Speech (through Vapi) | voices and transcription chosen in settings (AI-19): Cartesia voices only (D-335, 21 Dec 2026), Deepgram | reached only through Vapi; listed as sub-processors |
 | Messaging apps | Meta: WhatsApp Business, Instagram, Messenger [D-39] | same rules as SMS: consent, opt-out, contact hours, one reply per inbound message; WhatsApp templates approved by Meta; per-business connection; signed webhooks |
 | Push notifications | Web Push to the installed web app [D-40] | the encrypted payload holds no personal data, only a title and a link to the item; the push service the phone's browser uses still sees the subscription and message metadata (timing, size); SMS and email stay the fallback |
 | Monitoring | external uptime, log drain, pager [D-31] | outside the platform; logs hold no personal data (PRV-7) |
@@ -5414,7 +5415,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Fallback number is mandatory (D-126, 5 Dec 2026) | A fallback (forwarding) number is mandatory when a business is created, so a stopped business always has a number to forward callers to. No new caller-facing behavior for a missing number; if it is missing anyway, the call gate keeps ending the call politely and raises a platform alert (R12c) | REQ-BIL-34, D-76, R12 |
 | Fallback number enforced (D-131, 5 Dec 2026) | The database enforces it: a live business always has a valid fallback number, replaced but never cleared, and creation refuses a business without one; checked on write, with a read-only list of businesses missing one run before the apply. Refined by D-228: a draft during setup is allowed without one; sending the owner invitation, any owner invitation on a live business, and going live are refused without it | REQ-BIL-34, `NN-6`, `ARC-2` |
 | Writes while stopped (D-132, 5 Dec 2026) | Allowed while stopped for a failed payment: marking notifications read, support tickets, data requests, exports, cancel or delete requests; invitations refused; removing or deactivating a member allowed | D-124, R12b |
-| Still open | What a business is told before web access ends on a downgrade to Core (D-78), D-58, D-61, and on add-ons D-68 (counsel items), D-73 (bills) and D-75 (backend) | §23.2 |
+| Still open | What a business is told before web access ends on a downgrade to Core (D-78), D-61, and on add-ons D-68 (counsel items), D-73 (bills) and D-75 (backend) | §23.2 |
 | Round 4 | A new add-on price applies from the next month after 30 days' notice, no 12-month price hold, existing businesses told 30 days before (closes D-47; round 6 keeps the 12-month hold for plan prices). A failed renewal pauses only that add-on at once, calls and the plan keep working, back on when a payment succeeds (closes D-74). Fair use: over 3 times the plan minutes two months in a row, the owner reviews and talks to the business, nothing cut off automatically (closes D-45). Margin: lowest 55%, target 60%; below 55% needs the owner's approval | REQ-BIL-25, REQ-BIL-35, REQ-BIL-55, §17.3 |
 | Add-ons, round 1 | Extra call lines, synced calendars and CRM contacts: their limits are built now, then sold (hidden until built). A downgrade that loses a paid add-on stops it at the change unless the owner ticks "Keep as a paid add-on". The spend cap counts only extra usage, not fixed add-on fees. The add-ons step can be skipped ("Continue without add-ons"). Closes D-64, D-65, D-67 | §17.3 |
 | Add-ons, round 2 | Nova: no cap on single automations (Core keeps 2 packs or 4 singles). The same plans and prices for all 28 industries; a business's own industry pack comes with its plan, an extra industry pack is another industry's. The profit view includes add-on costs, for the two owners only. A Zella Voice admin can add an add-on to a live business: a bill on its Billing page, valid 48 hours, an email with the invoice and Pay now (only while the live email switch is on), and the add-on switches on only after payment; unpaid, the bill expires and nothing switches on. Closes D-69, D-70, D-71; opens D-72 | §17.3 |
@@ -6171,7 +6172,7 @@ Required before launch (written and approved by the owner with counsel; not part
 | Resend | email | email addresses, email content |
 | Anthropic | AI model for voice, messaging and drafts | conversation content needed for the task; never used for training |
 | Google, Microsoft | calendar sync (when a business connects it) | appointment times and titles |
-| Vapi's speech providers (e.g. ElevenLabs, Deepgram, as set in settings) | voice and transcription | call audio and text needed for the call |
+| Vapi's speech providers (Cartesia for voices only since D-335, and Deepgram, as set in settings) | voice and transcription | call audio and text needed for the call |
 | Google (Ads lead forms, Business Profile) | lead intake; review replies (when connected) | lead details; review text and owner-approved replies. **Business Profile ownership (owner, 4 Dec 2026, #212):** the business owner proves ownership by signing in to Google (Google Business Profile authorization); only a verified profile can be linked and used for review replies. Google is already approved for sign-in; the Business Profile API scope is **approved by the owner (4 Dec 2026, `PRV-8`, `VEN-6`)**: read the connected business's profile and reviews, and post replies the owner approves, only for businesses that connect. **Permission requested (owner, 4 Dec 2026, D-90):** Google offers only the broader "manage your Business Profile" permission for these APIs, and requesting it is accepted; Zella Voice's code only reads the connected profile and its reviews and posts replies the owner approved, and refuses any other Google call (plan `docs/archive/plans/2026-12-04-google-profile-sign-in.md`) |
 | Meta (lead ads; WhatsApp, Instagram, Messenger if D-39 is approved) | lead intake; messaging | lead details; message content and handles |
 | Shopify (when a business connects it) | order lookup | order number and customer contact used for the lookup |

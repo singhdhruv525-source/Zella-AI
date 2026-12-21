@@ -26,7 +26,7 @@
 
 ## Owner's answers later the same day (D-334)
 - Review: "usually takes about 10 minutes", at any hour.
-- Owners set up two-step sign-in (an authenticator code) after approval, before using the live business (step 6).
+- Owners are offered two-step sign-in after approval; optional (D-337 replaced the "required" of D-334).
 - The owner says counsel approved the call-handling consent, Terms and Privacy texts; the stored texts must match the
   approved wording before the switch goes on.
 - The sign-in code email wording is recorded in D-334 and the deploy steps.
@@ -38,3 +38,5 @@
   go-live checks. Most pieces exist and are applied; the plan automation rules are built, not applied; the job itself,
   the draft copy, the auto order at approval and the two-step sign-in check are new. Not verified: whether Vapi needs
   its own Cartesia credential.
+
+- D-337: two-step sign-in optional; a Zella Voice admin picks the AI model for each business at approval.
