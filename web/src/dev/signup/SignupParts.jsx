@@ -102,7 +102,8 @@ function StepHeader({ step, title, lead, saved }) {
 function StepFooter({ back, next, hint, footer, busy }) {
   if (footer) return footer;
   return (
-    <div className="tw:flex tw:w-full tw:items-center tw:justify-between tw:gap-2">
+    <div className="tw:flex tw:w-full tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
+      {hint ? <p className="tw:order-first tw:basis-full tw:text-sm tw:text-muted-foreground tw:sm:hidden" id="step-hint-phone">{hint}</p> : null}
       {back ? <Button variant="outline" className={TAP}><Icon name="arrow_back" size="sm" />Back</Button> : <span />}
       <div className="tw:flex tw:items-center tw:gap-3">
         {hint ? <span className="tw:hidden tw:text-sm tw:text-muted-foreground tw:sm:inline">{hint}</span> : null}

@@ -16,7 +16,11 @@ function Code({ digits = ["4", "8", "1", "", "", ""], label = "6 digit code" }) 
   return (
     <div className="tw:flex tw:justify-center tw:gap-2" role="group" aria-label={label}>
       {digits.map((d, i) => (
-        <span key={i} className={`tw:grid tw:h-14 tw:w-12 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:border tw:bg-card tw:text-2xl tw:font-semibold ${i === at ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-[var(--zella-border-strong)]"}`}>{d}</span>
+        <input key={i} defaultValue={d} inputMode="numeric" autoComplete={i === 0 ? "one-time-code" : "off"} maxLength={1} pattern="[0-9]"
+          aria-label={`Digit ${i + 1} of ${digits.length}`}
+          onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/[^0-9]/g, ""); if (e.currentTarget.value) e.currentTarget.nextElementSibling?.focus(); }}
+          onKeyDown={(e) => { if (e.key === "Backspace" && !e.currentTarget.value) e.currentTarget.previousElementSibling?.focus(); }}
+          className={`tw:h-14 tw:w-12 tw:rounded-[var(--zella-radius-md)] tw:border tw:bg-card tw:text-center tw:text-2xl tw:font-semibold tw:outline-none tw:focus-visible:border-[var(--zella-live)] tw:focus-visible:ring-2 tw:focus-visible:ring-[var(--zella-primary-ring)] ${i === at ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-[var(--zella-border-strong)]"}`} />
       ))}
     </div>
   );

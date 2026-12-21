@@ -354,6 +354,9 @@ export function SuTeach({ state = "done" }) {
 // already use (VoiceSelect), with its own cards and play buttons. In the build the list is the approved voices and a
 // sample plays through the voice samples feature; here the voices are made up in the same shape (id, name, provider,
 // language, gender) and nothing is saved.
+// mock-up only: never calls the voice-sample function; play answers "not available" in words
+const inertSample = async () => ({ data: { ok: false, state: "not_available" }, error: null });
+
 const MOCK_VOICES = [
   { id: "a0e99841-438c-4a64-b679-ae501e7d6091", name: "Marissa", provider: "cartesia", language: "en", gender: "female" },
   { id: "b7d50908-b17c-442d-ad8d-810c63997ed9", name: "Burt", provider: "cartesia", language: "en", gender: "male" },
@@ -390,7 +393,7 @@ export function SuReceptionist({ lang: l0 = "en", voice: v0 = MOCK_VOICES[0].id 
         <Field>
           <FieldLabel id={labelId}>Voice</FieldLabel>
           <div className="zs" style={ZS}>
-            <VoiceSelect value={voice} onChange={(e) => setVoice(e.target.value)} choices={MOCK_VOICES} languages={languagesOf(lang)} defaultName="Marissa" defaultId={MOCK_VOICES[0].id} labelledBy={labelId} />
+            <VoiceSelect value={voice} onChange={(e) => setVoice(e.target.value)} choices={MOCK_VOICES} languages={languagesOf(lang)} defaultName="Marissa" defaultId={MOCK_VOICES[0].id} labelledBy={labelId} loadSample={inertSample} />
           </div>
           <FieldDescription>Press play to hear a sample. Voices in your languages come first. You can change it later in Settings.</FieldDescription>
         </Field>
@@ -588,15 +591,28 @@ function ExpressCheckout() {
 // Stripe's Payment Element, layout "tabs" with Card first, styled with Stripe's Appearance API to our tokens (Geist,
 // midnight text, coral focus, our radius). Everything inside the dashed frame is Stripe's: a picture here, a secure frame
 // in the build.
+// the payment method choice: a real radio group (arrow keys, Space), as Stripe's own tabs behave
+function PayMethods() {
+  const [method, setMethod] = useState("card");
+  const opt = "tw:flex tw:min-h-[56px] tw:cursor-pointer tw:flex-col tw:justify-center tw:gap-0.5 tw:rounded-[var(--zella-radius-control)] tw:bg-card tw:px-3 tw:text-sm tw:has-[:focus-visible]:shadow-[var(--zella-focus)]";
+  return (
+    <RadioGroup value={method} onValueChange={setMethod} aria-label="Payment method" className="tw:grid tw:grid-cols-2 tw:gap-2">
+      {[["card", "credit_card", "Card"], ["bank", "account_balance", "US bank account"]].map(([v, icon, label]) => (
+        <label key={v} className={`${opt} ${method === v ? "tw:border-2 tw:border-[var(--zella-live)] tw:font-semibold" : "tw:border tw:border-border tw:text-muted-foreground"}`}>
+          <RadioGroupItem value={v} className="tw:sr-only" />
+          <Icon name={icon} size="sm" />{label}
+        </label>
+      ))}
+    </RadioGroup>
+  );
+}
+
 function PaymentElement({ declined }) {
   const field = "tw:flex tw:h-11 tw:items-center tw:rounded-[var(--zella-radius-control)] tw:border tw:bg-card tw:px-3 tw:text-sm tw:text-muted-foreground";
   return (
     <div className="tw:grid tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-4">
       <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2"><span className="tw:flex tw:items-center tw:gap-1.5 tw:text-xs tw:font-semibold tw:uppercase tw:tracking-wider tw:text-muted-foreground"><Icon name="lock" size="sm" />Stripe's secure form</span><span className="tw:text-xs tw:text-muted-foreground">Zella Voice never sees these details</span></div>
-      <div className="tw:grid tw:grid-cols-2 tw:gap-2" role="tablist" aria-label="Payment method">
-        <div role="tab" aria-selected="true" className="tw:grid tw:min-h-[56px] tw:content-center tw:gap-0.5 tw:rounded-[var(--zella-radius-control)] tw:border-2 tw:border-[var(--zella-live)] tw:bg-card tw:px-3 tw:text-sm tw:font-semibold"><Icon name="credit_card" size="sm" />Card</div>
-        <div role="tab" aria-selected="false" className="tw:grid tw:min-h-[56px] tw:content-center tw:gap-0.5 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-card tw:px-3 tw:text-sm tw:text-muted-foreground"><Icon name="account_balance" size="sm" />US bank account</div>
-      </div>
+      <PayMethods />
       <div className="tw:grid tw:gap-1.5"><span className="tw:text-sm">Card number</span><div className={`${field} tw:justify-between ${declined ? "tw:border-[var(--zella-danger)]" : "tw:border-[var(--zella-live)] tw:ring-2 tw:ring-[var(--zella-primary-ring)]"}`}><span>4242 4242 4242 4242</span><span className="tw:rounded tw:border tw:px-1.5 tw:text-[11px] tw:font-bold tw:italic tw:text-foreground">VISA</span></div>
         {declined ? <span className="tw:text-sm tw:text-[var(--zella-danger)]">Your card has insufficient funds.</span> : null}</div>
       <div className="tw:grid tw:grid-cols-2 tw:gap-3">

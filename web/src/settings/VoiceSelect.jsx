@@ -71,7 +71,8 @@ function CardBody({ item, defaultName, checked, note }) {
   );
 }
 
-export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy }) {
+// loadSample: the sample loader, the voice-sample function by default; mock-ups pass an inert one
+export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, loadSample = loadVoiceSample }) {
   const current = value ?? "";
   const [provider, setProvider] = useState("all");
   const providers = useMemo(() => providersPresent(choices), [choices]);
@@ -209,7 +210,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
     dispatch({ type: "press", voiceId: key });
     if (wasMine) return;
     let data = null, error = null;
-    try { ({ data, error } = await loadVoiceSample(choice.id)); } catch (e) { error = e; }
+    try { ({ data, error } = await loadSample(choice.id)); } catch (e) { error = e; }
     if (mine !== token.current) return;   // pressed again, or another card, meanwhile
     const action = answerToAction(key, data, error);
     if (action.type === "failed") { dispatch(action); return; }

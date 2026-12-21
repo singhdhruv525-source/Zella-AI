@@ -22,7 +22,7 @@
 // skippable and answers kept on the way back, permissions asked when needed after a why screen, every state shown
 // (loading, error, empty), account deletion in Settings.
 // Production's plans, industries and voices (read only); the example business is made up (BIZ-9). Nothing is saved.
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { Icon } from "@/Icon";
 
 // The original Zella Voice palette, only from web/src/styles/tokens.css (decision 328): paper behind white cards, midnight
@@ -239,18 +239,22 @@ function Instructions({ t, os }) {
   );
 }
 
+// real buttons drawn as tiles: the native button look reset, a visible focus ring
+const tileButton = { font: "inherit", color: "inherit", textAlign: "left", border: "none", cursor: "pointer", outlineOffset: 3 };
+
 function Industry({ t, os }) {
+  const [picked, setPicked] = useState("Plumbing");
   return (
     <Screen t={t} os={os} progress={P.business} title="What kind of business?" footer={<Cta t={t} os={os}>Continue</Cta>}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
         {INDUSTRIES.map(([n, icon], i) => {
-          const on = n === "Plumbing";
+          const on = n === picked;
           return (
-            <div key={n} style={{ ...glass(t), aspectRatio: "1 / 1.05", borderRadius: os === "android" ? (i % 2 ? 32 : 18) : 26, padding: 12, display: "flex", flexDirection: "column", justifyContent: "space-between",
+            <button type="button" key={n} aria-pressed={on} onClick={() => setPicked(n)} style={{ ...tileButton, ...glass(t), aspectRatio: "1 / 1.05", borderRadius: os === "android" ? (i % 2 ? 32 : 18) : 26, padding: 12, display: "flex", flexDirection: "column", justifyContent: "space-between",
               ...(on ? { background: t.soft, boxShadow: `inset 0 0 0 2px ${t.accent}` } : {}) }}>
               <span style={{ width: 48, height: 48, borderRadius: 16, display: "grid", placeItems: "center", background: on ? t.accent : t.tonal, color: on ? t.onAccent : t.ink }}><span style={big(28)} className="ba-icon" aria-hidden="true">{icon}</span></span>
               <b style={{ fontSize: 13, lineHeight: 1.15 }}>{n}</b>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -450,15 +454,19 @@ function Checklist({ t, os, done = 1, denied }) {
 }
 
 function PhoneOpt({ t, os }) {
+  const [picked, setPicked] = useState("Keep my number");
   const opts = [["phone_forwarded", "Keep my number", "Forward calls to Ava", true], ["add_call", "New number", "Local to Austin"], ["swap_horiz", "Transfer my number", "Moves to Zella Voice"], ["help", "Help me choose", "Two quick questions"]];
   return (
     <Screen t={t} os={os} progress={P.setup} title="How do callers reach Ava?" footer={<Cta t={t} os={os}>Continue</Cta>}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        {opts.map(([icon, a, b, on]) => (
-          <div key={a} style={{ ...(on ? { background: t.grad, color: t.onAccent } : glass(t)), borderRadius: 28, padding: 16, minHeight: 150, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-            <span style={big(36)} className="ba-icon" aria-hidden="true">{icon}</span><span><b style={{ display: "block", fontSize: 16 }}>{a}</b><span style={{ fontSize: 13, opacity: 0.75 }}>{b}</span></span>
-          </div>
-        ))}
+        {opts.map(([icon, a, b]) => {
+          const on = a === picked;
+          return (
+            <button type="button" key={a} aria-pressed={on} onClick={() => setPicked(a)} style={{ ...tileButton, ...(on ? { background: t.grad, color: t.onAccent } : glass(t)), borderRadius: 28, padding: 16, minHeight: 150, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+              <span style={big(36)} className="ba-icon" aria-hidden="true">{icon}</span><span><b style={{ display: "block", fontSize: 16 }}>{a}</b><span style={{ fontSize: 13, opacity: 0.75 }}>{b}</span></span>
+            </button>
+          );
+        })}
       </div>
       <p style={{ color: t.mute, fontSize: 14, marginTop: 14 }}>Forwarding keeps your number with your phone company. Transferring moves it to Zella Voice through Telnyx, the phone carrier.</p>
     </Screen>
@@ -521,18 +529,20 @@ function Approved({ t, os }) {
 
 // the permission: one short "why" screen in the checklist, then the system prompt; the app works if it is denied
 function Notify({ t, os, prompt }) {
+  // the system prompt's blue, at WCAG AA on its own background: the info token on light, a lighter blue on dark
+  const promptBlue = t.dark ? "#4DA3FF" : "var(--zella-info)";
   const android = os === "android";
   const sheet = prompt ? (
     <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.4)", display: "grid", placeItems: "center", padding: 32 }}>
       {android ? (
         <div role="alertdialog" aria-label="Notifications" style={{ width: "100%", borderRadius: 28, background: t.dark ? "var(--zella-primary-hover)" : "var(--zella-card)", color: t.ink, padding: 24, textAlign: "center" }}>
           <Icon name="notifications" /><p style={{ fontSize: 20, margin: "12px 0 20px", lineHeight: 1.3 }}>Allow <b>Zella Voice</b> to send you notifications?</p>
-          <div style={{ display: "grid", gap: 8 }}>{["Allow", "Don't allow"].map((l) => <span key={l} style={{ padding: "12px 0", borderRadius: 99, background: t.tonal, fontWeight: 600 }}>{l}</span>)}</div>
+          <div style={{ display: "grid", gap: 8 }}>{["Allow", "Don't allow"].map((l) => <button type="button" key={l} style={{ ...tileButton, textAlign: "center", padding: "12px 0", minHeight: 44, borderRadius: 99, background: t.tonal, fontWeight: 600 }}>{l}</button>)}</div>
         </div>
       ) : (
         <div role="alertdialog" aria-label="Notifications" style={{ width: 280, borderRadius: 26, background: t.dark ? "rgba(40,40,46,0.92)" : "rgba(242,242,247,0.94)", backdropFilter: "blur(30px)", WebkitBackdropFilter: "blur(30px)", color: t.dark ? "#FFF" : "#000", textAlign: "center", overflow: "hidden" }}>
           <div style={{ padding: "20px 18px 16px" }}><b style={{ fontSize: 17 }}>"Zella Voice" Would Like to Send You Notifications</b><p style={{ fontSize: 13, marginTop: 6, opacity: 0.8 }}>Notifications may include alerts, sounds and icon badges.</p></div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", borderTop: "1px solid rgba(128,128,128,0.35)" }}><span style={{ padding: 12, color: "#0A84FF", borderRight: "1px solid rgba(128,128,128,0.35)" }}>Don't Allow</span><span style={{ padding: 12, color: "#0A84FF", fontWeight: 700 }}>Allow</span></div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", borderTop: "1px solid rgba(128,128,128,0.35)" }}><button type="button" style={{ ...tileButton, textAlign: "center", minHeight: 44, padding: 12, background: "transparent", color: promptBlue, borderRight: "1px solid rgba(128,128,128,0.35)" }}>Don't Allow</button><button type="button" style={{ ...tileButton, textAlign: "center", minHeight: 44, padding: 12, background: "transparent", color: promptBlue, fontWeight: 700 }}>Allow</button></div>
         </div>
       )}
     </div>

@@ -2,6 +2,7 @@
 // Two looks of the same screen: iOS (large titles, inset grouped lists, a back chevron, the home indicator) and
 // Android (Material 3: a top app bar, filled buttons, M3 switches and bottom sheets, the gesture bar). The Zella Voice
 // palette, tokens and Geist (the app's own look, D-58, is still open). Built to be looked at in a 390 by 844 window.
+import { cloneElement, isValidElement, useState } from "react";
 import { Icon } from "@/Icon";
 
 export const IOS = "ios";
@@ -120,38 +121,62 @@ export function List({ os, children, label }) {
 
 // one row: icon, text and the trailing part (a check, a chevron, a switch or a value)
 export function Row({ os, icon, title, sub, trail, selected = false, disabled = false, tint }) {
+  // a row whose trailing part is its own control (a switch) is not itself a button: no control inside a control;
+  // the switch takes the row's title as its name
+  const own = isValidElement(trail);
+  const Tag = own ? "div" : "button";
+  const tagProps = own ? {} : { type: "button", "aria-pressed": trail === "check" ? selected : undefined, disabled };
+  const end = own && trail.type === Toggle ? cloneElement(trail, { label: title }) : trail;
   return (
-    <div role="button" tabIndex={disabled ? -1 : 0} aria-pressed={selected} aria-disabled={disabled}
-      className={`tw:flex tw:min-h-[56px] tw:items-center tw:gap-3 tw:px-4 tw:py-2.5 ${disabled ? "tw:opacity-45" : ""} ${selected && os === ANDROID ? "tw:bg-[var(--zella-primary-soft)]" : ""}`}>
+    <Tag {...tagProps}
+      className={`tw:flex tw:w-full tw:min-h-[56px] tw:items-center tw:gap-3 tw:px-4 tw:py-2.5 tw:text-left tw:outline-none tw:focus-visible:shadow-[var(--zella-focus)] ${disabled ? "tw:opacity-45" : ""} ${selected && os === ANDROID ? "tw:bg-[var(--zella-primary-soft)]" : ""}`}>
       {icon ? <span className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-[10px]" style={{ background: tint ?? "var(--zella-primary-soft)" }}><Icon name={icon} size="sm" /></span> : null}
       <span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:text-[17px]">{title}</span>{sub ? <span className="tw:block tw:text-[14px] tw:leading-snug tw:text-muted-foreground">{sub}</span> : null}</span>
       {trail === "check" ? (selected ? <Icon name={os === IOS ? "check" : "radio_button_checked"} className="tw:text-[var(--zella-live)]" /> : os === ANDROID ? <Icon name="radio_button_unchecked" className="tw:text-muted-foreground" /> : null)
-        : trail === "chevron" ? <Icon name="chevron_right" className="tw:text-muted-foreground" /> : trail ?? null}
-    </div>
+        : trail === "chevron" ? <Icon name="chevron_right" className="tw:text-muted-foreground" /> : end ?? null}
+    </Tag>
   );
 }
 
-export function Toggle({ os, on }) {
+// a real switch: a button with role switch (Space and Enter toggle it)
+export function Toggle({ os, on: on0, label = "Switch" }) {
+  const [on, setOn] = useState(Boolean(on0));
+  const sw = { type: "button", role: "switch", "aria-checked": on, "aria-label": label, onClick: (e) => { e.stopPropagation(); setOn((v) => !v); } };
   return os === IOS ? (
-    <span role="switch" aria-checked={on} className={`tw:relative tw:inline-flex tw:h-[31px] tw:w-[51px] tw:shrink-0 tw:rounded-full tw:transition ${on ? "tw:bg-[var(--zella-success)]" : "tw:bg-[var(--zella-border)]"}`}>
+    <button {...sw} className={`tw:outline-none tw:focus-visible:shadow-[var(--zella-focus)] tw:relative tw:inline-flex tw:h-[31px] tw:w-[51px] tw:shrink-0 tw:rounded-full tw:transition ${on ? "tw:bg-[var(--zella-success)]" : "tw:bg-[var(--zella-border)]"}`}>
       <span className={`tw:absolute tw:top-[2px] tw:size-[27px] tw:rounded-full tw:bg-[var(--zella-card)] tw:shadow-[var(--zella-shadow-pop)] ${on ? "tw:left-[22px]" : "tw:left-[2px]"}`} />
-    </span>
+    </button>
   ) : (
-    <span role="switch" aria-checked={on} className={`tw:relative tw:inline-flex tw:h-8 tw:w-[52px] tw:shrink-0 tw:items-center tw:rounded-full tw:border-2 ${on ? "tw:border-primary tw:bg-primary" : "tw:border-[var(--zella-border-strong)] tw:bg-[var(--zella-subtle)]"}`}>
+    <button {...sw} className={`tw:outline-none tw:focus-visible:shadow-[var(--zella-focus)] tw:relative tw:inline-flex tw:h-8 tw:w-[52px] tw:shrink-0 tw:items-center tw:rounded-full tw:border-2 ${on ? "tw:border-primary tw:bg-primary" : "tw:border-[var(--zella-border-strong)] tw:bg-[var(--zella-subtle)]"}`}>
       <span className={`tw:absolute tw:grid tw:place-items-center tw:rounded-full ${on ? "tw:right-[4px] tw:size-6 tw:bg-[var(--zella-on-primary)] tw:text-primary" : "tw:left-[6px] tw:size-4 tw:bg-[var(--zella-border-strong)]"}`}>{on ? <Icon name="check" size="sm" /> : null}</span>
-    </span>
+    </button>
   );
 }
 
 // a segmented control (iOS) or Material 3 segmented buttons
-export function Segmented({ os, items, value }) {
+export function Segmented({ os, items, value: v0, label = "Choose one" }) {
+  const [value, setValue] = useState(v0);
+  // a radio group: one tab stop on the chosen item, arrow keys move and choose
+  const radio = (it, i) => ({
+    type: "button", role: "radio", "aria-checked": it === value, tabIndex: it === value ? 0 : -1,
+    onClick: () => setValue(it),
+    onKeyDown: (e) => {
+      const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      const n = (i + d + items.length) % items.length;
+      setValue(items[n]);
+      e.currentTarget.parentElement?.children[n]?.focus();
+    },
+  });
+  const focus = "tw:outline-none tw:focus-visible:shadow-[var(--zella-focus)]";
   return os === IOS ? (
-    <div role="radiogroup" className="tw:grid tw:rounded-[9px] tw:bg-[var(--zella-subtle)] tw:p-[2px]" style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
-      {items.map((it) => <span key={it} role="radio" aria-checked={it === value} className={`tw:grid tw:h-9 tw:place-items-center tw:rounded-[7px] tw:text-[15px] ${it === value ? "tw:bg-card tw:font-semibold tw:shadow-[var(--zella-shadow-sm)]" : ""}`}>{it}</span>)}
+    <div role="radiogroup" aria-label={label} className="tw:grid tw:rounded-[9px] tw:bg-[var(--zella-subtle)] tw:p-[2px]" style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
+      {items.map((it, i) => <button key={it} {...radio(it, i)} className={`${focus} tw:grid tw:h-9 tw:place-items-center tw:rounded-[7px] tw:text-[15px] ${it === value ? "tw:bg-card tw:font-semibold tw:shadow-[var(--zella-shadow-sm)]" : ""}`}>{it}</button>)}
     </div>
   ) : (
-    <div role="radiogroup" className="tw:grid tw:overflow-hidden tw:rounded-full tw:border tw:border-[var(--zella-border-strong)]" style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
-      {items.map((it, i) => <span key={it} role="radio" aria-checked={it === value} className={`tw:flex tw:h-12 tw:items-center tw:justify-center tw:gap-1 tw:text-[14px] tw:font-medium ${i ? "tw:border-l tw:border-[var(--zella-border-strong)]" : ""} ${it === value ? "tw:bg-[var(--zella-primary-soft)]" : ""}`}>{it === value ? <Icon name="check" size="sm" /> : null}{it}</span>)}
+    <div role="radiogroup" aria-label={label} className="tw:grid tw:overflow-hidden tw:rounded-full tw:border tw:border-[var(--zella-border-strong)]" style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
+      {items.map((it, i) => <button key={it} {...radio(it, i)} className={`${focus} tw:flex tw:h-12 tw:items-center tw:justify-center tw:gap-1 tw:text-[14px] tw:font-medium ${i ? "tw:border-l tw:border-[var(--zella-border-strong)]" : ""} ${it === value ? "tw:bg-[var(--zella-primary-soft)]" : ""}`}>{it === value ? <Icon name="check" size="sm" /> : null}{it}</button>)}
     </div>
   );
 }
