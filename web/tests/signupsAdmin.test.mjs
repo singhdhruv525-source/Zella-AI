@@ -204,3 +204,21 @@ test("the applicant: approved says Ava is getting ready; declined gives the reas
   assert.match(refundStatusWords({ state: "sending", amount_minor: 88600 }), /full refund of \$886 has started, the setup fee included/);
   assert.match(refundStatusWords({ state: "processed", amount_minor: 88600 }), /is done/);
 });
+
+test("D-340: the card hold and automatic approval, in words for the reviewer", async () => {
+  const m = await import("../src/admin/signups/signups.js");
+  assert.deepEqual(m.holdBadge({ state: "held", hours_left: 30 }), { tone: "warning", label: "Hold ends in 30 hours" });
+  assert.deepEqual(m.holdBadge({ state: "ending", hours_left: 5 }), { tone: "danger", label: "Hold ends in 5 hours" });
+  assert.deepEqual(m.holdBadge({ state: "held", hours_left: 100 }), { tone: "info", label: "Hold ends in 4 days" });
+  assert.deepEqual(m.holdBadge({ state: "captured" }), { tone: "success", label: "Charged" });
+  assert.equal(m.holdBadge(null), null);
+  assert.equal(m.holdLine({ state: "held", amount_minor: 124800 }), "$1,248 held on the card, not charged. It's charged when you approve and released if you decline.");
+  assert.equal(m.holdLine({ state: "released", released_reason: "decline" }), "Released because the signup was declined. Nothing was charged.");
+  assert.equal(m.AUTO_BADGE.label, "Approved automatically");
+  assert.match(m.signupRefusal({ message: "HOLD_RELEASED" }), /pays again/);
+  const review = readFileSync(new URL("../src/admin/signups/SignupReview.jsx", import.meta.url), "utf8");
+  assert.match(review, /Why this waits for a person/);
+  assert.match(review, /Fraud check by Stripe, the payment service/);
+  assert.match(review, /Free email address\. A note only; it doesn't block approval\./);
+  assert.match(review, /Declining releases the hold\./);
+});

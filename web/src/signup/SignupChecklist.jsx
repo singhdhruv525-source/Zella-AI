@@ -26,6 +26,7 @@ import { checklistStatus, requestTestCall, reserveNumber, saveNotifications, sub
 import { CHANGE_WORDS, FORWARD_WHEN, changesList, NOTIFY_DEFAULT, NOTIFY_EVENTS, REVIEW_MINUTES, areaCodeFrom, askedAreas, checklistDone, checklistRows, notificationProblem,
   phoneChanged, phoneDigits, signupError, validAreaCode, validPhone } from "./signupModel";
 import { SignupFrame, SignupMessage, TAP } from "./SignupFrame";
+import { TeachCardsPanel } from "./SignupTeach";
 
 const BADGE = { required: <StatusBadge tone="neutral">Required</StatusBadge>, recommended: <StatusBadge tone="info">Recommended</StatusBadge> };
 const DOT = { done: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]", review: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]",
@@ -343,7 +344,7 @@ export function SignupChecklist({ status, refresh, go, session }) {
   if (view === "phone") return <SignupPhone item={items.phone} businessPhone={businessPhone} searchOpen={data.number_search_open === true} onBack={() => setView("list")} onSaved={take} />;
   if (view === "notifications") return <SignupNotifications item={items.notifications} email={session?.user?.email} onBack={() => setView("list")} onSaved={take} />;
 
-  const rows = checklistRows(items);
+  const rows = checklistRows(items);   // the viewer's own time zone for the hold's date
   const done = checklistDone(rows);
   const ready = items.ready === true;
   const changes = data.application?.status === "changes_requested";
@@ -352,6 +353,8 @@ export function SignupChecklist({ status, refresh, go, session }) {
     setSaved(null);
     last.current = key === "call" ? "test_call" : key;
     if (key === "phone" || key === "notifications") { setView(key); return; }
+    // D-340: the seven Teach Ava cards open under the list
+    if (key === "teach") { setOpen(open === "teach" ? "" : "teach"); if (open !== "teach") focusPanel("teach-panel-title"); return; }
     const opening = open !== key;
     setOpen(opening ? key : "");
     if (opening) focusPanel(`ck-${key === "id" ? "id" : "call"}`);
@@ -370,7 +373,7 @@ export function SignupChecklist({ status, refresh, go, session }) {
   return (
     <SignupFrame step="setup" title="Almost there" lead="A few quick things before we go live. Your answers save as you go." saved={saved}
       next={changes ? "Send back for review" : "Submit for approval"} onNext={submit} busy={busy} error={error}
-      hint={ready ? undefined : "Opens when your ID, phone and notifications are done."}>
+      hint={ready ? undefined : "Opens when your ID, phone, notifications and Teach Ava are done."}>
       <div className="tw:grid tw:gap-4">
         {changes ? <ChangesAsked changes={data.changes} message={changesList(data.application).message} go={go} onFix={act} /> : null}
         <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span id="ck-progress" tabIndex={-1} className="tw:text-sm tw:text-muted-foreground tw:outline-none">{done} of {rows.length} done</span>{ready ? <StatusBadge tone="success">Ready to submit</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</div>
@@ -380,23 +383,24 @@ export function SignupChecklist({ status, refresh, go, session }) {
             <li key={key} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:flex-wrap tw:items-center tw:gap-3 tw:px-4 tw:py-3">
               <span className={`tw:grid tw:size-8 tw:shrink-0 tw:place-items-center tw:rounded-full ${DOT[s]}`}><Icon name={s === "done" ? "check" : icon} size="sm" /></span>
               <span className="tw:min-w-0 tw:flex-1"><span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-medium">{t}{s !== "done" && s !== "review" && badge ? BADGE[badge] : null}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
-              {key === "payment" ? <StatusBadge tone="success">Done</StatusBadge>
+              {key === "payment" ? <StatusBadge tone={items.hold?.state === "ending" ? "warning" : "success"}>{items.hold && items.hold.state !== "paid" ? "Held" : "Done"}</StatusBadge>
                 : s === "review" && key === "id" && asked.includes("id") ? <Button id="ck-toggle-id" className={TAP} onClick={() => act("id")} aria-expanded={open === "id"}>Send a new photo</Button>
                 : s === "review" ? <StatusBadge tone="info">Being checked</StatusBadge>
                 : s === "now" ? <StatusBadge tone="info">Requested</StatusBadge>
                 : s === "done" && key === "id" ? <StatusBadge tone="success">Done</StatusBadge>
-                : <Button id={`ck-toggle-${key}`} className={TAP} variant={s === "action" ? "default" : "outline"} aria-expanded={key === "id" || key === "test_call" ? open === (key === "id" ? "id" : "call") : undefined} onClick={() => act(key === "test_call" ? "call" : key)}>{label}</Button>}
+                : <Button id={`ck-toggle-${key}`} className={TAP} variant={s === "action" ? "default" : "outline"} aria-expanded={key === "id" || key === "test_call" || key === "teach" ? open === (key === "id" ? "id" : key === "teach" ? "teach" : "call") : undefined} onClick={() => act(key === "test_call" ? "call" : key)}>{label}</Button>}
             </li>
           ))}
         </ol>
         <p className="tw:text-sm tw:text-muted-foreground">{ready ? `Zella Voice usually reviews a business in about ${REVIEW_MINUTES} minutes.` : "The test call is recommended, not required."}</p>
         {open === "id" ? <IdPanel businessId={data.application?.business_id} needsNew={items.id?.state === "needs_new" || asked.includes("id")} onSaved={take} /> : null}
         {open === "call" ? <TestCallPanel open={data.test_calls_open === true} item={items.test_call} onSaved={take} /> : null}
+        {open === "teach" ? <TeachCardsPanel status={status} onSaved={() => setAttempt((n) => n + 1)} locked={busy} /> : null}
         {/* D-339: until approval the answers before payment can still change; the plan is paid and locked. While changes
             are asked (D-338) only the steps asked reopen, and the list above links to them */}
         {changes ? null : <section aria-labelledby="ck-answers" className="tw:grid tw:gap-2 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4">
           <h2 id="ck-answers" className="tw:font-semibold">Your answers</h2>
-          <p className="tw:text-sm tw:text-muted-foreground">You can still change these until Zella Voice approves your business. Your plan is paid; change it from Billing once you're live.</p>
+          <p className="tw:text-sm tw:text-muted-foreground">You can still change these until Zella Voice approves your business. Your plan is set; change it from Billing once you're live.</p>
           <div className="tw:flex tw:flex-wrap tw:gap-2">
             <Button variant="outline" className={TAP} onClick={() => go("business")}><Icon name="storefront" size="sm" />Business</Button>
             <Button variant="outline" className={TAP} onClick={() => go("teach")}><Icon name="school" size="sm" />Teach Ava</Button>

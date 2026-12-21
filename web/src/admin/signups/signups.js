@@ -87,7 +87,7 @@ export const PROVISION_STEPS = Object.freeze({
   number_link: ["link", "Link the number to the receptionist", "So calls to the number reach Ava"],
   texting: ["sms", "Texting profile and registration", "Telnyx: the business's own texting profile, registration started"],
   automations: ["bolt", "Turn on the automations for the plan", "n8n, the automation workers"],
-  payment: ["payments", "Confirm the subscription and automatic payment", "Stripe, the payment service"],
+  payment: ["payments", "Charge the card hold, then start the subscription", "Stripe, the payment service: the capture, then the subscription with its first renewal one period later"],
   welcome_email: ["mail", "Welcome email", "Resend, the email service"],
   go_live_checks: ["fact_check", "Go live checks and test calls", "Test calls on the real line"],
   two_step_offer: ["shield_lock", "Owner offered two step sign in (optional)", "Offered before the owner first opens the CRM. Never holds up going live"],
@@ -104,6 +104,35 @@ export function jobRows(job) {
     return { key: s?.key, icon, title, detail, state: s?.state ?? "waiting", error: s?.error ?? null };
   });
 }
+
+// D-340: the card hold, in words for the reviewer (the server's hold: state, deadline, fraud check, the card's country)
+export function holdBadge(hold) {
+  if (!hold) return null;
+  if (hold.state === "captured") return { tone: "success", label: "Charged" };
+  if (hold.state === "released") return { tone: "neutral", label: "Hold released" };
+  if (typeof hold.hours_left === "number") {
+    const h = hold.hours_left;
+    return { tone: h < 24 ? "danger" : h < 48 ? "warning" : "info", label: h < 1 ? "Hold ends within the hour" : `Hold ends in ${h < 48 ? `${h} hours` : `${Math.floor(h / 24)} days`}` };
+  }
+  return { tone: "info", label: "Card held" };
+}
+const RELEASE_WORDS = {
+  decline: "Released because the signup was declined. Nothing was charged.",
+  review_timeout: "Released: nobody decided in time. The business can pay again.",
+  no_agreement: "Released at once: no agreement was recorded.",
+  duplicate: "Released: a second hold on the same signup.",
+  hold_lapsed: "The hold ended before it could be charged. The business was asked to pay again.",
+  stripe_expired: "Stripe, the payment service, ended the hold. Nothing was charged.",
+};
+export function holdLine(hold) {
+  if (!hold) return "";
+  const amount = money(hold.amount_minor);
+  if (hold.state === "captured") return `${amount} charged at approval.`;
+  if (hold.state === "released") return RELEASE_WORDS[hold.released_reason] ?? "Released. Nothing was charged.";
+  return `${amount} held on the card, not charged. It's charged when you approve and released if you decline.`;
+}
+export const AUTO_BADGE = Object.freeze({ tone: "info", label: "Approved automatically" });
+export const ID_CHECK_BADGE = Object.freeze({ tone: "warning", label: "ID to check" });
 
 // the refund of a declined signup, in words
 export function refundWords(r) {
@@ -131,6 +160,7 @@ const REFUSAL = {
   NOTE_TOO_LONG: "Keep the note under 500 characters. Nothing was changed.",
   CHANGES_REQUIRED: "Tick at least one thing to fix. Nothing was changed.",
   ALREADY_DECIDED: "Someone already decided this signup. Nothing was changed. The page shows their decision.",
+  HOLD_RELEASED: "The card hold has ended, so this signup can't be approved until the business pays again. Nothing was changed.",
   WAITING_FOR_CHANGES: "This signup is waiting for the business to make the changes asked. You can approve it once they send it back.",
   NOT_SUBMITTED: "This signup isn't sent for review yet. Nothing was changed.",
   NOT_FOUND: "This signup no longer exists. Nothing was changed.",
@@ -165,6 +195,6 @@ export const EMPTY_WORDS = {
   waiting: ["Nobody is waiting", "New signups appear here the moment a business submits. The owners get an alert at once."],
   changes: ["No changes asked", "Signups you asked to change appear here until the business sends them back."],
   approved: ["None approved yet", "Approved signups appear here with their setup progress."],
-  declined: ["None declined", "Declined signups appear here with their refund."],
+  declined: ["None declined", "Declined signups appear here; their card hold is released."],
   all: ["No signups yet", "Businesses that sign themselves up and pay appear here."],
 };

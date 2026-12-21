@@ -74,7 +74,10 @@ const WORDS = {
   NOT_SIGNED_IN: "Your sign in ended. Sign in again to carry on.",
   RATE_LIMITED: "Too many tries in a short time. Wait a minute and try again.",
   NO_APPLICATION: "We couldn't find your signup. Start again from the first step.",
-  STEP_CLOSED: "Your plan is paid. You can change it from Billing once you're live.",
+  STEP_CLOSED: "Your plan is set. You can change it from Billing once you're live.",
+  HOLD_ACTIVE: "The earlier hold on your card is still being released. Try again in a minute. You weren't charged.",
+  HOLD_RELEASED: "The hold on this card ended. The owner needs to pay again before it can be approved.",
+  TOP_QUESTIONS_REQUIRED: "Add one to three questions callers ask, each with its answer.",
   UNDER_REVIEW: "We're reviewing your business, so nothing can change right now. If we need anything, we'll show it here.",
   STEP_NOT_READY: "Finish the earlier steps first.",
   ADMIN_ACCOUNT: "This is a Zella Voice admin account. Sign up your business with a different email.",
@@ -201,6 +204,12 @@ export const TEACH = [
   { key: "never_say", icon: "block", title: "Things Ava never says", description: "Whatever the caller asks.", add: "Add a rule", later: true,
     fields: [["rule", "For example: Never promise a same day visit"]], empty: "No rules yet." },
 ];
+// D-340: the quick Teach Ava step before payment: the top questions callers ask (one to three, each with its answer).
+// The seven parts above move to the setup checklist.
+export const TOP_QUESTIONS = { key: "top_questions", icon: "quiz", title: "The top questions callers ask", description: "And what Ava says back. One to three is plenty for now.",
+  add: "Add a question", fields: [["question", "Question, for example Do you fix water heaters?"], ["answer", "Ava's answer, for example Yes, same day"]],
+  empty: "No questions yet. Add the one you hear most.", required: true, max: 3, both: true };
+export const quickDone = (teach = {}) => Boolean(teach?.top_questions?.confirmed);
 export const emptyContent = (section) => ({ items: [], ...(section.text ? { [section.text[0]]: "" } : {}) });
 export function cleanContent(section, content) {
   const items = (Array.isArray(content?.items) ? content.items : [])
@@ -219,7 +228,8 @@ export function teachSummary(section, content) {
   const c = cleanContent(section, content);
   const n = c.items.length;
   const word = { services: ["service", "services"], hours: ["line of hours", "lines of hours"], service_area: ["area", "areas"],
-    questions: ["answer", "answers"], emergencies: ["kind", "kinds"], transfers: ["person", "people"], never_say: ["rule", "rules"] }[section.key];
+    questions: ["answer", "answers"], emergencies: ["kind", "kinds"], transfers: ["person", "people"], never_say: ["rule", "rules"],
+    top_questions: ["question", "questions"] }[section.key];
   const base = n ? `${n} ${n === 1 ? word[0] : word[1]}` : "None yet";
   return section.text && c[section.text[0]] ? `${base}. ${c[section.text[0]]}` : base;
 }
@@ -269,7 +279,8 @@ export const languageValue = (list) => (Array.isArray(list) && list.includes("en
 // The Payment step (§10.21 step 8): the approved words (D-329, the same text the server rebuilds) and the refund
 // promise (D-323). The words carry no figures: the amounts are on the same page, from the server.
 export const AUTOPAY_WORDS = "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge my saved card for my plan on each renewal date, until I turn automatic payment off or cancel.";
-export const REFUND_PROMISE = "No free trial. If Zella Voice can't approve your business, you get everything back, setup fee included.";
+// D-340: a card hold, charged only at approval (the same words as zella_signup_refund_promise in sql/zella_signup_hold.sql)
+export const REFUND_PROMISE = "No free trial. We hold this amount on your card and charge it only when Zella Voice approves your business. If we can't approve it, we release the hold and you aren't charged.";
 // the summary from the server's quote (zella_signup_checkout_quote): never from the browser's own sums
 export function quoteLines(quote, planName) {
   if (!quote || !Number.isFinite(Number(quote.total_minor))) return null;
@@ -278,10 +289,30 @@ export function quoteLines(quote, planName) {
   for (const a of Array.isArray(quote.addons) ? quote.addons : []) lines.push([a.name ?? a.code, `+${money(a.amount_minor)}/${yearly ? "yr" : "mo"}`]);
   return { lines, total: money(quote.total_minor), renewal: `${money(quote.renewal_minor)}/${yearly ? "yr" : "mo"}` };
 }
-// what billing-api's signup_checkout_return says, as the page's state (paid only when the server says paid)
+// what billing-api's signup_checkout_return says, as the page's state (held or paid only when the server says so):
+// "authorized" is the card hold (D-340: held, not charged); "held" is a payment that needs Zella Voice's check;
+// "released" a hold that ended (pay again)
 export function paymentState(signup) {
   const p = signup?.payment;
-  return p === "paid" ? "paid" : p === "needs_review" ? "held" : p === "processing" ? "checking" : p === "open" || p === "preparing" ? "open" : "not_started";
+  return p === "paid" ? "paid" : p === "held" ? "authorized" : p === "released" ? "released" : p === "needs_review" ? "held"
+    : p === "processing" ? "checking" : p === "open" || p === "preparing" ? "open" : "not_started";
+}
+// money from minor units, as the page writes it: $1,248 or $1,248.50
+export const dollars = (minor) => (typeof minor === "number" && Number.isFinite(minor)
+  ? `$${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 })}` : "");
+// the hold in words, for the payment page, the checklist and the Waiting screen (US dates, the viewer's zone)
+export function holdWords(hold, timeZone, now = new Date()) {
+  if (!hold) return null;
+  const by = hold.deadline ? new Date(hold.deadline).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone }) : null;
+  const amount = dollars(hold.amount_minor);
+  if (hold.state === "released" || hold.released_reason) {
+    return hold.approved || hold.released_reason === "hold_lapsed"
+      ? "Zella Voice approved your business, but the hold on your card ended before we could charge it. You weren't charged. Pay again and we charge it right away."
+      : "We couldn't review your business in time, so we released the hold on your card. You weren't charged. You can pay again to continue.";
+  }
+  if (hold.state === "captured") return `${amount ? `${amount} charged` : "Charged"} now that Zella Voice approved your business.`;
+  const ending = hold.deadline && new Date(hold.deadline).getTime() - now.getTime() < 48 * 3600 * 1000;
+  return `${amount ? `${amount} held` : "Held"} on your card, not charged.${by ? ` Finish and send your checklist by ${by}${ending ? ", soon" : ""}.` : ""} It's charged only when Zella Voice approves your business.`;
 }
 
 // Teach Ava's saves, one line per section (CodeAnt on #919): a section's saves run one after the other in the order they
@@ -310,14 +341,19 @@ export function saveQueue() {
 /* ---------------- Step 9: the setup checklist and the Waiting screen (sql/zella_signup_checklist.sql) ---------------- */
 
 // the application states that open the checklist (paid; all required done; Zella Voice asked for changes)
-export const CHECKLIST_STATES = ["paid", "checklist_done", "changes_requested"];
+export const CHECKLIST_STATES = ["paid", "held", "checklist_done", "changes_requested"];
 export const REVIEW_MINUTES = 10;   // owner, 21 Dec 2026: "This usually takes about 10 minutes"
 export const TEST_CALL_SECONDS = 120;
 
 // the server's items as the five rows of the approved mock-up: [key, title, line, state, action, icon, badge]
 // state: done, action (the next thing to do), todo, review (sent, being checked), now (a test call requested)
-export function checklistRows(items = {}) {
+export function checklistRows(items = {}, timeZone) {
   const id = items.id ?? {}, phone = items.phone ?? {}, note = items.notifications ?? {}, call = items.test_call ?? {};
+  // D-340: the hold and the seven Teach Ava cards (a server before the hold sends neither: payment received, no cards row)
+  const hold = items.hold ?? { state: "paid" }, teach = items.teach ?? {};
+  const holdLine = holdWords(hold, timeZone) ?? "";
+  const teachLine = teach.state === "done" ? "Ava knows all 7 things. You can still change them."
+    : `Ava knows ${teach.confirmed ?? 0} of ${teach.total ?? 7} things. Confirm each part with That's right.`;
   const idState = id.state === "done" ? "done" : id.state === "in_review" ? "review" : "action";
   const idLine = id.state === "done" ? "Checked. Thank you."
     : id.state === "in_review" ? "Sent. Zella Voice checks it by hand."
@@ -331,7 +367,10 @@ export function checklistRows(items = {}) {
   const callLine = call.state === "requested" ? "Requested. Call Ava from your phone once the test line opens, up to 2 minutes." : "Call Ava from your phone, one call of up to 2 minutes.";
   const firstOpen = (s) => s !== "done" && s !== "review";
   const rows = [
-    ["payment", "Payment received", "Your payment went through. You'll see the receipt in Billing.", "done", null, "payments", null],
+    // D-340: the card hold, not a payment; it must still be valid to submit
+    hold.state === "paid" ? ["payment", "Payment received", "Your payment went through. You'll see the receipt in Billing.", "done", null, "payments", null]
+      : ["payment", "Card held, not charged", holdLine, hold.state === "released" ? "action" : "done", hold.state === "released" ? "Pay again" : null, "credit_card", null],
+    ...(items.teach ? [["teach", "Teach Ava the rest", teachLine, teach.state === "done" ? "done" : "todo", teach.state === "done" ? "Change" : "Teach Ava", "school", "required"]] : []),
     ["id", "Verify your identity", idLine, idState, id.state === "needs_new" ? "Add a new photo" : "Add photo", "badge", "required"],
     ["phone", "Set up your phone", phoneLine, phone.state === "done" ? "done" : "todo", phone.state === "done" ? "Change" : "Set up", "call_split", "required"],
     ["notifications", "Notifications", noteLine, note.state === "done" ? "done" : "todo", note.state === "done" ? "Change" : "Choose", "notifications", "required"],
@@ -402,6 +441,7 @@ export function waitingState(s) {
   const st = s?.application?.status ?? null;
   if (st === "submitted") return "waiting";
   if (st === "changes_requested") return "changes";
+  if (st === "hold_released") return "released";
   if (st && CHECKLIST_STATES.includes(st)) return "checklist";
   const d = s?.decided?.status;
   if (d === "approved" || d === "live") return "approved";

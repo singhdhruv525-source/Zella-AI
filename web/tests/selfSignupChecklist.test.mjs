@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { publicRoute } from "../src/publicRoute.js";
 import { CHECKLIST_STATES, FORWARD_WHEN, NOTIFY_DEFAULT, NOTIFY_EVENTS, REVIEW_MINUTES, WAITING_PATH, areaCodeFrom, checklistDone, checklistRows,
   decidePage, notificationProblem, notificationSummary, pathOf, phoneDigits, signupError, stepFromPath, usTime, validAreaCode, validPhone,
-  waitingState } from "../src/signup/signupModel.js";
+  waitingState, holdWords } from "../src/signup/signupModel.js";
 import { CARRIERS } from "../src/wizard/forwardingCodes.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
@@ -169,7 +169,7 @@ test("honest states: number search and test calls say they open soon; nothing fa
   // the saved number never comes back: only the last four, and the field starts empty
   assert.match(checklist, /useState\(item\?\.choice === "keep" \? "" : businessPhone/);
   assert.match(checklist, /Submit for approval/);
-  assert.match(checklist, /Opens when your ID, phone and notifications are done\./);
+  assert.match(checklist, /Opens when your ID, phone, notifications and Teach Ava are done\./);
 });
 
 test("screen text: no dashes, Zella Voice in full, 44px targets on buttons", () => {
@@ -180,4 +180,23 @@ test("screen text: no dashes, Zella Voice in full, 44px targets on buttons", () 
     assert.doesNotMatch(words, /\bZella\b(?! Voice)/, `${name}: Zella Voice in full`);
   }
   for (const m of checklist.matchAll(/<Button [^>]*>/g)) assert.match(m[0], /TAP/, m[0]);
+});
+
+test("D-340: the card hold and the seven Teach Ava cards on the checklist", () => {
+  const now = new Date("2026-12-21T15:00:00Z");
+  const items = { ...TODO, hold: { state: "held", deadline: "2026-12-27T15:00:00Z", amount_minor: 124800 }, teach: { state: "todo", confirmed: 3, total: 7 } };
+  const rows = checklistRows(items, "America/Chicago");
+  assert.deepEqual(rows.map((r) => r[0]), ["payment", "teach", "id", "phone", "notifications", "test_call"]);
+  assert.equal(rows[0][1], "Card held, not charged");
+  assert.match(rows[0][2], /^\$1,248 held on your card, not charged\. Finish and send your checklist by Sunday, Dec 27\. It's charged only when Zella Voice approves your business\.$/);
+  assert.equal(rows[1][2], "Ava knows 3 of 7 things. Confirm each part with That's right.");
+  assert.equal(rows[1][6], "required");
+  assert.equal(rows[1][3], "action", "the cards are the first open required row");
+  const done = checklistRows({ ...items, teach: { state: "done", confirmed: 7, total: 7 } }, "America/Chicago");
+  assert.equal(done[1][3], "done");
+  assert.match(holdWords({ state: "ending", deadline: "2026-12-22T15:00:00Z", amount_minor: 1000 }, "America/Chicago", now), /, soon\./);
+  assert.match(holdWords({ state: "released", released_reason: "review_timeout" }), /We couldn't review your business in time, so we released the hold on your card\. You weren't charged\./);
+  assert.match(holdWords({ state: "released", released_reason: "hold_lapsed", approved: true }), /Pay again and we charge it right away\./);
+  assert.equal(waitingState({ application: { status: "hold_released" } }), "released");
+  assert.ok(CHECKLIST_STATES.includes("held"));
 });
