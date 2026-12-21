@@ -22,6 +22,11 @@
 #             sql/baseline plus its own MIGRATIONS list, so some tests fail on production itself: those are listed
 #             (NOTE); a test fails the rehearsal when it passes on the base and fails after the pending files; a run that
 #             exits without a PASS line ran no test and is no result, a failure of its own
+#   settings  production's configuration rows that the migrations alone don't give (set in the admin: the voice
+#             settings) are set in the base before anything is applied (tests/release_rehearsal/production_settings.sql;
+#             printed as SEED; a value a later migration changed is left as it is, printed as NOTE), so a file that
+#             guards on production's exact configuration (sql/zella_cartesia_only_voices.sql) meets it here as in
+#             production
 #   owner admin  the copy has no data, so before the rollbacks one fake owner admin (rehearsal-owner@example.com, role
 #             zella_owner; SEC-4) is added to this run's own database only, for a rollback that refuses without one on
 #             purpose (sql/zella_partner_equal_owner.sql's); printed as SEED every run. Where sql/zella_rollback_approvals.sql
@@ -261,6 +266,18 @@ if [ "$BASE" = production ]; then
   if zella_collation_matches "$COLL" "$have"; then pass "base: collation $COLL"; else fail "base: the collation is '$have', not $COLL"; result; exit 1; fi
   if [ "$mine" = "$(grep -v '^#' "$REPO/sql/live/production.fingerprint")" ]; then pass "base: production's structure (fingerprint matches sql/live/production.fingerprint)"
   else fail "base: the build's fingerprint differs from production's (run tests/lib/live_check.sh)"; result; exit 1; fi
+  # production's configuration rows that no migration creates (set in the admin), so a pending file that guards on
+  # production's exact configuration meets it here too (tests/release_rehearsal/production_settings.sql; configuration
+  # only, never customer data; a key the build already has is left as it is). Before any snapshot; printed as SEED
+  seeded=$("${P[@]}" -d "$WORK" -f "$HERE/production_settings.sql" 2>&1)
+  kept=$(echo "$seeded" | grep -o 'ZRR_SETTINGS kept [a-z_]*' | sed 's/ZRR_SETTINGS kept //' | tr '\n' ' ')
+  [ -z "$kept" ] || echo "NOTE production's configuration: left as a migration set it (not production's value of 21 Dec 2026): $kept"
+  case "$seeded" in
+    *"ZRR_SETTINGS set"*) echo "SEED production's configuration rows: $(echo "$seeded" | grep -o 'ZRR_SETTINGS set [0-9]*' | sed 's/ZRR_SETTINGS set //') of voice_tts_provider, voice_tts_model, voice_tts_voice_id, voice_cartesia_model, voice_tts_choices set to production's values in this run's own copy $WORK (tests/release_rehearsal/production_settings.sql; configuration only)" ;;
+    *"ZRR_SETTINGS has"*) echo "SEED not needed: this run's copy already has production's configuration rows" ;;
+    *"ZRR_SETTINGS none"*) echo "SEED not needed: this run's copy has no platform_settings table" ;;
+    *) fail "base: production's configuration rows could not be set in $WORK: $(echo "$seeded" | grep -m1 -E 'ERROR|ZRR_SETTINGS')"; result; exit 1 ;;
+  esac
 else
   echo "NOTE ZRR_BASE=empty: the base is an empty database, not production (this script's own tests only)"
   "${P[@]}" -d postgres -c "create database \"$WORK\"" > /dev/null || { fail "base: cannot create $WORK"; result; exit 1; }
