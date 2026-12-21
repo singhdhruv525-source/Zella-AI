@@ -92,23 +92,30 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
             {tabs.map((t, i) => {
               const on = t.slug === current;
               return (
-                <button key={t.slug} ref={(el) => { refs.current[i] = el; }} type="button" role="tab" id={`bd-tab-${t.slug}`}
+                <Fragment key={t.slug}>
+                {/* a thin line between the groups (Run it, Set up, Money); decoration only */}
+                {t.divider && <span aria-hidden="true" className="tw:my-3 tw:w-px tw:shrink-0 tw:self-stretch tw:bg-border" />}
+                <button ref={(el) => { refs.current[i] = el; }} type="button" role="tab" id={`bd-tab-${t.slug}`}
                   aria-selected={on} aria-controls={`bd-panel-${t.slug}`} aria-label={t.name} tabIndex={on ? 0 : -1}
                   onClick={() => onSelect(t.slug)}
                   onKeyDown={(event) => {
                     const next = tabKeyTarget(event.key, i, tabs.length, "horizontal");
                     if (next === null) return;
                     event.preventDefault();
-                    onSelect(tabs[next].slug);
-                    refs.current[next]?.focus();
+                    // focus moves only when the tab changed: a person who chose to stay keeps it here (CodeAnt on #899)
+                    if (onSelect(tabs[next].slug) !== false) refs.current[next]?.focus();
                   }}
                   className={cn(
                     "tw:-mb-px tw:inline-flex tw:h-12 tw:items-center tw:gap-1.5 tw:border-b-2 tw:px-3 tw:text-sm tw:whitespace-nowrap tw:outline-none tw:focus-visible:rounded-[var(--zella-radius-control)] tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:ring-inset",
                     on ? "tw:border-foreground tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground tw:hover:text-foreground",
                   )}>
                   {t.label}
+                  {/* the count as a plain small number after the label, as the owner-approved mock-up; its words are in the
+                      tab's name */}
+                  {t.count !== undefined && <span aria-hidden="true" className="tw:text-xs tw:font-normal tw:tabular-nums tw:text-muted-foreground">{t.count}</span>}
                   {t.dot && <span className={cn("tw:size-1.5 tw:shrink-0 tw:rounded-full", DOT[t.dot])} aria-hidden="true" />}
                 </button>
+                </Fragment>
               );
             })}
           </div>

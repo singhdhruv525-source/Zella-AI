@@ -1,4 +1,0 @@
-# D-277 item 6 (owner, 9 Dec 2026): replaces the applied zella_auto_reload_cap_max's three functions (3ef46658,
-# 0838d760, aa86e2cf); no pending file changes them. It adds a column to auto_reload_cap_overrides with no column grant
-# and keeps the table's grants (zella_service_role_default_grants, applied). Either order works with zella_pricing_v12.
-sql: sql/zella_spend_cap_owner.sql

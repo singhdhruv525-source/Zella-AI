@@ -9,6 +9,7 @@ import { displayIdentity, industryIcon } from "./admin/spaces/identity.js";
 import { checksOf } from "./business/journey.js";
 import { billingHint, sectionHints } from "./business/sections.js";
 import { headerView, tabRow } from "./business/header.js";
+import { tabCounts } from "./business/sectionKit.js";
 import BusinessHeader from "./business/BusinessHeader.jsx";
 import { formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError, rpc, useLoad } from "./admin/adminOps";
@@ -23,7 +24,6 @@ import AutomationsTab from "./business/AutomationsTab";
 import CallsTab from "./business/CallsTab";
 import ActivityTab from "./business/ActivityTab";
 import BillingTab from "./business/BillingTab";
-import SupportTab from "./business/SupportTab";
 import LocationsTab from "./business/LocationsTab";
 import LocationClose from "./business/LocationClose";
 import { useLocations } from "./business/locationsApi";
@@ -32,9 +32,10 @@ import "./business/businessDetail.css";
 import { CloseButton, Popup, Saving } from "./ui/Popup";
 import { Alert, BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
 import { inviteEmailsLive as switchOf, ownerResendBody, ownerResendNext } from "./copy/inviteOutcome";
+import { confirmLeave } from "./router";
 
 const TAB_COMPONENTS = {
-  overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
+  overview: OverviewTab, billing: BillingTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
   phone: PhoneTab, automations: AutomationsTab, calls: CallsTab, activity: ActivityTab, locations: LocationsTab,
 };
 
@@ -73,7 +74,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const [error, setError] = useState("");
   const [ownTab, setOwnTab] = useState(DEFAULT_TAB);
   const tab = routeTab ?? ownTab;
-  const setTab = onTab ?? setOwnTab;
+  // with an address a tab change is a navigate(), which asks first while an editor has unsaved changes (router.js);
+  // without one it asks here the same way. False when the person stays, so the tab row keeps focus where it was.
+  const setTab = onTab ?? ((slug) => { if (!confirmLeave()) return false; setOwnTab(slug); return true; });
   const [pending, setPending] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -250,8 +253,10 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   // open on Locations while it is not known whether it applies (loading, or a first read that failed: shown with Try
   // again); only a read that answers removes it
   const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && ["loading", "error"].includes(locs.status));
-  const tabs = DETAIL_TABS.filter((t) => (t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true))
-    && (t.slug !== "locations" || locationsShown));
+  const activityAllowed = can("audit.view") && data.activityAllowed === true;
+  // Activity and support always shows: its support tickets are for every admin who can open the business, its changes
+  // and support access only with audit.view (owner, 20 Dec 2026)
+  const tabs = DETAIL_TABS.filter((t) => t.slug !== "locations" || locationsShown);
   // what each section is missing (shown beside its tab)
   const hints = sectionHints(data);
   const locHint = railHint(locs.allowance, locs.list?.items);
@@ -265,8 +270,9 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   // facts and Edit setup (business/header.js)
   const checks = checksOf(data);
   const view = headerView(data, { canManage, canLifecycle });
-  // the section tabs in one row; a hint is in the tab's name ("People, No owner") and shows as a dot
-  const tabItems = tabRow(tabs, hints, { locations: locHint?.tone, billing: billHint?.tone });
+  // the section tabs in one row; a hint is in the tab's name ("People, No owner") and shows as a dot; a count (calls,
+  // members, open tickets) only where business_detail sent one (sectionKit.js tabCounts), never from an extra read
+  const tabItems = tabRow(tabs, hints, { locations: locHint?.tone, billing: billHint?.tone }, tabCounts(data));
   // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
   // step: the wizard step to open (wizardProgress.js), or none for where setup resumes
   const openSetup = (id = b.id, step = null) => {
@@ -297,7 +303,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     locNotice, setLocNotice, inviteEmailsLive, switchOwner: switchRead.data?.approver === true,
     emailsOffOpen, setEmailsOffOpen, checks, phase: view.phase,
     // Latest activity on the Overview shows exactly when the Activity tab does (BIZ-04)
-    activityShown: tabs.some((t) => t.slug === "activity"),
+    activityShown: activityAllowed,
   };
   const refresh = () => { load(); locs.reload(); billRead.reload(); switchRead.reload?.(); };
   // the header's "more" menu: Refresh, then the Manage items (businesses.lifecycle), each through its confirm dialog

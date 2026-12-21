@@ -1,3 +1,5 @@
+import PaymentStopPreview from "./PaymentStopPreview.jsx";
+import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 // Development only (/dev/mockups/<page>): mock-ups of the admin pages for the owner to approve before they are built,
 // made from the real building blocks with example data. Never in a production bundle (App.jsx, import.meta.env.DEV).
 //   /dev/mockups/menu-today      the admin menu as approved on 29 Nov
@@ -6,12 +8,18 @@
 //   /dev/mockups/overview-kit    Overview built from the owner's shadcn UI Kit CRM dashboard
 //   /dev/mockups/businesses      Businesses: every business, with filters
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
+//   /dev/mockups/set-platform|rules|data|legal|system|account  Settings in the UI Kit, six tabs (mock up)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
+//   /dev/mockups/create-automations  Create a business, the Automations step
+//   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
+//   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
 //   /dev/mockups/mod-*, mod-android-*, mod-dark-*  the app's sign-up, modern interface in the Zella Voice colours
 //   /dev/mockups/app-ios-*, app-android-*  the app's sign-up, modern iOS and Android (D-324); notes at sua-notes
 //   /dev/mockups/sua-1-account, sua-3-business, sua-5-plan, sua-7-payment  the website's sign-up at desktop width
 //   /dev/mockups/admin-signup*   the admin's New signups list, the approval review and Ask for changes
+//   /dev/mockups/support-built   the built Support page, for screenshots beside the mock-up
+//   /dev/mockups/ops-built[-golive|-automations|-failed|-integrations]  the built Operations page, for screenshots
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,16 +40,53 @@ import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
 import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
+import { KitLiveEdit } from "./KitLiveEdit.jsx";
+import { KitTextInbox } from "./KitTextInbox.jsx";
+import { CrmFrame } from "./CrmFrame.jsx";
+import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import { SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuTeach, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
 import { AppNotes, AppRoute } from "./KitAppSignup.jsx";
 import { AuthAdmin, AuthAdminCode, AuthCode, AuthForgot, AuthInvite, AuthPassword, AuthReset, AuthSignIn } from "./KitAuthScreens.jsx";
 import { ModernRoute } from "./KitAppModern.jsx";
+import { KitSettingsAccount, KitSettingsData, KitSettingsLegal, KitSettingsPlatform, KitSettingsRules, KitSettingsSystem } from "./KitSettings.jsx";
+import SecurityAbuse from "../SecurityAbuse.jsx";
+import AuditLogs from "../AuditLogs.jsx";
+import { KitAuditEmpty, KitAuditEntry, KitAuditError, KitAuditList, KitSecCoverage, KitSecIncident, KitSecIncidents, KitSecNotSetUp, KitSecOverview, KitSecReadOnly, KitSecRules } from "./KitSecurityAudit.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
+import { KitPlanStep } from "./KitPlanStep.jsx";
+import { KitReceptionistStep } from "./KitReceptionistStep.jsx";
+import { KitHoursStep } from "./KitHoursStep.jsx";
+import { KitAddonsStep } from "./KitAddonsStep.jsx";
+import { KitReviewStep } from "./KitReviewStep.jsx";
+import { KitSupportList, KitSupportTicket, KitSupportAccess, KitSupportNew } from "./KitSupport.jsx";
+import { SupportBuilt } from "./SupportBuilt.jsx";
+import PlansOffersPage from "../admin/plansKit/PlansOffersPage.jsx";
+import SettingsPage from "../SettingsPage.jsx";
+import UsersAccess from "../UsersAccess.jsx";
+import OwnerOverview from "../OwnerOverview.jsx";
+import { KitPlansOverview, KitPlansBusinesses, KitPlansPrice, KitPlansApprovals, KitOffers, KitOfferNew, KitOffersAutomation, KitOffersReports } from "./KitPlansOffers.jsx";
+import { KitOpsHealth, KitOpsGoLive, KitOpsAutomations, KitOpsIntegrations } from "./KitOperations.jsx";
+import OperationsPage from "../admin/opsKit/OperationsPage.jsx";
+// the built Operations page as a Zella Voice owner sees it (every button), for screenshots beside the mock-up
+const PREVIEW_ME = { platform_owner: true, permissions: ["businesses.view", "integrations.manage", "support.manage", "platform.configure"] };
+import { KitAutomationsStep } from "./KitAutomationsStep.jsx";
+import { KitMsgOverview, KitMsgDelivery, KitMsgTemplates, KitMsgBusinessEmails, KitMsgConsent, KitMsgSender } from "./KitMessaging.jsx";
+import { KitAiToday, KitAiNumbers, KitAiReceptionists, KitAiCalls, KitAiQuality, KitAiSwitches } from "./KitAiPhone.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
 import { KitIndustriesList, KitIndustryAi, KitIndustryHealthcare, KitIndustryLaunch, KitIndustryModules, KitIndustryPlumbing, KitIndustryWords, KitModulesPage } from "./KitIndustriesV2.jsx";
+import ProvidersPage from "../admin/ProvidersPage.jsx";
+import MessagingPage from "../admin/MessagingPage.jsx";
+import AiPhonePage from "../admin/aiphone/AiPhonePage.jsx";
+// the built AI and phone page for screenshots next to the mock-up: ?v=<view> opens one view
+const AiPhoneBuilt = () => <AiPhonePage me={{ permissions: ["businesses.view", "telephony.manage"] }} sub={new URLSearchParams(window.location.search).get("v")} onOpenBusiness={() => {}} />;
+
+// The built Providers page in the admin shell, for screenshots next to the mock-up: ?p=<service> opens one service.
+// The built Messaging page, for screenshots next to the mock-up: ?v=<tab> opens one tab.
+const MessagingBuilt = () => <MessagingPage me={{ permissions: ["businesses.view", "comms.manage"] }} sub={new URLSearchParams(window.location.search).get("v") || null} onOpenBusiness={() => {}} />;
+const ProvidersBuilt = () => <ProvidersPage sub={new URLSearchParams(window.location.search).get("p") || null} />;
 
 // industry identities, copied from sql/zella_industry_identity.sql (tint, deep, ink)
 const SPACES = [
@@ -234,12 +279,12 @@ function Overview() {
 }
 
 const ROWS = [
-  { id: 1, name: "Example Dental Studio", owner: "Jordan Lee", industry: "Dental", plan: "Pro", status: "Live", tone: "success", calls: 214, updated: "Dec 12" },
-  { id: 2, name: "Example Plumbing Co", owner: "Sam Patel", industry: "Plumbing", plan: "Starter", status: "Setting up", tone: "info", calls: 0, updated: "Dec 12" },
-  { id: 3, name: "Example Salon", owner: "Riley Chen", industry: "Beauty & Salon", plan: "Pro", status: "Payment overdue", tone: "warning", calls: 87, updated: "Dec 11" },
-  { id: 4, name: "Example Bistro", owner: "Morgan Diaz", industry: "Restaurant", plan: "Starter", status: "Suspended", tone: "danger", calls: 12, updated: "Dec 10" },
-  { id: 5, name: "Example HVAC Pros", owner: "Casey Kim", industry: "HVAC", plan: "Pro", status: "Live", tone: "success", calls: 133, updated: "Dec 9" },
-  { id: 6, name: "Example Fitness Club", owner: "Avery Brooks", industry: "Fitness", plan: "Starter", status: "Live", tone: "success", calls: 58, updated: "Dec 9" },
+  { id: 1, name: "Example Dental Studio", owner: "Jordan Lee", industry: "Dental", plan: "Apex", status: "Live", tone: "success", calls: 214, updated: "Dec 12" },
+  { id: 2, name: "Example Plumbing Co", owner: "Sam Patel", industry: "Plumbing", plan: "Core", status: "Setting up", tone: "info", calls: 0, updated: "Dec 12" },
+  { id: 3, name: "Example Salon", owner: "Riley Chen", industry: "Beauty & Salon", plan: "Apex", status: "Payment overdue", tone: "warning", calls: 87, updated: "Dec 11" },
+  { id: 4, name: "Example Bistro", owner: "Morgan Diaz", industry: "Restaurant", plan: "Core", status: "Suspended", tone: "danger", calls: 12, updated: "Dec 10" },
+  { id: 5, name: "Example HVAC Pros", owner: "Casey Kim", industry: "HVAC", plan: "Apex", status: "Live", tone: "success", calls: 133, updated: "Dec 9" },
+  { id: 6, name: "Example Fitness Club", owner: "Avery Brooks", industry: "Fitness", plan: "Core", status: "Live", tone: "success", calls: 58, updated: "Dec 9" },
 ];
 
 function Businesses() {
@@ -373,14 +418,83 @@ const SIGNUP = {
   "sua-1-account": SuAccount, "sua-3-business": SuBusiness, "sua-5-plan": SuPlan, "sua-7-payment": SuPayment,
 };
 
+// The built Security and abuse and Audit logs pages in the admin shell, for screenshots with faked server answers:
+// ?perms=view shows an admin who may only view.
+const builtPerms = () => (new URLSearchParams(window.location.search).get("perms") === "view" ? ["security.view", "audit.view"] : ["security.view", "security.manage", "platform.configure", "audit.view"]);
+const SecurityBuilt = () => <SecurityAbuse permissions={builtPerms()} onOpenBusiness={() => {}} />;
+const AuditBuilt = () => <AuditLogs onOpenBusiness={() => {}} />;
+
 const PAGES = {
   "admin-signups": { crumbs: ["Platform", "Businesses", "New signups"], body: AdminSignups, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-review": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: AdminSignupReview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-decline": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview decline />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-approve": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview approve />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-changes": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview changes />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  // the built admin Settings (owner, 20 Dec 2026), each section with the server's answers faked for screenshots
+  ...Object.fromEntries(["platform", "rules", "data", "legal", "system", "account"].map((k) => [`set-built-${k}`,
+    { crumbs: ["Platform", "Settings"], body: () => <SettingsPage section={k === "platform" ? undefined : k} onSignOut={() => {}} />, nav: menuToday, current: "Settings", footer: <StatusFooter /> }])),
+  "users-built": { crumbs: ["Platform", "Users & access"], body: () => <UsersAccess me={{ platform_owner: true, role: "zella_owner", permissions: ["roles.manage", "security.view"] }} />, nav: menuToday, current: "Users & access", footer: <StatusFooter /> },
+  "overview-built": { crumbs: ["Platform", "Overview"], body: () => <OwnerOverview onOpenBusiness={() => {}} onNavigate={() => {}} showNumbers />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
+  "support-list": { crumbs: ["Platform", "Support"], body: KitSupportList, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-ticket": { crumbs: ["Platform", "Support"], body: KitSupportTicket, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-access": { crumbs: ["Platform", "Support"], body: KitSupportAccess, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-new": { crumbs: ["Platform", "Support"], body: KitSupportNew, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-built": { crumbs: ["Platform", "Support"], body: SupportBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "plans-built": { crumbs: ["Platform", "Plans and offers"], body: () => <PlansOffersPage onOpenBusiness={() => {}} />, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "plans-overview": { crumbs: ["Platform", "Plans and offers"], body: KitPlansOverview, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "plans-businesses": { crumbs: ["Platform", "Plans and offers", "Businesses"], body: KitPlansBusinesses, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "plans-price": { crumbs: ["Platform", "Plans and offers", "Price list"], body: KitPlansPrice, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "plans-approvals": { crumbs: ["Platform", "Plans and offers", "Approvals"], body: KitPlansApprovals, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  offers: { crumbs: ["Platform", "Plans and offers", "Offers"], body: KitOffers, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "offers-new": { crumbs: ["Platform", "Plans and offers", "New offer"], body: KitOfferNew, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "offers-automation": { crumbs: ["Platform", "Plans and offers", "Automation"], body: KitOffersAutomation, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  "offers-reports": { crumbs: ["Platform", "Plans and offers", "Reports"], body: KitOffersReports, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  // Settings in the UI Kit (owner, 20 Dec 2026): six tabs, mock up only
+  ...Object.fromEntries([["platform", KitSettingsPlatform], ["rules", KitSettingsRules], ["data", KitSettingsData], ["legal", KitSettingsLegal], ["system", KitSettingsSystem], ["account", KitSettingsAccount]]
+    .map(([k, body]) => [`set-${k}`, { crumbs: ["Platform", "Settings"], body, nav: menuToday, current: "Settings", footer: <StatusFooter /> }])),
+  "ops-health": { crumbs: ["Platform", "Operations"], body: KitOpsHealth, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
+  "ops-golive": { crumbs: ["Platform", "Operations"], body: KitOpsGoLive, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
+  "ops-automations": { crumbs: ["Platform", "Operations"], body: KitOpsAutomations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
+  "ops-integrations": { crumbs: ["Platform", "Operations"], body: KitOpsIntegrations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
+  ...Object.fromEntries([["", "health"], ["-golive", "go-live"], ["-automations", "automations"], ["-failed", "automations", "failed"], ["-integrations", "integrations"]].map(([suffix, tab, view]) => [`ops-built${suffix}`,
+    { crumbs: ["Platform", "Operations"], body: () => <OperationsPage me={PREVIEW_ME} preview={{ tab, view: view ?? "directory" }} onNavigate={() => {}} onOpenBusiness={() => {}} />, nav: menuToday, current: "Operations", footer: <StatusFooter /> }])),
+  "crm-text-inbox": { body: KitTextInbox, crm: "inbox" },
+  "messaging-overview": { crumbs: ["Platform", "Messaging"], body: KitMsgOverview, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "messaging-delivery": { crumbs: ["Platform", "Messaging"], body: KitMsgDelivery, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "messaging-templates": { crumbs: ["Platform", "Messaging"], body: KitMsgTemplates, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "messaging-business-emails": { crumbs: ["Platform", "Messaging"], body: KitMsgBusinessEmails, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "messaging-consent": { crumbs: ["Platform", "Messaging"], body: KitMsgConsent, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "messaging-sender": { crumbs: ["Platform", "Providers"], body: KitMsgSender, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "aiphone-built": { crumbs: ["Platform", "AI and phone"], body: AiPhoneBuilt, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-today": { crumbs: ["Platform", "AI and phone"], body: KitAiToday, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-numbers": { crumbs: ["Platform", "AI and phone"], body: KitAiNumbers, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-receptionists": { crumbs: ["Platform", "AI and phone"], body: KitAiReceptionists, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-calls": { crumbs: ["Platform", "AI and phone"], body: KitAiCalls, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-quality": { crumbs: ["Platform", "AI and phone"], body: KitAiQuality, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "aiphone-switches": { crumbs: ["Platform", "AI and phone"], body: KitAiSwitches, nav: menuToday, current: "AI and phone", footer: <StatusFooter /> },
+  "sec-overview": { crumbs: ["Platform", "Security and abuse"], body: KitSecOverview, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-incidents": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncidents, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-incident": { crumbs: ["Platform", "Security and abuse"], body: KitSecIncident, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-coverage": { crumbs: ["Platform", "Security and abuse"], body: KitSecCoverage, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-rules": { crumbs: ["Platform", "Security and abuse"], body: KitSecRules, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-readonly": { crumbs: ["Platform", "Security and abuse"], body: KitSecReadOnly, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-notsetup": { crumbs: ["Platform", "Security and abuse"], body: KitSecNotSetUp, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-list": { crumbs: ["Platform", "Audit logs"], body: KitAuditList, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-entry": { crumbs: ["Platform", "Audit logs"], body: KitAuditEntry, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-empty": { crumbs: ["Platform", "Audit logs"], body: KitAuditEmpty, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-error": { crumbs: ["Platform", "Audit logs"], body: KitAuditError, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "sec-built": { crumbs: ["Platform", "Security and abuse"], body: SecurityBuilt, nav: menuToday, current: "Security", footer: <StatusFooter /> },
+  "audit-built": { crumbs: ["Platform", "Audit logs"], body: AuditBuilt, nav: menuToday, current: "Security", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
+  "create-receptionist": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitReceptionistStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "create-hours-kit": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitHoursStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "create-addons-kit": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitAddonsStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "create-review-kit": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitReviewStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "create-plan": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitPlanStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "create-automations": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitAutomationsStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "messaging-built": { crumbs: ["Platform", "Messaging"], body: MessagingBuilt, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
+  "providers-built": { crumbs: ["Platform", "Providers"], body: ProvidersBuilt, nav: menuToday, current: "Providers", footer: <StatusFooter /> },
   "industries-v2": { crumbs: ["Platform", "Industries"], body: KitIndustriesList, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-plumbing": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryPlumbing, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-healthcare": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustryHealthcare, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
@@ -393,8 +507,14 @@ const PAGES = {
   "modules-v2": { crumbs: ["Platform", "Industries", "Modules & features"], body: KitModulesPage, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-team": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitTeamStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "business-live-edit": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitLiveEdit, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  // the built page with fake server answers, for screenshots (BuiltBusinessPage.jsx)
+  ...Object.fromEntries(["overview", "calls", "automations", "activity", "locations", "receptionist", "phone", "people", "configuration", "billing"].map((t) => [`bizb-${t}`,
+    { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage(t), nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
+  "bizb-people-readonly": { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage("people", true), nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "bizb-activity-readonly": { crumbs: ["Platform", "Businesses", "Example Salon"], body: builtBusinessPage("activity", true), nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "businesses-kit": { crumbs: ["Platform", "Businesses"], body: KitBusinesses, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "overview-kit": { crumbs: ["Platform", "Overview"], body: () => <KitOverview Spaces={Industries} />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   overview: { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
@@ -408,8 +528,13 @@ export default function MockupsPage() {
   if (key.startsWith("mod-")) return <ModernRoute routeKey={key} />;
   if (key === "sua-notes") return <AppNotes />;
   if (SIGNUP[key]) { const Screen = SIGNUP[key]; return <Screen />; }
+  if (key === "payment-stop") return <PaymentStopPreview />;   // the CRM's own frame, not the admin shell
+  if (key === "renew-built") return <RenewPlanPreview />;   // the built Renew plan page, in the CRM's own frame
+  if (key === "paynow-built") return <PayNowPreview />;   // Pay now for an open bill, with the stand in billing API
   const p = PAGES[key] ?? PAGES.overview;
   const Body = p.body;
+  // a CRM page (the business's own app): the CRM's frame, sidebar and look, not the admin dashboard's
+  if (p.crm) return <CrmFrame current={p.crm}><Body /></CrmFrame>;
   return (
     <div className="owner-app">
       <AppShell nav={p.nav(p.current)} current={p.current} brand={<Brand withAction={p.action} />} footer={p.footer} header={<TopBar crumbs={p.crumbs} />}>

@@ -8,6 +8,7 @@ import { voiceSummary } from "../settings/voiceChoices";
 import { fallbackSaved } from "./fallback.js";
 import { DAYS, DEFAULT_AUTOMATIONS, SPAM_DEFAULTS, TERM_FALLBACKS, emptyHours } from "./options";
 import { dayFromRows } from "./hoursRanges.js";
+import { detailsFromSaved, extraDetailsFromSaved, servicesFromSaved } from "./stepSaves.js";
 
 export function emptySetup() {
   return {
@@ -23,7 +24,7 @@ export function emptySetup() {
     terminology: { industry: {}, overrides: {} },
     modules: [],
     operations: {
-      hours: emptyHours(), about: "", services: [], details: {},
+      hours: emptyHours(), about: "", services: [], details: {}, extraDetails: [],
       booking: { defaultMinutes: 30, bufferMinutes: 0, minNoticeHours: 2, maxDaysAhead: 60, arrivalWindowMinutes: 0 },
     },
     team: [],
@@ -166,7 +167,8 @@ export function fromServer(data, industries = []) {
   const industryName = industries.find((i) => i.id === setup.business.industryId)?.name;
   setup.automations = automationDefaultsFor(industryName);
   setup.automationsFromIndustry = industryName || "";
-  setup.industryRules = data.industryRules || [];
+  // running: on when the step loaded, so a save keeps it on even when the plan doesn't include it (CodeAnt on #846)
+  setup.industryRules = (data.industryRules || []).map((r) => ({ ...r, running: r.enabled === true }));
   if (data.dailyReport) {
     setup.dailyReport = {
       enabled: data.dailyReport.enabled === true,
@@ -179,6 +181,7 @@ export function fromServer(data, industries = []) {
     if (setup.automations[row.trigger_type]) {
       setup.automations[row.trigger_type] = {
         enabled: row.status !== "disabled",
+        running: row.status !== "disabled",
         settings: { ...setup.automations[row.trigger_type].settings, ...row.trigger_config },
       };
     }
@@ -201,8 +204,11 @@ export function fromServer(data, industries = []) {
   setup.operations = {
     hours: opsHours,
     about: b.description || kb.about || "",
-    services: kb.services || [],
-    details: Object.fromEntries((saved.details || []).map((d) => [d.key, d.value])),
+    services: servicesFromSaved(kb.services),
+    // a select answer is saved as its words and read back to its choice (stepSaves.js detailsFromSaved)
+    details: detailsFromSaved(saved.details, cfg),
+    // answers to questions the industry no longer asks, sent back as saved (stepSaves.js operationsBody)
+    extraDetails: extraDetailsFromSaved(saved.details, cfg),
     booking: {
       defaultMinutes: saved.booking?.default_minutes ?? cfg.defaultLength,
       bufferMinutes: saved.booking?.buffer_minutes ?? 0,
@@ -255,7 +261,6 @@ export function termFor(terminology, key) {
 export function reviewRows(setup, industries, config, docsReady, voice) {
   const r = setup.receptionist;
   const o = setup.operations;
-  const enabledModules = setup.modules.filter((m) => m.enabled);
   const enabledAutomations = Object.values(setup.automations).filter((a) => a.enabled).length + setup.industryRules.filter((x) => x.enabled).length;
   const industry = industries.find((i) => i.id === setup.business.industryId);
   const leads = Object.entries(setup.integrations.leadSources).filter(([, on]) => on).map(([k]) => ({ meta: "Meta", website: "Website", google: "Google" })[k]);
@@ -294,8 +299,6 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
     { key: "integrations", title: "Spam protection", ok: true,
       detail: !setup.spamAvailable ? "Not set up on Zella Voice yet" : setup.spam.enabled ? `On, suspicious callers ${setup.spam.call_screening === "screen" ? "screened" : "flagged"}` : "Off (platform rules still apply)" },
     { key: "automations", title: "Automations", ok: true, detail: `${enabledAutomations} turned on (paused until go live)` },
-    { key: "crm", title: "CRM setup", ok: enabledModules.length > 0,
-      detail: `${enabledModules.length} modules, ${termFor(setup.terminology, "customers")}, ${termFor(setup.terminology, "appointments")}` },
     // REQ-BIL-57: the owner is invited only after a billing admin has reviewed and saved the plan (checked again by the server)
     { key: "plan", title: "Plan and pricing", ok: setup.planStatus?.state === "ok" && setup.planStatus.saved, required: true,
       failed: setup.planStatus?.state === "error",

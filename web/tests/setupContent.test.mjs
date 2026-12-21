@@ -8,9 +8,9 @@ import { SETUP_GROUPS } from "../src/wizard/groups.js";
 import { WIZARD_STEPS } from "../src/wizardProgress.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
-const WIZARD = ["CreateBusinessWizard.jsx", ...["AutomationsStep.jsx", "BusinessStep.jsx", "CrmSetupStep.jsx", "IntegrationsStep.jsx",
-  "ModulesStep.jsx", "OperationsStep.jsx", "OwnerStep.jsx", "ReceptionistStep.jsx", "ReviewStep.jsx", "TeamStep.jsx",
-  "TerminologyStep.jsx", "api.js", "fields.jsx", "options.js", "setupData.js"].map((f) => `wizard/${f}`),
+const WIZARD = ["CreateBusinessWizard.jsx", ...["AutomationsStep.jsx", "BusinessStep.jsx", "IntegrationsStep.jsx",
+  "OperationsStep.jsx", "OwnerStep.jsx", "ReceptionistStep.jsx", "ReviewStep.jsx", "TeamStep.jsx",
+  "api.js", "fields.jsx", "options.js", "setupData.js"].map((f) => `wizard/${f}`),
   // the unsaved changes question moved to the pop-up system (UnsavedConfirm), so its words are checked there
   "ui/ConfirmPopup.jsx"];
 // Text people read: the source with comments, hover tips (title="...") and regex literals taken out.
@@ -55,7 +55,7 @@ test("nothing claims what may not have happened (NN-11, BIZ-5)", () => {
 
   const review = src("wizard/ReviewStep.jsx");
   assert.doesNotMatch(review, /and emails the owner their invitation\./, "the email can fail, and then the workspace stays inactive");
-  assert.match(review, /Finishing sends the owner their invitation email\. Once it's sent, the workspace becomes active with its industry's modules and words\./);
+  assert.match(review, /Finishing sends \{owner\} their invitation email\. Once it's sent, the workspace becomes active with its industry's modules and words\./);
 
   const integrations = src("wizard/IntegrationsStep.jsx");
   assert.doesNotMatch(integrations, /it is actually connected/);
@@ -72,7 +72,7 @@ test("errors say what happened, whether anything was saved and what to do next (
   assert.doesNotMatch(wiz, /The plan couldn't be loaded: /);
   // the plan step shows its own load failure, in words, with Try again (the wizard hands it the error)
   assert.match(wiz, /loadError=\{planError\}/);
-  assert.match(src("plan/PlanCards.jsx"), /The price list didn't load\.<\/strong><p>Nothing was saved\. Check your connection, then try again\./);
+  assert.match(src("plan/PlanCards.jsx"), /The price list didn't load\.<\/AlertTitle>[\s\S]{0,120}Nothing was saved\. Check your connection, then try again\./);
   assert.doesNotMatch(wiz, /Review and save the plan \(Review changes\)/);
   assert.match(wiz, /"The plan has unsaved changes\. Select Save plan and continue to save them, or discard them\."/);
 
@@ -105,7 +105,8 @@ test("words for the business, not for the admin, and the business's own words (U
   assert.doesNotMatch(auto, /Reach out when someone misses/);
   assert.match(auto, /Contact customers who miss their \$\{appt\} and offer to rebook\./);
   assert.doesNotMatch(auto, /Switched on for you, the usual ones/);
-  assert.match(auto, /`The usual ones for \$\{industryName\} are switched on\. Turn any on or off, and fine tune each one below\.`/);
+  // the approved mock-up create-automations (D-311): one line, by plan
+  assert.match(auto, /\{industryName \? `The usual ones for \$\{industryName\} are on\. ` : ""\}They are saved paused and start when the business goes live\./);
   const biz = src("wizard/BusinessStep.jsx");
   assert.match(biz, /"Changing the industry resets the CRM words and modules\."/);
   // the approved mock-up's empty choice (step 1, 14 Dec 2026)
@@ -115,16 +116,13 @@ test("words for the business, not for the admin, and the business's own words (U
   assert.doesNotMatch(integrations, /\(Telnyx\)/, "provider names stay off the screen");
   // the approved mock-up (step 3 in parts, D-302): Calendar is Connections' first row
   assert.match(integrations, /<Field label="Calendar" hint="Where bookings go\. Optional">/);
-  assert.match(src("wizard/ModulesStep.jsx"), /Modules a selected feature needs are switched on automatically\./);
 });
 
 test("empty states teach what will appear and how to add it (UX-11)", () => {
-  assert.match(src("wizard/ReceptionistStep.jsx"), /emptyText="No FAQs yet\. Add the questions callers ask most, with the business's own answers\."/);
+  assert.match(src("wizard/ReceptionistStep.jsx"), /No FAQs yet\. Add the questions callers ask most, with the business's own answers\./);
   assert.doesNotMatch(src("wizard/TeamStep.jsx"), /You can skip this\./);
   // the team step's empty state (approved mock-up create-team, D-308): what appears and how, and that it can be skipped
   assert.match(src("wizard/TeamStep.jsx"), /Add the people callers can book with\. You can skip this step: bookings then follow the business's opening hours\./);
-  assert.doesNotMatch(src("wizard/ModulesStep.jsx"), /No modules are configured for this industry yet/);
-  assert.match(src("wizard/ModulesStep.jsx"), /<strong>This industry has no modules yet<\/strong>/);
 });
 
 test("the copy deck for the redesigned builder exists, has every part and follows the house style", () => {

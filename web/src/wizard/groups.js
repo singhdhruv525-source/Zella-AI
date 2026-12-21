@@ -1,16 +1,16 @@
 // The Setup builder's left rail and slim header (admin redesign screen 3, owner approved mock-up, 1 Dec 2026). The
-// setup wizard's ten steps (WIZARD_STEPS in wizardProgress.js) grouped by the business journey. A step's state comes
+// setup wizard's steps (WIZARD_STEPS in wizardProgress.js) grouped by the business journey. A step's state comes
 // only from stepProgress (what is saved on the server), never from which step is on screen. Pure; tested in
 // web/tests/setupBuilder.test.mjs.
 import { formatRelative } from "../lib/format.js";
 
 // Journey groups, by WIZARD_STEPS key, in the same order as WIZARD_STEPS (and Save and continue).
 export const SETUP_GROUPS = Object.freeze([
-  { name: "Business", steps: ["business"] },
+  { name: "Business", steps: ["business", "plan"] },
   { name: "Owner", steps: ["owner"] },
   { name: "Phone number", steps: ["integrations", "texting", "connections"] },
   { name: "AI receptionist", steps: ["receptionist", "operations", "team"] },
-  { name: "Before calls", steps: ["automations", "crm", "plan", "addons", "locations", "review"] },
+  { name: "Before calls", steps: ["automations", "addons", "locations", "review"] },
 ]);
 
 // The step's own label, with "and" for the ampersand (as the Businesses list says it)

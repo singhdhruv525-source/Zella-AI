@@ -10,10 +10,10 @@
 //              <voice_id>?output_format=mp3_44100_128, header xi-api-key, body { text, model_id?, language_code? }.
 // Neither has been tried against the real service from here; the first press after deploy is the first real call.
 
-// The owner's line (24 Nov 2026), the same for every voice of a language. Changing it changes the cache file names.
+// The owner's line (16 Dec 2026, was 24 Nov 2026's; it also says it is an AI), the same for every voice of a language. Changing it changes the cache file names.
 export const SAMPLE_LINES = {
-  en: "Hi, thanks for calling. I'm your Zella Voice receptionist. How can I help you today?",
-  es: "Hola, gracias por llamar. Soy su recepcionista de Zella Voice. ¿En qué puedo ayudarle hoy?",
+  en: "Hi, I'm Zella Voice, your AI receptionist. How can I help you today?",
+  es: "Hola, soy Zella Voice, su recepcionista de IA. ¿En qué puedo ayudarle hoy?",
 } as const;
 export type SampleLanguage = keyof typeof SAMPLE_LINES;
 

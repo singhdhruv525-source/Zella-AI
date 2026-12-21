@@ -198,6 +198,8 @@ GROUPS = [
     }),
     ("Messages and conversations", {
         "texting_registrations": "A business's texting registration (10DLC), a record only; no row means not started.",
+        "business_ai_texting": "A business's two way AI texting settings (D-313, D-314): its switch, bookings by text, the most AI replies an hour per conversation; server written.",
+        "ai_text_replies": "The two way AI texting work queue (D-314): one item per inbound customer text, its own queue apart from bulk texting, with what the AI did; server only.",
         "texting_registration_details": "Create Business step 3's texting registration details (business type, tax ID with who confirmed it as the business's EIN, uses, opt-in and sample text) and the second Zella Voice owner's decision to submit them (sql/zella_texting_details.sql; server only).",
         "irs_ein_prefixes": "The EIN prefixes the IRS issues, the one list a new tax ID's first two digits are checked against (sql/zella_texting_details.sql; server only).",
         "business_messaging_profiles": "Each business's own Telnyx messaging profile and the numbers put on it, made from the admin dashboard (sql/zella_messaging_profiles.sql; server only).",
@@ -246,6 +248,8 @@ GROUPS = [
         "integrations": "A business's connected integrations and their status.",
         "integration_secrets": "References to secrets for integrations (values in Vault).",
         "provider_health": "Latest health check per provider.",
+        "provider_bills": "The monthly bill a Zella Voice owner typed in for an outside service whose cost Zella Voice doesn't track, one per service and month (server only; set and read by the two owners, audited).",
+        "provider_budgets": "The monthly budget a Zella Voice owner set for an outside service, one per service; a platform alert warns at 80% and 100% of it (server only; set and read by the two Zella Voice owners through zella_provider_budget_set and zella_provider_budgets, sql/zella_provider_budgets.sql).",
     }),
     ("Locations (sql/zella_location*.sql)", {
         "locations": "A business's locations: one main named after it, more within its plan; status setting up, live, paused or closed.",
@@ -276,6 +280,9 @@ GROUPS = [
     ("Billing and usage", {
         "billing_extra_lines": "Paid extra locations and numbers on a business's Stripe subscription.",
         "billing_next_bill_previews": "Stripe's preview of each business's next bill, kept with the time it was read.",
+        "renewal_checkouts": "The prepaid renewal checkouts an owner starts (D-217, D-218): the plan, interval, the server's price and the period it pays for, pending, paid or failed, with its PaymentIntent. The business's owner reads; no client writes.",
+        "renewal_link_notices": "The renewal link told once per period from 7 days before renewal with automatic payment off, sent or a dry run. Server only.",
+        "payment_stop_notices": "One row per business, failed payment stop and mode: whether its owners and admins were told (sent) or it was only a dry run while payment_stop_live is off, so no one is told twice (server only, sql/zella_payment_stop_notice.sql).",
         "payment_stop_events": "One row per business for its latest failed payment stop: when it began and ended, and whether it was only a dry run while payment_stop_live is off.",
         "plans": "Shared (standard) plans, for later. Readable only by billing admins and members of a business on that plan.",
         "business_plans": "Each business's own plan, versioned: tier label, price, setup fee, allowances, languages, trial; a change is a new version.",
@@ -351,6 +358,9 @@ GROUPS = [
         "retention_purge_runs": "Purge runs of data past its retention period: the rows asked for, two approvals (one a Zella Voice owner), who ran it, the file paths it listed and the ones recorded as removed, and the counts (server only).",
         "business_deletion_requests": "Owner requests to delete a business account: confirmed by a Zella Voice admin, frozen, purged 30 days later (kept after the purge).",
         "provider_deletions": "Calls queued for deletion at Vapi (retention, customer erasure, account deletion); sent only while vapi_deletion_live is on.",
+        "business_assistants": "Each business's saved AI receptionist at Vapi (dedicated receptionist, D-276): what it should be, what was sent and confirmed, and its sync state; one row per business, server only (sql/zella_dedicated_receptionist.sql).",
+        "business_assistant_events": "Append-only history of each saved receptionist's syncs and changes, for admins (sql/zella_dedicated_receptionist.sql; server only).",
+        "assistant_sync_wakes": "Each wake of the assistant-sync edge function, so a burst of edits makes one call (no business data; server only; sql/zella_assistant_sync_wake.sql).",
         "call_recording_optouts": "Calls whose caller asked not to be recorded (the do_not_record tool, voice-rules verified): Zella Voice keeps nothing of that call (sql/zella_recording_per_plan.sql; server only).",
         "legal_holds": "Businesses whose data must be kept whatever the retention periods say, until a Zella Voice owner releases the hold (server only).",
         "number_orders": "Phone number purchases and releases through Telnyx and Vapi: who asked, which owner approved, the provider's answer (server only).",

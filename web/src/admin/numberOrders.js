@@ -30,6 +30,18 @@ export function orderActions(row, { you, owner, manage, blocked }) {
   return { approve: decide && !blocked, reject: decide, cancel: Boolean(manage) && (row.requested_by === you || Boolean(owner)), resolve };
 }
 
+// Zella Voice's own setup test line (owner, 14 Dec 2026), in words: found in Vapi by its name, never a business's number.
+export function testLineView(t, { owner = false } = {}) {
+  if (t === undefined || t === null) return { tone: "neutral", word: "Couldn't check", detail: "The test line couldn't be read. Nothing was changed.", action: null };
+  if (!t.e164) {
+    return { tone: "neutral", word: "Not found yet", action: owner ? "Find in Vapi" : null,
+      detail: "Import the number in Vapi with the label Zella Voice test line, then find it here. It places setup test calls only." };
+  }
+  return { tone: t.vapi_linked ? "success" : "warning", word: t.vapi_linked ? "Ready" : "Not linked",
+    detail: `${formatPhone(t.e164)}, linked in Vapi${t.credential_known ? "; numbers bought later are added to Vapi with the same key" : ""}. It places setup test calls only.`,
+    action: owner ? "Find again" : null };
+}
+
 // What an approve or a recorded outcome did, in words: the order's own words first, then, for a purchase for a
 // business, what happened to that business's messaging profile (owner-provision-business providers.ts,
 // messagingAfterPurchase; CodeAnt on #823). The order's outcome is never changed by it.

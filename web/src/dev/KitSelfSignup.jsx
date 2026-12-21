@@ -413,7 +413,14 @@ function Interval({ yearly, setYearly }) {
   );
 }
 
-const tint = (k) => ({ background: `var(--zella-plan-${k}-tint)`, color: `var(--zella-plan-${k}-ink)` });
+// each plan's tint and ink tokens, named in full so every token the page reads is a defined one
+const TINTS = {
+  core: { background: "var(--zella-plan-core-tint)", color: "var(--zella-plan-core-ink)" },
+  nova: { background: "var(--zella-plan-nova-tint)", color: "var(--zella-plan-nova-ink)" },
+  apex: { background: "var(--zella-plan-apex-tint)", color: "var(--zella-plan-apex-ink)" },
+  custom: { background: "var(--zella-plan-custom-tint)", color: "var(--zella-plan-custom-ink)" },
+};
+const tint = (k) => TINTS[k] ?? TINTS.custom;
 const MONTHLY_ADDONS = ADDONS.filter((a) => a.per === "month");
 const ADDON_ICON = { recordings: "graphic_eq", texting: "sms", "web-leads": "language", "social-leads": "campaign", "extra-number": "call", "extra-user": "person_add", followup: "bolt" };
 const CHOSEN = { recordings: true, "web-leads": true };

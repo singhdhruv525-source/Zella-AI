@@ -8,6 +8,10 @@ export const STATUS_ORDER = ["started", "business_info", "owner_setup", "industr
 // groups them as Business, Owner, Phone number, AI receptionist, Before calls). Save and continue follows this order.
 export const WIZARD_STEPS = [
   { key: "business", label: "Business" },
+  // right after Business (owner, 15 Dec 2026, D-311: "plan step should come at very first bcz there are phone number
+  // location everything is according to the plan"): what later steps offer follows the plan; the business must exist to
+  // hold it, so it can't come before Business
+  { key: "plan", label: "Plan and pricing" },
   { key: "owner", label: "Owner and verification" },
   { key: "integrations", label: "Phone number", optional: true },
   // step 3 in parts (owner, 14 Dec 2026: "Divide step three in parts ... Like 4")
@@ -17,8 +21,8 @@ export const WIZARD_STEPS = [
   { key: "operations", label: "Hours and services" },
   { key: "team", label: "Team", optional: true },
   { key: "automations", label: "Automations" },
-  { key: "crm", label: "CRM setup", optional: true },
-  { key: "plan", label: "Plan and pricing" },
+  // CRM setup was removed from the wizard (owner, 16 Dec 2026: "just remove it for now"): a business keeps its
+  // industry's modules (switched on when it is created), work and words; what it does is changed in its Settings
   // after the plan, because what they offer depends on it: the add ons the plan allows (owner decision O7, PR #177) and,
   // only when the server says the business can have more than one location, Locations (approved mock-up MA2, D2)
   { key: "addons", label: "Add ons", optional: true },
@@ -46,7 +50,9 @@ export function sameStep(from, index, to) {
 // (business, owner, hours, team, receptionist, phone, automations), so a status names the journey order's next step
 // only where both orders agree. communications_setup is ambiguous: in the journey order it means Phone was saved (next:
 // AI receptionist); in the older order everything through Phone was (next: Automations). It names the earlier one,
-// "receptionist", so nothing is skipped. Any other status reopens at the first step.
+// "receptionist", so nothing is skipped. business_info names Plan: Plan comes right after Business (D-311) and its save
+// doesn't move the ladder, so the ladder can't say the plan is saved (the resume answer's planSaved can). Any other
+// status reopens at the first step.
 // a step chosen in one list of steps, found again by its key in the list shown now (Locations can come or go while a
 // question about unsaved changes is open); a step that went away gives the fallback
 export const stepIndexOf = (steps, key, fallback) => { const i = steps.findIndex((s) => s.key === key); return i >= 0 ? i : fallback; };
@@ -69,12 +75,12 @@ export function openingStep(steps, key, stepsKnown) {
 
 export const RESUME_AT = {
   started: "business",
-  business_info: "owner",
+  business_info: "plan",
   owner_setup: "integrations",
   industry_setup: "integrations",
   ai_setup: "integrations",
   communications_setup: "receptionist",
-  automation_setup: "crm",
+  automation_setup: "addons",
   testing: "review",
   ready: "review",
   active: "review",
@@ -124,10 +130,6 @@ export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFr
     const saved = stepSaved(step.key, status, savedKeys, savedSteps, savedFrom);
     let done;
     if (step.key === "review") done = Boolean(saved);
-    // CRM has no ladder status: it is two saves (modules, then terminology) and only the terminology save records the
-    // crm marker. With markers it needs that marker too, so a partial save (modules only) is not done; an older draft
-    // (no markers, or a first marker that kept an older ladder than "started") keeps the earlier rule, its data.
-    else if (step.key === "crm") done = dataOk && (!recorded || Boolean(before && before !== "started") || savedKeys.has("crm") || Object.hasOwn(savedSteps, "crm"));
     // Hours and services on a draft with markers: its own marker, or the ladder before the first marker, as savedResume
     // reads it (the rail and where setup reopens agree); an older draft without markers keeps its data rule
     else if (step.key === "operations" && recorded) done = dataOk && (savedKeys.has("operations") || Object.hasOwn(savedSteps, "operations") || Boolean(before && rank(before) >= rank("industry_setup")));

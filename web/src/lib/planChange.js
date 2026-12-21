@@ -76,7 +76,7 @@ export function planCards(o) {
       facts: [p.minutes != null ? `${Number(p.minutes).toLocaleString("en-US")} AI minutes` : null, p.locations != null ? `${p.locations} ${p.locations === 1 ? "location" : "locations"}` : null].filter(Boolean).join(", "),
       action };
   });
-  cards.push({ tier: "custom", name: "Custom", current: cur?.tier === "custom", price: o.custom_from_cents != null ? `From ${usdCents(o.custom_from_cents)} ${per}` : null,
+  cards.push({ tier: "custom", name: "Custom", current: cur?.tier === "custom", price: null,   // Custom has no price (D-318): only Talk to Zella Voice
     facts: "Quoted for larger businesses", action: { kind: "talk", label: "Talk to Zella Voice", disabled: false } });
   return cards;
 }

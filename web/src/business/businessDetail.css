@@ -1,16 +1,7 @@
-/* One business's page, Overview (OverviewTab.jsx): the cards that keep their own look (Staff notes, Phone numbers,
-   Business size) sit in the kit grid, which spaces them, with the kit cards' title size. */
-.bd-overview .owner-panel { margin-bottom: 0; }
-.bd-overview .owner-panel-heading h2 { font-size: var(--zella-text-base); }
-/* Activity: what changed, under each row */
-.bd-changes { margin: var(--zella-space-1) 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--text-muted); }
-.bd-changes li { overflow-wrap: anywhere; }
+/* One business's page: the parts that keep their own classes (the header's tab row, the role picker, the Manage menu,
+   the confirm check boxes). The sections are kit parts (business/kit.jsx). */
 .bd-hint { margin-top: var(--zella-space-2); font-size: 13px; }
-.bd-row-actions { display: flex; flex-wrap: wrap; gap: var(--zella-space-2); align-items: center; }
-.bd-reveal { display: flex; justify-content: flex-end; }
 .bd-check { display: flex; gap: var(--zella-space-2); align-items: flex-start; margin: var(--zella-space-2) 0; }
-/* Support tab: a ticket's priority and status side by side */
-.op-list li > .bd-ticket-pills { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--zella-space-1); flex-shrink: 0; }
 /* The Manage menu in a business's header (ManageMenu.jsx) */
 /* above the tabs and cards below the header, which paint later */
 .bd-manage-menu { position: relative; z-index: 40; }
@@ -31,11 +22,6 @@
 /* opens like the alerts bell panel: 200ms on the one curve, no movement with reduced motion */
 .bd-manage-list { animation: owner-bell-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: top right; }
 @media (prefers-reduced-motion: reduce) { .bd-manage-list { animation: none; } }
-/* Staff notes (NotesCard.jsx): the note keeps the line breaks it was written with */
-.bd-note-add { display: grid; gap: var(--zella-space-2); margin-bottom: var(--zella-space-3); }
-.bd-note-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--zella-space-2); font-size: 12px; }
-.bd-note-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--zella-text); font-size: var(--zella-text-sm); line-height: 1.5; }
-.op-list.bd-notes li { align-items: flex-start; padding-inline: 0; }
 /* RolePicker.jsx: one radio row per role with its one line (#697, R8). Rows are at least 44px (UX-19); the chosen row
    uses the selected look (primary soft with the primary hairline); weights stay at 600 and 400 (A6) */
 .bd-role-picker { display: grid; gap: var(--zella-space-2); }
@@ -53,10 +39,6 @@
 /* Members rows (#697): the icon only more_horiz button is square; phone cards make the row's buttons 44px (UX-19) */
 .bd-row-more { width: 32px; padding: 0; justify-content: center; }
 .bd-row-menu { display: inline-block; vertical-align: middle; }
-@media (max-width: 600px) {
-  .bd-members td.col-actions .owner-secondary-button.sm { height: 44px; min-height: 44px; }
-  .bd-members td.col-actions .bd-row-more { width: 44px; }
-}
 
 /* The business page's tab row (BusinessHeader.jsx): a fade on the edge that has more tabs, as the shared top tabs */
 .bd-tabrow { position: relative; border-top: 1px solid var(--zella-border); }

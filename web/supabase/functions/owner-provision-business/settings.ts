@@ -31,7 +31,9 @@ export const PERMISSIONS: Record<string, string> = {
   platform_settings_list: "businesses.view", failed_events_list: "businesses.view",
   setup_save_business: "businesses.manage", setup_save_owner: "businesses.manage", setup_save_terminology: "businesses.manage", setup_save_texting: "businesses.manage",
   setup_save_modules: "businesses.manage", setup_save_receptionist: "businesses.manage", setup_save_integrations: "businesses.manage",
-  setup_save_automations: "businesses.manage", setup_finish: "businesses.manage", invitation_resend: "businesses.manage",
+  setup_save_automations: "businesses.manage", setup_finish: "businesses.manage",
+  // two way AI texting (ai_texting.ts): the read needs businesses.manage too, as its database function checks it
+  setup_load_ai_texting: "businesses.manage", setup_save_ai_texting: "businesses.manage", invitation_resend: "businesses.manage",
   business_suspend: "businesses.lifecycle", business_reactivate: "businesses.lifecycle", business_cancel: "businesses.lifecycle",
   business_undo_cancel: "businesses.lifecycle",
   audit_logs: "audit.view", industry_save: "platform.configure", industry_create: "platform.configure",
