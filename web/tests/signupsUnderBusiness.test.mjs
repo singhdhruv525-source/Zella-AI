@@ -11,7 +11,7 @@ import {
   STATUS_TABS, SIGNUP_TABS, beforeSubmit, bucketBadge, bucketOf, holdWords, listEmpty, signupHeader, signupLegacyTarget, signupPath, signupTabOf, stageWords, statusTabOf,
   stepsForTab, whereWords,
 } from "../src/admin/signups/signupsList.js";
-import { cameFromWords } from "../src/businessList.js";
+import { cameFromWords, stageCell } from "../src/businessList.js";
 import { ADMIN_SECTIONS, sectionLinks, subNavOf } from "../src/navigation/adminSections.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
@@ -135,6 +135,9 @@ test("All businesses says where each business came from", () => {
   assert.equal(cameFromWords({ cameFrom: "self_signup" }), "Self signup");
   assert.equal(cameFromWords({ cameFrom: "team" }), "Created by Zella Voice");
   assert.equal(cameFromWords({}), null);   // an older server sends nothing: no column
+  // an approved self signup being set up says so, not "Draft" with the team's next step
+  assert.deepEqual(stageCell({ onboarding_status: "started", cameFrom: "self_signup" }), { label: "Setting up", tone: "warning", note: "" });
+  assert.equal(stageCell({ onboarding_status: "started", cameFrom: "team" }).label, "Draft");
 });
 
 test("the sidebar: Businesses opens All businesses, Signups and Verification under it, with no row of links on top", () => {

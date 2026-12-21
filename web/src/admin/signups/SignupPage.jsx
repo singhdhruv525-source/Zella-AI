@@ -142,7 +142,7 @@ export function SignupPage({ id, tab, onOpenBusiness }) {
     const denied = codeOf(draftError) === "NOT_ALLOWED" && (!reviewError || codeOf(reviewError) === "NOT_ALLOWED");
     const missing = codeOf(draftError) === "NOT_FOUND";
     return (
-      <section className="zv tw:grid tw:gap-4">
+      <section className="zv tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-4">
         <Button variant="ghost" className={`tw:-ml-3 tw:w-fit ${TAP}`} onClick={back}><Icon name="arrow_back" size="sm" />Signups</Button>
         {!loaded ? (
           <div role="status" aria-label="Loading the signup" className="tw:grid tw:gap-4"><Skeleton className="tw:h-56" /><Skeleton className="tw:h-40" /></div>
@@ -260,7 +260,7 @@ export function SignupPage({ id, tab, onOpenBusiness }) {
 
   const approved = d.approvedNow && row.business_id;
   return (
-    <section className="zv tw:grid tw:gap-4">
+    <section className="zv tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-4">
       <BusinessHeader name={head.name} view={head} icon="storefront" onBack={back} backLabel="Signups" ariaLabel="Signup sections"
         menu={menu} busy={busy || d.busy} tabs={tabs} current={current} onSelect={select} actions={actions} />
       {d.notice ? (

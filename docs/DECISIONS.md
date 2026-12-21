@@ -337,7 +337,7 @@ Not found (no record anywhere).
 | [D-345](#d-345) | 21 Dec 2026 | Decided (built, not applied) | Abusive messages get a polite, firm answer and are flagged; 3 in a chat pause the assistant and mark the chat "Abusive language" for the team; a threat of harm is always urgent | ARCHITECTURE §10.22.3; `zella_support_chat_abuse`, `zella_support_chat_abuse_handle` |
 | [D-346](#d-346) | 21 Dec 2026 | Decided (built, not applied: the database, the Test mode and the Help assistant page) | The admin dashboard controls the assistant's knowledge (articles: drafts, publish by a Zella Voice owner, versions, restore) and behavior (greeting, chips, wait text, critical toggles, limits, model from the platform list); the protected rules are not settings | ARCHITECTURE §10.22.12; `help_articles`, `zella_admin_help_*`, `zella_admin_assistant_settings*`; mock-ups `web/src/dev/KitHelpAssistant.jsx` |
 | [D-347](#d-347) | 21 Dec 2026 | Decided (built, not applied) | The help chat hides only real card numbers: a run that passes the Luhn check, including a card glued to more digits; order numbers that fail the check stay visible | ARCHITECTURE §10.22.3; `zella_support_mask_cards`, `support-assistant/logic.ts` |
-| [D-348](#d-348) | 21 Dec 2026 | Decided (built, not applied; the defaults below can change) | Every business that starts signing up shows in New signups, Drafts; owners and support staff may continue any draft through the business's own step functions; the business confirms each step the team filled in before Submit; unpaid drafts get reminders after 1 and 3 days and are removed 30 days after the last change, which any change restarts; deleting needs a reason and releases a hold first | ARCHITECTURE §10.21.16; `sql/zella_signup_drafts.sql` |
+| [D-348](#d-348) | 21 Dec 2026 | Decided (built, not applied; the defaults below can change; layout amended the same day) | Every business that starts signing up shows under Businesses, Signups (a sub item of Businesses; one list with status tabs; a signup opens with the business page's look; a signup is in All businesses only once approved, with Came from); owners and support staff may continue any draft through the business's own step functions; the business confirms each step the team filled in before Submit; unpaid drafts get reminders after 1 and 3 days and are removed 30 days after the last change, which any change restarts; deleting needs a reason and releases a hold first | ARCHITECTURE §10.21.16; `sql/zella_signup_drafts.sql` |
 
 ## Each decision
 
@@ -2618,6 +2618,17 @@ business or the team starts the 30 days again; a draft is deleted only with a re
 asked), a card hold released first; Terms and consent, the ID photo, the card authorization and the test call are the
 business's only. The team's saves run the business's own step functions; the business confirms each step marked
 "Filled in by Zella Voice" before Submit.
+
+**Layout, amended the same day (owner, 21 Dec 2026, rejecting the Drafts tab design: "there be a new Signups option that
+should be part of Business; whoever tries to signup comes there, then it will automatically show in business list"; the
+mock-ups `signups2-*` approved).** Signups is a sub item of Businesses in the sidebar (All businesses, Signups with how
+many wait for review, Verification), replacing the New signups page and its Drafts tab. It is one list of everyone who
+started signing up, with status tabs (In progress, Waiting for review, Changes asked, Approved, Declined, Removed, All).
+A signup opens with the business page's header and tabs (Overview, Signup, Business details, Ava and Teach, Phone,
+Billing, Activity, Chat); Approve, Ask for changes and Decline are in its header while it waits, Send finish link while
+the business is still signing up. A signup appears in All businesses only once approved (then Setting up, later Live),
+with a "Came from" column (Self signup or Created by Zella Voice). Built in `sql/zella_signup_drafts.sql` and
+`sql/zella_admin_businesses_signups.sql` (both built, not applied); ARCHITECTURE §10.21.16.
 
 ## Needs a number or conflicts
 

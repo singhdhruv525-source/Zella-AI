@@ -61,7 +61,8 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
                 </ul>
               )}
             </div>
-            <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:gap-2">
+            {/* a signup's several buttons may wrap on a phone; a business's two never need to */}
+            <div className={cn("tw:flex tw:flex-wrap tw:gap-2", actions ? "tw:min-w-0" : "tw:shrink-0")}>
               {actions}
               {/* before live, finishing setup is the page's one main action; once live it steps back (UX-7) */}
               {edit && (

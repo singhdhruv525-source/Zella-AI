@@ -15,3 +15,20 @@
   before `email_live`.
 - **Proof:** `tests/signup_drafts/run.sh` on the isolated database; `web/tests/signupDrafts.test.mjs`. No real
   provider was called.
+
+## Layout amended the same day: Signups under Businesses (D-348)
+
+- **What:** the owner rejected the Drafts tab design ("there be a new Signups option that should be part of Business;
+  whoever tries to signup comes there, then it will automatically show in business list") and approved the
+  `signups2-*` mock-ups. Built on `claude/signups-under-business`: Signups is a sub item of Businesses in the sidebar
+  (with how many wait for review); one list of every signup by status tab (`zella_admin_signups`); one signup opens
+  with the business page's header and tabs, the review's pieces and decision dialogs moved onto them; All businesses
+  lists a self signup only once approved, with "Came from" (`sql/zella_admin_businesses_signups.sql`, replacing the
+  applied list function; archived, exact rollback). The Drafts tab and "Continue this signup" page are gone.
+- **Lesson:** a page that reuses the business page's header must keep its grid to the screen width
+  (`grid-cols-[minmax(0,1fr)]`): the tab row's own width otherwise widens the whole page on a phone.
+- **Honest gaps:** the sidebar's sub items are proven by tests and the mock shell's screenshot, not a screenshot of the
+  real signed in dashboard. Staff notes on a signup (in the mock-up) aren't built: there is no notes table for signups.
+  The old `zella_admin_signup_drafts` list function stays (tested) but no screen calls it now.
+- **Proof:** `tests/signup_drafts/run.sh` and `tests/admin_businesses_signups/run.sh` on the isolated database, the
+  release rehearsal, and `web/tests/signupsUnderBusiness.test.mjs`. No real provider was called.

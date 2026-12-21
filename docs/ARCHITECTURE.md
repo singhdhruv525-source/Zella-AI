@@ -2524,7 +2524,8 @@ flowchart LR
    the sign-up emails are part 7, and until then the pages say where to look (Billing for the receipt, this page for
    the answer). Tests: SQL 54 (fail first 9 of 54 pass), a load
    test of 301 applicants and 50 parallel Submits, Deno 35, web 13.
-5. **Admin approval (built 21 Dec 2026, not applied or deployed; `sql/zella_signup_approval.sql`):** the New signups
+5. **Admin approval (built 21 Dec 2026, not applied or deployed; `sql/zella_signup_approval.sql`; since the D-348 layout
+   the same day the list is Businesses, Signups and the review is on one signup's tabs and header, §10.21.16):** the New signups
    sidebar item at `/signups` (`web/src/admin/signups/SignupsPage.jsx`, the kit's list with status tabs) and the review at
    `/signups/<id>` (`SignupReview.jsx`: section cards, a sticky decision card, side panels to ask for changes or decline,
    a dialog with the authenticator code to approve, the required AI model select, the provisioning panel). Reading needs
@@ -2831,19 +2832,49 @@ Dashboard (Developers, Webhooks): **`payment_intent.amount_capturable_updated`**
   the sweep's day 4, day 5 and deadline actions once each under two workers; a lapsed hold after approval; the
   existing sign-up suites kept green.
 
-#### 10.21.16 Signup drafts: the team continues a signup (owner, 21 Dec 2026, D-348; built, not applied)
+#### 10.21.16 Signups under Businesses: everyone who signs up, and the team continues a signup (owner, 21 Dec 2026, D-348; built, not applied)
 
 The owner's words: "every business which starts signing up should show on admin dashboard business draft so we can
-continue doing it from our side". The mock-ups were approved with the Help chat (D-341). File:
-`sql/zella_signup_drafts.sql` (after `zella_support_chat`); screens `web/src/admin/signups/SignupDrafts.jsx`,
-`DraftContinue.jsx`, `drafts.js`, and the business's banner `web/src/signup/TeamFilled.jsx`.
+continue doing it from our side", then, rejecting the first Drafts tab design the same day: "there be a new Signups
+option that should be part of Business; whoever tries to signup comes there, then it will automatically show in
+business list". The mock-ups `signups2-*` were approved the same day (`web/src/dev/KitSignupsUnderBusiness.jsx`). Files:
+`sql/zella_signup_drafts.sql` (after `zella_support_chat`) and `sql/zella_admin_businesses_signups.sql` (after
+`zella_self_signup`); screens `web/src/admin/signups/SignupsPage.jsx` (the list), `SignupPage.jsx` (one signup),
+`SignupReview.jsx` (the review's pieces and the decision dialogs), `SignupSteps.jsx` (the steps and the team's forms),
+`signupsList.js`, `drafts.js`, and the business's banner `web/src/signup/TeamFilled.jsx`.
 
-- **Who (D-348, changeable):** Zella Voice owners and support staff (`support.manage`) see and continue drafts. Any
-  draft may be continued, not only one that asked for help. Revealing the contact details is a separate request,
-  audited (`signup_draft.contact_revealed`); the list never carries a phone number and the email is masked.
-- **What a draft is:** an open signup not sent for review (`started` to `checklist_done`, `held`, `hold_released`).
-  New signups has three tabs: Waiting for review (the review queue), Drafts, Decided. Open chats come first, waiting
-  for a person and critical first, then the most recently active.
+- **Where (owner, D-348 layout):** Businesses opens its pages as sub items in the sidebar: All businesses, **Signups**
+  (with how many wait for review) and Verification (`navigation/adminSections.js` `subNavOf`; no row of links on top).
+  The old separate New signups page is gone; `/signups` is this page, and `/signups/draft-<id>` (the rejected design's
+  address) opens the signup's Signup tab.
+- **The list:** everyone who started signing up, in one list in the Businesses list's style, with status tabs: In
+  progress, Waiting for review, Changes asked, Approved, Declined (declined and refunded), Removed and All
+  (`zella_admin_signups`, businesses.view; the server's buckets, `zella_signup_bucket`). Each row: the business (or "Not
+  named yet") with its masked email, industry and plan, where it is (the step reached, submitted, changes asked, approved
+  by whom or automatically, removed and why), the card hold, last active and the Help chat. Waiting for review first
+  (strong risk first, then the oldest), then the most recently active or decided. Search by business name or email (the
+  email is matched, never shown). No phone numbers. The Approved tab says the business is in All businesses, with its
+  stage there (Setting up or Live) and Open in Businesses.
+- **One signup, with the business page's look:** the business page's own header (`business/BusinessHeader.jsx`, with a
+  back label and its own buttons) and its tabs: Overview, Signup, Business details, Ava and Teach, Phone, Billing,
+  Activity and Chat (`/signups/<id>/<tab>`). While it waits for review the header has Approve, Ask for changes and
+  Decline (a Zella Voice owner, with an authenticator code, §10.21.13); Approve opens its dialog once the decision
+  card's three checks and the AI model are chosen, and brings the card into view until then. While the business is still
+  signing up the header has Send finish link. The menu has Refresh, Show contact details (logged) and Delete draft.
+  Overview shows the review's cards once it was sent for review, else the business's information, where it is, the
+  plan, the card hold, the Help chat and the activity. The step tabs show the steps with who did each.
+- **Two reads, each with its own permission:** the steps, content, chat and activity
+  (`zella_admin_signup_draft_get`, support.manage: owners and support staff; any signup opens, read only once it was
+  sent for review: `can_edit` only for a draft), and the review (`zella_admin_signup_get`, businesses.view; only once
+  sent for review). A part a role can't read says "You don't have access to this".
+- **All businesses lists a self signup only once approved** (`sql/zella_admin_businesses_signups.sql`, replacing the
+  list function applied 9 Dec 2026, archived and restored exactly by its rollback): a business whose origin is
+  `self_signup` is in the rows, the totals, the statistics and the industry counts only while its signup is approved or
+  live. Each row says where it came from (`cameFrom`: Self signup or Created by Zella Voice; the "Came from" column).
+  After an approval, Open in All businesses shows the list with a banner naming the business (`?approved=<id>`).
+- **Who (D-348, changeable):** Zella Voice owners and support staff (`support.manage`) continue a signup. Any draft
+  may be continued, not only one that asked for help. Revealing the contact details is a separate request, audited
+  (`signup_draft.contact_revealed`).
 - **The team fills in steps as the business would:** `zella_admin_signup_draft_save` runs the business's own step
   function as the business (`zella_signup_business_save`, `_teach_save`, `_voice_save`, `_plan_choose`,
   `_number_reserve`, `_notifications_save`): the same rules, limits, locks and audit, so nothing is checked twice in two
@@ -2861,7 +2892,8 @@ continue doing it from our side". The mock-ups were approved with the Help chat 
   plainly when no email was sent. Not twice within 10 minutes; not before the Business step.
 - **Removing a draft:** a reason from spam, duplicate or business asked; a card hold is released first through the
   hold's own path; a charged draft can't be removed (decline it, so it is refunded). The application is closed as
-  `abandoned`, its answers cleared and its Help chat closed. The draft business record stays (inactive, never live).
+  `abandoned`, its answers cleared and its Help chat closed; it shows under Removed with its reason. The draft business
+  record stays (inactive, never live, never in All businesses).
 - **The draft timer (D-348):** an unpaid draft gets a reminder 1 day (W1) and 3 days (W2) after its last change and is
   removed 30 days after it; any change by the business or the team starts the 30 days again, and the reminders with
   them. `zella_signup_draft_sweep`, hourly (pg_cron). A draft with a card hold is the hold timeout's (§10.21.15). A draft
@@ -2869,17 +2901,18 @@ continue doing it from our side". The mock-ups were approved with the Help chat 
 
 ```mermaid
 flowchart LR
-  B([Business signs up]) --> D[Draft in New signups, Drafts]
-  D -->|team fills a step| T["Business's own step function, run as the business<br/>version checked, audited"]
+  B([Business starts signing up]) --> L["Businesses, Signups: In progress"]
+  L -->|team opens it| P["One signup: the business page's header and tabs"]
+  P -->|team fills a step| T["Business's own step function, run as the business<br/>version checked, audited"]
   T --> M["Marked: Filled in by Zella Voice"]
   M --> C{Business checks it}
-  C -->|Looks right| S[Submit opens]
-  C -->|changes it| S
-  D -->|no change for 1 and 3 days| R[Reminders W1, W2]
-  D -->|no change for 30 days| X[Removed: abandoned, answers cleared]
-  D -->|team: Delete draft with a reason| H{Card held?}
-  H -->|yes| L[Hold released first] --> X
-  H -->|no| X
+  C --> S[Submit]
+  S --> W["Signups: Waiting for review"]
+  W -->|Approve, a Zella Voice owner| A["Signups: Approved"]
+  A --> AB["All businesses: Setting up, then Live<br/>Came from: Self signup"]
+  W -->|Ask for changes| CH["Signups: Changes asked"] --> S
+  W -->|Decline| D["Signups: Declined"]
+  L -->|no change for 30 days, or Delete draft with a reason| R["Signups: Removed<br/>a card hold released first"]
 ```
 
 ### 10.22 The Zella Voice Help chat (owner, 21 Dec 2026, D-341 to D-346; mock-ups approved; built, not applied; the Help assistant page built 21 Dec 2026)

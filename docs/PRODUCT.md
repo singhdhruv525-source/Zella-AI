@@ -535,7 +535,8 @@ codebase (owner, 4 Dec 2026, D-59 closed).
 | Daily work | Today, calls handled (summaries and recordings where allowed), missed calls to call back, customers and their history, calendar and check-ins, notifications | Planned; same data as the web CRM |
 | Settings | Automations, plan and billing (change plan or add-ons: upgrades at once with a prorated charge, downgrades next period, Custom by approval), security and devices, integrations (email, calendar), help, legal | Planned |
 
-**New signups in the platform admin (built 21 Dec 2026, not deployed; `sql/zella_signup_approval.sql`, not applied):** a
+**New signups in the platform admin (built 21 Dec 2026, not deployed; `sql/zella_signup_approval.sql`, not applied;
+since the D-348 layout the same day, Businesses, Signups, §8.10.1, with the review on one signup's tabs and header):** a
 New signups item in the sidebar (`/signups`, for anyone with businesses.view) lists the businesses that signed
 themselves up and paid: waiting for review (oldest first, a likely duplicate of a live business first), changes asked,
 approved, declined, with four counts on top, how long each has waited (red from 10 minutes), the risk flags in words
@@ -557,13 +558,15 @@ signing out a member's devices, and the app versions in use with a lowest allowe
 The app never shows a compliance claim, "Zella AI", AI medical or insurance decisions, card details beyond brand and last 4,
 or internal system names (REQ-MOB-13). Release to the stores needs the owner's approval (REQ-MOB-14).
 
-### 8.10.1 Signup drafts (D-348; built 21 Dec 2026, not applied or deployed)
+### 8.10.1 Signups under Businesses (D-348; built 21 Dec 2026, not applied or deployed)
 
 | Feature | What it does | Status |
 | --- | --- | --- |
-| New signups, Drafts tab | Every business that has started signing up and not sent it for review: business (or "Not named yet"), masked email, the step reached, last active, open chat, card hold, not paid, reminder sent; open chats first; filters All, Open chat, Not paid, Card held; search by business name. No phone numbers | Built, not applied |
-| Continue this signup | The signup's steps with who did each; the team edits business details, Teach Ava, the receptionist, the plan (before payment), the phone choice and notifications; Terms and consent, ID, card and test call stay the business's; the Help chat beside it; contact details on request (logged); Send finish link; Delete draft with a reason | Built, not applied |
+| Businesses, Signups | A sub item of Businesses in the sidebar (All businesses, Signups with how many wait for review, Verification). One list of everyone who started signing up, with status tabs: In progress, Waiting for review, Changes asked, Approved, Declined, Removed, All. Each row: business (or "Not named yet") and masked email, industry and plan, where it is, card hold, last active, Help chat. Search by name or email. No phone numbers | Built, not applied |
+| One signup | Opens with the business page's header and tabs: Overview, Signup, Business details, Ava and Teach, Phone, Billing (the card hold and what approval charges), Activity, Chat. Approve, Ask for changes and Decline in the header while it waits for review (a Zella Voice owner, with an authenticator code); Send finish link while the business is still signing up; Show contact details (logged) and Delete draft (with a reason) in its menu | Built, not applied |
+| The team continues a signup | The step tabs show each step with who did it; owners and support staff edit business details, Teach Ava, the receptionist, the plan (before payment), the phone choice and notifications; Terms and consent, ID, card and test call stay the business's | Built, not applied |
 | Filled in by Zella Voice | The business sees the steps the team filled in on every signup step, with Go there and Looks right; Submit waits until each is checked | Built, not applied |
+| All businesses, after approval | A signup shows in All businesses only once approved (Setting up, then Live), with a "Came from" column (Self signup or Created by Zella Voice) and a banner naming a business just approved | Built, not applied |
 | Draft reminders and removal | Unpaid drafts: reminders 1 and 3 days after the last change (in the app; by email only while emails are on), removed 30 days after the last change; any change starts the 30 days again | Built, not applied |
 
 ### 8.11 Zella Voice Help chat (D-341, D-342; mock-ups approved 21 Dec 2026; built, not applied or deployed)
