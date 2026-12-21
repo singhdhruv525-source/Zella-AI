@@ -9,7 +9,7 @@ export const STEPS = [
   { n: 1, key: "account", label: "Account" },
   { n: 2, key: "consent", label: "Your calls" },
   { n: 3, key: "business", label: "Business" },
-  { n: 4, key: "teach", label: "Teach" },
+  { n: 4, key: "teach", label: "Teach Ava" },
   { n: 5, key: "receptionist", label: "Receptionist" },
   { n: 6, key: "plan", label: "Plan" },
   { n: 7, key: "review", label: "Review" },

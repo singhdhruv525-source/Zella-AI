@@ -5,13 +5,24 @@
 // steps (plan, review, payment, setup) follow the kit's checkout page instead (blocks/ecommerce checkout1): the same
 // header without the outer card, the content and a sticky summary card on the right. Phone: the tracker folds to
 // "Step 3 of 9" with a bar, and the actions stick to the bottom.
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
+import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Icon } from "@/Icon";
 import { STEPS } from "./signupData.js";
 
 export const TAP = "tw:min-h-[var(--zella-tap-min)]";
+
+// Smooth onboarding (owner, 21 Dec 2026): each step slides and fades in (200 ms, ease out), its heading takes focus, the
+// progress bar moves forward, and nothing moves when the person asks for reduced motion.
+const MOTION = `@keyframes zv-step-in{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+.zv-step-in{animation:zv-step-in 200ms cubic-bezier(0.16,1,0.3,1) both}
+@media (prefers-reduced-motion: reduce){.zv-step-in{animation:none}}`;
+
+// minutes left after each step, counting down as steps finish
+const LEFT = { account: 10, consent: 9, business: 8, teach: 7, receptionist: 4, plan: 3, review: 2, payment: 2, setup: 1 };
 
 // A label for a feature the chosen plan may not have yet (plans come later): shown, never hidden.
 export function PlanLabel({ children }) {
@@ -50,33 +61,52 @@ function Tracker({ step }) {
   );
 }
 
-// the kit onboarding card header: "Step N of M", a progress bar, the title and one line
-function StepHeader({ step, title, lead, inCard }) {
+// the "Saved just now" tick: a quiet note after each change; "failed" shows the retry in words
+function SaveNote({ state }) {
+  if (!state) return null;
+  if (state === "failed") return <span role="status" className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:text-[var(--zella-danger)]"><Icon name="error" size="sm" />Couldn't save. <button type="button" className="tw:font-semibold tw:underline">Try again</button></span>;
+  return <span role="status" className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:text-[var(--zella-success)]"><Icon name="check" size="sm" />Saved just now</span>;
+}
+
+// the kit onboarding card header: "Step N of M", a progress bar that moves forward, the time left, the title (it takes
+// focus when the step opens) and one line
+function StepHeader({ step, title, lead, saved }) {
   const n = stepOf(step);
-  const Title = inCard ? CardTitle : "h1";
+  const [shown, setShown] = useState(n ? ((n - 1) / STEPS.length) * 100 : 0);
+  const heading = useRef(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    const id = requestAnimationFrame(() => setShown(n ? (n / STEPS.length) * 100 : 0));
+    return () => cancelAnimationFrame(id);
+  }, [n]);
+  const left = LEFT[step];
   return (
     <div className="tw:grid tw:gap-1">
       {n ? (
         <>
           <div className="tw:mb-1 tw:flex tw:items-center tw:justify-between tw:text-xs tw:tabular-nums tw:text-muted-foreground"><span>Step {n} of {STEPS.length}</span><span>{STEPS[n - 1].label}</span></div>
-          <Progress value={(n / STEPS.length) * 100} aria-label={`Step ${n} of ${STEPS.length}`} className="tw:mb-3 tw:h-1.5" />
+          <Progress value={shown} aria-label={`Step ${n} of ${STEPS.length}`} className="tw:h-1.5 tw:[&>*]:duration-500" />
+          {left ? <div className="tw:mb-3 tw:mt-1 tw:text-xs tw:text-muted-foreground">About {left} {left === 1 ? "minute" : "minutes"} left</div> : <div className="tw:mb-3" />}
         </>
       ) : null}
-      {title ? <Title className="tw:text-[length:var(--zella-text-page)] tw:font-semibold tw:leading-tight tw:tracking-tight">{title}</Title> : null}
-      {lead ? (inCard ? <CardDescription className="tw:text-base">{lead}</CardDescription> : <p className="tw:text-base tw:text-muted-foreground">{lead}</p>) : null}
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-x-3 tw:gap-y-1">
+        {title ? <h1 ref={heading} tabIndex={-1} style={{ outline: "none" }} className="tw:text-[length:var(--zella-text-page)] tw:font-semibold tw:leading-tight tw:tracking-tight">{title}</h1> : null}
+        <SaveNote state={saved} />
+      </div>
+      {lead ? <p className="tw:text-base tw:text-muted-foreground">{lead}</p> : null}
     </div>
   );
 }
 
 // the kit footer: Back on the left, a hint and the next action on the right; on a phone it sticks to the bottom
-function StepFooter({ back, next, hint, footer }) {
+function StepFooter({ back, next, hint, footer, busy }) {
   if (footer) return footer;
   return (
     <div className="tw:flex tw:w-full tw:items-center tw:justify-between tw:gap-2">
       {back ? <Button variant="outline" className={TAP}><Icon name="arrow_back" size="sm" />Back</Button> : <span />}
       <div className="tw:flex tw:items-center tw:gap-3">
         {hint ? <span className="tw:hidden tw:text-sm tw:text-muted-foreground tw:sm:inline">{hint}</span> : null}
-        {next ? <Button className={`tw:min-w-[140px] ${TAP}`} disabled={Boolean(hint)}>{next[0]}{next[1] ? <Icon name={next[1]} size="sm" /> : null}</Button> : null}
+        {next ? <Button className={`tw:min-w-[140px] ${TAP}`} disabled={Boolean(hint) || busy} aria-busy={busy || undefined}>{busy ? <Spinner /> : null}{next[0]}{next[1] && !busy ? <Icon name={next[1]} size="sm" /> : null}</Button> : null}
       </div>
     </div>
   );
@@ -96,14 +126,15 @@ export function TopBar({ step }) {
 
 // title, lead: the step's heading and its one line. back, next: the footer actions (next = [label, icon]); hint: why
 // Continue is off. wide: the checkout layout (no outer card), with aside as the sticky summary on the right.
-export function SignupFrame({ step, title, lead, children, back = true, next = ["Continue", "arrow_forward"], hint, aside, wide = false, footer, bare = false }) {
-  const actions = back || next || footer ? <StepFooter back={back} next={next} hint={hint} footer={footer} /> : null;
+export function SignupFrame({ step, title, lead, children, back = true, next = ["Continue", "arrow_forward"], hint, aside, wide = false, footer, bare = false, saved, busy }) {
+  const actions = back || next || footer ? <StepFooter back={back} next={next} hint={hint} footer={footer} busy={busy} /> : null;
   return (
     <div className="zv tw:min-h-screen tw:bg-[var(--zella-bg)] tw:text-foreground">
+      <style>{MOTION}</style>
       <TopBar step={step} />
       {wide ? (
-        <main className="tw:mx-auto tw:max-w-[1152px] tw:px-4 tw:pb-28 tw:pt-8 tw:lg:px-6 tw:lg:pb-12 tw:lg:pt-10">
-          <div className="tw:mb-6 tw:max-w-[720px]"><StepHeader step={step} title={title} lead={lead} /></div>
+        <main className="zv-step-in tw:mx-auto tw:max-w-[1152px] tw:px-4 tw:pb-28 tw:pt-8 tw:lg:px-6 tw:lg:pb-12 tw:lg:pt-10">
+          <div className="tw:mb-6 tw:max-w-[720px]"><StepHeader step={step} title={title} lead={lead} saved={saved} /></div>
           {aside ? (
             <div className="tw:grid tw:items-start tw:gap-8 tw:lg:grid-cols-[minmax(0,1fr)_24rem] tw:lg:gap-10">
               <div className="tw:min-w-0">{children}</div>
@@ -113,11 +144,11 @@ export function SignupFrame({ step, title, lead, children, back = true, next = [
           {actions ? <div className="tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-10 tw:border-t tw:border-border tw:bg-card tw:p-3 tw:lg:static tw:lg:mt-8 tw:lg:border-0 tw:lg:bg-transparent tw:lg:p-0">{actions}</div> : null}
         </main>
       ) : bare ? (
-        <main className="tw:mx-auto tw:max-w-[768px] tw:px-4 tw:pb-12 tw:pt-8 tw:lg:pt-12">{children}</main>
+        <main className="zv-step-in tw:mx-auto tw:max-w-[768px] tw:px-4 tw:pb-12 tw:pt-8 tw:lg:pt-12">{children}</main>
       ) : (
-        <main className="tw:mx-auto tw:max-w-[768px] tw:px-4 tw:pb-28 tw:pt-8 tw:lg:pb-12 tw:lg:pt-12">
+        <main className="zv-step-in tw:mx-auto tw:max-w-[768px] tw:px-4 tw:pb-28 tw:pt-8 tw:lg:pb-12 tw:lg:pt-12">
           <Card className="tw:shadow-none">
-            <CardHeader><StepHeader step={step} title={title} lead={lead} inCard /></CardHeader>
+            <CardHeader><StepHeader step={step} title={title} lead={lead} saved={saved} /></CardHeader>
             <CardContent>{children}</CardContent>
             {actions ? <CardFooter className="tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-10 tw:border-t tw:border-border tw:bg-card tw:p-3 tw:lg:static tw:lg:z-auto tw:lg:py-3">{actions}</CardFooter> : null}
           </Card>

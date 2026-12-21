@@ -13,22 +13,25 @@ import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader,
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Tilt } from "@/components/zv/Tilt.jsx";
 import { Icon } from "@/Icon";
-import { ADDONS, EXAMPLE, INDUSTRIES, PLANS, VOICES, money } from "./signup/signupData.js";
+import { ADDONS, EXAMPLE, INDUSTRIES, PLANS, money } from "./signup/signupData.js";
 import { AuthSplit } from "./signup/AuthSplit.jsx";
 import { PlanLabel, SignupFrame, TAP, TopBar } from "./signup/SignupParts.jsx";
-import { Carousel } from "@/components/zv/Carousel.jsx";
+import { VoiceSelect } from "../settings/VoiceSelect";
+import { languagesOf } from "../settings/voiceChoices";
+import "../settings/settings.css";
 
 // a choice card: a whole card is the target, with a radio mark (the kit's ChoiceGroup)
 function Choice({ id, value, title, icon, children, badge, checked }) {
@@ -111,7 +114,7 @@ export function SuDemo() {
 
 export function SuAccount({ code = false }) {
   return (
-    <AuthSplit eyebrow="Step 1 of 9" title={code ? "Check your email" : "Create your account"}
+    <AuthSplit eyebrow="Step 1 of 9" title={code ? "Check your email" : "Let's get Ava answering for you"}
       lead={code ? <>We sent a 6 digit code to <span className="tw:font-semibold tw:text-foreground">{EXAMPLE.email}</span>.</> : "Your AI receptionist is about 10 minutes away."}>
       {code ? (
         <>
@@ -162,7 +165,7 @@ function Agree({ id, checked, required, children }) {
 
 export function SuConsent() {
   return (
-    <SignupFrame step="consent" title="What Zella Voice does with your calls" lead="A quick look before we set things up." back={false} next={["Agree and continue", "arrow_forward"]}>
+    <SignupFrame step="consent" title="How Ava handles your calls" lead="Four things to know before we start." back={false} next={["Agree and continue", "arrow_forward"]}>
       <div className="tw:grid tw:gap-3 tw:sm:grid-cols-2">
         {CONSENT.map(([icon, t, d]) => (
           <div key={t} className="tw:flex tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4">
@@ -189,13 +192,14 @@ const SORTED = [...INDUSTRIES].sort((x, y) => x.name.localeCompare(y.name));
 const REGULATED = INDUSTRIES.filter((i) => i.regulated).map((i) => i.name);
 
 // open: the industry list is shown open (to see the regulated industries that can't be chosen)
-export function SuBusiness({ open = false }) {
+export function SuBusiness({ open = false, saved = "saved" }) {
   const [several, setSeveral] = useState("one");
   const [industry, setIndustry] = useState(open ? undefined : "Plumbing");
   return (
-    <SignupFrame step="business" title="Tell us about your business" lead="We use this to set up your Zella Voice workspace.">
+    <SignupFrame step="business" title="First, the basics" lead="Tell us where you work and what you do." saved={saved}>
       <FieldGroup>
-        <Field><FieldLabel htmlFor="biz-name">Business name</FieldLabel><Input id="biz-name" defaultValue={EXAMPLE.business} className="tw:h-11" /></Field>
+        <Field><FieldLabel htmlFor="biz-web">Your website</FieldLabel><Input id="biz-web" defaultValue={EXAMPLE.website} inputMode="url" className="tw:h-11" /><FieldDescription>Optional. Ava reads it in the next step. No website? You can add one later.</FieldDescription></Field>
+        <Field><FieldLabel htmlFor="biz-name">Business name</FieldLabel><Input id="biz-name" defaultValue={EXAMPLE.business} className="tw:h-11" /><FieldDescription>Filled in from your website.</FieldDescription></Field>
         <Field>
           <FieldLabel htmlFor="biz-industry">Industry</FieldLabel>
           <Select value={industry} onValueChange={setIndustry} defaultOpen={open}>
@@ -210,10 +214,7 @@ export function SuBusiness({ open = false }) {
           </Select>
           <FieldDescription>{REGULATED.join(", ")} need a few extra checks, so our team sets them up with you. <a href="#talk" className="tw:font-semibold tw:text-foreground tw:underline">Talk to Zella Voice</a></FieldDescription>
         </Field>
-        <div className="tw:grid tw:gap-5 tw:sm:grid-cols-2">
-          <Field><FieldLabel htmlFor="biz-addr">Address</FieldLabel><Input id="biz-addr" defaultValue="100 Example Street, Austin, TX 78701" className="tw:h-11" /><FieldDescription>Time zone: {EXAMPLE.zone}</FieldDescription></Field>
-          <Field><FieldLabel htmlFor="biz-web">Website, optional</FieldLabel><Input id="biz-web" defaultValue={EXAMPLE.website} inputMode="url" className="tw:h-11" /><FieldDescription>Next, we read it to teach your receptionist.</FieldDescription></Field>
-        </div>
+        <Field><FieldLabel htmlFor="biz-addr">Address</FieldLabel><Input id="biz-addr" defaultValue="100 Example Street, Austin, TX 78701" className="tw:h-11" /><FieldDescription>Time zone: {EXAMPLE.zone}, from your address.</FieldDescription></Field>
         <Field>
           <FieldLabel>Locations</FieldLabel>
           <RadioGroup value={several} onValueChange={setSeveral} className="tw:grid tw:gap-3 tw:sm:grid-cols-2">
@@ -236,18 +237,18 @@ const TRANSFERS = [["Alex Rivera, owner", "Billing questions and complaints, Mon
 const NEVER = ["Never quote a final price for a job over the phone", "Never promise a same day visit", "Never say a repair is covered by a warranty"];
 
 // one thing the receptionist knows: Looks right or Edit, and add or remove inside
-function KnowCard({ icon, title, description, confirmed, suggested, add, children, empty }) {
+function KnowCard({ icon, title, description, confirmed, suggested, add, children, empty, later }) {
   return (
     <Card className="tw:gap-3 tw:shadow-none">
       <CardHeader>
-        <CardTitle className="tw:flex tw:flex-wrap tw:items-center tw:gap-2"><Icon name={icon} size="sm" />{title}{confirmed ? <StatusBadge tone="success">Looks right</StatusBadge> : suggested ? <StatusBadge tone="info">Suggested for plumbing</StatusBadge> : null}</CardTitle>
-        {description ? <CardDescription>{description}</CardDescription> : null}
+        <CardTitle className="tw:flex tw:flex-wrap tw:items-center tw:gap-2"><Icon name={icon} size="sm" />{title}{confirmed ? <StatusBadge tone="success">That's right</StatusBadge> : suggested ? <StatusBadge tone="info">Suggested for plumbing</StatusBadge> : null}</CardTitle>
+        {description || later ? <CardDescription>{description}{later ? <span className="tw:block tw:text-xs">You can do this later.</span> : null}</CardDescription> : null}
         <CardAction><Button variant="ghost" className={TAP}><Icon name="edit" size="sm" />Edit</Button></CardAction>
       </CardHeader>
       <CardContent className="tw:grid tw:gap-2 tw:text-sm">{empty ?? children}</CardContent>
       <CardFooter className="tw:justify-between tw:gap-2 tw:border-t tw:pt-3">
         {add ? <Button variant="ghost" className={`tw:px-2 ${TAP}`}><Icon name="add" size="sm" />{add}</Button> : <span />}
-        {confirmed ? <span className="tw:flex tw:items-center tw:gap-1 tw:text-sm tw:text-[var(--zella-success)]"><Icon name="check_circle" size="sm" />Confirmed</span> : <Button variant="outline" className={TAP} disabled={Boolean(empty)}><Icon name="check" size="sm" />Looks right</Button>}
+        {confirmed ? <span className="tw:flex tw:items-center tw:gap-1 tw:text-sm tw:text-[var(--zella-success)]"><Icon name="check_circle" size="sm" />Confirmed</span> : <Button variant="outline" className={TAP} disabled={Boolean(empty)}><Icon name="check" size="sm" />That's right</Button>}
       </CardFooter>
     </Card>
   );
@@ -275,9 +276,9 @@ const CHAT = [["you", "Do you charge for a quote?"], ["ava", "No, quotes are fre
 function TryIt({ disabled }) {
   return (
     <Card className="tw:gap-3 tw:bg-[var(--zella-subtle)] tw:shadow-none">
-      <CardHeader><CardTitle>Try it</CardTitle><CardDescription>Ask Ava what a caller would. She answers only from what's on this page.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Try it</CardTitle><CardDescription>Ask Ava anything a caller would. She answers only from what's on this page.</CardDescription></CardHeader>
       <CardContent className="tw:grid tw:gap-2">
-        {disabled ? <p className="tw:text-sm tw:text-muted-foreground">Add your services first, then try Ava here.</p> : CHAT.map(([who, t], i) => (
+        {disabled ? <p className="tw:text-sm tw:text-muted-foreground">Once Ava knows your services, try her here.</p> : CHAT.map(([who, t], i) => (
           <div key={i} className={`tw:max-w-[88%] tw:rounded-[var(--zella-radius-lg)] tw:px-3 tw:py-2 tw:text-sm ${who === "ava" ? "tw:bg-card tw:border tw:border-border" : "tw:ml-auto tw:bg-primary tw:text-primary-foreground"}`}>
             {who === "ava" ? <span className="tw:mb-0.5 tw:block tw:text-xs tw:font-semibold tw:text-muted-foreground">Ava</span> : null}{t}
           </div>
@@ -288,7 +289,7 @@ function TryIt({ disabled }) {
       </CardContent>
       <CardFooter>
         <InputGroup className="tw:h-11 tw:bg-card">
-          <InputGroupInput placeholder="Ask Ava something" aria-label="Ask Ava something" disabled={disabled} />
+          <InputGroupInput placeholder="Try: Do you come out on Sundays?" aria-label="Ask Ava something" disabled={disabled} />
           <InputGroupAddon align="inline-end"><Button size="icon-sm" aria-label="Send" disabled={disabled}><Icon name="send" size="sm" /></Button></InputGroupAddon>
         </InputGroup>
       </CardFooter>
@@ -302,35 +303,43 @@ export function SuTeach({ state = "done" }) {
   const failed = state === "failed";
   const sk = <div className="tw:grid tw:gap-2"><Skeleton className="tw:h-5 tw:w-2/3" /><Skeleton className="tw:h-5 tw:w-1/2" /><Skeleton className="tw:h-5 tw:w-3/5" /></div>;
   return (
-    <SignupFrame step="teach" title="Teach your receptionist" lead="Zella Voice reads your website, then you check what Ava learned. The more she knows, the better she answers." wide aside={<TryIt disabled={importing || failed} />} hint={failed ? "Add at least one service to continue." : importing ? "Reading your website…" : undefined}>
+    <SignupFrame step="teach" title="Show Ava the ropes" lead="Ava learns from your website in about a minute. You check her homework." wide aside={<TryIt disabled={importing || failed} />} hint={failed ? "Add at least one service to continue." : importing ? "Ava is still reading…" : undefined} saved={state === "done" ? "saved" : undefined}>
       <div className="tw:grid tw:gap-4">
         <Card className="tw:gap-3 tw:shadow-none">
-          <CardHeader><CardTitle>Import from your website</CardTitle><CardDescription>We read your services, prices, hours and common questions. You check everything below.</CardDescription></CardHeader>
+          <CardHeader><CardTitle>Ava reads your website</CardTitle><CardDescription>Services, prices, hours and common questions. You check everything below.</CardDescription></CardHeader>
           <CardContent className="tw:grid tw:gap-3">
             <div className="tw:flex tw:gap-2"><Input defaultValue={EXAMPLE.website} inputMode="url" aria-label="Website" className="tw:h-11" /><Button className="tw:h-11" variant={failed ? "default" : "outline"} disabled={importing}>{failed ? <><Icon name="refresh" size="sm" />Try again</> : <><Icon name="download" size="sm" />Import again</>}</Button></div>
             {importing ? (
-              <div className="tw:grid tw:gap-2"><div className="tw:flex tw:justify-between tw:text-sm"><span>Reading examplepipepros.com</span><span className="tw:tabular-nums tw:text-muted-foreground">3 of 5 pages</span></div><Progress value={60} aria-label="Reading your website, 3 of 5 pages" /></div>
+              <div className="tw:grid tw:gap-2" role="status">
+                <div className="tw:flex tw:justify-between tw:text-sm"><span className="tw:font-medium">Reading examplepipepros.com…</span><span className="tw:tabular-nums tw:text-muted-foreground">3 of 5 pages</span></div>
+                <Progress value={60} aria-label="Reading your website, 3 of 5 pages" />
+                <ul className="tw:grid tw:gap-1 tw:text-sm">
+                  <li className="tw:flex tw:items-center tw:gap-2 tw:text-[var(--zella-success)]"><Icon name="check_circle" size="sm" />Found your services.</li>
+                  <li className="tw:flex tw:items-center tw:gap-2 tw:text-[var(--zella-success)]"><Icon name="check_circle" size="sm" />Found your hours.</li>
+                  <li className="tw:flex tw:items-center tw:gap-2 tw:text-muted-foreground"><Spinner />Looking for common questions.</li>
+                </ul>
+              </div>
             ) : failed ? (
-              <Alert className="tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)]"><Icon name="error" size="sm" /><AlertTitle>We couldn't read your website. Add your services below.</AlertTitle><AlertDescription>The site didn't answer, or it blocks reading. You can try again, or type them in.</AlertDescription></Alert>
+              <Alert className="tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)]"><Icon name="error" size="sm" /><AlertTitle>We couldn't read your website, but no problem.</AlertTitle><AlertDescription>Tell Ava in your own words below. You can try the website again any time.</AlertDescription></Alert>
             ) : (
-              <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-[var(--zella-success)]"><Icon name="check_circle" size="sm" />Found 5 services, your hours, your service area and 3 questions. 2 of 7 checked.</p>
+              <div className="tw:grid tw:gap-2"><p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:font-medium"><Icon name="school" size="sm" />Ava knows 5 of 7 things. The more she knows, the fewer calls she passes to you.</p><Progress value={71} aria-label="Ava knows 5 of 7 things" /></div>
             )}
           </CardContent>
         </Card>
         <div className="tw:grid tw:items-start tw:gap-4 tw:xl:grid-cols-2">
-          <KnowCard icon="home_repair_service" title="Services and prices" description="What you do and what it costs." confirmed={state === "done"} add="Add a service"
+          <KnowCard icon="home_repair_service" title="What you do and what it costs" confirmed={state === "done"} add="Add a service"
             empty={importing ? sk : failed ? <NoneYet text="No services yet." add="Add a service" /> : undefined}><Rows rows={SERVICES} remove /></KnowCard>
-          <KnowCard icon="schedule" title="Hours" confirmed={state === "done"} suggested={failed}
+          <KnowCard icon="schedule" title="When you're open" confirmed={state === "done"} suggested={failed}
             empty={importing ? sk : undefined}><Rows rows={HOURS} /></KnowCard>
-          <KnowCard icon="map" title="Service area" add="Add a place" suggested={failed}
+          <KnowCard icon="map" title="Where you work" add="Add a place" later suggested={failed}
             empty={importing ? sk : undefined}><p>Austin, Texas, and 25 miles around.</p><div className="tw:flex tw:flex-wrap tw:gap-2">{["Round Rock", "Cedar Park", "Pflugerville", "Georgetown"].map((c) => <span key={c} className="tw:inline-flex tw:min-h-[32px] tw:items-center tw:rounded-full tw:border tw:border-border tw:px-3">{c}</span>)}</div></KnowCard>
-          <KnowCard icon="quiz" title="Common questions" description="What callers ask, and what Ava says." add="Add a question"
+          <KnowCard icon="quiz" title="What callers ask" description="And what Ava says back." add="Add a question"
             empty={importing ? sk : failed ? <NoneYet text="No questions yet." add="Add a question" /> : undefined}><Rows rows={QUESTIONS} remove /></KnowCard>
-          <KnowCard icon="emergency" title="Emergencies" description="What counts as urgent, and what Ava does." suggested add="Add an emergency"
+          <KnowCard icon="emergency" title="When it's an emergency" description="What counts as urgent, and what Ava does." suggested add="Add an emergency"
             empty={importing ? sk : undefined}><div className="tw:flex tw:flex-wrap tw:gap-2">{EMERGENCY.map((c) => <span key={c} className="tw:inline-flex tw:min-h-[32px] tw:items-center tw:rounded-full tw:bg-[var(--zella-danger-bg)] tw:px-3 tw:text-[var(--zella-danger)]">{c}</span>)}</div><p><span className="tw:font-medium">Then:</span> put the caller through to the plumber on call. If no one answers in 30 seconds, take a message and text you.</p></KnowCard>
-          <KnowCard icon="phone_forwarded" title="Who to transfer calls to" description="Who Ava puts callers through to, and when." add="Add a person"
+          <KnowCard icon="phone_forwarded" title="Who Ava passes calls to" description="And when." add="Add a person"
             empty={importing ? sk : undefined}><Rows rows={TRANSFERS} remove /></KnowCard>
-          <KnowCard icon="block" title="Never say or promise" description="Lines Ava never crosses, whatever the caller asks." suggested add="Add a rule"
+          <KnowCard icon="block" title="Things Ava never says" description="Whatever the caller asks." suggested add="Add a rule" later
             empty={importing ? sk : undefined}><ul className="tw:grid tw:gap-1.5">{NEVER.map((n) => <li key={n} className="tw:flex tw:gap-2"><Icon name="do_not_disturb_on" size="sm" className="tw:text-[var(--zella-danger)]" />{n}</li>)}</ul></KnowCard>
         </div>
         <div className="tw:lg:hidden"><TryIt disabled={importing || failed} /></div>
@@ -339,66 +348,53 @@ export function SuTeach({ state = "done" }) {
   );
 }
 
-/* ---------------- 5. Your AI receptionist: how it sounds, the voice in a carousel (owner, 21 Dec 2026) ---------------- */
+/* ---------------- 5. Give Ava a voice: the same voice carousel as Create Business and Settings > Voice ---------------- */
 
-const LANGS = [["en", "English"], ["es", "Spanish"], ["both", "English and Spanish"]];
-// the English voices are production's names (voice_tts_choices); the Spanish ones are placeholders until the voice list
-// for Spanish is read from production
-const SPANISH = [["Lucía", "Warm and calm", "Spanish, Mexico"], ["Mateo", "Clear and friendly", "Spanish, United States"]];
-const ACCENT = { Marissa: "American English", Burt: "American English", Andrea: "American English", Steve: "American English", Sarah: "British English", Ryan: "American English" };
-const BARS = [0.3, 0.6, 0.9, 0.5, 1, 0.7, 0.4, 0.8, 0.55, 0.9, 0.35, 0.65, 0.85, 0.45, 0.7, 0.3, 0.6, 0.9, 0.5, 0.75];
+// owner, 21 Dec 2026: the voice is chosen with the carousel the admin's Create Business wizard and Settings > Voice
+// already use (VoiceSelect), with its own cards and play buttons. In the build the list is the approved voices and a
+// sample plays through the voice samples feature; here the voices are made up in the same shape (id, name, provider,
+// language, gender) and nothing is saved.
+const MOCK_VOICES = [
+  { id: "a0e99841-438c-4a64-b679-ae501e7d6091", name: "Marissa", provider: "cartesia", language: "en", gender: "female" },
+  { id: "b7d50908-b17c-442d-ad8d-810c63997ed9", name: "Burt", provider: "cartesia", language: "en", gender: "male" },
+  { id: "c2ac25f9-ecc4-4f56-9095-651354df60c0", name: "Andrea", provider: "cartesia", language: "en", gender: "female" },
+  { id: "d46abd1d-2d02-43e8-819f-51fb652c1c61", name: "Steve", provider: "cartesia", language: "en", gender: "male" },
+  { id: "e3c8ba4e-8d3f-4d0b-9f1c-2b7a6c1e5f10", name: "Lucía", provider: "cartesia", language: "es", gender: "female" },
+  { id: "f5a1d2c3-6b7e-4f80-9a1b-2c3d4e5f6a7b", name: "Mateo", provider: "cartesia", language: "es", gender: "male" },
+];
+const LANGS = [["en", "English"], ["es", "Spanish"], ["en+es", "English and Spanish"]];
+// the carousel's own colour names, mapped to the Zella Voice tokens (settings.css reads --zs-*)
+const ZS = { "--zs-surface": "var(--zella-card)", "--zs-subtle": "var(--zella-alt)", "--zs-border": "var(--zella-border)", "--zs-border-strong": "var(--zella-border-strong)",
+  "--zs-text": "var(--zella-text)", "--zs-text-2": "var(--zella-text-2)", "--zs-muted": "var(--zella-text-faint)", "--zs-accent": "var(--zella-primary)",
+  "--zs-accent-hover": "var(--zella-primary-hover)", "--zs-accent-soft": "var(--zella-primary-soft)", "--zs-success": "var(--zella-success)",
+  "--zs-success-bg": "var(--zella-success-bg)", "--zs-warning": "var(--zella-warning)", "--zs-warning-bg": "var(--zella-warning-bg)",
+  "--zs-danger": "var(--zella-danger)", "--zs-danger-bg": "var(--zella-danger-bg)", "--zs-radius": "var(--zella-radius-card)", "--zs-radius-sm": "var(--zella-radius-sm)" };
 
-function VoiceCard({ name, feel, accent, plan, playing, chosen, onPlay, onChoose }) {
-  return (
-    <div className={`tw:grid tw:gap-4 tw:rounded-[var(--zella-radius-lg)] tw:border tw:bg-card tw:p-5 ${chosen ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-border"}`}>
-      <div className="tw:flex tw:items-start tw:justify-between tw:gap-3">
-        <div><div className="tw:text-lg tw:font-semibold">{name}</div><div className="tw:text-sm tw:text-muted-foreground">{accent}</div></div>
-        {chosen ? <StatusBadge tone="success">Chosen</StatusBadge> : plan ? <PlanLabel>{plan}</PlanLabel> : null}
-      </div>
-      <p className="tw:text-sm">{feel}</p>
-      <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-subtle)] tw:p-3">
-        <Button size="icon" className="tw:size-12 tw:shrink-0 tw:rounded-full" aria-label={playing ? `Pause ${name}` : `Play ${name}`} aria-pressed={playing} onClick={onPlay}><Icon name={playing ? "pause" : "play_arrow"} /></Button>
-        <span className="tw:flex tw:h-10 tw:min-w-0 tw:flex-1 tw:items-center tw:justify-between tw:overflow-hidden" aria-hidden="true">
-          {BARS.map((h, i) => <span key={i} className={`tw:w-1 tw:shrink-0 tw:rounded-full ${playing && i < 9 ? "tw:bg-[var(--zella-live)]" : "tw:bg-[var(--zella-border-strong)]"} ${playing ? "tw:motion-safe:animate-pulse" : ""}`} style={{ height: `${h * 100}%`, animationDelay: `${i * 60}ms` }} />)}
-        </span>
-        <span className="tw:text-xs tw:tabular-nums tw:text-muted-foreground">{playing ? "0:03" : "0:08"}</span>
-      </div>
-      <Button variant={chosen ? "default" : "outline"} className={TAP} onClick={onChoose}>{chosen ? <><Icon name="check" size="sm" />Chosen</> : "Choose this voice"}</Button>
-    </div>
-  );
-}
-
-// playing, chosen, slide, lang: starting states for the screenshots
-export function SuReceptionist({ playing: p0 = null, chosen: c0 = "Marissa", slide = 0, lang: l0 = "en" }) {
+export function SuReceptionist({ lang: l0 = "en", voice: v0 = MOCK_VOICES[0].id }) {
   const [lang, setLang] = useState(l0);
-  const [playing, setPlaying] = useState(p0);
-  const [chosen, setChosen] = useState(c0);
-  const [index, setIndex] = useState(slide);
-  const voices = [
-    ...(lang === "es" ? [] : VOICES.map(([n, feel], k) => ({ name: n, feel, accent: ACCENT[n], plan: k >= 2 ? "Nova and up" : null }))),
-    ...(lang === "en" ? [] : SPANISH.map(([n, feel, accent]) => ({ name: n, feel, accent, plan: null }))),
-  ];
+  const [voice, setVoice] = useState(v0);
+  const labelId = "rc-voice-label";
   return (
-    <SignupFrame step="receptionist" title="How your receptionist sounds" lead="Her name, voice and greeting. What she knows comes from the last step.">
+    <SignupFrame step="receptionist" title="Give Ava a voice" lead="Pick the one that sounds like your front desk." saved="saved">
       <FieldGroup>
         <div className="tw:grid tw:gap-5 tw:sm:grid-cols-2">
-          <Field><FieldLabel htmlFor="rc-name">Name</FieldLabel><Input id="rc-name" defaultValue="Ava" className="tw:h-11" /></Field>
+          <Field><FieldLabel htmlFor="rc-name">Her name</FieldLabel><Input id="rc-name" defaultValue="Ava" className="tw:h-11" /></Field>
           <Field>
             <FieldLabel htmlFor="rc-lang">Languages</FieldLabel>
-            <NativeSelect id="rc-lang" value={lang} onChange={(e) => { setLang(e.target.value); setIndex(0); }} className="tw:w-full">
+            <NativeSelect id="rc-lang" value={lang} onChange={(e) => setLang(e.target.value)} className="tw:w-full">
               {LANGS.map(([v, l]) => <NativeSelectOption key={v} value={v}>{l}</NativeSelectOption>)}
             </NativeSelect>
             <FieldDescription>Included in every plan.</FieldDescription>
           </Field>
         </div>
         <Field>
-          <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><FieldLabel>Voice</FieldLabel><span className="tw:text-sm tw:text-muted-foreground">{voices.length} voices, {chosen} chosen</span></div>
-          <Carousel label="Voices" index={index} onIndex={setIndex}>
-            {voices.map((v) => <VoiceCard key={v.name} {...v} playing={playing === v.name} chosen={chosen === v.name} onPlay={() => setPlaying(playing === v.name ? null : v.name)} onChoose={() => setChosen(v.name)} />)}
-          </Carousel>
-          <FieldDescription>Play a sample, then choose. Core includes 2 voices, Nova 6, Apex 12.</FieldDescription>
+          <FieldLabel id={labelId}>Voice</FieldLabel>
+          <div className="zs" style={ZS}>
+            <VoiceSelect value={voice} onChange={(e) => setVoice(e.target.value)} choices={MOCK_VOICES} languages={languagesOf(lang)} defaultName="Marissa" defaultId={MOCK_VOICES[0].id} labelledBy={labelId} />
+          </div>
+          <FieldDescription>Press play to hear a sample. Voices in your languages come first. You can change it later in Settings.</FieldDescription>
         </Field>
-        <Field><FieldLabel htmlFor="rc-greet">Greeting</FieldLabel><Textarea id="rc-greet" rows={2} defaultValue="Thanks for calling Example Pipe Pros, this is Ava. Is this an emergency, or can I help you book a visit?" /></Field>
+        <Field><FieldLabel htmlFor="rc-greet">How she answers</FieldLabel><Textarea id="rc-greet" rows={2} defaultValue="Thanks for calling Example Pipe Pros, this is Ava. Is this an emergency, or can I help you book a visit?" /></Field>
       </FieldGroup>
     </SignupFrame>
   );
@@ -452,7 +448,7 @@ export function SuPlan({ initialYearly = false }) {
   const [plan, setPlan] = useState("nova");
   const [on, setOn] = useState(CHOSEN);
   return (
-    <SignupFrame step="plan" title="Choose your plan" lead="Every plan includes your AI receptionist and your CRM. Prices are plus applicable sales tax." wide>
+    <SignupFrame step="plan" title="Choose how much Ava does" lead="Change it any time from your CRM. Every plan includes Ava and your CRM; prices are plus applicable sales tax." wide saved="saved">
       <div className="tw:mb-6"><Interval yearly={yearly} setYearly={setYearly} /></div>
       <div className="tw:grid tw:gap-4 tw:md:grid-cols-2 tw:xl:grid-cols-4">
         {PLANS.map((p) => (
@@ -518,9 +514,9 @@ function TotalCard({ action }) {
   );
 }
 
-export function SuReview() {
+export function SuReview({ busy = false }) {
   return (
-    <SignupFrame step="review" title="Review your setup" lead="Check everything before you pay. Edit any part and come back here." next={["Continue to payment", "arrow_forward"]} wide aside={<TotalCard />}>
+    <SignupFrame step="review" title="One last look" lead="Check everything before you pay. Edit any part and come back here." next={["Continue to payment", "arrow_forward"]} busy={busy} wide aside={<TotalCard />}>
       <div className="tw:grid tw:gap-4">
         {REVIEW.map(([t, rows]) => (
           <Card key={t} className="tw:gap-3 tw:shadow-none">
@@ -540,13 +536,14 @@ export function SuReview() {
 // the automatic payment words the owner approved on 21 Dec 2026 (D-329)
 const AUTOPAY_WORDS = "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge my saved card for my plan on each renewal date, until I turn automatic payment off or cancel.";
 
-// what the card picture shows: never the full number, only the last four digits typed
-const masked = (num) => {
-  const d = num.replace(/\D/g, "");
-  return ["••••", "••••", "••••", d.length > 12 ? d.slice(12, 16).padEnd(4, "•") : "••••"].join(" ");
-};
+// What the card picture can show (Stripe's Payment Element, checked in Stripe's docs on 21 Dec 2026): the card number,
+// expiry and security code live inside Stripe's secure frames, so Zella Voice never sees them. Stripe's change event only
+// tells the page the card brand and whether the form is complete. So the picture shows the brand once it is known, the
+// name on the card (our own field), "•••• •••• •••• ••••" always, and the last four digits only after payment, when the
+// server sends them back.
+const BRAND = { visa: "VISA", mastercard: "Mastercard", amex: "AMEX" };
 
-function CardPicture({ name, number, exp }) {
+function CardPicture({ name, brand, last4 }) {
   return (
     <Tilt glare glareOpacity={0.4} maxTilt={15} scale={1.04}
       className="tw:flex tw:aspect-[1.586] tw:w-full tw:max-w-[340px] tw:flex-col tw:justify-between tw:rounded-2xl tw:p-6 tw:text-[var(--zella-on-primary)] tw:shadow-[var(--zella-shadow-pop)]"
@@ -557,17 +554,72 @@ function CardPicture({ name, number, exp }) {
       </div>
       <div className="tw:h-8 tw:w-11 tw:rounded-md" style={{ background: "linear-gradient(135deg, var(--zella-metal-1), var(--zella-metal-2) 55%, var(--zella-metal-3))" }} aria-hidden="true" />
       <div className="tw:grid tw:gap-1">
-        <p className="tw:font-[family-name:var(--zella-font-mono)] tw:text-lg tw:tracking-widest" aria-label="Card number, last four digits shown">{masked(number)}</p>
-        <div className="tw:flex tw:justify-between tw:text-xs tw:uppercase tw:opacity-80"><span>{name || "Name on card"}</span><span>{exp || "MM/YY"}</span></div>
+        <p className="tw:font-[family-name:var(--zella-font-mono)] tw:text-lg tw:tracking-widest" aria-label={last4 ? `Card ending ${last4}` : "Card number, hidden"}>•••• •••• •••• {last4 ?? "••••"}</p>
+        <div className="tw:flex tw:items-end tw:justify-between tw:gap-3 tw:text-xs tw:uppercase">
+          <span className="tw:opacity-80">{name || "Name on card"}</span>
+          {brand ? <span className="tw:text-base tw:font-bold tw:italic tw:tracking-wide">{BRAND[brand]}</span> : <span className="tw:opacity-50">Card</span>}
+        </div>
       </div>
     </Tilt>
   );
 }
 
-export function SuPayment({ declined = false }) {
+// Stripe's Express Checkout Element: the wallet buttons above the card form, as Stripe shows them
+function ExpressCheckout() {
+  const wallet = "tw:flex tw:h-12 tw:items-center tw:justify-center tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:bg-[var(--zella-primary)] tw:text-base tw:font-semibold tw:text-[var(--zella-on-primary)]";
+  return (
+    <div className="tw:grid tw:gap-3">
+      <div className="tw:grid tw:gap-2 tw:sm:grid-cols-2">
+        <button type="button" aria-label="Pay with Apple Pay" className={wallet}><Icon name="ios" size="sm" />Pay</button>
+        <button type="button" aria-label="Pay with Google Pay" className={wallet}><span className="tw:font-bold">G</span>Pay</button>
+      </div>
+      <div className="tw:flex tw:items-center tw:gap-3 tw:text-sm tw:text-muted-foreground"><Separator className="tw:flex-1" />or pay by card<Separator className="tw:flex-1" /></div>
+    </div>
+  );
+}
+
+// Stripe's Payment Element, layout "tabs" with Card first, styled with Stripe's Appearance API to our tokens (Geist,
+// midnight text, coral focus, our radius). Everything inside the dashed frame is Stripe's: a picture here, a secure frame
+// in the build.
+function PaymentElement({ declined }) {
+  const field = "tw:flex tw:h-11 tw:items-center tw:rounded-[var(--zella-radius-control)] tw:border tw:bg-card tw:px-3 tw:text-sm tw:text-muted-foreground";
+  return (
+    <div className="tw:grid tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-4">
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2"><span className="tw:flex tw:items-center tw:gap-1.5 tw:text-xs tw:font-semibold tw:uppercase tw:tracking-wider tw:text-muted-foreground"><Icon name="lock" size="sm" />Stripe's secure form</span><span className="tw:text-xs tw:text-muted-foreground">Zella Voice never sees these details</span></div>
+      <div className="tw:grid tw:grid-cols-2 tw:gap-2" role="tablist" aria-label="Payment method">
+        <div role="tab" aria-selected="true" className="tw:grid tw:min-h-[56px] tw:content-center tw:gap-0.5 tw:rounded-[var(--zella-radius-control)] tw:border-2 tw:border-[var(--zella-live)] tw:bg-card tw:px-3 tw:text-sm tw:font-semibold"><Icon name="credit_card" size="sm" />Card</div>
+        <div role="tab" aria-selected="false" className="tw:grid tw:min-h-[56px] tw:content-center tw:gap-0.5 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-card tw:px-3 tw:text-sm tw:text-muted-foreground"><Icon name="account_balance" size="sm" />US bank account</div>
+      </div>
+      <div className="tw:grid tw:gap-1.5"><span className="tw:text-sm">Card number</span><div className={`${field} tw:justify-between ${declined ? "tw:border-[var(--zella-danger)]" : "tw:border-[var(--zella-live)] tw:ring-2 tw:ring-[var(--zella-primary-ring)]"}`}><span>4242 4242 4242 4242</span><span className="tw:rounded tw:border tw:px-1.5 tw:text-[11px] tw:font-bold tw:italic tw:text-foreground">VISA</span></div>
+        {declined ? <span className="tw:text-sm tw:text-[var(--zella-danger)]">Your card has insufficient funds.</span> : null}</div>
+      <div className="tw:grid tw:grid-cols-2 tw:gap-3">
+        <div className="tw:grid tw:gap-1.5"><span className="tw:text-sm">Expiration date</span><div className={`${field} tw:border-border`}>09 / 29</div></div>
+        <div className="tw:grid tw:gap-1.5"><span className="tw:text-sm">Security code</span><div className={`${field} tw:border-border`}>•••</div></div>
+      </div>
+      <div className="tw:grid tw:grid-cols-2 tw:gap-3">
+        <div className="tw:grid tw:gap-1.5"><span className="tw:text-sm">Country</span><div className={`${field} tw:justify-between tw:border-border`}>United States<Icon name="expand_more" size="sm" /></div></div>
+        <div className="tw:grid tw:gap-1.5"><span className="tw:text-sm">ZIP</span><div className={`${field} tw:border-border`}>78701</div></div>
+      </div>
+    </div>
+  );
+}
+
+// a check that bursts once after payment (the celebration moment); still with reduced motion
+function PaidBurst() {
+  return (
+    <div className="tw:flex tw:items-center tw:gap-4 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-[var(--zella-success-border)] tw:bg-[var(--zella-success-bg)] tw:p-4" role="status">
+      <span className="tw:relative tw:grid tw:size-12 tw:place-items-center">
+        <span className="tw:absolute tw:inset-0 tw:rounded-full tw:bg-[var(--zella-success)] tw:opacity-30 tw:motion-safe:animate-ping" aria-hidden="true" />
+        <span className="tw:relative tw:grid tw:size-12 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-success)] tw:text-[var(--zella-on-success)]"><Icon name="check" /></span>
+      </span>
+      <span><span className="tw:block tw:font-semibold">Paid. Thank you.</span><span className="tw:text-sm tw:text-[var(--zella-text-2)]">{money(TOTAL)} on the card ending 4242. A receipt is on its way to your email.</span></span>
+    </div>
+  );
+}
+
+// declined: Stripe declined the card; paid: the server sent back the last four digits
+export function SuPayment({ declined = false, paid = false }) {
   const [name, setName] = useState("Alex Rivera");
-  const [number, setNumber] = useState("4242 4242 4242 4242");
-  const [exp, setExp] = useState("09/29");
   const pay = <><Button size="lg" className={`tw:h-12 tw:w-full ${TAP}`}><Icon name="lock" size="sm" />Pay {money(TOTAL)}</Button><p className="tw:flex tw:items-center tw:justify-center tw:gap-1 tw:text-center tw:text-xs tw:text-muted-foreground"><Icon name="lock" size="sm" />Paid securely with Stripe, the payment service.</p></>;
   const bar = (
     <div className="tw:mx-auto tw:flex tw:items-center tw:justify-between tw:gap-3 tw:lg:hidden">
@@ -576,32 +628,24 @@ export function SuPayment({ declined = false }) {
     </div>
   );
   return (
-    <SignupFrame step="payment" title="Payment" lead="Pay for your plan and setup. Nothing goes live until Zella Voice approves your business." wide footer={bar} aside={<TotalCard action={pay} />}>
+    <SignupFrame step="payment" title="Pay and start setup" lead="Pay for your plan and setup. Nothing goes live until Zella Voice approves your business." wide footer={bar} aside={<TotalCard action={paid ? null : pay} />}>
       <div className="tw:grid tw:gap-6">
+        {paid ? <PaidBurst /> : null}
         {declined ? (
           <Alert className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]">
             <Icon name="error" size="sm" />
             <AlertTitle>Your card was declined. You weren't charged.</AlertTitle>
-            <AlertDescription><p>Your bank didn't approve the payment. Try again, or use another card.</p><Button className={`tw:mt-3 ${TAP}`}><Icon name="refresh" size="sm" />Try again</Button></AlertDescription>
+            <AlertDescription><p>Your bank said the card has insufficient funds. Try another card, or try again later.</p><Button className={`tw:mt-3 ${TAP}`}><Icon name="refresh" size="sm" />Try again</Button></AlertDescription>
           </Alert>
         ) : null}
         <Card className="tw:shadow-none">
           <CardHeader><CardTitle>Payment details</CardTitle><CardDescription>Stripe, the payment service, holds your card. Card details never reach Zella Voice.</CardDescription></CardHeader>
-          <CardContent className="tw:grid tw:items-center tw:gap-6 tw:md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="tw:flex tw:justify-center tw:md:order-2"><CardPicture name={name} number={number} exp={exp} /></div>
+          <CardContent className="tw:grid tw:items-start tw:gap-6 tw:md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="tw:flex tw:justify-center tw:md:order-2 tw:md:pt-14"><CardPicture name={name} brand="visa" last4={paid ? "4242" : undefined} /></div>
             <div className="tw:grid tw:gap-4">
+              <ExpressCheckout />
               <Field><FieldLabel htmlFor="card-name">Name on card</FieldLabel><Input id="card-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="cc-name" className="tw:h-11" /></Field>
-              <Field>
-                <FieldLabel htmlFor="card-no">Card number</FieldLabel>
-                <InputGroup className="tw:h-11">
-                  <InputGroupInput id="card-no" value={number} onChange={(e) => setNumber(e.target.value)} inputMode="numeric" autoComplete="cc-number" aria-invalid={declined || undefined} />
-                  <InputGroupAddon align="inline-end"><InputGroupText className="tw:text-[11px] tw:font-semibold">VISA</InputGroupText></InputGroupAddon>
-                </InputGroup>
-              </Field>
-              <div className="tw:grid tw:grid-cols-2 tw:gap-4">
-                <Field><FieldLabel htmlFor="card-exp">Expiry</FieldLabel><Input id="card-exp" value={exp} onChange={(e) => setExp(e.target.value)} placeholder="MM/YY" autoComplete="cc-exp" className="tw:h-11" /></Field>
-                <Field><FieldLabel htmlFor="card-cvc">Security code</FieldLabel><Input id="card-cvc" placeholder="123" inputMode="numeric" autoComplete="cc-csc" className="tw:h-11" /></Field>
-              </div>
+              <PaymentElement declined={declined} />
             </div>
           </CardContent>
         </Card>
@@ -634,13 +678,13 @@ function checklistRows(stage) {
     ["Verify your identity", after ? "Sent. Zella Voice checks it by hand." : "A photo of your driver's license, state ID or passport.", after ? "done" : "action", "Add photo", "badge", REQUIRED],
     ["Set up your phone", after ? "Keep my number and forward calls." : "A new local number, or keep your number and forward calls.", after ? "done" : "next", "Set up", "call_split", REQUIRED],
     ["Notifications", after ? "Email and in the app, for new calls, bookings and urgent calls." : "How we tell you about new calls and bookings.", after ? "done" : "next", "Choose", "notifications", REQUIRED],
-    ["Test your AI receptionist", stage === "call" ? "Ava is on the line." : stage === "ready" ? "1 call, 1:12." : "One call of up to 2 minutes from your own phone.", stage === "call" ? "now" : stage === "ready" ? "done" : "next", "Call Ava", "call", RECOMMENDED],
+    ["Call Ava yourself (recommended)", stage === "call" ? "Ava is on the line." : stage === "ready" ? "1 call, 1:12." : "One call of up to 2 minutes from your own phone.", stage === "call" ? "now" : stage === "ready" ? "done" : "next", "Call Ava", "call", RECOMMENDED],
   ];
 }
 
 function TestCall() {
   return (
-    <Panel title="Test your AI receptionist" description="One call of up to 2 minutes. Call (512) 555 0100 from your own phone and talk to Ava like a customer would.">
+    <Panel title="Call Ava yourself" description="One call of up to 2 minutes. Call (512) 555 0100 from your own phone and talk to Ava like a customer would.">
       <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-primary-soft)] tw:p-3">
         <span className="tw:relative tw:flex tw:size-3"><span className="tw:absolute tw:inline-flex tw:size-full tw:animate-ping tw:rounded-full tw:bg-[var(--zella-live)] tw:opacity-60" /><span className="tw:relative tw:inline-flex tw:size-3 tw:rounded-full tw:bg-[var(--zella-live)]" /></span>
         <span className="tw:flex-1"><span className="tw:block tw:font-semibold">Ava is on the line</span><span className="tw:text-sm tw:text-muted-foreground">0:42 of 2:00</span></span>
@@ -675,7 +719,7 @@ export function SuChecklist({ stage = "start" }) {
   const done = rows.filter((r) => r[2] === "done").length;
   const ready = stage === "ready" || stage === "call";
   return (
-    <SignupFrame step="setup" title="Finish setting up Example Pipe Pros" lead="A few steps, then Zella Voice reviews your business. Your answers save as you go." back={false} next={["Submit for approval", "send"]} hint={ready ? undefined : "Opens when your ID, phone and notifications are done."}>
+    <SignupFrame step="setup" title="Almost there" lead="A few quick things before we go live. Your answers save as you go." back={false} next={["Submit for approval", "send"]} hint={ready ? undefined : "Opens when your ID, phone and notifications are done."}>
       <div className="tw:grid tw:gap-4">
         <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span className="tw:text-sm tw:text-muted-foreground">{done} of {rows.length} done</span>{ready ? <StatusBadge tone="success">Ready to submit</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</div>
         <Progress value={(done / rows.length) * 100} aria-label="Setup progress" />
@@ -782,13 +826,13 @@ function Track({ rows }) {
 }
 
 // the kit's completion step: an icon, a title, one line, then a card with the details and the actions
-function Outcome({ icon, tone, badge, title, lead, children }) {
+function Outcome({ icon, tone, badge, title, lead, children, burst }) {
   return (
     <SignupFrame step="waiting" bare>
       <Card className="tw:shadow-none">
         <CardContent className="tw:grid tw:gap-6 tw:py-4">
           <div className="tw:grid tw:justify-items-center tw:gap-2 tw:text-center">
-            <span className={`tw:grid tw:size-12 tw:place-items-center tw:rounded-full ${tone}`}><Icon name={icon} /></span>
+            <span className="tw:relative tw:grid tw:size-12 tw:place-items-center">{burst ? <span className="tw:absolute tw:inset-0 tw:rounded-full tw:bg-[var(--zella-success)] tw:opacity-30 tw:motion-safe:animate-ping" aria-hidden="true" /> : null}<span className={`tw:relative tw:grid tw:size-12 tw:place-items-center tw:rounded-full ${tone}`}><Icon name={icon} /></span></span>
             {badge}
             <h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold tw:tracking-tight">{title}</h1>
             {lead ? <div className="tw:max-w-[520px] tw:text-muted-foreground">{lead}</div> : null}
@@ -803,8 +847,8 @@ function Outcome({ icon, tone, badge, title, lead, children }) {
 export function SuWaiting({ afterHours = false }) {
   const rows = afterHours ? TRACK.map((r) => (r[0] === "Zella Voice review" ? [r[0], "Starts at 9 AM Central", "now"] : r)) : TRACK;
   return (
-    <Outcome icon={afterHours ? "bedtime" : "hourglass_top"} tone="tw:bg-[var(--zella-primary-soft)]" title="We're reviewing your business"
-      lead={afterHours ? <><p>We review signups from 9 AM to 6 PM Central. We'll start yours at 9 AM, and email you at {EXAMPLE.email} as soon as it's done.</p><span className="tw:mt-2 tw:inline-block tw:rounded-full tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:px-2 tw:py-0.5 tw:text-xs">Placeholder hours for the owner to set</span></> : <p>This usually takes 5 to 10 minutes. We'll email you at {EXAMPLE.email} as soon as it's done.</p>}>
+    <Outcome icon={afterHours ? "bedtime" : "hourglass_top"} tone="tw:bg-[var(--zella-primary-soft)]" title="We're looking over your business"
+      lead={afterHours ? <><p>We review signups from 9 AM to 6 PM Central. We'll start yours at 9 AM, and email you at {EXAMPLE.email} as soon as it's done.</p><span className="tw:mt-2 tw:inline-block tw:rounded-full tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:px-2 tw:py-0.5 tw:text-xs">Placeholder hours for the owner to set</span></> : <p>This usually takes 5 to 10 minutes. We'll email you at {EXAMPLE.email} the moment you're approved.</p>}>
       <div className="tw:mx-auto tw:w-full tw:max-w-[440px] tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4"><Track rows={rows} /></div>
       <div className="tw:flex tw:flex-wrap tw:justify-center tw:gap-2"><Button variant="outline" className={TAP}><Icon name="school" size="sm" />Teach Ava more while you wait</Button><Button variant="ghost" className={TAP}><Icon name="help" size="sm" />Help</Button></div>
     </Outcome>
@@ -858,7 +902,7 @@ const FINISH = [
 
 export function SuWelcome() {
   return (
-    <Outcome icon="celebration" tone="tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" title="You're live" lead={<p>Example Pipe Pros is approved. Ava is answering your calls now.</p>}>
+    <Outcome icon="celebration" tone="tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" burst title="Ava is live." lead={<p>Your phone is in good hands. Example Pipe Pros is approved, and Ava is answering your calls now.</p>}>
       <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:bg-primary tw:p-5 tw:text-primary-foreground">
         <span><span className="tw:block tw:text-sm tw:opacity-80">Your Zella Voice number</span><span className="tw:text-[length:var(--zella-text-kpi)] tw:font-semibold tw:tabular-nums">(512) 555 0188</span></span>
         <span className="tw:flex tw:items-center tw:gap-2 tw:text-sm"><span className="tw:size-2 tw:rounded-full tw:bg-[var(--zella-live)]" />Ava is answering</span>

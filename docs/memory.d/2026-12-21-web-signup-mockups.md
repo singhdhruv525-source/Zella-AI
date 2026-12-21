@@ -43,3 +43,19 @@
   are placeholders until production's Spanish voice list is read.
 - Payment keeps the Stripe card placeholder and the tilt card for now; the owner wants the real checkout built with
   Stripe's own tools.
+
+## Fourth round, the same day (owner review)
+
+- Payment follows how Stripe really works (Stripe's docs, read through the Stripe connector): Express Checkout buttons
+  (Apple Pay, Google Pay) above the card, "or pay by card", then Stripe's Payment Element (tabs, Card first, styled
+  with the Appearance API to our tokens) marked "Stripe's secure form". The tilt card never shows the typed number or
+  expiry, which live in Stripe's frames: only the brand (from Stripe's change event), the name on the card (our own
+  field), "•••• •••• •••• ••••", and the last four digits after payment, from the server. A check burst after payment.
+- The voice is chosen with the existing carousel from Create Business and Settings > Voice (`VoiceSelect`, made-up
+  voices in its shape, its colour names mapped to the Zella Voice tokens). The custom carousel was removed.
+- Smooth onboarding: each step slides and fades in (200 ms, ease out), the heading takes focus, the progress bar moves
+  forward, "About N minutes left" counts down, a quiet "Saved just now" (or "Couldn't save. Try again"), a spinner on
+  Continue only while the server works, prefilled answers (the name from the website, the time zone from the address),
+  "You can do this later" on optional parts, and a "You're live" moment. All still with reduced motion.
+- Warm, short wording on every sign-up screen (Teach is now "Teach Ava": "Show Ava the ropes", "That's right"); money,
+  security and legal text stay plain. Admin screens unchanged.
