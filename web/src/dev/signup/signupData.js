@@ -9,11 +9,12 @@ export const STEPS = [
   { n: 1, key: "account", label: "Account" },
   { n: 2, key: "consent", label: "Your calls" },
   { n: 3, key: "business", label: "Business" },
-  { n: 4, key: "receptionist", label: "Receptionist" },
-  { n: 5, key: "plan", label: "Plan" },
-  { n: 6, key: "review", label: "Review" },
-  { n: 7, key: "payment", label: "Payment" },
-  { n: 8, key: "setup", label: "Setup" },
+  { n: 4, key: "teach", label: "Teach" },
+  { n: 5, key: "receptionist", label: "Receptionist" },
+  { n: 6, key: "plan", label: "Plan" },
+  { n: 7, key: "review", label: "Review" },
+  { n: 8, key: "payment", label: "Payment" },
+  { n: 9, key: "setup", label: "Setup" },
 ];
 
 // Production's 28 industries; the six regulated ones are closed to self sign-up until their legal review (BIZ-8).

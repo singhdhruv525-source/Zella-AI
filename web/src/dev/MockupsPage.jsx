@@ -33,7 +33,7 @@ import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
-import { SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
+import { SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuTeach, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
 import { AppNotes, AppRoute } from "./KitAppSignup.jsx";
 import { ModernRoute } from "./KitAppModern.jsx";
@@ -350,17 +350,18 @@ const SIGNUP = {
   "su-01-account": SuAccount, "su-02-account-code": () => <SuAccount code />,
   "su-03-consent": SuConsent,
   "su-04-business": SuBusiness, "su-05-business-industries": () => <SuBusiness open />,
-  "su-06-receptionist": SuReceptionist,
-  "su-07-plan": SuPlan, "su-08-plan-yearly": () => <SuPlan initialYearly />,
-  "su-09-review": SuReview,
-  "su-10-payment": SuPayment, "su-11-payment-declined": () => <SuPayment declined />,
-  "su-12-checklist": SuChecklist, "su-13-checklist-id": () => <SuChecklist stage="id" />,
-  "su-14-phone-new": SuPhone, "su-15-phone-keep": () => <SuPhone pick="keep" />,
-  "su-16-notifications": SuNotifications,
-  "su-17-test-call": () => <SuChecklist stage="call" />, "su-18-checklist-ready": () => <SuChecklist stage="ready" />,
-  "su-19-waiting": SuWaiting, "su-20-waiting-after-hours": () => <SuWaiting afterHours />,
-  "su-21-changes": SuChanges, "su-22-declined": SuDeclined,
-  "su-23-welcome": SuWelcome,
+  "su-06-teach-importing": () => <SuTeach state="importing" />, "su-07-teach": SuTeach, "su-08-teach-failed": () => <SuTeach state="failed" />,
+  "su-09-receptionist": SuReceptionist,
+  "su-10-plan": SuPlan, "su-11-plan-yearly": () => <SuPlan initialYearly />,
+  "su-12-review": SuReview,
+  "su-13-payment": SuPayment, "su-14-payment-declined": () => <SuPayment declined />,
+  "su-15-checklist": SuChecklist, "su-16-checklist-id": () => <SuChecklist stage="id" />,
+  "su-17-phone-new": SuPhone, "su-18-phone-keep": () => <SuPhone pick="keep" />,
+  "su-19-notifications": SuNotifications,
+  "su-20-test-call": () => <SuChecklist stage="call" />, "su-21-checklist-ready": () => <SuChecklist stage="ready" />,
+  "su-22-waiting": SuWaiting, "su-23-waiting-after-hours": () => <SuWaiting afterHours />,
+  "su-24-changes": SuChanges, "su-25-declined": SuDeclined,
+  "su-26-welcome": SuWelcome,
   "su-notes": SuNotes,
   // the earlier keys, kept so old links still open
   "sua-1-account": SuAccount, "sua-3-business": SuBusiness, "sua-5-plan": SuPlan, "sua-7-payment": SuPayment,
