@@ -645,6 +645,26 @@ What each section shows and what an admin can do there:
   & hours and services (Hours and services), Identity & voice, FAQs and Policies (AI receptionist), Setup choices (Phone &
   integrations), Terminology (CRM setup), and an automation's Set up
   (Automations). Only with `businesses.manage`, never on a canceled business; a live business confirms first.
+- **A live business's AI receptionist, edited on its page (owner, 16 Dec 2026, layout B):** on a live business the AI
+  receptionist tab's Edit buttons (Identity and voice, About and hours, Services, FAQs, Policies, Rules) no longer open
+  setup: the tab turns into that section's form, with the page header and tabs kept, a Back button, and "This business
+  is live. A saved change reaches the next call. It is recorded in Activity with who made it." The form reads the step
+  as saved when it opens (`setup_load`), changes only that section's fields, and saves the whole step through setup's
+  own save and database rules (`setup_save_receptionist`, `setup_save_operations`; `web/src/wizard/stepSaves.js` builds
+  the same body for both). Save changes waits for a change; the steps' own checks run first ("Nothing was saved"), on that
+  section's own fields only, so a value another section owns never blocks it (About and hours also refuses an empty
+  required service area, as setup does). The save reads the step again first and puts only this section's fields on it,
+  so a change another admin saved meanwhile to another section is kept; a failed read saves nothing and says so. After
+  a save whose live update wasn't confirmed, that section opens with Save changes on, so it can be saved again; a refusal or a lost answer says so and
+  keeps the changes. Back or Cancel with unsaved changes asks first ("Discard your changes?"). A day's later ranges after a break are edited here too, as in setup (each with its own times and Remove, up to three a
+  day). A day switched off and on
+  again keeps its times and its later opening after a break. Back on the tab focus goes to the saved line, or to the
+  Edit button that opened the form. Back on the tab it says "<Section> saved. The next call uses
+  it. Recorded in Activity.", or that the live receptionist hasn't confirmed it yet. Hours and services open only once
+  the business's industry is read, so its own details are never dropped; an answer to a question the industry no longer asks is
+  sent back as saved too (setup does the same). Adding or removing a row moves focus to that row's place, and a failed check or
+  save moves focus to its message. Before go live, Edit in setup opens the setup
+  step as before. Business information and the other tabs still edit through setup (next).
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:dfd15a8f99fdc04c48572987a7fd7fb08db724ff1e6397707fe351904602f3d0 -->
