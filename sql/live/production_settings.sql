@@ -1,6 +1,8 @@
--- Zella Voice release rehearsal, TEST BUILD ONLY (tests/release_rehearsal/run.sh, after the production base): the
--- platform configuration rows production holds that sql/baseline plus sql/MANIFEST don't create, because they were set
--- in the admin and not by a migration. A pending file that guards on production's exact configuration (for example
+-- Zella Voice, TEST BUILD ONLY (tests/lib/build_live.sh, so every production copy, the release rehearsal's included):
+-- the platform configuration rows production held that sql/baseline plus sql/MANIFEST don't create, because they were
+-- set in the admin and not by a migration. build_live.sh runs this just before sql/zella_cartesia_only_voices.sql in
+-- the MANIFEST replay (that file changed them in production on 21 Dec 2026, log 20261221095502), or at the end of the
+-- replay while that file isn't in sql/MANIFEST yet; never in a state built --until an earlier file. A pending file that guards on production's exact configuration (for example
 -- sql/zella_cartesia_only_voices.sql: VERSION_MISMATCH unless these are production's values) then meets what it will
 -- meet in production. Configuration only, never customer data (QA-1). Read only from production on 21 Dec 2026:
 -- voice_tts_provider "11labs", voice_tts_model "eleven_v4_turbo", voice_tts_voice_id "burt", voice_cartesia_model
