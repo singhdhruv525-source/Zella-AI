@@ -71,7 +71,7 @@ export function bookingSummary(booking, takesBookings, appointment = "appointmen
 // the rows that need attention: a required industry question left empty (once a save was tried), a refused service
 export function problemRows(value, details = [], { showErrors = false, refused = null } = {}) {
   const rows = new Set();
-  if (showErrors && details.some((f) => f.required && [undefined, null, ""].includes(value?.details?.[f.key]))) rows.add("about");
+  if (showErrors && details.some((f) => f.required && (value?.details?.[f.key] == null || String(value.details[f.key]).trim() === ""))) rows.add("about");
   if (refused && Number.isInteger(refused.service)) rows.add("services");
   return rows;
 }
